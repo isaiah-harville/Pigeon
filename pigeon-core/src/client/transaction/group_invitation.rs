@@ -138,7 +138,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             let invitation = &mut candidate.pending_group_invitations[index];
             match staged {
                 Ok(Some((batch, staged))) => {
-                    invitation.invitees.drain(..batch);
+                    invitation.in_flight = invitation.invitees.drain(..batch).collect();
                     invitation.unreleased_item_ids.clear();
                     self.stage_group_addition(
                         &format!("{command_id}:invitees:{index}"),
@@ -189,6 +189,26 @@ pub(super) fn remove_pending_invitee(
         candidate.pending_group_invitations.remove(index);
     }
     removed
+}
+
+/// Settles the group's in-flight batch once its commit resolves. When the
+/// commit landed, its invitees are members. When another admin's commit took
+/// the epoch, they go back to the front of the queue for the next batch.
+pub(super) fn settle_in_flight_invitees(
+    candidate: &mut proto::ClientCheckpoint,
+    group_id: &[u8],
+    landed: bool,
+) {
+    if let Some(invitation) = candidate
+        .pending_group_invitations
+        .iter_mut()
+        .find(|invitation| invitation.group_id == group_id)
+    {
+        let in_flight = std::mem::take(&mut invitation.in_flight);
+        if !landed {
+            invitation.invitees.splice(0..0, in_flight);
+        }
+    }
 }
 
 /// Holds the group's next batch until `unreleased` items, the previous

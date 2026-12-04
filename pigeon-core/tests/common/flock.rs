@@ -46,6 +46,8 @@ pub struct Flock {
     /// The group relay's Welcome drops, by locator.
     pub drops: HashMap<Vec<u8>, Vec<u8>>,
     pub deposits: usize,
+    /// Every coordinator candidate, in sequence order.
+    pub candidates: Vec<Vec<u8>>,
     /// The largest item the owner sent into a 1:1 chat.
     pub largest_pairwise_item: usize,
 }
@@ -139,6 +141,7 @@ impl Flock {
             not_added: Vec::new(),
             drops: HashMap::new(),
             deposits: 0,
+            candidates: Vec::new(),
             largest_pairwise_item: 0,
         }
     }
@@ -260,6 +263,7 @@ impl Flock {
             item.destination.as_slice().try_into().unwrap(),
         );
         self.receipt_head = receipt_hash(&candidate);
+        self.candidates.push(candidate.clone());
         candidate
     }
 
