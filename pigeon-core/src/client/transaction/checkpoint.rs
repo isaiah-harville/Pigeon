@@ -48,11 +48,6 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
         group_id: engine.group_id().as_bytes().to_vec(),
         owner_identity: policy.owner().to_vec(),
         name: policy.name().to_owned(),
-        member_identities: policy
-            .members()
-            .iter()
-            .map(|identity| identity.to_vec())
-            .collect(),
         relay_url: policy.relay_url().to_owned(),
         mesh_enabled: policy.mesh_enabled(),
         epoch: engine.epoch(),

@@ -2,7 +2,7 @@ use prost::Message;
 
 use super::GroupId;
 use crate::Error;
-use crate::identity::SigningPublicKey;
+use crate::identity::{MemberId, SigningPublicKey};
 use crate::wire::{
     GROUP_ID_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
     MAX_GROUP_CONTENT_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
@@ -389,10 +389,13 @@ pub(crate) fn encode_content(
     Ok(bytes)
 }
 
+/// Decodes application content whose MLS sender leaf has the credential
+/// `authenticated_sender`. The content names the sender's root key, which must
+/// hash to that member id.
 pub(crate) fn decode_content(
     bytes: &[u8],
     outer: &GroupCiphertext,
-    authenticated_sender: SigningPublicKey,
+    authenticated_sender: MemberId,
 ) -> Result<AuthenticatedGroupMessage, Error> {
     let content: proto::GroupApplicationContent = decode_bounded(
         bytes,
@@ -408,7 +411,7 @@ pub(crate) fn decode_content(
         || group_id != outer.group_id
         || content.epoch != outer.epoch
         || message_id != outer.message_id
-        || sender_identity != authenticated_sender
+        || MemberId::of(&sender_identity) != authenticated_sender
     {
         return Err(Error::InvalidSignature);
     }

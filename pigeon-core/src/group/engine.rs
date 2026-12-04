@@ -2,6 +2,7 @@ use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
 mod creation;
 mod mutation;
+mod roster;
 
 #[derive(Clone, Debug)]
 pub struct GroupEngine {

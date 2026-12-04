@@ -7,6 +7,7 @@
 mod boundary;
 mod group;
 mod mls;
+mod mls_leaf;
 mod pairwise;
 mod root;
 mod signing;
@@ -19,8 +20,13 @@ pub use group::{
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
     GroupMemberKeys,
 };
-pub(crate) use mls::{CIPHERSUITE, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, leaf_capabilities};
+pub(crate) use mls::{
+    CIPHERSUITE, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, leaf_capabilities,
+    pigeon_extension_types, require_ciphersuite,
+};
 pub use mls::{KeyPackagePool, MlsIdentityBinding, ReservedKeyPackage};
+pub(crate) use mls_leaf::MemberId;
+pub(crate) use mls_leaf::MlsLeafBinding;
 pub use pairwise::{
     Account, Initiation, PrekeyBundle, Session, decode_olm_message, encode_olm_message,
 };

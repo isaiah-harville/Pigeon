@@ -63,6 +63,15 @@ impl SecureIdentity for TestIdentity {
     }
 }
 
+/// `member`'s keys for a group `creator` is forming.
+pub fn member_keys(
+    member: &TestIdentity,
+    creator: SigningPublicKey,
+    group_id: GroupId,
+) -> pigeon_core::GroupMemberKeys {
+    pigeon_core::GroupMemberKeys::issue(member, creator, group_id).unwrap()
+}
+
 /// A deterministic ML-DSA-65 public key standing in for an unrelated party.
 pub fn public_key(byte: u8) -> SigningPublicKey {
     SigningKeypair::from_seed(&[byte; 32]).public_key()

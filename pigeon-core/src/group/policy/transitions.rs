@@ -127,11 +127,6 @@ impl PigeonGroupPolicy {
                 .iter()
                 .map(|identity| identity.to_vec())
                 .collect(),
-            member_identities: self
-                .members
-                .iter()
-                .map(|identity| identity.to_vec())
-                .collect(),
             name: self.name.clone(),
             relay_url: self.relay_url.clone(),
             coordination_id: self.coordination_id.to_vec(),
@@ -139,10 +134,15 @@ impl PigeonGroupPolicy {
             revision: self.revision,
             dissolved: self.dissolved,
             coordinator_public_key: self.coordinator_public_key.to_vec(),
-            member_keys: self
+            members: self
                 .member_keys
                 .iter()
-                .map(GroupMemberKeys::to_proto)
+                .map(|keys| proto::PolicyMember {
+                    member_identity: keys.member_identity().to_vec(),
+                    capability_public_key: keys.capability_public_key().to_vec(),
+                    recovery_public_key: keys.recovery_public_key().to_vec(),
+                    binding_signature: keys.binding_signature().to_vec(),
+                })
                 .collect(),
         }
     }

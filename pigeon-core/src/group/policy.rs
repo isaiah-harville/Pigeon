@@ -4,9 +4,10 @@ use super::GroupId;
 use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
 const PROTOCOL_VERSION: u32 = 2;
-const POLICY_VERSION: u32 = 2;
+const POLICY_VERSION: u32 = 3;
 const MIN_GROUP_MEMBERS: usize = 1;
 
+mod context;
 mod state;
 mod transitions;
 
