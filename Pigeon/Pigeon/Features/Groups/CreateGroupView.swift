@@ -23,10 +23,7 @@ struct CreateGroupView: View {
   }
 
   private var groupRelays: [URL] {
-    session.relayURLs.filter { relay in
-      guard let scheme = relay.scheme?.lowercased() else { return false }
-      return scheme == "https" || scheme == "wss"
-    }
+    session.relayURLs.filter { GroupRelayTransport.endpoint(for: $0) != nil }
   }
 
   var body: some View {

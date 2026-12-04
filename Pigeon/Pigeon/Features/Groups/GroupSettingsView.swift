@@ -298,8 +298,7 @@ extension GroupSettingsView {
 
   private var replacementRelayURL: URL? {
     guard let url = URL(string: proposedRelayURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-      let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "wss",
-      url.host != nil
+      GroupRelayTransport.endpoint(for: url) != nil
     else { return nil }
     return url
   }
