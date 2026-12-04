@@ -10,12 +10,7 @@ fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
     limits.max_groups = 1;
     limits.lease_secs = 5;
     limits.ttl_secs = 60;
-    let mut store = Store::durable(
-        limits.clone(),
-        GroupJournal::open(directory.path()).unwrap(),
-        1,
-    )
-    .unwrap();
+    let mut store = open_store(&directory, limits.clone(), 1);
     let first = registration(3);
     let group = store.register_at(first.clone(), 1).unwrap();
     store.append(&group.capability(0), vec![1], 2).unwrap();
@@ -38,8 +33,7 @@ fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
         Err(StoreError::AtCapacity)
     );
     drop(store);
-    let mut store =
-        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 14).unwrap();
+    let mut store = open_store(&directory, limits, 14);
     let reader = store
         .resolve_capability(first.coordination_id, group.capability(1).capability_id)
         .unwrap();
@@ -59,8 +53,7 @@ fn removed_capability_cannot_reactivate_inactive_group() {
     let directory = tempdir().unwrap();
     let mut limits = config();
     limits.lease_secs = 5;
-    let mut store =
-        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, limits, 1);
     let group = store.register_at(registration(3), 1).unwrap();
     let removed = group.capability(2);
     let retained = group.capability(1);
@@ -92,18 +85,12 @@ fn inactive_ciphertext_still_counts_toward_byte_quota_after_restart() {
     limits.lease_secs = 5;
     limits.ttl_secs = 60;
     limits.max_total_bytes = 1;
-    let mut store = Store::durable(
-        limits.clone(),
-        GroupJournal::open(directory.path()).unwrap(),
-        1,
-    )
-    .unwrap();
+    let mut store = open_store(&directory, limits.clone(), 1);
     let first = store.register_at(registration(3), 1).unwrap();
     store.append(&first.capability(0), vec![1], 2).unwrap();
     store.expire_at(8);
     drop(store);
-    let mut store =
-        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 8).unwrap();
+    let mut store = open_store(&directory, limits, 8);
     assert_eq!(store.total_bytes(), 1);
     let mut second = registration(3);
     second.coordination_id = [8; 32];
@@ -119,17 +106,11 @@ fn unused_registration_is_reclaimed_before_durable_capacity_check() {
     let directory = tempdir().unwrap();
     let mut limits = config();
     limits.max_groups = 1;
-    let mut store = Store::durable(
-        limits.clone(),
-        GroupJournal::open(directory.path()).unwrap(),
-        1,
-    )
-    .unwrap();
+    let mut store = open_store(&directory, limits.clone(), 1);
     store.register_at(registration(3), 0).unwrap();
     drop(store);
 
-    let mut restored =
-        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 62).unwrap();
+    let mut restored = open_store(&directory, limits, 62);
     let mut replacement = registration(3);
     replacement.coordination_id = [11; 32];
     assert!(restored.register_at(replacement, 0).is_ok());
@@ -138,13 +119,11 @@ fn unused_registration_is_reclaimed_before_durable_capacity_check() {
 #[test]
 fn durable_expired_id_rejects_a_new_controller_after_restart() {
     let directory = tempdir().unwrap();
-    let mut store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, config(), 1);
     let original = registration(3);
     store.register_at(original.clone(), 0).unwrap();
     drop(store);
-    let mut restored =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 62).unwrap();
+    let mut restored = open_store(&directory, config(), 62);
     let mut takeover = original;
     takeover.permanent_controller_public_key = [2; 32];
     takeover.capabilities[1].can_control = true;
@@ -163,14 +142,12 @@ fn durable_expired_id_rejects_a_new_controller_after_restart() {
 #[test]
 fn coordinator_activity_keeps_group_authorization_across_restart() {
     let directory = tempdir().unwrap();
-    let mut store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, config(), 1);
     let group = store.register_at(registration(3), 0).unwrap();
     store.mark_coordinator_activity(group.id());
     drop(store);
 
-    let restored =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 62).unwrap();
+    let restored = open_store(&directory, config(), 62);
     assert!(restored
         .resolve_capability(*group.id(), group.capability(0).capability_id)
         .is_some());
@@ -182,18 +159,12 @@ fn operator_can_reclaim_empty_registration_across_restart() {
     CoordinatorJournal::open(directory.path(), [77; 32]).unwrap();
     let mut limits = config();
     limits.max_groups = 1;
-    let mut store = Store::durable(
-        limits.clone(),
-        GroupJournal::open(directory.path()).unwrap(),
-        1,
-    )
-    .unwrap();
+    let mut store = open_store(&directory, limits.clone(), 1);
     let idle = store.register_at(registration(3), 0).unwrap();
     drop(store);
 
     assert!(reclaim_empty_group(directory.path(), idle.id()).unwrap());
-    let mut restored =
-        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 2).unwrap();
+    let mut restored = open_store(&directory, limits, 2);
     let mut takeover = registration(3);
     takeover.permanent_controller_public_key = [2; 32];
     takeover.capabilities[1].can_control = true;
@@ -210,8 +181,7 @@ fn operator_can_reclaim_empty_registration_across_restart() {
 fn operator_reclamation_refuses_unread_ciphertext() {
     let directory = tempdir().unwrap();
     CoordinatorJournal::open(directory.path(), [77; 32]).unwrap();
-    let mut store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, config(), 1);
     let group = store.register_at(registration(3), 0).unwrap();
     store
         .append(&group.capability(0), b"unread".to_vec(), 2)
@@ -219,35 +189,15 @@ fn operator_reclamation_refuses_unread_ciphertext() {
     drop(store);
 
     assert!(!reclaim_empty_group(directory.path(), group.id()).unwrap());
-    let restored =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 3).unwrap();
+    let restored = open_store(&directory, config(), 3);
     assert_eq!(restored.fetch(&group.capability(1), 0).unwrap().len(), 1);
 }
 
 #[test]
 fn operator_reclamation_preserves_coordinator_receipt_head() {
     let directory = tempdir().unwrap();
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut coordinator = crate::coordinator::store::Store::durable(
-        crate::coordinator::store::Config {
-            max_logs: 1,
-            max_candidates_per_log: 4,
-            max_candidates_per_epoch: 4,
-            max_candidates_per_capability_per_epoch: 4,
-            max_candidate_bytes: 128,
-            max_total_bytes: 1024,
-            max_fetch_batch_bytes: 1024,
-            ttl_secs: 60,
-        },
-        signer,
-        journal,
-        1,
-    )
-    .unwrap();
-    let mut group_store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut coordinator = coordinator_store(&directory, 1);
+    let mut group_store = open_store(&directory, config(), 1);
     let group = group_store.register_at(registration(3), 0).unwrap();
     let first = coordinator
         .submit(*group.id(), [1; 32], 1, b"candidate".to_vec(), 1)
@@ -257,25 +207,7 @@ fn operator_reclamation_preserves_coordinator_receipt_head() {
     drop(group_store);
 
     assert!(reclaim_empty_group(directory.path(), group.id()).unwrap());
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut coordinator = crate::coordinator::store::Store::durable(
-        crate::coordinator::store::Config {
-            max_logs: 1,
-            max_candidates_per_log: 4,
-            max_candidates_per_epoch: 4,
-            max_candidates_per_capability_per_epoch: 4,
-            max_candidate_bytes: 128,
-            max_total_bytes: 1024,
-            max_fetch_batch_bytes: 1024,
-            ttl_secs: 60,
-        },
-        signer,
-        journal,
-        62,
-    )
-    .unwrap();
+    let mut coordinator = coordinator_store(&directory, 62);
     let next = coordinator
         .submit(*group.id(), [1; 32], 2, b"next".to_vec(), 62)
         .unwrap();
@@ -286,8 +218,7 @@ fn operator_reclamation_preserves_coordinator_receipt_head() {
 #[test]
 fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
     let directory = tempdir().unwrap();
-    let mut store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, config(), 1);
     let group = store.register_at(registration(3), 0).unwrap();
     let receipt = store
         .append(&group.capability(0), b"durable ciphertext".to_vec(), 2)
@@ -311,8 +242,7 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
     store.revoke_group(&owner, 1, 3).unwrap();
     drop(store);
 
-    let mut restored =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 4).unwrap();
+    let mut restored = open_store(&directory, config(), 4);
     let reader = restored.resolve_capability(*group.id(), [112; 32]).unwrap();
     assert!(restored.fetch(&reader, 0).unwrap().is_empty());
     let unread = restored.resolve_capability(*group.id(), [113; 32]).unwrap();
@@ -324,8 +254,7 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
 
     restored.expire_at(64);
     drop(restored);
-    let mut expired =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 64).unwrap();
+    let mut expired = open_store(&directory, config(), 64);
     assert!(expired.resolve_capability(*group.id(), [112; 32]).is_none());
     assert_eq!(
         expired.register_at(registration(3), 0),
@@ -336,8 +265,7 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
 #[test]
 fn durable_group_state_rejects_corrupt_ciphertext_on_restart() {
     let directory = tempdir().unwrap();
-    let mut store =
-        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let mut store = open_store(&directory, config(), 1);
     let group = store.register_at(registration(3), 0).unwrap();
     store
         .append(&group.capability(0), b"durable ciphertext".to_vec(), 2)

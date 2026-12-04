@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::coordinator::COORDINATOR_DATABASE;
 use super::group_schema::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, GROUP_UPGRADES};
@@ -54,6 +54,26 @@ pub struct GroupAuthorization<'a> {
     pub first_live_sequence: u64,
 }
 
+const GROUP_COLUMNS: &str = "coordination_id, permanent_controller_public_key, \
+    authorization_generation, next_sequence, revoked_at, registered_at, coordinator_active, \
+    last_activity_at";
+
+/// Reads a `GROUP_COLUMNS` row. Capabilities and entries are loaded separately.
+fn group_from_row(row: &Row<'_>) -> Result<GroupRecord, DurableError> {
+    Ok(GroupRecord {
+        coordination_id: fixed(row.get(0)?, "group id")?,
+        permanent_controller_public_key: fixed(row.get(1)?, "controller key")?,
+        authorization_generation: from_sql(row.get(2)?),
+        next_sequence: from_sql(row.get(3)?),
+        revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
+        registered_at: from_sql(row.get(5)?),
+        coordinator_active: row.get(6)?,
+        last_activity_at: from_sql(row.get(7)?),
+        capabilities: Vec::new(),
+        entries: Vec::new(),
+    })
+}
+
 pub struct GroupJournal {
     connection: Connection,
 }
@@ -76,28 +96,15 @@ impl GroupJournal {
 
     pub fn load(&self, cutoff: u64) -> Result<Vec<GroupRecord>, DurableError> {
         let mut groups = Vec::new();
-        let mut statement = self.connection.prepare(
-            "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups
+        let mut statement = self.connection.prepare(&format!(
+            "SELECT {GROUP_COLUMNS} FROM groups
              WHERE inactive = 0
                AND (revoked_at IS NULL OR revoked_at >= ?1)
-             ORDER BY coordination_id",
-        )?;
+             ORDER BY coordination_id"
+        ))?;
         let mut rows = statement.query(params![to_sql(cutoff)])?;
         while let Some(row) = rows.next()? {
-            groups.push(GroupRecord {
-                coordination_id: fixed(row.get(0)?, "group id")?,
-                permanent_controller_public_key: fixed(row.get(1)?, "controller key")?,
-                authorization_generation: from_sql(row.get(2)?),
-                next_sequence: from_sql(row.get(3)?),
-                revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                registered_at: from_sql(row.get(5)?),
-                coordinator_active: row.get(6)?,
-                last_activity_at: from_sql(row.get(7)?),
-                capabilities: Vec::new(),
-                entries: Vec::new(),
-            });
+            groups.push(group_from_row(row)?);
         }
         for group in &mut groups {
             self.load_group_contents(group, cutoff)?;
@@ -189,32 +196,14 @@ impl GroupJournal {
         let mut group = self
             .connection
             .query_row(
-                "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups WHERE coordination_id = ?1 AND inactive = 1",
+                &format!(
+                    "SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1 AND inactive = 1"
+                ),
                 params![coordination_id.as_slice()],
-                |row| {
-                    Ok(GroupRecord {
-                        coordination_id: row
-                            .get::<_, Vec<u8>>(0)?
-                            .try_into()
-                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                        permanent_controller_public_key: row
-                            .get::<_, Vec<u8>>(1)?
-                            .try_into()
-                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                        authorization_generation: from_sql(row.get(2)?),
-                        next_sequence: from_sql(row.get(3)?),
-                        revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                        registered_at: from_sql(row.get(5)?),
-                        coordinator_active: row.get(6)?,
-                        last_activity_at: from_sql(row.get(7)?),
-                        capabilities: Vec::new(),
-                        entries: Vec::new(),
-                    })
-                },
+                |row| Ok(group_from_row(row)),
             )
-            .optional()?;
+            .optional()?
+            .transpose()?;
         if let Some(group) = group.as_mut() {
             self.load_group_contents(group, u64::MAX)?;
         }
@@ -238,31 +227,10 @@ impl GroupJournal {
         }
         transaction.commit()?;
         let mut group = self.connection.query_row(
-            "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups WHERE coordination_id = ?1",
+            &format!("SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1"),
             params![coordination_id.as_slice()],
-            |row| {
-                Ok(GroupRecord {
-                    coordination_id: row
-                        .get::<_, Vec<u8>>(0)?
-                        .try_into()
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    permanent_controller_public_key: row
-                        .get::<_, Vec<u8>>(1)?
-                        .try_into()
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    authorization_generation: from_sql(row.get(2)?),
-                    next_sequence: from_sql(row.get(3)?),
-                    revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                    registered_at: from_sql(row.get(5)?),
-                    coordinator_active: row.get(6)?,
-                    last_activity_at: from_sql(row.get(7)?),
-                    capabilities: Vec::new(),
-                    entries: Vec::new(),
-                })
-            },
-        )?;
+            |row| Ok(group_from_row(row)),
+        )??;
         self.load_group_contents(&mut group, cutoff)?;
         Ok(group)
     }

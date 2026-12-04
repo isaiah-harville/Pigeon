@@ -8,25 +8,7 @@ fn owner_only_registration_can_submit_first_epoch_zero_commit() {
     let (directory, mut groups) = temp_store(config());
     let group = groups.register_at(registration(1), 0).unwrap();
     assert!(groups.can_append(&group.capability(0)));
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut coordinator = crate::coordinator::store::Store::durable(
-        crate::coordinator::store::Config {
-            max_logs: 1,
-            max_candidates_per_log: 4,
-            max_candidates_per_epoch: 4,
-            max_candidates_per_capability_per_epoch: 4,
-            max_candidate_bytes: 128,
-            max_total_bytes: 1024,
-            max_fetch_batch_bytes: 1024,
-            ttl_secs: 60,
-        },
-        signer,
-        journal,
-        0,
-    )
-    .unwrap();
+    let mut coordinator = coordinator_store(&directory, 0);
     let receipt = coordinator
         .submit(
             *group.id(),

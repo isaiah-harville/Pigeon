@@ -37,9 +37,27 @@ fn config() -> Config {
     }
 }
 
+pub(super) fn open_store(directory: &tempfile::TempDir, config: Config, now: u64) -> Store {
+    Store::durable(config, GroupJournal::open(directory.path()).unwrap(), now).unwrap()
+}
+
+fn coordinator_store(directory: &tempfile::TempDir, now: u64) -> crate::coordinator::store::Store {
+    let config = crate::coordinator::store::Config {
+        max_logs: 1,
+        max_candidates_per_log: 4,
+        max_candidates_per_epoch: 4,
+        max_candidates_per_capability_per_epoch: 4,
+        max_candidate_bytes: 128,
+        max_total_bytes: 1024,
+        max_fetch_batch_bytes: 1024,
+        ttl_secs: 60,
+    };
+    crate::coordinator::tests::open_store(directory, config, now)
+}
+
 pub(super) fn temp_store(config: Config) -> (tempfile::TempDir, Store) {
     let directory = tempdir().unwrap();
-    let store = Store::durable(config, GroupJournal::open(directory.path()).unwrap(), 0).unwrap();
+    let store = open_store(&directory, config, 0);
     (directory, store)
 }
 

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::maintenance::validate_record;
 use super::{
-    CapabilityState, Config, GroupEntry, GroupRegistration, RegisteredGroup, Store, StoreError,
-    StoredGroup, GROUP_ID_BYTES,
+    CapabilityState, Config, GroupRegistration, RegisteredGroup, Store, StoreError, StoredGroup,
+    GROUP_ID_BYTES,
 };
 use crate::durable::{fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal};
 
@@ -32,49 +32,10 @@ impl Store {
         }
         for record in records {
             validate_record(&record, &store.config, store.total_bytes)?;
-            let entries: VecDeque<GroupEntry> = record
-                .entries
-                .into_iter()
-                .map(|entry| GroupEntry {
-                    sequence: entry.sequence,
-                    ciphertext: entry.ciphertext,
-                    timestamp: entry.timestamp,
-                })
-                .collect();
-            store.total_bytes += entries
-                .iter()
-                .map(|entry| entry.ciphertext.len())
-                .sum::<usize>();
-            let capabilities = record
-                .capabilities
-                .into_iter()
-                .map(|capability| {
-                    (
-                        capability.capability_id,
-                        CapabilityState {
-                            public_key: capability.public_key,
-                            can_append: capability.can_append,
-                            can_read: capability.can_read,
-                            can_control: capability.can_control,
-                            cursor: capability.cursor,
-                        },
-                    )
-                })
-                .collect();
-            store.groups.insert(
-                record.coordination_id,
-                StoredGroup {
-                    capabilities,
-                    permanent_controller_public_key: record.permanent_controller_public_key,
-                    authorization_generation: record.authorization_generation,
-                    entries,
-                    next_sequence: record.next_sequence,
-                    revoked_at: record.revoked_at,
-                    registered_at: record.registered_at,
-                    last_activity_at: record.last_activity_at,
-                    coordinator_active: record.coordinator_active,
-                },
-            );
+            let coordination_id = record.coordination_id;
+            let group = StoredGroup::from_record(record);
+            store.total_bytes += group.ciphertext_bytes();
+            store.groups.insert(coordination_id, group);
         }
         let freed = store
             .groups
@@ -202,19 +163,11 @@ impl Store {
                 .unwrap_or_else(|error| fail_stop(error));
             if inactive.is_some_and(|record| {
                 record.revoked_at.is_none()
-                    && record.permanent_controller_public_key
-                        == registration.permanent_controller_public_key
-                    && record.authorization_generation == registration.authorization_generation
-                    && record.capabilities.len() == registration.capabilities.len()
-                    && registration.capabilities.iter().all(|candidate| {
-                        record.capabilities.iter().any(|saved| {
-                            candidate.capability_id == saved.capability_id
-                                && candidate.public_key == saved.public_key
-                                && candidate.can_append == saved.can_append
-                                && candidate.can_read == saved.can_read
-                                && candidate.can_control == saved.can_control
-                        })
-                    })
+                    && StoredGroup::from_record(record).matches_registration(
+                        &registration.capabilities,
+                        registration.permanent_controller_public_key,
+                        registration.authorization_generation,
+                    )
             }) {
                 return Ok(RegisteredGroup {
                     coordination_id: registration.coordination_id,

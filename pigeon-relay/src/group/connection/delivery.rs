@@ -158,7 +158,8 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::group::store::{CapabilityRegistration, Config, GroupRegistration, Store};
+    use crate::group::store::{CapabilityRegistration, Config, GroupRegistration};
+    use crate::group::tests::{open_store, temp_store};
 
     #[test]
     fn group_pages_at_512_entries_and_within_encoded_frame_limit() {
@@ -260,7 +261,7 @@ mod tests {
 
     #[test]
     fn revoked_socket_receives_no_wake_and_retained_reader_does() {
-        let (_directory, mut store) = crate::group::tests::temp_store(Config {
+        let (_directory, mut store) = temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -338,7 +339,7 @@ mod tests {
 
     #[test]
     fn group_fetch_returns_first_entry_when_raw_budget_is_smaller() {
-        let (_directory, mut store) = crate::group::tests::temp_store(Config {
+        let (_directory, mut store) = temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -373,7 +374,6 @@ mod tests {
 
     #[test]
     fn durable_backlog_pages_after_restart() {
-        use crate::durable::GroupJournal;
         let directory = tempfile::tempdir().unwrap();
         let config = Config {
             ttl_secs: 60,
@@ -385,12 +385,7 @@ mod tests {
             max_total_bytes: 4096,
             max_fetch_batch_bytes: 4096,
         };
-        let mut store = Store::durable(
-            config.clone(),
-            GroupJournal::open(directory.path()).unwrap(),
-            1,
-        )
-        .unwrap();
+        let mut store = open_store(&directory, config.clone(), 1);
         let group = store
             .register_at(
                 GroupRegistration {
@@ -417,8 +412,7 @@ mod tests {
         }
         drop(store);
 
-        let restored =
-            Store::durable(config, GroupJournal::open(directory.path()).unwrap(), 2).unwrap();
+        let restored = open_store(&directory, config, 2);
         let reader = restored
             .resolve_capability(*group.id(), group.capability(1).capability_id)
             .unwrap();

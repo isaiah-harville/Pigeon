@@ -316,43 +316,8 @@ impl Store {
             self.total_bytes.saturating_sub(record_bytes),
         )
         .unwrap_or_else(|error| fail_stop(error));
-        self.groups.insert(
-            record.coordination_id,
-            StoredGroup {
-                capabilities: record
-                    .capabilities
-                    .into_iter()
-                    .map(|state| {
-                        (
-                            state.capability_id,
-                            CapabilityState {
-                                public_key: state.public_key,
-                                can_append: state.can_append,
-                                can_read: state.can_read,
-                                can_control: state.can_control,
-                                cursor: state.cursor,
-                            },
-                        )
-                    })
-                    .collect(),
-                permanent_controller_public_key: record.permanent_controller_public_key,
-                authorization_generation: record.authorization_generation,
-                entries: record
-                    .entries
-                    .into_iter()
-                    .map(|entry| GroupEntry {
-                        sequence: entry.sequence,
-                        ciphertext: entry.ciphertext,
-                        timestamp: entry.timestamp,
-                    })
-                    .collect(),
-                next_sequence: record.next_sequence,
-                revoked_at: record.revoked_at,
-                registered_at: record.registered_at,
-                last_activity_at: record.last_activity_at,
-                coordinator_active: record.coordinator_active,
-            },
-        );
+        self.groups
+            .insert(record.coordination_id, StoredGroup::from_record(record));
         Ok(())
     }
 

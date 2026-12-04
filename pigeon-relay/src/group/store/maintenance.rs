@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{Config, Store, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES};
+use super::{Config, Store, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES};
 use crate::durable::{fail_stop, DurableError, GroupRecord};
 
 impl Store {
@@ -56,14 +56,7 @@ impl Store {
             })
             .collect::<Vec<_>>();
         for id in expired {
-            if let Some(group) = self.groups.remove(&id) {
-                let freed = group
-                    .entries
-                    .iter()
-                    .map(|entry| entry.ciphertext.len())
-                    .sum::<usize>();
-                self.total_bytes = self.total_bytes.saturating_sub(freed);
-            }
+            self.groups.remove(&id);
         }
         let inactive = self
             .groups
@@ -83,8 +76,7 @@ impl Store {
         let active_bytes = self
             .groups
             .values()
-            .flat_map(|group| &group.entries)
-            .map(|entry| entry.ciphertext.len())
+            .map(StoredGroup::ciphertext_bytes)
             .sum::<usize>();
         self.total_bytes = active_bytes.saturating_add(
             self.journal

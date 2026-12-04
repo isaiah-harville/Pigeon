@@ -4,12 +4,16 @@ use tempfile::tempdir;
 use super::store::{Config, Store, StoreError};
 use crate::durable::{CoordinatorJournal, DurableError, COORDINATOR_DATABASE};
 
-fn store(config: Config) -> (tempfile::TempDir, Store) {
-    let directory = tempdir().unwrap();
+pub(crate) fn open_store(directory: &tempfile::TempDir, config: Config, now: u64) -> Store {
     let signer = SigningKey::from_bytes(&[77; 32]);
     let journal =
         CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let store = Store::durable(config, signer, journal, 0).unwrap();
+    Store::durable(config, signer, journal, now).unwrap()
+}
+
+fn store(config: Config) -> (tempfile::TempDir, Store) {
+    let directory = tempdir().unwrap();
+    let store = open_store(&directory, config, 0);
     (directory, store)
 }
 
@@ -106,21 +110,15 @@ fn expired_head_only_logs_do_not_consume_active_log_capacity() {
 #[test]
 fn durable_head_only_logs_do_not_block_restart_at_capacity() {
     let directory = tempdir().unwrap();
-    let signer = SigningKey::from_bytes(&[77; 32]);
     let mut limits = store_config();
     limits.max_logs = 1;
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut store = Store::durable(limits.clone(), signer, journal, 1).unwrap();
+    let mut store = open_store(&directory, limits.clone(), 1);
     let first = store
         .submit([5; 32], [9; 32], 1, b"old".to_vec(), 1)
         .unwrap();
     drop(store);
 
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut restored = Store::durable(limits, signer, journal, 62).unwrap();
+    let mut restored = open_store(&directory, limits, 62);
     restored
         .submit([6; 32], [9; 32], 1, b"other".to_vec(), 62)
         .unwrap();
@@ -135,19 +133,13 @@ fn durable_head_only_logs_do_not_block_restart_at_capacity() {
 #[test]
 fn durable_coordinator_chain_survives_restart_and_rejects_a_new_signer() {
     let directory = tempdir().unwrap();
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut original = Store::durable(store_config(), signer, journal, 1).unwrap();
+    let mut original = open_store(&directory, store_config(), 1);
     let first = original
         .submit([8; 32], [9; 32], 1, b"first".to_vec(), 1)
         .unwrap();
     drop(original);
 
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut restored = Store::durable(store_config(), signer, journal, 2).unwrap();
+    let mut restored = open_store(&directory, store_config(), 2);
     let second = restored
         .submit([8; 32], [9; 32], 2, b"second".to_vec(), 2)
         .unwrap();
@@ -167,10 +159,7 @@ fn durable_coordinator_chain_survives_restart_and_rejects_a_new_signer() {
 #[test]
 fn durable_coordinator_rejects_a_tampered_receipt_on_restart() {
     let directory = tempdir().unwrap();
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    let mut store = Store::durable(store_config(), signer, journal, 1).unwrap();
+    let mut store = open_store(&directory, store_config(), 1);
     store
         .submit([8; 32], [9; 32], 1, b"first".to_vec(), 1)
         .unwrap();
