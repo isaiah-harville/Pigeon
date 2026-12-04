@@ -1,0 +1,116 @@
+import CryptoKit
+import Foundation
+import SwiftProtobuf
+import XCTest
+
+@testable import PigeonFFI
+
+/// CryptoKit's ML-DSA-65 and pigeon-core's RustCrypto `ml-dsa` must accept each
+/// other's keys and signatures byte for byte, with the empty context.
+final class PigeonMLDSAInteropTests: XCTestCase {
+  private final class Identity: PlatformIdentity, @unchecked Sendable {
+    private let root = try! MLDSA65.PrivateKey()
+    private let mls = Curve25519.Signing.PrivateKey()
+
+    func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
+      purpose.kind == .mls ? mls.publicKey.rawRepresentation : root.publicKey.rawRepresentation
+    }
+
+    func sign(purpose: IdentityPurposeRequest, message: Data) throws -> Data {
+      purpose.kind == .mls
+        ? try mls.signature(for: message) : try root.signature(for: message)
+    }
+  }
+
+  private final class Store: CheckpointStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var checkpoint: Checkpoint?
+
+    func load() -> Checkpoint? { lock.withLock { checkpoint } }
+
+    func replace(expectedGeneration: UInt64, next: Checkpoint) throws {
+      try lock.withLock {
+        guard checkpoint?.generation ?? 0 == expectedGeneration else {
+          throw PlatformError.Conflict
+        }
+        checkpoint = next
+      }
+    }
+  }
+
+  private func identityBundle(
+    key: MLDSA65.PrivateKey, signedDomain: String = "Pigeon.IdentityBinding.v1"
+  ) throws -> Pigeon_Wire_V1_IdentityBundle {
+    let curveKey = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
+    var bundle = Pigeon_Wire_V1_IdentityBundle()
+    bundle.identityKey = key.publicKey.rawRepresentation
+    bundle.curveIdentityKey = curveKey
+    bundle.bindingSignature = try key.signature(for: Data(signedDomain.utf8) + curveKey)
+    return bundle
+  }
+
+  func testRustVerifiesACryptoKitSignature() throws {
+    let key = try MLDSA65.PrivateKey()
+    let bundle = try identityBundle(key: key)
+
+    let parsed = try parseIdentityBundle(encoded: try bundle.serializedData())
+
+    XCTAssertEqual(parsed.identityKey, key.publicKey.rawRepresentation)
+    XCTAssertEqual(parsed.identityKey.count, pigeonSigningPublicKeyBytes)
+    XCTAssertEqual(bundle.bindingSignature.count, pigeonSignatureBytes)
+  }
+
+  func testRustRejectsACryptoKitSignatureFromAnotherDomainOrKey() throws {
+    let key = try MLDSA65.PrivateKey()
+    let wrongDomain = try identityBundle(key: key, signedDomain: "Pigeon.Prekey.v1")
+    XCTAssertThrowsError(try parseIdentityBundle(encoded: try wrongDomain.serializedData())) {
+      XCTAssertEqual($0 as? PigeonError, .InvalidSignature)
+    }
+
+    var wrongKey = try identityBundle(key: key)
+    wrongKey.identityKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
+    XCTAssertThrowsError(try parseIdentityBundle(encoded: try wrongKey.serializedData())) {
+      XCTAssertEqual($0 as? PigeonError, .InvalidSignature)
+    }
+
+    var classicalKey = try identityBundle(key: key)
+    classicalKey.identityKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+    XCTAssertThrowsError(try parseIdentityBundle(encoded: try classicalKey.serializedData()))
+
+    var truncated = try identityBundle(key: key)
+    truncated.bindingSignature.removeLast()
+    XCTAssertThrowsError(try parseIdentityBundle(encoded: try truncated.serializedData()))
+  }
+
+  func testCryptoKitVerifiesARustSignature() throws {
+    let client = try PigeonCoreClient(identity: Identity(), store: Store())
+    _ = try client.execute(
+      PigeonCoreCommand(
+        id: "create",
+        body: .createGroup(
+          PigeonCreateGroup(
+            name: "Birds", memberIdentities: [], relayURL: "wss://relay.example",
+            meshEnabled: false,
+            coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
+    let groupID = try XCTUnwrap(client.stateSnapshot().groups.first?.groupID)
+    let now: Int64 = 1_800_000_000_000
+    _ = try client.execute(
+      PigeonCoreCommand(
+        id: "invite",
+        body: .createGroupInvite(
+          PigeonCreateGroupInvite(
+            groupID: groupID, mode: .private,
+            expiresAtMilliseconds: now + 60_000, nowMilliseconds: now))))
+    let ticket = try XCTUnwrap(client.stateSnapshot().groupInvites.first?.ticket)
+    let address = try parseGroupInviteTicket(encoded: ticket, nowMs: now).inboxAddress
+    let nonce = Data(repeating: 42, count: 32)
+
+    let signature = try client.inviteMailboxChallengeSignature(address: address, nonce: nonce)
+
+    let mailboxKey = try MLDSA65.PublicKey(rawRepresentation: address)
+    XCTAssertEqual(signature.count, pigeonSignatureBytes)
+    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce))
+    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce, context: Data()))
+    XCTAssertFalse(mailboxKey.isValidSignature(signature, for: Data(repeating: 41, count: 32)))
+  }
+}

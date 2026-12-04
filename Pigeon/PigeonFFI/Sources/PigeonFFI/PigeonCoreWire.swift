@@ -1,6 +1,12 @@
 import Foundation
 import SwiftProtobuf
 
+/// pigeon-core's `PROTOCOL_VERSION`.
+let pigeonCoreProtocolVersion: UInt32 = 2
+/// ML-DSA-65 public key and signature sizes (FIPS 204).
+let pigeonSigningPublicKeyBytes = 1952
+let pigeonSignatureBytes = 3309
+
 public enum PigeonCoreWireError: Error, Equatable, Sendable {
   case invalidCommandBody
   case missingEventBody
@@ -113,10 +119,13 @@ extension PigeonCoreOutboundItem {
     let value = try Pigeon_Wire_V1_GroupRelayRegistration(serializedBytes: payload)
     guard value.version == 2,
       value.coordinationID == destination,
-      value.signature.count == 64,
-      value.permanentControllerPublicKey.count == 32,
+      value.signature.count == pigeonSignatureBytes,
+      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
       !value.capabilities.isEmpty,
-      value.capabilities.allSatisfy({ $0.capabilityID.count == 32 && $0.publicKey.count == 32 })
+      value.capabilities.allSatisfy({ capability in
+        capability.capabilityID.count == 32
+          && capability.publicKey.count == pigeonSigningPublicKeyBytes
+      })
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
@@ -133,8 +142,11 @@ extension PigeonCoreOutboundItem {
     let value = try Pigeon_Wire_V1_GroupRelayControl(serializedBytes: payload)
     guard value.version == 2,
       value.coordinationID == destination,
-      value.permanentControllerPublicKey.count == 32,
-      value.capabilities.allSatisfy({ $0.capabilityID.count == 32 && $0.publicKey.count == 32 })
+      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
+      value.capabilities.allSatisfy({ capability in
+        capability.capabilityID.count == 32
+          && capability.publicKey.count == pigeonSigningPublicKeyBytes
+      })
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
@@ -143,7 +155,7 @@ extension PigeonCoreOutboundItem {
 
   private func decodeCoordinatorAction() throws -> PigeonCoreRelayAction {
     if let fetch = try? Pigeon_Wire_V1_GroupEpochFetch(serializedBytes: payload),
-      fetch.version == 1,
+      fetch.version == pigeonCoreProtocolVersion,
       fetch.groupID.count == 32,
       fetch.fromEpoch <= fetch.throughEpoch
     {
@@ -153,7 +165,7 @@ extension PigeonCoreOutboundItem {
           fromEpoch: fetch.fromEpoch, throughEpoch: fetch.throughEpoch))
     }
     let submission = try Pigeon_Wire_V1_GroupCoordinatorSubmission(serializedBytes: payload)
-    guard submission.version == 1, !submission.candidate.isEmpty else {
+    guard submission.version == pigeonCoreProtocolVersion, !submission.candidate.isEmpty else {
       throw PigeonCoreWireError.malformedRelayAction
     }
     return .coordinatorSubmission(
