@@ -89,6 +89,23 @@ mod tests {
         assert!(serde_json::to_vec(&frame).unwrap().len() <= MAX_GROUP_FRAME_BYTES);
     }
 
+    #[test]
+    fn largest_welcome_drop_fits_one_frame_each_way() {
+        let welcome = B64.encode(vec![0xff_u8; MAX_GROUP_ITEM_BYTES]);
+        let reply = crate::group::protocol::GroupServerMsg::WelcomeDrop {
+            locator: "00".repeat(32),
+            welcome: welcome.clone(),
+        };
+        assert!(serde_json::to_vec(&reply).unwrap().len() <= MAX_GROUP_FRAME_BYTES);
+        let deposit = serde_json::json!({
+            "type": "deposit_welcome",
+            "locator": "00".repeat(32),
+            "welcome": welcome,
+            "readers": u32::MAX,
+        });
+        assert!(serde_json::to_vec(&deposit).unwrap().len() <= MAX_GROUP_FRAME_BYTES);
+    }
+
     fn hex_key() -> String {
         "ab".repeat(PUBLIC_KEY_BYTES)
     }

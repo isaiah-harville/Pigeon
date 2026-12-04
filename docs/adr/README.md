@@ -10,3 +10,4 @@ never edited; a new record supersedes them. Earlier decisions live in
 | [0002](0002-post-quantum-only-asymmetric-cryptography.md) | Every asymmetric primitive is post-quantum only | Accepted |
 | [0003](0003-mls-members-named-by-digest-with-keys-in-the-leaf.md) | MLS members are named by digest, with their keys in the leaf | Accepted |
 | [0004](0004-one-to-one-chats-are-two-member-mls-groups.md) | 1:1 chats are two-member MLS groups opened by a KeyPackage | Accepted |
+| [0005](0005-group-welcomes-are-dropped-once-on-the-group-relay.md) | Group Welcomes are dropped once on the group relay | Accepted |

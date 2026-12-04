@@ -15,14 +15,17 @@ use crate::coordinator;
 use crate::limits::{MAX_GROUP_FRAME_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
 use crate::push::PushRegistry;
 use crate::socket::{FrameLimits, SocketLimits};
+use crate::welcome;
 
 mod delivery;
 mod session;
+mod welcome_drop;
 
 #[derive(Clone)]
 pub struct ConnectionState {
     service: Service,
     coordinator: coordinator::Service,
+    welcome: welcome::Service,
     push: Arc<PushRegistry>,
     connection_ids: Arc<AtomicU64>,
     admission_difficulty: u8,
@@ -34,6 +37,7 @@ impl FromRef<AppState> for ConnectionState {
         Self {
             service: state.group.clone(),
             coordinator: state.coordinator.clone(),
+            welcome: state.welcome.clone(),
             push: state.push.clone(),
             connection_ids: state.connection_ids.clone(),
             admission_difficulty: state.group_admission_difficulty,
