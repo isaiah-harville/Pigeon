@@ -3,7 +3,7 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths:
+    paths: &docs-paths
       - "docs/**"
       - "pigeon-mesh/Cargo.toml"
       - "pigeon-mesh/Cargo.lock"
@@ -31,36 +31,11 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/docs.yml"
+      - ".github/actions/docs-build/**"
+      - ".github/scripts/check-docs-nav.py"
   pull_request:
     branches: [main]
-    paths:
-      - "docs/**"
-      - "pigeon-mesh/Cargo.toml"
-      - "pigeon-mesh/Cargo.lock"
-      - "pigeon-mesh/src/**"
-      - "pigeon-relay/Cargo.toml"
-      - "pigeon-relay/Cargo.lock"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "pigeon-core/Cargo.toml"
-      - "pigeon-core/Cargo.lock"
-      - "Pigeon/README.md"
-      - "Pigeon/CONTRIBUTING.md"
-      - "Pigeon/docs/**"
-      - "pigeon-mesh/README.md"
-      - "pigeon-mesh/CONTRIBUTING.md"
-      - "pigeon-mesh/docs/**"
-      - "pigeon-relay/README.md"
-      - "pigeon-relay/CONTRIBUTING.md"
-      - "pigeon-relay/docs/**"
-      - "pigeon-core/src/**"
-      - "pigeon-core/docs/**"
-      - "CONTRIBUTING.md"
-      - "README.md"
-      - "zensical.toml"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/docs.yml"
+    paths: *docs-paths
   workflow_dispatch:
 
 permissions:
@@ -77,22 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-
-      - name: Install docs dependencies
-        run: uv sync --locked --group docs
-
-      - name: Build docs
-        run: uv run --group docs zensical build --strict
+      - uses: ./.github/actions/docs-build
 
   build:
     name: Build Docs
@@ -104,22 +64,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-
-      - name: Install docs dependencies
-        run: uv sync --locked --group docs
-
-      - name: Build docs
-        run: uv run --group docs zensical build --strict
+      - uses: ./.github/actions/docs-build
 
       - name: Build pigeon-mesh API docs
         run: |

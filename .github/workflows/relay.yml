@@ -41,7 +41,7 @@ jobs:
 
       - name: Resolve image version
         id: version
-        run: bash .github/scripts/relay-image-version.sh "${{ github.event.before }}" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/image-version.sh pigeon-relay/Cargo.toml "${{ github.event.before }}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3

@@ -1,0 +1,27 @@
+name: Build docs
+description: Install the docs toolchain, build the Zensical site into public/, and check that every nav page was built.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+
+    - name: Install docs dependencies
+      shell: bash
+      run: uv sync --locked --group docs
+
+    - name: Build docs
+      shell: bash
+      run: uv run --group docs zensical build --strict
+
+    - name: Check every nav page was built
+      shell: bash
+      run: uv run python .github/scripts/check-docs-nav.py
