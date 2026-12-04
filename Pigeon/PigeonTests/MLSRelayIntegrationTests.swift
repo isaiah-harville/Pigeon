@@ -184,13 +184,9 @@ final class MLSRelayIntegrationTests: XCTestCase {
   private func addContact(_ peer: SessionManager, to manager: SessionManager, relayURL: URL)
     throws
   {
+    peer.relayURLs = [relayURL]
     let card = try XCTUnwrap(peer.myCard)
-    XCTAssertTrue(
-      manager.addContact(
-        card.bundle, name: card.name, relayURLs: [relayURL],
-        prekeys: ContactPrekeyBundles(
-          chat: card.prekeyBundle, control: card.pairwiseControlPrekeyBundle),
-        admission: .verifiedInPerson))
+    XCTAssertTrue(manager.addContact(card, admission: .verifiedInPerson))
   }
 
   private func signedReceipt(

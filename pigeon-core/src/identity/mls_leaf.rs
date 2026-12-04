@@ -2,11 +2,13 @@
 //!
 //! The credential is only the member id, a SHA-384 digest of the root key, so
 //! the copies of it OpenMLS keeps for every past epoch stay 48 bytes. The full
-//! root key, its signature over the leaf's ML-DSA-65 signature key, and the
-//! member's group capability and recovery keys ride in the leaf node extension
-//! `0xf002`, which only the current tree holds. The group context names
-//! members by id, so every member can check the whole roster against the tree
-//! it already has.
+//! root key and its signature over the leaf's ML-DSA-65 signature key ride in
+//! the leaf node extension `0xf002`, which only the current tree holds. A
+//! group leaf adds the member's group capability and recovery keys, and the
+//! group context names members by id, so every member can check the whole
+//! roster against the tree it already has. A pairwise leaf instead names the
+//! one peer it was made for, so a 1:1 KeyPackage cannot join a group and a
+//! group KeyPackage cannot open a 1:1 chat.
 
 use openmls::prelude::*;
 use prost::Message;
@@ -37,7 +39,7 @@ impl MemberId {
         Self(hasher.finalize().into())
     }
 
-    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         bytes.try_into().map(Self).map_err(|_| Error::InvalidKey)
     }
 
@@ -63,6 +65,18 @@ impl MemberId {
 pub(crate) struct MlsLeafBinding {
     root_public_key: SigningPublicKey,
     binding_signature: Signature,
+    scope: LeafScope,
+}
+
+/// What the leaf was issued for. Exactly one scope is encoded on the wire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LeafScope {
+    Group(Box<GroupLeafKeys>),
+    Pairwise { peer: MemberId, issued_at_ms: u64 },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GroupLeafKeys {
     capability_public_key: SigningPublicKey,
     recovery_public_key: SigningPublicKey,
     member_keys_signature: Signature,
@@ -79,10 +93,26 @@ impl MlsLeafBinding {
         Ok(Self {
             root_public_key: binding.root_public_key(),
             binding_signature: binding.signature(),
-            capability_public_key: member_keys.capability_public_key(),
-            recovery_public_key: member_keys.recovery_public_key(),
-            member_keys_signature: member_keys.binding_signature(),
+            scope: LeafScope::Group(Box::new(GroupLeafKeys {
+                capability_public_key: member_keys.capability_public_key(),
+                recovery_public_key: member_keys.recovery_public_key(),
+                member_keys_signature: member_keys.binding_signature(),
+            })),
         })
+    }
+
+    /// A leaf for a two-member chat with `peer` only, issued at
+    /// `issued_at_ms` on the issuer's clock.
+    pub(crate) fn pairwise(
+        binding: &MlsIdentityBinding,
+        peer: MemberId,
+        issued_at_ms: u64,
+    ) -> Self {
+        Self {
+            root_public_key: binding.root_public_key(),
+            binding_signature: binding.signature(),
+            scope: LeafScope::Pairwise { peer, issued_at_ms },
+        }
     }
 
     pub(crate) fn extensions(&self) -> Result<Extensions<LeafNode>, Error> {
@@ -124,32 +154,54 @@ impl MlsLeafBinding {
     }
 
     /// The member's keys for `group_id`, as the owner `intended_creator` must
-    /// have received them. [`GroupMemberKeys::verify`] checks the signature.
+    /// have received them, or `None` for a pairwise leaf.
+    /// [`GroupMemberKeys::verify`] checks the signature.
     pub(crate) fn member_keys(
         &self,
         group_id: GroupId,
         intended_creator: SigningPublicKey,
-    ) -> GroupMemberKeys {
-        GroupMemberKeys::from_parts(
-            group_id,
-            intended_creator,
-            self.root_public_key,
-            self.capability_public_key,
-            self.recovery_public_key,
-            self.member_keys_signature,
-        )
+    ) -> Option<GroupMemberKeys> {
+        match &self.scope {
+            LeafScope::Group(keys) => Some(GroupMemberKeys::from_parts(
+                group_id,
+                intended_creator,
+                self.root_public_key,
+                keys.capability_public_key,
+                keys.recovery_public_key,
+                keys.member_keys_signature,
+            )),
+            LeafScope::Pairwise { .. } => None,
+        }
+    }
+
+    /// The one peer a pairwise leaf was issued for and when, or `None` for a
+    /// group leaf.
+    pub(crate) fn pairwise_peer(&self) -> Option<(MemberId, u64)> {
+        match self.scope {
+            LeafScope::Pairwise { peer, issued_at_ms } => Some((peer, issued_at_ms)),
+            LeafScope::Group(_) => None,
+        }
     }
 
     fn encode(&self) -> Vec<u8> {
-        proto::MlsLeafBinding {
+        let mut wire = proto::MlsLeafBinding {
             version: LEAF_BINDING_VERSION,
             root_public_key: self.root_public_key.to_vec(),
             binding_signature: self.binding_signature.to_vec(),
-            capability_public_key: self.capability_public_key.to_vec(),
-            recovery_public_key: self.recovery_public_key.to_vec(),
-            member_keys_signature: self.member_keys_signature.to_vec(),
+            ..Default::default()
+        };
+        match &self.scope {
+            LeafScope::Group(keys) => {
+                wire.capability_public_key = keys.capability_public_key.to_vec();
+                wire.recovery_public_key = keys.recovery_public_key.to_vec();
+                wire.member_keys_signature = keys.member_keys_signature.to_vec();
+            }
+            LeafScope::Pairwise { peer, issued_at_ms } => {
+                wire.pairwise_peer = peer.as_bytes().to_vec();
+                wire.pairwise_issued_at_ms = *issued_at_ms;
+            }
         }
-        .encode_to_vec()
+        wire.encode_to_vec()
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, Error> {
@@ -160,12 +212,30 @@ impl MlsLeafBinding {
             Error::Serialization,
         )?;
         crate::wire::check_version("MLS leaf binding", binding.version, LEAF_BINDING_VERSION)?;
+        let group_fields_empty = binding.capability_public_key.is_empty()
+            && binding.recovery_public_key.is_empty()
+            && binding.member_keys_signature.is_empty();
+        if binding.pairwise_peer.is_empty() && binding.pairwise_issued_at_ms != 0 {
+            return Err(Error::Serialization);
+        }
+        let scope = match (binding.pairwise_peer.is_empty(), group_fields_empty) {
+            (true, false) => LeafScope::Group(Box::new(GroupLeafKeys {
+                capability_public_key: SigningPublicKey::from_bytes(
+                    &binding.capability_public_key,
+                )?,
+                recovery_public_key: SigningPublicKey::from_bytes(&binding.recovery_public_key)?,
+                member_keys_signature: Signature::from_bytes(&binding.member_keys_signature)?,
+            })),
+            (false, true) => LeafScope::Pairwise {
+                peer: MemberId::from_bytes(&binding.pairwise_peer)?,
+                issued_at_ms: binding.pairwise_issued_at_ms,
+            },
+            _ => return Err(Error::Serialization),
+        };
         Ok(Self {
             root_public_key: SigningPublicKey::from_bytes(&binding.root_public_key)?,
             binding_signature: Signature::from_bytes(&binding.binding_signature)?,
-            capability_public_key: SigningPublicKey::from_bytes(&binding.capability_public_key)?,
-            recovery_public_key: SigningPublicKey::from_bytes(&binding.recovery_public_key)?,
-            member_keys_signature: Signature::from_bytes(&binding.member_keys_signature)?,
+            scope,
         })
     }
 }

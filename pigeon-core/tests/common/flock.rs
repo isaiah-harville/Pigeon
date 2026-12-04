@@ -120,7 +120,10 @@ impl Flock {
 
     fn deliver_to_invitee(&mut self, item: &wire_proto::OutboundItem) {
         let index = (0..self.invitees.len())
-            .find(|index| invitee_identity(*index).as_slice() == item.destination)
+            .find(|index| {
+                pigeon_core::mailbox_address(&invitee_identity(*index)).as_slice()
+                    == item.destination
+            })
             .unwrap();
         self.commands += 1;
         let reply = self.invitees[index]

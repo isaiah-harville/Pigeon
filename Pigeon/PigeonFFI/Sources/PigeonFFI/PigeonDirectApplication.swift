@@ -1,16 +1,18 @@
 import Foundation
 
 public struct PigeonSendDirectApplication: Equatable, Sendable {
-  public let recipientIdentity: Data
+  public let recipientMemberID: Data
   public let application: PigeonDirectApplication
   public let localOnly: Bool
+  /// This client's own version 4 card, on the first message of a message
+  /// request only.
   public let senderContactCard: Data
 
   public init(
-    recipientIdentity: Data, application: PigeonDirectApplication,
+    recipientMemberID: Data, application: PigeonDirectApplication,
     localOnly: Bool = false, senderContactCard: Data = Data()
   ) {
-    self.recipientIdentity = recipientIdentity
+    self.recipientMemberID = recipientMemberID
     self.application = application
     self.localOnly = localOnly
     self.senderContactCard = senderContactCard
@@ -60,15 +62,20 @@ public enum PigeonDirectTransportMode: Equatable, Sendable {
 }
 
 public struct PigeonDirectApplicationReceivedEvent: Equatable, Sendable {
+  /// The sender's ML-DSA-65 root key.
   public let senderIdentity: Data
+  public let senderMemberID: Data
   public let application: PigeonDirectApplication
+  /// The sender's card, on the first message of a message request only. The
+  /// core has checked its member id against the authenticated sender.
   public let senderContactCard: Data
 
   public init(
-    senderIdentity: Data, application: PigeonDirectApplication,
+    senderIdentity: Data, senderMemberID: Data, application: PigeonDirectApplication,
     senderContactCard: Data = Data()
   ) {
     self.senderIdentity = senderIdentity
+    self.senderMemberID = senderMemberID
     self.application = application
     self.senderContactCard = senderContactCard
   }

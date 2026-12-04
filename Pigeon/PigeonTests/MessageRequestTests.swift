@@ -23,11 +23,7 @@ final class MessageRequestTests: XCTestCase {
   ) throws {
     let card = try XCTUnwrap(recipient.myCard)
     XCTAssertTrue(
-      sender.addContact(
-        card.bundle, name: card.name, relayURLs: card.relayURLs,
-        prekeys: ContactPrekeyBundles(
-          chat: card.prekeyBundle, control: card.pairwiseControlPrekeyBundle),
-        admission: admission))
+      sender.addContact(card, admission: admission))
   }
 
   func testScannedContactCanBecomeOutgoingMessageRequest() throws {
@@ -45,21 +41,17 @@ final class MessageRequestTests: XCTestCase {
 
     let aliceCard = try XCTUnwrap(alice.myCard)
     XCTAssertTrue(
-      bob.addContact(
-        aliceCard.bundle, name: aliceCard.name, relayURLs: aliceCard.relayURLs,
-        prekeys: ContactPrekeyBundles(
-          chat: aliceCard.prekeyBundle, control: aliceCard.pairwiseControlPrekeyBundle),
-        admission: .verifiedInPerson))
-    let aliceOnBob = try XCTUnwrap(bob.contacts.first { $0.id == alice.myID })
+      bob.addContact(aliceCard, admission: .verifiedInPerson))
+    let aliceOnBob = try XCTUnwrap(bob.contacts.first { $0.id == alice.memberID })
 
     XCTAssertTrue(bob.beginMessageRequest(to: aliceOnBob.id))
-    XCTAssertEqual(bob.contacts.first { $0.id == alice.myID }?.requestState, .outgoing)
-    XCTAssertTrue(try XCTUnwrap(bob.contacts.first { $0.id == alice.myID }).verifiedInPerson)
+    XCTAssertEqual(bob.contacts.first { $0.id == alice.memberID }?.requestState, .outgoing)
+    XCTAssertTrue(try XCTUnwrap(bob.contacts.first { $0.id == alice.memberID }).verifiedInPerson)
     XCTAssertTrue(bob.canSendMessage(to: aliceOnBob))
 
     bob.send("Hi Alice, it is Bob", to: aliceOnBob)
 
-    let bobOnAlice = try XCTUnwrap(alice.contacts.first { $0.id == bob.myID })
+    let bobOnAlice = try XCTUnwrap(alice.contacts.first { $0.id == bob.memberID })
     XCTAssertEqual(bobOnAlice.requestState, .incoming)
     XCTAssertFalse(bobOnAlice.verifiedInPerson)
     XCTAssertEqual(
@@ -81,20 +73,20 @@ final class MessageRequestTests: XCTestCase {
     b.setMyName("Bob")
 
     try addRemoteCard(of: b, to: a)
-    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
+    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
 
     XCTAssertEqual(bOnA.requestState, .outgoing)
     XCTAssertTrue(a.canSendMessage(to: bOnA))
-    a.activeChatID = b.myID
+    a.activeChatID = b.memberID
     a.reportScreenshotTaken()
     XCTAssertNil(
-      b.contacts.first { $0.id == a.myID },
+      b.contacts.first { $0.id == a.memberID },
       "system events cannot create an incoming request")
     a.send("Hello from Alice", to: bOnA)
 
-    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.myID })
+    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.memberID })
     XCTAssertEqual(aOnB.requestState, .incoming)
-    XCTAssertEqual(b.incomingMessageRequests.map(\.id), [a.myID])
+    XCTAssertEqual(b.incomingMessageRequests.map(\.id), [a.memberID])
     XCTAssertEqual(b.messages(with: aOnB).filter { !$0.system }.map(\.text), ["Hello from Alice"])
     XCTAssertFalse(a.canSendMessage(to: bOnA))
 
@@ -114,32 +106,33 @@ final class MessageRequestTests: XCTestCase {
     a.setEphemeral(true, for: bOnA)
     a.setChatUsesBluetooth(true, for: bOnA)
     XCTAssertFalse(a.isEphemeral(bOnA), "pending requests cannot change chat persistence")
-    XCTAssertFalse(a.bluetoothChatIDs.contains(b.myID), "pending requests cannot change transport")
+    XCTAssertFalse(
+      a.bluetoothChatIDs.contains(b.memberID), "pending requests cannot change transport")
 
     b.acceptMessageRequest(from: aOnB)
     XCTAssertEqual(
-      b.contacts.first { $0.id == a.myID }?.requestState, ContactRequestState.none)
+      b.contacts.first { $0.id == a.memberID }?.requestState, ContactRequestState.none)
     XCTAssertEqual(
-      a.contacts.first { $0.id == b.myID }?.requestState, ContactRequestState.none)
+      a.contacts.first { $0.id == b.memberID }?.requestState, ContactRequestState.none)
     XCTAssertTrue(a.canSendMessage(to: bOnA))
     XCTAssertEqual(
-      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.identity == b.myID }?
+      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == b.memberID }?
         .relationship,
       .contact)
     a.setEphemeral(true, for: bOnA)
     XCTAssertEqual(
-      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.identity == b.myID }?
+      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == b.memberID }?
         .relationship,
       .contact)
     a.setChatUsesBluetooth(true, for: bOnA)
     XCTAssertTrue(a.isEphemeral(bOnA), "accepted chats can enable ephemeral mode")
-    XCTAssertTrue(a.bluetoothChatIDs.contains(b.myID), "accepted chats can switch transport")
+    XCTAssertTrue(a.bluetoothChatIDs.contains(b.memberID), "accepted chats can switch transport")
     XCTAssertEqual(
-      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.identity == b.myID }?
+      try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == b.memberID }?
         .relationship,
       .contact)
     XCTAssertEqual(
-      try b.coreClient?.stateSnapshot().pairwiseContacts.first { $0.identity == a.myID }?
+      try b.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == a.memberID }?
         .relationship,
       .contact)
     a.shareRelay(sharedRelay, with: bOnA)
@@ -165,17 +158,17 @@ final class MessageRequestTests: XCTestCase {
       seed: randomSeed(), key: keyB, file: "requests-order-b.store", bus: bus)
 
     try addRemoteCard(of: recipient, to: sender)
-    let contact = try XCTUnwrap(sender.contacts.first { $0.id == recipient.myID })
+    let contact = try XCTUnwrap(sender.contacts.first { $0.id == recipient.memberID })
     XCTAssertFalse(
-      recipient.contacts.first { $0.id == sender.myID }?.introductionReceived ?? false)
+      recipient.contacts.first { $0.id == sender.memberID }?.introductionReceived ?? false)
     sender.send("One-sided hello", to: contact)
 
     XCTAssertTrue(recipient.isPersistenceHealthy)
     XCTAssertTrue(
-      recipient.contacts.first { $0.id == sender.myID }?.introductionReceived ?? false)
+      recipient.contacts.first { $0.id == sender.memberID }?.introductionReceived ?? false)
     XCTAssertEqual(
-      recipient.contacts.first { $0.id == sender.myID }?.requestState, .incoming)
-    let receivedContact = try XCTUnwrap(recipient.contacts.first { $0.id == sender.myID })
+      recipient.contacts.first { $0.id == sender.memberID }?.requestState, .incoming)
+    let receivedContact = try XCTUnwrap(recipient.contacts.first { $0.id == sender.memberID })
     XCTAssertEqual(recipient.messages(with: receivedContact).last?.text, "One-sided hello")
   }
 
@@ -192,22 +185,22 @@ final class MessageRequestTests: XCTestCase {
     let b = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
 
     try addRemoteCard(of: b, to: a)
-    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
-    a.applyEphemeral(true, for: b.myID, announce: false)
+    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
+    a.applyEphemeral(true, for: b.memberID, announce: false)
     a.sendEphemeralState(to: bOnA)
-    XCTAssertNil(b.contacts.first { $0.id == a.myID })
+    XCTAssertNil(b.contacts.first { $0.id == a.memberID })
 
-    b.applyEphemeral(true, for: a.myID, announce: false)
+    b.applyEphemeral(true, for: a.memberID, announce: false)
     a.send("first introduction", to: bOnA)
-    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.myID })
+    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.memberID })
     XCTAssertTrue(b.isEphemeral(aOnB), "the recipient's local setting remains active")
     XCTAssertTrue(b.isPersistenceHealthy)
-    XCTAssertTrue(b.contacts.first { $0.id == a.myID }?.introductionReceived ?? false)
+    XCTAssertTrue(b.contacts.first { $0.id == a.memberID }?.introductionReceived ?? false)
     XCTAssertEqual(b.messages(with: aOnB).filter { !$0.system }.count, 1)
 
     bus.disconnect(b.myID)
     let relaunched = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
-    let restored = try XCTUnwrap(relaunched.contacts.first { $0.id == a.myID })
+    let restored = try XCTUnwrap(relaunched.contacts.first { $0.id == a.memberID })
     XCTAssertTrue(relaunched.messages(with: restored).isEmpty)
 
     let forgedExtra = ChatMessage(mine: true, text: "second introduction", pending: true)
@@ -228,13 +221,13 @@ final class MessageRequestTests: XCTestCase {
     let b = try launchSession(seed: randomSeed(), key: keyB, file: fileB, bus: bus)
 
     try addRemoteCard(of: b, to: a)
-    a.acceptOutgoingRequest(from: b.myID)
+    a.acceptOutgoingRequest(from: b.memberID)
     XCTAssertEqual(
-      a.contacts.first { $0.id == b.myID }?.requestState, ContactRequestState.none)
+      a.contacts.first { $0.id == b.memberID }?.requestState, ContactRequestState.none)
 
     bus.disconnect(a.myID)
     let relaunched = try launchSession(seed: seedA, key: keyA, file: fileA, bus: bus)
-    XCTAssertEqual(relaunched.contacts.first { $0.id == b.myID }?.requestState, .outgoing)
+    XCTAssertEqual(relaunched.contacts.first { $0.id == b.memberID }?.requestState, .outgoing)
   }
 
   func testIncomingRequestQuarantineIsBoundedAndExpiredEntriesArePurged() throws {
@@ -249,15 +242,15 @@ final class MessageRequestTests: XCTestCase {
       file: "requests-quarantine-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
     let expired = Contact(
-      bundle: card.bundle, displayName: "Expired", relayURLs: card.relayURLs,
-      prekeyBundle: card.prekeyBundle, verifiedInPerson: false, requestState: .incoming,
+      card: card.card, displayName: "Expired", relayURLs: card.relayURLs,
+      verifiedInPerson: false, requestState: .incoming,
       requestCreatedAt: Date().addingTimeInterval(-SessionManager.incomingRequestLifetime - 1))
     local.contacts.append(expired)
     XCTAssertTrue(local.persist())
 
     bus.disconnect(local.myID)
     let relaunched = try launchSession(seed: localSeed, key: key, file: file, bus: bus)
-    XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.myID })
+    XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.memberID })
   }
 
   func testIncomingRequestRelaysRemainInactiveUntilAcceptance() throws {
@@ -271,14 +264,14 @@ final class MessageRequestTests: XCTestCase {
     let card = try XCTUnwrap(remote.myCard)
     local.contacts.append(
       Contact(
-        bundle: card.bundle, displayName: "Requester",
+        card: card.card, displayName: "Requester",
         relayURLs: [try XCTUnwrap(URL(string: "wss://relay.example"))],
-        prekeyBundle: card.prekeyBundle, verifiedInPerson: false,
+        verifiedInPerson: false,
         requestState: .incoming, requestCreatedAt: Date()))
 
     XCTAssertTrue(local.relayEligibleContactIDs.isEmpty)
     local.contacts[0].requestState = .none
-    XCTAssertEqual(local.relayEligibleContactIDs, [remote.myID])
+    XCTAssertEqual(local.relayEligibleContactIDs, [remote.memberID])
   }
 
   func testPreIntroductionStageIsShortLivedAndUserClearable() throws {
@@ -292,7 +285,7 @@ final class MessageRequestTests: XCTestCase {
     let card = try XCTUnwrap(remote.myCard)
     local.contacts.append(
       Contact(
-        bundle: card.bundle, displayName: "Pending", prekeyBundle: card.prekeyBundle,
+        card: card.card, displayName: "Pending",
         verifiedInPerson: false, requestState: .incoming,
         requestCreatedAt: Date().addingTimeInterval(
           -SessionManager.preIntroductionLifetime - 1)))
@@ -302,7 +295,7 @@ final class MessageRequestTests: XCTestCase {
 
     local.contacts.append(
       Contact(
-        bundle: card.bundle, displayName: "Pending", prekeyBundle: card.prekeyBundle,
+        card: card.card, displayName: "Pending",
         verifiedInPerson: false, requestState: .incoming, requestCreatedAt: Date()))
     XCTAssertEqual(local.stagedIncomingRequestCount, 1)
     local.clearStagedIncomingRequests()

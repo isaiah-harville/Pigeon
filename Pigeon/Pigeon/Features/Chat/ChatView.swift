@@ -246,7 +246,7 @@ extension ChatView {
     let card: ContactCard
 
     private var alreadyAdded: Bool {
-      session.contacts.contains { $0.id == card.bundle.identityKey }
+      session.contacts.contains { $0.id == card.memberID }
     }
 
     var body: some View {
@@ -256,11 +256,7 @@ extension ChatView {
         Text(card.name.isEmpty ? "Unnamed" : card.name)
           .font(.headline)
         Button(alreadyAdded ? "In Contacts" : "Add Contact") {
-          _ = session.addContact(
-            card.bundle, name: card.name, relayURLs: card.relayURLs,
-            prekeys: ContactPrekeyBundles(
-              chat: card.prekeyBundle, control: card.pairwiseControlPrekeyBundle),
-            admission: .outgoingRequest)
+          _ = session.addContact(card, admission: .outgoingRequest)
         }
         .buttonStyle(.bordered)
         .disabled(alreadyAdded)

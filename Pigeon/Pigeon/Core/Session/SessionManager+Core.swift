@@ -41,11 +41,11 @@ extension SessionManager {
     let selected = memberIDs.compactMap { memberID in
       contacts.first { $0.id == memberID && $0.requestState == .none }
     }
-    guard selected.count == memberIDs.count,
-      selected.allSatisfy({ contact in
-        contact.pairwiseControlPrekeyBundle != nil
-          && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
-      })
+    let memberIdentities = selected.compactMap { contact in
+      contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty
+        ? contact.rootIdentity : nil
+    }
+    guard selected.count == memberIDs.count, memberIdentities.count == memberIDs.count
     else { throw GroupCreationError.unreachableMember }
 
     let coordinatorKey = try await resolveGroupCoordinatorKey(relayURL)
@@ -58,7 +58,7 @@ extension SessionManager {
         body: .createGroup(
           PigeonCreateGroup(
             name: name,
-            memberIdentities: memberIDs.sorted { $0.lexicographicallyPrecedes($1) },
+            memberIdentities: memberIdentities.sorted { $0.lexicographicallyPrecedes($1) },
             relayURL: relayURL.absoluteString,
             meshEnabled: false,
             coordinatorPublicKey: coordinatorKey))))
@@ -131,44 +131,49 @@ extension SessionManager {
     return transport
   }
 
+  /// Registers app contacts the core does not know, so the two never disagree
+  /// about who has a chat.
   func registerPairwiseContacts() throws {
-    for contact in contacts where contact.requestState != .incoming {
-      try registerPairwiseContactIfAvailable(contact)
+    guard let coreClient else { throw PlatformError.Unavailable }
+    let known = Set(try coreClient.stateSnapshot().pairwiseContacts.map(\.memberID))
+    for contact in contacts where contact.requestState != .incoming && !known.contains(contact.id) {
+      try registerPairwiseContact(contact)
     }
   }
 
-  func registerPairwiseContactIfAvailable(_ contact: Contact) throws {
-    guard let prekey = contact.pairwiseControlPrekeyBundle else { return }
+  /// Each registration is its own command: after a removal the same card must
+  /// register again and send a fresh KeyPackage.
+  func registerPairwiseContact(_ contact: Contact) throws {
     let relayURL = (contact.preferredRelayURL ?? contact.relayURLs.first)?.absoluteString ?? ""
-    let transcript = contact.id + prekey.encoded + Data(relayURL.utf8)
-    let commandID = Data(SHA256.hash(data: transcript)).hexEncoded
     try executeCore(
       PigeonCoreCommand(
-        id: "register-pairwise-contact:\(commandID)",
+        id: "register-pairwise-contact:\(UUID().uuidString.lowercased())",
         body: .registerPairwiseContact(
           PigeonRegisterPairwiseContact(
-            prekeyBundle: prekey.encoded,
+            contactCard: contact.card.encoded,
             relayURL: relayURL,
             relationship: contact.requestState == .outgoing ? .outgoingRequest : .contact))))
   }
 
   func setCorePairwiseRelationship(
-    _ relationship: PigeonPairwiseRelationship, for identity: Data
+    _ relationship: PigeonPairwiseRelationship, for memberID: Data
   ) throws {
     try executeCore(
       PigeonCoreCommand(
         id: "set-pairwise-relationship:\(UUID().uuidString.lowercased())",
         body: .setPairwiseRelationship(
-          PigeonSetPairwiseRelationship(identity: identity, relationship: relationship))))
+          PigeonSetPairwiseRelationship(memberID: memberID, relationship: relationship))))
   }
 
-  func removeCorePairwiseContact(_ identity: Data) {
+  func removeCorePairwiseContact(_ memberID: Data) {
     guard coreClient != nil else { return }
     do {
       try executeCore(
         PigeonCoreCommand(
-          id: "remove-pairwise-contact:\(identity.hexEncoded):\(UUID().uuidString.lowercased())",
-          body: .removePairwiseContact(identity: identity)))
+          id: Self.coreCommandID(
+            "remove-pairwise-contact",
+            "\(memberID.hexEncoded):\(UUID().uuidString.lowercased())"),
+          body: .removePairwiseContact(memberID: memberID)))
     } catch {
       note(.persistenceFailed)
     }
@@ -209,10 +214,13 @@ extension SessionManager {
     let sendersWithPendingEvents = Set(
       snapshot.pendingEvents.compactMap { event -> Data? in
         guard case .directApplicationReceived(let direct) = event.body else { return nil }
-        return direct.senderIdentity
+        return direct.senderMemberID
       })
     for state in snapshot.pairwiseContacts {
-      guard let index = contacts.firstIndex(where: { $0.id == state.identity }) else { continue }
+      guard let index = contacts.firstIndex(where: { $0.id == state.memberID }) else { continue }
+      if !state.identity.isEmpty, contacts[index].rootIdentity != state.identity {
+        contacts[index].rootIdentity = state.identity
+      }
       switch state.relationship {
       case .contact:
         contacts[index].requestState = .none
@@ -225,13 +233,10 @@ extension SessionManager {
       case .unknown:
         continue
       }
-      if !sendersWithPendingEvents.contains(state.identity) {
+      if !sendersWithPendingEvents.contains(state.memberID) {
         contacts[index].introductionReceived = state.introductionReceived
         contacts[index].introductionSent = state.introductionSent
       }
-    }
-    if pairwisePrekeyBundleBytes != snapshot.pairwisePrekeyBundle {
-      pairwisePrekeyBundleBytes = snapshot.pairwisePrekeyBundle
     }
     coreSnapshotGeneration = snapshot.checkpointGeneration
   }

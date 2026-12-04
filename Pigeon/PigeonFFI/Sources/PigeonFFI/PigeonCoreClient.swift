@@ -19,13 +19,11 @@ public struct PigeonCoreCommand: Equatable, Sendable {
     case decideGroupInviteRequest(PigeonDecideGroupInviteRequest)
     case applyGroupInviteReply(PigeonApplyGroupInviteReply)
     case refreshGroupInvites(PigeonRefreshGroupInvites)
-    case ensurePairwiseAccount
     case registerPairwiseContact(PigeonRegisterPairwiseContact)
     case sendPairwiseControl(PigeonSendPairwiseControl)
     case sendDirectApplication(PigeonSendDirectApplication)
     case setPairwiseRelationship(PigeonSetPairwiseRelationship)
-    case removePairwiseContact(identity: Data)
-    case migrateLegacyPairwiseState(PigeonLegacyPairwiseMigration)
+    case removePairwiseContact(memberID: Data)
   }
 
   public let id: String
@@ -169,9 +167,6 @@ public struct PigeonCoreSnapshot: Equatable, Sendable {
   public let groups: [PigeonGroupState]
   public let pendingOutbound: [PigeonCoreOutboundItem]
   public let pendingEvents: [PigeonCoreEvent]
-  /// Verified public bundle for async pairwise establishment. Empty until the
-  /// matching core-owned account has been durably initialized.
-  public let pairwisePrekeyBundle: Data
   public let pairwiseContacts: [PigeonPairwiseContactState]
   public let groupInvites: [PigeonGroupInviteState]
   public let groupInviteJoins: [PigeonGroupInviteJoinState]
@@ -181,7 +176,6 @@ public struct PigeonCoreSnapshot: Equatable, Sendable {
     groups: [PigeonGroupState],
     pendingOutbound: [PigeonCoreOutboundItem] = [],
     pendingEvents: [PigeonCoreEvent] = [],
-    pairwisePrekeyBundle: Data = Data(),
     pairwiseContacts: [PigeonPairwiseContactState] = [],
     groupInvites: [PigeonGroupInviteState] = [],
     groupInviteJoins: [PigeonGroupInviteJoinState] = []
@@ -190,7 +184,6 @@ public struct PigeonCoreSnapshot: Equatable, Sendable {
     self.groups = groups
     self.pendingOutbound = pendingOutbound
     self.pendingEvents = pendingEvents
-    self.pairwisePrekeyBundle = pairwisePrekeyBundle
     self.pairwiseContacts = pairwiseContacts
     self.groupInvites = groupInvites
     self.groupInviteJoins = groupInviteJoins

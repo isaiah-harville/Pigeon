@@ -1,62 +1,60 @@
 import Foundation
 import PigeonFFI
 
-struct ContactCard {
-  let name: String
-  let bundle: PigeonIdentityBundle
-  let relayURLs: [URL]
-  let relaySignature: Data
-  let prekeyBundle: PigeonPrekeyBundle?
-  /// Public prekey for core-owned group bootstrap controls. It is distinct from
-  /// the legacy chat prekey so migration cannot route ordinary messages to the
-  /// wrong ratchet implementation.
-  let pairwiseControlPrekeyBundle: PigeonPrekeyBundle?
+enum ContactCardError: Error, Equatable {
+  case invalid
+  /// A card from before post-quantum Pigeon. The owner must share a new one.
+  case legacy
+}
 
-  private static let version: UInt8 = 0x03
+/// The QR or link payload two people exchange to start a chat: a version 4
+/// card naming its owner by member id. It is unsigned; the core checks the
+/// member id when the owner's root key first arrives in the chat.
+struct ContactCard: Equatable {
+  let card: PigeonContactCard
+  let relayURLs: [URL]
+
+  var name: String { card.name }
+  var memberID: Data { card.memberID }
+  var mailboxAddress: Data { card.mailboxAddress }
+
   private static let shareScheme = "https"
   private static let shareHost = "pigeonwire.app"
   private static let sharePath = "/contact"
   private static let legacyShareScheme = "pigeon"
   private static let legacyShareHost = "contact"
-  static let maximumRelayCount = 8
   nonisolated private static let maximumRelayURLLength = 2_048
 
-  init(
-    name: String, bundle: PigeonIdentityBundle, relayURLs: [URL], relaySignature: Data,
-    prekeyBundle: PigeonPrekeyBundle?
-  ) {
-    self.init(
-      name: name, bundle: bundle, relayURLs: relayURLs, relaySignature: relaySignature,
-      prekeyBundle: prekeyBundle, pairwiseControlPrekeyBundle: nil)
+  init(card: PigeonContactCard) {
+    self.card = card
+    self.relayURLs = card.relayURLs.compactMap(URL.init(string:)).filter(Self.isValidRelayURL)
   }
 
-  init(
-    name: String, bundle: PigeonIdentityBundle, relayURLs: [URL], relaySignature: Data,
-    prekeyBundle: PigeonPrekeyBundle?, pairwiseControlPrekeyBundle: PigeonPrekeyBundle?
-  ) {
-    self.name = name
-    self.bundle = bundle
-    self.relayURLs = relayURLs
-    self.relaySignature = relaySignature
-    self.prekeyBundle = prekeyBundle
-    self.pairwiseControlPrekeyBundle = pairwiseControlPrekeyBundle
+  init(bytes: Data) throws(ContactCardError) {
+    do {
+      self.init(card: try PigeonContactCard(decoding: bytes))
+    } catch PigeonError.LegacyContactCard {
+      throw .legacy
+    } catch {
+      throw .invalid
+    }
   }
 
-  /// The canonical bytes signed/verified for a set of relay URLs.
-  static func relayPayload(_ urls: [URL]) -> Data {
-    Data(urls.map(\.absoluteString).joined(separator: "\n").utf8)
+  /// Parses a scanned QR payload, a pasted code, or a share link.
+  init(parsing string: String) throws(ContactCardError) {
+    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+    let encoded = Self.cardPayload(from: trimmed) ?? trimmed
+    guard let raw = Data(base64Encoded: Self.base64Standard(encoded)) else { throw .invalid }
+    try self.init(bytes: raw)
+  }
+
+  init?(scanned string: String) {
+    guard let card = try? ContactCard(parsing: string) else { return nil }
+    self = card
   }
 
   func encoded() -> String {
-    let payload = PigeonContactCardPayload(
-      version: UInt32(Self.version),
-      identityBundle: bundle.encoded,
-      name: name,
-      relayURLs: relayURLs.map(\.absoluteString),
-      relaySignature: relaySignature,
-      prekeyBundle: prekeyBundle?.encoded ?? Data(),
-      pairwiseControlPrekeyBundle: pairwiseControlPrekeyBundle?.encoded ?? Data())
-    return (try? encodeContactCardPayload(payload).base64EncodedString()) ?? ""
+    card.encoded.base64EncodedString()
   }
 
   var shareURL: URL? {
@@ -72,53 +70,6 @@ struct ContactCard {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.utf8.count >= 32
       && !trimmed.unicodeScalars.contains { CharacterSet.whitespacesAndNewlines.contains($0) }
-  }
-
-  init?(scanned string: String) {
-    let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-    let encoded = Self.cardPayload(from: trimmed) ?? trimmed
-    guard let raw = Data(base64Encoded: Self.base64Standard(encoded)),
-      let payload = try? decodeContactCardPayload(raw),
-      payload.version == UInt32(Self.version),
-      let bundle = try? PigeonIdentityBundle(decoding: payload.identityBundle)
-    else {
-      return nil
-    }
-    self.bundle = bundle
-
-    self.name = payload.name
-
-    let parsedRelayURLs = payload.relayURLs.compactMap(URL.init(string:))
-    let relaysAreValid =
-      payload.relayURLs.count <= Self.maximumRelayCount
-      && parsedRelayURLs.count == payload.relayURLs.count
-      && parsedRelayURLs.allSatisfy(Self.isValidRelayURL)
-    let urlField = Self.relayPayload(parsedRelayURLs)
-    if relaysAreValid, !payload.relaySignature.isEmpty,
-      let identity = try? IdentityPublicKey(rawRepresentation: bundle.identityKey),
-      identity.isValidSignature(payload.relaySignature, for: urlField)
-    {
-      self.relayURLs = parsedRelayURLs
-      self.relaySignature = payload.relaySignature
-    } else {
-      self.relayURLs = []
-      self.relaySignature = Data()
-    }
-
-    // Honour the prekey bundle only if internally valid (self-signed) and bound
-    // to the *same* identity as this card, so a tampered card can at worst deny
-    // async delivery, never redirect trust.
-    self.prekeyBundle = Self.boundPrekey(payload.prekeyBundle, identity: bundle.identityKey)
-    self.pairwiseControlPrekeyBundle = Self.boundPrekey(
-      payload.pairwiseControlPrekeyBundle, identity: bundle.identityKey)
-  }
-
-  private static func boundPrekey(_ encoded: Data, identity: Data) -> PigeonPrekeyBundle? {
-    guard !encoded.isEmpty,
-      let parsed = try? PigeonPrekeyBundle(decoding: encoded),
-      parsed.identityKey == identity
-    else { return nil }
-    return parsed
   }
 
   nonisolated private static func isValidRelayURL(_ url: URL) -> Bool {

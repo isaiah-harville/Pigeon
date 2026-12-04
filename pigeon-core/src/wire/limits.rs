@@ -1,16 +1,21 @@
 //! Named protocol resource limits. These are checked before expensive crypto.
 
 pub const PROTOCOL_VERSION: u32 = 2;
-pub(crate) const PAIRWISE_PAYLOAD_VERSION: u32 = 2;
+/// The sealed client checkpoint format. Version 3 holds 1:1 chats as MLS
+/// groups; a version 2 checkpoint held Olm state and is refused.
+pub const CHECKPOINT_VERSION: u32 = 3;
+pub(crate) const PAIRWISE_PAYLOAD_VERSION: u32 = 3;
 pub const MAX_DIRECT_MESSAGE_BYTES: usize = 64 * 1024;
 pub const MAX_DIRECT_REACTION_BYTES: usize = 128;
 pub const MAX_DIRECT_RELAY_URLS: usize = 8;
-pub const MAX_CONTACT_CARD_BYTES: usize = 64 * 1024;
+/// A contact card must fit a level-M QR code with room to spare.
+pub const MAX_CONTACT_CARD_BYTES: usize = 600;
+pub const MEMBER_ID_BYTES: usize = 48;
+pub const MAILBOX_ADDRESS_BYTES: usize = 32;
 pub(crate) const MAX_GROUP_INVITE_TICKET_BYTES: usize = 8 * 1024;
 pub(crate) const MAX_GROUP_INVITE_INTENT_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_GROUP_INVITE_CIPHERTEXT_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_GROUP_INVITE_REPLY_BYTES: usize = 32 * 1024;
-pub const LEGACY_PAIRWISE_MIGRATION_VERSION: u32 = 1;
 pub const MAX_INCOMING_MESSAGE_REQUESTS: usize = 50;
 pub const IDENTITY_KEY_BYTES: usize = crate::identity::SIGNING_PUBLIC_KEY_BYTES;
 pub const GROUP_ID_BYTES: usize = 32;

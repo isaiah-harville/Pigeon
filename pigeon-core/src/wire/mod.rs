@@ -6,8 +6,6 @@ use crate::Error;
 
 pub use limits::*;
 
-pub(crate) const CONTACT_CARD_VERSION: u32 = 3;
-
 #[allow(dead_code)]
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/pigeon.wire.v1.rs"));
@@ -221,39 +219,8 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::InvalidKey);
             }
         }
-        proto::client_command::Body::EnsurePairwiseAccount(_) => {}
-        proto::client_command::Body::MigrateLegacyPairwiseState(migration) => {
-            check_version(
-                "legacy pairwise migration",
-                migration.format_version,
-                LEGACY_PAIRWISE_MIGRATION_VERSION,
-            )?;
-            check_bytes(
-                migration.account_state.len(),
-                MAX_MLS_OBJECT_BYTES,
-                "legacy pairwise account state",
-            )?;
-            if migration.account_state.is_empty() || migration.fallback_key.len() != 32 {
-                return Err(Error::MalformedBundle);
-            }
-            check_count(
-                migration.sessions.len(),
-                MAX_PENDING_OUTBOUND_ENTRIES,
-                "legacy pairwise sessions",
-            )?;
-            for session in &migration.sessions {
-                if session.remote_identity.len() != IDENTITY_KEY_BYTES || session.state.is_empty() {
-                    return Err(Error::MalformedBundle);
-                }
-                check_bytes(
-                    session.state.len(),
-                    MAX_MLS_OBJECT_BYTES,
-                    "legacy pairwise session state",
-                )?;
-            }
-        }
         proto::client_command::Body::SendDirectApplication(send) => {
-            if send.recipient_identity.len() != IDENTITY_KEY_BYTES {
+            if send.recipient_member_id.len() != MEMBER_ID_BYTES {
                 return Err(Error::InvalidKey);
             }
             validate_direct_application(send.application.as_ref().ok_or(Error::MalformedBundle)?)?;
@@ -275,12 +242,12 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
         proto::client_command::Body::RegisterPairwiseContact(register) => {
             check_bytes(
-                register.prekey_bundle.len(),
-                MAX_MLS_OBJECT_BYTES,
-                "pairwise prekey bundle",
+                register.contact_card.len(),
+                MAX_CONTACT_CARD_BYTES,
+                "contact card bytes",
             )?;
             check_bytes(register.relay_url.len(), MAX_RELAY_URL_BYTES, "relay url")?;
-            if register.prekey_bundle.is_empty() {
+            if register.contact_card.is_empty() {
                 return Err(Error::MalformedBundle);
             }
             match proto::PairwiseRelationship::try_from(register.relationship)
@@ -295,7 +262,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
             }
         }
         proto::client_command::Body::SetPairwiseRelationship(set) => {
-            if set.identity.len() != IDENTITY_KEY_BYTES {
+            if set.member_id.len() != MEMBER_ID_BYTES {
                 return Err(Error::InvalidKey);
             }
             match proto::PairwiseRelationship::try_from(set.relationship)
@@ -310,7 +277,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
             }
         }
         proto::client_command::Body::RemovePairwiseContact(remove) => {
-            if remove.identity.len() != IDENTITY_KEY_BYTES {
+            if remove.member_id.len() != MEMBER_ID_BYTES {
                 return Err(Error::InvalidKey);
             }
         }

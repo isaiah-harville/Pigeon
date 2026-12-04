@@ -2,7 +2,7 @@
 
 `pigeon` is a terminal client for Pigeon. It sends and receives end-to-end-encrypted
 direct messages over Pigeon relays and interoperates with the iPhone app. It uses the
-same messaging core (`pigeon-core`, Olm via the audited `vodozemac` crate), the same
+same messaging core (`pigeon-core`, where each 1:1 chat is a two-member MLS group), the same
 contact cards and safety numbers, and the same relay mailbox protocol.
 
 It does direct messages only. The Bluetooth/Wi-Fi mesh and MLS group chats stay on the
@@ -47,7 +47,7 @@ relays.
 ## Storage and security
 
 - Everything lives in `~/.pigeon` (override with `--home` or `PIGEON_HOME`), owner-only.
-- The identity seed, the core checkpoint (Olm account and ratchets), and message
+- The identity seeds, the core checkpoint (MLS chat state), and message
   history are sealed with XChaCha20-Poly1305 under a key derived from your
   passphrase with Argon2id (64 MiB, 3 passes). Each file binds its purpose as
   associated data, and writes are atomic and fsynced.

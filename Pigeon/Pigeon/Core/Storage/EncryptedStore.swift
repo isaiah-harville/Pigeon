@@ -10,11 +10,11 @@ enum EncryptedStoreError: Error {
 
 struct PersistedContact: Codable {
   var name: String
-  var bundle: Data
+  /// The contact's encoded version 4 card. Nil for a contact stored before
+  /// post-quantum Pigeon, which cannot be carried forward.
+  var contactCard: Data?
   var relayURLs: [String]
   var preferredRelayURL: String?
-  var prekeyBundle: Data?
-  var pairwiseControlPrekeyBundle: Data?
   var verifiedInPerson: Bool
   var requestState: ContactRequestState?
   var introductionSent: Int?
@@ -24,21 +24,19 @@ struct PersistedContact: Codable {
 
 extension PersistedContact {
   private enum CodingKeys: String, CodingKey {
-    case name, bundle, relayURLs, preferredRelayURL, prekeyBundle, pairwiseControlPrekeyBundle
+    case name, contactCard, relayURLs, preferredRelayURL
     case verifiedInPerson, requestState, introductionSent, introductionReceived, requestCreatedAt
   }
 
   /// Stores written before in-person verification was recorded lack
   /// `verifiedInPerson`; those contacts read as unverified so trust fails closed.
+  /// Stores written before post-quantum Pigeon lack `contactCard`.
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     name = try values.decode(String.self, forKey: .name)
-    bundle = try values.decode(Data.self, forKey: .bundle)
+    contactCard = try values.decodeIfPresent(Data.self, forKey: .contactCard)
     relayURLs = try values.decodeIfPresent([String].self, forKey: .relayURLs) ?? []
     preferredRelayURL = try values.decodeIfPresent(String.self, forKey: .preferredRelayURL)
-    prekeyBundle = try values.decodeIfPresent(Data.self, forKey: .prekeyBundle)
-    pairwiseControlPrekeyBundle =
-      try values.decodeIfPresent(Data.self, forKey: .pairwiseControlPrekeyBundle)
     verifiedInPerson =
       try values.decodeIfPresent(Bool.self, forKey: .verifiedInPerson) ?? false
     requestState = try values.decodeIfPresent(ContactRequestState.self, forKey: .requestState)

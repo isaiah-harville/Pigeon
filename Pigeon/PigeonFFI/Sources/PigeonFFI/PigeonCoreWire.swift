@@ -230,6 +230,7 @@ extension PigeonCoreEvent {
       body = .directApplicationReceived(
         PigeonDirectApplicationReceivedEvent(
           senderIdentity: event.senderIdentity,
+          senderMemberID: event.senderMemberID,
           application: try PigeonDirectApplication(proto: event.application),
           senderContactCard: event.senderContactCard))
     case nil:

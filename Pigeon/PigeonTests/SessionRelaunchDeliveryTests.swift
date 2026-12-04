@@ -25,12 +25,13 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
       seed: receiverSeed, key: receiverKey, file: receiverFile, bus: bus)
     try exchangeCards(sender, try XCTUnwrap(receiver))
     let receiverID = try XCTUnwrap(receiver).myID
-    let receiverOnSender = try XCTUnwrap(sender.contacts.first { $0.id == receiverID })
+    let receiverMemberID = try XCTUnwrap(receiver).memberID
+    let receiverOnSender = try XCTUnwrap(sender.contacts.first { $0.id == receiverMemberID })
 
     sender.send("before termination", to: receiverOnSender)
     XCTAssertEqual(
       try XCTUnwrap(receiver).messages(
-        with: try XCTUnwrap(receiver?.contacts.first { $0.id == sender.myID })
+        with: try XCTUnwrap(receiver?.contacts.first { $0.id == sender.memberID })
       ).last?.text,
       "before termination")
 
@@ -41,7 +42,7 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
     let relaunched = try launchSession(
       seed: receiverSeed, key: receiverKey, file: receiverFile, bus: bus)
     let senderOnReceiver = try XCTUnwrap(
-      relaunched.contacts.first { $0.id == sender.myID })
+      relaunched.contacts.first { $0.id == sender.memberID })
     XCTAssertEqual(relaunched.messages(with: senderOnReceiver).last?.text, "while terminated")
     XCTAssertTrue(bus.dispositions.allSatisfy { $0 == .consumed })
   }
@@ -49,17 +50,7 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
   private func exchangeCards(_ first: SessionManager, _ second: SessionManager) throws {
     let firstCard = try XCTUnwrap(first.myCard)
     let secondCard = try XCTUnwrap(second.myCard)
-    XCTAssertTrue(
-      first.addContact(
-        secondCard.bundle, name: "Second", relayURLs: [],
-        prekeys: ContactPrekeyBundles(
-          chat: secondCard.prekeyBundle, control: secondCard.pairwiseControlPrekeyBundle),
-        admission: .verifiedInPerson))
-    XCTAssertTrue(
-      second.addContact(
-        firstCard.bundle, name: "First", relayURLs: [],
-        prekeys: ContactPrekeyBundles(
-          chat: firstCard.prekeyBundle, control: firstCard.pairwiseControlPrekeyBundle),
-        admission: .verifiedInPerson))
+    XCTAssertTrue(first.addContact(secondCard, admission: .verifiedInPerson))
+    XCTAssertTrue(second.addContact(firstCard, admission: .verifiedInPerson))
   }
 }

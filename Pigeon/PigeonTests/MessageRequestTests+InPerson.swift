@@ -15,19 +15,19 @@ extension MessageRequestTests {
     let b = try launchFresh(
       seed: randomSeed(), key: keyB, file: "requests-rescan-b.store", bus: bus)
     try addRemoteCard(of: b, to: a)
-    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
+    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
     a.send("Hello from Alice", to: bOnA)
-    XCTAssertEqual(b.contacts.first { $0.id == a.myID }?.requestState, .incoming)
+    XCTAssertEqual(b.contacts.first { $0.id == a.memberID }?.requestState, .incoming)
 
     try addCard(of: a, to: b, admission: .verifiedInPerson)
 
-    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.myID })
+    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.memberID })
     XCTAssertEqual(aOnB.requestState, .none)
     XCTAssertTrue(b.canSendMessage(to: aOnB))
     b.send("Hi Alice", to: aOnB)
     XCTAssertEqual(a.messages(with: bOnA).last { !$0.system }?.text, "Hi Alice")
     XCTAssertEqual(
-      a.contacts.first { $0.id == b.myID }?.requestState, ContactRequestState.none)
+      a.contacts.first { $0.id == b.memberID }?.requestState, ContactRequestState.none)
     a.send("Glad we met", to: bOnA)
     XCTAssertEqual(b.messages(with: aOnB).last { !$0.system }?.text, "Glad we met")
   }
@@ -42,16 +42,16 @@ extension MessageRequestTests {
       seed: randomSeed(), key: keyB, file: "requests-scanned-us-b.store", bus: bus)
     try addCard(of: a, to: b, admission: .verifiedInPerson)
     try addRemoteCard(of: b, to: a)
-    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
+    let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
 
     a.send("Hello from Alice", to: bOnA)
 
-    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.myID })
+    let aOnB = try XCTUnwrap(b.contacts.first { $0.id == a.memberID })
     XCTAssertEqual(b.messages(with: aOnB).last { !$0.system }?.text, "Hello from Alice")
     b.send("Hi Alice", to: aOnB)
     XCTAssertEqual(a.messages(with: bOnA).last { !$0.system }?.text, "Hi Alice")
     XCTAssertEqual(
-      a.contacts.first { $0.id == b.myID }?.requestState, ContactRequestState.none)
+      a.contacts.first { $0.id == b.memberID }?.requestState, ContactRequestState.none)
   }
 }
 // swiftlint:enable identifier_name

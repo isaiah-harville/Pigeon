@@ -27,36 +27,31 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     recipient.setMyName("Recipient")
 
     let recipientCard = try XCTUnwrap(recipient.myCard)
-    XCTAssertTrue(
-      sender.addContact(
-        recipientCard.bundle, name: recipientCard.name, relayURLs: recipientCard.relayURLs,
-        prekeys: ContactPrekeyBundles(
-          chat: recipientCard.prekeyBundle,
-          control: recipientCard.pairwiseControlPrekeyBundle),
-        admission: .outgoingRequest))
-    let recipientOnSender = try XCTUnwrap(sender.contacts.first { $0.id == recipient.myID })
+    XCTAssertTrue(sender.addContact(recipientCard, admission: .outgoingRequest))
+    let recipientOnSender = try XCTUnwrap(
+      sender.contacts.first { $0.id == recipient.memberID })
 
     sender.send("First contact", to: recipientOnSender)
-    try deliverPending(from: sender, to: recipient, over: recipientTransport)
+    XCTAssertEqual(
+      try relayFrames(from: sender, to: recipient).count, 1,
+      "only the KeyPackage goes out before the chat exists")
+    try settle(sender, senderTransport, recipient, recipientTransport)
 
-    let senderOnRecipient = try XCTUnwrap(recipient.contacts.first { $0.id == sender.myID })
-    XCTAssertEqual(recipient.incomingMessageRequests.map(\.id), [sender.myID])
+    let senderOnRecipient = try XCTUnwrap(
+      recipient.contacts.first { $0.id == sender.memberID })
+    XCTAssertEqual(recipient.incomingMessageRequests.map(\.id), [sender.memberID])
     XCTAssertEqual(recipient.messages(with: senderOnRecipient).last?.text, "First contact")
-
-    try deliverPending(from: recipient, to: sender, over: senderTransport)
     let introduction = try XCTUnwrap(sender.messages(with: recipientOnSender).last)
     XCTAssertEqual(introduction.delivery, .delivered)
 
     recipient.acceptMessageRequest(from: senderOnRecipient)
-    try deliverPending(from: recipient, to: sender, over: senderTransport)
-    try deliverPending(from: sender, to: recipient, over: recipientTransport)
+    try settle(sender, senderTransport, recipient, recipientTransport)
     XCTAssertEqual(
-      sender.contacts.first { $0.id == recipient.myID }?.requestState,
+      sender.contacts.first { $0.id == recipient.memberID }?.requestState,
       ContactRequestState.none)
 
     sender.send("After acceptance", to: recipientOnSender)
-    try deliverPending(from: sender, to: recipient, over: recipientTransport)
-    try deliverPending(from: recipient, to: sender, over: senderTransport)
+    try settle(sender, senderTransport, recipient, recipientTransport)
 
     XCTAssertEqual(
       recipient.messages(with: senderOnRecipient).last { !$0.system }?.text,
@@ -84,18 +79,19 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     let bobOnAlice = try addInPerson(bob, to: alice)
     let aliceOnBob = try addInPerson(alice, to: bob)
     alice.send("Before", to: bobOnAlice)
-    try deliverPending(from: alice, to: bob, over: bobTransport)
+    try settle(alice, aliceTransport, bob, bobTransport)
     bob.send("Reply", to: aliceOnBob)
-    try deliverPending(from: bob, to: alice, over: aliceTransport)
+    try settle(alice, aliceTransport, bob, bobTransport)
+    XCTAssertEqual(alice.messages(with: bobOnAlice).last { !$0.system }?.text, "Reply")
 
     alice.removeContact(bobOnAlice)
     let bobAgain = try addInPerson(bob, to: alice)
     alice.send("Back again", to: bobAgain)
-    try deliverPending(from: alice, to: bob, over: bobTransport)
+    try settle(alice, aliceTransport, bob, bobTransport)
     XCTAssertEqual(bob.messages(with: aliceOnBob).last { !$0.system }?.text, "Back again")
 
     bob.send("Welcome back", to: aliceOnBob)
-    try deliverPending(from: bob, to: alice, over: aliceTransport)
+    try settle(alice, aliceTransport, bob, bobTransport)
     XCTAssertEqual(
       alice.messages(with: bobAgain).last { !$0.system }?.text, "Welcome back")
   }
@@ -116,12 +112,13 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(bobKey, bobFile)
       try? FileManager.default.removeItem(at: spoolDirectory)
     }
-    let (alice, _) = try launch(key: aliceKey, file: aliceFile, bus: bus)
+    let (alice, aliceTransport) = try launch(key: aliceKey, file: aliceFile, bus: bus)
     let (bob, bobTransport) = try launch(key: bobKey, file: bobFile, bus: bus)
     alice.setMyName("Alice")
     bob.setMyName("Bob")
     let bobOnAlice = try addInPerson(bob, to: alice)
     let aliceOnBob = try addInPerson(alice, to: bob)
+    try settle(alice, aliceTransport, bob, bobTransport)
     let spool = MailboxSpool(directory: spoolDirectory)
 
     alice.send("While you were locked", to: bobOnAlice)
@@ -147,10 +144,11 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
   {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()
     return try snapshot.pendingOutbound
-      .filter { $0.kind == .pairwise && $0.destination == recipient.myID }
+      .filter { $0.kind == .pairwise && $0.destination == recipient.myMailboxAddress }
       .map { item in
         let frame = try PairwiseRelayProtocol.publish(
-          sender: sender.myID, recipient: recipient.myID, payload: item.payload, requestID: nil)
+          sender: sender.myID, recipient: item.destination, payload: item.payload,
+          requestID: nil)
         let object = try XCTUnwrap(
           JSONSerialization.jsonObject(with: frame) as? [String: String])
         return try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(object["ciphertext"])))
@@ -159,13 +157,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
 
   private func addInPerson(_ peer: SessionManager, to manager: SessionManager) throws -> Contact {
     let card = try XCTUnwrap(peer.myCard)
-    XCTAssertTrue(
-      manager.addContact(
-        card.bundle, name: card.name, relayURLs: card.relayURLs,
-        prekeys: ContactPrekeyBundles(
-          chat: card.prekeyBundle, control: card.pairwiseControlPrekeyBundle),
-        admission: .verifiedInPerson))
-    return try XCTUnwrap(manager.contacts.first { $0.id == peer.myID })
+    XCTAssertTrue(manager.addContact(card, admission: .verifiedInPerson))
+    return try XCTUnwrap(manager.contacts.first { $0.id == peer.memberID })
   }
 
   private func launch(key: SymmetricKey, file: String, bus: TestBus) throws
@@ -176,29 +169,47 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       store: InMemoryKeyStore(seed: seed), postQuantumStore: InMemoryKeyStore(seed: seed))
     let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+    manager.useSeededScopedKeys(seed)
     try manager.attachStore(EncryptedStore(key: key, fileName: file))
     return (manager, transport)
   }
 
+  /// Relays pending envelopes both ways until neither side has any left: the
+  /// KeyPackage, the Welcome, then the messages queued behind them.
+  private func settle(
+    _ first: SessionManager, _ firstTransport: BusTransport,
+    _ second: SessionManager, _ secondTransport: BusTransport
+  ) throws {
+    for _ in 0..<8 {
+      let delivered =
+        try deliverPending(from: first, to: second, over: secondTransport)
+        + deliverPending(from: second, to: first, over: firstTransport)
+      if delivered == 0 { return }
+    }
+    XCTFail("envelopes kept flowing")
+  }
+
+  @discardableResult
   private func deliverPending(
     from sender: SessionManager, to recipient: SessionManager, over transport: BusTransport
-  ) throws {
+  ) throws -> Int {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()
+    let mailbox = try XCTUnwrap(recipient.myMailboxAddress)
     let items = snapshot.pendingOutbound.filter {
-      $0.kind == .pairwise && $0.destination == recipient.myID
+      $0.kind == .pairwise && $0.destination == mailbox
     }
-    XCTAssertFalse(items.isEmpty)
     for item in items {
       let frame = try PairwiseRelayProtocol.publish(
-        sender: sender.myID, recipient: recipient.myID, payload: item.payload, requestID: nil)
+        sender: sender.myID, recipient: mailbox, payload: item.payload, requestID: nil)
       let object = try XCTUnwrap(
         JSONSerialization.jsonObject(with: frame) as? [String: String])
-      XCTAssertEqual(object["recipient"], recipient.myID.hexEncoded)
+      XCTAssertEqual(object["recipient"], mailbox.hexEncoded)
       let encoded = try XCTUnwrap(object["ciphertext"])
       let ciphertext = try XCTUnwrap(Data(base64Encoded: encoded))
       XCTAssertEqual(try MeshPacket(decoding: ciphertext).ttl, 1)
       XCTAssertEqual(transport.deliver(ciphertext), .consumed)
       XCTAssertTrue(sender.acknowledgeCoreOutbound(item.id))
     }
+    return items.count
   }
 }

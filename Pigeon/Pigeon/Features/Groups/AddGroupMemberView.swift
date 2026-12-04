@@ -12,8 +12,8 @@ struct AddGroupMemberView: View {
   private var candidates: [Contact] {
     guard let group else { return [] }
     return session.contacts.filter { contact in
-      contact.requestState == .none && !group.memberIdentities.contains(contact.id)
-        && contact.pairwiseControlPrekeyBundle != nil
+      guard let root = contact.rootIdentity else { return false }
+      return contact.requestState == .none && !group.memberIdentities.contains(root)
         && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
     }
   }
@@ -52,10 +52,10 @@ struct AddGroupMemberView: View {
   }
 
   private func add(_ contact: Contact) {
-    guard let group else { return }
+    guard let group, let root = contact.rootIdentity else { return }
     do {
       try session.changeGroupPolicy(
-        .memberAdded, in: group, subjectIdentity: contact.id,
+        .memberAdded, in: group, subjectIdentity: root,
         stringValue: "", boolValue: false)
       dismiss()
     } catch {

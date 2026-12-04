@@ -215,7 +215,7 @@ impl GroupJoinMaterial {
         let leaf = self.key_package.leaf_binding_for(intended_consumer)?;
         self.member_keys.verify(intended_creator, group_id)?;
         if self.key_package.issuer() != self.member_keys.member_identity
-            || leaf.member_keys(group_id, intended_creator) != self.member_keys
+            || leaf.member_keys(group_id, intended_creator).as_ref() != Some(&self.member_keys)
         {
             return Err(Error::InvalidSignature);
         }

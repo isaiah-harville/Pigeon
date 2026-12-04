@@ -2,36 +2,40 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
-import "pigeon/wire/v1/identity.proto";
-
-message OlmMessage {
-  uint32 message_type = 1;
-  bytes ciphertext = 2;
-}
-
-message Initiation {
-  IdentityBundle identity = 1;
-  OlmMessage message = 2;
-}
-
+// A 1:1 chat is a two-member MLS group on suite 0x0051 (ADR 0004). The
+// envelope carries one of the three MLS objects a chat uses. Nothing in it
+// names the sender: a KeyPackage carries its issuer's leaf, and a Welcome or a
+// message names only its group id in the clear.
 message PairwiseEnvelope {
   uint32 version = 1;
-  bytes sender_identity = 2;
-  bytes recipient_identity = 3;
-  // Present only on the first message of a one-sided contact request. The core
-  // verifies it before admitting the unknown sender.
-  bytes sender_contact_card = 4;
+  reserved 2, 3, 4, 10, 11;
+  reserved "sender_identity", "recipient_identity", "sender_contact_card", "initiation";
   oneof body {
-    bytes initiation = 10;
-    bytes message = 11;
+    // Opens a chat: sent by the person who scanned the recipient's card.
+    PairwiseKeyPackage key_package = 12;
+    // A TLS-encoded MLSMessage holding the Welcome that answers a KeyPackage.
+    bytes welcome = 13;
+    // A TLS-encoded MLSMessage holding a PrivateMessage in the chat's group.
+    bytes message = 14;
   }
 }
 
+message PairwiseKeyPackage {
+  // TLS-encoded MLS KeyPackage whose leaf binding names the recipient's
+  // member id as its pairwise peer.
+  bytes key_package = 1;
+  // Relays the sender reads its mailbox on. Unauthenticated routing hints.
+  repeated string relay_urls = 2;
+}
+
+// The plaintext of a chat application message. MLS authenticates the sender.
 message PairwisePayload {
   uint32 version = 1;
-  bytes sender_identity = 2;
-  bytes recipient_identity = 3;
-  reserved 4, 5;
+  reserved 2, 3, 4, 5;
+  reserved "sender_identity", "recipient_identity";
+  // The sender's own contact card, only on the first message of a message
+  // request. Its member id must be the authenticated sender's.
+  bytes sender_contact_card = 6;
   oneof body {
     PairwiseGroupControl group_control = 10;
     DirectApplication direct_application = 11;
@@ -92,4 +96,52 @@ message DirectContactAcceptance {}
 
 message DirectRelayRecommendation {
   repeated string relay_urls = 1;
+}
+
+enum PairwiseRelationship {
+  PAIRWISE_RELATIONSHIP_UNSPECIFIED = 0;
+  PAIRWISE_RELATIONSHIP_CONTACT = 1;
+  PAIRWISE_RELATIONSHIP_OUTGOING_REQUEST = 2;
+  PAIRWISE_RELATIONSHIP_INCOMING_REQUEST = 3;
+}
+
+message StoredPairwiseContact {
+  // The contact's ML-DSA-65 root key, empty until their KeyPackage or Welcome
+  // arrives and hashes to member_id.
+  bytes identity = 1;
+  reserved 2;
+  reserved "prekey_bundle";
+  string relay_url = 3;
+  PairwiseRelationship relationship = 4;
+  bool introduction_received = 5;
+  bool introduction_sent = 6;
+  bytes member_id = 7;
+  // Where chat objects for this contact are delivered: the card's mailbox
+  // address until the root key is known, then the one derived from it.
+  bytes mailbox_address = 8;
+  // The chat's MLS group id, empty until it exists.
+  bytes group_id = 9;
+  // TLS-encoded KeyPackageRef of the KeyPackage this client sent and whose
+  // Welcome it still waits for. Empty once the chat exists.
+  bytes pending_key_package_ref = 10;
+  // The newest pairwise leaf issue time (Unix milliseconds, contact's clock)
+  // this client has seen from the contact, in their KeyPackage or their chat
+  // leaf. Only a strictly newer KeyPackage opens or replaces the chat, so a
+  // replay never does.
+  uint64 key_package_floor = 11;
+  // Payloads sent before the chat existed, in order.
+  repeated QueuedPairwisePayload queued = 12;
+}
+
+message QueuedPairwisePayload {
+  string item_id = 1;
+  bytes payload = 2;
+  bool local_only = 3;
+}
+
+// A removed contact's KeyPackage floor, so a replayed KeyPackage cannot reopen
+// the chat after removal.
+message RetiredPairwisePeer {
+  bytes member_id = 1;
+  uint64 key_package_floor = 2;
 }

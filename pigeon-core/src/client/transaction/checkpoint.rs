@@ -5,10 +5,11 @@ use crate::Error;
 use crate::group::{CoordinatorChain, GroupEngine, GroupId};
 use crate::identity::SigningPublicKey;
 use crate::storage::{SealedCheckpoint, StorageError};
+use crate::wire::{CHECKPOINT_VERSION, MAILBOX_ADDRESS_BYTES, MEMBER_ID_BYTES};
 use crate::wire::{
     IDENTITY_KEY_BYTES, MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_INVITE_INTENT_BYTES,
     MAX_GROUP_INVITE_TICKET_BYTES, MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES,
-    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, PROTOCOL_VERSION, check_version, proto,
+    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, check_version, proto,
 };
 
 pub(super) fn encode_message_id(bytes: &[u8; 16]) -> String {
@@ -139,7 +140,7 @@ pub(super) fn decode_checkpoint(
     }
     let state = proto::ClientCheckpoint::decode(checkpoint.bytes.as_slice())
         .map_err(|_| Error::Persistence(StorageError::Corrupt))?;
-    check_version("client checkpoint", state.version, PROTOCOL_VERSION)?;
+    check_version("client checkpoint", state.version, CHECKPOINT_VERSION)?;
     if state.generation != checkpoint.generation
         || state.applied_command_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
@@ -168,7 +169,16 @@ pub(super) fn decode_checkpoint(
         || state.pending_outbound.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_events.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pairwise_contacts.len() > MAX_PENDING_OUTBOUND_ENTRIES
-        || state.pairwise_sessions.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pairwise_contacts.iter().any(|contact| {
+            contact.member_id.len() != MEMBER_ID_BYTES
+                || contact.mailbox_address.len() != MAILBOX_ADDRESS_BYTES
+                || !(contact.identity.is_empty() || contact.identity.len() == IDENTITY_KEY_BYTES)
+                || !(contact.group_id.is_empty() || contact.group_id.len() == 32)
+                || contact.queued.len() > 256
+                || contact.queued.iter().any(|queued| {
+                    queued.item_id.is_empty() || queued.item_id.len() > MAX_STABLE_ID_BYTES
+                })
+        })
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32
@@ -227,11 +237,11 @@ pub(super) fn decode_checkpoint(
             .consumed_pairwise_envelope_hashes
             .iter()
             .any(|hash| hash.len() != 32)
-        || state.retired_pairwise_session_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.retired_pairwise_peers.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
-            .retired_pairwise_session_ids
+            .retired_pairwise_peers
             .iter()
-            .any(|id| id.is_empty() || id.len() > MAX_STABLE_ID_BYTES)
+            .any(|retired| retired.member_id.len() != MEMBER_ID_BYTES)
         || state.deferred_events.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_recoveries.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_recoveries.iter().any(|pending| {

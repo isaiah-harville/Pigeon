@@ -1,167 +1,19 @@
 use prost::Message;
 
-use super::inbound::{
-    is_addressed_group_control, pairwise_relationship, preferred_session_index,
-    retire_pairwise_sessions,
+use super::contacts::group_id;
+use super::inbound::is_addressed_group_control;
+use super::{
+    MAX_QUEUED_PAYLOADS, contact_index, derived_item_id, envelope_item, local_member,
+    pairwise_relationship, with_mls,
 };
-use crate::client::transaction::{PigeonClient, pairwise_account};
+use crate::client::transaction::PigeonClient;
 use crate::client::{ClientOutput, OutboundItem};
-use crate::identity::{
-    Initiation, PlatformAccount, PlatformSession, PrekeyBundle, SigningPublicKey,
-    encode_olm_message,
-};
-use crate::storage::StateStore;
-use crate::wire::{PROTOCOL_VERSION, proto};
-use crate::{Error, SecureIdentity};
+use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PAIRWISE_PAYLOAD_VERSION, proto};
+use crate::{Error, SecureIdentity, pairwise};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(in crate::client::transaction) fn stage_migrate_legacy_pairwise_state(
-        &self,
-        migration: &proto::MigrateLegacyPairwiseState,
-        candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<(), Error> {
-        if !candidate.pairwise_account_state.is_empty()
-            || !candidate.pairwise_fallback_key.is_empty()
-            || !candidate.pairwise_sessions.is_empty()
-        {
-            return Err(Error::InvalidSignature);
-        }
-        let fallback_key: [u8; 32] = migration
-            .fallback_key
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        let account = PlatformAccount::import(&migration.account_state, fallback_key)?;
-        // Force root binding and serialization before mutating the candidate.
-        account.signed_prekey_bundle(&self.identity)?.verify()?;
-        let account_state = account.export_state()?;
-
-        let local_identity = self
-            .identity
-            .ensure_public_key(crate::IdentityPurpose::Root)?;
-        let mut seen = std::collections::HashSet::new();
-        let sessions = migration
-            .sessions
-            .iter()
-            .map(|legacy| {
-                let remote_identity: SigningPublicKey = legacy
-                    .remote_identity
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)?;
-                if remote_identity == local_identity || !seen.insert(remote_identity) {
-                    return Err(Error::InvalidKey);
-                }
-                let session = PlatformSession::import(&legacy.state, remote_identity)?;
-                Ok(proto::StoredPairwiseSession {
-                    remote_identity: remote_identity.to_vec(),
-                    state: session.export()?,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-
-        candidate.pairwise_account_state = account_state;
-        candidate.pairwise_fallback_key = fallback_key.to_vec();
-        candidate.pairwise_sessions = sessions;
-        Ok(())
-    }
-
-    pub(in crate::client::transaction) fn stage_register_pairwise_contact(
-        &self,
-        register: &proto::RegisterPairwiseContact,
-        candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<(), Error> {
-        let bundle = PrekeyBundle::decode(&register.prekey_bundle)?;
-        bundle.verify()?;
-        let local_identity = self
-            .identity
-            .ensure_public_key(crate::IdentityPurpose::Root)?;
-        if bundle.identity.identity_key == local_identity {
-            return Err(Error::InvalidKey);
-        }
-        let stored = proto::StoredPairwiseContact {
-            identity: bundle.identity.identity_key.to_vec(),
-            prekey_bundle: register.prekey_bundle.clone(),
-            relay_url: register.relay_url.clone(),
-            relationship: register.relationship,
-            introduction_received: false,
-            introduction_sent: false,
-        };
-        if let Some(existing) = candidate
-            .pairwise_contacts
-            .iter_mut()
-            .find(|existing| existing.identity.as_slice() == bundle.identity.identity_key)
-        {
-            existing.prekey_bundle = stored.prekey_bundle;
-            existing.relay_url = stored.relay_url;
-            if existing.relationship == proto::PairwiseRelationship::Unspecified as i32 {
-                existing.relationship = stored.relationship;
-            }
-        } else {
-            candidate.pairwise_contacts.push(stored);
-        }
-        Ok(())
-    }
-
-    pub(in crate::client::transaction) fn stage_set_pairwise_relationship(
-        &self,
-        set: &proto::SetPairwiseRelationship,
-        candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<(), Error> {
-        let contact = candidate
-            .pairwise_contacts
-            .iter_mut()
-            .find(|contact| contact.identity == set.identity)
-            .ok_or(Error::InvalidKey)?;
-        let current = pairwise_relationship(contact)?;
-        let next = proto::PairwiseRelationship::try_from(set.relationship)
-            .map_err(|_| Error::MalformedBundle)?;
-        let permitted = matches!(
-            (current, next),
-            (current, next) if current == next
-        ) || matches!(
-            (current, next),
-            (
-                proto::PairwiseRelationship::IncomingRequest,
-                proto::PairwiseRelationship::Contact
-            ) | (
-                proto::PairwiseRelationship::Contact,
-                proto::PairwiseRelationship::OutgoingRequest
-            )
-        );
-        if !permitted {
-            return Err(Error::InvalidSignature);
-        }
-        contact.relationship = next as i32;
-        contact.introduction_received = false;
-        contact.introduction_sent = false;
-        Ok(())
-    }
-
-    pub(in crate::client::transaction) fn stage_remove_pairwise_contact(
-        &self,
-        remove: &proto::RemovePairwiseContact,
-        candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<(), Error> {
-        let previous_count = candidate.pairwise_contacts.len();
-        candidate
-            .pairwise_contacts
-            .retain(|contact| contact.identity != remove.identity);
-        if candidate.pairwise_contacts.len() == previous_count {
-            return Err(Error::InvalidKey);
-        }
-        let identity: SigningPublicKey = remove
-            .identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        retire_pairwise_sessions(candidate, identity)?;
-        candidate
-            .pending_outbound
-            .retain(|item| item.destination != remove.identity);
-        Ok(())
-    }
-
     pub(in crate::client::transaction) fn stage_send_pairwise_control(
         &self,
         command_id: &str,
@@ -169,19 +21,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let recipient: SigningPublicKey = send
-            .recipient_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        let item = self.stage_pairwise_item(
+        let recipient = SigningPublicKey::from_bytes(&send.recipient_identity)?;
+        let index = contact_by_identity(candidate, recipient).ok_or(Error::InvalidKey)?;
+        let items = self.stage_pairwise_payload(
             command_id,
-            recipient,
-            send.content_kind,
-            send.payload.clone(),
+            index,
+            group_control(send.content_kind, send.payload.clone())?,
+            false,
             candidate,
         )?;
-        output.outbound.push(OutboundItem { inner: item });
+        output
+            .outbound
+            .extend(items.into_iter().map(|inner| OutboundItem { inner }));
         Ok(())
     }
 
@@ -189,81 +40,79 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         send: &proto::SendDirectApplication,
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<proto::OutboundItem, Error> {
-        let recipient: SigningPublicKey = send
-            .recipient_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let recipient = MemberId::from_bytes(&send.recipient_member_id)?;
         let application = send.application.clone().ok_or(Error::MalformedBundle)?;
-        let contact_index = candidate
-            .pairwise_contacts
-            .iter()
-            .position(|contact| contact.identity.as_slice() == recipient)
-            .ok_or(Error::InvalidKey)?;
-        let contact = &candidate.pairwise_contacts[contact_index];
+        let index = contact_index(candidate, &recipient).ok_or(Error::InvalidKey)?;
+        let contact = &candidate.pairwise_contacts[index];
         let relationship = pairwise_relationship(contact)?;
+        let is_message = matches!(
+            application.body,
+            Some(proto::direct_application::Body::Message(_))
+        );
         let is_acknowledgement = matches!(
-            application.body.as_ref(),
+            application.body,
             Some(proto::direct_application::Body::Acknowledgement(_))
         );
-        match relationship {
-            proto::PairwiseRelationship::Contact => {
-                if !send.sender_contact_card.is_empty() {
-                    return Err(Error::InvalidSignature);
-                }
-            }
+        let card = &send.sender_contact_card;
+        let permitted = match relationship {
+            proto::PairwiseRelationship::Contact => card.is_empty(),
             proto::PairwiseRelationship::OutgoingRequest => {
-                if send.sender_contact_card.is_empty()
-                    || contact.introduction_sent
-                    || !matches!(
-                        application.body.as_ref(),
-                        Some(proto::direct_application::Body::Message(_))
-                    )
-                {
-                    return Err(Error::InvalidSignature);
-                }
+                !card.is_empty() && !contact.introduction_sent && is_message
             }
-            proto::PairwiseRelationship::IncomingRequest => {
-                if !is_acknowledgement || !send.sender_contact_card.is_empty() {
-                    return Err(Error::InvalidSignature);
-                }
-            }
-            proto::PairwiseRelationship::Unspecified => unreachable!(),
+            proto::PairwiseRelationship::IncomingRequest => is_acknowledgement && card.is_empty(),
+            proto::PairwiseRelationship::Unspecified => false,
+        };
+        if !permitted {
+            return Err(Error::InvalidSignature);
+        }
+        if !card.is_empty()
+            && ContactCard::decode(card)?.member_id() != local_member(&self.identity)?
+        {
+            return Err(Error::InvalidSignature);
         }
         let item_id = application.application_id.clone();
-        let item = self.stage_pairwise_payload(
-            &item_id,
-            recipient,
-            proto::pairwise_payload::Body::DirectApplication(application),
-            send.local_only,
-            send.sender_contact_card.clone(),
-            candidate,
-        )?;
+        let payload = proto::PairwisePayload {
+            version: PAIRWISE_PAYLOAD_VERSION,
+            sender_contact_card: card.clone(),
+            body: Some(proto::pairwise_payload::Body::DirectApplication(
+                application,
+            )),
+        };
+        let items =
+            self.stage_pairwise_payload(&item_id, index, payload, send.local_only, candidate)?;
         if relationship == proto::PairwiseRelationship::OutgoingRequest {
-            candidate.pairwise_contacts[contact_index].introduction_sent = true;
+            candidate.pairwise_contacts[index].introduction_sent = true;
         }
-        Ok(item)
+        Ok(items)
     }
 
+    /// Wraps group controls addressed to a contact's root key in their chat.
+    /// A control for someone who is not a contact yet stays pending.
     pub(in crate::client::transaction) fn stage_wrap_addressed_controls(
         &self,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let pending = std::mem::take(&mut candidate.pending_outbound);
-        candidate.pending_outbound = pending
-            .into_iter()
-            .map(|item| self.wrap_addressed_control(item, candidate))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut kept = Vec::with_capacity(pending.len());
+        for item in pending {
+            match self.wrap_addressed_control(item, candidate)? {
+                Wrapped::Unchanged(item) => kept.push(item),
+                Wrapped::Into(items) => kept.extend(items),
+            }
+        }
+        candidate.pending_outbound = kept;
 
-        let released = std::mem::take(&mut output.outbound);
-        for item in released {
-            let inner = self.wrap_addressed_control(item.inner, candidate)?;
-            if is_addressed_group_control(inner.kind) {
-                candidate.pending_outbound.push(inner);
-            } else {
-                output.outbound.push(OutboundItem { inner });
+        for item in std::mem::take(&mut output.outbound) {
+            match self.wrap_addressed_control(item.inner, candidate)? {
+                Wrapped::Unchanged(inner) if is_addressed_group_control(inner.kind) => {
+                    candidate.pending_outbound.push(inner);
+                }
+                Wrapped::Unchanged(inner) => output.outbound.push(OutboundItem { inner }),
+                Wrapped::Into(items) => output
+                    .outbound
+                    .extend(items.into_iter().map(|inner| OutboundItem { inner })),
             }
         }
         Ok(())
@@ -273,106 +122,165 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         item: proto::OutboundItem,
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<proto::OutboundItem, Error> {
+    ) -> Result<Wrapped, Error> {
         if !is_addressed_group_control(item.kind) {
-            return Ok(item);
+            return Ok(Wrapped::Unchanged(item));
         }
-        let Ok(recipient) = item.destination.as_slice().try_into() else {
-            return Ok(item);
+        let Some(index) = SigningPublicKey::from_bytes(&item.destination)
+            .ok()
+            .and_then(|recipient| contact_by_identity(candidate, recipient))
+        else {
+            return Ok(Wrapped::Unchanged(item));
         };
-        if !candidate
-            .pairwise_contacts
-            .iter()
-            .any(|contact| contact.identity.as_slice() == recipient)
-        {
-            return Ok(item);
-        }
-        self.stage_pairwise_item(&item.item_id, recipient, item.kind, item.payload, candidate)
+        let payload = group_control(item.kind, item.payload)?;
+        Ok(Wrapped::Into(self.stage_pairwise_payload(
+            &item.item_id,
+            index,
+            payload,
+            false,
+            candidate,
+        )?))
     }
 
-    pub(in crate::client::transaction) fn stage_pairwise_item(
+    /// Encrypts `payload` in the contact's chat, or queues it until the chat
+    /// exists. Queuing sends the contact a KeyPackage if none is outstanding.
+    fn stage_pairwise_payload(
         &self,
         item_id: &str,
-        recipient: SigningPublicKey,
-        content_kind: i32,
-        payload: Vec<u8>,
+        index: usize,
+        payload: proto::PairwisePayload,
+        local_only: bool,
         candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let contact = &mut candidate.pairwise_contacts[index];
+        if contact.group_id.is_empty() {
+            if contact.queued.len() >= MAX_QUEUED_PAYLOADS {
+                return Err(Error::ResourceLimit("queued pairwise payloads"));
+            }
+            contact.queued.push(proto::QueuedPairwisePayload {
+                item_id: item_id.to_owned(),
+                payload: payload.encode_to_vec(),
+                local_only,
+            });
+            if !contact.pending_key_package_ref.is_empty() {
+                return Ok(Vec::new());
+            }
+            return with_mls(candidate, |storage, candidate| {
+                Ok(vec![self.stage_key_package(storage, candidate, index)?])
+            });
+        }
+        with_mls(candidate, |storage, candidate| {
+            let contact = &candidate.pairwise_contacts[index];
+            self.encrypted_item(
+                storage,
+                contact,
+                item_id,
+                &payload.encode_to_vec(),
+                local_only,
+            )
+        })
+        .map(|item| vec![item])
+    }
+
+    /// Issues a KeyPackage for the contact at `index` and returns the item
+    /// that delivers it to their mailbox.
+    pub(super) fn stage_key_package(
+        &self,
+        storage: &TransactionalOpenMlsStorage,
+        candidate: &mut proto::ClientCheckpoint,
+        index: usize,
     ) -> Result<proto::OutboundItem, Error> {
-        self.stage_pairwise_payload(
-            item_id,
-            recipient,
-            proto::pairwise_payload::Body::GroupControl(proto::PairwiseGroupControl {
-                content_kind: content_kind
-                    .try_into()
-                    .map_err(|_| Error::MalformedBundle)?,
-                payload,
+        let contact = &mut candidate.pairwise_contacts[index];
+        let peer = MemberId::from_bytes(&contact.member_id)?;
+        let issued = pairwise::issue_key_package(&self.identity, storage, peer)?;
+        contact.pending_key_package_ref = issued.reference.clone();
+        let relay_urls = if is_relay_url(&contact.relay_url) {
+            vec![contact.relay_url.clone()]
+        } else {
+            Vec::new()
+        };
+        Ok(super::envelope_item(
+            derived_item_id("pairwise-key-package", &issued.reference),
+            contact,
+            proto::pairwise_envelope::Body::KeyPackage(proto::PairwiseKeyPackage {
+                key_package: issued.tls_bytes,
+                relay_urls,
             }),
             false,
-            Vec::new(),
-            candidate,
-        )
+        ))
     }
 
-    pub(in crate::client::transaction) fn stage_pairwise_payload(
+    /// Encrypts everything queued for the contact at `index`, in order, now
+    /// that their chat exists.
+    pub(super) fn flush_queued(
         &self,
-        item_id: &str,
-        recipient: SigningPublicKey,
-        body: proto::pairwise_payload::Body,
-        local_only: bool,
-        sender_contact_card: Vec<u8>,
+        storage: &TransactionalOpenMlsStorage,
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<proto::OutboundItem, Error> {
-        let contact = candidate
-            .pairwise_contacts
-            .iter()
-            .find(|contact| contact.identity.as_slice() == recipient)
-            .ok_or(Error::InvalidKey)?
-            .clone();
-        let local_identity = self
-            .identity
-            .ensure_public_key(crate::IdentityPurpose::Root)?;
-        let plaintext = proto::PairwisePayload {
-            version: crate::wire::PAIRWISE_PAYLOAD_VERSION,
-            sender_identity: local_identity.to_vec(),
-            recipient_identity: recipient.to_vec(),
-            body: Some(body),
-        }
-        .encode_to_vec();
-
-        let body = if let Some(index) = preferred_session_index(candidate, recipient)? {
-            let stored = &mut candidate.pairwise_sessions[index];
-            let mut session = PlatformSession::import(&stored.state, recipient)?;
-            let message = session.encrypt(&plaintext)?;
-            stored.state = session.export()?;
-            proto::pairwise_envelope::Body::Message(encode_olm_message(&message))
-        } else {
-            let account = pairwise_account(candidate)?.ok_or(Error::InvalidKey)?;
-            let bundle = PrekeyBundle::decode(&contact.prekey_bundle)?;
-            let (session, initiation) =
-                PlatformSession::establish_outbound(&account, &self.identity, &bundle, &plaintext)?;
-            candidate
-                .pairwise_sessions
-                .push(proto::StoredPairwiseSession {
-                    remote_identity: recipient.to_vec(),
-                    state: session.export()?,
-                });
-            proto::pairwise_envelope::Body::Initiation(Initiation::encode(&initiation))
-        };
-
-        Ok(proto::OutboundItem {
-            item_id: item_id.to_owned(),
-            kind: proto::OutboundKind::Pairwise as i32,
-            relay_url: contact.relay_url,
-            destination: recipient.to_vec(),
-            payload: proto::PairwiseEnvelope {
-                version: PROTOCOL_VERSION,
-                sender_identity: local_identity.to_vec(),
-                recipient_identity: recipient.to_vec(),
-                sender_contact_card,
-                body: Some(body),
-            }
-            .encode_to_vec(),
-            local_only,
-        })
+        index: usize,
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let queued = std::mem::take(&mut candidate.pairwise_contacts[index].queued);
+        let contact = &candidate.pairwise_contacts[index];
+        queued
+            .into_iter()
+            .map(|queued| {
+                self.encrypted_item(
+                    storage,
+                    contact,
+                    &queued.item_id,
+                    &queued.payload,
+                    queued.local_only,
+                )
+            })
+            .collect()
     }
+
+    fn encrypted_item(
+        &self,
+        storage: &TransactionalOpenMlsStorage,
+        contact: &proto::StoredPairwiseContact,
+        item_id: &str,
+        plaintext: &[u8],
+        local_only: bool,
+    ) -> Result<proto::OutboundItem, Error> {
+        let ciphertext = pairwise::encrypt(
+            &self.identity,
+            storage,
+            group_id(&contact.group_id)?,
+            plaintext,
+        )?;
+        Ok(envelope_item(
+            item_id.to_owned(),
+            contact,
+            proto::pairwise_envelope::Body::Message(ciphertext),
+            local_only,
+        ))
+    }
+}
+
+enum Wrapped {
+    Unchanged(proto::OutboundItem),
+    Into(Vec<proto::OutboundItem>),
+}
+
+fn contact_by_identity(
+    candidate: &proto::ClientCheckpoint,
+    identity: SigningPublicKey,
+) -> Option<usize> {
+    candidate
+        .pairwise_contacts
+        .iter()
+        .position(|contact| contact.identity.as_slice() == identity.as_slice())
+}
+
+fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, Error> {
+    Ok(proto::PairwisePayload {
+        version: PAIRWISE_PAYLOAD_VERSION,
+        sender_contact_card: Vec::new(),
+        body: Some(proto::pairwise_payload::Body::GroupControl(
+            proto::PairwiseGroupControl {
+                content_kind: kind.try_into().map_err(|_| Error::MalformedBundle)?,
+                payload,
+            },
+        )),
+    })
 }

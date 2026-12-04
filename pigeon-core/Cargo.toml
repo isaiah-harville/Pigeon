@@ -3,7 +3,7 @@ name = "pigeon-core"
 version = "0.2.3"
 edition = "2024"
 rust-version.workspace = true
-description = "Pigeon's end-to-end-encrypted messaging core (Olm via vodozemac, MLS suite 0x0051 for groups), with an ML-DSA-65 identity binding over Olm's Curve25519 identity key."
+description = "Pigeon's end-to-end-encrypted messaging core: groups and 1:1 chats on MLS suite 0x0051, with an ML-DSA-65 root key bound to every MLS leaf."
 license = "AGPL-3.0-only"
 repository = "https://github.com/isaiah-harville/Pigeon"
 readme = "README.md"
@@ -12,8 +12,6 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-# Olm Account/Session: audited Double Ratchet + async-first prekey establishment.
-vodozemac = "0.10"
 prost.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -22,7 +20,7 @@ unicode-general-category = "=1.1.0"
 # ML-DSA-65 for root identity, group capability, recovery, coordinator, and
 # invite mailbox signatures (ADR 0002).
 ml-dsa.workspace = true
-# Defence-in-depth wiping of any key bytes we hold outside vodozemac.
+# Defence-in-depth wiping of key seeds the core holds.
 zeroize.workspace = true
 # OS entropy for in-core ML-DSA seeds.
 getrandom.workspace = true

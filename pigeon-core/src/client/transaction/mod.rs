@@ -9,7 +9,7 @@ mod group_recovery;
 mod pairwise;
 mod snapshot;
 
-use snapshot::{is_rejected_sequenced_input, pairwise_account};
+use snapshot::is_rejected_sequenced_input;
 
 use crate::wire::proto;
 

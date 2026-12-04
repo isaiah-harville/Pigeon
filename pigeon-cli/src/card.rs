@@ -1,89 +1,54 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Contact cards, share links, and safety numbers, byte-compatible with the
-//! iOS app so a terminal user and a phone user can add each other.
+//! Contact cards and share links, byte-compatible with the iOS app so a
+//! terminal user and a phone user can add each other.
 //!
-//! A card is a `pigeon.wire.v1.ContactCard` (version 3): the identity bundle,
-//! a display name, the relay URLs the owner reads, an ML-DSA-65 signature over
-//! those URLs (newline-joined), and the core-owned pairwise prekey bundle. It
-//! travels as standard base64 (QR payload) or inside
+//! A card is a `pigeon.wire.v1.ContactCard` (version 4) built and parsed by
+//! `pigeon_core::ContactCard`: a display name, the relay URLs the owner reads,
+//! the owner's member id, and their mailbox address. It travels as standard
+//! base64 (QR payload) or inside
 //! `https://pigeonwire.app/contact#card=<base64url>`.
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use pigeon_core::{wire_proto, Signature, SigningPublicKey};
-use prost::Message;
-use sha2::{Digest, Sha512};
+use pigeon_core::{ContactCard, Error as CoreError, MemberId};
 
-const CARD_VERSION: u32 = 3;
 const SHARE_PREFIX: &str = "https://pigeonwire.app/contact";
-const MAX_RELAYS: usize = 8;
 const MAX_RELAY_URL_LEN: usize = 2048;
+const MAX_NAME_BYTES: usize = 64;
 
-/// A card that has passed every self-consistency check. Relay URLs are kept
-/// only when the identity's signature over them verifies; otherwise the card
-/// is honoured without them, exactly as the app does.
+/// A card the core parsed, with its name sanitized and only the relay URLs
+/// this client can connect to.
 #[derive(Clone, Debug)]
 pub struct VerifiedCard {
-    pub identity: SigningPublicKey,
+    pub member_id: MemberId,
     pub name: String,
     pub relay_urls: Vec<String>,
-    /// The pairwise control prekey bundle handed to `RegisterPairwiseContact`.
-    pub prekey_bundle: Vec<u8>,
+    /// The encoded card handed to `RegisterPairwiseContact`.
+    pub encoded: Vec<u8>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CardError {
     Encoding,
+    Legacy,
     Version,
-    Identity,
-    MissingPrekey,
 }
 
 impl std::fmt::Display for CardError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Encoding => "not a Pigeon contact card or link",
+            Self::Legacy => {
+                "this contact card is from an older Pigeon; ask them to share a new card"
+            }
             Self::Version => "unsupported contact card version",
-            Self::Identity => "contact card identity is malformed",
-            Self::MissingPrekey => "contact card carries no prekey bound to its identity",
         })
     }
 }
 
 impl std::error::Error for CardError {}
-
-/// The bytes an identity signs to vouch for its advertised relays.
-pub fn relay_transcript(urls: &[String]) -> Vec<u8> {
-    urls.join("\n").into_bytes()
-}
-
-/// Builds this device's card from the core snapshot's prekey bundle.
-pub fn build(
-    name: &str,
-    prekey_bundle: &[u8],
-    relay_urls: &[String],
-    sign: impl Fn(&[u8]) -> Signature,
-) -> Result<Vec<u8>, CardError> {
-    let bundle =
-        wire_proto::PrekeyBundle::decode(prekey_bundle).map_err(|_| CardError::MissingPrekey)?;
-    let relay_signature = if relay_urls.is_empty() {
-        Vec::new()
-    } else {
-        sign(&relay_transcript(relay_urls)).to_vec()
-    };
-    Ok(wire_proto::ContactCard {
-        version: CARD_VERSION,
-        identity: bundle.identity,
-        name: name.to_owned(),
-        relay_urls: relay_urls.to_vec(),
-        relay_signature,
-        prekey_bundle: prekey_bundle.to_vec(),
-        pairwise_control_prekey_bundle: prekey_bundle.to_vec(),
-    }
-    .encode_to_vec())
-}
 
 pub fn share_link(card: &[u8]) -> String {
     format!("{SHARE_PREFIX}#card={}", URL_SAFE_NO_PAD.encode(card))
@@ -118,48 +83,22 @@ pub fn decode_input(input: &str) -> Result<Vec<u8>, CardError> {
 }
 
 pub fn verify(bytes: &[u8]) -> Result<VerifiedCard, CardError> {
-    let card = wire_proto::ContactCard::decode(bytes).map_err(|_| CardError::Encoding)?;
-    if card.version != CARD_VERSION {
-        return Err(CardError::Version);
-    }
-    let identity_bundle = card.identity.ok_or(CardError::Identity)?;
-    let identity = SigningPublicKey::from_bytes(&identity_bundle.identity_key)
-        .map_err(|_| CardError::Identity)?;
-
-    let relays_well_formed = card.relay_urls.len() <= MAX_RELAYS
-        && card.relay_urls.iter().all(|url| is_valid_relay_url(url));
-    let relays_signed = !card.relay_signature.is_empty()
-        && Signature::from_bytes(&card.relay_signature).is_ok_and(|signature| {
-            identity
-                .verify(&relay_transcript(&card.relay_urls), &signature)
-                .is_ok()
-        });
-    let relay_urls = if relays_well_formed && relays_signed {
-        card.relay_urls
-    } else {
-        Vec::new()
-    };
-
-    // Prefer the control prekey; fall back to the chat prekey for older cards.
-    let prekey_bundle = [card.pairwise_control_prekey_bundle, card.prekey_bundle]
-        .into_iter()
-        .find(|encoded| bound_to(encoded, &identity))
-        .ok_or(CardError::MissingPrekey)?;
-
+    let card = ContactCard::decode(bytes).map_err(|error| match error {
+        CoreError::LegacyContactCard => CardError::Legacy,
+        CoreError::UnsupportedVersion { .. } => CardError::Version,
+        _ => CardError::Encoding,
+    })?;
     Ok(VerifiedCard {
-        identity,
-        name: sanitize_name(&card.name),
-        relay_urls,
-        prekey_bundle,
+        member_id: card.member_id(),
+        name: sanitize_name(card.name()),
+        relay_urls: card
+            .relay_urls()
+            .iter()
+            .filter(|url| is_valid_relay_url(url))
+            .cloned()
+            .collect(),
+        encoded: bytes.to_vec(),
     })
-}
-
-fn bound_to(encoded: &[u8], identity: &SigningPublicKey) -> bool {
-    !encoded.is_empty()
-        && wire_proto::PrekeyBundle::decode(encoded)
-            .ok()
-            .and_then(|bundle| bundle.identity)
-            .is_some_and(|bundle| bundle.identity_key == *identity)
 }
 
 pub fn is_valid_relay_url(url: &str) -> bool {
@@ -176,11 +115,15 @@ pub fn is_valid_relay_url(url: &str) -> bool {
 
 /// Display names come from untrusted cards: strip control and bidi-override
 /// characters so a name cannot rewrite the terminal or spoof another contact.
+/// The result fits the card's 64-byte name limit.
 pub fn sanitize_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .filter(|c| !c.is_control() && !matches!(*c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'))
-        .take(64)
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= MAX_NAME_BYTES).then_some(c)
+        })
         .collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
@@ -201,52 +144,11 @@ pub fn sanitize_message(text: &str) -> String {
         .collect()
 }
 
-/// Pigeon safety number, identical to the app's `SafetyNumber.compute`: each
-/// key is iterated 5200 times through SHA-512 under a fixed context, the pair
-/// is ordered so both sides agree, and the digests become 60 grouped digits.
-pub fn safety_number(local: &[u8], remote: &[u8]) -> String {
-    const CONTEXT: &[u8] = b"Pigeon.SafetyNumber.v1";
-    fn iterated(key: &[u8]) -> [u8; 64] {
-        let mut current = [CONTEXT, key].concat();
-        for _ in 0..5200 {
-            let mut hasher = Sha512::new();
-            hasher.update(&current);
-            hasher.update(CONTEXT);
-            hasher.update(key);
-            current = hasher.finalize().to_vec();
-        }
-        current.try_into().unwrap()
-    }
-    fn digits(digest: &[u8; 64], count: usize) -> String {
-        let mut out = String::new();
-        let mut index = 0;
-        while out.len() < count {
-            let mut chunk: u64 = 0;
-            for _ in 0..5 {
-                chunk = (chunk << 8) | u64::from(digest[index]);
-                index = (index + 1) % digest.len();
-            }
-            out.push_str(&format!("{:05}", chunk % 100_000));
-        }
-        out.truncate(count);
-        out
-    }
-    let (first, second) = if local <= remote {
-        (local, remote)
-    } else {
-        (remote, local)
-    };
-    let all = digits(&iterated(first), 30) + &digits(&iterated(second), 30);
-    all.as_bytes()
-        .chunks(5)
-        .map(|chunk| std::str::from_utf8(chunk).unwrap())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pigeon_core::wire_proto;
+    use prost::Message;
 
     #[test]
     fn decodes_every_share_form() {
@@ -264,6 +166,18 @@ mod tests {
     }
 
     #[test]
+    fn an_olm_era_card_asks_for_a_new_card() {
+        let legacy = wire_proto::ContactCard {
+            version: 3,
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let error = verify(&legacy).unwrap_err();
+        assert_eq!(error, CardError::Legacy);
+        assert!(error.to_string().contains("share a new card"));
+    }
+
+    #[test]
     fn relay_urls_are_validated() {
         assert!(is_valid_relay_url("wss://relay.pigeonwire.app/ws"));
         assert!(is_valid_relay_url("ws://127.0.0.1:8080/ws"));
@@ -276,18 +190,7 @@ mod tests {
     fn names_cannot_carry_terminal_escapes() {
         assert_eq!(sanitize_name("\u{1b}[2JMallory\u{202E}"), "[2JMallory");
         assert_eq!(sanitize_name("   "), "Unnamed");
+        assert_eq!(sanitize_name(&"é".repeat(40)).len(), 64);
         assert_eq!(sanitize_message("a\u{1b}[31mb\nc\u{202E}"), "a[31mb\nc");
-    }
-
-    #[test]
-    fn safety_number_is_symmetric_and_well_formed() {
-        let a = [1u8; 32];
-        let b = [2u8; 32];
-        let number = safety_number(&a, &b);
-        assert_eq!(number, safety_number(&b, &a));
-        assert_eq!(number.len(), 60 + 11);
-        assert!(number
-            .split(' ')
-            .all(|group| group.len() == 5 && group.chars().all(|c| c.is_ascii_digit())));
     }
 }

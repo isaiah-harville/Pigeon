@@ -105,7 +105,10 @@ fn member_issues_join_material_only_after_its_checkpoint_advances() {
     assert_eq!(response.outbound.len(), 1);
     let material = decode_outbound(&response.outbound[0]);
     assert_eq!(material.kind, wire_proto::OutboundKind::Pairwise as i32);
-    assert_eq!(material.destination, TestIdentity::new(1).root_public());
+    assert_eq!(
+        material.destination,
+        pigeon_core::mailbox_address(&TestIdentity::new(1).root_public())
+    );
     let accepted = receive_pairwise_control(
         &mut creator_client,
         "owner-receives-material",
@@ -214,7 +217,9 @@ fn failed_checkpoint_releases_no_event_or_outbound() {
 fn checkpoint_rejects_unbounded_idempotency_history() {
     let mut client = TestClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
     client
-        .execute(ClientCommand::ensure_pairwise_account("seed-checkpoint").unwrap())
+        .execute(
+            ClientCommand::acknowledge_effects("seed-checkpoint", Vec::new(), Vec::new()).unwrap(),
+        )
         .unwrap();
     let mut state = checkpoint(&client);
     state.applied_command_ids = (0..=pigeon_core::MAX_PENDING_OUTBOUND_ENTRIES)
