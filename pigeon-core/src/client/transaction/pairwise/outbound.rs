@@ -1,5 +1,20 @@
+use prost::Message;
+
+use super::inbound::{
+    is_addressed_group_control, pairwise_relationship, preferred_session_index,
+    retire_pairwise_sessions,
+};
+use crate::client::transaction::{PigeonClient, pairwise_account};
+use crate::client::{ClientOutput, OutboundItem};
+use crate::identity::{
+    Initiation, PlatformAccount, PlatformSession, PrekeyBundle, encode_olm_message,
+};
+use crate::storage::StateStore;
+use crate::wire::{PROTOCOL_VERSION, proto};
+use crate::{Error, SecureIdentity};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_migrate_legacy_pairwise_state(
+    pub(in crate::client::transaction) fn stage_migrate_legacy_pairwise_state(
         &self,
         migration: &proto::MigrateLegacyPairwiseState,
         candidate: &mut proto::ClientCheckpoint,
@@ -50,7 +65,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_register_pairwise_contact(
+    pub(in crate::client::transaction) fn stage_register_pairwise_contact(
         &self,
         register: &proto::RegisterPairwiseContact,
         candidate: &mut proto::ClientCheckpoint,
@@ -87,7 +102,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_set_pairwise_relationship(
+    pub(in crate::client::transaction) fn stage_set_pairwise_relationship(
         &self,
         set: &proto::SetPairwiseRelationship,
         candidate: &mut proto::ClientCheckpoint,
@@ -122,7 +137,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_remove_pairwise_contact(
+    pub(in crate::client::transaction) fn stage_remove_pairwise_contact(
         &self,
         remove: &proto::RemovePairwiseContact,
         candidate: &mut proto::ClientCheckpoint,
@@ -146,7 +161,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_send_pairwise_control(
+    pub(in crate::client::transaction) fn stage_send_pairwise_control(
         &self,
         command_id: &str,
         send: &proto::SendPairwiseControl,
@@ -169,7 +184,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_send_direct_application(
+    pub(in crate::client::transaction) fn stage_send_direct_application(
         &self,
         send: &proto::SendDirectApplication,
         candidate: &mut proto::ClientCheckpoint,
@@ -230,7 +245,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(item)
     }
 
-    pub(super) fn stage_wrap_addressed_controls(
+    pub(in crate::client::transaction) fn stage_wrap_addressed_controls(
         &self,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
@@ -274,7 +289,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.stage_pairwise_item(&item.item_id, recipient, item.kind, item.payload, candidate)
     }
 
-    pub(super) fn stage_pairwise_item(
+    pub(in crate::client::transaction) fn stage_pairwise_item(
         &self,
         item_id: &str,
         recipient: [u8; 32],
@@ -297,7 +312,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         )
     }
 
-    pub(super) fn stage_pairwise_payload(
+    pub(in crate::client::transaction) fn stage_pairwise_payload(
         &self,
         item_id: &str,
         recipient: [u8; 32],
@@ -359,5 +374,4 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             local_only,
         })
     }
-
 }

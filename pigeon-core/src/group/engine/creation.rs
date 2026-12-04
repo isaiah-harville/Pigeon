@@ -1,18 +1,23 @@
-#[derive(Clone, Debug)]
-pub struct GroupEngine {
-    group_id: GroupId,
-    policy: PigeonGroupPolicy,
-    epoch: u64,
-    pending: Option<PendingMutation>,
-}
+use openmls::prelude::*;
+use openmls_traits::OpenMlsProvider;
+use tls_codec::{Deserialize, Serialize};
 
-pub struct GroupCreationConfig {
-    pub group_id: GroupId,
-    pub name: String,
-    pub relay_url: String,
-    pub coordinator: CoordinatorBinding,
-    pub mesh_enabled: bool,
-}
+use super::mutation::{
+    action_actor, binding_from_credential, load_group, member_index, policy_capabilities,
+    policy_extensions, policy_from_extensions, verify_group_policy, verify_staged_roster,
+};
+use super::{GroupCreationConfig, GroupEngine};
+use crate::Error;
+use crate::group::{
+    AuthenticatedGroupMessage, GroupAction, GroupApplication, GroupCiphertext, GroupMessageId,
+    PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
+};
+use crate::identity::{
+    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MlsIdentityBinding, PlatformMlsSigner,
+    SecureIdentity,
+};
+use crate::storage::TransactionalOpenMlsStorage;
+use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
 
 impl GroupEngine {
     pub(crate) fn restore(
@@ -88,7 +93,7 @@ impl GroupEngine {
         let mut message_id = [0_u8; 16];
         getrandom::getrandom(&mut message_id).map_err(|_| Error::Entropy)?;
         let message_id = GroupMessageId::from_bytes(message_id);
-        let plaintext = super::message::encode_content(
+        let plaintext = crate::group::message::encode_content(
             self.group_id,
             self.epoch,
             sender,
@@ -144,7 +149,7 @@ impl GroupEngine {
         else {
             return Err(Error::Mls("group input was not an application message"));
         };
-        super::message::decode_content(&application.into_bytes(), ciphertext, sender)
+        crate::group::message::decode_content(&application.into_bytes(), ciphertext, sender)
     }
 
     pub fn create<I: SecureIdentity>(
@@ -381,5 +386,4 @@ impl GroupEngine {
         self.pending = Some(pending.clone());
         Ok(pending)
     }
-
 }

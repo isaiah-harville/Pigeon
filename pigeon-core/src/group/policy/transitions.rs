@@ -1,3 +1,15 @@
+use ed25519_dalek::VerifyingKey;
+use unicode_general_category::{GeneralCategory, get_general_category};
+use unicode_normalization::UnicodeNormalization;
+
+use super::{
+    MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError,
+    RelayCapabilityDelta,
+};
+use crate::group::{GroupAction, PolicyEvent, PolicyEventKind};
+use crate::identity::GroupMemberKeys;
+use crate::wire::{MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, fixed, proto};
+
 impl PigeonGroupPolicy {
     pub(crate) fn relay_capability_delta(
         &self,
@@ -105,7 +117,7 @@ impl PigeonGroupPolicy {
         Ok(())
     }
 
-    fn to_proto(&self) -> proto::PigeonGroupPolicy {
+    pub(super) fn to_proto(&self) -> proto::PigeonGroupPolicy {
         proto::PigeonGroupPolicy {
             protocol_version: self.protocol_version,
             policy_version: self.policy_version,
@@ -136,7 +148,7 @@ impl PigeonGroupPolicy {
         }
     }
 
-    fn validate_invariants(&self) -> Result<(), PolicyError> {
+    pub(super) fn validate_invariants(&self) -> Result<(), PolicyError> {
         if self.protocol_version != PROTOCOL_VERSION || self.policy_version != POLICY_VERSION {
             return Err(PolicyError::UnsupportedVersion);
         }
@@ -189,7 +201,7 @@ impl PigeonGroupPolicy {
             .ok_or(PolicyError::Unauthorized)
     }
 
-    fn require_admin(&self, actor: &[u8; 32]) -> Result<(), PolicyError> {
+    pub(super) fn require_admin(&self, actor: &[u8; 32]) -> Result<(), PolicyError> {
         self.has_admin(actor)
             .then_some(())
             .ok_or(PolicyError::Unauthorized)
@@ -203,7 +215,6 @@ impl PigeonGroupPolicy {
         self.admins.binary_search(identity).is_ok()
     }
 }
-
 
 pub fn validate_transition(
     prior: &PigeonGroupPolicy,
@@ -228,7 +239,7 @@ pub fn validate_transition(
     }
 }
 
-fn transition_body(
+pub(super) fn transition_body(
     prior: &PigeonGroupPolicy,
     action: &GroupAction,
 ) -> Result<(PigeonGroupPolicy, PolicyEvent), PolicyError> {
@@ -346,7 +357,7 @@ fn require_can_shrink(policy: &PigeonGroupPolicy) -> Result<(), PolicyError> {
         .ok_or(PolicyError::InvalidRoster)
 }
 
-fn validate_name(name: &str) -> Result<(), PolicyError> {
+pub(super) fn validate_name(name: &str) -> Result<(), PolicyError> {
     let normalized: String = name.nfc().collect();
     let has_noncanonical_whitespace = name
         .chars()
@@ -372,7 +383,7 @@ fn validate_name(name: &str) -> Result<(), PolicyError> {
     }
 }
 
-fn validate_relay(relay: &str) -> Result<(), PolicyError> {
+pub(super) fn validate_relay(relay: &str) -> Result<(), PolicyError> {
     if relay.len() > 2048 || !(relay.starts_with("https://") || relay.starts_with("wss://")) {
         Err(PolicyError::InvalidRelay)
     } else {
@@ -380,7 +391,7 @@ fn validate_relay(relay: &str) -> Result<(), PolicyError> {
     }
 }
 
-fn is_sorted_unique(identities: &[[u8; 32]]) -> bool {
+pub(super) fn is_sorted_unique(identities: &[[u8; 32]]) -> bool {
     identities.windows(2).all(|pair| pair[0] < pair[1])
 }
 
@@ -402,14 +413,14 @@ fn is_unique_keys(keys: impl Iterator<Item = [u8; 32]>) -> bool {
     is_sorted_unique(&keys)
 }
 
-fn difference(left: &[[u8; 32]], right: &[[u8; 32]]) -> Vec<[u8; 32]> {
+pub(super) fn difference(left: &[[u8; 32]], right: &[[u8; 32]]) -> Vec<[u8; 32]> {
     left.iter()
         .filter(|identity| right.binary_search(identity).is_err())
         .copied()
         .collect()
 }
 
-fn identities(values: Vec<Vec<u8>>) -> Result<Vec<[u8; 32]>, PolicyError> {
+pub(super) fn identities(values: Vec<Vec<u8>>) -> Result<Vec<[u8; 32]>, PolicyError> {
     values
         .into_iter()
         .map(|value| fixed(&value, PolicyError::Malformed))

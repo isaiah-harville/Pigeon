@@ -1,5 +1,19 @@
+use prost::Message;
+
+use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{
+    CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PigeonGroupPolicy,
+    PolicyEvent, PolicyEventKind,
+};
+use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PROTOCOL_VERSION, check_version, fixed, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_apply_group_leave_proposal(
+    pub(in crate::client::transaction) fn stage_apply_group_leave_proposal(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -78,7 +92,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    fn stage_propose_group_leave(
+    pub(super) fn stage_propose_group_leave(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -145,7 +159,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_apply_group_addition_material(
+    pub(in crate::client::transaction) fn stage_apply_group_addition_material(
         &self,
         command_id: &str,
         _inbound: &proto::ApplyInbound,
@@ -237,7 +251,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(true)
     }
 
-    fn stage_invite_group_member(
+    pub(super) fn stage_invite_group_member(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -294,8 +308,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-
-fn coordinator_fork_event(
+pub(super) fn coordinator_fork_event(
     command_id: &str,
     stored: &proto::StoredGroup,
     receipt: &CoordinatorReceipt,
@@ -339,8 +352,7 @@ fn coordinator_submission(
     }
 }
 
-
-fn action_from_change(
+pub(super) fn action_from_change(
     change: &proto::ChangeGroupPolicy,
     actor: [u8; 32],
 ) -> Result<GroupAction, Error> {
@@ -377,7 +389,7 @@ fn action_from_change(
     }
 }
 
-fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
+pub(super) fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
     match kind {
         PolicyEventKind::MemberAdded => proto::GroupPolicyChangeKind::MemberAdded,
         PolicyEventKind::MemberRemoved => proto::GroupPolicyChangeKind::MemberRemoved,
@@ -391,7 +403,7 @@ fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
     }
 }
 
-fn decode_event(
+pub(super) fn decode_event(
     pending: &proto::PendingGroupMutation,
     revision: u64,
 ) -> Result<PolicyEvent, Error> {

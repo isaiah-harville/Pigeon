@@ -1,19 +1,20 @@
-use openmls::prelude::*;
-use openmls_traits::OpenMlsProvider;
-use tls_codec::{Deserialize, Serialize};
+use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
-use super::{
-    AuthenticatedGroupMessage, CoordinatorBinding, GroupAction, GroupApplication, GroupCiphertext,
-    GroupId, GroupMessageId, GroupMutationCandidate, PendingMutation, PigeonGroupPolicy,
-    PolicyEvent, RecoveryCertificate,
-};
-use crate::Error;
-use crate::identity::{
-    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MlsIdentityBinding, POLICY_EXTENSION_TYPE_ID,
-    PlatformMlsSigner, SecureIdentity,
-};
-use crate::storage::TransactionalOpenMlsStorage;
-use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
+mod creation;
+mod mutation;
 
-include!("engine_parts/creation.rs");
-include!("engine_parts/mutation.rs");
+#[derive(Clone, Debug)]
+pub struct GroupEngine {
+    group_id: GroupId,
+    policy: PigeonGroupPolicy,
+    epoch: u64,
+    pending: Option<PendingMutation>,
+}
+
+pub struct GroupCreationConfig {
+    pub group_id: GroupId,
+    pub name: String,
+    pub relay_url: String,
+    pub coordinator: CoordinatorBinding,
+    pub mesh_enabled: bool,
+}

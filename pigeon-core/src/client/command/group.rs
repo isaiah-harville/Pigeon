@@ -1,4 +1,63 @@
+use super::ClientCommand;
+use crate::Error;
+use crate::group::GroupId;
+use crate::wire::proto;
+
 impl ClientCommand {
+    pub fn create_group(
+        command_id: impl Into<String>,
+        name: impl Into<String>,
+        member_identities: Vec<[u8; 32]>,
+        relay_url: impl Into<String>,
+        coordinator_public_key: [u8; 32],
+        mesh_enabled: bool,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::CreateGroup(proto::CreateGroup {
+                name: name.into(),
+                member_identities: member_identities
+                    .into_iter()
+                    .map(|identity| identity.to_vec())
+                    .collect(),
+                relay_url: relay_url.into(),
+                mesh_enabled,
+                coordinator_public_key: coordinator_public_key.to_vec(),
+            }),
+        )
+    }
+
+    /// Sends queued delivery receipts for `group_id`, or for every group.
+    pub fn flush_group_acknowledgements(
+        command_id: impl Into<String>,
+        group_id: Option<GroupId>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::FlushGroupAcknowledgements(
+                proto::FlushGroupAcknowledgements {
+                    group_id: group_id.map_or_else(Vec::new, |id| id.as_bytes().to_vec()),
+                },
+            ),
+        )
+    }
+
+    pub fn confirm_group_relay_authorization(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        capability_id: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::ConfirmGroupRelayAuthorization(
+                proto::ConfirmGroupRelayAuthorization {
+                    group_id: group_id.as_bytes().to_vec(),
+                    capability_id: capability_id.to_vec(),
+                },
+            ),
+        )
+    }
+
     pub fn recover_group(
         command_id: impl Into<String>,
         recovery_certificate: Vec<u8>,
@@ -60,7 +119,11 @@ impl ClientCommand {
         command_id: impl Into<String>,
         candidate: Vec<u8>,
     ) -> Result<Self, Error> {
-        Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::GroupCoordinator, candidate)
+        Self::apply_inbound_by_command_id(
+            command_id,
+            proto::OutboundKind::GroupCoordinator,
+            candidate,
+        )
     }
 
     fn apply_inbound_by_command_id(
@@ -191,19 +254,5 @@ impl ClientCommand {
                 bool_value: false,
             }),
         )
-    }
-
-    fn from_body(command_id: String, body: proto::client_command::Body) -> Result<Self, Error> {
-        let inner = proto::ClientCommand {
-            version: PROTOCOL_VERSION,
-            command_id,
-            body: Some(body),
-        };
-        wire::validate_client_command(&inner)?;
-        Ok(Self { inner })
-    }
-
-    pub fn command_id(&self) -> &str {
-        &self.inner.command_id
     }
 }

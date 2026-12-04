@@ -1,5 +1,22 @@
+use super::replies::{
+    group_has_pending_mutation, group_policy, invite_index, invite_outbound, request_index,
+};
+use super::{
+    MAX_ACTIVE_INVITES, MAX_INVITE_JOINS, MAX_INVITE_LIFETIME_MS, MAX_REQUESTS_PER_INVITE,
+};
+use crate::Error;
+use crate::client::ClientOutput;
+use crate::client::transaction::PigeonClient;
+use crate::group::PigeonGroupPolicy;
+use crate::identity::{
+    GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReplyInbox,
+    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinRequest, IdentityPurpose, SecureIdentity,
+};
+use crate::storage::StateStore;
+use crate::wire::{MAX_GROUP_MEMBERS, fixed, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_refresh_group_invites(
+    pub(in crate::client::transaction) fn stage_refresh_group_invites(
         &self,
         now_ms: i64,
         candidate: &mut proto::ClientCheckpoint,
@@ -56,7 +73,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(changed)
     }
 
-    pub(super) fn stage_create_group_invite(
+    pub(in crate::client::transaction) fn stage_create_group_invite(
         &self,
         value: &proto::CreateGroupInvite,
         candidate: &mut proto::ClientCheckpoint,
@@ -115,7 +132,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_revoke_group_invite(
+    pub(in crate::client::transaction) fn stage_revoke_group_invite(
         &self,
         value: &proto::RevokeGroupInvite,
         candidate: &mut proto::ClientCheckpoint,
@@ -127,7 +144,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_start_group_invite_join(
+    pub(in crate::client::transaction) fn stage_start_group_invite_join(
         &self,
         command_id: &str,
         value: &proto::StartGroupInviteJoin,
@@ -191,7 +208,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_apply_group_invite_inbox_envelope(
+    pub(in crate::client::transaction) fn stage_apply_group_invite_inbox_envelope(
         &self,
         command_id: &str,
         value: &proto::ApplyGroupInviteInboxEnvelope,
@@ -303,7 +320,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
     }
 
-    pub(super) fn stage_decide_group_invite_request(
+    pub(in crate::client::transaction) fn stage_decide_group_invite_request(
         &self,
         command_id: &str,
         value: &proto::DecideGroupInviteRequest,
@@ -324,7 +341,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn decide_invite_request(
+    pub(super) fn decide_invite_request(
         &self,
         command_id: &str,
         index: usize,
@@ -398,5 +415,4 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         ));
         Ok(())
     }
-
 }

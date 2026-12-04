@@ -1,5 +1,18 @@
+use ed25519_dalek::{Signature, VerifyingKey};
+use prost::Message;
+use vodozemac::olm::OlmMessage;
+
+use super::MAX_PAIRWISE_SESSIONS_PER_PEER;
+use crate::client::transaction::{PigeonClient, pairwise_account};
+use crate::identity::{
+    IdentityBundle, Initiation, PlatformSession, PrekeyBundle, decode_olm_message,
+};
+use crate::storage::StateStore;
+use crate::wire::{PROTOCOL_VERSION, proto};
+use crate::{Error, SecureIdentity};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_apply_pairwise_control(
+    pub(in crate::client::transaction) fn stage_apply_pairwise_control(
         &self,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
@@ -202,8 +215,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         // message sent from any other identity key.
         let registered_curve = registered.identity.curve_identity_key;
         let identity = announced.unwrap_or(registered.identity);
-        if identity.identity_key != sender || identity.curve_identity_key != registered_curve
-        {
+        if identity.identity_key != sender || identity.curve_identity_key != registered_curve {
             return Err(Error::InvalidSignature);
         }
         let mut account = pairwise_account(candidate)?.ok_or(Error::InvalidKey)?;
@@ -224,7 +236,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-pub(super) fn is_addressed_group_control(kind: i32) -> bool {
+pub(in crate::client::transaction) fn is_addressed_group_control(kind: i32) -> bool {
     matches!(
         proto::OutboundKind::try_from(kind),
         Ok(proto::OutboundKind::GroupJoinRequest
@@ -362,7 +374,7 @@ fn verified_incoming_contact(
 
 /// Chooses the session to encrypt with: the first one the peer has confirmed by
 /// sending on it, otherwise the first (our own unconfirmed outbound session).
-fn preferred_session_index(
+pub(super) fn preferred_session_index(
     candidate: &proto::ClientCheckpoint,
     recipient: [u8; 32],
 ) -> Result<Option<usize>, Error> {
@@ -382,7 +394,7 @@ fn preferred_session_index(
 /// Drops every stored session with `peer` and records their ids, so a
 /// replayed pre-key message can never reopen one. Once the list is full the
 /// oldest ids fall out.
-fn retire_pairwise_sessions(
+pub(super) fn retire_pairwise_sessions(
     candidate: &mut proto::ClientCheckpoint,
     peer: [u8; 32],
 ) -> Result<(), Error> {
@@ -400,7 +412,7 @@ fn retire_pairwise_sessions(
     Ok(())
 }
 
-fn pairwise_relationship(
+pub(super) fn pairwise_relationship(
     contact: &proto::StoredPairwiseContact,
 ) -> Result<proto::PairwiseRelationship, Error> {
     match proto::PairwiseRelationship::try_from(contact.relationship)

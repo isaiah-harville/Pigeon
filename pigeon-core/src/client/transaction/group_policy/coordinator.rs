@@ -1,5 +1,20 @@
+use prost::Message;
+
+use super::membership::{action_from_change, coordinator_fork_event, decode_event, event_kind};
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{
+    CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
+    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEventKind,
+    RecoveryCertificate, RecoveryControlKind, RecoveryProposal, relay_capability_id,
+};
+use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PROTOCOL_VERSION, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_apply_group_coordinator(
+    pub(in crate::client::transaction) fn stage_apply_group_coordinator(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -170,7 +185,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             None
         };
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        let mut updated = super::checkpoint::stored_group(&engine);
+        let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
         updated.coordinator_chain = chain.encode();
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
@@ -290,7 +305,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_change_group_policy(
+    pub(in crate::client::transaction) fn stage_change_group_policy(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -363,5 +378,4 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
-
 }

@@ -1,3 +1,19 @@
+use openmls::prelude::*;
+use openmls_traits::OpenMlsProvider;
+use tls_codec::{Deserialize, Serialize};
+
+use super::GroupEngine;
+use crate::Error;
+use crate::group::{
+    GroupAction, GroupId, GroupMutationCandidate, PendingMutation, PigeonGroupPolicy, PolicyEvent,
+    RecoveryCertificate,
+};
+use crate::identity::{
+    MlsIdentityBinding, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, SecureIdentity,
+};
+use crate::storage::TransactionalOpenMlsStorage;
+use crate::wire::MAX_MLS_OBJECT_BYTES;
+
 impl GroupEngine {
     pub fn stage_recovery<I: SecureIdentity>(
         &mut self,
@@ -236,15 +252,16 @@ impl GroupEngine {
     }
 }
 
-
-fn policy_capabilities() -> Capabilities {
+pub(super) fn policy_capabilities() -> Capabilities {
     Capabilities::builder()
         .extensions(vec![ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)])
         .credentials(vec![CredentialType::Basic])
         .build()
 }
 
-fn policy_extensions(policy: &PigeonGroupPolicy) -> Result<Extensions<GroupContext>, Error> {
+pub(super) fn policy_extensions(
+    policy: &PigeonGroupPolicy,
+) -> Result<Extensions<GroupContext>, Error> {
     Extensions::try_from(vec![
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
             &[ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)],
@@ -256,7 +273,7 @@ fn policy_extensions(policy: &PigeonGroupPolicy) -> Result<Extensions<GroupConte
     .map_err(|_| Error::Serialization)
 }
 
-fn policy_from_extensions(
+pub(super) fn policy_from_extensions(
     extensions: &Extensions<GroupContext>,
 ) -> Result<PigeonGroupPolicy, Error> {
     let extension = extensions
@@ -265,14 +282,19 @@ fn policy_from_extensions(
     PigeonGroupPolicy::decode(&extension.0).map_err(Error::from)
 }
 
-fn binding_from_credential(credential: &Credential) -> Result<MlsIdentityBinding, Error> {
+pub(super) fn binding_from_credential(
+    credential: &Credential,
+) -> Result<MlsIdentityBinding, Error> {
     if credential.credential_type() != CredentialType::Basic {
         return Err(Error::InvalidKey);
     }
     MlsIdentityBinding::decode_credential(credential.serialized_content())
 }
 
-fn verify_staged_roster(staged: &StagedWelcome, policy: &PigeonGroupPolicy) -> Result<(), Error> {
+pub(super) fn verify_staged_roster(
+    staged: &StagedWelcome,
+    policy: &PigeonGroupPolicy,
+) -> Result<(), Error> {
     let mut roots = staged
         .members()
         .map(|member| {
@@ -286,7 +308,10 @@ fn verify_staged_roster(staged: &StagedWelcome, policy: &PigeonGroupPolicy) -> R
     Ok(())
 }
 
-fn verify_group_policy(group: &MlsGroup, policy: &PigeonGroupPolicy) -> Result<(), Error> {
+pub(super) fn verify_group_policy(
+    group: &MlsGroup,
+    policy: &PigeonGroupPolicy,
+) -> Result<(), Error> {
     if policy_from_extensions(group.extensions())? != *policy {
         return Err(Error::InvalidSignature);
     }
@@ -303,7 +328,7 @@ fn verify_group_policy(group: &MlsGroup, policy: &PigeonGroupPolicy) -> Result<(
     Ok(())
 }
 
-fn member_index(group: &MlsGroup, identity: [u8; 32]) -> Result<LeafNodeIndex, Error> {
+pub(super) fn member_index(group: &MlsGroup, identity: [u8; 32]) -> Result<LeafNodeIndex, Error> {
     group
         .members()
         .find_map(|member| {
@@ -352,7 +377,7 @@ fn validate_membership_proposals(
     let adds: Vec<_> = staged.add_proposals().collect();
     let removals: Vec<_> = staged.remove_proposals().collect();
     match event.kind {
-        super::PolicyEventKind::MemberAdded => {
+        crate::group::PolicyEventKind::MemberAdded => {
             let subject = event.subject.ok_or(Error::InvalidSignature)?;
             if adds.len() != 1 || !removals.is_empty() {
                 return Err(Error::InvalidSignature);
@@ -368,7 +393,8 @@ fn validate_membership_proposals(
                 return Err(Error::InvalidSignature);
             }
         }
-        super::PolicyEventKind::MemberRemoved | super::PolicyEventKind::MemberLeft => {
+        crate::group::PolicyEventKind::MemberRemoved
+        | crate::group::PolicyEventKind::MemberLeft => {
             let subject = event.subject.ok_or(Error::InvalidSignature)?;
             if !adds.is_empty()
                 || removals.len() != 1
@@ -414,7 +440,10 @@ fn queue_self_remove(
     Ok(proposer)
 }
 
-fn load_group(provider: &impl OpenMlsProvider, group_id: GroupId) -> Result<MlsGroup, Error> {
+pub(super) fn load_group(
+    provider: &impl OpenMlsProvider,
+    group_id: GroupId,
+) -> Result<MlsGroup, Error> {
     MlsGroup::load(
         provider.storage(),
         &openmls::prelude::GroupId::from_slice(group_id.as_bytes()),
@@ -423,7 +452,7 @@ fn load_group(provider: &impl OpenMlsProvider, group_id: GroupId) -> Result<MlsG
     .ok_or(Error::Mls("group not found"))
 }
 
-fn action_actor(action: &GroupAction) -> [u8; 32] {
+pub(super) fn action_actor(action: &GroupAction) -> [u8; 32] {
     match action {
         GroupAction::Add { actor, .. }
         | GroupAction::Remove { actor, .. }

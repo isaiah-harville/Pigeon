@@ -1,3 +1,13 @@
+use ed25519_dalek::{Signature, VerifyingKey};
+use prost::Message;
+
+use super::{
+    GroupInviteIntent, GroupInviteTicket, INTENT_DOMAIN, INTENT_VERSION, MAX_INTENT_BYTES,
+};
+use crate::Error;
+use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::wire::{check_version, decode_bounded, fixed, proto};
+
 impl GroupInviteIntent {
     pub fn create(
         identity: &impl SecureIdentity,
@@ -93,8 +103,12 @@ impl GroupInviteIntent {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        let wire: proto::GroupInviteIntent =
-            decode_bounded(bytes, MAX_INTENT_BYTES, Error::ResourceLimit("group invite intent bytes"), Error::Serialization)?;
+        let wire: proto::GroupInviteIntent = decode_bounded(
+            bytes,
+            MAX_INTENT_BYTES,
+            Error::ResourceLimit("group invite intent bytes"),
+            Error::Serialization,
+        )?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);
         }
@@ -104,7 +118,10 @@ impl GroupInviteIntent {
             requester_identity: fixed(&wire.requester_identity, Error::MalformedBundle)?,
             request_id: fixed(&wire.request_id, Error::MalformedBundle)?,
             reply_address: fixed(&wire.reply_address, Error::MalformedBundle)?,
-            reply_curve_identity_key: fixed(&wire.reply_curve_identity_key, Error::MalformedBundle)?,
+            reply_curve_identity_key: fixed(
+                &wire.reply_curve_identity_key,
+                Error::MalformedBundle,
+            )?,
             reply_prekey: fixed(&wire.reply_prekey, Error::MalformedBundle)?,
             signature: wire
                 .signature

@@ -1,8 +1,12 @@
-pub struct PigeonClient<S, I> {
-    store: S,
-    identity: I,
-    state: proto::ClientCheckpoint,
-}
+use super::PigeonClient;
+use super::checkpoint::{decode_checkpoint, encode_checkpoint};
+use super::snapshot::{is_rejected_invite_envelope, is_rejected_sequenced_input, pairwise_account};
+use crate::Error;
+use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
+use crate::group::{PigeonGroupPolicy, relay_capability_id};
+use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::storage::StateStore;
+use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn new(store: S, identity: I) -> Result<Self, Error> {
@@ -48,7 +52,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )?,
             proto::client_command::Body::ApplyGroupInviteInboxEnvelope(value) => {
                 stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
-                    self.stage_apply_group_invite_inbox_envelope(&command.inner.command_id, value, candidate, output)
+                    self.stage_apply_group_invite_inbox_envelope(
+                        &command.inner.command_id,
+                        value,
+                        candidate,
+                        output,
+                    )
                 })?
             }
             proto::client_command::Body::DecideGroupInviteRequest(value) => self
@@ -60,7 +69,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )?,
             proto::client_command::Body::ApplyGroupInviteReply(value) => {
                 stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
-                    self.stage_apply_group_invite_reply(&command.inner.command_id, value, candidate, output)
+                    self.stage_apply_group_invite_reply(
+                        &command.inner.command_id,
+                        value,
+                        candidate,
+                        output,
+                    )
                 })?
             }
             proto::client_command::Body::RefreshGroupInvites(value) => {
@@ -361,7 +375,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.state = candidate;
         Ok(output)
     }
-
 }
 
 fn stage_invite_envelope(
