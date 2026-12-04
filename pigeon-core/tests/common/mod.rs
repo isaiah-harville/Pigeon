@@ -1,0 +1,330 @@
+#![allow(dead_code)]
+
+pub mod fixtures;
+
+use std::sync::{Arc, Mutex};
+
+use ed25519_dalek::{Signer, SigningKey};
+use pigeon_core::{
+    ClientCommand, ClientOutput, CoordinatorBinding, CoordinatorReceipt, GroupCreationConfig,
+    GroupEngine, GroupId, GroupJoinMaterial, IdentityError, IdentityPurpose, PendingMutation,
+    PigeonClient, PolicyEvent, SealedCheckpoint, SecureIdentity, StateStore, StorageError,
+    TransactionalOpenMlsStorage, coordinator_receipt_transcript, wire_proto,
+};
+use prost::Message;
+use sha2::{Digest, Sha256};
+
+pub struct TestIdentity {
+    pub root: SigningKey,
+    pub mls: SigningKey,
+    pub capability: SigningKey,
+    pub recovery: SigningKey,
+}
+
+impl TestIdentity {
+    pub fn new(byte: u8) -> Self {
+        Self {
+            root: SigningKey::from_bytes(&[byte; 32]),
+            mls: SigningKey::from_bytes(&[byte.wrapping_add(64); 32]),
+            capability: SigningKey::from_bytes(&[byte.wrapping_add(96); 32]),
+            recovery: SigningKey::from_bytes(&[byte.wrapping_add(128); 32]),
+        }
+    }
+
+    pub fn root_public(&self) -> [u8; 32] {
+        self.root.verifying_key().to_bytes()
+    }
+
+    pub fn capability_public(&self) -> [u8; 32] {
+        self.capability.verifying_key().to_bytes()
+    }
+
+    fn key(&self, purpose: IdentityPurpose) -> Result<&SigningKey, IdentityError> {
+        match purpose {
+            IdentityPurpose::Root => Ok(&self.root),
+            IdentityPurpose::Mls => Ok(&self.mls),
+            IdentityPurpose::GroupCapability(_) => Ok(&self.capability),
+            IdentityPurpose::GroupRecovery(_) => Ok(&self.recovery),
+            IdentityPurpose::Relay => Err(IdentityError::Unavailable),
+        }
+    }
+}
+
+impl SecureIdentity for TestIdentity {
+    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
+        Ok(self.key(purpose)?.verifying_key().to_bytes())
+    }
+
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+        Ok(self.key(purpose)?.sign(message).to_bytes())
+    }
+}
+
+pub const COORDINATOR: u8 = 60;
+
+pub fn creation(
+    group_id: GroupId,
+    coordination_id: [u8; 32],
+    name: impl Into<String>,
+) -> GroupCreationConfig {
+    GroupCreationConfig {
+        group_id,
+        name: name.into(),
+        relay_url: "https://relay.example".into(),
+        coordinator: CoordinatorBinding::new(
+            coordination_id,
+            TestIdentity::new(COORDINATOR).root_public(),
+        ),
+        mesh_enabled: false,
+    }
+}
+
+pub fn join_material(
+    member: &TestIdentity,
+    owner: &TestIdentity,
+    group_id: GroupId,
+    coordination_id: [u8; 32],
+    storage: &mut TransactionalOpenMlsStorage,
+) -> GroupJoinMaterial {
+    GroupJoinMaterial::issue(
+        member,
+        owner.root_public(),
+        group_id,
+        coordination_id,
+        storage,
+    )
+    .unwrap()
+}
+
+pub struct EngineMember {
+    pub identity: TestIdentity,
+    pub storage: TransactionalOpenMlsStorage,
+    pub group: GroupEngine,
+}
+
+impl EngineMember {
+    pub fn stage(&mut self, action: pigeon_core::GroupAction) -> PendingMutation {
+        self.group
+            .stage_candidate(&self.identity, &mut self.storage, action, None)
+            .unwrap()
+    }
+
+    pub fn merge(&mut self, commit: &[u8]) -> PolicyEvent {
+        self.group
+            .merge_canonical(&mut self.storage, commit)
+            .unwrap()
+    }
+}
+
+/// Creates an MLS group owned by `owner` in which every member has joined from the Welcome.
+pub fn engine_group<const N: usize>(
+    owner: u8,
+    members: [u8; N],
+    group_id: GroupId,
+    coordination_id: [u8; 32],
+    name: &str,
+) -> (EngineMember, [EngineMember; N]) {
+    let owner = TestIdentity::new(owner);
+    let mut owner_storage = TransactionalOpenMlsStorage::new();
+    let mut joining =
+        members.map(|seed| (TestIdentity::new(seed), TransactionalOpenMlsStorage::new()));
+    let materials = joining
+        .iter_mut()
+        .map(|(member, storage)| join_material(member, &owner, group_id, coordination_id, storage))
+        .collect();
+    let (group, welcome) = GroupEngine::create(
+        &owner,
+        &mut owner_storage,
+        creation(group_id, coordination_id, name),
+        materials,
+    )
+    .unwrap();
+    let members = joining.map(|(identity, mut storage)| {
+        let group = GroupEngine::join_welcome(&identity, &mut storage, &welcome).unwrap();
+        EngineMember {
+            identity,
+            storage,
+            group,
+        }
+    });
+    (
+        EngineMember {
+            identity: owner,
+            storage: owner_storage,
+            group,
+        },
+        members,
+    )
+}
+
+/// A state store that can be preloaded with a checkpoint and told to fail every write.
+#[derive(Clone, Default)]
+pub struct TestStore {
+    state: Arc<Mutex<StoreState>>,
+}
+
+#[derive(Default)]
+struct StoreState {
+    checkpoint: Option<SealedCheckpoint>,
+    fail_replace: bool,
+}
+
+impl TestStore {
+    pub fn from_checkpoint(checkpoint: SealedCheckpoint) -> Self {
+        let store = Self::default();
+        store.state.lock().unwrap().checkpoint = Some(checkpoint);
+        store
+    }
+
+    pub fn set_fail_replace(&self, fail: bool) {
+        self.state.lock().unwrap().fail_replace = fail;
+    }
+}
+
+impl StateStore for TestStore {
+    fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
+        Ok(self.state.lock().unwrap().checkpoint.clone())
+    }
+
+    fn replace(
+        &mut self,
+        expected_generation: u64,
+        next: SealedCheckpoint,
+    ) -> Result<(), StorageError> {
+        let mut state = self.state.lock().unwrap();
+        if state.fail_replace {
+            return Err(StorageError::Unavailable);
+        }
+        let current = state
+            .checkpoint
+            .as_ref()
+            .map_or(0, |checkpoint| checkpoint.generation);
+        if current != expected_generation || next.generation != expected_generation + 1 {
+            return Err(StorageError::Conflict);
+        }
+        state.checkpoint = Some(next);
+        Ok(())
+    }
+}
+
+pub type TestClient<S = pigeon_core::MemoryStateStore> = PigeonClient<S, TestIdentity>;
+
+pub fn snapshot<S: StateStore>(client: &TestClient<S>) -> wire_proto::ClientSnapshot {
+    wire_proto::ClientSnapshot::decode(client.snapshot().unwrap().encode().as_slice()).unwrap()
+}
+
+pub fn checkpoint<S: StateStore>(client: &TestClient<S>) -> wire_proto::ClientCheckpoint {
+    let sealed = client.store().load().unwrap().unwrap();
+    wire_proto::ClientCheckpoint::decode(sealed.bytes.as_slice()).unwrap()
+}
+
+pub fn decode_outbound(item: &pigeon_core::OutboundItem) -> wire_proto::OutboundItem {
+    wire_proto::OutboundItem::decode(item.encode().as_slice()).unwrap()
+}
+
+pub fn outbound(output: &ClientOutput) -> Vec<wire_proto::OutboundItem> {
+    output.outbound.iter().map(decode_outbound).collect()
+}
+
+pub fn outbound_of(
+    output: &ClientOutput,
+    kind: wire_proto::OutboundKind,
+) -> wire_proto::OutboundItem {
+    outbound(output)
+        .into_iter()
+        .find(|item| item.kind == kind as i32)
+        .unwrap()
+}
+
+pub fn event(output: &ClientOutput, index: usize) -> wire_proto::AppEvent {
+    wire_proto::AppEvent::decode(output.events[index].encode().as_slice()).unwrap()
+}
+
+pub fn created_group_id(output: &ClientOutput) -> GroupId {
+    let wire_proto::app_event::Body::GroupCreated(group) = event(output, 0).body.unwrap() else {
+        panic!("expected GroupCreated");
+    };
+    GroupId::from_bytes(group.group_id.try_into().unwrap())
+}
+
+pub fn coordinator_submission(output: &ClientOutput) -> wire_proto::GroupCoordinatorSubmission {
+    let item = outbound_of(output, wire_proto::OutboundKind::GroupCoordinator);
+    wire_proto::GroupCoordinatorSubmission::decode(item.payload.as_slice()).unwrap()
+}
+
+pub fn coordinator_candidate(
+    submission: &wire_proto::GroupCoordinatorSubmission,
+    sequence: u64,
+    prior_receipt_hash: [u8; 32],
+    coordination_id: [u8; 32],
+) -> Vec<u8> {
+    coordinator_candidate_signed(
+        submission,
+        sequence,
+        prior_receipt_hash,
+        coordination_id,
+        &TestIdentity::new(COORDINATOR),
+    )
+}
+
+pub fn coordinator_candidate_signed(
+    submission: &wire_proto::GroupCoordinatorSubmission,
+    sequence: u64,
+    prior_receipt_hash: [u8; 32],
+    coordination_id: [u8; 32],
+    coordinator: &TestIdentity,
+) -> Vec<u8> {
+    let entry_hash: [u8; 32] = Sha256::digest(&submission.candidate).into();
+    let transcript = coordinator_receipt_transcript(
+        coordination_id,
+        sequence,
+        prior_receipt_hash,
+        submission.claimed_base_epoch,
+        entry_hash,
+    );
+    wire_proto::CoordinatorCandidate {
+        receipt: Some(wire_proto::CoordinatorReceipt {
+            version: 1,
+            coordination_id: coordination_id.to_vec(),
+            sequence,
+            prior_receipt_hash: prior_receipt_hash.to_vec(),
+            claimed_base_epoch: submission.claimed_base_epoch,
+            entry_hash: entry_hash.to_vec(),
+            signature: coordinator.root.sign(&transcript).to_bytes().to_vec(),
+        }),
+        candidate: submission.candidate.clone(),
+    }
+    .encode_to_vec()
+}
+
+/// Sequences the coordinator submission in `output` as entry `sequence` after `prior_receipt_hash`.
+pub fn sequence_submission(
+    output: &ClientOutput,
+    sequence: u64,
+    prior_receipt_hash: [u8; 32],
+    coordination_id: [u8; 32],
+) -> Vec<u8> {
+    coordinator_candidate(
+        &coordinator_submission(output),
+        sequence,
+        prior_receipt_hash,
+        coordination_id,
+    )
+}
+
+pub fn receipt_hash(candidate: &[u8]) -> [u8; 32] {
+    CoordinatorReceipt::decode_candidate(candidate)
+        .unwrap()
+        .0
+        .receipt_hash()
+}
+
+pub fn apply_candidate<S: StateStore>(
+    client: &mut TestClient<S>,
+    command_id: &str,
+    candidate: Vec<u8>,
+) -> ClientOutput {
+    client
+        .execute(ClientCommand::apply_group_coordinator_candidate(command_id, candidate).unwrap())
+        .unwrap()
+}

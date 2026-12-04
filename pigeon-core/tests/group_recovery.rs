@@ -1,8 +1,9 @@
-use ed25519_dalek::{Signer, SigningKey};
+mod common;
+
+use common::{COORDINATOR, TestIdentity};
 use pigeon_core::{
-    CoordinatorBinding, GroupAction, GroupId, GroupMemberKeys, IdentityError, IdentityPurpose,
-    PigeonGroupPolicy, RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
-    SecureIdentity,
+    CoordinatorBinding, GroupAction, GroupId, GroupMemberKeys, PigeonGroupPolicy,
+    RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
 };
 
 const GROUP_ID: GroupId = GroupId::from_bytes([9; 32]);
@@ -10,73 +11,33 @@ const COORDINATION_ID: [u8; 32] = [8; 32];
 const EPOCH: u64 = 4;
 const RECEIPT_HEAD: [u8; 32] = [7; 32];
 
-struct TestIdentity {
-    root: SigningKey,
-    capability: SigningKey,
-    recovery: SigningKey,
-}
-
-impl TestIdentity {
-    fn new(byte: u8) -> Self {
-        Self {
-            root: SigningKey::from_bytes(&[byte; 32]),
-            capability: SigningKey::from_bytes(&[byte.wrapping_add(96); 32]),
-            recovery: SigningKey::from_bytes(&[byte.wrapping_add(128); 32]),
-        }
-    }
-
-    fn root_public(&self) -> [u8; 32] {
-        self.root.verifying_key().to_bytes()
-    }
-}
-
-impl SecureIdentity for TestIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-        Ok(match purpose {
-            IdentityPurpose::Root => self.root.verifying_key().to_bytes(),
-            IdentityPurpose::GroupCapability(_) => self.capability.verifying_key().to_bytes(),
-            IdentityPurpose::GroupRecovery(_) => self.recovery.verifying_key().to_bytes(),
-            _ => return Err(IdentityError::Unavailable),
-        })
-    }
-
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        let key = match purpose {
-            IdentityPurpose::Root => &self.root,
-            IdentityPurpose::GroupCapability(_) => &self.capability,
-            IdentityPurpose::GroupRecovery(_) => &self.recovery,
-            _ => return Err(IdentityError::Unavailable),
-        };
-        Ok(key.sign(message).to_bytes())
-    }
-}
-
-fn identity(byte: u8) -> TestIdentity {
-    TestIdentity::new(byte)
-}
-
 fn member_keys(byte: u8) -> GroupMemberKeys {
-    GroupMemberKeys::issue(&identity(byte), identity(1).root_public(), GROUP_ID).unwrap()
+    GroupMemberKeys::issue(
+        &TestIdentity::new(byte),
+        TestIdentity::new(1).root_public(),
+        GROUP_ID,
+    )
+    .unwrap()
 }
 
 fn policy_with_non_owner_admins() -> PigeonGroupPolicy {
     let mut policy = PigeonGroupPolicy::new(
         GROUP_ID,
-        identity(1).root_public(),
+        TestIdentity::new(1).root_public(),
         (1..=4).map(member_keys).collect(),
         "Friends",
         "https://relay.example",
         CoordinatorBinding::new(
             COORDINATION_ID,
-            SigningKey::from_bytes(&[60; 32]).verifying_key().to_bytes(),
+            TestIdentity::new(COORDINATOR).root_public(),
         ),
     )
     .unwrap();
     for admin in [2, 3] {
         policy = policy
             .apply(&GroupAction::Promote {
-                actor: identity(1).root_public(),
-                subject: identity(admin).root_public(),
+                actor: TestIdentity::new(1).root_public(),
+                subject: TestIdentity::new(admin).root_public(),
             })
             .unwrap()
             .0;
@@ -85,10 +46,7 @@ fn policy_with_non_owner_admins() -> PigeonGroupPolicy {
 }
 
 fn replacement() -> CoordinatorBinding {
-    CoordinatorBinding::new(
-        [44; 32],
-        SigningKey::from_bytes(&[61; 32]).verifying_key().to_bytes(),
-    )
+    CoordinatorBinding::new([44; 32], TestIdentity::new(61).root_public())
 }
 
 #[test]
@@ -105,8 +63,8 @@ fn strict_majority_of_non_owner_admins_recovers_without_owner() {
     let certificate = RecoveryCertificate::new(
         proposal.clone(),
         vec![
-            RecoveryEndorsement::sign(&proposal, &identity(2)).unwrap(),
-            RecoveryEndorsement::sign(&proposal, &identity(3)).unwrap(),
+            RecoveryEndorsement::sign(&proposal, &TestIdentity::new(2)).unwrap(),
+            RecoveryEndorsement::sign(&proposal, &TestIdentity::new(3)).unwrap(),
         ],
     )
     .unwrap();
@@ -131,7 +89,7 @@ fn recovery_rejects_minorities_removed_members_and_stale_contexts() {
     .unwrap();
     let minority = RecoveryCertificate::new(
         proposal.clone(),
-        vec![RecoveryEndorsement::sign(&proposal, &identity(2)).unwrap()],
+        vec![RecoveryEndorsement::sign(&proposal, &TestIdentity::new(2)).unwrap()],
     )
     .unwrap();
     assert_eq!(
@@ -141,7 +99,7 @@ fn recovery_rejects_minorities_removed_members_and_stale_contexts() {
 
     let removed = RecoveryCertificate::new(
         proposal.clone(),
-        vec![RecoveryEndorsement::sign(&proposal, &identity(4)).unwrap()],
+        vec![RecoveryEndorsement::sign(&proposal, &TestIdentity::new(4)).unwrap()],
     )
     .unwrap();
     assert_eq!(
@@ -162,13 +120,13 @@ fn recovery_rejects_minorities_removed_members_and_stale_contexts() {
 fn owner_is_required_only_when_there_are_no_non_owner_admins() {
     let policy = PigeonGroupPolicy::new(
         GROUP_ID,
-        identity(1).root_public(),
+        TestIdentity::new(1).root_public(),
         (1..=3).map(member_keys).collect(),
         "Friends",
         "https://relay.example",
         CoordinatorBinding::new(
             COORDINATION_ID,
-            SigningKey::from_bytes(&[60; 32]).verifying_key().to_bytes(),
+            TestIdentity::new(COORDINATOR).root_public(),
         ),
     )
     .unwrap();
@@ -182,7 +140,7 @@ fn owner_is_required_only_when_there_are_no_non_owner_admins() {
     .unwrap();
     let certificate = RecoveryCertificate::new(
         proposal.clone(),
-        vec![RecoveryEndorsement::sign(&proposal, &identity(1)).unwrap()],
+        vec![RecoveryEndorsement::sign(&proposal, &TestIdentity::new(1)).unwrap()],
     )
     .unwrap();
 

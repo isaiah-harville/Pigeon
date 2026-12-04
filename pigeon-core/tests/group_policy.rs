@@ -1,54 +1,14 @@
-use ed25519_dalek::{Signer, SigningKey};
+mod common;
+
+use common::{COORDINATOR, TestIdentity};
 use pigeon_core::{
     CoordinatorBinding, GroupAction, GroupId, GroupMemberKeys, GroupRelayControl,
-    GroupRelayControlKind, IdentityError, IdentityPurpose, PigeonGroupPolicy, PolicyError,
-    SecureIdentity, validate_transition,
+    GroupRelayControlKind, PigeonGroupPolicy, PolicyError, validate_transition,
 };
 use sha2::{Digest, Sha256};
 
 const GROUP_ID: GroupId = GroupId::from_bytes([9; 32]);
 const COORDINATION_ID: [u8; 32] = [8; 32];
-
-struct TestIdentity {
-    root: SigningKey,
-    capability: SigningKey,
-    recovery: SigningKey,
-}
-
-impl TestIdentity {
-    fn new(byte: u8) -> Self {
-        Self {
-            root: SigningKey::from_bytes(&[byte; 32]),
-            capability: SigningKey::from_bytes(&[byte.wrapping_add(96); 32]),
-            recovery: SigningKey::from_bytes(&[byte.wrapping_add(128); 32]),
-        }
-    }
-
-    fn root_public(&self) -> [u8; 32] {
-        self.root.verifying_key().to_bytes()
-    }
-}
-
-impl SecureIdentity for TestIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-        Ok(match purpose {
-            IdentityPurpose::Root => self.root.verifying_key().to_bytes(),
-            IdentityPurpose::GroupCapability(_) => self.capability.verifying_key().to_bytes(),
-            IdentityPurpose::GroupRecovery(_) => self.recovery.verifying_key().to_bytes(),
-            _ => return Err(IdentityError::Unavailable),
-        })
-    }
-
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        let key = match purpose {
-            IdentityPurpose::Root => &self.root,
-            IdentityPurpose::GroupCapability(_) => &self.capability,
-            IdentityPurpose::GroupRecovery(_) => &self.recovery,
-            _ => return Err(IdentityError::Unavailable),
-        };
-        Ok(key.sign(message).to_bytes())
-    }
-}
 
 fn root(byte: u8) -> [u8; 32] {
     TestIdentity::new(byte).root_public()
@@ -59,7 +19,7 @@ fn member_keys(byte: u8) -> GroupMemberKeys {
 }
 
 fn coordinator_key() -> [u8; 32] {
-    SigningKey::from_bytes(&[60; 32]).verifying_key().to_bytes()
+    TestIdentity::new(COORDINATOR).root_public()
 }
 
 fn new_policy(member_keys: Vec<GroupMemberKeys>) -> Result<PigeonGroupPolicy, PolicyError> {
