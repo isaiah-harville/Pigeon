@@ -42,7 +42,7 @@ if ! cargo deny --version >/dev/null 2>&1; then
   echo "error: cargo-deny is missing. Install it with \`cargo install --locked cargo-deny\`, then rerun." >&2
   exit 1
 fi
-step cargo deny check bans licenses sources
+step cargo deny check advisories bans licenses sources
 
 if [[ "$all" == true ]]; then
   step bash pigeon-ffi/build-xcframework.sh
