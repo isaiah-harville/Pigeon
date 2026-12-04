@@ -238,11 +238,11 @@ standard error.
 
 ## Security notes
 
-- Connections to `wss://` relays offer the hybrid post-quantum key exchange
-  `X25519MLKEM768` first. A relay, or the proxy in front of it, that does not
-  support it falls back to `X25519`. Message content does not depend on TLS: it
-  is end-to-end encrypted with ML-KEM-768 and signed with ML-DSA-65 before it
-  leaves your machine.
+- Connections to `wss://` relays use only the hybrid post-quantum key exchange
+  `X25519MLKEM768`. A relay whose TLS proxy does not support it is refused; the
+  client never falls back to a classical key exchange. Message content does not
+  depend on TLS: it is end-to-end encrypted with ML-KEM-768 and signed with
+  ML-DSA-65 before it leaves your machine.
 - Names and messages from other people have control characters and
   bidirectional-override characters removed before they reach your terminal, so
   a message cannot rewrite your screen or disguise text.
@@ -269,7 +269,12 @@ standard error.
   send your contacts the new card, and add them again. Their old chats with you
   do not carry over.
 
-`relay speaks protocol …, this client 4`
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`
+: The relay's TLS proxy cannot negotiate the post-quantum key exchange, and the
+  client does not fall back. The relay operator has to enable it; see
+  [Host a Relay](host-a-relay.md#2-terminate-tls).
+
+`relay speaks protocol …, this client 5`
 : The relay and this client speak different versions of the relay protocol.
   Update whichever is older.
 
