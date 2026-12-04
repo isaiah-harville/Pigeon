@@ -182,12 +182,16 @@ pigeon relays                                         # where you receive
 pigeon relays wss://relay.example.com/ws              # replace the list
 ```
 
-After changing relays, run `pigeon card` and send your contacts the new link:
-they deliver to the relays your card lists, so until they have the new card
-their messages go to the old relays.
+After changing relays, run `pigeon card` and send your contacts the new link.
+They run `pigeon add` with it, which replaces your relays in their contact
+list and keeps your name and verification. Until they do, their messages go to
+the old relays, and a message stored on a relay you no longer list waits there
+until you read that relay again. To move without that gap, list the old and
+new relays together, wait until your contacts have the new card, then drop the
+old one.
 
 You can always send to a contact, whichever relays you receive on: messages go
-to the relays *their* card lists.
+to every relay *their* card lists, so one relay being down does not hold them.
 
 ### Relays behind a private CA
 

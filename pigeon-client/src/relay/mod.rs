@@ -63,7 +63,7 @@ pub struct Hub {
     engine: Arc<Mutex<Engine>>,
     events: mpsc::UnboundedSender<Event>,
     outbox_changed: Arc<Notify>,
-    in_flight: Arc<Mutex<HashMap<String, Instant>>>,
+    in_flight: Arc<Mutex<HashMap<(String, String), Instant>>>,
     publishers: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Deposit>>>>,
     online: Arc<Mutex<HashSet<String>>>,
     tls: Arc<ClientConfig>,
@@ -214,17 +214,18 @@ impl Hub {
                 return;
             }
         };
-        let live: HashSet<_> = deposits.iter().map(|d| d.item_id.clone()).collect();
+        let live: HashSet<_> = deposits.iter().map(in_flight_key).collect();
         let mut in_flight = self.in_flight.lock().unwrap();
-        in_flight.retain(|id, _| live.contains(id));
+        in_flight.retain(|key, _| live.contains(key));
         for deposit in deposits {
+            let key = in_flight_key(&deposit);
             if in_flight
-                .get(&deposit.item_id)
+                .get(&key)
                 .is_some_and(|sent| sent.elapsed() < RESEND_AFTER)
             {
                 continue;
             }
-            in_flight.insert(deposit.item_id.clone(), Instant::now());
+            in_flight.insert(key, Instant::now());
             let sender = self.publisher(&deposit.relay_url);
             let _ = sender.send(deposit);
         }
@@ -255,7 +256,7 @@ impl Hub {
             {
                 let mut in_flight = self.in_flight.lock().unwrap();
                 for deposit in held.drain(..) {
-                    in_flight.remove(&deposit.item_id);
+                    in_flight.remove(&in_flight_key(&deposit));
                 }
             }
             back_off(&mut backoff).await;
@@ -281,15 +282,17 @@ impl Hub {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 next = queue.recv() => {
                     let Some(deposit) = next else { return Ok(()) };
-                    publish(&mut socket, &deposit).await?;
+                    // Held before the write, so a write that fails still
+                    // hands the deposit back to the outbox at once.
                     held.push(deposit);
+                    publish(&mut socket, &held[held.len() - 1]).await?;
                 }
                 frame = socket.next() => {
                     match received(frame, &mut last_seen)? {
                         Some(ServerFrame::Published { request_id: Some(id) }) => {
                             held.retain(|deposit| deposit.item_id != id);
                             let confirmed = self.engine.lock().unwrap().deposit_confirmed(&id);
-                            self.in_flight.lock().unwrap().remove(&id);
+                            self.in_flight.lock().unwrap().remove(&(id, url.to_owned()));
                             if let Err(error) = confirmed {
                                 self.status(format!("could not record delivery: {error}"));
                             }
@@ -309,6 +312,11 @@ impl Hub {
             }
         }
     }
+}
+
+/// One deposit of an item on one relay.
+fn in_flight_key(deposit: &Deposit) -> (String, String) {
+    (deposit.item_id.clone(), deposit.relay_url.clone())
 }
 
 async fn back_off(delay: &mut Duration) {

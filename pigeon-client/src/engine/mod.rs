@@ -156,8 +156,8 @@ impl Engine {
         if verified.member_id == self.member_id() {
             return Err(EngineError::NotAllowed("that is your own card"));
         }
-        if let Some(existing) = self.find_by_member(&verified.member_id) {
-            return Ok(existing.clone());
+        if let Some(existing) = self.find_by_member(&verified.member_id).cloned() {
+            return self.refresh_relays(existing, &verified);
         }
         let relationship = if mutual {
             Relationship::Contact
@@ -175,6 +175,28 @@ impl Engine {
         self.app.contacts.push(contact.clone());
         self.save()?;
         Ok(contact)
+    }
+
+    /// A contact's newer card moves where we deliver to them. Name, trust,
+    /// and relationship stay as they are.
+    fn refresh_relays(
+        &mut self,
+        existing: Contact,
+        card: &VerifiedCard,
+    ) -> Result<Contact, EngineError> {
+        if existing.relays == card.relay_urls {
+            return Ok(existing);
+        }
+        self.register_in_core(card, existing.relationship)?;
+        let refreshed = Contact {
+            relays: card.relay_urls.clone(),
+            ..existing
+        };
+        if let Some(stored) = self.contact_mut(&refreshed.member_id) {
+            *stored = refreshed.clone();
+        }
+        self.save()?;
+        Ok(refreshed)
     }
 
     fn register_in_core(

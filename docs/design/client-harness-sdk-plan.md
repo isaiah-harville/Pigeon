@@ -349,13 +349,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-12. Relay restart, multiple relays, relay change
 
-- [ ] Depends on: C-4
-- [ ] Edits: harness scenarios only
-- [ ] Builds: (1) the relay is killed with deposits in flight and restarted; (2) Alice and Bob receive on different relays; (3) Bob changes relays with `set_relays` and shares a `RelayRecommendation`
-- [ ] Result: written evidence of what happens to messages in flight when a user changes relays. Scenario 3 characterizes today's behavior and does not change it; any gap it finds becomes an issue.
-- [ ] Unit: n/a
-- [ ] Live: (1) Pass: every deposit confirmed before the kill is delivered after restart, and unconfirmed ones are re-sent and delivered once. (2) Pass: both ways delivered across relays. (3) Records which messages arrive before and after the change.
-- [ ] Perf: time from relay restart to the first redelivered message; baseline is the first run; fails above the client's 30 s maximum backoff plus 5 s
+- [x] Depends on: C-4
+- [x] Edits: `pigeon-e2e/tests/relays.rs`, harness helpers (`Relay::kill`/`resume`, `World::another_relay`, `Peer::go_offline`/`set_relays`/`forget_events`, shared `scenario` helpers). The operator widened the brief: a relay change means the old relay is retired, contacts reach the user on the new one, and nothing is lost or shown twice; client bugs the scenarios expose are fixed in `pigeon-client`, each in its own `fix(client)` commit with its scenario as the failing-first pin.
+- [x] Builds: (1) the relay is killed with deposits in flight and restarted; (2) Alice and Bob receive on different relays, and Bob's card lists two relays while the first is down; (3) Bob moves relays with `set_relays` and an overlap, and a characterization of dropping the old relay before contacts have the new card. Not built: sharing a `RelayRecommendation`. The client cannot send one, and in the app it suggests a relay for the recipient's own use rather than announcing a move, so contacts learn new relays from the new card.
+- [x] Result: three client bugs fixed. A deposit whose write failed when the relay died waited 30 s for the resend timer (lost past the scenario's deadline in 3 of 3 runs). Adding a newer card for an existing contact left their relays unchanged. Deposits went only to the first relay on a card. Gaps that need a decision are issue #214: a message stored on a relay the recipient dropped waits there until they read it again; there is no move announcement; a KeyPackage before the chat opens still uses only the first relay.
+- [x] Unit: `a_newer_card_moves_delivery_to_its_relays_and_keeps_trust` (fails before the fix: `left: ["wss://old.relay.example/ws"]`) and `a_message_goes_to_every_relay_on_the_card_and_either_receipt_retires_it` (both copies `Consumed`, one notice, a second receipt is harmless)
+- [x] Live: (1) Pass: 5 messages stored before the kill, 5 sent as it died, 5 sent while it was down; all 15 arrive exactly once and Alice gets a receipt for each. (2) Pass: both ways across relays; with Bob's first relay killed, Alice's message arrives through the second, and after the first returns nothing shows twice. (3) Before the change: a message sent while Bob was offline arrives from the old relay once he lists both. During the overlap: arrives once. After the new card and the old relay killed: Alice's message and Bob's reply both arrive, each message once, all delivered. Dropped before contacts updated: the message is stored on the old relay (Alice sees it sent), does not arrive on the new one, and arrives once when Bob lists the old relay again. `scripts/e2e.sh` passed three runs in a row (15 to 19 s each).
+- [x] Perf: relay restart to the first redelivered message, debug, loopback, Apple M5 Pro: 114, 121, and 127 ms over three suite runs (baseline). The scenario fails above 35 s.
 
 The post-quantum database cutover (`durable/cutover.rs`) is not repeated here.
 `cutover_tests.rs` covers it on real SQLite files, and no current client can

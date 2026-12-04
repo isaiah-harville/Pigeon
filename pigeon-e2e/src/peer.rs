@@ -44,9 +44,9 @@ struct Online {
 }
 
 impl Peer {
-    pub fn create(home: PathBuf, name: &str, relay_url: &str, tls: Arc<ClientConfig>) -> Self {
+    pub fn create(home: PathBuf, name: &str, relays: Vec<String>, tls: Arc<ClientConfig>) -> Self {
         let vault = Vault::create(&home, PASSPHRASE, KDF).expect("create the peer's vault");
-        let engine = Engine::create(vault, name, vec![relay_url.into()]).expect("create identity");
+        let engine = Engine::create(vault, name, relays).expect("create identity");
         Self {
             name: name.into(),
             home,
@@ -102,6 +102,29 @@ impl Peer {
             events,
             runtime,
         });
+    }
+
+    /// Stops receiving and sending. The engine and its vault stay open.
+    pub fn go_offline(&mut self) {
+        self.online = None;
+        self.unclaimed.clear();
+    }
+
+    /// Drops every event received so far, so a later wait sees only what
+    /// happens after this call.
+    pub fn forget_events(&mut self) {
+        self.unclaimed.clear();
+        if let Some(online) = &mut self.online {
+            while online.events.try_recv().is_ok() {}
+        }
+    }
+
+    /// Replaces the relays this peer reads its mailbox on and advertises on
+    /// its card. They take effect the next time it goes online.
+    pub fn set_relays(&self, relays: &[String]) {
+        self.engine()
+            .set_relays(relays.to_vec())
+            .expect("set relays");
     }
 
     /// Stops every task and drops the engine and vault without any shutdown

@@ -4,20 +4,13 @@
 //! 1:1 scenarios over a real relay and a real post-quantum TLS proxy.
 
 use pigeon_client::engine::{Delivery, Disposition, Notice, Relationship};
+use pigeon_e2e::scenario::{copies, delivered, delivery, is_message, pair};
 use pigeon_e2e::{take_envelope_without_ack, Peer, World};
 
-/// Two peers who swapped cards in person, so their KeyPackages cross, both
-/// online and past their first exchange.
 fn paired(world: &World) -> (Peer, Peer) {
     let mut alice = world.peer("Alice");
     let mut bob = world.peer("Bob");
-    alice.add(&bob.card(), true);
-    bob.add(&alice.card(), true);
-    alice.go_online();
-    bob.go_online();
-    alice.send("Bob", "first");
-    bob.expect("Alice's first message", |n| is_message(n, "Alice", "first"));
-    alice.expect("Bob's receipt", |n| *n == delivered("Bob"));
+    pair(&mut alice, &mut bob);
     (alice, bob)
 }
 
@@ -117,29 +110,5 @@ fn a_frame_that_fails_to_apply_stays_on_the_relay_and_arrives_after_a_crash() {
         is_message(n, "Alice", "survives a crash")
     });
     alice.expect("Bob's receipt", |n| *n == delivered("Bob"));
-    let copies = bob
-        .history("Alice")
-        .iter()
-        .filter(|entry| entry.text == "survives a crash")
-        .count();
-    assert_eq!(copies, 1);
-}
-
-fn is_message(notice: &Notice, from: &str, text: &str) -> bool {
-    *notice
-        == Notice::Message {
-            from: from.into(),
-            text: text.into(),
-        }
-}
-
-fn delivered(to: &str) -> Notice {
-    Notice::Delivered { to: to.into() }
-}
-
-fn delivery(peer: &Peer, with: &str, id: &str) -> Option<Delivery> {
-    peer.history(with)
-        .iter()
-        .find(|entry| entry.id == id)
-        .and_then(|entry| entry.delivery)
+    assert_eq!(copies(&bob, "Alice", "survives a crash"), 1);
 }

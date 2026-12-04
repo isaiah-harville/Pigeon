@@ -14,6 +14,7 @@ mod probe;
 mod process;
 mod proxy;
 mod relay;
+pub mod scenario;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -94,11 +95,37 @@ impl World {
 
     /// A new peer with a fresh identity whose card advertises this relay.
     pub fn peer(&self, name: &str) -> Peer {
+        self.peer_on(name, &[self.relay_url()])
+    }
+
+    /// A new peer whose card advertises `relays`, in that order.
+    pub fn peer_on(&self, name: &str, relays: &[String]) -> Peer {
         Peer::create(
             self.dir.path().join(name),
             name,
-            &self.relay_url(),
+            relays.to_vec(),
             self.tls.clone(),
         )
+    }
+
+    /// Another relay behind its own proxy, trusted through the run's CA, as
+    /// an independent operator's relay would be. `name` keeps its state apart.
+    pub fn another_relay(&self, name: &str) -> Site {
+        let paths = Paths::from_env();
+        let relay = Relay::start(&paths, self.dir.path().join(name));
+        let proxy = TlsProxy::start(&paths, relay.port(), &self.ca, ProxyGroups::OpenSslDefault);
+        Site { relay, proxy }
+    }
+}
+
+/// A relay beyond the world's first, behind its own proxy.
+pub struct Site {
+    pub relay: Relay,
+    proxy: TlsProxy,
+}
+
+impl Site {
+    pub fn url(&self) -> String {
+        format!("wss://localhost:{}/ws", self.proxy.port())
     }
 }

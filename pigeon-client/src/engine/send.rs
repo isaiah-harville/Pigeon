@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
+use std::collections::HashMap;
+
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, ClientCommand};
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 use sha2::{Digest, Sha256};
 
 use super::{
     new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry, Relationship,
 };
-use crate::route;
+use crate::{card, route};
 
 impl Engine {
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, EngineError> {
@@ -92,17 +94,28 @@ impl Engine {
     /// time, so a crash or a lost receipt simply means the item is deposited
     /// again (the recipient deduplicates). This client has no nearby links, so
     /// an item routed only to them stays pending.
+    ///
+    /// An item for a contact whose card lists several relays yields one
+    /// deposit per relay, as the app sends it, so one relay being down does
+    /// not hold the message. The first relay to store it retires the item.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, EngineError> {
         let me = self.mailbox_address().to_vec();
-        Ok(self
-            .snapshot()?
+        let snapshot = self.snapshot()?;
+        let advertised = self.advertised_relays(&snapshot);
+        Ok(snapshot
             .pending_outbound
             .into_iter()
-            .filter_map(|item| {
+            .flat_map(|item| {
                 let Ok(route::Action::Pairwise(pairwise)) = route::route(&item) else {
-                    return None;
+                    return Vec::new();
                 };
-                let relay_url = pairwise.links.relay_url()?.to_owned();
+                let Some(routed) = pairwise.links.relay_url() else {
+                    return Vec::new();
+                };
+                let relays = match advertised.get(&pairwise.recipient) {
+                    Some(relays) if !relays.is_empty() => relays.clone(),
+                    _ => vec![routed.to_owned()],
+                };
                 let envelope = SessionEnvelope::new(
                     EnvelopeType::Pairwise,
                     me.clone(),
@@ -112,14 +125,43 @@ impl Engine {
                 // One hop: an addressed relay delivery must not be re-flooded
                 // onto the recipient's nearby links.
                 let packet = MeshPacket::new(MeshPacket::random_id(), 1, envelope.encode());
-                Some(Deposit {
-                    item_id: item.item_id,
-                    relay_url,
-                    recipient: pairwise.recipient,
-                    frame: B64.encode(packet.encode()),
-                })
+                let frame = B64.encode(packet.encode());
+                relays
+                    .into_iter()
+                    .map(|relay_url| Deposit {
+                        item_id: item.item_id.clone(),
+                        relay_url,
+                        recipient: pairwise.recipient,
+                        frame: frame.clone(),
+                    })
+                    .collect()
             })
             .collect())
+    }
+
+    /// The relays on each contact's latest card, keyed by mailbox address.
+    /// The core learns a contact's root key, and so its mailbox, when the
+    /// chat opens; until then its items name the card's first relay.
+    fn advertised_relays(
+        &self,
+        snapshot: &proto::ClientSnapshot,
+    ) -> HashMap<[u8; 32], Vec<String>> {
+        snapshot
+            .pairwise_contacts
+            .iter()
+            .filter_map(|state| {
+                let key = SigningPublicKey::from_bytes(&state.identity).ok()?;
+                let member = MemberId::from_bytes(&state.member_id).ok()?;
+                let relays = self
+                    .find_by_member(&member)?
+                    .relays
+                    .iter()
+                    .filter(|url| card::is_valid_relay_url(url))
+                    .cloned()
+                    .collect();
+                Some((pigeon_core::mailbox_address(&key), relays))
+            })
+            .collect()
     }
 
     /// Records the relay's durable-storage receipt for an outbound item. A
