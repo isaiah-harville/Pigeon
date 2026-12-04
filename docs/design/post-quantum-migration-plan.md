@@ -70,7 +70,7 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 - [x] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error. The MLS credential key moved with suite `0x0051` in PQ-2.
 - [x] Result: the core cannot construct or accept an Ed25519 key. Olm went with PQ-3.
 - [ ] Unit: sign/verify per purpose; wrong-purpose signature rejected; truncated key and signature rejected; old checkpoint refused; NIST ACVP ML-DSA-65 vectors pass. Done except the ACVP vectors; a CryptoKit-to-Rust test in both directions covers interop meanwhile.
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency, not even for tests (PQ-2 removed the MLS test signer); it remains only through `openmls_rust_crypto`.
+- [x] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Met as narrowed to direct dependencies (lead decision; PQ-9's `deny.toml` enforces it). Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency, not even for tests (PQ-2 removed the MLS test signer); it remains only through `openmls_rust_crypto`.
 - [ ] Perf: sign + verify time per message; baseline Ed25519 on trunk first; fails above 1 ms on an iPhone 15-class device. Measured on an Apple M5 Pro Mac only (Rust release, `pigeon_core::SigningKeypair`, 2,520 B message, N = 1,000, median of three runs): ML-DSA-65 sign + verify 185 µs (sign 126 µs, verify 57 µs); Ed25519 sign + verify 36 µs. Not yet measured on an iPhone.
 
 ## PQ-2. Groups on suite `0x0051`
@@ -80,7 +80,7 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 - [x] Builds: every group is created and joined on `0x0051`; a KeyPackage, Welcome, or stored group on any other suite is refused with `Error::UnsupportedCiphersuite`
 - [x] Result: group create, add, remove, update, and message round-trip on the PQ suite
 - [x] Unit: existing group tests pass on the new suite; a `0x0001` KeyPackage and a `0x0001` Welcome are refused by name (`tests/mls_ciphersuite.rs`); a 128-member size budget runs in `scripts/check.sh`
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green. The relay group socket tests still run against the classical relay until PQ-5.
+- [x] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green. The relay group socket tests run against the ML-DSA-65 relay since PQ-5; the whole workspace passed in PQ-9's `scripts/check.sh --all`.
 - [ ] Perf: bytes per message, KeyPackage, Welcome, commit (prototype baseline: 3,411 / 11,012 / 19,034 / 22,192 B); fails if any exceeds the prototype by 10%. Fails: measured 5,504 / 23,533 / 46,371 / 49,529 B. The prototype was bare OpenMLS; Pigeon adds about 12.5 KB per leaf (root key, binding and member-keys signatures, capability and recovery keys) and the sender's root key in each message.
 
 Sizes, measured with `cargo test --release -p pigeon-core --test group_sizes -- --ignored --nocapture` on an Apple M5 Pro. Sizes are deterministic (ML-KEM and ML-DSA encodings are fixed length), so one run each. "Base" is `feat/pq-migration` before PQ-2 (suite `0x0001`, ML-DSA-65 policy keys). "Steady" is after 9 more commits, when OpenMLS holds its full 8 past epochs.
@@ -131,7 +131,7 @@ Design: [ADR 0004](../adr/0004-one-to-one-chats-are-two-member-mls-groups.md), w
 - [x] Builds: first contact, reply, glare (both sides start at once), remove-and-re-add, and lost-state recovery, each with defined behavior; ADR 0001's replay concern is restated for KeyPackages and Welcomes (signed millisecond issue time per peer; Welcome only for the outstanding KeyPackage)
 - [x] Result: Alice and Bob exchange messages with no Olm code in the binary
 - [x] Unit: each scenario above as a behavioral test in `pigeon-core/tests/pairwise_chats.rs` and `pairwise_recovery.rs`; a replayed KeyPackage and a replayed Welcome are refused; a Welcome from anyone but the scanned member id is refused (`pairwise/mod.rs` unit test); message ordering (64-message out-of-order window) and duplicate handling covered
-- [ ] Live: `cargo tree -i vodozemac` finds nothing (done). CLI-to-CLI exchange over a local relay waits for PQ-8.
+- [x] Live: `cargo tree -i vodozemac` finds nothing, and `deny.toml` bans it. CLI to CLI over a local relay in PQ-9: two vaults, `add --mutual`, a message each way, `✓✓` in both histories, matching safety numbers.
 - [ ] Perf: time to first message over the relay; baseline Olm on trunk; fails above 2x. Fails at core level: measured in process only (release, Apple M5 Pro, 21 runs, median), MLS 6.8 ms (6.2 to 8.9) from adding the contact to the recipient reading the first message, against Olm 2.4 ms (2.2 to 3.5) on `main` for the same request. MLS signs about ten ML-DSA-65 objects on this path (KeyPackage, leaf, binding, commit, GroupInfo, message) at about 0.13 ms each, against one Ed25519 path for Olm. Over a relay the extra Welcome round trip, which needs the recipient online, will dominate; that is not measured. Sizes: card 132 B (Olm card 721 B), KeyPackage envelope 16,400 B, Welcome 28,501 B, first message 3,572 B, steady 21-byte text 3,450 B (Olm first message 1,206 B). Rerun: `cargo test --release -p pigeon-core --test pairwise_sizes -- --ignored --nocapture`.
 
 ## PQ-4. Contact card v2 and safety number
@@ -153,7 +153,7 @@ PQ-3 did the core side: the card names its owner by member id (the SHA-384 commi
 - [x] Builds: capability, challenge, and coordinator checks verify ML-DSA-65; a 32-byte key is rejected as an invalid registration
 - [x] Result: the relay holds no classical verification path. `cargo tree -p pigeon-relay -e normal` contains no `ed25519-dalek`.
 - [x] Unit: valid, wrong-key, and truncated signatures for each check; Ed25519 registration rejected. Also wrong-domain and Ed25519-size inputs per check, mailbox key/address mismatch, and the cutover of an Ed25519-era state directory.
-- [ ] Live: `cargo test --manifest-path pigeon-relay/Cargo.toml` green; Docker image builds; CLI registers against it (after PQ-8). Tests and image build done; the image cut over an Ed25519-era state directory and restarted cleanly. CLI registration waits for PQ-8.
+- [x] Live: `cargo test --manifest-path pigeon-relay/Cargo.toml` green; Docker image builds; CLI registers against it (after PQ-8). PQ-9 reran all three: workspace tests, `docker build -f pigeon-relay/Dockerfile .`, and the CLI two-vault run. Tests and image build done; the image cut over an Ed25519-era state directory and restarted cleanly. CLI registration waits for PQ-8.
 - [x] Perf: verifications per second on one core; baseline Ed25519 on trunk; fails below 5,000/s. Measured on an Apple M5 Pro (shared, load average 7 to 12), 20,000 verifications of a 127-byte challenge transcript per run, three runs: ML-DSA-65 17,460 to 17,996/s at the workspace release profile, 16,834 to 17,766/s at the image profile (`opt-level = 3`, LTO), and 6,269 to 6,340/s at the image's former size profile (`opt-level = "z"`), which is why the image now builds at `opt-level = 3` (stripped binary 3.6 MB to 5.8 MB). Ed25519 `verify_strict` baseline 49,206 to 50,851/s (43,032 to 43,321/s at the size profile). Rerun: `cargo test --release -p pigeon-relay verify_throughput -- --ignored --nocapture`.
 
 Mailbox addressing (lead decision, 2026-12-04): a relay mailbox address is
@@ -251,13 +251,31 @@ Decisions (all in `pigeon-mesh/src/limits.rs`, read by the app through `mesh_lim
 
 ## PQ-9. Bans, docs, cleanup
 
-- [ ] Depends on: all
-- [ ] Edits: `deny.toml` bans `ed25519-dalek`, `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256` as direct dependencies; `SECURITY_MODEL.md`, `HOW_IT_WORKS.md`, `host-a-relay.md` (proxy PQ TLS config), `terminal-client.md`, `CHANGELOG.md` (the vodozemac section of `AGENTS.md` went with PQ-3)
-- [ ] Builds: CI fails if a classical asymmetric crate comes back
-- [ ] Result: docs describe the PQ protocol and the two exceptions
-- [ ] Unit: `cargo deny check` green; adding `ed25519-dalek` to a scratch branch fails it
-- [ ] Live: every command in the AGENTS.md test list green; `mkdocs build --strict` green
-- [ ] Perf: n/a
+- [x] Depends on: all
+- [x] Edits: `deny.toml` bans `vodozemac`, `ed25519-dalek`, `x25519-dalek`, `curve25519-dalek`, `p256`, and `ring` as direct dependencies of workspace crates. The wrappers allowed to pull them in are `openmls_rust_crypto`, `openmls_basic_credential` (tests), `hpke-rs-rust-crypto`, `x-wing`, `ed25519-dalek`, `x25519-dalek`, `rustls`, and `rustls-webpki`, from `cargo tree -i <crate> --depth 1`. The unused workspace `ed25519-dalek` entry is gone. `scripts/check-swift-classical-crypto.sh` refuses `Curve25519.`, `P256.`, `P384.`, and `P521.` in tracked Swift. Every doc describes the post-quantum system; classical names remain only as history, refusal, or background.
+- [x] Builds: `scripts/check.sh` runs `cargo deny check bans licenses sources` and the Swift check; CI runs both (`cargo-deny` job in `rust.yml`, a SwiftLint-job step in `swift.yml`)
+- [x] Result: docs describe the PQ protocol and the two exceptions (SECURITY_MODEL §5.1, SECURITY_REVIEW, ADR 0002)
+- [x] Unit: `cargo deny check bans` passes; adding `ed25519-dalek` to `pigeon-core` and `ring` to `pigeon-cli` in a scratch change fails it with `error[banned]` for each, reverted. The Swift check passes, and fails on a `Curve25519.Signing` line in `Vault.swift` and a `P256.KeyAgreement` line in `MailboxSpool.swift`, reverted.
+- [x] Live: at PQ-9's head: `scripts/check.sh --all` green (416 Rust tests, 0 failed; 22 Swift FFI tests; iOS device build); the signed app suite on an iPhone 17 Pro Max simulator, 288 passed, 0 failed, 3 skipped (the opt-in live relay tests); `scripts/live-relay-test.sh`, 3 of 3 passed; the CLI two-vault run against a local relay; `docker build -f pigeon-relay/Dockerfile .`; `uv run --group docs zensical build --strict` and the nav check (21 pages). `mkdocs` was replaced by Zensical before this PR.
+- [x] Perf: n/a
+
+`cargo deny check advisories` fails on this branch and is not in `scripts/check.sh` or CI: RUSTSEC-2026-0385 (`ctutils` 0.4.2, in HKDF for HPKE), RUSTSEC-2026-0486 (`rustix` 1.1.5, build-time), RUSTSEC-2026-0387 (`crypto-bigint` 0.5.5 under `p256`), RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3 and 5.0.0, AVX-512 backend), and RUSTSEC-2026-0592 (`url` 2.5.8 in the relay). The first two have semver-compatible fixes; the rest need a decision. `docs/security/OPENMLS_REVIEW.md` makes a clean advisory check a release gate.
+
+## Release checklist
+
+Every box still open above, and what closes it:
+
+- PQ-1 Unit: run the NIST ACVP ML-DSA-65 vectors against `ml-dsa`.
+- PQ-1 Perf: measure ML-DSA-65 sign and verify on an iPhone 15-class device (limit 1 ms).
+- PQ-2 Perf: the owner accepts the measured sizes (5,504 / 23,533 / 46,371 / 49,529 B), which exceed the prototype by more than 10% for the reason given in PQ-2.
+- PQ-3 Perf: measure time to first message over a relay with the recipient online; in-process MLS is 2.8x Olm.
+- PQ-4 Live: scan a v4 QR on a device and verify the contact end to end.
+- PQ-6 Live: two devices or simulators pair by QR and form a group; locked-device delivery works for the running-app, cold-relaunch, and extension-spool paths.
+- PQ-6 Perf: notification extension memory peak while spooling a large commit, against 75% of its 24 MB budget.
+- PQ-7 Result and Live: group traffic over BLE, which the app does not send at all today; two devices in airplane mode exchange a 1:1 message.
+- PQ-7 Perf: time to deliver a 3.4 KB message over one BLE hop (limit 1.5 s).
+- PQ-8 Builds and Result: a CLI-to-app exchange over a relay.
+- PQ-9: a clean `cargo deny check advisories`.
 
 ## Unproven
 

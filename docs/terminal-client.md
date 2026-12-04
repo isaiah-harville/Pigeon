@@ -220,8 +220,8 @@ received message.
 You can copy the directory while no `pigeon` process is running; the copy is as
 safe as your passphrase. Restore a backup only to **replace** the original,
 never to run alongside it: two copies of one identity would each advance their
-own ratchets, and messages would stop decrypting for one of them. Restoring an
-older backup also rewinds the ratchets, so some messages that arrived after the
+own MLS state, and messages would stop decrypting for one of them. Restoring an
+older backup also rewinds the MLS state, so some messages that arrived after the
 backup may fail to open.
 
 ## Scripting
@@ -261,7 +261,7 @@ standard error.
 
 `another Pigeon process is using this vault`
 : Another `pigeon` (perhaps a `listen` in another window) has the vault open.
-  Close it first. This is deliberate: two processes would fork the ratchet
+  Close it first. This is deliberate: two processes would fork the MLS
   state.
 
 `this vault holds a classical (pre-post-quantum) identity that Pigeon no longer opens`

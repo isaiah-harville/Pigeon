@@ -75,3 +75,14 @@ ML-KEM-only group; message confidentiality never depends on TLS.
   protocol keys.
 - `ml-dsa` stays unaudited. The cross-implementation test against CryptoKit
   is the interim check, and an audit of it gates any production-ready claim.
+
+## Related records
+
+Later records carry out this decision without changing it:
+
+- [ADR 0003](0003-mls-members-named-by-digest-with-keys-in-the-leaf.md) names MLS
+  members by digest, with their keys in the leaf.
+- [ADR 0004](0004-one-to-one-chats-are-two-member-mls-groups.md) runs 1:1 chats
+  as two-member MLS groups and replaces the contact card described above.
+- [ADR 0005](0005-group-welcomes-are-dropped-once-on-the-group-relay.md) stores
+  each group Welcome once on the group relay.

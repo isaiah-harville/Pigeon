@@ -77,9 +77,9 @@ each with its own key:
 > **Why two keys, not one?** Signing and key agreement are different jobs with
 > different math, and good hygiene keeps them on separate keys. Your root key
 > *signs* (proves "this came from me") while ML-KEM keys *agree on secrets*
-> (used to derive shared keys). Apple's Secure Enclave can't hold these — it
-> only supports the NIST P-256 curve — which is the deliberate trade-off noted
-> in the [Security Model](SECURITY_MODEL.md) §4.
+> (used to derive shared keys). Pigeon keeps the root seed in the Keychain, not
+> the Secure Enclave, because the seed has to reach the messaging core and a
+> phone-to-phone move; see the [Security Model](SECURITY_MODEL.md) §4.
 
 The two operations public keys enable:
 
@@ -101,8 +101,9 @@ Two more tools appear throughout:
 
 - A **cryptographic hash** turns any input into a fixed-size fingerprint that's
   infeasible to reverse or to collide. Pigeon uses the SHA-2 family
-  ([SHA-256/SHA-512][fips180]). Your device's **fingerprint/address** is the
-  SHA-256 hash of your public identity key.
+  ([SHA-256/SHA-384/SHA-512][fips180]). Your **member id**, which names you to
+  your contacts, is the SHA-384 hash of your root public key. Your relay
+  **mailbox address** is a SHA-256 hash of the same key.
 - A **KDF** (key derivation function) stretches and mixes secret material into
   fresh keys with clean separation between uses. Pigeon uses **HKDF**
   ([RFC 5869][rfc5869]) and per-message hashing, which is what lets MLS
@@ -142,7 +143,7 @@ Unlike ECDH, ML-KEM is designed to resist attack by a quantum computer.
 and verify a safety number.*
 
 Pigeon has no accounts, phone numbers, or central directory. **You are your key
-pair**, addressed by your fingerprint. Nearby contacts can scan QR codes. People
+pair**, named by your member id. Nearby contacts can scan QR codes. People
 anywhere in the world can exchange `https://pigeonwire.app/contact` links through a channel
 they already use; the link contains the same public card and Pigeon clearly marks
 that contact as not verified in person.
@@ -270,7 +271,8 @@ Pigeon groups have these product rules:
 - 1–128 members, with mutable membership.
 - A permanent owner who cannot be demoted or removed. Admins can add/remove
   members and promote/demote other admins; no admin can demote themself.
-- Members other than the owner can leave while at least three members remain.
+- Members other than the owner can leave at any time; an online admin commits
+  the leave.
   The owner can permanently dissolve the group. Nobody can post after that, but
   the relay keeps the group readable for a while (30 days by default) so members
   who were offline still learn it ended.
@@ -355,9 +357,23 @@ When there are no delegated admins, the permanent owner is the sole recovery
 signer. The replacement deployment registers rotated capabilities and orders one
 recovery commit; each client verifies the recovery certificate, signed receipt,
 MLS commit, and unchanged policy fields before switching. Recovery controls are
-MLS-encrypted once and carried by the existing group mailbox; an opted-in local
-mesh carries the same ciphertext during a relay outage. If neither path can
-reach quorum members and the remaining roster, recovery waits rather than
+MLS-encrypted once and carried by the existing group mailbox. Group traffic does
+not use the local mesh, so if that relay cannot reach quorum members and the
+remaining roster, recovery waits rather than
 resetting identity state or exposing the control data.
 
 Continue with [delivery, notifications, attacker limits, and references](DELIVERY_AND_PRIVACY.md).
+
+[aead]: https://web.cs.ucdavis.edu/~rogaway/papers/ad.html
+[curve25519]: https://cr.yp.to/ecdh.html
+[dh76]: https://doi.org/10.1109/TIT.1976.1055638
+[ed25519]: https://ed25519.cr.yp.to/
+[fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+[fips197]: https://csrc.nist.gov/pubs/fips/197/final
+[pcs]: https://eprint.iacr.org/2016/221
+[rfc5869]: https://www.rfc-editor.org/rfc/rfc5869
+[rfc7748]: https://www.rfc-editor.org/rfc/rfc7748
+[rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
+[rfc9420]: https://www.rfc-editor.org/rfc/rfc9420
+[safetynum]: https://support.signal.org/hc/en-us/articles/360007060632
+[signalanalysis]: https://eprint.iacr.org/2016/1013

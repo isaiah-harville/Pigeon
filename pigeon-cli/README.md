@@ -52,7 +52,7 @@ relays.
   passphrase with Argon2id (64 MiB, 3 passes). Each file binds its purpose as
   associated data, and writes are atomic and fsynced.
 - A lock file stops two `pigeon` processes from using one vault at once, which
-  would fork the ratchet state.
+  would fork the MLS state.
 - `PIGEON_PASSPHRASE` exists for scripts and tests. Interactively, prefer the prompt
   so the passphrase stays out of your shell history and environment.
 - Incoming names and messages have control characters and bidi overrides stripped

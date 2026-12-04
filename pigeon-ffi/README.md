@@ -1,14 +1,15 @@
 # pigeon-ffi
 
-UniFFI bindings that expose [`pigeon-core`](../pigeon-core) (Pigeon's Olm/
-`vodozemac` messaging core) and [`pigeon-mesh`](../pigeon-mesh) (the
+UniFFI bindings that expose [`pigeon-core`](../pigeon-core) (Pigeon's MLS
+messaging core) and [`pigeon-mesh`](../pigeon-mesh) (the
 transport/mesh layer) to Swift. This crate is the only place that links UniFFI,
 so `pigeon-core` and `pigeon-mesh` themselves stay free of any bindings coupling.
 
 The FFI surface is deliberately thin: versioned commands, app events, and
 ciphertext cross as opaque bytes through the transactional `FfiClient`.
-Identity keys, pairwise ratchets, and MLS state remain inside `pigeon-core`;
-Swift cannot construct or advance cryptographic sessions directly.
+MLS state and invite inbox keys remain inside `pigeon-core`. Identity keys stay
+in the app's Keychain and sign through the `PlatformIdentity` callback. Swift
+cannot construct or advance MLS groups directly.
 
 ## Build artifact, not source
 

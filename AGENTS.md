@@ -95,9 +95,11 @@ App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`), `Home/`
 `Contacts/` (`AddContactView` = scan/paste flow, `IdentityQRView` = show my QR,
 `QRScanner`, `QRCode`), `Components/`.
 
-`pigeon-core/src/`: `identity/` owns root identity, MLS identity, and the
-contact card and safety number (`identity/contact.rs`); `pairwise/` opens and
-joins two-member MLS groups; `client/` owns commands, events, and transactions,
+`pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
+(`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
+and safety number (`identity/contact.rs`); `group/` owns the MLS group engine,
+policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
+groups; `client/` owns commands, events, and transactions,
 with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `proto/pigeon/wire/v1/`. Behavioral tests live
@@ -130,9 +132,10 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   are APNs provider tokens (ES256, required by Apple) and relay TLS (hybrid
   `X25519MLKEM768`); neither carries message content. See
   [ADR 0002](docs/adr/0002-post-quantum-only-asymmetric-cryptography.md).
-  The migration is tracked in
-  [docs/design/post-quantum-migration-plan.md](docs/design/post-quantum-migration-plan.md);
-  until it lands, the classical code it lists is known debt.
+  The migration record and its open device checks are in
+  [docs/design/post-quantum-migration-plan.md](docs/design/post-quantum-migration-plan.md).
+  Classical names that remain in code only refuse or delete pre-migration
+  state (an Ed25519 seed, a version 1 to 3 card, a format 1 vault).
 - Treat Bluetooth transport metadata as observable by attackers unless explicitly
   protected.
 - Authenticate all protocol headers and routing metadata that affect decryption,
@@ -194,10 +197,11 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
 scripts/check.sh --all   # also the XCFramework, Swift FFI tests, and iOS device build (macOS)
 ```
 
+`scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `proto/`, or the app. While iterating, these narrower commands
 are optional:
@@ -267,8 +271,10 @@ same end-to-end ciphertext. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
   `draft-ietf-mls-pq-ciphersuites` (ADR 0002). Keep the OpenMLS crate family
   pinned exactly.
 - Do not add a classical asymmetric primitive or crate (`ed25519-dalek`,
-  `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256`, CryptoKit
-  `Curve25519` or `P256` for protocol keys).
+  `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256`, `ring`, CryptoKit
+  `Curve25519` or `P256`). `deny.toml` bans the crates as direct dependencies
+  of workspace crates, and `scripts/check-swift-classical-crypto.sh` refuses the
+  CryptoKit types; both run in `scripts/check.sh`.
 - Do not weaken Keychain accessibility for convenience.
 - Do not break locked-device delivery (see Security Invariants). Tightening a
   file-protection class or Keychain accessibility that sits on the receive path

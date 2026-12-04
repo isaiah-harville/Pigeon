@@ -18,7 +18,7 @@
   <text class="label" x="315" y="350" text-anchor="middle">1 · Receive authenticated ciphertext</text>
   <path class="route" d="M315 376 V410"/>
   <rect class="private" x="86" y="410" width="458" height="93" rx="16"/>
-  <text class="label" x="315" y="442" text-anchor="middle">2 · Decrypt, ratchet, record</text>
+  <text class="label" x="315" y="442" text-anchor="middle">2 · Decrypt, advance MLS, record</text>
   <text class="small" x="315" y="476" text-anchor="middle">state remains available in the running process</text>
   <path class="route" d="M315 503 V537"/>
   <rect class="plain" x="86" y="537" width="458" height="91" rx="16"/>

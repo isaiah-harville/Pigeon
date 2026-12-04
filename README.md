@@ -9,7 +9,7 @@ transport, relay, or mesh hop can read a message.
 
 The project is pre-release and has not been independently audited.
 [How Pigeon Works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
-trust, sessions, the ratchet, groups, and every transport.
+trust, opening a chat, message keys, groups, and every transport.
 
 ## Clients
 
@@ -35,7 +35,7 @@ The transports run at the same time and carry the same ciphertext:
 - **Local Wi-Fi.** Same-network delivery over Multipeer Connectivity, also
   with no server.
 - **Relay.** Delivery to peers on other networks, such as cellular. A
-  self-hostable mailbox forwards ciphertext addressed by public key. It cannot
+  self-hostable mailbox forwards ciphertext addressed by a hash of a public key. It cannot
   read messages, but it sees connection metadata such as who connects and when.
   Relays are on by default and can be turned off. The
   [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff, and [Host a Relay](docs/host-a-relay.md) shows how to
@@ -55,7 +55,7 @@ The transports run at the same time and carry the same ciphertext:
 ## Common commands
 
 ```sh
-scripts/check.sh         # fmt, clippy, Rust tests, file length
+scripts/check.sh         # fmt, clippy, Rust tests, file length, crypto bans
 scripts/check.sh --all   # plus XCFramework, Swift FFI tests, iOS build (macOS)
 cargo test --manifest-path pigeon-core/Cargo.toml
 cargo test --manifest-path pigeon-mesh/Cargo.toml
@@ -76,8 +76,10 @@ and the project policy for LLM/agent-assisted work.
 ## Security status
 
 This code is not audited and must not be treated as production-secure yet.
-1:1 and group chats both use MLS through OpenMLS, on the post-quantum suite
-`0x0051`. Pigeon's identity binding, wire formats, transports,
+Every asymmetric primitive is post-quantum: 1:1 and group chats both use MLS
+through OpenMLS on suite `0x0051` (ML-KEM-768, ML-DSA-65, AES-256-GCM). The
+suite's code points are still provisional, and the Rust ML-DSA-65 crate is not
+audited. Pigeon's identity binding, wire formats, transports,
 persistence, and UI safety flows are project code that still needs independent
 review.
 

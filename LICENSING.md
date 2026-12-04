@@ -6,7 +6,7 @@ license grant.
 | Path | License | Intent |
 | --- | --- | --- |
 | `Pigeon/` | [Pigeon Source Available License](Pigeon/LICENSE) | Source-available iOS app code for transparency, review, local development, and security research. Not open source; commercial use, app redistribution, and App Store/TestFlight publication require permission. |
-| `pigeon-core/` | [GNU AGPL-3.0-only](pigeon-core/LICENSE) | Reusable Rust messaging core (Olm via `vodozemac`). Open source and copyleft so modified versions offered to users stay source-available. |
+| `pigeon-core/` | [GNU AGPL-3.0-only](pigeon-core/LICENSE) | Reusable Rust messaging core (MLS through OpenMLS, post-quantum suite `0x0051`). Open source and copyleft so modified versions offered to users stay source-available. |
 | `pigeon-ffi/` | GNU AGPL-3.0-only (`license` field in `pigeon-ffi/Cargo.toml`) | UniFFI bridge for `pigeon-core` and `pigeon-mesh`; same copyleft terms as the crates it wraps. |
 | `pigeon-mesh/` | [GNU AGPL-3.0-only](pigeon-mesh/LICENSE) | Reusable Rust mesh/transport crate (framing, fragmentation, flood routing, envelope). Open source and copyleft so modified versions offered to users stay source-available. |
 | `pigeon-cli/` | GNU AGPL-3.0-only (`license` field in `pigeon-cli/Cargo.toml`) | Terminal client linking `pigeon-core` and `pigeon-mesh`; same copyleft terms as the crates it builds on. |
