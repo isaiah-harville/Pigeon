@@ -5,9 +5,10 @@
 //! protocol as the iOS app (`pigeon-relay/src/mailbox/protocol.rs`).
 //!
 //! * **Receiving:** one authenticated subscription per relay we advertise.
-//!   The relay challenges us to sign a nonce with the identity key that *is*
-//!   the mailbox address. An envelope is acked only after the engine has
-//!   durably applied it (or found it permanently unusable).
+//!   The relay challenges us to sign its nonce, under the mailbox challenge
+//!   domain, with the identity key that *is* the mailbox address. An envelope
+//!   is acked only after the engine has durably applied it (or found it
+//!   permanently unusable).
 //! * **Sending:** one publish-only connection per recipient relay. Deposits
 //!   carry the core outbound item id as `request_id`, so each `published`
 //!   receipt retires exactly one item; anything unconfirmed is re-sent after a
@@ -136,9 +137,10 @@ impl Hub {
         )
         .await?;
         let challenge = expect(&mut socket, "challenge").await?;
-        let nonce = challenge["nonce"]
+        let nonce: [u8; 32] = challenge["nonce"]
             .as_str()
             .and_then(|value| B64.decode(value).ok())
+            .and_then(|nonce| nonce.try_into().ok())
             .ok_or("relay sent a malformed challenge")?;
         let signature = self.engine.lock().unwrap().sign_relay_challenge(&nonce);
         send(

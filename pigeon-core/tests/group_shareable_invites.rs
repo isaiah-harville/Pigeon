@@ -109,7 +109,7 @@ fn encrypted_invite_request_survives_inbox_restore_and_rejects_replay() {
     ticket
         .inbox_address()
         .verify(
-            &[9; 32],
+            &pigeon_core::mailbox_challenge_transcript(&[9; 32]),
             &restored.sign_mailbox_challenge(&[9; 32]).unwrap(),
         )
         .unwrap();

@@ -14,7 +14,9 @@ use super::protocol::{
     gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
-use crate::mailbox::{mailbox_address, register_push, verify_ownership, Service};
+use crate::mailbox::{
+    challenge_transcript, mailbox_address, register_push, verify_ownership, Service,
+};
 use crate::push::PushRegistry;
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;

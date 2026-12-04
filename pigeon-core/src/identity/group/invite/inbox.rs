@@ -226,13 +226,11 @@ impl GroupInviteInbox {
         })
     }
 
-    /// Signs the pairwise relay's 32-byte subscription nonce for this invite
+    /// Answers the pairwise relay's subscription challenge for this invite
     /// mailbox. The private key remains in the sealed inbox state.
     pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<Signature, Error> {
-        if nonce.len() != 32 {
-            return Err(Error::MalformedBundle);
-        }
-        Ok(self.mailbox_signing_key.sign(nonce))
+        let nonce = nonce.try_into().map_err(|_| Error::MalformedBundle)?;
+        Ok(self.mailbox_signing_key.sign_mailbox_challenge(nonce))
     }
 
     pub fn seal_reply(

@@ -74,10 +74,14 @@ final class PigeonMLDSAInteropTests: XCTestCase {
     let signature = try client.inviteMailboxChallengeSignature(address: address, nonce: nonce)
 
     let mailboxKey = try MLDSA65.PublicKey(rawRepresentation: address)
+    let transcript = Data("pigeon/mailbox-challenge/v1".utf8) + nonce
     XCTAssertEqual(signature.count, pigeonSignatureBytes)
-    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce))
-    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce, context: Data()))
-    XCTAssertFalse(mailboxKey.isValidSignature(signature, for: Data(repeating: 41, count: 32)))
+    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: transcript))
+    XCTAssertTrue(mailboxKey.isValidSignature(signature, for: transcript, context: Data()))
+    XCTAssertFalse(mailboxKey.isValidSignature(signature, for: nonce))
+    XCTAssertFalse(
+      mailboxKey.isValidSignature(
+        signature, for: Data("pigeon/mailbox-challenge/v1".utf8) + Data(repeating: 41, count: 32)))
   }
 
   /// The joiner's KeyPackage leaf and the binding over its MLS key are

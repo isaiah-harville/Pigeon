@@ -490,9 +490,14 @@ Pigeon keeps the trust cost minimal:
 - **Mailbox addresses are key digests.** A pairwise or invite mailbox address is
   `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
   relay and mesh addressing keep their size while keys grow to 1,952 bytes. To
-  read a mailbox, a client answers the relay's random nonce with the full public
-  key and an ML-DSA-65 signature over the nonce. The relay checks that the key
-  hashes to the address before it verifies the signature, in one function. A
+  read a mailbox, a client answers the relay's random 32-byte nonce with the
+  full public key and an ML-DSA-65 signature over
+  `"pigeon/mailbox-challenge/v1" || nonce`. The domain string keeps a signature
+  over relay-chosen bytes from passing as any other Pigeon signature. The relay
+  checks that the key hashes to the address before it verifies the signature,
+  in one function. The transcript does not name the relay, so a malicious relay
+  could forward another relay's challenge and use the answer there to read (and
+  acknowledge) that mailbox's ciphertext; content stays end-to-end encrypted. A
   depositor needs only the address, so the relay learns a mailbox's public key
   only from its owner. Every relay check (mailbox ownership, group capability
   registration and challenge, coordinator receipts) is ML-DSA-65; a 32-byte
