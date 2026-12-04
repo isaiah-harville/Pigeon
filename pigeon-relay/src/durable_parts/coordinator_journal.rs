@@ -3,7 +3,7 @@ impl CoordinatorJournal {
     /// receipt chains were signed by one key; continuing them with another
     /// would break every group's chain, so a mismatch refuses to start.
     pub fn open(dir: &Path, public_key: [u8; 32]) -> Result<Self, DurableError> {
-        Self::with_connection(open(Some(&dir.join(COORDINATOR_DATABASE)))?, public_key)
+        Self::with_connection(open(&dir.join(COORDINATOR_DATABASE))?, public_key)
     }
 
     fn with_connection(

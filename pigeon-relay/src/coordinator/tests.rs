@@ -4,13 +4,18 @@ use tempfile::tempdir;
 use super::store::{Config, Store, StoreError};
 use crate::durable::{CoordinatorJournal, DurableError, COORDINATOR_DATABASE};
 
-fn store() -> Store {
-    Store::new(store_config(), SigningKey::from_bytes(&[77; 32]))
+fn store(config: Config) -> (tempfile::TempDir, Store) {
+    let directory = tempdir().unwrap();
+    let signer = SigningKey::from_bytes(&[77; 32]);
+    let journal =
+        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
+    let store = Store::durable(config, signer, journal, 0).unwrap();
+    (directory, store)
 }
 
 #[test]
 fn coordinator_receipts_form_one_signed_append_only_chain() {
-    let mut store = store();
+    let (_directory, mut store) = store(store_config());
     let first = store
         .submit([1; 32], [9; 32], 7, b"first".to_vec(), 1)
         .unwrap();
@@ -28,7 +33,7 @@ fn coordinator_receipts_form_one_signed_append_only_chain() {
 
 #[test]
 fn coordinator_duplicate_candidate_keeps_one_sequence() {
-    let mut store = store();
+    let (_directory, mut store) = store(store_config());
     let first = store
         .submit([2; 32], [9; 32], 4, b"same".to_vec(), 1)
         .unwrap();
@@ -42,7 +47,7 @@ fn coordinator_duplicate_candidate_keeps_one_sequence() {
 
 #[test]
 fn coordinator_bounds_candidates_per_epoch_and_bytes() {
-    let mut store = store();
+    let (_directory, mut store) = store(store_config());
     store.submit([3; 32], [1; 32], 9, vec![0; 4], 1).unwrap();
     store.submit([3; 32], [1; 32], 9, vec![1; 4], 1).unwrap();
     assert_eq!(
@@ -62,7 +67,7 @@ fn coordinator_bounds_candidates_per_epoch_and_bytes() {
 
 #[test]
 fn coordinator_expiry_reclaims_opaque_candidates_without_reusing_sequences() {
-    let mut store = store();
+    let (_directory, mut store) = store(store_config());
     let first = store
         .submit([5; 32], [9; 32], 1, b"old".to_vec(), 1)
         .unwrap();
@@ -78,7 +83,7 @@ fn coordinator_expiry_reclaims_opaque_candidates_without_reusing_sequences() {
 fn expired_head_only_logs_do_not_consume_active_log_capacity() {
     let mut limits = store_config();
     limits.max_logs = 1;
-    let mut store = Store::new(limits, SigningKey::from_bytes(&[77; 32]));
+    let (_directory, mut store) = store(limits);
     let first = store
         .submit([5; 32], [9; 32], 1, b"old".to_vec(), 1)
         .unwrap();

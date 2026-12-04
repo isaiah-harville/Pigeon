@@ -60,11 +60,8 @@ pub fn prepare_data_dir(dir: &Path) -> Result<(), DurableError> {
     Ok(())
 }
 
-fn open(path: Option<&Path>) -> Result<Connection, DurableError> {
-    let connection = match path {
-        Some(path) => Connection::open(path)?,
-        None => Connection::open_in_memory()?,
-    };
+fn open(path: &Path) -> Result<Connection, DurableError> {
+    let connection = Connection::open(path)?;
     // WAL with FULL synchronization: a commit is on stable storage before the
     // relay replies, so an acknowledged append or signed receipt survives power
     // loss as well as a process restart.

@@ -29,7 +29,6 @@ jsonwebtoken = "10"
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 [dev-dependencies]
-pigeon-core = { version = "=0.2.3", path = "../pigeon-core" }
 tower = { version = "0.5", features = ["util"] }
 tempfile.workspace = true
 

@@ -183,26 +183,23 @@ impl Store {
                 public_key: state.public_key,
             })
             .or_else(|| {
-                self.journal.as_ref().and_then(|journal| {
-                    journal
-                        .inactive_capability(&coordination_id, &capability_id)
-                        .unwrap_or_else(|error| fail_stop(error))
-                        .map(|public_key| GroupCapability {
-                            coordination_id,
-                            capability_id,
-                            public_key,
-                        })
-                })
+                self.journal
+                    .inactive_capability(&coordination_id, &capability_id)
+                    .unwrap_or_else(|error| fail_stop(error))
+                    .map(|public_key| GroupCapability {
+                        coordination_id,
+                        capability_id,
+                        public_key,
+                    })
             })
     }
 
     pub fn contains_group(&self, coordination_id: &[u8; GROUP_ID_BYTES]) -> bool {
         self.groups.contains_key(coordination_id)
-            || self.journal.as_ref().is_some_and(|journal| {
-                journal
-                    .contains_group(coordination_id)
-                    .unwrap_or_else(|error| fail_stop(error))
-            })
+            || self
+                .journal
+                .contains_group(coordination_id)
+                .unwrap_or_else(|error| fail_stop(error))
     }
 
     pub fn activate(&mut self, capability: &GroupCapability, now: u64) -> Result<(), StoreError> {
@@ -221,14 +218,15 @@ impl Store {
         if self.groups.len() >= self.config.max_groups {
             return Err(StoreError::AtCapacity);
         }
-        let journal = self.journal.as_mut().ok_or(StoreError::Unauthorized)?;
-        let key = journal
+        let key = self
+            .journal
             .inactive_capability(&capability.coordination_id, &capability.capability_id)
             .unwrap_or_else(|error| fail_stop(error));
         if key != Some(capability.public_key) {
             return Err(StoreError::Unauthorized);
         }
-        let record = journal
+        let record = self
+            .journal
             .reactivate(
                 &capability.coordination_id,
                 now,
@@ -289,11 +287,9 @@ impl Store {
     pub fn touch(&mut self, coordination_id: [u8; GROUP_ID_BYTES], now: u64) {
         if let Some(group) = self.groups.get_mut(&coordination_id) {
             group.last_activity_at = now;
-            if let Some(journal) = self.journal.as_mut() {
-                journal
-                    .touch(&coordination_id, now)
-                    .unwrap_or_else(|error| fail_stop(error));
-            }
+            self.journal
+                .touch(&coordination_id, now)
+                .unwrap_or_else(|error| fail_stop(error));
         }
     }
 

@@ -29,6 +29,12 @@ fn config() -> Config {
     }
 }
 
+pub(super) fn temp_store(config: Config) -> (tempfile::TempDir, Store) {
+    let directory = tempdir().unwrap();
+    let store = Store::durable(config, GroupJournal::open(directory.path()).unwrap(), 0).unwrap();
+    (directory, store)
+}
+
 #[test]
 fn registration_admission_limits_one_window_and_recovers_next_window() {
     let mut admission = RegistrationAdmission::default();
@@ -83,19 +89,22 @@ fn socket_registration_attempts_are_bounded() {
 
 #[test]
 fn existing_registration_is_visible_to_admission_check() {
-    let mut store = Store::bounded(config());
+    let (_directory, mut store) = temp_store(config());
     let registration = registration(3);
     assert!(!store.contains_group(&registration.coordination_id));
-    store.register(registration.clone()).unwrap();
+    store.register_at(registration.clone(), 0).unwrap();
     assert!(store.contains_group(&registration.coordination_id));
 }
 
 #[test]
 fn owner_only_registration_can_submit_first_epoch_zero_commit() {
-    let mut groups = Store::bounded(config());
-    let group = groups.register(registration(1)).unwrap();
-    assert!(groups.can_append(&group.writer(0)));
-    let mut coordinator = crate::coordinator::store::Store::new(
+    let (directory, mut groups) = temp_store(config());
+    let group = groups.register_at(registration(1), 0).unwrap();
+    assert!(groups.can_append(&group.capability(0)));
+    let signer = SigningKey::from_bytes(&[77; 32]);
+    let journal =
+        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
+    let mut coordinator = crate::coordinator::store::Store::durable(
         crate::coordinator::store::Config {
             max_logs: 1,
             max_candidates_per_log: 4,
@@ -106,12 +115,15 @@ fn owner_only_registration_can_submit_first_epoch_zero_commit() {
             max_fetch_batch_bytes: 1024,
             ttl_secs: 60,
         },
-        SigningKey::from_bytes(&[77; 32]),
-    );
+        signer,
+        journal,
+        0,
+    )
+    .unwrap();
     let receipt = coordinator
         .submit(
             *group.id(),
-            group.writer(0).capability_id,
+            group.capability(0).capability_id,
             0,
             b"first".to_vec(),
             1,
@@ -135,7 +147,7 @@ fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
     .unwrap();
     let first = registration(3);
     let group = store.register_at(first.clone(), 1).unwrap();
-    store.append(&group.writer(0), vec![1], 2).unwrap();
+    store.append(&group.capability(0), vec![1], 2).unwrap();
     store.expire_at(8);
     assert!(!store.groups_active_for_test(&first.coordination_id));
     assert_eq!(store.total_bytes(), 1);
@@ -151,20 +163,20 @@ fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
     second.coordination_id = [8; 32];
     store.register_at(second, 8).unwrap();
     assert_eq!(
-        store.activate(&group.reader(1), 8),
+        store.activate(&group.capability(1), 8),
         Err(StoreError::AtCapacity)
     );
     drop(store);
     let mut store =
         Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 14).unwrap();
     let reader = store
-        .resolve_capability(first.coordination_id, group.reader(1).capability_id)
+        .resolve_capability(first.coordination_id, group.capability(1).capability_id)
         .unwrap();
     store.activate(&reader, 14).unwrap();
     assert_eq!(store.fetch(&reader, 0).unwrap()[0].ciphertext, vec![1]);
     assert_eq!(
         store
-            .append(&group.writer(0), vec![2], 15)
+            .append(&group.capability(0), vec![2], 15)
             .unwrap()
             .sequence,
         2
@@ -179,13 +191,13 @@ fn removed_capability_cannot_reactivate_inactive_group() {
     let mut store =
         Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
     let group = store.register_at(registration(3), 1).unwrap();
-    let removed = group.reader(2);
-    let retained = group.reader(1);
+    let removed = group.capability(2);
+    let retained = group.capability(1);
     let mut replacements = registration(3).capabilities;
     replacements[2].capability_id = [104; 32];
     replacements[2].public_key = [4; 32];
     store
-        .replace_capabilities(&group.writer(0), 0, 1, [1; 32], replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
         .unwrap();
     store.expire_at(7);
     assert!(store
@@ -194,7 +206,7 @@ fn removed_capability_cannot_reactivate_inactive_group() {
     assert_eq!(store.activate(&removed, 7), Err(StoreError::Unauthorized));
     store.activate(&retained, 7).unwrap();
     assert_eq!(
-        store.append(&group.writer(0), vec![7], 8).unwrap().sequence,
+        store.append(&group.capability(0), vec![7], 8).unwrap().sequence,
         1
     );
 }
@@ -213,7 +225,7 @@ fn inactive_ciphertext_still_counts_toward_byte_quota_after_restart() {
     )
     .unwrap();
     let first = store.register_at(registration(3), 1).unwrap();
-    store.append(&first.writer(0), vec![1], 2).unwrap();
+    store.append(&first.capability(0), vec![1], 2).unwrap();
     store.expire_at(8);
     drop(store);
     let mut store =
@@ -223,7 +235,7 @@ fn inactive_ciphertext_still_counts_toward_byte_quota_after_restart() {
     second.coordination_id = [8; 32];
     let second = store.register_at(second, 8).unwrap();
     assert_eq!(
-        store.append(&second.writer(0), vec![2], 8),
+        store.append(&second.capability(0), vec![2], 8),
         Err(StoreError::AtCapacity)
     );
 }
@@ -247,29 +259,29 @@ fn registration(readers: usize) -> GroupRegistration {
 
 #[test]
 fn group_one_opaque_entry_waits_for_every_active_reader() {
-    let mut store = Store::bounded(config());
-    let group = store.register(registration(3)).unwrap();
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
     let receipt = store
-        .append(&group.writer(0), b"opaque ciphertext".to_vec(), 1)
+        .append(&group.capability(0), b"opaque ciphertext".to_vec(), 1)
         .unwrap();
 
-    store.advance(&group.reader(0), receipt.sequence).unwrap();
+    store.advance(&group.capability(0), receipt.sequence).unwrap();
     assert_eq!(store.entry_count(group.id()), 1);
-    store.advance(&group.reader(1), receipt.sequence).unwrap();
+    store.advance(&group.capability(1), receipt.sequence).unwrap();
     assert_eq!(store.entry_count(group.id()), 1);
-    store.advance(&group.reader(2), receipt.sequence).unwrap();
+    store.advance(&group.capability(2), receipt.sequence).unwrap();
     assert_eq!(store.entry_count(group.id()), 0);
 }
 
 #[test]
 fn group_duplicate_append_is_stored_once() {
-    let mut store = Store::bounded(config());
-    let group = store.register(registration(3)).unwrap();
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
     let first = store
-        .append(&group.writer(0), b"same ciphertext".to_vec(), 1)
+        .append(&group.capability(0), b"same ciphertext".to_vec(), 1)
         .unwrap();
     let replay = store
-        .append(&group.writer(0), b"same ciphertext".to_vec(), 2)
+        .append(&group.capability(0), b"same ciphertext".to_vec(), 2)
         .unwrap();
 
     assert_eq!(first, replay);
@@ -278,28 +290,28 @@ fn group_duplicate_append_is_stored_once() {
 
 #[test]
 fn group_capability_and_cursor_checks_fail_closed() {
-    let mut store = Store::bounded(config());
-    let group = store.register(registration(3)).unwrap();
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
     let receipt = store
-        .append(&group.writer(0), b"ciphertext".to_vec(), 1)
+        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
         .unwrap();
-    store.advance(&group.reader(0), receipt.sequence).unwrap();
+    store.advance(&group.capability(0), receipt.sequence).unwrap();
 
-    store.advance(&group.reader(0), receipt.sequence).unwrap();
+    store.advance(&group.capability(0), receipt.sequence).unwrap();
     assert_eq!(
-        store.advance(&group.reader(0), receipt.sequence + 1),
+        store.advance(&group.capability(0), receipt.sequence + 1),
         Err(StoreError::StaleCursor)
     );
-    let mut forged = group.reader(0);
+    let mut forged = group.capability(0);
     forged.capability_id[0] ^= 1;
     assert_eq!(store.fetch(&forged, 0), Err(StoreError::Unauthorized));
 }
 
 #[test]
 fn group_rejects_the_129th_capability() {
-    let mut store = Store::bounded(config());
+    let (_directory, mut store) = temp_store(config());
     assert_eq!(
-        store.register(registration(129)),
+        store.register_at(registration(129), 0),
         Err(StoreError::CapabilityLimit)
     );
 }
@@ -309,12 +321,12 @@ fn group_slow_reader_remains_bounded_by_explicit_quotas_and_ttl() {
     let mut limits = config();
     limits.max_entries_per_group = 2;
     limits.max_total_bytes = 8;
-    let mut store = Store::bounded(limits);
-    let group = store.register(registration(2)).unwrap();
-    store.append(&group.writer(0), vec![1; 4], 1).unwrap();
-    store.append(&group.writer(0), vec![2; 4], 2).unwrap();
+    let (_directory, mut store) = temp_store(limits);
+    let group = store.register_at(registration(2), 0).unwrap();
+    store.append(&group.capability(0), vec![1; 4], 1).unwrap();
+    store.append(&group.capability(0), vec![2; 4], 2).unwrap();
     assert_eq!(
-        store.append(&group.writer(0), vec![3; 4], 3),
+        store.append(&group.capability(0), vec![3; 4], 3),
         Err(StoreError::AtCapacity)
     );
 

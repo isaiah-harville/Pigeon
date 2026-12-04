@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn revoked_socket_receives_no_wake_and_retained_reader_does() {
-        let mut store = Store::bounded(Config {
+        let (_directory, mut store) = crate::group::tests::temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -255,9 +255,9 @@ mod tests {
                 })
                 .collect(),
         };
-        let group = store.register(registration).unwrap();
-        let removed = group.reader(2);
-        let retained = group.reader(1);
+        let group = store.register_at(registration, 0).unwrap();
+        let removed = group.capability(2);
+        let retained = group.capability(1);
         let (removed_tx, mut removed_rx) = mpsc::channel(2);
         let (retained_tx, mut retained_rx) = mpsc::channel(2);
         let mut subscribers = vec![
@@ -296,7 +296,7 @@ mod tests {
             },
         ];
         store
-            .replace_capabilities(&group.writer(0), 0, 1, [1; 32], replacements)
+            .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
             .unwrap();
         wake_authorized_subscribers(&store, &mut subscribers);
         assert!(removed_rx.try_recv().is_err());
@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn group_fetch_returns_first_entry_when_raw_budget_is_smaller() {
-        let mut store = Store::bounded(Config {
+        let (_directory, mut store) = crate::group::tests::temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -320,7 +320,7 @@ mod tests {
             max_fetch_batch_bytes: 1,
         });
         let group = store
-            .register(GroupRegistration {
+            .register_at(GroupRegistration {
                 coordination_id: [7; 32],
                 authorization_generation: 0,
                 permanent_controller_public_key: [1; 32],
@@ -333,10 +333,10 @@ mod tests {
                         can_control: id == 1,
                     })
                     .collect(),
-            })
+            }, 0)
             .unwrap();
-        store.append(&group.writer(0), vec![1; 10], 1).unwrap();
-        assert_eq!(store.fetch(&group.reader(1), 0).unwrap().len(), 1);
+        store.append(&group.capability(0), vec![1; 10], 1).unwrap();
+        assert_eq!(store.fetch(&group.capability(1), 0).unwrap().len(), 1);
     }
 
     #[test]
@@ -380,7 +380,7 @@ mod tests {
             .unwrap();
         for value in 0..513_u16 {
             store
-                .append(&group.writer(0), value.to_be_bytes().to_vec(), 1)
+                .append(&group.capability(0), value.to_be_bytes().to_vec(), 1)
                 .unwrap();
         }
         drop(store);
@@ -388,7 +388,7 @@ mod tests {
         let restored =
             Store::durable(config, GroupJournal::open(directory.path()).unwrap(), 2).unwrap();
         let reader = restored
-            .resolve_capability(*group.id(), group.reader(1).capability_id)
+            .resolve_capability(*group.id(), group.capability(1).capability_id)
             .unwrap();
         let first = batch_entries(
             restored

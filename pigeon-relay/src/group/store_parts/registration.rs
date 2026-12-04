@@ -1,23 +1,18 @@
 impl Store {
-    pub fn bounded(config: Config) -> Self {
-        Self {
-            config,
-            groups: HashMap::new(),
-            total_bytes: 0,
-            retired_controllers: HashMap::new(),
-            journal: None,
-        }
-    }
-
     pub fn durable(
         config: Config,
         mut journal: GroupJournal,
         now: u64,
     ) -> Result<Self, DurableError> {
         let cutoff = now.saturating_sub(config.ttl_secs);
-        let mut store = Self::bounded(config);
         journal.expire(cutoff)?;
         let records = journal.load(cutoff)?;
+        let mut store = Self {
+            config,
+            groups: HashMap::new(),
+            total_bytes: 0,
+            journal,
+        };
         if records.len() > store.config.max_groups {
             return Err(DurableError::Corrupt(
                 "group count exceeds configured limit",
@@ -77,13 +72,12 @@ impl Store {
         store.total_bytes = store.total_bytes.saturating_sub(freed);
         store.total_bytes = store
             .total_bytes
-            .saturating_add(journal.inactive_ciphertext_bytes()?);
+            .saturating_add(store.journal.inactive_ciphertext_bytes()?);
         if store.total_bytes > store.config.max_total_bytes {
             return Err(DurableError::Corrupt(
                 "group ciphertext bytes exceed configured limit",
             ));
         }
-        store.journal = Some(journal);
         store.expire_at(now);
         Ok(store)
     }
@@ -91,9 +85,6 @@ impl Store {
     /// Writes a group's authorization state and cursors through to the journal
     /// before the caller releases the store lock.
     fn persist_authorization(&mut self, coordination_id: [u8; GROUP_ID_BYTES]) {
-        let Some(journal) = self.journal.as_mut() else {
-            return;
-        };
         let Some(group) = self.groups.get(&coordination_id) else {
             return;
         };
@@ -123,17 +114,9 @@ impl Store {
                 .front()
                 .map_or(group.next_sequence, |entry| entry.sequence),
         };
-        if let Err(error) = journal.sync_authorization(&coordination_id, &authorization) {
+        if let Err(error) = self.journal.sync_authorization(&coordination_id, &authorization) {
             fail_stop(error);
         }
-    }
-
-    #[cfg(test)]
-    pub fn register(
-        &mut self,
-        registration: GroupRegistration,
-    ) -> Result<RegisteredGroup, StoreError> {
-        self.register_at(registration, 0)
     }
 
     pub fn register_at(
@@ -198,43 +181,37 @@ impl Store {
             return Err(StoreError::AlreadyRegistered);
         }
         if self.contains_group(&registration.coordination_id) {
-            if let Some(journal) = self.journal.as_ref() {
-                let inactive = journal
-                    .inactive_group(&registration.coordination_id)
-                    .unwrap_or_else(|error| fail_stop(error));
-                if inactive.is_some_and(|record| {
-                    record.revoked_at.is_none()
-                        && record.permanent_controller_public_key
-                            == registration.permanent_controller_public_key
-                        && record.authorization_generation == registration.authorization_generation
-                        && record.capabilities.len() == registration.capabilities.len()
-                        && registration.capabilities.iter().all(|candidate| {
-                            record.capabilities.iter().any(|saved| {
-                                candidate.capability_id == saved.capability_id
-                                    && candidate.public_key == saved.public_key
-                                    && candidate.can_append == saved.can_append
-                                    && candidate.can_read == saved.can_read
-                                    && candidate.can_control == saved.can_control
-                            })
+            let inactive = self
+                .journal
+                .inactive_group(&registration.coordination_id)
+                .unwrap_or_else(|error| fail_stop(error));
+            if inactive.is_some_and(|record| {
+                record.revoked_at.is_none()
+                    && record.permanent_controller_public_key
+                        == registration.permanent_controller_public_key
+                    && record.authorization_generation == registration.authorization_generation
+                    && record.capabilities.len() == registration.capabilities.len()
+                    && registration.capabilities.iter().all(|candidate| {
+                        record.capabilities.iter().any(|saved| {
+                            candidate.capability_id == saved.capability_id
+                                && candidate.public_key == saved.public_key
+                                && candidate.can_append == saved.can_append
+                                && candidate.can_read == saved.can_read
+                                && candidate.can_control == saved.can_control
                         })
-                }) {
-                    return Ok(RegisteredGroup {
-                        coordination_id: registration.coordination_id,
-                        capabilities: registration.capabilities,
-                    });
-                }
+                    })
+            }) {
+                return Ok(RegisteredGroup {
+                    coordination_id: registration.coordination_id,
+                    capabilities: registration.capabilities,
+                });
             }
             return Err(StoreError::AlreadyRegistered);
         }
-        let retired_controller = if let Some(journal) = self.journal.as_ref() {
-            journal
-                .retired_controller(&registration.coordination_id)
-                .unwrap_or_else(|error| fail_stop(error))
-        } else {
-            self.retired_controllers
-                .get(&registration.coordination_id)
-                .copied()
-        };
+        let retired_controller = self
+            .journal
+            .retired_controller(&registration.coordination_id)
+            .unwrap_or_else(|error| fail_stop(error));
         if retired_controller.is_some_and(|(key, terminal)| {
             terminal || key != registration.permanent_controller_public_key
         }) {
@@ -321,16 +298,14 @@ impl Store {
             .next_sequence
             .checked_add(1)
             .ok_or(StoreError::AtCapacity)?;
-        if let Some(journal) = self.journal.as_mut() {
-            if let Err(error) = journal.append_entry(
-                &capability.coordination_id,
-                group.next_sequence,
-                sequence,
-                &ciphertext,
-                now,
-            ) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.append_entry(
+            &capability.coordination_id,
+            group.next_sequence,
+            sequence,
+            &ciphertext,
+            now,
+        ) {
+            fail_stop(error);
         }
         self.total_bytes += ciphertext.len();
         group.last_activity_at = now;

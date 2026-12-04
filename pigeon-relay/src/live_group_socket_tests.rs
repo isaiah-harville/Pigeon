@@ -66,12 +66,15 @@ fn register(state: &AppState, keys: &[SigningKey; 3]) {
         .store
         .lock()
         .unwrap()
-        .register(GroupRegistration {
-            coordination_id: GROUP_ID,
-            authorization_generation: 0,
-            permanent_controller_public_key: keys[0].verifying_key().to_bytes(),
-            capabilities,
-        })
+        .register_at(
+            GroupRegistration {
+                coordination_id: GROUP_ID,
+                authorization_generation: 0,
+                permanent_controller_public_key: keys[0].verifying_key().to_bytes(),
+                capabilities,
+            },
+            0,
+        )
         .unwrap();
 }
 

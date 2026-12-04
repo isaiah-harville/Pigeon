@@ -17,7 +17,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
@@ -76,13 +76,6 @@ pub fn classify_apns_status(status: u16) -> PushOutcome {
         410 => PushOutcome::Unregister,
         _ => PushOutcome::Failed,
     }
-}
-
-fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 pub struct PushRegistry {
@@ -279,7 +272,7 @@ impl ApnsGateway {
         header.kid = Some(self.key_id.clone());
         let claims = Claims {
             iss: self.team_id.clone(),
-            iat: now_secs(),
+            iat: crate::clock::now(),
         };
         let token = encode(&header, &claims, &self.encoding_key)?;
         *cache = Some(CachedJwt {

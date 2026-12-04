@@ -33,42 +33,17 @@ impl Store {
 
     pub fn expire_at(&mut self, now: u64) {
         let cutoff = now.saturating_sub(self.config.ttl_secs);
-        if let Some(journal) = self.journal.as_mut() {
-            if let Err(error) = journal.expire(cutoff) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.expire(cutoff) {
+            fail_stop(error);
         }
         self.expire(cutoff);
         let expired = self
             .groups
             .iter()
-            .filter_map(|(id, group)| {
-                group
-                    .revoked_at
-                    .is_some_and(|at| at < cutoff)
-                    .then_some(*id)
-                    .or_else(|| {
-                        (self.journal.is_none()
-                            && group.revoked_at.is_none()
-                            && group.next_sequence == 1
-                            && group.authorization_generation == 0
-                            && !group.coordinator_active
-                            && group.registered_at < cutoff)
-                            .then_some(*id)
-                    })
-            })
+            .filter_map(|(id, group)| group.revoked_at.is_some_and(|at| at < cutoff).then_some(*id))
             .collect::<Vec<_>>();
         for id in expired {
             if let Some(group) = self.groups.remove(&id) {
-                if self.journal.is_none() {
-                    self.retired_controllers.insert(
-                        id,
-                        (
-                            group.permanent_controller_public_key,
-                            group.revoked_at.is_some(),
-                        ),
-                    );
-                }
                 let freed = group
                     .entries
                     .iter()
@@ -87,26 +62,22 @@ impl Store {
             })
             .collect::<Vec<_>>();
         for id in inactive {
-            if let Some(journal) = self.journal.as_mut() {
-                journal
-                    .mark_inactive(&id)
-                    .unwrap_or_else(|error| fail_stop(error));
-                self.groups.remove(&id);
-            }
+            self.journal
+                .mark_inactive(&id)
+                .unwrap_or_else(|error| fail_stop(error));
+            self.groups.remove(&id);
         }
-        if let Some(journal) = self.journal.as_ref() {
-            let active_bytes = self
-                .groups
-                .values()
-                .flat_map(|group| &group.entries)
-                .map(|entry| entry.ciphertext.len())
-                .sum::<usize>();
-            self.total_bytes = active_bytes.saturating_add(
-                journal
-                    .inactive_ciphertext_bytes()
-                    .unwrap_or_else(|error| fail_stop(error)),
-            );
-        }
+        let active_bytes = self
+            .groups
+            .values()
+            .flat_map(|group| &group.entries)
+            .map(|entry| entry.ciphertext.len())
+            .sum::<usize>();
+        self.total_bytes = active_bytes.saturating_add(
+            self.journal
+                .inactive_ciphertext_bytes()
+                .unwrap_or_else(|error| fail_stop(error)),
+        );
     }
 
     #[cfg(test)]

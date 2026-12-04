@@ -320,6 +320,7 @@ fn durable_state(dir: &std::path::Path, now: u64) -> (TestState, u64) {
     .unwrap();
     (
         TestState {
+            _directory: None,
             mailbox,
             message_ids: AtomicU64::new(first_id),
             push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),

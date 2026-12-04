@@ -32,14 +32,6 @@ pub struct Service {
 }
 
 impl Service {
-    #[cfg(test)]
-    pub fn new(config: Config) -> Self {
-        Self {
-            store: Arc::new(Mutex::new(Store::default())),
-            config,
-        }
-    }
-
     pub fn durable(
         config: Config,
         journal: MailboxJournal,

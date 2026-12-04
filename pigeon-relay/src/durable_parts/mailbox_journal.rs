@@ -33,7 +33,7 @@ pub struct MailboxJournal {
 
 impl MailboxJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
-        Self::with_connection(open(Some(&dir.join(MAILBOX_DATABASE)))?)
+        Self::with_connection(open(&dir.join(MAILBOX_DATABASE))?)
     }
 
     fn with_connection(mut connection: Connection) -> Result<Self, DurableError> {

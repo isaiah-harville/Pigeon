@@ -24,6 +24,7 @@ use crate::{
 };
 
 struct TestState {
+    _directory: Option<tempfile::TempDir>,
     mailbox: Service,
     message_ids: AtomicU64,
     push: Arc<PushRegistry>,
@@ -39,13 +40,21 @@ fn bounded_state(
     max_mailboxes: usize,
     max_total_bytes: usize,
 ) -> TestState {
-    TestState {
-        mailbox: Service::new(Config {
+    let directory = tempfile::tempdir().unwrap();
+    let (mailbox, _) = Service::durable(
+        Config {
             ttl_secs,
             max_queue,
             max_mailboxes,
             max_total_bytes,
-        }),
+        },
+        crate::durable::MailboxJournal::open(directory.path()).unwrap(),
+        0,
+    )
+    .unwrap();
+    TestState {
+        _directory: Some(directory),
+        mailbox,
         message_ids: AtomicU64::new(1),
         push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
     }

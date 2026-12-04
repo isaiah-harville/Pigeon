@@ -47,17 +47,7 @@ impl RegisteredGroup {
     }
 
     #[cfg(test)]
-    pub fn writer(&self, index: usize) -> GroupCapability {
-        self.capability(index)
-    }
-
-    #[cfg(test)]
-    pub fn reader(&self, index: usize) -> GroupCapability {
-        self.capability(index)
-    }
-
-    #[cfg(test)]
-    fn capability(&self, index: usize) -> GroupCapability {
+    pub fn capability(&self, index: usize) -> GroupCapability {
         GroupCapability {
             coordination_id: self.coordination_id,
             capability_id: self.capabilities[index].capability_id,
@@ -162,6 +152,5 @@ pub struct Store {
     config: Config,
     groups: HashMap<[u8; GROUP_ID_BYTES], StoredGroup>,
     total_bytes: usize,
-    retired_controllers: HashMap<[u8; GROUP_ID_BYTES], ([u8; CAPABILITY_KEY_BYTES], bool)>,
-    journal: Option<GroupJournal>,
+    journal: GroupJournal,
 }

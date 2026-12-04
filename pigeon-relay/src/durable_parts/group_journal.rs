@@ -1,6 +1,6 @@
 impl GroupJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
-        Self::with_connection(open(Some(&dir.join(GROUP_DATABASE)))?)
+        Self::with_connection(open(&dir.join(GROUP_DATABASE))?)
     }
 
     fn with_connection(mut connection: Connection) -> Result<Self, DurableError> {
@@ -406,7 +406,7 @@ pub fn reclaim_empty_group(dir: &Path, coordination_id: &[u8; 32]) -> Result<boo
     if !group_path.exists() || !coordinator_path.exists() {
         return Err(DurableError::Corrupt("relay databases are missing"));
     }
-    let mut coordinator = open(Some(&coordinator_path))?;
+    let mut coordinator = open(&coordinator_path)?;
     let group = GroupJournal::open(dir)?.connection;
     let transaction = coordinator.transaction()?;
     let candidate_count: i64 = transaction.query_row(

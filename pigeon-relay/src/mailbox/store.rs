@@ -75,11 +75,10 @@ pub enum Deposit {
     AtCapacity,
 }
 
-#[derive(Default)]
 pub struct Store {
     mailboxes: HashMap<String, Mailbox>,
     total_bytes: usize,
-    journal: Option<MailboxJournal>,
+    journal: MailboxJournal,
 }
 
 impl Store {
@@ -109,19 +108,17 @@ impl Store {
         if !self.mailboxes.contains_key(mailbox) && self.mailboxes.len() >= config.max_mailboxes {
             return Deposit::AtCapacity;
         }
-        let record = self.journal.as_ref().map(|_| MailboxEnvelopeRecord {
+        let record = MailboxEnvelopeRecord {
             mailbox: mailbox.to_owned(),
             id: envelope.id.clone(),
             ciphertext: envelope.ciphertext.clone(),
             timestamp: envelope.ts,
-        });
+        };
         let evicted = self.insert(mailbox, envelope, config);
         // Durable before the caller replies `published`; a failed write stops
         // the relay rather than acknowledge a deposit a restart would lose.
-        if let (Some(journal), Some(record)) = (self.journal.as_mut(), record) {
-            if let Err(error) = journal.deposit(&record, &evicted) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.deposit(&record, &evicted) {
+            fail_stop(error);
         }
         Deposit::Stored
     }
@@ -177,7 +174,11 @@ impl Store {
         records: Vec<MailboxEnvelopeRecord>,
         config: &Config,
     ) -> (Self, u64) {
-        let mut store = Self::default();
+        let mut store = Self {
+            mailboxes: HashMap::new(),
+            total_bytes: 0,
+            journal,
+        };
         let mut max_id = 0;
         let mut evicted = Vec::new();
         for record in records {
@@ -199,11 +200,10 @@ impl Store {
             evicted.extend(store.insert(&record.mailbox, envelope, config));
         }
         for (mailbox, id) in &evicted {
-            if let Err(error) = journal.ack(mailbox, id) {
+            if let Err(error) = store.journal.ack(mailbox, id) {
                 fail_stop(error);
             }
         }
-        store.journal = Some(journal);
         (store, max_id)
     }
 
@@ -223,10 +223,8 @@ impl Store {
         if let Some(entry) = self.mailboxes.get_mut(mailbox) {
             self.total_bytes -= entry.retain(|envelope| envelope.id != id);
         }
-        if let Some(journal) = &self.journal {
-            if let Err(error) = journal.ack(mailbox, id) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.ack(mailbox, id) {
+            fail_stop(error);
         }
     }
 
@@ -237,10 +235,8 @@ impl Store {
             !(mailbox.queue.is_empty() && mailbox.subscribers.is_empty())
         });
         self.total_bytes -= freed;
-        if let Some(journal) = &self.journal {
-            if let Err(error) = journal.expire(cutoff) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.expire(cutoff) {
+            fail_stop(error);
         }
     }
 }
