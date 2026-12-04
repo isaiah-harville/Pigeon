@@ -21,7 +21,6 @@ final class RelayTransport: Transport {
 
   let kind: TransportKind? = .relay
   private(set) var linkState: LinkState = .disabled
-  private(set) var log: [String] = []
 
   private(set) var onlineRelayHosts: [String] = []
 
@@ -131,7 +130,6 @@ final class RelayTransport: Transport {
       connection.socket?.cancel(with: .goingAway, reason: nil)
     }
     connections.removeAll()
-    note(.transportRefresh)
     reconfigure(configuredRelays)
   }
 
@@ -166,14 +164,12 @@ extension RelayTransport {
         guard !Task.isCancelled else { break }
         connections[url]?.ready = false
         markIncompatible(url)
-        note(.relayIncompatible)
         refreshLinkState()
         break
       } catch {
         guard !Task.isCancelled else { break }
         let wasReady = connections[url]?.ready == true
         connections[url]?.ready = false
-        note(.relayOffline)
         refreshLinkState()
         if wasReady { backoff = 1.0 }
       }
@@ -195,7 +191,6 @@ extension RelayTransport {
     if connection.authenticate { try await authenticate(socket) }
 
     connection.ready = true
-    note(.relayReady)
     refreshLinkState()
     flushPendingDeposits()
     onConnectivity?()
@@ -217,7 +212,6 @@ extension RelayTransport {
           }
         }
       case .error(_, let requestID):
-        note(.relayError)
         if let requestID,
           pendingDeposits.deposits.contains(where: { $0.requestID == requestID })
         {
@@ -335,9 +329,5 @@ extension RelayTransport {
   private func markCompatible(_ url: URL) {
     guard incompatibleRelayURLs.remove(url) != nil else { return }
     onCompatibilityChange?(incompatibleRelayURLs)
-  }
-
-  func note(_ event: DiagnosticEvent) {
-    DiagnosticLog.record(event, in: &log, limit: 100)
   }
 }

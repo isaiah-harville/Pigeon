@@ -48,7 +48,6 @@ extension RelayTransport {
       connections[url] = fresh
       fresh.task = Task { [weak self] in await self?.supervise(url) }
     }
-    note(.networkRestored)
   }
 }
 

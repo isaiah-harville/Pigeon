@@ -9,7 +9,6 @@ import XCTest
 final class NoopTransport: Transport {
   var status: TransportStatus = .idle
   var connectedPeerCount = 0
-  var log: [String] = []
   var onMessage: ((Data, String) -> TransportMessageDisposition)?
   var onConnectivity: (() -> Void)?
 
@@ -21,7 +20,6 @@ final class RecordingTransport: Transport {
   let kind: TransportKind?
   var status: TransportStatus = .idle
   var connectedPeerCount = 0
-  var log: [String] = []
   var onMessage: ((Data, String) -> TransportMessageDisposition)?
   var onConnectivity: (() -> Void)?
   private(set) var sent: [Data] = []
@@ -76,7 +74,6 @@ final class BusTransport: Transport {
   var onConnectivity: (() -> Void)?
   var status: TransportStatus { .idle }
   var connectedPeerCount: Int { 1 }
-  var log: [String] = []
 
   init(identity: Data, bus: TestBus) {
     self.identity = identity

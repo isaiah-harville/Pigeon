@@ -49,8 +49,6 @@ final class CompositeTransport: Transport {
     transports.reduce(0) { $0 + $1.connectedPeerCount }
   }
 
-  var log: [String] { transports.flatMap(\.log) }
-
   private func installCallbacks() {
     for transport in transports {
       transport.onMessage = { [weak self] message, peerID in

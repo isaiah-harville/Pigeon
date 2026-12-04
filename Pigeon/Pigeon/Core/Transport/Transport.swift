@@ -77,9 +77,6 @@ protocol Transport: AnyObject {
 
   var connectedPeerCount: Int { get }
 
-  /// Recent activity, newest last — diagnostic only.
-  var log: [String] { get }
-
   /// Invoked with each fully reassembled inbound message and an opaque,
   /// transport-scoped identifier for its immediate sender. The mesh layer does
   /// not trust this id for routing or security; it only deduplicates and relays

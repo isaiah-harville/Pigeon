@@ -9,7 +9,6 @@ final class PeerTransport: NSObject, Transport {
   let kind: TransportKind? = .bluetooth
   var status: TransportStatus = .idle
   private(set) var connectedPeerCount = 0
-  private(set) var log: [String] = []
   private(set) var isEnabled: Bool
 
   var onMessage: ((_ message: Data, _ peerID: String) -> TransportMessageDisposition)?
@@ -90,24 +89,17 @@ final class PeerTransport: NSObject, Transport {
 
   func broadcast(_ message: Data, to _: Data?) {
     guard isEnabled else { return }
-    let fragments: [Fragment]
-    do {
-      fragments = try fragmenter.fragment(
+    guard
+      let fragments = try? fragmenter.fragment(
         message, maxPayloadPerFragment: fragmentPayloadBudget())
-    } catch {
-      note(.fragmentationFailed)
-      return
-    }
+    else { return }
 
-    var writeTargets = 0
-    var notified = false
     for fragment in fragments {
       let bytes = fragment.encoded()
 
       for (id, peripheral) in peripherals where peripheral.state == .connected {
         if let characteristic = inboundCharacteristics[id] {
           peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
-          writeTargets += 1
         }
       }
 
@@ -115,11 +107,8 @@ final class PeerTransport: NSObject, Transport {
       // are queued and resent from `peripheralManagerIsReady`.
       if outboundCharacteristic != nil, !subscribedCentrals.isEmpty {
         enqueueNotification(bytes)
-        notified = true
       }
     }
-    let paths = writeTargets > 0 || notified
-    note(paths ? .transportBroadcast : .transportNoPath)
   }
 
   func refreshConnections() {
@@ -131,7 +120,6 @@ final class PeerTransport: NSObject, Transport {
     for peripheral in peripherals.values where peripheral.state == .connected {
       peripheral.discoverServices([BluetoothConstants.service])
     }
-    note(.transportRefresh)
   }
 
   func setEnabled(_ enabled: Bool) {
@@ -183,10 +171,6 @@ final class PeerTransport: NSObject, Transport {
       BluetoothConstants.maxFragmentPayloadCeiling)
   }
 
-  func note(_ event: DiagnosticEvent) {
-    DiagnosticLog.record(event, in: &log, limit: 200)
-  }
-
   func updateConnectedCount() {
     connectedPeerCount = peripherals.values.filter { $0.state == .connected }.count
   }
@@ -209,15 +193,10 @@ final class PeerTransport: NSObject, Transport {
 
   func receive(_ data: Data, from source: UUID) {
     guard isEnabled else { return }
-    do {
-      let fragment = try Fragment(decoding: data)
-      if let message = try reassembly.ingest(fragment, from: source) {
-        note(.transportReceived)
-        _ = onMessage?(message, source.uuidString)
-      }
-    } catch {
-      note(.malformedFragment)
-    }
+    guard let fragment = try? Fragment(decoding: data),
+      let message = try? reassembly.ingest(fragment, from: source)
+    else { return }
+    _ = onMessage?(message, source.uuidString)
   }
 
   func startScanningIfReady() {
@@ -227,6 +206,5 @@ final class PeerTransport: NSObject, Transport {
       withServices: [BluetoothConstants.service],
       options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     status = .scanning
-    note(.transportScanning)
   }
 }
