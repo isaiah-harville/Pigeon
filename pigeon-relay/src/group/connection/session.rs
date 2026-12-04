@@ -1,42 +1,42 @@
-async fn handle_socket(socket: WebSocket, state: ConnectionState) {
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::sync::atomic::Ordering;
+
+use axum::extract::ws::WebSocket;
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use rand::RngCore;
+use sha2::{Digest, Sha256};
+use tokio::sync::mpsc;
+
+use super::delivery::{
+    batch_candidates, batch_entries, capacity_error, generic_error, malformed_error, ok_or_error,
+    prune_subscribers, push_scope, remove_subscriber, wake_and_push_readers, wake_readers,
+};
+use super::ConnectionState;
+use crate::clock::now;
+use crate::coordinator::protocol::CandidateWire;
+use crate::group::protocol::{
+    decode_capability, decode_group_capability, decode_public_key, gate_group_message,
+    registration_transcript, verify_admission_solution, verify_challenge, verify_registration,
+    GroupClientMsg, GroupEntryWire, GroupProtocolGate, GroupServerMsg,
+};
+use crate::group::store::{GroupCapability, StoreError};
+use crate::group::{RegistrationAttempts, Subscriber};
+use crate::push;
+use crate::socket::Socket;
+
+pub(super) async fn handle_socket(socket: WebSocket, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
-    let (mut socket_tx, mut socket_rx) = socket.split();
-    let (tx, mut rx) = mpsc::channel::<GroupServerMsg>(SUBSCRIBER_CHANNEL_CAPACITY);
-    let writer = tokio::spawn(async move {
-        while let Some(message) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&message) else {
-                continue;
-            };
-            if socket_tx.send(Message::Text(text)).await.is_err() {
-                break;
-            }
-        }
-    });
+    let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
     let mut negotiated = false;
     let mut pending: Option<(GroupCapability, [u8; 32])> = None;
     let mut authenticated: Option<GroupCapability> = None;
     let mut registration_attempts = RegistrationAttempts::default();
     let mut registration_challenge: Option<([u8; 32], [u8; 32], u64)> = None;
-    let handshake_deadline = Instant::now() + Duration::from_secs(60);
 
-    loop {
-        let next = if authenticated.is_some() {
-            socket_rx.next().await
-        } else {
-            match timeout_at(handshake_deadline, socket_rx.next()).await {
-                Ok(message) => message,
-                Err(_) => break,
-            }
-        };
-        let Some(Ok(message)) = next else {
-            break;
-        };
-        let Message::Text(text) = message else {
-            if matches!(message, Message::Close(_)) {
-                break;
-            }
-            continue;
-        };
+    while let Some(text) = socket.next_text(authenticated.is_some()).await {
         let Ok(message) = serde_json::from_str::<GroupClientMsg>(&text) else {
             reply(&tx, malformed_error());
             continue;
@@ -104,7 +104,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState) {
                             });
                         if !verified {
                             if admission_solution.is_some() {
-                                return Err(super::store::StoreError::Unauthorized);
+                                return Err(StoreError::Unauthorized);
                             }
                             let mut nonce = [0_u8; 32];
                             rand::thread_rng().fill_bytes(&mut nonce);
@@ -128,14 +128,14 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState) {
                             .unwrap()
                             .admit(now)
                     {
-                        return Err(super::store::StoreError::AtCapacity);
+                        return Err(StoreError::AtCapacity);
                     }
                     store.register_at(registration, now).map(Some)
                 });
                 match result {
                     Ok(Some(_)) => reply(&tx, GroupServerMsg::Registered),
                     Ok(None) => {}
-                    Err(super::store::StoreError::AtCapacity) => reply(&tx, capacity_error()),
+                    Err(StoreError::AtCapacity) => reply(&tx, capacity_error()),
                     Err(_) => reply(&tx, generic_error()),
                 }
             }
@@ -181,7 +181,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState) {
                     if let Err(error) = store.activate(&capability, now()) {
                         reply(
                             &tx,
-                            if error == super::store::StoreError::AtCapacity {
+                            if error == StoreError::AtCapacity {
                                 capacity_error()
                             } else {
                                 generic_error()
@@ -465,22 +465,8 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState) {
         }
     }
     remove_subscriber(&state, authenticated.as_ref(), connection_id);
-    writer.abort();
 }
 
 fn reply(tx: &mpsc::Sender<GroupServerMsg>, message: GroupServerMsg) {
     let _ = tx.try_send(message);
-}
-
-fn wake_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
-    let store = state.service.store.lock().unwrap();
-    if let Some(subscribers) = state
-        .service
-        .subscribers
-        .lock()
-        .unwrap()
-        .get_mut(&coordination_id)
-    {
-        wake_authorized_subscribers(&store, subscribers);
-    }
 }

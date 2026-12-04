@@ -1,3 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::HashSet;
+
+use super::{Config, Store, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES};
+use crate::durable::{fail_stop, DurableError, GroupRecord};
+
 impl Store {
     pub fn reader_keys(
         &self,
@@ -33,10 +41,8 @@ impl Store {
 
     pub fn expire_at(&mut self, now: u64) {
         let cutoff = now.saturating_sub(self.config.ttl_secs);
-        if let Some(journal) = self.journal.as_mut() {
-            if let Err(error) = journal.expire(cutoff) {
-                fail_stop(error);
-            }
+        if let Err(error) = self.journal.expire(cutoff) {
+            fail_stop(error);
         }
         self.expire(cutoff);
         let expired = self
@@ -47,35 +53,10 @@ impl Store {
                     .revoked_at
                     .is_some_and(|at| at < cutoff)
                     .then_some(*id)
-                    .or_else(|| {
-                        (self.journal.is_none()
-                            && group.revoked_at.is_none()
-                            && group.next_sequence == 1
-                            && group.authorization_generation == 0
-                            && !group.coordinator_active
-                            && group.registered_at < cutoff)
-                            .then_some(*id)
-                    })
             })
             .collect::<Vec<_>>();
         for id in expired {
-            if let Some(group) = self.groups.remove(&id) {
-                if self.journal.is_none() {
-                    self.retired_controllers.insert(
-                        id,
-                        (
-                            group.permanent_controller_public_key,
-                            group.revoked_at.is_some(),
-                        ),
-                    );
-                }
-                let freed = group
-                    .entries
-                    .iter()
-                    .map(|entry| entry.ciphertext.len())
-                    .sum::<usize>();
-                self.total_bytes = self.total_bytes.saturating_sub(freed);
-            }
+            self.groups.remove(&id);
         }
         let inactive = self
             .groups
@@ -87,26 +68,21 @@ impl Store {
             })
             .collect::<Vec<_>>();
         for id in inactive {
-            if let Some(journal) = self.journal.as_mut() {
-                journal
-                    .mark_inactive(&id)
-                    .unwrap_or_else(|error| fail_stop(error));
-                self.groups.remove(&id);
-            }
+            self.journal
+                .mark_inactive(&id)
+                .unwrap_or_else(|error| fail_stop(error));
+            self.groups.remove(&id);
         }
-        if let Some(journal) = self.journal.as_ref() {
-            let active_bytes = self
-                .groups
-                .values()
-                .flat_map(|group| &group.entries)
-                .map(|entry| entry.ciphertext.len())
-                .sum::<usize>();
-            self.total_bytes = active_bytes.saturating_add(
-                journal
-                    .inactive_ciphertext_bytes()
-                    .unwrap_or_else(|error| fail_stop(error)),
-            );
-        }
+        let active_bytes = self
+            .groups
+            .values()
+            .map(StoredGroup::ciphertext_bytes)
+            .sum::<usize>();
+        self.total_bytes = active_bytes.saturating_add(
+            self.journal
+                .inactive_ciphertext_bytes()
+                .unwrap_or_else(|error| fail_stop(error)),
+        );
     }
 
     #[cfg(test)]
@@ -122,8 +98,7 @@ impl Store {
     }
 }
 
-
-fn validate_record(
+pub(super) fn validate_record(
     record: &GroupRecord,
     config: &Config,
     existing_bytes: usize,

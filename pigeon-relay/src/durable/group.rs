@@ -1,53 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+use super::coordinator::COORDINATOR_DATABASE;
+use super::group_schema::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, GROUP_UPGRADES};
+use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+
+pub const GROUP_DATABASE: &str = "groups.sqlite3";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CapabilityRecord {
+    pub capability_id: [u8; 32],
+    pub public_key: [u8; 32],
+    pub can_append: bool,
+    pub can_read: bool,
+    pub can_control: bool,
+    pub cursor: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntryRecord {
+    pub sequence: u64,
+    pub ciphertext: Vec<u8>,
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GroupRecord {
+    pub coordination_id: [u8; 32],
+    pub permanent_controller_public_key: [u8; 32],
+    pub authorization_generation: u64,
+    pub next_sequence: u64,
+    pub revoked_at: Option<u64>,
+    pub registered_at: u64,
+    pub last_activity_at: u64,
+    pub coordinator_active: bool,
+    pub capabilities: Vec<CapabilityRecord>,
+    pub entries: Vec<EntryRecord>,
+}
+
+pub struct GroupAuthorization<'a> {
+    pub permanent_controller_public_key: [u8; 32],
+    pub authorization_generation: u64,
+    pub next_sequence: u64,
+    pub revoked_at: Option<u64>,
+    pub registered_at: u64,
+    pub last_activity_at: u64,
+    pub coordinator_active: bool,
+    pub capabilities: &'a [CapabilityRecord],
+    pub first_live_sequence: u64,
+}
+
+const GROUP_COLUMNS: &str = "coordination_id, permanent_controller_public_key, \
+    authorization_generation, next_sequence, revoked_at, registered_at, coordinator_active, \
+    last_activity_at";
+
+/// Reads a `GROUP_COLUMNS` row. Capabilities and entries are loaded separately.
+fn group_from_row(row: &Row<'_>) -> Result<GroupRecord, DurableError> {
+    Ok(GroupRecord {
+        coordination_id: fixed(row.get(0)?, "group id")?,
+        permanent_controller_public_key: fixed(row.get(1)?, "controller key")?,
+        authorization_generation: from_sql(row.get(2)?),
+        next_sequence: from_sql(row.get(3)?),
+        revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
+        registered_at: from_sql(row.get(5)?),
+        coordinator_active: row.get(6)?,
+        last_activity_at: from_sql(row.get(7)?),
+        capabilities: Vec::new(),
+        entries: Vec::new(),
+    })
+}
+
+pub struct GroupJournal {
+    connection: Connection,
+}
+
 impl GroupJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
-        Self::with_connection(open(Some(&dir.join(GROUP_DATABASE)))?)
-    }
-
-    fn with_connection(mut connection: Connection) -> Result<Self, DurableError> {
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 1 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN registered_at INTEGER NOT NULL DEFAULT 0;
-                 UPDATE groups SET registered_at = unixepoch();",
-            )?;
-            transaction.pragma_update(None, "user_version", 2)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 2 {
-            let transaction = connection.transaction()?;
-            // Rows from schema version 2 may already have signed coordinator
-            // receipts, so they default to active until an operator reclaims them.
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN coordinator_active INTEGER NOT NULL DEFAULT 1;",
-            )?;
-            transaction.pragma_update(None, "user_version", 3)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 3 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "CREATE TABLE retired_groups (
-                    coordination_id BLOB PRIMARY KEY NOT NULL,
-                    permanent_controller_public_key BLOB NOT NULL,
-                    terminal INTEGER NOT NULL
-                ) WITHOUT ROWID;",
-            )?;
-            transaction.pragma_update(None, "user_version", 4)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 4 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0;
-                 ALTER TABLE groups ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0;
-                 UPDATE groups SET last_activity_at = unixepoch();",
-            )?;
-            transaction.pragma_update(None, "user_version", 5)?;
-            transaction.commit()?;
+        let mut connection = open(&dir.join(GROUP_DATABASE))?;
+        for (from_version, upgrade) in GROUP_UPGRADES {
+            let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            if version == *from_version {
+                let transaction = connection.transaction()?;
+                transaction.execute_batch(upgrade)?;
+                transaction.pragma_update(None, "user_version", from_version + 1)?;
+                transaction.commit()?;
+            }
         }
         migrate(&mut connection, GROUP_SCHEMA, GROUP_SCHEMA_VERSION)?;
         Ok(Self { connection })
@@ -55,28 +96,15 @@ impl GroupJournal {
 
     pub fn load(&self, cutoff: u64) -> Result<Vec<GroupRecord>, DurableError> {
         let mut groups = Vec::new();
-        let mut statement = self.connection.prepare(
-            "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups
+        let mut statement = self.connection.prepare(&format!(
+            "SELECT {GROUP_COLUMNS} FROM groups
              WHERE inactive = 0
                AND (revoked_at IS NULL OR revoked_at >= ?1)
-             ORDER BY coordination_id",
-        )?;
+             ORDER BY coordination_id"
+        ))?;
         let mut rows = statement.query(params![to_sql(cutoff)])?;
         while let Some(row) = rows.next()? {
-            groups.push(GroupRecord {
-                coordination_id: fixed(row.get(0)?, "group id")?,
-                permanent_controller_public_key: fixed(row.get(1)?, "controller key")?,
-                authorization_generation: from_sql(row.get(2)?),
-                next_sequence: from_sql(row.get(3)?),
-                revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                registered_at: from_sql(row.get(5)?),
-                coordinator_active: row.get(6)?,
-                last_activity_at: from_sql(row.get(7)?),
-                capabilities: Vec::new(),
-                entries: Vec::new(),
-            });
+            groups.push(group_from_row(row)?);
         }
         for group in &mut groups {
             self.load_group_contents(group, cutoff)?;
@@ -168,32 +196,14 @@ impl GroupJournal {
         let mut group = self
             .connection
             .query_row(
-                "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups WHERE coordination_id = ?1 AND inactive = 1",
+                &format!(
+                    "SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1 AND inactive = 1"
+                ),
                 params![coordination_id.as_slice()],
-                |row| {
-                    Ok(GroupRecord {
-                        coordination_id: row
-                            .get::<_, Vec<u8>>(0)?
-                            .try_into()
-                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                        permanent_controller_public_key: row
-                            .get::<_, Vec<u8>>(1)?
-                            .try_into()
-                            .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                        authorization_generation: from_sql(row.get(2)?),
-                        next_sequence: from_sql(row.get(3)?),
-                        revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                        registered_at: from_sql(row.get(5)?),
-                        coordinator_active: row.get(6)?,
-                        last_activity_at: from_sql(row.get(7)?),
-                        capabilities: Vec::new(),
-                        entries: Vec::new(),
-                    })
-                },
+                |row| Ok(group_from_row(row)),
             )
-            .optional()?;
+            .optional()?
+            .transpose()?;
         if let Some(group) = group.as_mut() {
             self.load_group_contents(group, u64::MAX)?;
         }
@@ -217,31 +227,10 @@ impl GroupJournal {
         }
         transaction.commit()?;
         let mut group = self.connection.query_row(
-            "SELECT coordination_id, permanent_controller_public_key, authorization_generation,
-                    next_sequence, revoked_at, registered_at, coordinator_active, last_activity_at
-             FROM groups WHERE coordination_id = ?1",
+            &format!("SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1"),
             params![coordination_id.as_slice()],
-            |row| {
-                Ok(GroupRecord {
-                    coordination_id: row
-                        .get::<_, Vec<u8>>(0)?
-                        .try_into()
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    permanent_controller_public_key: row
-                        .get::<_, Vec<u8>>(1)?
-                        .try_into()
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
-                    authorization_generation: from_sql(row.get(2)?),
-                    next_sequence: from_sql(row.get(3)?),
-                    revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
-                    registered_at: from_sql(row.get(5)?),
-                    coordinator_active: row.get(6)?,
-                    last_activity_at: from_sql(row.get(7)?),
-                    capabilities: Vec::new(),
-                    entries: Vec::new(),
-                })
-            },
-        )?;
+            |row| Ok(group_from_row(row)),
+        )??;
         self.load_group_contents(&mut group, cutoff)?;
         Ok(group)
     }
@@ -406,7 +395,7 @@ pub fn reclaim_empty_group(dir: &Path, coordination_id: &[u8; 32]) -> Result<boo
     if !group_path.exists() || !coordinator_path.exists() {
         return Err(DurableError::Corrupt("relay databases are missing"));
     }
-    let mut coordinator = open(Some(&coordinator_path))?;
+    let mut coordinator = open(&coordinator_path)?;
     let group = GroupJournal::open(dir)?.connection;
     let transaction = coordinator.transaction()?;
     let candidate_count: i64 = transaction.query_row(
@@ -439,39 +428,4 @@ pub fn reclaim_empty_group(dir: &Path, coordination_id: &[u8; 32]) -> Result<boo
     )?;
     transaction.commit()?;
     Ok(removed != 0)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CandidateRecord {
-    pub sequence: u64,
-    pub prior_receipt_hash: [u8; 32],
-    pub claimed_base_epoch: u64,
-    pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
-    pub candidate: Vec<u8>,
-    pub timestamp: u64,
-    pub submitter_capability_id: [u8; 32],
-}
-
-pub struct CandidateWrite<'a> {
-    pub sequence: u64,
-    pub prior_receipt_hash: [u8; 32],
-    pub claimed_base_epoch: u64,
-    pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
-    pub candidate: &'a [u8],
-    pub timestamp: u64,
-    pub submitter_capability_id: [u8; 32],
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LogRecord {
-    pub coordination_id: [u8; 32],
-    pub next_sequence: u64,
-    pub receipt_head: [u8; 32],
-    pub candidates: Vec<CandidateRecord>,
-}
-
-pub struct CoordinatorJournal {
-    connection: Connection,
 }

@@ -17,6 +17,7 @@ mod group;
 mod invite;
 mod mailbox;
 mod push;
+mod socket;
 mod socket_admission;
 
 #[cfg(test)]

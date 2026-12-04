@@ -1,4 +1,13 @@
-pub const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection};
+
+use super::{from_sql, migrate, open, to_sql, DurableError};
+
+const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
 const MAILBOX_SCHEMA_VERSION: i64 = 1;
 
 // `seq` preserves deposit order across restarts; envelope ids are only unique,
@@ -33,19 +42,16 @@ pub struct MailboxJournal {
 
 impl MailboxJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
-        Self::with_connection(open(Some(&dir.join(MAILBOX_DATABASE)))?)
-    }
-
-    fn with_connection(mut connection: Connection) -> Result<Self, DurableError> {
+        let mut connection = open(&dir.join(MAILBOX_DATABASE))?;
         migrate(&mut connection, MAILBOX_SCHEMA, MAILBOX_SCHEMA_VERSION)?;
         Ok(Self { connection })
     }
 
     pub fn load(&self, cutoff: u64) -> Result<Vec<MailboxEnvelopeRecord>, DurableError> {
         self.expire(cutoff)?;
-        let mut statement = self.connection.prepare(
-            "SELECT mailbox, id, ciphertext, timestamp FROM envelopes ORDER BY seq",
-        )?;
+        let mut statement = self
+            .connection
+            .prepare("SELECT mailbox, id, ciphertext, timestamp FROM envelopes ORDER BY seq")?;
         let mut rows = statement.query([])?;
         let mut records = Vec::new();
         while let Some(row) = rows.next()? {
@@ -119,10 +125,21 @@ mod mailbox_journal_tests {
         let directory = tempfile::tempdir().unwrap();
         {
             let mut journal = MailboxJournal::open(directory.path()).unwrap();
-            journal.deposit(&record("aa", "0000000000000009", 100), &[]).unwrap();
-            journal.deposit(&record("aa", "0000000000000002", 200), &[]).unwrap();
-            journal.deposit(&record("bb", "0000000000000003", 50), &[]).unwrap();
-            journal.deposit(&record("aa", "0000000000000004", 300), &[("aa".into(), "0000000000000009".into())]).unwrap();
+            journal
+                .deposit(&record("aa", "0000000000000009", 100), &[])
+                .unwrap();
+            journal
+                .deposit(&record("aa", "0000000000000002", 200), &[])
+                .unwrap();
+            journal
+                .deposit(&record("bb", "0000000000000003", 50), &[])
+                .unwrap();
+            journal
+                .deposit(
+                    &record("aa", "0000000000000004", 300),
+                    &[("aa".into(), "0000000000000009".into())],
+                )
+                .unwrap();
             journal.ack("aa", "0000000000000002").unwrap();
         }
         let journal = MailboxJournal::open(directory.path()).unwrap();

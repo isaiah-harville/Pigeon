@@ -1,4 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::HashSet;
+
+use super::maintenance::validate_record;
+use super::{
+    AppendReceipt, CapabilityRegistration, CapabilityState, GroupCapability, GroupEntry, Store,
+    StoreError, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES,
+};
+use crate::durable::fail_stop;
+
 impl Store {
+    pub fn append(
+        &mut self,
+        capability: &GroupCapability,
+        ciphertext: Vec<u8>,
+        now: u64,
+    ) -> Result<AppendReceipt, StoreError> {
+        if ciphertext.is_empty() || ciphertext.len() > self.config.max_entry_bytes {
+            return Err(StoreError::OversizedEntry);
+        }
+        self.expire(now.saturating_sub(self.config.ttl_secs));
+        let group = self
+            .groups
+            .get_mut(&capability.coordination_id)
+            .ok_or(StoreError::Unauthorized)?;
+        let authorized = group
+            .capabilities
+            .get(&capability.capability_id)
+            .is_some_and(|state| state.can_append && state.public_key == capability.public_key)
+            && group.revoked_at.is_none();
+        if !authorized {
+            return Err(StoreError::Unauthorized);
+        }
+        if let Some(existing) = group
+            .entries
+            .iter()
+            .find(|entry| entry.ciphertext == ciphertext)
+        {
+            return Ok(AppendReceipt {
+                sequence: existing.sequence,
+            });
+        }
+        if group.entries.len() >= self.config.max_entries_per_group
+            || self.total_bytes.saturating_add(ciphertext.len()) > self.config.max_total_bytes
+        {
+            return Err(StoreError::AtCapacity);
+        }
+        let sequence = group.next_sequence;
+        group.next_sequence = group
+            .next_sequence
+            .checked_add(1)
+            .ok_or(StoreError::AtCapacity)?;
+        if let Err(error) = self.journal.append_entry(
+            &capability.coordination_id,
+            group.next_sequence,
+            sequence,
+            &ciphertext,
+            now,
+        ) {
+            fail_stop(error);
+        }
+        self.total_bytes += ciphertext.len();
+        group.last_activity_at = now;
+        group.entries.push_back(GroupEntry {
+            sequence,
+            ciphertext,
+            timestamp: now,
+        });
+        Ok(AppendReceipt { sequence })
+    }
+
     pub fn fetch(
         &self,
         capability: &GroupCapability,
@@ -183,26 +255,23 @@ impl Store {
                 public_key: state.public_key,
             })
             .or_else(|| {
-                self.journal.as_ref().and_then(|journal| {
-                    journal
-                        .inactive_capability(&coordination_id, &capability_id)
-                        .unwrap_or_else(|error| fail_stop(error))
-                        .map(|public_key| GroupCapability {
-                            coordination_id,
-                            capability_id,
-                            public_key,
-                        })
-                })
+                self.journal
+                    .inactive_capability(&coordination_id, &capability_id)
+                    .unwrap_or_else(|error| fail_stop(error))
+                    .map(|public_key| GroupCapability {
+                        coordination_id,
+                        capability_id,
+                        public_key,
+                    })
             })
     }
 
     pub fn contains_group(&self, coordination_id: &[u8; GROUP_ID_BYTES]) -> bool {
         self.groups.contains_key(coordination_id)
-            || self.journal.as_ref().is_some_and(|journal| {
-                journal
-                    .contains_group(coordination_id)
-                    .unwrap_or_else(|error| fail_stop(error))
-            })
+            || self
+                .journal
+                .contains_group(coordination_id)
+                .unwrap_or_else(|error| fail_stop(error))
     }
 
     pub fn activate(&mut self, capability: &GroupCapability, now: u64) -> Result<(), StoreError> {
@@ -221,14 +290,15 @@ impl Store {
         if self.groups.len() >= self.config.max_groups {
             return Err(StoreError::AtCapacity);
         }
-        let journal = self.journal.as_mut().ok_or(StoreError::Unauthorized)?;
-        let key = journal
+        let key = self
+            .journal
             .inactive_capability(&capability.coordination_id, &capability.capability_id)
             .unwrap_or_else(|error| fail_stop(error));
         if key != Some(capability.public_key) {
             return Err(StoreError::Unauthorized);
         }
-        let record = journal
+        let record = self
+            .journal
             .reactivate(
                 &capability.coordination_id,
                 now,
@@ -246,54 +316,17 @@ impl Store {
             self.total_bytes.saturating_sub(record_bytes),
         )
         .unwrap_or_else(|error| fail_stop(error));
-        self.groups.insert(
-            record.coordination_id,
-            StoredGroup {
-                capabilities: record
-                    .capabilities
-                    .into_iter()
-                    .map(|state| {
-                        (
-                            state.capability_id,
-                            CapabilityState {
-                                public_key: state.public_key,
-                                can_append: state.can_append,
-                                can_read: state.can_read,
-                                can_control: state.can_control,
-                                cursor: state.cursor,
-                            },
-                        )
-                    })
-                    .collect(),
-                permanent_controller_public_key: record.permanent_controller_public_key,
-                authorization_generation: record.authorization_generation,
-                entries: record
-                    .entries
-                    .into_iter()
-                    .map(|entry| GroupEntry {
-                        sequence: entry.sequence,
-                        ciphertext: entry.ciphertext,
-                        timestamp: entry.timestamp,
-                    })
-                    .collect(),
-                next_sequence: record.next_sequence,
-                revoked_at: record.revoked_at,
-                registered_at: record.registered_at,
-                last_activity_at: record.last_activity_at,
-                coordinator_active: record.coordinator_active,
-            },
-        );
+        self.groups
+            .insert(record.coordination_id, StoredGroup::from_record(record));
         Ok(())
     }
 
     pub fn touch(&mut self, coordination_id: [u8; GROUP_ID_BYTES], now: u64) {
         if let Some(group) = self.groups.get_mut(&coordination_id) {
             group.last_activity_at = now;
-            if let Some(journal) = self.journal.as_mut() {
-                journal
-                    .touch(&coordination_id, now)
-                    .unwrap_or_else(|error| fail_stop(error));
-            }
+            self.journal
+                .touch(&coordination_id, now)
+                .unwrap_or_else(|error| fail_stop(error));
         }
     }
 
@@ -331,5 +364,4 @@ impl Store {
                         })
             })
     }
-
 }

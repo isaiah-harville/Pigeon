@@ -1,3 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::durable::{GroupJournal, GroupRecord};
+
+pub const GROUP_ID_BYTES: usize = 32;
+pub const CAPABILITY_KEY_BYTES: usize = 32;
+
+mod delivery;
+mod maintenance;
+mod registration;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub ttl_secs: u64,
@@ -47,17 +61,7 @@ impl RegisteredGroup {
     }
 
     #[cfg(test)]
-    pub fn writer(&self, index: usize) -> GroupCapability {
-        self.capability(index)
-    }
-
-    #[cfg(test)]
-    pub fn reader(&self, index: usize) -> GroupCapability {
-        self.capability(index)
-    }
-
-    #[cfg(test)]
-    fn capability(&self, index: usize) -> GroupCapability {
+    pub fn capability(&self, index: usize) -> GroupCapability {
         GroupCapability {
             coordination_id: self.coordination_id,
             capability_id: self.capabilities[index].capability_id,
@@ -113,6 +117,50 @@ struct StoredGroup {
 }
 
 impl StoredGroup {
+    fn from_record(record: GroupRecord) -> Self {
+        Self {
+            capabilities: record
+                .capabilities
+                .into_iter()
+                .map(|capability| {
+                    (
+                        capability.capability_id,
+                        CapabilityState {
+                            public_key: capability.public_key,
+                            can_append: capability.can_append,
+                            can_read: capability.can_read,
+                            can_control: capability.can_control,
+                            cursor: capability.cursor,
+                        },
+                    )
+                })
+                .collect(),
+            permanent_controller_public_key: record.permanent_controller_public_key,
+            authorization_generation: record.authorization_generation,
+            entries: record
+                .entries
+                .into_iter()
+                .map(|entry| GroupEntry {
+                    sequence: entry.sequence,
+                    ciphertext: entry.ciphertext,
+                    timestamp: entry.timestamp,
+                })
+                .collect(),
+            next_sequence: record.next_sequence,
+            revoked_at: record.revoked_at,
+            registered_at: record.registered_at,
+            last_activity_at: record.last_activity_at,
+            coordinator_active: record.coordinator_active,
+        }
+    }
+
+    fn ciphertext_bytes(&self) -> usize {
+        self.entries
+            .iter()
+            .map(|entry| entry.ciphertext.len())
+            .sum()
+    }
+
     fn matches_registration(
         &self,
         capabilities: &[CapabilityRegistration],
@@ -162,6 +210,5 @@ pub struct Store {
     config: Config,
     groups: HashMap<[u8; GROUP_ID_BYTES], StoredGroup>,
     total_bytes: usize,
-    retired_controllers: HashMap<[u8; GROUP_ID_BYTES], ([u8; CAPABILITY_KEY_BYTES], bool)>,
-    journal: Option<GroupJournal>,
+    journal: GroupJournal,
 }

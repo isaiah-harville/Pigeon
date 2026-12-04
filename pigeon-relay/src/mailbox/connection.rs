@@ -1,32 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, FromRef, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use futures_util::{SinkExt, StreamExt};
 use rand::RngCore;
-use tokio::sync::mpsc;
-use tokio::sync::Semaphore;
-use tokio::time::{timeout_at, Duration, Instant};
 
 use super::protocol::{gate_protocol_message, ClientMsg, ProtocolGate, ServerMsg};
-use super::store::is_valid_address;
-use crate::app::{AppState, SUBSCRIBER_CHANNEL_CAPACITY};
+use super::store::{parse_address, PUBKEY_LEN};
+use super::{is_valid_request_id, register_push, send_error, verify_ownership, Service};
+use crate::app::AppState;
 use crate::invite;
-use crate::mailbox::{
-    ack, flush_queue, publish, register_push, remove_subscriber, switch_subscription,
-    verify_ownership, Service,
-};
 use crate::push::PushRegistry;
-use crate::socket_admission::{client_ip, SocketAdmission};
+use crate::socket::{Socket, SocketLimits};
+
+const MAX_MESSAGE_BYTES: usize = 512 * 1024;
 
 #[derive(Clone)]
 pub struct ConnectionState {
@@ -34,9 +29,7 @@ pub struct ConnectionState {
     push: Arc<PushRegistry>,
     message_ids: Arc<AtomicU64>,
     invite: invite::Service,
-    socket_slots: Arc<Semaphore>,
-    socket_admission: SocketAdmission,
-    trusted_proxy_ip: Option<IpAddr>,
+    sockets: SocketLimits,
 }
 
 impl FromRef<AppState> for ConnectionState {
@@ -46,11 +39,22 @@ impl FromRef<AppState> for ConnectionState {
             push: state.push.clone(),
             message_ids: state.connection_ids.clone(),
             invite: state.invite.clone(),
-            socket_slots: state.socket_slots.clone(),
-            socket_admission: state.socket_admission.clone(),
-            trusted_proxy_ip: state.trusted_proxy_ip,
+            sockets: state.sockets.clone(),
         }
     }
+}
+
+/// A mailbox the connection has claimed. `address` is `mailbox` decoded once,
+/// when the subscribe request is validated.
+struct Subscription {
+    mailbox: String,
+    address: [u8; PUBKEY_LEN],
+    invite: bool,
+}
+
+struct PendingChallenge {
+    subscription: Subscription,
+    nonce: Vec<u8>,
 }
 
 pub async fn ws_handler(
@@ -59,73 +63,28 @@ pub async fn ws_handler(
     connection: Option<ConnectInfo<SocketAddr>>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    let Ok(slot) = state.socket_slots.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let peer_ip = client_ip(
-        connection.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |value| value.0.ip()),
+    let sockets = state.sockets.clone();
+    sockets.upgrade(
+        ws,
+        connection,
         &headers,
-        state.trusted_proxy_ip,
-    );
-    let Some(ip_slot) = state.socket_admission.acquire(peer_ip) else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    ws.max_message_size(512 * 1024)
-        .on_upgrade(move |socket| async move {
-            let _slot = slot;
-            let _ip_slot = ip_slot;
-            handle_socket(socket, state, peer_ip).await;
-        })
-        .into_response()
+        MAX_MESSAGE_BYTES,
+        move |socket, peer_ip| handle_socket(socket, state, peer_ip),
+    )
 }
 
 async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAddr) {
     let conn_id = state.message_ids.fetch_add(1, Ordering::Relaxed);
-    let (mut ws_tx, mut ws_rx) = socket.split();
-    // Bounded so the relay never buffers for a client that stops draining.
-    let (tx, mut rx) = mpsc::channel::<ServerMsg>(SUBSCRIBER_CHANNEL_CAPACITY);
+    let (mut socket, tx) = Socket::split::<ServerMsg>(socket);
 
-    let writer = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&msg) else {
-                continue;
-            };
-            if ws_tx.send(Message::Text(text)).await.is_err() {
-                break;
-            }
-        }
-    });
-
-    let mut pending_challenge: Option<(String, Vec<u8>, bool)> = None;
-    let mut authed_mailbox: Option<String> = None;
-    let mut authed_invite = false;
+    let mut pending_challenge: Option<PendingChallenge> = None;
+    let mut authenticated: Option<Subscription> = None;
     let mut negotiated = false;
     let mut selected_version = 0;
-    let handshake_deadline = Instant::now() + Duration::from_secs(60);
 
-    loop {
-        let next = if authed_mailbox.is_some() {
-            ws_rx.next().await
-        } else {
-            match timeout_at(handshake_deadline, ws_rx.next()).await {
-                Ok(message) => message,
-                Err(_) => break,
-            }
-        };
-        let Some(Ok(msg)) = next else {
-            break;
-        };
-        let text = match msg {
-            Message::Text(t) => t,
-            Message::Close(_) => break,
-            _ => continue,
-        };
-
+    while let Some(text) = socket.next_text(authenticated.is_some()).await {
         let Ok(cmsg) = serde_json::from_str::<ClientMsg>(&text) else {
-            let _ = tx.try_send(ServerMsg::Error {
-                message: "malformed message".into(),
-                request_id: None,
-            });
+            send_error(&tx, "malformed message", None);
             continue;
         };
 
@@ -150,8 +109,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                 ciphertext,
                 request_id,
             } => {
-                publish(
-                    &state.service,
+                state.service.publish(
                     &state.message_ids,
                     &state.push,
                     &tx,
@@ -165,198 +123,153 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                 ciphertext,
                 request_id,
             } => {
-                if !state.socket_admission.admit_invite(peer_ip) {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "invite publish rate exceeded".into(),
-                        request_id,
-                    });
+                if !state.sockets.admission.admit_invite(peer_ip) {
+                    send_error(&tx, "invite publish rate exceeded", request_id);
                     continue;
                 }
                 if selected_version < 3 {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "protocol version 3 required".into(),
-                        request_id,
-                    });
+                    send_error(&tx, "protocol version 3 required", request_id);
                     continue;
                 }
-                if request_id
-                    .as_ref()
-                    .is_some_and(|id| id.is_empty() || id.len() > 128 || !id.is_ascii())
-                {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "invalid request id".into(),
-                        request_id: None,
-                    });
+                if !is_valid_request_id(request_id.as_deref()) {
+                    send_error(&tx, "invalid request id", None);
                     continue;
                 }
-                let Some(mailbox) = hex::decode(&recipient)
-                    .ok()
-                    .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-                else {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "invalid recipient".into(),
-                        request_id,
-                    });
+                let Some(mailbox) = parse_address(&recipient) else {
+                    send_error(&tx, "invalid recipient", request_id);
                     continue;
                 };
-                let result = state
+                match state
                     .invite
-                    .deposit(mailbox, ciphertext, crate::clock::now());
-                match result {
+                    .deposit(mailbox, ciphertext, crate::clock::now())
+                {
                     Ok(id) => {
                         let _ = tx.try_send(ServerMsg::Published { id, request_id });
                     }
                     Err(invite::StoreError::AtCapacity) => {
-                        let _ = tx.try_send(ServerMsg::Error {
-                            message: "relay at capacity".into(),
-                            request_id,
-                        });
+                        send_error(&tx, "relay at capacity", request_id);
                     }
                     Err(invite::StoreError::InvalidCiphertext) => {
-                        let _ = tx.try_send(ServerMsg::Error {
-                            message: "invalid ciphertext".into(),
-                            request_id,
-                        });
+                        send_error(&tx, "invalid ciphertext", request_id);
                     }
                 }
             }
             ClientMsg::Subscribe { mailbox } | ClientMsg::InviteSubscribe { mailbox } => {
-                let is_invite = is_invite_subscribe;
-                if is_invite && selected_version < 3 {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "protocol version 3 required".into(),
-                        request_id: None,
-                    });
+                let invite = is_invite_subscribe;
+                if invite && selected_version < 3 {
+                    send_error(&tx, "protocol version 3 required", None);
                     continue;
                 }
-                if !is_valid_address(&mailbox) {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "invalid mailbox".into(),
-                        request_id: None,
-                    });
+                let Some(address) = parse_address(&mailbox) else {
+                    send_error(&tx, "invalid mailbox", None);
                     continue;
-                }
+                };
                 let mut nonce = vec![0u8; 32];
                 rand::thread_rng().fill_bytes(&mut nonce);
                 let _ = tx.try_send(ServerMsg::Challenge {
                     nonce: B64.encode(&nonce),
                 });
-                pending_challenge = Some((mailbox, nonce, is_invite));
+                pending_challenge = Some(PendingChallenge {
+                    subscription: Subscription {
+                        mailbox,
+                        address,
+                        invite,
+                    },
+                    nonce,
+                });
             }
             ClientMsg::Auth { signature } => {
-                let Some((mailbox, nonce, is_invite)) = pending_challenge.take() else {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "subscribe first".into(),
-                        request_id: None,
-                    });
+                let Some(PendingChallenge {
+                    subscription,
+                    nonce,
+                }) = pending_challenge.take()
+                else {
+                    send_error(&tx, "subscribe first", None);
                     continue;
                 };
-                if verify_ownership(&mailbox, &nonce, &signature) {
-                    if is_invite {
-                        let address: [u8; 32] = hex::decode(&mailbox).unwrap().try_into().unwrap();
-                        if !state.invite.subscribe(address, conn_id, tx.clone()) {
-                            let _ = tx.try_send(ServerMsg::Error {
-                                message: "invite subscriber capacity".into(),
-                                request_id: None,
-                            });
-                            continue;
-                        }
+                if !verify_ownership(&subscription.mailbox, &nonce, &signature) {
+                    send_error(&tx, "authentication failed", None);
+                    continue;
+                }
+                if subscription.invite
+                    && !state
+                        .invite
+                        .subscribe(subscription.address, conn_id, tx.clone())
+                {
+                    send_error(&tx, "invite subscriber capacity", None);
+                    continue;
+                }
+                if let Some(previous) = &authenticated {
+                    if previous.invite
+                        && (!subscription.invite || previous.mailbox != subscription.mailbox)
+                    {
+                        state.invite.unsubscribe(previous.address, conn_id);
+                    } else if subscription.invite {
+                        state.service.remove_subscriber(&previous.mailbox, conn_id);
                     }
-                    if let Some(previous) = authed_mailbox.as_deref() {
-                        if authed_invite && (!is_invite || previous != mailbox) {
-                            let address: [u8; 32] =
-                                hex::decode(previous).unwrap().try_into().unwrap();
-                            state.invite.unsubscribe(address, conn_id);
-                        } else if is_invite {
-                            remove_subscriber(&state.service, previous, conn_id);
-                        }
-                    }
-                    if !is_invite {
-                        switch_subscription(
-                            &state.service,
-                            (!authed_invite)
-                                .then_some(authed_mailbox.as_deref())
-                                .flatten(),
-                            &mailbox,
-                            conn_id,
-                            tx.clone(),
-                        );
-                    }
-                    authed_mailbox = Some(mailbox.clone());
-                    authed_invite = is_invite;
-                    if !is_invite {
-                        let _ = tx.try_send(ServerMsg::Ok {
-                            detail: "authenticated".into(),
-                        });
-                        let service = state.service.clone();
-                        let backlog_mailbox = mailbox.clone();
-                        let backlog_tx = tx.clone();
-                        tokio::spawn(async move {
-                            flush_queue(&service, &backlog_mailbox, &backlog_tx).await;
-                        });
-                    }
-                } else {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "authentication failed".into(),
-                        request_id: None,
+                }
+                if !subscription.invite {
+                    let previous_pairwise = authenticated
+                        .as_ref()
+                        .filter(|previous| !previous.invite)
+                        .map(|previous| previous.mailbox.as_str());
+                    state.service.switch_subscription(
+                        previous_pairwise,
+                        &subscription.mailbox,
+                        conn_id,
+                        tx.clone(),
+                    );
+                    let _ = tx.try_send(ServerMsg::Ok {
+                        detail: "authenticated".into(),
+                    });
+                    let service = state.service.clone();
+                    let backlog_mailbox = subscription.mailbox.clone();
+                    let backlog_tx = tx.clone();
+                    tokio::spawn(async move {
+                        service.flush_queue(&backlog_mailbox, &backlog_tx).await;
                     });
                 }
+                authenticated = Some(subscription);
             }
-            ClientMsg::Ack { id } => {
-                if let Some(mailbox) = &authed_mailbox {
-                    if authed_invite {
-                        let address: [u8; 32] = hex::decode(mailbox).unwrap().try_into().unwrap();
-                        state.invite.ack(address, &id).unwrap();
-                    } else {
-                        ack(&state.service, mailbox, &id);
-                    }
-                } else {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "not authenticated".into(),
-                        request_id: None,
-                    });
+            ClientMsg::Ack { id } => match &authenticated {
+                Some(subscription) if subscription.invite => {
+                    state.invite.ack(subscription.address, &id).unwrap();
                 }
-            }
+                Some(subscription) => state.service.ack(&subscription.mailbox, &id),
+                None => send_error(&tx, "not authenticated", None),
+            },
             ClientMsg::RegisterPush { token } => {
                 register_push(
                     &state.push,
                     &tx,
-                    authed_mailbox.as_deref(),
-                    authed_invite,
+                    authenticated.as_ref().map(|s| s.mailbox.as_str()),
+                    authenticated.as_ref().is_some_and(|s| s.invite),
                     token,
                 );
             }
-            ClientMsg::UnregisterPush { token } => {
-                if let Some(mailbox) = &authed_mailbox {
-                    if authed_invite {
-                        let _ = tx.try_send(ServerMsg::Error {
-                            message: "invite push not supported".into(),
-                            request_id: None,
-                        });
-                        continue;
-                    }
-                    state.push.unregister(mailbox, &token);
+            ClientMsg::UnregisterPush { token } => match &authenticated {
+                Some(subscription) if subscription.invite => {
+                    send_error(&tx, "invite push not supported", None);
+                }
+                Some(subscription) => {
+                    state.push.unregister(&subscription.mailbox, &token);
                     let _ = tx.try_send(ServerMsg::Ok {
                         detail: "push unregistered".into(),
                     });
-                } else {
-                    let _ = tx.try_send(ServerMsg::Error {
-                        message: "not authenticated".into(),
-                        request_id: None,
-                    });
                 }
-            }
+                None => send_error(&tx, "not authenticated", None),
+            },
             ClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),
         }
     }
 
-    if let Some(mailbox) = authed_mailbox {
-        if authed_invite {
-            let address: [u8; 32] = hex::decode(&mailbox).unwrap().try_into().unwrap();
-            state.invite.unsubscribe(address, conn_id);
+    if let Some(subscription) = authenticated {
+        if subscription.invite {
+            state.invite.unsubscribe(subscription.address, conn_id);
         } else {
-            remove_subscriber(&state.service, &mailbox, conn_id);
+            state
+                .service
+                .remove_subscriber(&subscription.mailbox, conn_id);
         }
     }
-    writer.abort();
 }

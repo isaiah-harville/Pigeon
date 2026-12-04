@@ -6,14 +6,31 @@ use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::mpsc;
 
-use crate::durable::DurableError;
+use crate::durable::{self, fail_stop, DurableError};
 use crate::mailbox::protocol::ServerMsg;
+use crate::mailbox::store::{has_room_for, Subscriber};
 
 #[cfg(test)]
 mod tests;
 
 const DATABASE: &str = "invites.sqlite3";
-const MAX_SUBSCRIBERS_PER_MAILBOX: usize = 2;
+const SCHEMA_VERSION: i64 = 1;
+const SCHEMA: &str = "
+    CREATE TABLE envelopes (
+        id BLOB PRIMARY KEY NOT NULL,
+        mailbox BLOB NOT NULL,
+        ciphertext TEXT NOT NULL,
+        timestamp INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX envelopes_by_mailbox ON envelopes(mailbox, timestamp);
+    CREATE INDEX envelopes_by_expiry ON envelopes(expires_at);
+    CREATE TABLE rate_windows (
+        scope BLOB PRIMARY KEY NOT NULL,
+        window_start INTEGER NOT NULL,
+        deposits INTEGER NOT NULL
+    ) WITHOUT ROWID;
+";
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -42,11 +59,6 @@ pub struct Store {
     connection: Connection,
     config: Config,
     subscribers: HashMap<[u8; 32], Vec<Subscriber>>,
-}
-
-struct Subscriber {
-    connection_id: u64,
-    tx: mpsc::Sender<ServerMsg>,
 }
 
 #[derive(Clone)]
@@ -99,10 +111,7 @@ impl Service {
     ) -> bool {
         let mut store = self.0.lock().unwrap();
         if let Some(subscribers) = store.subscribers.get_mut(&mailbox) {
-            subscribers.retain(|subscriber| {
-                subscriber.connection_id != connection_id && !subscriber.tx.is_closed()
-            });
-            if subscribers.len() >= MAX_SUBSCRIBERS_PER_MAILBOX {
+            if !has_room_for(subscribers, connection_id) {
                 return false;
             }
         }
@@ -131,14 +140,17 @@ impl Service {
             }
         }
         let subscribers = store.subscribers.entry(mailbox).or_default();
-        subscribers.push(Subscriber { connection_id, tx });
+        subscribers.push(Subscriber {
+            conn_id: connection_id,
+            tx,
+        });
         true
     }
 
     pub fn unsubscribe(&self, mailbox: [u8; 32], connection_id: u64) {
         let mut store = self.0.lock().unwrap();
         if let Some(subscribers) = store.subscribers.get_mut(&mailbox) {
-            subscribers.retain(|subscriber| subscriber.connection_id != connection_id);
+            subscribers.retain(|subscriber| subscriber.conn_id != connection_id);
             if subscribers.is_empty() {
                 store.subscribers.remove(&mailbox);
             }
@@ -152,33 +164,8 @@ impl Service {
 
 impl Store {
     pub fn open(dir: &Path, config: Config, now: u64) -> Result<Self, DurableError> {
-        let mut connection = Connection::open(dir.join(DATABASE))?;
-        connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        connection.pragma_update(None, "synchronous", "FULL")?;
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 0 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "CREATE TABLE envelopes (
-                    id BLOB PRIMARY KEY NOT NULL,
-                    mailbox BLOB NOT NULL,
-                    ciphertext TEXT NOT NULL,
-                    timestamp INTEGER NOT NULL,
-                    expires_at INTEGER NOT NULL
-                ) WITHOUT ROWID;
-                CREATE INDEX envelopes_by_mailbox ON envelopes(mailbox, timestamp);
-                CREATE INDEX envelopes_by_expiry ON envelopes(expires_at);
-                CREATE TABLE rate_windows (
-                    scope BLOB PRIMARY KEY NOT NULL,
-                    window_start INTEGER NOT NULL,
-                    deposits INTEGER NOT NULL
-                ) WITHOUT ROWID;",
-            )?;
-            transaction.pragma_update(None, "user_version", 1)?;
-            transaction.commit()?;
-        } else if version != 1 {
-            return Err(DurableError::UnsupportedSchema(version));
-        }
+        let mut connection = durable::open(&dir.join(DATABASE))?;
+        durable::migrate(&mut connection, SCHEMA, SCHEMA_VERSION)?;
         let mut store = Self {
             connection,
             config,
@@ -346,8 +333,4 @@ fn admit_rate(
         params![scope, start, count + 1],
     ).unwrap_or_else(|error| fail_stop(error.into()));
     true
-}
-
-fn fail_stop(error: DurableError) -> ! {
-    crate::durable::fail_stop(error)
 }

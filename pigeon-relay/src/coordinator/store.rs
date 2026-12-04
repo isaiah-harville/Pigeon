@@ -88,20 +88,10 @@ pub struct Store {
     signer: SigningKey,
     logs: HashMap<[u8; 32], CoordinatorLog>,
     total_bytes: usize,
-    journal: Option<CoordinatorJournal>,
+    journal: CoordinatorJournal,
 }
 
 impl Store {
-    pub fn new(config: Config, signer: SigningKey) -> Self {
-        Self {
-            config,
-            signer,
-            logs: HashMap::new(),
-            total_bytes: 0,
-            journal: None,
-        }
-    }
-
     pub fn durable(
         config: Config,
         signer: SigningKey,
@@ -109,8 +99,14 @@ impl Store {
         now: u64,
     ) -> Result<Self, DurableError> {
         let cutoff = now.saturating_sub(config.ttl_secs);
-        let mut store = Self::new(config, signer);
         let records = journal.load(cutoff)?;
+        let mut store = Self {
+            config,
+            signer,
+            logs: HashMap::new(),
+            total_bytes: 0,
+            journal,
+        };
         if records
             .iter()
             .filter(|record| !record.candidates.is_empty())
@@ -158,7 +154,6 @@ impl Store {
                 },
             );
         }
-        store.journal = Some(journal);
         store.expire_at(now);
         Ok(store)
     }
@@ -255,27 +250,25 @@ impl Store {
             signature: self.signer.sign(&transcript).to_bytes(),
         };
         log.receipt_head = receipt.receipt_hash();
-        if let Some(journal) = self.journal.as_mut() {
-            // The receipt is signed but not yet visible to anyone: persist it
-            // before it can be returned or fetched.
-            let write = CandidateWrite {
-                sequence,
-                prior_receipt_hash: receipt.prior_receipt_hash,
-                claimed_base_epoch,
-                entry_hash,
-                signature: receipt.signature,
-                candidate: &candidate,
-                timestamp: now,
-                submitter_capability_id: capability_id,
-            };
-            if let Err(error) = journal.record_candidate(
-                &coordination_id,
-                log.next_sequence,
-                &log.receipt_head,
-                &write,
-            ) {
-                fail_stop(error);
-            }
+        // The receipt is signed but not yet visible to anyone: persist it
+        // before it can be returned or fetched.
+        let write = CandidateWrite {
+            sequence,
+            prior_receipt_hash: receipt.prior_receipt_hash,
+            claimed_base_epoch,
+            entry_hash,
+            signature: receipt.signature,
+            candidate: &candidate,
+            timestamp: now,
+            submitter_capability_id: capability_id,
+        };
+        if let Err(error) = self.journal.record_candidate(
+            &coordination_id,
+            log.next_sequence,
+            &log.receipt_head,
+            &write,
+        ) {
+            fail_stop(error);
         }
         self.total_bytes += candidate.len();
         log.candidates.push_back(CoordinatorCandidate {
@@ -315,10 +308,11 @@ impl Store {
     }
 
     pub fn expire_at(&mut self, now: u64) {
-        if let Some(journal) = self.journal.as_mut() {
-            if let Err(error) = journal.expire(now.saturating_sub(self.config.ttl_secs)) {
-                fail_stop(error);
-            }
+        if let Err(error) = self
+            .journal
+            .expire(now.saturating_sub(self.config.ttl_secs))
+        {
+            fail_stop(error);
         }
         self.expire_memory(now);
     }

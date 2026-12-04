@@ -1,4 +1,16 @@
-fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use serde::Serialize;
+
+use super::ConnectionState;
+use crate::coordinator::protocol::CandidateWire;
+use crate::group::protocol::{GroupEntryWire, GroupServerMsg, MAX_GROUP_FRAME_BYTES};
+use crate::group::store::{GroupCapability, Store};
+use crate::group::Subscriber;
+use crate::push;
+
+pub(super) fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
     let store = state.service.store.lock().unwrap();
     if let Some(subscribers) = state
         .service
@@ -13,7 +25,7 @@ fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
     }
 }
 
-fn wake_authorized_subscribers(store: &super::store::Store, subscribers: &mut Vec<Subscriber>) {
+fn wake_authorized_subscribers(store: &Store, subscribers: &mut Vec<Subscriber>) {
     subscribers.retain(|subscriber| {
         store.can_read(&subscriber.capability)
             && (subscriber.tx.try_send(GroupServerMsg::Wake).is_ok() || !subscriber.tx.is_closed())
@@ -22,7 +34,7 @@ fn wake_authorized_subscribers(store: &super::store::Store, subscribers: &mut Ve
 
 const MAX_FETCH_ENTRIES: usize = 512;
 
-fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
+pub(super) fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
     let overhead = serde_json::to_vec(&GroupServerMsg::Entries { entries: vec![] })
         .map_err(|_| ())?
         .len();
@@ -30,7 +42,7 @@ fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
     Ok(GroupServerMsg::Entries { entries })
 }
 
-fn batch_candidates(candidates: Vec<CandidateWire>) -> Result<GroupServerMsg, ()> {
+pub(super) fn batch_candidates(candidates: Vec<CandidateWire>) -> Result<GroupServerMsg, ()> {
     let overhead =
         serde_json::to_vec(&GroupServerMsg::CoordinatorCandidates { candidates: vec![] })
             .map_err(|_| ())?
@@ -62,7 +74,7 @@ fn bounded_items<T: Serialize>(items: Vec<T>, overhead: usize) -> Result<Vec<T>,
     Ok(page)
 }
 
-fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
+pub(super) fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
     wake_readers(state, coordination_id);
     for reader_key in state
         .service
@@ -75,7 +87,7 @@ fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
     }
 }
 
-fn remove_subscriber(
+pub(super) fn remove_subscriber(
     state: &ConnectionState,
     capability: Option<&GroupCapability>,
     connection_id: u64,
@@ -92,7 +104,7 @@ fn remove_subscriber(
     }
 }
 
-fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
+pub(super) fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
     if result.is_ok() {
         GroupServerMsg::Ok
     } else {
@@ -100,25 +112,25 @@ fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
     }
 }
 
-fn malformed_error() -> GroupServerMsg {
+pub(super) fn malformed_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "malformed message".into(),
     }
 }
 
-fn generic_error() -> GroupServerMsg {
+pub(super) fn generic_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "group operation rejected".into(),
     }
 }
 
-fn capacity_error() -> GroupServerMsg {
+pub(super) fn capacity_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "capacity".into(),
     }
 }
 
-fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
+pub(super) fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
     let mut scope = String::with_capacity(6 + 128);
     scope.push_str("group:");
     scope.push_str(&hex::encode(coordination_id));
@@ -126,10 +138,28 @@ fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
     scope
 }
 
+pub(super) fn wake_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
+    let store = state.service.store.lock().unwrap();
+    if let Some(subscribers) = state
+        .service
+        .subscribers
+        .lock()
+        .unwrap()
+        .get_mut(&coordination_id)
+    {
+        wake_authorized_subscribers(&store, subscribers);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine;
+    use tokio::sync::mpsc;
+
     use super::*;
-    use crate::group::store::{CapabilityRegistration, Config, GroupRegistration, Store};
+    use crate::group::store::{CapabilityRegistration, Config, GroupRegistration};
+    use crate::group::tests::{open_store, temp_store};
 
     #[test]
     fn group_pages_at_512_entries_and_within_encoded_frame_limit() {
@@ -231,7 +261,7 @@ mod tests {
 
     #[test]
     fn revoked_socket_receives_no_wake_and_retained_reader_does() {
-        let mut store = Store::bounded(Config {
+        let (_directory, mut store) = temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -255,9 +285,9 @@ mod tests {
                 })
                 .collect(),
         };
-        let group = store.register(registration).unwrap();
-        let removed = group.reader(2);
-        let retained = group.reader(1);
+        let group = store.register_at(registration, 0).unwrap();
+        let removed = group.capability(2);
+        let retained = group.capability(1);
         let (removed_tx, mut removed_rx) = mpsc::channel(2);
         let (retained_tx, mut retained_rx) = mpsc::channel(2);
         let mut subscribers = vec![
@@ -296,7 +326,7 @@ mod tests {
             },
         ];
         store
-            .replace_capabilities(&group.writer(0), 0, 1, [1; 32], replacements)
+            .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
             .unwrap();
         wake_authorized_subscribers(&store, &mut subscribers);
         assert!(removed_rx.try_recv().is_err());
@@ -309,7 +339,7 @@ mod tests {
 
     #[test]
     fn group_fetch_returns_first_entry_when_raw_budget_is_smaller() {
-        let mut store = Store::bounded(Config {
+        let (_directory, mut store) = temp_store(Config {
             ttl_secs: 60,
             lease_secs: 60,
             max_groups: 4,
@@ -320,28 +350,30 @@ mod tests {
             max_fetch_batch_bytes: 1,
         });
         let group = store
-            .register(GroupRegistration {
-                coordination_id: [7; 32],
-                authorization_generation: 0,
-                permanent_controller_public_key: [1; 32],
-                capabilities: (1..=3)
-                    .map(|id| CapabilityRegistration {
-                        capability_id: [id; 32],
-                        public_key: [id; 32],
-                        can_append: true,
-                        can_read: true,
-                        can_control: id == 1,
-                    })
-                    .collect(),
-            })
+            .register_at(
+                GroupRegistration {
+                    coordination_id: [7; 32],
+                    authorization_generation: 0,
+                    permanent_controller_public_key: [1; 32],
+                    capabilities: (1..=3)
+                        .map(|id| CapabilityRegistration {
+                            capability_id: [id; 32],
+                            public_key: [id; 32],
+                            can_append: true,
+                            can_read: true,
+                            can_control: id == 1,
+                        })
+                        .collect(),
+                },
+                0,
+            )
             .unwrap();
-        store.append(&group.writer(0), vec![1; 10], 1).unwrap();
-        assert_eq!(store.fetch(&group.reader(1), 0).unwrap().len(), 1);
+        store.append(&group.capability(0), vec![1; 10], 1).unwrap();
+        assert_eq!(store.fetch(&group.capability(1), 0).unwrap().len(), 1);
     }
 
     #[test]
     fn durable_backlog_pages_after_restart() {
-        use crate::durable::GroupJournal;
         let directory = tempfile::tempdir().unwrap();
         let config = Config {
             ttl_secs: 60,
@@ -353,12 +385,7 @@ mod tests {
             max_total_bytes: 4096,
             max_fetch_batch_bytes: 4096,
         };
-        let mut store = Store::durable(
-            config.clone(),
-            GroupJournal::open(directory.path()).unwrap(),
-            1,
-        )
-        .unwrap();
+        let mut store = open_store(&directory, config.clone(), 1);
         let group = store
             .register_at(
                 GroupRegistration {
@@ -380,15 +407,14 @@ mod tests {
             .unwrap();
         for value in 0..513_u16 {
             store
-                .append(&group.writer(0), value.to_be_bytes().to_vec(), 1)
+                .append(&group.capability(0), value.to_be_bytes().to_vec(), 1)
                 .unwrap();
         }
         drop(store);
 
-        let restored =
-            Store::durable(config, GroupJournal::open(directory.path()).unwrap(), 2).unwrap();
+        let restored = open_store(&directory, config, 2);
         let reader = restored
-            .resolve_capability(*group.id(), group.reader(1).capability_id)
+            .resolve_capability(*group.id(), group.capability(1).capability_id)
             .unwrap();
         let first = batch_entries(
             restored

@@ -13,6 +13,7 @@ use crate::clock::now;
 use crate::config::RelayConfig;
 use crate::durable::{self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal};
 use crate::push::{ApnsGateway, PushRegistry};
+use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
 use crate::{coordinator, group, invite, mailbox};
 
@@ -27,13 +28,11 @@ pub struct AppState {
     pub(crate) coordinator: coordinator::Service,
     pub(crate) push: Arc<PushRegistry>,
     pub(crate) connection_ids: Arc<AtomicU64>,
-    pub(crate) socket_slots: Arc<Semaphore>,
-    pub(crate) socket_admission: SocketAdmission,
-    pub(crate) trusted_proxy_ip: Option<std::net::IpAddr>,
+    pub(crate) sockets: SocketLimits,
 }
 
 pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
-    let gateway = ApnsGateway::from_env();
+    let gateway = config.apns.and_then(ApnsGateway::new);
     match &gateway {
         Some(_) => eprintln!("pigeon-relay: push gateway enabled"),
         None => eprintln!("pigeon-relay: push gateway disabled (no APNS config)"),
@@ -65,9 +64,11 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         // Envelope and connection ids share this counter; start past every
         // persisted envelope id so a restart never reuses one.
         connection_ids: Arc::new(AtomicU64::new(first_id)),
-        socket_slots: Arc::new(Semaphore::new(config.max_connections)),
-        socket_admission: SocketAdmission::default(),
-        trusted_proxy_ip: config.trusted_proxy_ip,
+        sockets: SocketLimits {
+            slots: Arc::new(Semaphore::new(config.max_connections)),
+            admission: SocketAdmission::default(),
+            trusted_proxy_ip: config.trusted_proxy_ip,
+        },
     })
 }
 
@@ -165,6 +166,7 @@ mod tests {
                 max_fetch_batch_bytes: 512,
                 ttl_secs: 60,
             },
+            apns: None,
             apns_min_interval: Duration::from_secs(30),
             coordinator_signing_seed: Some([7; 32]),
             state_dir: tempfile::tempdir().unwrap().keep(),
@@ -175,11 +177,12 @@ mod tests {
     fn socket_capacity_is_bounded_and_released_on_disconnect() {
         let config = test_config();
         let state = build_state(config).unwrap();
-        let first = state.socket_slots.clone().try_acquire_owned().unwrap();
-        let second = state.socket_slots.clone().try_acquire_owned().unwrap();
-        assert!(state.socket_slots.clone().try_acquire_owned().is_err());
+        let slots = &state.sockets.slots;
+        let first = slots.clone().try_acquire_owned().unwrap();
+        let second = slots.clone().try_acquire_owned().unwrap();
+        assert!(slots.clone().try_acquire_owned().is_err());
         drop(first);
-        assert!(state.socket_slots.clone().try_acquire_owned().is_ok());
+        assert!(slots.clone().try_acquire_owned().is_ok());
         drop(second);
     }
 
