@@ -68,7 +68,7 @@ fn envelope_item(
 }
 
 /// A stable outbound id for a chat-opening object.
-fn derived_item_id(label: &str, bytes: &[u8]) -> String {
+pub(super) fn derived_item_id(label: &str, bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut id = String::with_capacity(label.len() + 33);
     id.push_str(label);

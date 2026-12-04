@@ -367,7 +367,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 /// relay-control replacement is still in flight. The snapshot and the relay
 /// challenge signer must agree on it, or authentication fails until the
 /// replacement lands.
-fn pending_active_capability_id(
+pub(super) fn pending_active_capability_id(
     state: &proto::ClientCheckpoint,
     group_id: crate::GroupId,
 ) -> Option<&[u8]> {
