@@ -1,3 +1,5 @@
+import MultipeerConnectivity
+import PigeonFFI
 import XCTest
 
 @testable import Pigeon
@@ -41,5 +43,48 @@ final class LocalWiFiTransportTests: XCTestCase {
     XCTAssertLessThanOrEqual(type.count, 15, "Bonjour service types are limited to 15 characters")
     XCTAssertEqual(type, type.lowercased())
     XCTAssertTrue(type.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" })
+  }
+
+  func testAFrameOfExactlyOneMeshMessageReachesTheSessionLayer() async {
+    let transport = LocalWiFiTransport(enabled: true)
+    let received = await receivedSizes(
+      on: transport, frames: [maxFrameBytes], sentinel: 1)
+    XCTAssertEqual(received, [maxFrameBytes, 1])
+  }
+
+  func testAFrameOneByteOverTheMeshLimitNeverReachesTheSessionLayer() async {
+    let transport = LocalWiFiTransport(enabled: true)
+    let received = await receivedSizes(
+      on: transport, frames: [maxFrameBytes + 1], sentinel: 1)
+    XCTAssertEqual(received, [1])
+  }
+
+  func testRepeatedOversizedFramesNeverReachTheSessionLayer() async {
+    let transport = LocalWiFiTransport(enabled: true)
+    let received = await receivedSizes(
+      on: transport, frames: Array(repeating: 4 * maxFrameBytes, count: 50), sentinel: 1)
+    XCTAssertEqual(received, [1])
+  }
+
+  private var maxFrameBytes: Int { Int(meshLimits().maxMessageBytes) }
+
+  private func receivedSizes(
+    on transport: LocalWiFiTransport, frames: [Int], sentinel: Int
+  ) async -> [Int] {
+    let peer = MCPeerID(displayName: "P-remote01")
+    let session = MCSession(peer: MCPeerID(displayName: "P-local001"))
+    let delivered = expectation(description: "sentinel frame delivered")
+    var sizes: [Int] = []
+    transport.onMessage = { data, _ in
+      sizes.append(data.count)
+      if data.count == sentinel { delivered.fulfill() }
+      return .consumed
+    }
+    for size in frames {
+      transport.session(session, didReceive: Data(count: size), fromPeer: peer)
+    }
+    transport.session(session, didReceive: Data(count: sentinel), fromPeer: peer)
+    await fulfillment(of: [delivered], timeout: 5)
+    return sizes
   }
 }
