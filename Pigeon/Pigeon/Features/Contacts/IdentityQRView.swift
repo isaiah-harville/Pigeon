@@ -2,11 +2,9 @@ import SwiftUI
 
 struct IdentityQRView: View {
   @Environment(SessionManager.self) private var session
-  @Environment(IdentityManager.self) private var identity
 
   @State private var showRename = false
   @State private var editedName = ""
-  @State private var showCopied = false
   @State private var qrImage: CGImage?
 
   var body: some View {
@@ -16,7 +14,6 @@ struct IdentityQRView: View {
       .onAppear { regenerateQR() }
       .onChange(of: session.myName) { regenerateQR() }
       .onChange(of: session.relayURLs) { regenerateQR() }
-      .overlay(alignment: .bottom) { copiedToast }
       .alert("Your Name", isPresented: $showRename) {
         TextField("Name", text: $editedName)
         Button("Cancel", role: .cancel) {}
@@ -32,7 +29,6 @@ struct IdentityQRView: View {
         qrCodeImage
         nameButton
         shareButton
-        fingerprintBlock
         trustHint
       }
       .padding()
@@ -68,22 +64,6 @@ struct IdentityQRView: View {
     .buttonStyle(.plain)
   }
 
-  private var fingerprintBlock: some View {
-    VStack(spacing: 4) {
-      Text("Fingerprint").font(.headline)
-      Button {
-        copyFingerprint()
-      } label: {
-        Text(identity.publicKey.fingerprint)
-          .font(.callout.monospaced())
-          .multilineTextAlignment(.center)
-          .padding(.horizontal)
-      }
-      .buttonStyle(.plain)
-      Text("Tap to copy").font(.caption2).foregroundStyle(.secondary)
-    }
-  }
-
   @ViewBuilder
   private var shareButton: some View {
     if let shareURL = session.myCard?.shareURL {
@@ -114,22 +94,6 @@ struct IdentityQRView: View {
     Scan in person, or exchange contact links from anywhere. Shared-link contacts \
     remain unverified until you compare safety numbers over a trusted channel.
     """
-  }
-
-  @ViewBuilder
-  private var copiedToast: some View {
-    if showCopied {
-      CopiedToast()
-    }
-  }
-
-  private func copyFingerprint() {
-    Clipboard.copy(identity.publicKey.fingerprint)
-    withAnimation { showCopied = true }
-    Task {
-      try? await Task.sleep(for: .seconds(1.5))
-      withAnimation { showCopied = false }
-    }
   }
 
   private func saveName() {

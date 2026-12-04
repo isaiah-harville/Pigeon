@@ -1,4 +1,5 @@
 import CryptoKit
+import PigeonFFI
 import XCTest
 
 @testable import Pigeon
@@ -120,13 +121,13 @@ final class CleanSlateTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: url.path + ".crypto"))
   }
 
-  func testSessionCleanSlateStopsTransportWipesStateAndRotatesIdentity() async throws {
+  func testSessionCleanSlateStopsTransportWipesStateAndRotatesPostQuantumKeys() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 7, count: 32))
-    let identity = try IdentityManager(
-      store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
+    let identity = try IdentityManager(store: keyStore)
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.identity.publicKey
+    let mls = IdentityPurposeRequest(kind: .mls, groupId: Data())
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-manager-\(UUID().uuidString).store")
     let key = SymmetricKey(size: .bits256)
@@ -134,20 +135,25 @@ final class CleanSlateTests: XCTestCase {
     defer { wipeStoreFamily(store) }
     try manager.attachStore(store)
     manager.setMyName("Before")
+    let oldMLSKey = try CoreIdentityProvider(rootIdentity: identity).ensurePublicKey(purpose: mls)
 
     try await manager.prepareCleanSlate(
       identitySeed: Data(repeating: 8, count: 32), replaceVault: {})
 
     XCTAssertEqual(transport.enabledValues, [false])
     XCTAssertNotEqual(manager.identity.publicKey, oldIdentity)
+    XCTAssertEqual(manager.identity.publicKey.count, 1952)
+    XCTAssertEqual(keyStore.seed, Data(repeating: 8, count: 32))
+    let newMLSKey = try CoreIdentityProvider(rootIdentity: identity).ensurePublicKey(purpose: mls)
+    XCTAssertEqual(newMLSKey.count, 1952)
+    XCTAssertNotEqual(newMLSKey, oldMLSKey)
     XCTAssertNil(try store.load(PersistedState.self))
     XCTAssertNil(try store.companion(suffix: ".crypto").load(PersistedCrypto.self))
   }
 
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
-    let identity = try IdentityManager(
-      store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 9, count: 32)))
+    let identity = try IdentityManager(store: keyStore)
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.identity.publicKey

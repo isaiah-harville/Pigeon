@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 /// Public, signed receipt retained until the receiving phone confirms activation.
-/// Its old identity key signature can be replayed only for this transfer digest.
+/// Its ML-DSA-65 old root signature can be replayed only for this transfer digest.
 struct IdentityMoveSourceJournal {
   private struct Record: Codable {
     let transferID: UUID
@@ -25,6 +25,21 @@ struct IdentityMoveSourceJournal {
 
   var isPending: Bool { FileManager.default.fileExists(atPath: url.path) }
 
+  /// A record from before post-quantum Pigeon names a 32-byte Ed25519 key; an
+  /// ML-DSA-65 key is 1,952 bytes.
+  func isClassical() throws -> Bool {
+    guard isPending else { return false }
+    let record = try PropertyListDecoder().decode(Record.self, from: Data(contentsOf: url))
+    return record.oldPublicKey.count != 1_952
+  }
+
+  /// Run only by the user's confirmed upgrade, which replaces the identity the
+  /// record was signed by.
+  func discardIfClassical() throws {
+    guard try isClassical() else { return }
+    try FileManager.default.removeItem(at: url)
+  }
+
   /// A prepared source must not advance its checkpoint after a relaunch.
   func requiresSourceFreeze(identity: IdentityManager) throws -> Bool {
     guard isPending else { return false }
@@ -32,14 +47,11 @@ struct IdentityMoveSourceJournal {
       Record.self,
       from: Data(contentsOf: url))
     guard
-      let oldKey = try? Curve25519.Signing.PublicKey(
-        rawRepresentation: record.oldPublicKey),
-      oldKey.isValidSignature(
-        record.signature,
-        for: IdentityMoveStage.retirementMessage(
-          transferID: record.transferID, digest: record.digest))
+      IdentityMoveStage.isValidRetirement(
+        signature: record.signature, publicKey: record.oldPublicKey,
+        transferID: record.transferID, digest: record.digest)
     else { throw IdentityMoveStage.StageError.invalidReceipt }
-    return identity.publicKey.rawRepresentation == record.oldPublicKey
+    return identity.publicKey == record.oldPublicKey
   }
 
   func prepare(
@@ -53,7 +65,7 @@ struct IdentityMoveSourceJournal {
       transferID: archive.transferID, digest: digest)
     let record = Record(
       transferID: archive.transferID, digest: digest,
-      oldPublicKey: identity.publicKey.rawRepresentation,
+      oldPublicKey: identity.publicKey,
       signature: try identity.sign(message))
     try PropertyListEncoder().encode(record).write(
       to: url,
@@ -75,15 +87,12 @@ struct IdentityMoveSourceJournal {
       Record.self,
       from: Data(contentsOf: url))
     guard
-      let oldKey = try? Curve25519.Signing.PublicKey(
-        rawRepresentation: record.oldPublicKey),
-      oldKey.isValidSignature(
-        record.signature,
-        for: IdentityMoveStage.retirementMessage(
-          transferID: record.transferID, digest: record.digest))
+      IdentityMoveStage.isValidRetirement(
+        signature: record.signature, publicKey: record.oldPublicKey,
+        transferID: record.transferID, digest: record.digest)
     else { throw IdentityMoveStage.StageError.invalidReceipt }
     let identity = try IdentityManager(creationPolicy: .existingOnly)
-    guard identity.publicKey.rawRepresentation != record.oldPublicKey,
+    guard identity.publicKey != record.oldPublicKey,
       !CleanSlateRecovery().isPending
     else { return nil }
     return (record.transferID, record.digest, record.signature)
@@ -110,7 +119,7 @@ struct IdentityMoveSourceJournal {
     let record = try PropertyListDecoder().decode(
       Record.self,
       from: Data(contentsOf: url))
-    guard identity.publicKey.rawRepresentation == record.oldPublicKey else {
+    guard identity.publicKey == record.oldPublicKey else {
       throw IdentityMoveStage.StageError.invalidState
     }
     try FileManager.default.removeItem(at: url)

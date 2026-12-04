@@ -9,7 +9,6 @@ struct AddContactView: View {
   @State private var error: String?
   @State private var showManualEntry: Bool
   @State private var showingMyQR = false
-  @State private var showingMyFingerprint = false
   @State private var addedName: String?
   @State private var addedRemotely = false
   @State private var didShowMyCode = false
@@ -168,55 +167,18 @@ struct AddContactView: View {
   }
 
   private var manualEntry: some View {
-    DisclosureGroup(manualEntryTitle, isExpanded: $showManualEntry) {
-      if showingMyFingerprint {
-        myFingerprint
-      } else {
-        manualEntryFields
-      }
+    DisclosureGroup("Add someone remotely", isExpanded: $showManualEntry) {
+      manualEntryFields
     }
     .tint(.secondary)
     .padding()
     .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
   }
 
-  private var manualEntryTitle: String {
-    showingMyFingerprint ? "My fingerprint" : "Add someone remotely"
-  }
-
   private var manualEntryFields: some View {
-    RemoteContactExchangeView(
-      code: $pasted,
-      myShareURL: session.myCard?.shareURL,
-      onAdd: {
-        // A shared code was not compared face to face, so the contact stays unverified.
-        handle(pasted, verifiedInPerson: false)
-      },
-      onShowFingerprint: {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-          showingMyFingerprint = true
-          didShowMyCode = true
-        }
-      }
-    )
-    .padding(.top, 4)
-  }
-
-  private var myFingerprint: some View {
-    VStack(spacing: 12) {
-      Text(session.myFingerprint)
-        .font(.callout.monospaced())
-        .multilineTextAlignment(.center)
-        .textSelection(.enabled)
-      Button {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-          showingMyFingerprint = false
-        }
-      } label: {
-        Label("Enter Contact Code", systemImage: "keyboard")
-          .frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.bordered)
+    RemoteContactExchangeView(code: $pasted, myShareURL: session.myCard?.shareURL) {
+      // A shared code was not compared face to face, so the contact stays unverified.
+      handle(pasted, verifiedInPerson: false)
     }
     .padding(.top, 4)
   }
@@ -246,7 +208,6 @@ extension AddContactView {
         addedContactID = card.memberID
         canOfferMessageRequest = verifiedInPerson && !wasAlreadyKnown
         addedRemotely = !verifiedInPerson
-        showingMyFingerprint = false
         showingMyQR = verifiedInPerson && !didShowMyCode
         if !verifiedInPerson { showManualEntry = true }
       }

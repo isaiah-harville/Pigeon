@@ -108,10 +108,10 @@ final class IdentityMoveCoordinator {
   private func connected() {
     guard mode == .source, let transferID, channel == nil else { return }
     do {
-      let channel = IdentityMoveChannel(role: .source, transferID: transferID)
-      let key = channel.publicKey
+      let channel = try IdentityMoveChannel(role: .source, transferID: transferID)
       self.channel = channel
-      try sendRaw(Packet(kind: "hello", transferID: transferID, bytes: key))
+      try sendRaw(
+        Packet(kind: "hello", transferID: transferID, bytes: channel.encapsulationKey))
     } catch { fail("Could not start the secure connection.") }
   }
 
@@ -144,32 +144,31 @@ final class IdentityMoveCoordinator {
       self.channel = channel
       packet = try PropertyListDecoder().decode(Packet.self, from: plaintext)
       try receiveSecure(packet)
+    } catch IdentityMoveChannelError.invalidPeerKey {
+      fail("The other phone's Pigeon can't make a post-quantum connection. Update both phones.")
     } catch {
       fail("The move channel rejected a packet. Restart the transfer.")
     }
   }
 
   private func receiveHello(_ packet: Packet) throws {
-    guard packet.kind == "hello", let id = packet.transferID,
-      let peerKey = packet.bytes, peerKey.count == 65,
-      channel?.publicKey != peerKey
+    guard packet.kind == "hello", let id = packet.transferID, let peerBytes = packet.bytes
     else { throw IdentityMoveChannelError.invalidPeerKey }
     if mode == .destination {
       if let pending = try stage.pendingTransferID(), pending != id {
         throw IdentityMoveStage.StageError.invalidState
       }
       transferID = id
-      var newChannel = IdentityMoveChannel(role: .destination, transferID: id)
-      let ownKey = newChannel.publicKey
-      let code = try newChannel.establish(peerPublicKey: peerKey)
+      var newChannel = try IdentityMoveChannel(role: .destination, transferID: id)
+      let (ciphertext, code) = try newChannel.accept(encapsulationKey: peerBytes)
       channel = newChannel
-      try sendRaw(Packet(kind: "hello", transferID: id, bytes: ownKey))
+      try sendRaw(Packet(kind: "hello", transferID: id, bytes: ciphertext))
       phase = .compareCode(code)
     } else {
       guard transferID == id, var channel else {
         throw IdentityMoveChannelError.invalidPeerKey
       }
-      let code = try channel.establish(peerPublicKey: peerKey)
+      let code = try channel.complete(ciphertext: peerBytes)
       self.channel = channel
       phase = .compareCode(code)
     }

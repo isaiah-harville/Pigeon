@@ -47,7 +47,7 @@ extension SessionCoreIntegrationTests {
     let fixture = try makeFixture()
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
-    let root = try fixture.manager.identity.postQuantumPublicKey()
+    let root = fixture.manager.identity.publicKey
 
     fixture.manager.publishSpoolConfiguration()
 

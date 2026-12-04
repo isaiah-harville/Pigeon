@@ -47,8 +47,7 @@ final class RelaySettingsTests: XCTestCase {
 
   func testRelaySelectorRemainsAvailableWhileConnectivityIsOffline() throws {
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: randomSeed()),
-      postQuantumStore: InMemoryKeyStore(seed: randomSeed()))
+      store: InMemoryKeyStore(seed: randomSeed()))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))
