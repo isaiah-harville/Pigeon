@@ -1,9 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::coordinator::COORDINATOR_DATABASE;
+use super::group_schema::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, GROUP_UPGRADES};
+use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+
+pub const GROUP_DATABASE: &str = "groups.sqlite3";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CapabilityRecord {
+    pub capability_id: [u8; 32],
+    pub public_key: [u8; 32],
+    pub can_append: bool,
+    pub can_read: bool,
+    pub can_control: bool,
+    pub cursor: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntryRecord {
+    pub sequence: u64,
+    pub ciphertext: Vec<u8>,
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GroupRecord {
+    pub coordination_id: [u8; 32],
+    pub permanent_controller_public_key: [u8; 32],
+    pub authorization_generation: u64,
+    pub next_sequence: u64,
+    pub revoked_at: Option<u64>,
+    pub registered_at: u64,
+    pub last_activity_at: u64,
+    pub coordinator_active: bool,
+    pub capabilities: Vec<CapabilityRecord>,
+    pub entries: Vec<EntryRecord>,
+}
+
+pub struct GroupAuthorization<'a> {
+    pub permanent_controller_public_key: [u8; 32],
+    pub authorization_generation: u64,
+    pub next_sequence: u64,
+    pub revoked_at: Option<u64>,
+    pub registered_at: u64,
+    pub last_activity_at: u64,
+    pub coordinator_active: bool,
+    pub capabilities: &'a [CapabilityRecord],
+    pub first_live_sequence: u64,
+}
+
+pub struct GroupJournal {
+    connection: Connection,
+}
+
 impl GroupJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
         let mut connection = open(&dir.join(GROUP_DATABASE))?;
         for (from_version, upgrade) in GROUP_UPGRADES {
-            let version: i64 =
-                connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
             if version == *from_version {
                 let transaction = connection.transaction()?;
                 transaction.execute_batch(upgrade)?;
@@ -401,39 +460,4 @@ pub fn reclaim_empty_group(dir: &Path, coordination_id: &[u8; 32]) -> Result<boo
     )?;
     transaction.commit()?;
     Ok(removed != 0)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CandidateRecord {
-    pub sequence: u64,
-    pub prior_receipt_hash: [u8; 32],
-    pub claimed_base_epoch: u64,
-    pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
-    pub candidate: Vec<u8>,
-    pub timestamp: u64,
-    pub submitter_capability_id: [u8; 32],
-}
-
-pub struct CandidateWrite<'a> {
-    pub sequence: u64,
-    pub prior_receipt_hash: [u8; 32],
-    pub claimed_base_epoch: u64,
-    pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
-    pub candidate: &'a [u8],
-    pub timestamp: u64,
-    pub submitter_capability_id: [u8; 32],
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LogRecord {
-    pub coordination_id: [u8; 32],
-    pub next_sequence: u64,
-    pub receipt_head: [u8; 32],
-    pub candidates: Vec<CandidateRecord>,
-}
-
-pub struct CoordinatorJournal {
-    connection: Connection,
 }

@@ -1,3 +1,11 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::HashSet;
+
+use super::{Config, Store, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES};
+use crate::durable::{fail_stop, DurableError, GroupRecord};
+
 impl Store {
     pub fn reader_keys(
         &self,
@@ -40,7 +48,12 @@ impl Store {
         let expired = self
             .groups
             .iter()
-            .filter_map(|(id, group)| group.revoked_at.is_some_and(|at| at < cutoff).then_some(*id))
+            .filter_map(|(id, group)| {
+                group
+                    .revoked_at
+                    .is_some_and(|at| at < cutoff)
+                    .then_some(*id)
+            })
             .collect::<Vec<_>>();
         for id in expired {
             if let Some(group) = self.groups.remove(&id) {
@@ -93,8 +106,7 @@ impl Store {
     }
 }
 
-
-fn validate_record(
+pub(super) fn validate_record(
     record: &GroupRecord,
     config: &Config,
     existing_bytes: usize,

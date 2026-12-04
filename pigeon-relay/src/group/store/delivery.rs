@@ -1,4 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::HashSet;
+
+use super::maintenance::validate_record;
+use super::{
+    AppendReceipt, CapabilityRegistration, CapabilityState, GroupCapability, GroupEntry, Store,
+    StoreError, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES,
+};
+use crate::durable::fail_stop;
+
 impl Store {
+    pub fn append(
+        &mut self,
+        capability: &GroupCapability,
+        ciphertext: Vec<u8>,
+        now: u64,
+    ) -> Result<AppendReceipt, StoreError> {
+        if ciphertext.is_empty() || ciphertext.len() > self.config.max_entry_bytes {
+            return Err(StoreError::OversizedEntry);
+        }
+        self.expire(now.saturating_sub(self.config.ttl_secs));
+        let group = self
+            .groups
+            .get_mut(&capability.coordination_id)
+            .ok_or(StoreError::Unauthorized)?;
+        let authorized = group
+            .capabilities
+            .get(&capability.capability_id)
+            .is_some_and(|state| state.can_append && state.public_key == capability.public_key)
+            && group.revoked_at.is_none();
+        if !authorized {
+            return Err(StoreError::Unauthorized);
+        }
+        if let Some(existing) = group
+            .entries
+            .iter()
+            .find(|entry| entry.ciphertext == ciphertext)
+        {
+            return Ok(AppendReceipt {
+                sequence: existing.sequence,
+            });
+        }
+        if group.entries.len() >= self.config.max_entries_per_group
+            || self.total_bytes.saturating_add(ciphertext.len()) > self.config.max_total_bytes
+        {
+            return Err(StoreError::AtCapacity);
+        }
+        let sequence = group.next_sequence;
+        group.next_sequence = group
+            .next_sequence
+            .checked_add(1)
+            .ok_or(StoreError::AtCapacity)?;
+        if let Err(error) = self.journal.append_entry(
+            &capability.coordination_id,
+            group.next_sequence,
+            sequence,
+            &ciphertext,
+            now,
+        ) {
+            fail_stop(error);
+        }
+        self.total_bytes += ciphertext.len();
+        group.last_activity_at = now;
+        group.entries.push_back(GroupEntry {
+            sequence,
+            ciphertext,
+            timestamp: now,
+        });
+        Ok(AppendReceipt { sequence })
+    }
+
     pub fn fetch(
         &self,
         capability: &GroupCapability,
@@ -327,5 +399,4 @@ impl Store {
                         })
             })
     }
-
 }

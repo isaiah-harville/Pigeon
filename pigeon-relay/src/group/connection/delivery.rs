@@ -1,4 +1,16 @@
-fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use serde::Serialize;
+
+use super::ConnectionState;
+use crate::coordinator::protocol::CandidateWire;
+use crate::group::protocol::{GroupEntryWire, GroupServerMsg, MAX_GROUP_FRAME_BYTES};
+use crate::group::store::{GroupCapability, Store};
+use crate::group::Subscriber;
+use crate::push;
+
+pub(super) fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
     let store = state.service.store.lock().unwrap();
     if let Some(subscribers) = state
         .service
@@ -13,7 +25,7 @@ fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
     }
 }
 
-fn wake_authorized_subscribers(store: &super::store::Store, subscribers: &mut Vec<Subscriber>) {
+fn wake_authorized_subscribers(store: &Store, subscribers: &mut Vec<Subscriber>) {
     subscribers.retain(|subscriber| {
         store.can_read(&subscriber.capability)
             && (subscriber.tx.try_send(GroupServerMsg::Wake).is_ok() || !subscriber.tx.is_closed())
@@ -22,7 +34,7 @@ fn wake_authorized_subscribers(store: &super::store::Store, subscribers: &mut Ve
 
 const MAX_FETCH_ENTRIES: usize = 512;
 
-fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
+pub(super) fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
     let overhead = serde_json::to_vec(&GroupServerMsg::Entries { entries: vec![] })
         .map_err(|_| ())?
         .len();
@@ -30,7 +42,7 @@ fn batch_entries(entries: Vec<GroupEntryWire>) -> Result<GroupServerMsg, ()> {
     Ok(GroupServerMsg::Entries { entries })
 }
 
-fn batch_candidates(candidates: Vec<CandidateWire>) -> Result<GroupServerMsg, ()> {
+pub(super) fn batch_candidates(candidates: Vec<CandidateWire>) -> Result<GroupServerMsg, ()> {
     let overhead =
         serde_json::to_vec(&GroupServerMsg::CoordinatorCandidates { candidates: vec![] })
             .map_err(|_| ())?
@@ -62,7 +74,7 @@ fn bounded_items<T: Serialize>(items: Vec<T>, overhead: usize) -> Result<Vec<T>,
     Ok(page)
 }
 
-fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
+pub(super) fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
     wake_readers(state, coordination_id);
     for reader_key in state
         .service
@@ -75,7 +87,7 @@ fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
     }
 }
 
-fn remove_subscriber(
+pub(super) fn remove_subscriber(
     state: &ConnectionState,
     capability: Option<&GroupCapability>,
     connection_id: u64,
@@ -92,7 +104,7 @@ fn remove_subscriber(
     }
 }
 
-fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
+pub(super) fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
     if result.is_ok() {
         GroupServerMsg::Ok
     } else {
@@ -100,25 +112,25 @@ fn ok_or_error(result: Result<(), ()>) -> GroupServerMsg {
     }
 }
 
-fn malformed_error() -> GroupServerMsg {
+pub(super) fn malformed_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "malformed message".into(),
     }
 }
 
-fn generic_error() -> GroupServerMsg {
+pub(super) fn generic_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "group operation rejected".into(),
     }
 }
 
-fn capacity_error() -> GroupServerMsg {
+pub(super) fn capacity_error() -> GroupServerMsg {
     GroupServerMsg::Error {
         message: "capacity".into(),
     }
 }
 
-fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
+pub(super) fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
     let mut scope = String::with_capacity(6 + 128);
     scope.push_str("group:");
     scope.push_str(&hex::encode(coordination_id));
@@ -126,8 +138,25 @@ fn push_scope(coordination_id: [u8; 32], capability_key: [u8; 32]) -> String {
     scope
 }
 
+pub(super) fn wake_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
+    let store = state.service.store.lock().unwrap();
+    if let Some(subscribers) = state
+        .service
+        .subscribers
+        .lock()
+        .unwrap()
+        .get_mut(&coordination_id)
+    {
+        wake_authorized_subscribers(&store, subscribers);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine;
+    use tokio::sync::mpsc;
+
     use super::*;
     use crate::group::store::{CapabilityRegistration, Config, GroupRegistration, Store};
 
@@ -320,20 +349,23 @@ mod tests {
             max_fetch_batch_bytes: 1,
         });
         let group = store
-            .register_at(GroupRegistration {
-                coordination_id: [7; 32],
-                authorization_generation: 0,
-                permanent_controller_public_key: [1; 32],
-                capabilities: (1..=3)
-                    .map(|id| CapabilityRegistration {
-                        capability_id: [id; 32],
-                        public_key: [id; 32],
-                        can_append: true,
-                        can_read: true,
-                        can_control: id == 1,
-                    })
-                    .collect(),
-            }, 0)
+            .register_at(
+                GroupRegistration {
+                    coordination_id: [7; 32],
+                    authorization_generation: 0,
+                    permanent_controller_public_key: [1; 32],
+                    capabilities: (1..=3)
+                        .map(|id| CapabilityRegistration {
+                            capability_id: [id; 32],
+                            public_key: [id; 32],
+                            can_append: true,
+                            can_read: true,
+                            can_control: id == 1,
+                        })
+                        .collect(),
+                },
+                0,
+            )
             .unwrap();
         store.append(&group.capability(0), vec![1; 10], 1).unwrap();
         assert_eq!(store.fetch(&group.capability(1), 0).unwrap().len(), 1);

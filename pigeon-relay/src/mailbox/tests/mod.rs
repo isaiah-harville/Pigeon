@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use ed25519_dalek::{Signer, SigningKey};
+use tokio::sync::mpsc;
+
+use super::protocol::{
+    gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
+    PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
+};
+use crate::mailbox::{register_push, verify_ownership, Service};
+use crate::push::PushRegistry;
+use crate::{
+    app::SUBSCRIBER_CHANNEL_CAPACITY,
+    mailbox::store::{is_valid_address, Config, MAX_CIPHERTEXT_LEN, PUBKEY_LEN},
+};
+
+mod delivery;
+mod durability;
+mod protocol;
+mod subscriptions;
+
+struct TestState {
+    _directory: Option<tempfile::TempDir>,
+    mailbox: Service,
+    message_ids: AtomicU64,
+    push: Arc<PushRegistry>,
+}
+
+fn state(ttl_secs: u64, max_queue: usize) -> TestState {
+    bounded_state(ttl_secs, max_queue, usize::MAX, usize::MAX)
+}
+
+fn bounded_state(
+    ttl_secs: u64,
+    max_queue: usize,
+    max_mailboxes: usize,
+    max_total_bytes: usize,
+) -> TestState {
+    let directory = tempfile::tempdir().unwrap();
+    let (mailbox, _) = Service::durable(
+        Config {
+            ttl_secs,
+            max_queue,
+            max_mailboxes,
+            max_total_bytes,
+        },
+        crate::durable::MailboxJournal::open(directory.path()).unwrap(),
+        0,
+    )
+    .unwrap();
+    TestState {
+        _directory: Some(directory),
+        mailbox,
+        message_ids: AtomicU64::new(1),
+        push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
+    }
+}
+
+fn publish(state: &TestState, tx: &mpsc::Sender<ServerMsg>, recipient: String, ciphertext: String) {
+    state.mailbox.publish(
+        &state.message_ids,
+        &state.push,
+        tx,
+        recipient,
+        ciphertext,
+        None,
+    );
+}
+
+fn channel() -> (mpsc::Sender<ServerMsg>, mpsc::Receiver<ServerMsg>) {
+    mpsc::channel(SUBSCRIBER_CHANNEL_CAPACITY)
+}
+
+fn addr(byte: u8) -> String {
+    hex::encode([byte; PUBKEY_LEN])
+}
+
+fn queue_len(state: &TestState, mailbox: &str) -> usize {
+    state
+        .mailbox
+        .store
+        .lock()
+        .unwrap()
+        .get(mailbox)
+        .map_or(0, |m| m.queue.len())
+}
+
+fn total_bytes(state: &TestState) -> usize {
+    state.mailbox.store.lock().unwrap().total_bytes()
+}
+
+fn mailbox_count(state: &TestState) -> usize {
+    state.mailbox.store.lock().unwrap().len()
+}
+
+fn subscriber_count(state: &TestState, mailbox: &str) -> usize {
+    state
+        .mailbox
+        .store
+        .lock()
+        .unwrap()
+        .get(mailbox)
+        .map_or(0, |m| m.subscribers.len())
+}
+
+fn state_first_id(state: &TestState, mailbox: &str) -> String {
+    state
+        .mailbox
+        .store
+        .lock()
+        .unwrap()
+        .get(mailbox)
+        .unwrap()
+        .queue[0]
+        .id
+        .clone()
+}
+
+fn durable_state(dir: &std::path::Path, now: u64) -> (TestState, u64) {
+    let (mailbox, first_id) = Service::durable(
+        Config {
+            ttl_secs: 3600,
+            max_queue: 100,
+            max_mailboxes: 100,
+            max_total_bytes: usize::MAX,
+        },
+        crate::durable::MailboxJournal::open(dir).unwrap(),
+        now,
+    )
+    .unwrap();
+    (
+        TestState {
+            _directory: None,
+            mailbox,
+            message_ids: AtomicU64::new(first_id),
+            push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
+        },
+        first_id,
+    )
+}

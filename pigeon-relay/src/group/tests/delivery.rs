@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use super::*;
+
+#[test]
+fn owner_only_registration_can_submit_first_epoch_zero_commit() {
+    let (directory, mut groups) = temp_store(config());
+    let group = groups.register_at(registration(1), 0).unwrap();
+    assert!(groups.can_append(&group.capability(0)));
+    let signer = SigningKey::from_bytes(&[77; 32]);
+    let journal =
+        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
+    let mut coordinator = crate::coordinator::store::Store::durable(
+        crate::coordinator::store::Config {
+            max_logs: 1,
+            max_candidates_per_log: 4,
+            max_candidates_per_epoch: 4,
+            max_candidates_per_capability_per_epoch: 4,
+            max_candidate_bytes: 128,
+            max_total_bytes: 1024,
+            max_fetch_batch_bytes: 1024,
+            ttl_secs: 60,
+        },
+        signer,
+        journal,
+        0,
+    )
+    .unwrap();
+    let receipt = coordinator
+        .submit(
+            *group.id(),
+            group.capability(0).capability_id,
+            0,
+            b"first".to_vec(),
+            1,
+        )
+        .unwrap();
+    assert_eq!(receipt.claimed_base_epoch, 0);
+}
+
+#[test]
+fn group_one_opaque_entry_waits_for_every_active_reader() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    let receipt = store
+        .append(&group.capability(0), b"opaque ciphertext".to_vec(), 1)
+        .unwrap();
+
+    store
+        .advance(&group.capability(0), receipt.sequence)
+        .unwrap();
+    assert_eq!(store.entry_count(group.id()), 1);
+    store
+        .advance(&group.capability(1), receipt.sequence)
+        .unwrap();
+    assert_eq!(store.entry_count(group.id()), 1);
+    store
+        .advance(&group.capability(2), receipt.sequence)
+        .unwrap();
+    assert_eq!(store.entry_count(group.id()), 0);
+}
+
+#[test]
+fn group_duplicate_append_is_stored_once() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    let first = store
+        .append(&group.capability(0), b"same ciphertext".to_vec(), 1)
+        .unwrap();
+    let replay = store
+        .append(&group.capability(0), b"same ciphertext".to_vec(), 2)
+        .unwrap();
+
+    assert_eq!(first, replay);
+    assert_eq!(store.entry_count(group.id()), 1);
+}
+
+#[test]
+fn group_capability_and_cursor_checks_fail_closed() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    let receipt = store
+        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
+        .unwrap();
+    store
+        .advance(&group.capability(0), receipt.sequence)
+        .unwrap();
+
+    store
+        .advance(&group.capability(0), receipt.sequence)
+        .unwrap();
+    assert_eq!(
+        store.advance(&group.capability(0), receipt.sequence + 1),
+        Err(StoreError::StaleCursor)
+    );
+    let mut forged = group.capability(0);
+    forged.capability_id[0] ^= 1;
+    assert_eq!(store.fetch(&forged, 0), Err(StoreError::Unauthorized));
+}
+
+#[test]
+fn group_slow_reader_remains_bounded_by_explicit_quotas_and_ttl() {
+    let mut limits = config();
+    limits.max_entries_per_group = 2;
+    limits.max_total_bytes = 8;
+    let (_directory, mut store) = temp_store(limits);
+    let group = store.register_at(registration(2), 0).unwrap();
+    store.append(&group.capability(0), vec![1; 4], 1).unwrap();
+    store.append(&group.capability(0), vec![2; 4], 2).unwrap();
+    assert_eq!(
+        store.append(&group.capability(0), vec![3; 4], 3),
+        Err(StoreError::AtCapacity)
+    );
+
+    store.expire(62);
+    assert_eq!(store.entry_count(group.id()), 0);
+    assert_eq!(store.total_bytes(), 0);
+}
+
+#[test]
+fn atomic_replacement_rotates_all_ids_and_revokes_removed_members() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    store
+        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
+        .unwrap();
+    let replacements = vec![
+        CapabilityRegistration {
+            capability_id: [111; 32],
+            public_key: [1; 32],
+            can_append: true,
+            can_read: true,
+            can_control: true,
+        },
+        CapabilityRegistration {
+            capability_id: [112; 32],
+            public_key: [2; 32],
+            can_append: true,
+            can_read: true,
+            can_control: false,
+        },
+        CapabilityRegistration {
+            capability_id: [114; 32],
+            public_key: [4; 32],
+            can_append: true,
+            can_read: true,
+            can_control: false,
+        },
+    ];
+    store
+        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .unwrap();
+
+    for old in [
+        group.capability(0),
+        group.capability(1),
+        group.capability(2),
+    ] {
+        assert_eq!(store.fetch(&old, 0), Err(StoreError::Unauthorized));
+    }
+    let retained = store.resolve_capability(*group.id(), [112; 32]).unwrap();
+    assert_eq!(store.fetch(&retained, 0).unwrap().len(), 1);
+    let joined = store.resolve_capability(*group.id(), [114; 32]).unwrap();
+    assert!(store.fetch(&joined, 0).unwrap().is_empty());
+}
+
+#[test]
+fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    let replacements = (0..3)
+        .map(|index| CapabilityRegistration {
+            capability_id: [(index + 111) as u8; 32],
+            public_key: [(index + 1) as u8; 32],
+            can_append: true,
+            can_read: true,
+            can_control: index == 0,
+        })
+        .collect::<Vec<_>>();
+    store
+        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements.clone())
+        .unwrap();
+    let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
+    assert_eq!(
+        store.replace_capabilities(&owner, 0, 1, [1; 32], replacements.clone()),
+        Err(StoreError::StaleGeneration)
+    );
+    let mut demoted = replacements;
+    demoted[0].can_control = false;
+    assert_eq!(
+        store.replace_capabilities(&owner, 1, 2, [1; 32], demoted),
+        Err(StoreError::InvalidRegistration)
+    );
+}
+
+#[test]
+fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(3), 0).unwrap();
+    store
+        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
+        .unwrap();
+
+    store.revoke_group(&group.capability(0), 0, 10).unwrap();
+
+    assert_eq!(store.entry_count(group.id()), 1);
+    assert_eq!(store.fetch(&group.capability(1), 0).unwrap().len(), 1);
+    assert_eq!(
+        store.append(&group.capability(0), b"later".to_vec(), 11),
+        Err(StoreError::Unauthorized)
+    );
+    assert_eq!(
+        store.replace_capabilities(&group.capability(0), 0, 1, [1; 32], vec![]),
+        Err(StoreError::Unauthorized)
+    );
+
+    store.expire_at(71);
+    assert_eq!(
+        store.fetch(&group.capability(1), 0),
+        Err(StoreError::Unauthorized)
+    );
+    assert_eq!(store.total_bytes(), 0);
+    assert_eq!(
+        store.register_at(registration(3), 0),
+        Err(StoreError::AlreadyRegistered)
+    );
+}

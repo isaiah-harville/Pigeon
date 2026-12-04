@@ -1,3 +1,17 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::collections::{HashMap, VecDeque};
+
+use crate::durable::GroupJournal;
+
+pub const GROUP_ID_BYTES: usize = 32;
+pub const CAPABILITY_KEY_BYTES: usize = 32;
+
+mod delivery;
+mod maintenance;
+mod registration;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub ttl_secs: u64,

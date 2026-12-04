@@ -1,3 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Durable state for group mailboxes and the MLS commit coordinator.
+//!
+//! The in-memory stores remain the query path. Every successful mutation is
+//! written through to SQLite while the owning store's lock is still held, so no
+//! client can observe state that is not on disk. A failed write stops the
+//! process instead of continuing: otherwise a restart could forget an append the
+//! relay already acknowledged or, worse, re-sign a different candidate at a
+//! coordinator sequence that clients already hold.
+//!
+//! The database holds exactly what the relay already holds in memory: opaque
+//! ciphertext and MLS candidates, public capability keys, cursors, generations,
+//! and timestamps. Expiry and cursor garbage collection are applied lazily on
+//! disk, so the database may briefly hold rows memory has dropped; loading
+//! re-applies both rules. Pairwise mailboxes are journaled too: a `published`
+//! receipt lets the sender retire its copy, so the relay copy is often the only
+//! one while the recipient is offline or its phone is locked.
+//!
+//! SQLite stores signed 64-bit integers. Several persisted values are chosen by
+//! clients (for example authorization generations), so `u64` values are stored
+//! as bit-preserving `i64` casts rather than range-checked conversions: a large
+//! client value must round-trip, never fail a write and stop the relay.
+
+use std::fmt;
+use std::path::Path;
+
+use rusqlite::Connection;
+
+mod coordinator;
+mod group;
+mod group_schema;
+mod mailbox;
+
+#[cfg(test)]
+pub use coordinator::COORDINATOR_DATABASE;
+pub use coordinator::{CandidateWrite, CoordinatorJournal, LogRecord};
+#[cfg(test)]
+pub use group::GROUP_DATABASE;
+pub use group::{
+    reclaim_empty_group, CapabilityRecord, GroupAuthorization, GroupJournal, GroupRecord,
+};
+pub use mailbox::{MailboxEnvelopeRecord, MailboxJournal};
+
 #[derive(Debug)]
 pub enum DurableError {
     Sqlite(rusqlite::Error),
@@ -90,61 +135,17 @@ pub(crate) fn migrate(
     Ok(())
 }
 
-fn to_sql(value: u64) -> i64 {
+pub(super) fn to_sql(value: u64) -> i64 {
     value as i64
 }
 
-fn from_sql(value: i64) -> u64 {
+pub(super) fn from_sql(value: i64) -> u64 {
     value as u64
 }
 
-fn fixed<const N: usize>(bytes: Vec<u8>, what: &'static str) -> Result<[u8; N], DurableError> {
+pub(super) fn fixed<const N: usize>(
+    bytes: Vec<u8>,
+    what: &'static str,
+) -> Result<[u8; N], DurableError> {
     bytes.try_into().map_err(|_| DurableError::Corrupt(what))
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CapabilityRecord {
-    pub capability_id: [u8; 32],
-    pub public_key: [u8; 32],
-    pub can_append: bool,
-    pub can_read: bool,
-    pub can_control: bool,
-    pub cursor: u64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct EntryRecord {
-    pub sequence: u64,
-    pub ciphertext: Vec<u8>,
-    pub timestamp: u64,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GroupRecord {
-    pub coordination_id: [u8; 32],
-    pub permanent_controller_public_key: [u8; 32],
-    pub authorization_generation: u64,
-    pub next_sequence: u64,
-    pub revoked_at: Option<u64>,
-    pub registered_at: u64,
-    pub last_activity_at: u64,
-    pub coordinator_active: bool,
-    pub capabilities: Vec<CapabilityRecord>,
-    pub entries: Vec<EntryRecord>,
-}
-
-pub struct GroupAuthorization<'a> {
-    pub permanent_controller_public_key: [u8; 32],
-    pub authorization_generation: u64,
-    pub next_sequence: u64,
-    pub revoked_at: Option<u64>,
-    pub registered_at: u64,
-    pub last_activity_at: u64,
-    pub coordinator_active: bool,
-    pub capabilities: &'a [CapabilityRecord],
-    pub first_live_sequence: u64,
-}
-
-pub struct GroupJournal {
-    connection: Connection,
 }

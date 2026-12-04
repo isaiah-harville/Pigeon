@@ -1,31 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use super::*;
+
 #[test]
-fn identical_group_registration_retry_is_idempotent_but_conflicts_fail() {
-    let (_directory, mut store) = temp_store(config());
-    let original = registration(3);
-
-    store.register_at(original.clone(), 0).unwrap();
-    store.register_at(original, 0).unwrap();
-
-    let mut conflicting = registration(3);
-    conflicting.capabilities[0].capability_id = [99; 32];
+fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
+    let directory = tempdir().unwrap();
+    let mut limits = config();
+    limits.max_groups = 1;
+    limits.lease_secs = 5;
+    limits.ttl_secs = 60;
+    let mut store = Store::durable(
+        limits.clone(),
+        GroupJournal::open(directory.path()).unwrap(),
+        1,
+    )
+    .unwrap();
+    let first = registration(3);
+    let group = store.register_at(first.clone(), 1).unwrap();
+    store.append(&group.capability(0), vec![1], 2).unwrap();
+    store.expire_at(8);
+    assert!(!store.groups_active_for_test(&first.coordination_id));
+    assert_eq!(store.total_bytes(), 1);
+    assert!(store.contains_group(&first.coordination_id));
+    assert!(store.register_at(first.clone(), 8).is_ok());
+    let mut stale = first.clone();
+    stale.capabilities[1].capability_id = [44; 32];
     assert_eq!(
-        store.register_at(conflicting, 0),
+        store.register_at(stale, 8),
         Err(StoreError::AlreadyRegistered)
+    );
+    let mut second = registration(3);
+    second.coordination_id = [8; 32];
+    store.register_at(second, 8).unwrap();
+    assert_eq!(
+        store.activate(&group.capability(1), 8),
+        Err(StoreError::AtCapacity)
+    );
+    drop(store);
+    let mut store =
+        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 14).unwrap();
+    let reader = store
+        .resolve_capability(first.coordination_id, group.capability(1).capability_id)
+        .unwrap();
+    store.activate(&reader, 14).unwrap();
+    assert_eq!(store.fetch(&reader, 0).unwrap()[0].ciphertext, vec![1]);
+    assert_eq!(
+        store
+            .append(&group.capability(0), vec![2], 15)
+            .unwrap()
+            .sequence,
+        2
     );
 }
 
 #[test]
-fn expired_registration_id_remains_bound_to_original_controller() {
-    let (_directory, mut store) = temp_store(config());
-    let original = registration(3);
-    store.register_at(original.clone(), 0).unwrap();
-    store.expire_at(62);
+fn removed_capability_cannot_reactivate_inactive_group() {
+    let directory = tempdir().unwrap();
+    let mut limits = config();
+    limits.lease_secs = 5;
+    let mut store =
+        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
+    let group = store.register_at(registration(3), 1).unwrap();
+    let removed = group.capability(2);
+    let retained = group.capability(1);
+    let mut replacements = registration(3).capabilities;
+    replacements[2].capability_id = [104; 32];
+    replacements[2].public_key = [4; 32];
+    store
+        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .unwrap();
+    store.expire_at(7);
+    assert!(store
+        .resolve_capability(*group.id(), removed.capability_id)
+        .is_none());
+    assert_eq!(store.activate(&removed, 7), Err(StoreError::Unauthorized));
+    store.activate(&retained, 7).unwrap();
+    assert_eq!(
+        store
+            .append(&group.capability(0), vec![7], 8)
+            .unwrap()
+            .sequence,
+        1
+    );
+}
 
-    let mut takeover = original.clone();
-    takeover.permanent_controller_public_key = [2; 32];
-    takeover.capabilities[1].can_control = true;
-    assert_eq!(store.register_at(takeover, 0), Err(StoreError::AlreadyRegistered));
-    assert!(store.register_at(original, 0).is_ok());
+#[test]
+fn inactive_ciphertext_still_counts_toward_byte_quota_after_restart() {
+    let directory = tempdir().unwrap();
+    let mut limits = config();
+    limits.lease_secs = 5;
+    limits.ttl_secs = 60;
+    limits.max_total_bytes = 1;
+    let mut store = Store::durable(
+        limits.clone(),
+        GroupJournal::open(directory.path()).unwrap(),
+        1,
+    )
+    .unwrap();
+    let first = store.register_at(registration(3), 1).unwrap();
+    store.append(&first.capability(0), vec![1], 2).unwrap();
+    store.expire_at(8);
+    drop(store);
+    let mut store =
+        Store::durable(limits, GroupJournal::open(directory.path()).unwrap(), 8).unwrap();
+    assert_eq!(store.total_bytes(), 1);
+    let mut second = registration(3);
+    second.coordination_id = [8; 32];
+    let second = store.register_at(second, 8).unwrap();
+    assert_eq!(
+        store.append(&second.capability(0), vec![2], 8),
+        Err(StoreError::AtCapacity)
+    );
 }
 
 #[test]
@@ -198,97 +284,17 @@ fn operator_reclamation_preserves_coordinator_receipt_head() {
 }
 
 #[test]
-fn group_protocol_requires_current_version_negotiation() {
-    let mut negotiated = false;
-    assert!(matches!(
-        gate_group_message(
-            GroupClientMsg::Hello {
-                min_protocol_version: 1,
-                max_protocol_version: 1,
-            },
-            &mut negotiated
-        ),
-        GroupProtocolGate::Reply(GroupServerMsg::Incompatible { .. })
-    ));
-    assert!(!negotiated);
-    assert!(matches!(
-        gate_group_message(
-            GroupClientMsg::Hello {
-                min_protocol_version: 1,
-                max_protocol_version: 7,
-            },
-            &mut negotiated
-        ),
-        GroupProtocolGate::Reply(GroupServerMsg::Compatible {
-            protocol_version: 7,
-            ..
-        })
-    ));
-    assert!(negotiated);
-}
-
-#[test]
-fn group_wake_and_error_frames_disclose_no_group_metadata() {
-    assert_eq!(
-        serde_json::to_string(&GroupServerMsg::Wake).unwrap(),
-        r#"{"type":"wake"}"#
-    );
-    assert_eq!(
-        serde_json::to_string(&GroupServerMsg::Error {
-            message: "group operation rejected".into(),
-        })
-        .unwrap(),
-        r#"{"type":"error","message":"group operation rejected"}"#
-    );
-}
-
-#[test]
-fn atomic_replacement_rotates_all_ids_and_revokes_removed_members() {
-    let (_directory, mut store) = temp_store(config());
+fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
+    let directory = tempdir().unwrap();
+    let mut store =
+        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
     let group = store.register_at(registration(3), 0).unwrap();
-    store
-        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
+    let receipt = store
+        .append(&group.capability(0), b"durable ciphertext".to_vec(), 2)
         .unwrap();
-    let replacements = vec![
-        CapabilityRegistration {
-            capability_id: [111; 32],
-            public_key: [1; 32],
-            can_append: true,
-            can_read: true,
-            can_control: true,
-        },
-        CapabilityRegistration {
-            capability_id: [112; 32],
-            public_key: [2; 32],
-            can_append: true,
-            can_read: true,
-            can_control: false,
-        },
-        CapabilityRegistration {
-            capability_id: [114; 32],
-            public_key: [4; 32],
-            can_append: true,
-            can_read: true,
-            can_control: false,
-        },
-    ];
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .advance(&group.capability(1), receipt.sequence)
         .unwrap();
-
-    for old in [group.capability(0), group.capability(1), group.capability(2)] {
-        assert_eq!(store.fetch(&old, 0), Err(StoreError::Unauthorized));
-    }
-    let retained = store.resolve_capability(*group.id(), [112; 32]).unwrap();
-    assert_eq!(store.fetch(&retained, 0).unwrap().len(), 1);
-    let joined = store.resolve_capability(*group.id(), [114; 32]).unwrap();
-    assert!(store.fetch(&joined, 0).unwrap().is_empty());
-}
-
-#[test]
-fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
-    let (_directory, mut store) = temp_store(config());
-    let group = store.register_at(registration(3), 0).unwrap();
     let replacements = (0..3)
         .map(|index| CapabilityRegistration {
             capability_id: [(index + 111) as u8; 32],
@@ -299,50 +305,53 @@ fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
         })
         .collect::<Vec<_>>();
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements.clone())
+        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
         .unwrap();
     let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
+    store.revoke_group(&owner, 1, 3).unwrap();
+    drop(store);
+
+    let mut restored =
+        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 4).unwrap();
+    let reader = restored.resolve_capability(*group.id(), [112; 32]).unwrap();
+    assert!(restored.fetch(&reader, 0).unwrap().is_empty());
+    let unread = restored.resolve_capability(*group.id(), [113; 32]).unwrap();
+    assert_eq!(restored.fetch(&unread, 0).unwrap().len(), 1);
     assert_eq!(
-        store.replace_capabilities(&owner, 0, 1, [1; 32], replacements.clone()),
-        Err(StoreError::StaleGeneration)
+        restored.append(&owner, b"rejected".to_vec(), 4),
+        Err(StoreError::Unauthorized)
     );
-    let mut demoted = replacements;
-    demoted[0].can_control = false;
+
+    restored.expire_at(64);
+    drop(restored);
+    let mut expired =
+        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 64).unwrap();
+    assert!(expired.resolve_capability(*group.id(), [112; 32]).is_none());
     assert_eq!(
-        store.replace_capabilities(&owner, 1, 2, [1; 32], demoted),
-        Err(StoreError::InvalidRegistration)
+        expired.register_at(registration(3), 0),
+        Err(StoreError::AlreadyRegistered)
     );
 }
 
 #[test]
-fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution() {
-    let (_directory, mut store) = temp_store(config());
+fn durable_group_state_rejects_corrupt_ciphertext_on_restart() {
+    let directory = tempdir().unwrap();
+    let mut store =
+        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 1).unwrap();
     let group = store.register_at(registration(3), 0).unwrap();
     store
-        .append(&group.capability(0), b"ciphertext".to_vec(), 1)
+        .append(&group.capability(0), b"durable ciphertext".to_vec(), 2)
         .unwrap();
+    drop(store);
 
-    store.revoke_group(&group.capability(0), 0, 10).unwrap();
+    let connection = rusqlite::Connection::open(directory.path().join(GROUP_DATABASE)).unwrap();
+    connection
+        .execute("UPDATE entries SET ciphertext = X''", [])
+        .unwrap();
+    drop(connection);
 
-    assert_eq!(store.entry_count(group.id()), 1);
-    assert_eq!(store.fetch(&group.capability(1), 0).unwrap().len(), 1);
-    assert_eq!(
-        store.append(&group.capability(0), b"later".to_vec(), 11),
-        Err(StoreError::Unauthorized)
-    );
-    assert_eq!(
-        store.replace_capabilities(&group.capability(0), 0, 1, [1; 32], vec![]),
-        Err(StoreError::Unauthorized)
-    );
-
-    store.expire_at(71);
-    assert_eq!(
-        store.fetch(&group.capability(1), 0),
-        Err(StoreError::Unauthorized)
-    );
-    assert_eq!(store.total_bytes(), 0);
-    assert_eq!(
-        store.register_at(registration(3), 0),
-        Err(StoreError::AlreadyRegistered)
-    );
+    assert!(matches!(
+        Store::durable(config(), GroupJournal::open(directory.path()).unwrap(), 3),
+        Err(DurableError::Corrupt("invalid group entry"))
+    ));
 }

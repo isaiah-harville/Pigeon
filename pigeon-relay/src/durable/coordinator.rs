@@ -1,3 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+
+pub const COORDINATOR_DATABASE: &str = "coordinator.sqlite3";
+const COORDINATOR_SCHEMA_VERSION: i64 = 1;
+const COORDINATOR_KEY: &str = "coordinator_public_key";
+
+const COORDINATOR_SCHEMA: &str = "
+    CREATE TABLE metadata (
+        key TEXT PRIMARY KEY NOT NULL,
+        value BLOB NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE logs (
+        coordination_id BLOB PRIMARY KEY NOT NULL,
+        next_sequence INTEGER NOT NULL,
+        receipt_head BLOB NOT NULL
+    ) WITHOUT ROWID;
+    CREATE TABLE candidates (
+        coordination_id BLOB NOT NULL
+            REFERENCES logs(coordination_id) ON DELETE CASCADE,
+        sequence INTEGER NOT NULL,
+        prior_receipt_hash BLOB NOT NULL,
+        claimed_base_epoch INTEGER NOT NULL,
+        entry_hash BLOB NOT NULL,
+        signature BLOB NOT NULL,
+        candidate BLOB NOT NULL,
+        timestamp INTEGER NOT NULL,
+        submitter_capability_id BLOB NOT NULL,
+        PRIMARY KEY (coordination_id, sequence)
+    );
+    CREATE INDEX candidates_by_timestamp ON candidates(timestamp);
+";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CandidateRecord {
+    pub sequence: u64,
+    pub prior_receipt_hash: [u8; 32],
+    pub claimed_base_epoch: u64,
+    pub entry_hash: [u8; 32],
+    pub signature: [u8; 64],
+    pub candidate: Vec<u8>,
+    pub timestamp: u64,
+    pub submitter_capability_id: [u8; 32],
+}
+
+pub struct CandidateWrite<'a> {
+    pub sequence: u64,
+    pub prior_receipt_hash: [u8; 32],
+    pub claimed_base_epoch: u64,
+    pub entry_hash: [u8; 32],
+    pub signature: [u8; 64],
+    pub candidate: &'a [u8],
+    pub timestamp: u64,
+    pub submitter_capability_id: [u8; 32],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LogRecord {
+    pub coordination_id: [u8; 32],
+    pub next_sequence: u64,
+    pub receipt_head: [u8; 32],
+    pub candidates: Vec<CandidateRecord>,
+}
+
+pub struct CoordinatorJournal {
+    connection: Connection,
+}
+
 impl CoordinatorJournal {
     /// Opens the coordinator database and binds it to `public_key`. Stored
     /// receipt chains were signed by one key; continuing them with another
@@ -121,50 +195,5 @@ impl CoordinatorJournal {
             params![to_sql(cutoff)],
         )?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn legacy_group_migration_preserves_existing_authorization() {
-        let directory = tempdir().unwrap();
-        let path = directory.path().join(GROUP_DATABASE);
-        let connection = Connection::open(&path).unwrap();
-        let legacy_schema = GROUP_SCHEMA.replace(
-            ",\n        registered_at INTEGER NOT NULL,\n        coordinator_active INTEGER NOT NULL,\n        last_activity_at INTEGER NOT NULL,\n        inactive INTEGER NOT NULL DEFAULT 0",
-            "",
-        );
-        let legacy_schema = legacy_schema.replace(
-            "    CREATE TABLE retired_groups (\n        coordination_id BLOB PRIMARY KEY NOT NULL,\n        permanent_controller_public_key BLOB NOT NULL,\n        terminal INTEGER NOT NULL\n    ) WITHOUT ROWID;\n",
-            "",
-        );
-        connection.execute_batch(&legacy_schema).unwrap();
-        connection
-            .execute(
-                "INSERT INTO groups (coordination_id, permanent_controller_public_key,
-             authorization_generation, next_sequence, revoked_at) VALUES (?1, ?2, 0, 1, NULL)",
-                params![[9_u8; 32].as_slice(), [1_u8; 32].as_slice()],
-            )
-            .unwrap();
-        connection.pragma_update(None, "user_version", 1).unwrap();
-        drop(connection);
-
-        GroupJournal::open(directory.path()).unwrap();
-        let connection = Connection::open(&path).unwrap();
-        let (registered_at, coordinator_active, last_activity_at, inactive): (i64, bool, i64, bool) = connection
-            .query_row(
-                "SELECT registered_at, coordinator_active, last_activity_at, inactive FROM groups WHERE coordination_id = ?1",
-                params![[9_u8; 32].as_slice()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .unwrap();
-        assert!(registered_at > 0);
-        assert!(coordinator_active);
-        assert!(last_activity_at > 0);
-        assert!(!inactive);
     }
 }
