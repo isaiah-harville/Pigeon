@@ -136,7 +136,7 @@ private struct ContactBookRow: View {
 
   var body: some View {
     HStack(spacing: 14) {
-      ContactAvatar(name: contact.displayName, seed: contact.id, size: 44)
+      Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 44)
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 5) {
           Text(contact.displayName)

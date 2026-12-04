@@ -58,7 +58,7 @@ nonisolated struct MailboxSpool: Sendable {
   func store(_ data: Data, receivedAt date: Date = Date()) throws {
     guard !data.isEmpty, data.count <= Self.maximumEntryBytes else { throw SpoolError.writeFailed }
     try prepareDirectory()
-    let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let digest = Data(SHA256.hash(data: data)).hexEncoded
     let existing = try entryURLs()
     if existing.contains(where: {
       $0.lastPathComponent.hasSuffix("-\(digest).\(Self.fileExtension)")

@@ -236,7 +236,7 @@ private struct GroupRow: View {
 
   var body: some View {
     HStack(spacing: 14) {
-      GroupAvatar(seed: group.groupID, size: 52)
+      Avatar(mark: .group, seed: group.groupID, size: 52)
       VStack(alignment: .leading, spacing: 3) {
         HStack {
           Text(group.name).font(.headline).lineLimit(1)
@@ -285,7 +285,7 @@ private struct ContactRow: View {
 
   @ViewBuilder
   private var rowContent: some View {
-    ContactAvatar(name: contact.displayName, seed: contact.id, size: 52)
+    Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 52)
 
     VStack(alignment: .leading, spacing: 3) {
       titleRow

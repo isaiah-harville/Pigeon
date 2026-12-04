@@ -85,7 +85,7 @@ struct CreateGroupView: View {
       toggle(contact.id)
     } label: {
       HStack {
-        ContactAvatar(name: contact.displayName, seed: contact.id, size: 38)
+        Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 38)
         Text(contact.displayName).foregroundStyle(.primary)
         Spacer()
         Image(

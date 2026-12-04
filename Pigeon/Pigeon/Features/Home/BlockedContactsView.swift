@@ -11,7 +11,7 @@ struct BlockedContactsView: View {
       } else {
         List(session.blockedContacts) { contact in
           HStack(spacing: 12) {
-            ContactAvatar(name: contact.displayName, seed: contact.id, size: 42)
+            Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 42)
             Text(contact.displayName)
             Spacer()
             Button("Unblock") { session.unblockContact(id: contact.id) }

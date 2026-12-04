@@ -66,7 +66,7 @@ private struct SystemKeychainClient: KeychainClient {
 /// are the root of the app's security, so they must not migrate to new devices.
 struct KeychainStore: KeyStore {
 
-  static let service = "com.isaiah-harville.Pigeon.keys"
+  static let service = SharedMailboxConfig.keychainService
 
   let account: String
   private let client: any KeychainClient

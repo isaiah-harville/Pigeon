@@ -15,7 +15,6 @@ final class MeshService {
 
   var status: TransportStatus { transport.status }
   var connectedPeerCount: Int { transport.connectedPeerCount }
-  var log: [String] { transport.log }
 
   convenience init() {
     self.init(transport: PeerTransport())

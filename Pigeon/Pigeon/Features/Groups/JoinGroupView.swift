@@ -122,7 +122,7 @@ struct JoinGroupView: View {
   }
 
   private func groupCode(_ link: GroupInviteLink) -> String {
-    link.metadata.groupId.prefix(4).map { String(format: "%02x", $0) }.joined()
+    link.metadata.groupId.prefix(4).hexEncoded
   }
 
   private var pendingNotice: some View {

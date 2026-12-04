@@ -26,7 +26,7 @@ struct AddGroupMemberView: View {
             add(contact)
           } label: {
             HStack(spacing: 12) {
-              ContactAvatar(name: contact.displayName, seed: contact.id, size: 42)
+              Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 42)
               Text(contact.displayName).foregroundStyle(.primary)
               Spacer()
               Image(systemName: "plus.circle.fill")

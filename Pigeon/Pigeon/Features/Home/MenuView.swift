@@ -95,8 +95,8 @@ struct MenuView: View {
 
   private var identityCard: some View {
     HStack(spacing: 14) {
-      ContactAvatar(
-        name: session.myName,
+      Avatar(
+        mark: .initials(session.myName),
         seed: identity.publicKey.rawRepresentation,
         size: 56)
       VStack(alignment: .leading, spacing: 2) {

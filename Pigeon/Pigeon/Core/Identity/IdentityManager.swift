@@ -38,7 +38,7 @@ private struct UserDefaultsIdentityInitializationStore: IdentityInitializationSt
 @Observable
 final class IdentityManager {
 
-  private static let identityAccount = "identity.ed25519.private"
+  private static let identityAccount = SharedMailboxConfig.identityAccount
   private static let initializedKey = "pigeon.identity.initialized"
 
   static var hasContainerEvidence: Bool {
@@ -119,11 +119,6 @@ final class IdentityManager {
 
   func sign(_ data: Data) throws -> Data {
     try privateKey.signature(for: data)
-  }
-
-  func resetIdentity() throws {
-    let fresh = Curve25519.Signing.PrivateKey()
-    try replaceIdentity(with: fresh.rawRepresentation)
   }
 
   func replaceIdentity(with seed: Data) throws {

@@ -95,11 +95,7 @@ extension GroupChatView {
         if entry.mine { Spacer(minLength: 48) }
         Text(text)
           .foregroundStyle(entry.mine ? .white : .primary)
-          .padding(.horizontal, 13)
-          .padding(.vertical, 9)
-          .background(
-            entry.mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary),
-            in: BubbleShape(mine: entry.mine))
+          .messageBubble(mine: entry.mine)
         if !entry.mine { Spacer(minLength: 48) }
       }
       if entry.mine, let delivery = entry.delivery {
@@ -112,7 +108,7 @@ extension GroupChatView {
   }
 
   private func securityWarning(code: UInt32, evidenceID: Data) -> some View {
-    let evidence = evidenceID.prefix(6).map { String(format: "%02x", $0) }.joined()
+    let evidence = evidenceID.prefix(6).hexEncoded
     return Label {
       VStack(alignment: .leading, spacing: 2) {
         Text("Group security warning").font(.callout.weight(.bold))
@@ -160,7 +156,7 @@ extension GroupChatView {
           showSettings = true
         } label: {
           HStack(spacing: 7) {
-            GroupAvatar(seed: group.groupID, size: 30)
+            Avatar(mark: .group, seed: group.groupID, size: 30)
             Text(group.name).font(.headline).lineLimit(1)
           }
         }
@@ -210,11 +206,7 @@ extension GroupChatView {
 
   private func displayName(for identity: Data?) -> String {
     guard let identity else { return "Pigeon" }
-    if identity == session.myID { return "You" }
-    if let contact = session.contacts.first(where: { $0.id == identity }) {
-      return contact.displayName
-    }
-    return "Member \(identity.prefix(3).map { String(format: "%02x", $0) }.joined())"
+    return session.groupMemberName(identity)
   }
 
   private func statusLabel(_ status: GroupStatusEvent) -> String {

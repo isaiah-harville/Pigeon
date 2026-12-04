@@ -33,7 +33,7 @@
     }
 
     func didRegister(tokenData: Data) {
-      let hex = tokenData.map { String(format: "%02x", $0) }.joined()
+      let hex = tokenData.hexEncoded
       deviceToken = hex
       onToken?(hex)
     }

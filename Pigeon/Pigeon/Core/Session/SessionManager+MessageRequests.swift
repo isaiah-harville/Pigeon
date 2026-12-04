@@ -6,11 +6,6 @@ extension SessionManager {
   static var preIntroductionLifetime: TimeInterval { 10 * 60 }
   static var incomingRequestLifetime: TimeInterval { 7 * 24 * 3600 }
 
-  static func canAdmitIncomingRequest(existingDates: [Date], now: Date) -> Bool {
-    _ = now
-    return existingDates.count < maximumIncomingRequests
-  }
-
   var stagedIncomingRequestCount: Int {
     contacts.count { $0.requestState == .incoming && !$0.introductionReceived }
   }

@@ -117,12 +117,12 @@ final class GroupInviteRelayTransport {
 
   private func receiveInbox(_ key: Subscription, on connection: Connection) async throws {
     let socket = try await connect(key.relayURL, on: connection)
-    try await send(GroupInviteRelayProtocol.subscribe(key.address), over: socket)
+    try await RelaySocket.send(GroupInviteRelayProtocol.subscribe(key.address), over: socket)
     guard case .challenge(let nonce) = try await receive(over: socket, timeout: 15) else {
       throw RelayError.handshake
     }
     let signature = try signer(key.address, nonce)
-    try await send(GroupInviteRelayProtocol.auth(signature), over: socket)
+    try await RelaySocket.send(GroupInviteRelayProtocol.auth(signature), over: socket)
     guard case .ok = try await receive(over: socket, timeout: 15) else {
       throw RelayError.handshake
     }
@@ -151,7 +151,7 @@ final class GroupInviteRelayTransport {
     guard onEnvelope?(key.address, ciphertext, requestID) == true else {
       throw RelayError.protocolError
     }
-    try await send(GroupInviteRelayProtocol.ack(id), over: socket)
+    try await RelaySocket.send(GroupInviteRelayProtocol.ack(id), over: socket)
   }
 
   private func publish(_ url: URL, on connection: Connection) async throws {
@@ -161,7 +161,7 @@ final class GroupInviteRelayTransport {
         _ = try await receive(over: socket)
         continue
       }
-      try await send(GroupInviteRelayProtocol.publish(effect), over: socket)
+      try await RelaySocket.send(GroupInviteRelayProtocol.publish(effect), over: socket)
       guard case .published(let requestID) = try await receive(over: socket, timeout: 30),
         requestID == effect.id, onEffectDelivered?(effect.id) == true
       else { throw RelayError.protocolError }
@@ -176,7 +176,7 @@ final class GroupInviteRelayTransport {
     let socket = session.webSocketTask(with: endpoint)
     connection.socket = socket
     socket.resume()
-    try await send(GroupInviteRelayProtocol.hello(), over: socket)
+    try await RelaySocket.send(GroupInviteRelayProtocol.hello(), over: socket)
     guard case .compatible = try await receive(over: socket, timeout: 15) else {
       throw RelayError.incompatible
     }
@@ -186,11 +186,6 @@ final class GroupInviteRelayTransport {
 }
 
 extension GroupInviteRelayTransport {
-  private func send(_ data: Data, over socket: URLSessionWebSocketTask) async throws {
-    guard let text = String(data: data, encoding: .utf8) else { throw RelayError.protocolError }
-    try await socket.send(.string(text))
-  }
-
   private func receive(over socket: URLSessionWebSocketTask, timeout: Double? = nil)
     async throws
     -> GroupInviteRelayProtocol.Frame
@@ -213,13 +208,7 @@ extension GroupInviteRelayTransport {
     } else {
       message = try await socket.receive()
     }
-    let data: Data
-    switch message {
-    case .string(let text): data = Data(text.utf8)
-    case .data(let bytes): data = bytes
-    @unknown default: throw RelayError.protocolError
-    }
-    return try GroupInviteRelayProtocol.decode(data)
+    return try GroupInviteRelayProtocol.decode(RelaySocket.data(of: message))
   }
 
   private func stop(_ connection: Connection) {

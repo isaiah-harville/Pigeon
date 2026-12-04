@@ -46,10 +46,8 @@ enum GroupInviteRelayProtocol {
   }
 
   static func decode(_ data: Data) throws -> Frame {
-    guard data.count <= maximumFrameBytes,
-      let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let type = object["type"] as? String
-    else { throw RelayError.protocolError }
+    let object = try RelaySocket.object(from: data, maximumBytes: maximumFrameBytes)
+    guard let type = object["type"] as? String else { throw RelayError.protocolError }
     switch type {
     case "compatible":
       guard object["protocol_version"] as? Int == version else { break }

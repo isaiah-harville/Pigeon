@@ -49,7 +49,6 @@ extension SessionManager {
 
   var status: TransportStatus { mesh.status }
   var connectedPeerCount: Int { mesh.connectedPeerCount }
-  var meshLog: [String] { mesh.log }
 
   var relayLinkState: RelayTransport.LinkState { relay?.linkState ?? .disabled }
   var relayUnconfirmedDepositCount: Int { relay?.unconfirmedDepositCount ?? 0 }
@@ -125,10 +124,6 @@ extension SessionManager {
 
   func usesBluetooth(_ contact: Contact) -> Bool {
     bluetoothChatIDs.contains(contact.id) || !hasRelay
-  }
-
-  func chatChannels(for contact: Contact) -> Set<TransportKind> {
-    usesBluetooth(contact) ? TransportKind.local : [.relay]
   }
 
   func chosenLinkReachable(for contact: Contact) -> Bool {
@@ -214,6 +209,12 @@ extension SessionManager {
   }
 
   var myFingerprint: String { identity.publicKey.fingerprint }
+
+  func groupMemberName(_ identity: Data) -> String {
+    if identity == myID { return "You" }
+    return contacts.first { $0.id == identity }?.displayName
+      ?? "Member \(identity.prefix(3).hexEncoded)"
+  }
 
   func setMyName(_ name: String) {
     myName = DisplayName.sanitize(name)

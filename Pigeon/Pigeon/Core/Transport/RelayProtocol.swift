@@ -113,13 +113,6 @@ extension RelayTransport {
     return version
   }
 
-  static func selectProtocol(serverMinimum: Int, serverMaximum: Int) -> Int? {
-    guard serverMinimum <= serverMaximum else { return nil }
-    let minimum = max(minimumProtocolVersion, serverMinimum)
-    let maximum = min(maximumProtocolVersion, serverMaximum)
-    return minimum <= maximum ? maximum : nil
-  }
-
   static func advertisedRelays(configured: [URL], excluding incompatible: Set<URL>) -> [URL] {
     configured.filter { !incompatible.contains($0) }
   }

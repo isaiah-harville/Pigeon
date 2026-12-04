@@ -11,7 +11,7 @@ struct PairwiseRelayEffect: Equatable {
   /// ids that fit are sent as-is; longer ones are replaced by their SHA-256.
   var requestID: String {
     if !id.isEmpty, id.utf8.count <= 128, id.allSatisfy(\.isASCII) { return id }
-    return SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined()
+    return Data(SHA256.hash(data: Data(id.utf8))).hexEncoded
   }
 }
 
@@ -34,8 +34,6 @@ struct PairwiseRelayDeliveryQueue {
   var isEmpty: Bool { queued.isEmpty && parked.isEmpty && inFlight.isEmpty }
 
   var oldestInFlight: ContinuousClock.Instant? { inFlight.map(\.sentAt).min() }
-
-  var nextParkedRetry: ContinuousClock.Instant? { parked.map(\.retryAt).min() }
 
   mutating func reconcile(_ desired: [PairwiseRelayEffect]) {
     let desiredIDs = Set(desired.map(\.id))
@@ -250,7 +248,7 @@ extension PairwiseRelayTransport {
     let socket = session.webSocketTask(with: connection.url)
     connection.socket = socket
     socket.resume()
-    try await send(PairwiseRelayProtocol.hello(), over: socket)
+    try await RelaySocket.send(PairwiseRelayProtocol.hello(), over: socket)
     let hello = try await receive(over: socket)
     guard RelayTransport.relayInfo(from: hello)?.compatibility == .compatible else {
       throw RelayError.incompatible
@@ -290,7 +288,7 @@ extension PairwiseRelayTransport {
           let data = try PairwiseRelayProtocol.publish(
             sender: sender, recipient: effect.recipient, payload: effect.payload,
             requestID: effect.requestID)
-          try await self.send(data, over: socket)
+          try await RelaySocket.send(data, over: socket)
         } catch {
           connection?.socket?.cancel(with: .internalServerError, reason: nil)
         }
@@ -298,26 +296,7 @@ extension PairwiseRelayTransport {
     }
   }
 
-  private func send(_ data: Data, over socket: URLSessionWebSocketTask) async throws {
-    guard let text = String(data: data, encoding: .utf8) else {
-      throw RelayError.protocolError
-    }
-    try await socket.send(.string(text))
-  }
-
   private func receive(over socket: URLSessionWebSocketTask) async throws -> [String: Any] {
-    let data: Data
-    switch try await socket.receive() {
-    case .data(let value): data = value
-    case .string(let value):
-      guard let value = value.data(using: .utf8) else { throw RelayError.protocolError }
-      data = value
-    @unknown default:
-      throw RelayError.protocolError
-    }
-    guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw RelayError.protocolError
-    }
-    return object
+    try RelaySocket.object(from: await RelaySocket.receive(over: socket), maximumBytes: .max)
   }
 }

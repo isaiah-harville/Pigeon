@@ -157,7 +157,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
   }
 
   private static func groupAccount(_ groupID: Data, suffix: String) -> String {
-    let group = groupID.map { String(format: "%02x", $0) }.joined()
+    let group = groupID.hexEncoded
     return "identity.group.\(group).\(suffix).ed25519.private"
   }
 

@@ -258,10 +258,6 @@ final class MessageRequestTests: XCTestCase {
     bus.disconnect(local.myID)
     let relaunched = try launchSession(seed: localSeed, key: key, file: file, bus: bus)
     XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.myID })
-
-    let dates = Array(
-      repeating: Date(), count: SessionManager.maximumIncomingRequests)
-    XCTAssertFalse(SessionManager.canAdmitIncomingRequest(existingDates: dates, now: Date()))
   }
 
   func testIncomingRequestRelaysRemainInactiveUntilAcceptance() throws {

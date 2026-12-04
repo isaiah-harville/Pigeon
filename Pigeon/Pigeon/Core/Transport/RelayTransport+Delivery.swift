@@ -115,7 +115,7 @@ extension RelayTransport {
     let preferred = preferredRelayForRecipient(deposit.recipient)
     let targets = Self.deliveryTargets(
       preferred: preferred, advertised: relaysForRecipient(deposit.recipient))
-    let ready = targets.filter { connections[$0]?.ready == true && connections[$0]?.socket != nil }
+    let ready = targets.filter(canDeposit)
     guard !ready.isEmpty else { return false }
 
     let chosen: [URL]
@@ -126,7 +126,7 @@ extension RelayTransport {
     }
 
     let ciphertext = deposit.message.base64EncodedString()
-    let recipientHex = Self.hex(deposit.recipient)
+    let recipientHex = deposit.recipient.hexEncoded
     var published = false
     for url in chosen {
       guard let socket = connections[url]?.socket else { continue }
