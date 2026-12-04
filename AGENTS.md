@@ -72,10 +72,16 @@ deleted; do not reintroduce it.
 - `pigeon-client/` (`MPL-2.0`) is the headless client library: direct
   messages over relays, interoperable with the app. It links `pigeon-core` and
   `pigeon-mesh` directly (no FFI), offers only `X25519MLKEM768` in relay TLS,
-  and seals its identity seed, core checkpoint, and history with
-  XChaCha20-Poly1305 under an Argon2id passphrase key. It has no terminal code.
+  and seals its identity seed, core checkpoint, and contact directory with
+  XChaCha20-Poly1305 under an Argon2id passphrase key. It has no terminal code
+  and keeps no message history: history belongs to the host. The client hands
+  the host each event at least once with a stable id (`next_event`), and
+  acknowledges it to the core, and sends its delivery receipt, only after the
+  host calls `ack(id)`. Every host records an event durably before acking and
+  deduplicates by id (ADR 0006).
 - `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
-  on `pigeon-client`: argument parsing, the interactive chat, and output.
+  on `pigeon-client`: argument parsing, the interactive chat, output, and its
+  message history, sealed in the same vault under its own label.
 - `pigeon-e2e/` (`AGPL-3.0-only`, never published) is the end-to-end harness:
   `pigeon-client` peers against a real `pigeon-relay` behind
   `scripts/live-relay/tls_proxy.py` on uv's managed Python (OpenSSL 3.5 or newer, so
@@ -128,13 +134,15 @@ under `pigeon-core/tests/`.
 
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
-`engine/` (contacts, history, sending and receiving over `pigeon-core`),
-`relay/` (the relay hub and typed mailbox frames), `tls.rs` (the post-quantum
-rustls provider). Behavioral tests live in each module.
+`client/` (sending, receiving, and the acked event stream over
+`pigeon-core`), `event.rs` (the events a host receives), `directory.rs` (the
+sealed contact directory), `route/` (the pure routing table), `relay/` (the
+relay hub and typed mailbox frames), `tls.rs` (the post-quantum rustls
+provider). Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
-`display.rs` (terminal output), `connect.rs` (starting the hub, flushing the
-outbox).
+`display.rs` (terminal output), `history.rs` (message history: records each
+event, seals, then acks), `connect.rs` (starting the hub, flushing the outbox).
 
 `pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
@@ -251,7 +259,7 @@ bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + X
 swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
-cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, engine, relay hub (Rust)
+cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, client, relay hub (Rust)
 cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
 scripts/verify-protocols.sh                            # ProVerif models in formal/
 ```
