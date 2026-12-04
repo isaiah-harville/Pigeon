@@ -30,6 +30,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use crate::engine::{Deposit, Disposition, Engine, Notice};
+use crate::tls;
 
 mod wire;
 
@@ -355,7 +356,7 @@ async fn connect(url: &str) -> Result<Socket, String> {
     )
     .await
     .map_err(|_| "connection timed out".to_string())?
-    .map_err(|e| e.to_string())?;
+    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
     send(&mut socket, &ClientFrame::hello()).await?;
     match next_frame(&mut socket).await? {
         ServerFrame::Compatible {
