@@ -1,3 +1,7 @@
+//! Exercises the pinned OpenMLS release directly, without Pigeon's group engine.
+//! When an OpenMLS upgrade breaks the group tests, this test says whether the
+//! library itself changed behavior or only Pigeon's use of it.
+
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;

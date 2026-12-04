@@ -300,62 +300,6 @@ fn recovery_certificate_moves_coordination_without_the_owner_relay() {
 }
 
 #[test]
-fn canonical_recovery_is_broadcast_once_over_the_existing_mls_group() {
-    let anchored = create_anchored_group();
-    let mut owner = anchored.owner;
-    let replacement_coordination_id = [77; 32];
-    let replacement_coordinator = TestIdentity::new(61);
-
-    let staged = owner
-        .execute(
-            ClientCommand::begin_group_recovery(
-                "begin-recovery",
-                anchored.group_id,
-                "https://replacement-relay.example",
-                replacement_coordination_id,
-                replacement_coordinator.root_public(),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    let submission_item = staged
-        .outbound
-        .iter()
-        .map(|item| wire_proto::OutboundItem::decode(item.encode().as_slice()).unwrap())
-        .find(|item| item.kind == wire_proto::OutboundKind::GroupCoordinator as i32)
-        .unwrap();
-    let submission =
-        wire_proto::GroupCoordinatorSubmission::decode(submission_item.payload.as_slice()).unwrap();
-    let canonical = coordinator_candidate_signed(
-        &submission,
-        1,
-        [0; 32],
-        replacement_coordination_id,
-        &replacement_coordinator.root,
-    );
-
-    let merged = owner
-        .execute(
-            ClientCommand::apply_group_coordinator_candidate(
-                "merge-recovery-and-fan-out",
-                canonical.clone(),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    let recovery_notices: Vec<_> = merged
-        .outbound
-        .iter()
-        .map(|item| wire_proto::OutboundItem::decode(item.encode().as_slice()).unwrap())
-        .filter(|item| item.kind == wire_proto::OutboundKind::GroupMessage as i32)
-        .collect();
-
-    assert_eq!(recovery_notices.len(), 1);
-    assert_eq!(recovery_notices[0].destination, anchored.coordination_id);
-    assert_ne!(recovery_notices[0].payload, canonical);
-}
-
-#[test]
 fn promoted_admin_recovers_and_broadcasts_while_owner_is_offline() {
     let group = create_group_with_dave();
     let mut owner = group.owner;
@@ -429,8 +373,11 @@ fn promoted_admin_recovers_and_broadcasts_while_owner_is_offline() {
     );
     let merged = dave
         .execute(
-            ClientCommand::apply_group_coordinator_candidate("dave-merges-recovery", recovered)
-                .unwrap(),
+            ClientCommand::apply_group_coordinator_candidate(
+                "dave-merges-recovery",
+                recovered.clone(),
+            )
+            .unwrap(),
         )
         .unwrap();
     let recovery_notices: Vec<_> = merged
@@ -442,6 +389,7 @@ fn promoted_admin_recovers_and_broadcasts_while_owner_is_offline() {
 
     assert_eq!(recovery_notices.len(), 1);
     assert_eq!(recovery_notices[0].destination, group.coordination_id);
+    assert_ne!(recovery_notices[0].payload, recovered);
     owner
         .execute(
             ClientCommand::apply_group_message(
