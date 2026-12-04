@@ -3,13 +3,6 @@
 Pigeon is security-sensitive software. Contributions should be small, reviewable,
 and honest about what is implemented versus what is only designed.
 
-## Project sites
-
-- Main site: [pigeonwire.app](https://pigeonwire.app/)
-- Documentation: [docs.pigeonwire.app](https://docs.pigeonwire.app/)
-- Support: [pigeonwire.app/support](https://pigeonwire.app/support/)
-- Privacy policy: [pigeonwire.app/privacy-policy](https://pigeonwire.app/privacy-policy/)
-
 ## Before changing code
 
 Read these first:
@@ -38,21 +31,16 @@ Docs and Swift style have their own commands:
 
 ```sh
 uv run --group docs zensical build --strict
+uv run python .github/scripts/check-docs-nav.py
 swiftlint lint --strict
 swift-format lint --recursive --parallel Pigeon
 ```
 
 ## Security expectations
 
-- Never log private keys, plaintext, message keys, root keys, chain keys, safety
-  number seeds, raw Keychain values, or decrypted message bodies.
-- Use CryptoKit or audited platform primitives. Do not implement cryptographic
-  math in this repo.
-- Keep wire formats deterministic and documented.
-- Treat transport metadata as observable unless a document explicitly says it is
-  protected.
-- Preserve identity continuity. Identity resets and verification changes must be
-  explicit and user-visible.
+Follow the security invariants and the "Do Not Do" list in
+[AGENTS.md](AGENTS.md#security-invariants). They apply to human and
+agent-written changes alike.
 
 ## Documentation expectations
 
@@ -67,12 +55,6 @@ same PR as behavior changes when any of these change:
 
 Write comments to explain the *why* of the code in front of you, not its history. Describe the current behavior plainly.
 
-Build the docs locally with:
-
-```sh
-uv run --group docs zensical build --strict
-```
-
 Preview the site locally with:
 
 ```sh
@@ -86,9 +68,10 @@ rustdoc for `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` is generated under
 
 Each crate's pages live in its own `docs/` folder and reach the site through a
 symlink under `docs/` (for example `docs/pigeon-core`). Zensical only follows
-those symlinks for folders listed in `watch` in `zensical.toml`, and it skips
-the rest without a warning, so a new crate folder needs both the symlink and the
-`watch` entry.
+those symlinks for folders listed in `watch` in `zensical.toml`, so a new crate
+folder needs both the symlink and the `watch` entry.
+`.github/scripts/check-docs-nav.py` fails the docs workflow when a nav page was
+not built.
 
 ## LLM and agent-assisted work
 
