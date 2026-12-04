@@ -70,11 +70,9 @@ impl Service {
     }
 
     pub fn expire(&self, now: u64) {
-        self.0
-            .lock()
-            .unwrap()
-            .expire(now)
-            .expect("invite expiry failed");
+        if let Err(error) = self.0.lock().unwrap().expire(now) {
+            fail_stop(error);
+        }
     }
 
     /// Deposits before sending a receipt or notifying live readers. This lock
@@ -115,7 +113,7 @@ impl Service {
                 return false;
             }
         }
-        let pending = store.fetch(mailbox).expect("invite fetch failed");
+        let pending = store.fetch(mailbox);
         if tx.is_closed() || tx.capacity() < pending.len() + 1 {
             return false;
         }
@@ -157,8 +155,8 @@ impl Service {
         }
     }
 
-    pub fn ack(&self, mailbox: [u8; 32], id: &str) -> Result<(), StoreError> {
-        self.0.lock().unwrap().ack(mailbox, id)
+    pub fn ack(&self, mailbox: [u8; 32], id: &str) {
+        self.0.lock().unwrap().ack(mailbox, id);
     }
 }
 
@@ -171,9 +169,7 @@ impl Store {
             config,
             subscribers: HashMap::new(),
         };
-        store
-            .expire(now)
-            .map_err(|_| DurableError::Corrupt("invite expiry failed"))?;
+        store.expire(now)?;
         Ok(store)
     }
 
@@ -186,7 +182,9 @@ impl Store {
         if ciphertext.is_empty() || ciphertext.len() > self.config.max_entry_bytes {
             return Err(StoreError::InvalidCiphertext);
         }
-        self.expire(now)?;
+        if let Err(error) = self.expire(now) {
+            fail_stop(error);
+        }
         let transaction = self
             .connection
             .transaction()
@@ -244,7 +242,7 @@ impl Store {
         Ok(hex::encode(id))
     }
 
-    pub fn fetch(&self, mailbox: [u8; 32]) -> Result<Vec<Envelope>, StoreError> {
+    pub fn fetch(&self, mailbox: [u8; 32]) -> Vec<Envelope> {
         let mut statement = self
             .connection
             .prepare(
@@ -262,14 +260,13 @@ impl Store {
                 })
             })
             .unwrap_or_else(|error| fail_stop(error.into()));
-        Ok(rows
-            .map(|row| row.unwrap_or_else(|error| fail_stop(error.into())))
-            .collect())
+        rows.map(|row| row.unwrap_or_else(|error| fail_stop(error.into())))
+            .collect()
     }
 
-    pub fn ack(&mut self, mailbox: [u8; 32], id: &str) -> Result<(), StoreError> {
+    pub fn ack(&mut self, mailbox: [u8; 32], id: &str) {
         let Some(id) = hex::decode(id).ok().filter(|id| id.len() == 16) else {
-            return Ok(());
+            return;
         };
         self.connection
             .execute(
@@ -277,29 +274,19 @@ impl Store {
                 params![mailbox.as_slice(), id],
             )
             .unwrap_or_else(|error| fail_stop(error.into()));
-        Ok(())
     }
 
-    pub fn expire(&mut self, now: u64) -> Result<(), StoreError> {
-        let transaction = self
-            .connection
-            .transaction()
-            .unwrap_or_else(|error| fail_stop(error.into()));
-        transaction
-            .execute(
-                "DELETE FROM envelopes WHERE expires_at <= ?1",
-                params![now as i64],
-            )
-            .unwrap_or_else(|error| fail_stop(error.into()));
-        transaction
-            .execute(
-                "DELETE FROM rate_windows WHERE window_start <= ?1",
-                params![now.saturating_sub(60) as i64],
-            )
-            .unwrap_or_else(|error| fail_stop(error.into()));
-        transaction
-            .commit()
-            .unwrap_or_else(|error| fail_stop(error.into()));
+    pub fn expire(&mut self, now: u64) -> Result<(), DurableError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM envelopes WHERE expires_at <= ?1",
+            params![now as i64],
+        )?;
+        transaction.execute(
+            "DELETE FROM rate_windows WHERE window_start <= ?1",
+            params![now.saturating_sub(60) as i64],
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 }

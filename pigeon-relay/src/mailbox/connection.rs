@@ -233,7 +233,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
             }
             ClientMsg::Ack { id } => match &authenticated {
                 Some(subscription) if subscription.invite => {
-                    state.invite.ack(subscription.address, &id).unwrap();
+                    state.invite.ack(subscription.address, &id);
                 }
                 Some(subscription) => state.service.ack(&subscription.mailbox, &id),
                 None => send_error(&tx, "not authenticated", None),
