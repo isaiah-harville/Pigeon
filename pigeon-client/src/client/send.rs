@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
@@ -112,29 +112,49 @@ impl Client {
             .collect())
     }
 
-    /// The relays on each contact's latest card, keyed by mailbox address.
-    /// The core learns a contact's root key, and so its mailbox, when the
-    /// chat opens; until then its items name the card's first relay.
+    /// The relays on each contact's latest card, keyed by the mailbox the
+    /// core delivers that contact's chat objects to. Before the chat opens
+    /// that is the mailbox address on the card, which nothing has
+    /// authenticated yet; a card that claims a mailbox another contact's
+    /// root key owns, or that a second unopened card also claims, is left
+    /// out, so its items keep the relay the core named.
     fn advertised_relays(
         &self,
         snapshot: &proto::ClientSnapshot,
     ) -> HashMap<[u8; 32], Vec<String>> {
-        snapshot
-            .pairwise_contacts
-            .iter()
-            .filter_map(|state| {
-                let key = SigningPublicKey::from_bytes(&state.identity).ok()?;
-                let member = MemberId::from_bytes(&state.member_id).ok()?;
-                let relays = self
-                    .find_by_member(&member)?
-                    .relays
-                    .iter()
-                    .filter(|url| card::is_valid_relay_url(url))
-                    .cloned()
-                    .collect();
-                Some((pigeon_core::mailbox_address(&key), relays))
-            })
-            .collect()
+        let mut authenticated = HashMap::new();
+        let mut claimed: HashMap<[u8; 32], Option<Vec<String>>> = HashMap::new();
+        for state in &snapshot.pairwise_contacts {
+            let Ok(address) = <[u8; 32]>::try_from(state.mailbox_address.as_slice()) else {
+                continue;
+            };
+            let Some(contact) = MemberId::from_bytes(&state.member_id)
+                .ok()
+                .and_then(|member| self.find_by_member(&member))
+            else {
+                continue;
+            };
+            let relays: Vec<String> = contact
+                .relays
+                .iter()
+                .filter(|url| card::is_valid_relay_url(url))
+                .cloned()
+                .collect();
+            if state.identity.is_empty() {
+                claimed
+                    .entry(address)
+                    .and_modify(|entry| *entry = None)
+                    .or_insert(Some(relays));
+            } else {
+                authenticated.insert(address, relays);
+            }
+        }
+        for (address, relays) in claimed {
+            if let Some(relays) = relays {
+                authenticated.entry(address).or_insert(relays);
+            }
+        }
+        authenticated
     }
 
     /// Records the relay's durable-storage receipt for an outbound item. The

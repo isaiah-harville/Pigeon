@@ -8,7 +8,7 @@ mod common;
 
 use common::chat::*;
 use common::decode_outbound;
-use pigeon_core::{ClientCommand, ClientOutput, Error, wire_proto};
+use pigeon_core::{ClientCommand, ClientOutput, ContactCard, Error, wire_proto};
 use prost::Message;
 
 const MINE: [&str; 2] = ["wss://mine-one.example/ws", "wss://mine-two.example/ws"];
@@ -73,4 +73,18 @@ fn own_relays_that_are_not_relay_urls_are_refused() {
     for own in [&["mailto:someone@example.com"][..], &["wss://a/ws"; 9][..]] {
         assert!(register_with_own_relays(&mut alice, "add-bob", card(&bob, "Bob"), own).is_err());
     }
+}
+
+#[test]
+fn before_the_chat_opens_the_snapshot_names_the_cards_mailbox() {
+    let mut alice = client(1);
+    let bob = client(2);
+    let bob_card = card(&bob, "Bob");
+    register_with_own_relays(&mut alice, "add-bob", bob_card.clone(), &MINE).unwrap();
+    let state = contact(&alice, member(2));
+    assert!(state.identity.is_empty());
+    assert_eq!(
+        state.mailbox_address,
+        ContactCard::decode(&bob_card).unwrap().mailbox_address()
+    );
 }

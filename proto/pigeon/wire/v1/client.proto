@@ -323,6 +323,9 @@ message PairwiseContactState {
   bytes member_id = 5;
   // True once the two-member MLS group exists on this side.
   bool established = 6;
+  // Where chat objects for this contact are delivered: the card's mailbox
+  // address until the root key is known, then the one derived from it.
+  bytes mailbox_address = 7;
 }
 
 message GroupState {

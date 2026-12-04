@@ -151,6 +151,27 @@ fn a_message_request_reaches_someone_who_reads_another_relay() {
     wait_until_delivered(&mut alice, &id);
 }
 
+/// Alice writes to someone she has never talked to whose card lists two
+/// relays, the first of them down. Her KeyPackage must reach the second.
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_first_keypackage_reaches_every_relay_on_the_card() {
+    let world = World::start();
+    let mut first = world.another_relay("bobs-first-relay");
+    let second = world.another_relay("bobs-second-relay");
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer_on("Bob", &[first.url(), second.url()]);
+    first.relay.kill();
+    bob.go_online();
+
+    alice.add(&bob.card(), false);
+    alice.go_online();
+    alice.send("Bob", "hello while a relay is down");
+    bob.expect("Alice's message request", |b| {
+        is_request(b, "Alice", "hello while a relay is down")
+    });
+}
+
 /// Bob moves from one relay to another the safe way: he reads both while
 /// his contacts learn the new card, then drops the old one, which its
 /// operator retires. Alice learns each card by scanning it again.

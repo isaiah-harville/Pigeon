@@ -101,6 +101,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 introduction_sent: contact.introduction_sent,
                 member_id: contact.member_id.clone(),
                 established: !contact.group_id.is_empty(),
+                mailbox_address: contact.mailbox_address.clone(),
             })
             .collect();
         Ok(ClientSnapshot {
