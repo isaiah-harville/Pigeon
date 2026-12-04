@@ -189,6 +189,22 @@ their messages go to the old relays.
 You can always send to a contact, whichever relays you receive on: messages go
 to the relays *their* card lists.
 
+### Relays behind a private CA
+
+By default `pigeon` trusts the public WebPKI roots, the same certificates a web
+browser trusts. To reach a relay whose certificate comes from your own CA, pass
+that CA's root certificate as a PEM file:
+
+```sh
+pigeon --relay-ca ~/my-ca.pem send bob "hi"
+PIGEON_RELAY_CA_FILE=~/my-ca.pem pigeon listen
+```
+
+The CA is added to the public roots, never in their place, so public relays
+keep working. It does not change the key exchange: the relay must still offer
+`X25519MLKEM768`. Trust only a CA you control, because any relay certificate it
+signs will be accepted.
+
 ## Where your data lives
 
 Everything is stored in `~/.pigeon`. Override it with `--home <dir>` or the
@@ -282,9 +298,19 @@ standard error.
 `no Pigeon identity here; run pigeon init first`
 : Nothing exists at the vault location. Check `--home` and `PIGEON_HOME`.
 
-`Still queued after 30s`
-: None of the recipient's relays answered. The message is safe in your vault
-  and is retried on the next run; `/status` shows how many items are waiting.
+`still queued after 30s`
+: None of the recipient's relays answered, so `send` exits non-zero. The
+  message is safe in your vault and is retried on the next run; `/status`
+  shows how many items are waiting.
+
+`invalid peer certificate: UnknownIssuer`
+: The relay's certificate does not chain to a public root. If it is your own
+  relay behind a private CA, pass that CA's root with `--relay-ca`; see
+  [Relays behind a private CA](#relays-behind-a-private-ca).
+
+`relay CA file …`
+: The file given to `--relay-ca` or `PIGEON_RELAY_CA_FILE` could not be read,
+  or holds no usable certificate. Pass the CA's root certificate in PEM form.
 
 `Their card advertises no verified relay`
 : The contact's card lists no relay with a valid signature, so there is nowhere
