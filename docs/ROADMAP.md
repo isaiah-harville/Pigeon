@@ -209,6 +209,15 @@ Several are audit blockers (see [SECURITY_MODEL.md](SECURITY_MODEL.md) → Audit
   *both* links for redundancy and falling back to today's behaviour whenever the
   instance is unknown. Deferred deliberately: it needs on-device BLE verification and
   must not risk the delivery path, and correctness is already covered by dedup.
+- **Historical relay metadata is unbounded.** Inactive group authorization and
+  coordinator receipt heads must survive for anti-rollback, so these durable
+  records grow over time. The relay needs a database budget, capacity
+  monitoring, and an archival or maintenance procedure that never resets a
+  group's sequence.
+- **Checkpoint and BLE memory costs are unmeasured.** Each core command clones
+  and serializes the whole checkpoint (bounded at 64 MiB), and BLE reassembly
+  has a 4 MiB budget across sources. Stress measurements of checkpoint size and
+  latency are needed before raising group limits.
 - **Relay-level store-and-forward** — holding *others'* ciphertext to bridge disconnected clusters (data mules) is future work (see Horizon). The local send-queue's own retention is done (below).
 - **Background reception** — a locked background relaunch no longer crashes, and
   with opt-out **background delivery** (on by default) the identity key is
