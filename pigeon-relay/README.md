@@ -32,48 +32,12 @@ be generated from a cryptographically secure source, and must remain stable
 across restarts. Store it in a secret manager; never put it in an image,
 manifest, shell history, or logs.
 
-### Configuration (environment)
+### Configuration
 
-| Variable                        | Default          | Meaning                                        |
-| ------------------------------- | ---------------- | ---------------------------------------------- |
-| `PIGEON_RELAY_ADDR`             | `0.0.0.0:8080`   | Listen address.                                |
-| `PIGEON_RELAY_STATE_DIR`        | `/var/lib/pigeon-relay` | Durable group/coordinator/invite SQLite directory. |
-| `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across both endpoints. |
-| `PIGEON_RELAY_TTL_SECS`         | `2592000` (30d)  | How long an undelivered envelope is kept.      |
-| `PIGEON_RELAY_MAX_QUEUE`        | `1000`           | Max envelopes retained per mailbox.            |
-| `PIGEON_RELAY_MAX_MAILBOXES`    | `10000`          | Max mailboxes held at once.                    |
-| `PIGEON_RELAY_MAX_TOTAL_BYTES`  | `536870912`      | Hard ceiling on total stored ciphertext.       |
-| `PIGEON_GROUP_TTL_SECS`         | `2592000` (30d)  | Entry and dissolution grace lifetime. |
-| `PIGEON_GROUP_LEASE_SECS`       | `2592000` (30d)  | Idle time before a group leaves active capacity; unexpired entries remain durable. |
-| `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading SHA-256 zero bits required to register a new group (1–28). Benchmark on supported phones before release. |
-| `PIGEON_GROUP_MAX_GROUPS`       | `10000`          | Maximum active groups; inactive authorization remains on disk. |
-| `PIGEON_GROUP_MAX_CAPABILITIES` | `128`            | Maximum capabilities in one group.             |
-| `PIGEON_GROUP_MAX_ENTRY_BYTES`  | `1048576`        | Maximum opaque group entry (at most 1 MiB).   |
-| `PIGEON_GROUP_MAX_ENTRIES`      | `10000`          | Maximum entries retained per group.            |
-| `PIGEON_GROUP_MAX_TOTAL_BYTES`  | `536870912`      | Hard ceiling for all group ciphertext.         |
-| `PIGEON_GROUP_MAX_FETCH_BYTES`  | `4194304`        | Maximum group fetch response.                  |
-| `PIGEON_INVITE_TTL_SECS` | `604800` (7d) | Retention for opaque invite requests and replies, at most one year. |
-| `PIGEON_INVITE_MAX_MAILBOXES` | `10000` | Maximum invite inboxes with retained ciphertext. |
-| `PIGEON_INVITE_MAX_ENTRIES` | `128` | Maximum retained envelopes per invite inbox. |
-| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `16384` | Maximum invite ciphertext; at most 256 KiB. |
-| `PIGEON_INVITE_MAX_TOTAL_BYTES` | `67108864` | Hard ceiling for invite ciphertext. |
-| `PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE` | `120` | Per-inbox and relay-wide deposit limit. |
-| `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256`         | Candidate attempts retained per epoch.         |
-| `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate attempts per member capability per epoch; at most `MAX_PER_EPOCH`. |
-| `PIGEON_COORDINATOR_MAX_LOGS` | `10000` | Maximum logs with retained candidates; receipt heads remain durable. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum retained candidates per group log. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `1048576` | Maximum opaque MLS candidate (at most 1 MiB). |
-| `PIGEON_COORDINATOR_MAX_TOTAL_BYTES` | `268435456` | Hard ceiling for coordinator candidates.     |
-| `PIGEON_COORDINATOR_MAX_FETCH_BYTES` | `4194304`  | Maximum coordinator fetch response.            |
-| `PIGEON_COORDINATOR_TTL_SECS`   | `2592000` (30d)  | Coordinator candidate lifetime.                |
-| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | — (required in release) | Stable 32-byte Ed25519 seed, hex encoded. |
-
-Pairwise deposits are unauthenticated, so `PIGEON_RELAY_MAX_MAILBOXES` and
-`PIGEON_RELAY_MAX_TOTAL_BYTES` are their abuse bound. Past
-`MAX_MAILBOXES` a deposit to a *new* address is refused (existing mailboxes keep
-working); past `MAX_TOTAL_BYTES` each deposit evicts the oldest envelope from
-whichever mailbox is holding the most, so a flooding address pays for its own
-pressure instead of evicting everyone else's mail.
+The relay is configured with environment variables. The complete list, with
+defaults and limits, is in the
+[configuration table](../docs/host-a-relay.md#configuration) of the hosting
+guide.
 
 Pairwise mailboxes are written through to SQLite (`mailboxes.sqlite3`) before
 the relay replies `published`. That receipt lets the sender retire its copy, so
@@ -112,26 +76,13 @@ the group lifecycle before using this operator command.
 
 ### APNs push gateway (official deployment only)
 
-Optional, and only meaningful for the **official** Pigeon relay — an APNs push to
-the Pigeon bundle id can only be signed by the holder of the app's `.p8` key, so
-push **cannot be federated**. Leave these unset (the default) and the relay never
-pushes; it refuses `register_push` and behaves exactly as before. Set **all four**
-required vars to enable a content-free wake-up alert on deposit. See
+An APNs push to the Pigeon bundle ID can only be signed by the holder of the
+app's `.p8` key, so push cannot be federated. Only the official relay sets the
+`PIGEON_APNS_*` variables. Without them the relay refuses `register_push` and
+never pushes. With them it sends a content-free wake-up alert on deposit. The
+gateway keeps only device tokens in memory, and the push payload carries no
+sender, content, or count. See
 [SECURITY_MODEL.md §6.1](../docs/SECURITY_MODEL.md) for the metadata tradeoff.
-
-| Variable                       | Default              | Meaning                                              |
-| ------------------------------ | -------------------- | ---------------------------------------------------- |
-| `PIGEON_APNS_TEAM_ID`          | —                    | Apple Developer team id (JWT `iss`). **Required.**   |
-| `PIGEON_APNS_KEY_ID`           | —                    | APNs auth-key id (JWT `kid`). **Required.**          |
-| `PIGEON_APNS_TOPIC`            | —                    | App bundle id (APNs topic). **Required.**            |
-| `PIGEON_APNS_KEY_PEM`          | —                    | The `.p8` auth key (PEM) inline. **This or `PIGEON_APNS_KEY_PATH` is required.** |
-| `PIGEON_APNS_KEY_PATH`         | —                    | Path to the `.p8` auth key (PEM), if not inline.     |
-| `PIGEON_APNS_HOST`             | `api.push.apple.com` | Use `api.sandbox.push.apple.com` for development.    |
-| `PIGEON_APNS_MIN_INTERVAL_SECS`| `30`                 | Min gap between pushes to one mailbox (coalescing).  |
-
-The `.p8` is a secret: mount it read-only and keep it out of images and logs. The
-gateway holds only device tokens (in memory, like every other relay state); it
-never sees plaintext, and the push payload carries no sender, content, or count.
 
 ## Federation
 

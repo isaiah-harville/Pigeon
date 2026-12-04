@@ -74,32 +74,65 @@ volumes:
 
 ### Configuration
 
-| Variable                       | Default         | Meaning                                    |
-| ------------------------------ | --------------- | ------------------------------------------ |
-| `PIGEON_RELAY_ADDR`            | `0.0.0.0:8080`  | Listen address inside the container.       |
-| `PIGEON_RELAY_STATE_DIR`       | `/var/lib/pigeon-relay` | Durable group/coordinator SQLite directory. |
-| `PIGEON_RELAY_TTL_SECS`        | `2592000` (30d) | How long an undelivered envelope is kept.  |
-| `PIGEON_RELAY_MAX_QUEUE`       | `1000`          | Max envelopes retained per mailbox.        |
-| `PIGEON_RELAY_MAX_MAILBOXES`   | `10000`         | Max mailboxes held at once.                |
-| `PIGEON_RELAY_MAX_TOTAL_BYTES` | `536870912`     | Hard ceiling on total stored ciphertext.   |
-| `PIGEON_GROUP_TTL_SECS` | `2592000` (30d) | Group ciphertext and dissolved-group read grace period. |
-| `PIGEON_GROUP_LEASE_SECS` | `2592000` (30d) | Idle period before a group with no retained ciphertext releases its active slot. |
-| `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Proof-of-work difficulty for anonymous new registrations (1–28 bits). Benchmark on supported phones before release. |
-| `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups; inactive authorization remains on disk. |
+The relay reads its configuration from environment variables at startup. Every
+numeric value must be a positive integer, and the relay refuses to start and
+names the variable when a value is invalid.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
+| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, and invite inboxes. |
+| `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws` and `/group/ws`. |
+| `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
+| `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long an undelivered pairwise envelope is kept. |
+| `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
+| `PIGEON_RELAY_MAX_MAILBOXES` | `10000` | Maximum pairwise mailboxes held at once. |
+| `PIGEON_RELAY_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on stored pairwise ciphertext. |
+| `PIGEON_GROUP_TTL_SECS` | `2592000` (30 days) | Lifetime of group ciphertext, and the read grace period after a group is dissolved. |
+| `PIGEON_GROUP_LEASE_SECS` | `2592000` (30 days) | Idle time before a group leaves active capacity. Its authorization and unexpired entries stay on disk. |
+| `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading zero bits of SHA-256 proof of work required to register a new group, from 1 to 28. Benchmark on supported phones before you raise it. |
+| `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups. Inactive authorization stays on disk. |
 | `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. |
-| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `1048576` | Maximum opaque group entry (at most 1 MiB). |
-| `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum retained entries per group. |
-| `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` | Hard ceiling on group ciphertext. |
-| `PIGEON_GROUP_MAX_FETCH_BYTES` | `4194304` | Maximum group fetch response. |
-| `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate attempts retained per epoch. |
-| `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate attempts retained per member capability and epoch. |
-| `PIGEON_COORDINATOR_MAX_LOGS` | `10000` | Maximum logs with retained candidates; receipt heads remain durable. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum retained candidates per group log. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `1048576` | Maximum opaque MLS candidate (at most 1 MiB). |
-| `PIGEON_COORDINATOR_MAX_TOTAL_BYTES` | `268435456` | Hard ceiling on coordinator candidates. |
-| `PIGEON_COORDINATOR_MAX_FETCH_BYTES` | `4194304` | Maximum coordinator fetch response. |
-| `PIGEON_COORDINATOR_TTL_SECS` | `2592000` (30d) | Coordinator candidate lifetime. |
-| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | required | Stable 32-byte Ed25519 seed, hex encoded. |
+| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `1048576` (1 MiB) | Maximum opaque group entry. At most 1 MiB. |
+| `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum entries kept per group. |
+| `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on group ciphertext. |
+| `PIGEON_GROUP_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum group fetch response. |
+| `PIGEON_INVITE_TTL_SECS` | `604800` (7 days) | How long opaque invite requests and replies are kept. At most one year. |
+| `PIGEON_INVITE_MAX_MAILBOXES` | `10000` | Maximum invite inboxes holding ciphertext. |
+| `PIGEON_INVITE_MAX_ENTRIES` | `128` | Maximum envelopes kept per invite inbox. At most 128. |
+| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `16384` (16 KiB) | Maximum invite envelope. At most 256 KiB. |
+| `PIGEON_INVITE_MAX_TOTAL_BYTES` | `67108864` (64 MiB) | Hard ceiling on invite ciphertext. |
+| `PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE` | `120` | Deposit limit that applies to each invite inbox and to the whole relay. |
+| `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate commits kept per group epoch. |
+| `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate commits kept per member capability per epoch. At most `PIGEON_COORDINATOR_MAX_PER_EPOCH`. |
+| `PIGEON_COORDINATOR_MAX_LOGS` | value of `PIGEON_GROUP_MAX_GROUPS` | Maximum group logs holding candidates. Receipt heads stay on disk. |
+| `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum candidates kept per group log. |
+| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `1048576` (1 MiB) | Maximum opaque MLS candidate. At most 1 MiB. |
+| `PIGEON_COORDINATOR_MAX_TOTAL_BYTES` | `268435456` (256 MiB) | Hard ceiling on stored candidates. |
+| `PIGEON_COORDINATOR_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum coordinator fetch response. |
+| `PIGEON_COORDINATOR_TTL_SECS` | `2592000` (30 days) | How long a candidate is kept. |
+| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | required in release builds | Stable 32-byte Ed25519 seed as 64 hex characters. A debug build without it uses a random seed. |
+
+A per-item size limit must not exceed its total-byte ceiling, and a fetch limit
+must not exceed its ceiling either.
+
+The official relay also runs an APNs push gateway. A self-hosted relay leaves
+these unset and never sends pushes. The gateway starts only when the team ID,
+key ID, topic, and one of the two key variables are all set; a partial set
+names the missing variables at startup.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PIGEON_APNS_TEAM_ID` | unset | Apple Developer team ID (JWT `iss`). |
+| `PIGEON_APNS_KEY_ID` | unset | APNs auth key ID (JWT `kid`). |
+| `PIGEON_APNS_TOPIC` | unset | App bundle ID, used as the APNs topic. |
+| `PIGEON_APNS_KEY_PEM` | unset | The `.p8` auth key as inline PEM. Takes precedence over `PIGEON_APNS_KEY_PATH`. |
+| `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
+| `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
+| `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox. |
+
+The `.p8` key is a secret. Mount it read-only and keep it out of images and
+logs.
 
 Lower ciphertext TTLs and queue sizes trade deliverability for retention. An
 inactive lease releases an active slot but keeps authorization generation,
