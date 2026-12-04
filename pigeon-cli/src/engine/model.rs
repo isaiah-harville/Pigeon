@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::Error as CoreError;
+use pigeon_core::{Error as CoreError, MemberId};
 use serde::{Deserialize, Serialize};
 
 use crate::card;
@@ -59,7 +59,8 @@ pub enum Relationship {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Contact {
-    pub identity: String,
+    /// Hex of the contact's 48-byte member id.
+    pub member_id: String,
     pub name: String,
     pub relays: Vec<String>,
     pub relationship: Relationship,
@@ -68,11 +69,8 @@ pub struct Contact {
 }
 
 impl Contact {
-    pub fn identity_bytes(&self) -> [u8; 32] {
-        hex::decode(&self.identity)
-            .ok()
-            .and_then(|bytes| bytes.try_into().ok())
-            .unwrap_or([0; 32])
+    pub fn member(&self) -> Result<MemberId, CoreError> {
+        MemberId::from_bytes(&hex::decode(&self.member_id).unwrap_or_default())
     }
 }
 

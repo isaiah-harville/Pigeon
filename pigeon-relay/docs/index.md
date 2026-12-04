@@ -26,11 +26,11 @@ Mount that directory on persistent storage:
 ```sh
 docker run -p 8080:8080 \
   -v pigeon-relay-state:/var/lib/pigeon-relay \
-  -e PIGEON_COORDINATOR_SIGNING_SEED_HEX="<64-hex-character-secret>" \
+  -e PIGEON_COORDINATOR_MLDSA65_SEED_HEX="<64-hex-character-secret>" \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
 
-The coordinator signing seed is required in release builds. Generate it from a
+The coordinator ML-DSA-65 seed is required in release builds. Generate it from a
 cryptographically secure source, keep it in a secret manager, and preserve it
 across restarts. Startup fails closed when the configured seed does not match the
 coordinator identity bound into the stored receipt logs. Do not rotate it for an

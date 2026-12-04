@@ -1,45 +1,48 @@
 #![allow(dead_code)]
 
+pub mod chat;
 pub mod fixtures;
+pub mod flock;
+pub mod welcome;
 
 use std::sync::{Arc, Mutex};
 
-use ed25519_dalek::{Signer, SigningKey};
 use pigeon_core::{
     ClientCommand, ClientOutput, CoordinatorBinding, CoordinatorReceipt, GroupCreationConfig,
     GroupEngine, GroupId, GroupJoinMaterial, IdentityError, IdentityPurpose, PendingMutation,
-    PigeonClient, PolicyEvent, SealedCheckpoint, SecureIdentity, StateStore, StorageError,
-    TransactionalOpenMlsStorage, coordinator_receipt_transcript, wire_proto,
+    PigeonClient, PolicyEvent, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
+    SigningPublicKey, StateStore, StorageError, TransactionalOpenMlsStorage,
+    coordinator_receipt_transcript, wire_proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
 
 pub struct TestIdentity {
-    pub root: SigningKey,
-    pub mls: SigningKey,
-    pub capability: SigningKey,
-    pub recovery: SigningKey,
+    pub root: SigningKeypair,
+    pub mls: SigningKeypair,
+    pub capability: SigningKeypair,
+    pub recovery: SigningKeypair,
 }
 
 impl TestIdentity {
     pub fn new(byte: u8) -> Self {
         Self {
-            root: SigningKey::from_bytes(&[byte; 32]),
-            mls: SigningKey::from_bytes(&[byte.wrapping_add(64); 32]),
-            capability: SigningKey::from_bytes(&[byte.wrapping_add(96); 32]),
-            recovery: SigningKey::from_bytes(&[byte.wrapping_add(128); 32]),
+            root: SigningKeypair::from_seed(&[byte; 32]),
+            mls: SigningKeypair::from_seed(&[byte.wrapping_add(64); 32]),
+            capability: SigningKeypair::from_seed(&[byte.wrapping_add(96); 32]),
+            recovery: SigningKeypair::from_seed(&[byte.wrapping_add(128); 32]),
         }
     }
 
-    pub fn root_public(&self) -> [u8; 32] {
-        self.root.verifying_key().to_bytes()
+    pub fn root_public(&self) -> SigningPublicKey {
+        self.root.public_key()
     }
 
-    pub fn capability_public(&self) -> [u8; 32] {
-        self.capability.verifying_key().to_bytes()
+    pub fn capability_public(&self) -> SigningPublicKey {
+        self.capability.public_key()
     }
 
-    fn key(&self, purpose: IdentityPurpose) -> Result<&SigningKey, IdentityError> {
+    fn key(&self, purpose: IdentityPurpose) -> Result<&SigningKeypair, IdentityError> {
         match purpose {
             IdentityPurpose::Root => Ok(&self.root),
             IdentityPurpose::Mls => Ok(&self.mls),
@@ -51,13 +54,30 @@ impl TestIdentity {
 }
 
 impl SecureIdentity for TestIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-        Ok(self.key(purpose)?.verifying_key().to_bytes())
+    fn ensure_public_key(
+        &self,
+        purpose: IdentityPurpose,
+    ) -> Result<SigningPublicKey, IdentityError> {
+        Ok(self.key(purpose)?.public_key())
     }
 
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        Ok(self.key(purpose)?.sign(message).to_bytes())
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
+        Ok(self.key(purpose)?.sign(message))
     }
+}
+
+/// `member`'s keys for a group `creator` is forming.
+pub fn member_keys(
+    member: &TestIdentity,
+    creator: SigningPublicKey,
+    group_id: GroupId,
+) -> pigeon_core::GroupMemberKeys {
+    pigeon_core::GroupMemberKeys::issue(member, creator, group_id).unwrap()
+}
+
+/// A deterministic ML-DSA-65 public key standing in for an unrelated party.
+pub fn public_key(byte: u8) -> SigningPublicKey {
+    SigningKeypair::from_seed(&[byte; 32]).public_key()
 }
 
 pub const COORDINATOR: u8 = 60;
@@ -105,7 +125,7 @@ pub struct EngineMember {
 impl EngineMember {
     pub fn stage(&mut self, action: pigeon_core::GroupAction) -> PendingMutation {
         self.group
-            .stage_candidate(&self.identity, &mut self.storage, action, None)
+            .stage_candidate(&self.identity, &mut self.storage, action)
             .unwrap()
     }
 
@@ -284,13 +304,13 @@ pub fn coordinator_candidate_signed(
     );
     wire_proto::CoordinatorCandidate {
         receipt: Some(wire_proto::CoordinatorReceipt {
-            version: 1,
+            version: pigeon_core::PROTOCOL_VERSION,
             coordination_id: coordination_id.to_vec(),
             sequence,
             prior_receipt_hash: prior_receipt_hash.to_vec(),
             claimed_base_epoch: submission.claimed_base_epoch,
             entry_hash: entry_hash.to_vec(),
-            signature: coordinator.root.sign(&transcript).to_bytes().to_vec(),
+            signature: coordinator.root.sign(&transcript).to_vec(),
         }),
         candidate: submission.candidate.clone(),
     }

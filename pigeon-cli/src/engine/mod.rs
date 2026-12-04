@@ -20,7 +20,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, PigeonClient};
+use pigeon_core::{
+    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, PigeonClient, Signature,
+    SigningPublicKey,
+};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,7 +37,6 @@ use crate::identity::{CliIdentity, SealedCheckpointStore};
 use crate::vault::{Vault, VaultError};
 
 const APP_LABEL: &str = "app";
-const COMMAND_VERSION: u32 = 1;
 const MAX_HISTORY_PER_CONTACT: usize = 2_000;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -64,9 +66,6 @@ impl Engine {
         };
         let mut engine = Self::assemble(vault, identity, app)?;
         engine.save()?;
-        engine.execute(ClientCommand::ensure_pairwise_account(
-            "ensure-pairwise-account",
-        )?)?;
         Ok(engine)
     }
 
@@ -80,9 +79,6 @@ impl Engine {
             None => AppState::default(),
         };
         let mut engine = Self::assemble(vault, identity, app)?;
-        engine.execute(ClientCommand::ensure_pairwise_account(
-            "ensure-pairwise-account",
-        )?)?;
         // Events committed before a crash are re-absorbed (idempotently).
         engine.absorb_pending_events()?;
         Ok(engine)
@@ -105,14 +101,21 @@ impl Engine {
 
     // MARK: - Identity and contacts
 
-    pub fn public_identity(&self) -> [u8; 32] {
+    pub fn public_identity(&self) -> SigningPublicKey {
         self.identity.public()
     }
 
-    /// Signs a relay mailbox challenge with the root identity key, which is
-    /// also the mailbox address (the app's `RelayTransport` does the same).
-    pub fn sign_relay_challenge(&self, nonce: &[u8]) -> [u8; 64] {
-        self.identity.sign(nonce)
+    pub fn member_id(&self) -> MemberId {
+        MemberId::of(&self.public_identity())
+    }
+
+    pub fn mailbox_address(&self) -> [u8; 32] {
+        pigeon_core::mailbox_address(&self.public_identity())
+    }
+
+    /// Answers a relay mailbox challenge with the root identity key.
+    pub fn sign_relay_challenge(&self, nonce: &[u8; 32]) -> Signature {
+        self.identity.sign_mailbox_challenge(nonce)
     }
 
     pub fn name(&self) -> &str {
@@ -134,17 +137,16 @@ impl Engine {
     }
 
     pub fn card(&self) -> Result<Vec<u8>, EngineError> {
-        let prekey = self.snapshot()?.pairwise_prekey_bundle;
-        Ok(card::build(
-            &self.app.name,
-            &prekey,
-            &self.app.relays,
-            |message| self.identity.sign(message),
-        )?)
+        Ok(self
+            .client
+            .contact_card(self.app.name.as_str(), self.app.relays.clone())?)
     }
 
-    pub fn safety_number(&self, contact: &Contact) -> String {
-        card::safety_number(&self.public_identity(), &contact.identity_bytes())
+    pub fn safety_number(&self, contact: &Contact) -> Result<String, EngineError> {
+        Ok(pigeon_core::safety_number(
+            &self.member_id(),
+            &contact.member()?,
+        ))
     }
 
     /// Adds a contact from a card. `mutual` means both sides added each other
@@ -152,10 +154,10 @@ impl Engine {
     /// message request the other side must accept.
     pub fn add_contact(&mut self, input: &str, mutual: bool) -> Result<Contact, EngineError> {
         let verified = card::verify(&card::decode_input(input)?)?;
-        if verified.identity == self.public_identity() {
+        if verified.member_id == self.member_id() {
             return Err(EngineError::NotAllowed("that is your own card"));
         }
-        if let Some(existing) = self.find_by_identity(&verified.identity) {
+        if let Some(existing) = self.find_by_member(&verified.member_id) {
             return Ok(existing.clone());
         }
         let relationship = if mutual {
@@ -165,7 +167,7 @@ impl Engine {
         };
         self.register_in_core(&verified, relationship)?;
         let contact = Contact {
-            identity: hex::encode(verified.identity),
+            member_id: hex::encode(verified.member_id.as_bytes()),
             name: verified.name,
             relays: verified.relay_urls,
             relationship,
@@ -183,26 +185,22 @@ impl Engine {
     ) -> Result<(), EngineError> {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
         let digest = Sha256::new()
-            .chain_update(card.identity)
-            .chain_update(&card.prekey_bundle)
+            .chain_update(&card.encoded)
             .chain_update(relay_url.as_bytes())
             .finalize();
-        self.execute_proto(
+        self.execute(ClientCommand::register_pairwise_contact_with_relationship(
             format!("register-pairwise-contact:{}", hex::encode(digest)),
-            proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
-                prekey_bundle: card.prekey_bundle.clone(),
-                relay_url,
-                relationship: match relationship {
-                    Relationship::Contact => proto::PairwiseRelationship::Contact,
-                    Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
-                    Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
-                } as i32,
-            }),
-        )?;
-        Ok(())
+            card.encoded.clone(),
+            relay_url,
+            match relationship {
+                Relationship::Contact => proto::PairwiseRelationship::Contact,
+                Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
+                Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
+            },
+        )?)
     }
 
-    /// Resolves a contact by name prefix (case-insensitive) or identity hex prefix.
+    /// Resolves a contact by name prefix (case-insensitive) or member id hex prefix.
     pub fn resolve(&self, query: &str) -> Result<Contact, EngineError> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
@@ -220,7 +218,7 @@ impl Engine {
                 .iter()
                 .filter(|contact| {
                     contact.name.to_lowercase().starts_with(&needle)
-                        || (needle.len() >= 6 && contact.identity.starts_with(&needle))
+                        || (needle.len() >= 6 && contact.member_id.starts_with(&needle))
                 })
                 .collect()
         } else {
@@ -233,22 +231,22 @@ impl Engine {
         }
     }
 
-    pub fn mark_verified(&mut self, identity: &str) -> Result<(), EngineError> {
-        if let Some(contact) = self.contact_mut(identity) {
+    pub fn mark_verified(&mut self, member_id: &str) -> Result<(), EngineError> {
+        if let Some(contact) = self.contact_mut(member_id) {
             contact.verified = true;
         }
         self.save()
     }
 
-    pub fn rename(&mut self, identity: &str, name: &str) -> Result<(), EngineError> {
-        if let Some(contact) = self.contact_mut(identity) {
+    pub fn rename(&mut self, member_id: &str, name: &str) -> Result<(), EngineError> {
+        if let Some(contact) = self.contact_mut(member_id) {
             contact.name = card::sanitize_name(name);
         }
         self.save()
     }
 
-    pub fn history(&self, identity: &str) -> &[HistoryEntry] {
-        self.app.history.get(identity).map_or(&[], Vec::as_slice)
+    pub fn history(&self, member_id: &str) -> &[HistoryEntry] {
+        self.app.history.get(member_id).map_or(&[], Vec::as_slice)
     }
 
     fn snapshot(&self) -> Result<proto::ClientSnapshot, EngineError> {
@@ -268,30 +266,30 @@ impl Engine {
         body: proto::client_command::Body,
     ) -> Result<(), EngineError> {
         let command = proto::ClientCommand {
-            version: COMMAND_VERSION,
+            version: pigeon_core::PROTOCOL_VERSION,
             command_id,
             body: Some(body),
         };
         self.execute(ClientCommand::decode(&command.encode_to_vec())?)
     }
 
-    fn find_by_identity(&self, identity: &[u8; 32]) -> Option<&Contact> {
-        let key = hex::encode(identity);
+    fn find_by_member(&self, member: &MemberId) -> Option<&Contact> {
+        let key = hex::encode(member.as_bytes());
         self.app
             .contacts
             .iter()
-            .find(|contact| contact.identity == key)
+            .find(|contact| contact.member_id == key)
     }
 
-    fn contact_mut(&mut self, identity: &str) -> Option<&mut Contact> {
+    fn contact_mut(&mut self, member_id: &str) -> Option<&mut Contact> {
         self.app
             .contacts
             .iter_mut()
-            .find(|contact| contact.identity == identity)
+            .find(|contact| contact.member_id == member_id)
     }
 
-    fn push_history(&mut self, identity: &str, entry: HistoryEntry) {
-        let history = self.app.history.entry(identity.to_owned()).or_default();
+    fn push_history(&mut self, member_id: &str, entry: HistoryEntry) {
+        let history = self.app.history.entry(member_id.to_owned()).or_default();
         history.push(entry);
         if history.len() > MAX_HISTORY_PER_CONTACT {
             let excess = history.len() - MAX_HISTORY_PER_CONTACT;
@@ -299,18 +297,18 @@ impl Engine {
         }
     }
 
-    fn push_system(&mut self, identity: &str, id: &str, text: &str) {
-        if self.history(identity).iter().any(|entry| entry.id == id) {
+    fn push_system(&mut self, member_id: &str, id: &str, text: &str) {
+        if self.history(member_id).iter().any(|entry| entry.id == id) {
             return;
         }
         self.push_history(
-            identity,
+            member_id,
             HistoryEntry::system(id.to_owned(), false, text.to_owned()),
         );
     }
 
-    fn record(&mut self, identity: &str, entry: HistoryEntry) -> Result<(), EngineError> {
-        self.push_history(identity, entry);
+    fn record(&mut self, member_id: &str, entry: HistoryEntry) -> Result<(), EngineError> {
+        self.push_history(member_id, entry);
         self.save()
     }
 

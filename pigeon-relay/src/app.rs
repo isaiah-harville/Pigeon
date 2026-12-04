@@ -13,9 +13,10 @@ use crate::clock::now;
 use crate::config::RelayConfig;
 use crate::durable::{self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal};
 use crate::push::{ApnsGateway, PushRegistry};
+use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
-use crate::{coordinator, group, invite, mailbox};
+use crate::{coordinator, group, invite, mailbox, welcome};
 
 pub const SUBSCRIBER_CHANNEL_CAPACITY: usize = 256;
 
@@ -26,6 +27,7 @@ pub struct AppState {
     pub(crate) group_admission_difficulty: u8,
     pub(crate) invite: invite::Service,
     pub(crate) coordinator: coordinator::Service,
+    pub(crate) welcome: welcome::Service,
     pub(crate) push: Arc<PushRegistry>,
     pub(crate) connection_ids: Arc<AtomicU64>,
     pub(crate) sockets: SocketLimits,
@@ -39,10 +41,12 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
     }
 
     durable::prepare_data_dir(&config.state_dir)?;
+    if let Some(report) = durable::post_quantum_cutover(&config.state_dir)? {
+        eprintln!("{report}");
+    }
     let signer = coordinator_signer(config.coordinator_signing_seed);
     let group_journal = GroupJournal::open(&config.state_dir)?;
-    let coordinator_journal =
-        CoordinatorJournal::open(&config.state_dir, signer.verifying_key().to_bytes())?;
+    let coordinator_journal = CoordinatorJournal::open(&config.state_dir, &signer.public_key())?;
     let (mailbox, first_id) = mailbox::Service::durable(
         config.mailbox,
         MailboxJournal::open(&config.state_dir)?,
@@ -60,12 +64,14 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
             coordinator_journal,
             now(),
         )?,
+        welcome: welcome::Service::open(&config.state_dir, config.welcome, now())?,
         push: Arc::new(PushRegistry::new(gateway, config.apns_min_interval)),
         // Envelope and connection ids share this counter; start past every
         // persisted envelope id so a restart never reuses one.
         connection_ids: Arc::new(AtomicU64::new(first_id)),
         sockets: SocketLimits {
             slots: Arc::new(Semaphore::new(config.max_connections)),
+            inbound_bytes: Arc::new(Semaphore::new(config.max_inbound_bytes)),
             admission: SocketAdmission::default(),
             trusted_proxy_ip: config.trusted_proxy_ip,
         },
@@ -95,23 +101,24 @@ pub async fn expiry_loop(state: AppState) {
         state.group.expire(current_time);
         state.invite.expire(current_time);
         state.coordinator.expire(current_time);
+        state.welcome.expire(current_time);
     }
 }
 
-fn coordinator_signer(seed: Option<[u8; 32]>) -> ed25519_dalek::SigningKey {
+fn coordinator_signer(seed: Option<[u8; SEED_BYTES]>) -> SigningKey {
     if let Some(seed) = seed {
-        return ed25519_dalek::SigningKey::from_bytes(&seed);
+        return SigningKey::from_seed(&seed);
     }
     #[cfg(not(debug_assertions))]
-    panic!("PIGEON_COORDINATOR_SIGNING_SEED_HEX is required in release builds");
+    panic!("PIGEON_COORDINATOR_MLDSA65_SEED_HEX is required in release builds");
 
     #[cfg(debug_assertions)]
     {
         use rand::RngCore;
 
-        let mut seed = [0_u8; 32];
+        let mut seed = [0_u8; SEED_BYTES];
         rand::thread_rng().fill_bytes(&mut seed);
-        ed25519_dalek::SigningKey::from_bytes(&seed)
+        SigningKey::from_seed(&seed)
     }
 }
 
@@ -130,6 +137,7 @@ mod tests {
         RelayConfig {
             bind_addr: "127.0.0.1:0".into(),
             max_connections: 2,
+            max_inbound_bytes: crate::limits::MAX_GROUP_FRAME_BYTES,
             trusted_proxy_ip: None,
             mailbox: mailbox::store::Config {
                 ttl_secs: 60,
@@ -165,6 +173,13 @@ mod tests {
                 max_total_bytes: 1024,
                 max_fetch_batch_bytes: 512,
                 ttl_secs: 60,
+            },
+            welcome: welcome::Config {
+                ttl_secs: 60,
+                max_welcome_bytes: 256,
+                max_per_group: 8,
+                max_group_bytes: 1024,
+                max_total_bytes: 1024,
             },
             apns: None,
             apns_min_interval: Duration::from_secs(30),

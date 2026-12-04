@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 import XCTest
@@ -142,7 +143,8 @@ final class IdentityManagerTests: XCTestCase {
     let initialization = MemoryIdentityInitializationStore(wasInitialized: true)
 
     XCTAssertThrowsError(
-      try IdentityManager(store: keyStore, initializationStore: initialization)
+      try IdentityManager(
+        store: keyStore, initializationStore: initialization, creationPolicy: .allowCreation)
     ) { error in
       XCTAssertEqual(error as? IdentityManagerError, .missingStoredIdentity)
     }
@@ -155,13 +157,78 @@ final class IdentityManagerTests: XCTestCase {
 
     XCTAssertThrowsError(
       try IdentityManager(
-        store: keyStore, initializationStore: initialization,
-        creationPolicy: .existingOnly)
+        store: keyStore, initializationStore: initialization, creationPolicy: .existingOnly)
     ) { error in
       XCTAssertEqual(error as? IdentityManagerError, .missingStoredIdentity)
     }
     XCTAssertNil(keyStore.data)
     XCTAssertEqual(keyStore.setCount, 0)
     XCTAssertFalse(initialization.wasInitialized)
+  }
+
+  func testFirstLaunchCreatesAnMLDSARootThatSurvivesRelaunch() throws {
+    let keyStore = MemoryIdentityKeyStore(data: nil)
+
+    let identity = try IdentityManager(
+      store: keyStore,
+      initializationStore: MemoryIdentityInitializationStore(wasInitialized: false),
+      creationPolicy: .allowCreation)
+
+    XCTAssertEqual(try XCTUnwrap(keyStore.data).count, 32)
+    XCTAssertEqual(identity.publicKey.count, 1952)
+    let reloaded = try IdentityManager(store: keyStore)
+    XCTAssertEqual(reloaded.publicKey, identity.publicKey)
+    let message = Data("pigeon.test.v1".utf8)
+    let signature = try reloaded.sign(message)
+    XCTAssertEqual(signature.count, 3309)
+    XCTAssertTrue(
+      try MLDSA65.PublicKey(rawRepresentation: identity.publicKey)
+        .isValidSignature(signature, for: message))
+  }
+
+  func testInstallingARootReplacesItAndRemovesTheClassicalRoot() throws {
+    let keyStore = MemoryIdentityKeyStore(data: nil)
+    let classicalStore = MemoryIdentityKeyStore(data: Data(repeating: 3, count: 32))
+    let seed = Data(repeating: 4, count: 32)
+
+    _ = try IdentityManager.installRoot(seed: seed, store: keyStore)
+    try IdentityManager.deleteClassicalRoot(store: classicalStore)
+
+    XCTAssertEqual(keyStore.data, seed)
+    XCTAssertNil(classicalStore.data)
+    let identity = try IdentityManager(store: keyStore)
+    XCTAssertEqual(
+      identity.publicKey,
+      try MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil).publicKey
+        .rawRepresentation)
+    XCTAssertThrowsError(
+      try IdentityManager.installRoot(seed: Data(repeating: 4, count: 31), store: keyStore)
+    ) { error in
+      XCTAssertEqual(error as? IdentityManagerError, .invalidSeed)
+    }
+    XCTAssertEqual(keyStore.data, seed)
+  }
+
+  func testInstallingAMovedRootEmptiesTheNotificationSpool() throws {
+    let spool = try XCTUnwrap(MailboxSpool.shared, "the signed test host has the app group")
+    try spool.store(Data("ciphertext for the device's previous identity".utf8))
+    XCTAssertFalse(try spool.entries().isEmpty)
+
+    _ = try IdentityManager.installRoot(
+      seed: Data(repeating: 6, count: 32), store: MemoryIdentityKeyStore(data: nil))
+
+    XCTAssertEqual(try spool.entries(), [])
+  }
+
+  func testReplacingTheIdentityRotatesTheLiveRootKey() throws {
+    let keyStore = MemoryIdentityKeyStore(data: Data(repeating: 5, count: 32))
+    let identity = try IdentityManager(store: keyStore)
+    let old = identity.publicKey
+
+    try identity.replaceIdentity(with: Data(repeating: 6, count: 32))
+
+    XCTAssertNotEqual(identity.publicKey, old)
+    XCTAssertEqual(keyStore.data, Data(repeating: 6, count: 32))
+    XCTAssertEqual(try IdentityManager(store: keyStore).publicKey, identity.publicKey)
   }
 }

@@ -25,7 +25,7 @@ impl From<CoordinatorReceipt> for ReceiptWire {
             prior_receipt_hash: hex::encode(receipt.prior_receipt_hash),
             claimed_base_epoch: receipt.claimed_base_epoch,
             entry_hash: hex::encode(receipt.entry_hash),
-            signature: B64.encode(receipt.signature),
+            signature: B64.encode(receipt.signature.as_bytes()),
         }
     }
 }

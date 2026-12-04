@@ -6,14 +6,17 @@ import XCTest
 
 final class PigeonCoreFacadeTests: XCTestCase {
   private final class Identity: PlatformIdentity, @unchecked Sendable {
-    private let key = Curve25519.Signing.PrivateKey()
+    private let key = try! MLDSA65.PrivateKey()
+    private let mls = try! MLDSA65.PrivateKey()
 
-    func ensurePublicKey(purpose _: IdentityPurposeRequest) -> Data {
-      key.publicKey.rawRepresentation
+    func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
+      if purpose.kind == .mls { return mls.publicKey.rawRepresentation }
+      return key.publicKey.rawRepresentation
     }
 
-    func sign(purpose _: IdentityPurposeRequest, message: Data) throws -> Data {
-      try key.signature(for: message)
+    func sign(purpose: IdentityPurposeRequest, message: Data) throws -> Data {
+      if purpose.kind == .mls { return try mls.signature(for: message) }
+      return try key.signature(for: message)
     }
   }
 
@@ -42,10 +45,13 @@ final class PigeonCoreFacadeTests: XCTestCase {
       body: .createGroup(
         PigeonCreateGroup(
           name: "Birds",
-          memberIdentities: [Data(repeating: 8, count: 32), Data(repeating: 9, count: 32)],
+          memberIdentities: [
+            try MLDSA65.PrivateKey().publicKey.rawRepresentation,
+            try MLDSA65.PrivateKey().publicKey.rawRepresentation,
+          ],
           relayURL: "https://relay.example",
           meshEnabled: false,
-          coordinatorPublicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation)))
+          coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation)))
 
     let output = try client.execute(command)
 
@@ -153,7 +159,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
     XCTAssertEqual(
       mapped.events.map(\.id),
       [
-        "created", "message", "reaction", "policy", "delivery", "warning",
+        "created", "message", "reaction", "policy", "delivery", "warning", "not-added",
       ])
     assertEventBodies(mapped.events)
     XCTAssertEqual(mapped.outbound.map(\.kind), [.unknown(73)])
@@ -192,7 +198,17 @@ final class PigeonCoreFacadeTests: XCTestCase {
       event(id: "policy", body: .groupPolicyChanged(policyFixture())),
       event(id: "delivery", body: .groupDeliveryChanged(deliveryFixture())),
       event(id: "warning", body: .groupSecurityWarning(warningFixture())),
+      event(id: "not-added", body: .groupInviteeNotAdded(notAddedFixture())),
     ]
+  }
+
+  private func notAddedFixture() -> Pigeon_Wire_V1_GroupInviteeNotAdded {
+    var notAdded = Pigeon_Wire_V1_GroupInviteeNotAdded()
+    notAdded.groupID = Data([1])
+    notAdded.inviteeIdentity = Data([8])
+    notAdded.reason = "invalid key"
+    notAdded.epoch = 12
+    return notAdded
   }
 
   private func policyFixture() -> Pigeon_Wire_V1_GroupPolicyChanged {
@@ -265,6 +281,11 @@ final class PigeonCoreFacadeTests: XCTestCase {
       .groupSecurityWarning(
         PigeonGroupSecurityWarningEvent(
           groupID: Data([1]), code: 10, evidenceID: Data([7]), epoch: 11)))
+    XCTAssertEqual(
+      events[6].body,
+      .groupInviteeNotAdded(
+        PigeonGroupInviteeNotAddedEvent(
+          groupID: Data([1]), inviteeIdentity: Data([8]), reason: "invalid key", epoch: 12)))
   }
 
   private func event(
@@ -283,14 +304,14 @@ extension PigeonCoreFacadeTests {
   func testOutboundRelayActionsDecodeIntoPublicTransportValues() throws {
     var capability = Pigeon_Wire_V1_GroupRelayCapability()
     capability.capabilityID = Data(repeating: 6, count: 32)
-    capability.publicKey = Data(repeating: 1, count: 32)
+    capability.publicKey = Data(repeating: 1, count: pigeonSigningPublicKeyBytes)
     capability.canAppend = true
     capability.canRead = true
     var registration = Pigeon_Wire_V1_GroupRelayRegistration()
     registration.version = 2
     registration.coordinationID = Data(repeating: 2, count: 32)
     registration.capabilities = [capability]
-    registration.signature = Data(repeating: 3, count: 64)
+    registration.signature = Data(repeating: 3, count: pigeonSignatureBytes)
     registration.permanentControllerPublicKey = capability.publicKey
 
     var control = Pigeon_Wire_V1_GroupRelayControl()
@@ -303,12 +324,12 @@ extension PigeonCoreFacadeTests {
     control.permanentControllerPublicKey = capability.publicKey
 
     var submission = Pigeon_Wire_V1_GroupCoordinatorSubmission()
-    submission.version = 1
+    submission.version = pigeonCoreProtocolVersion
     submission.claimedBaseEpoch = 7
     submission.candidate = Data([5, 6])
 
     var fetch = Pigeon_Wire_V1_GroupEpochFetch()
-    fetch.version = 1
+    fetch.version = pigeonCoreProtocolVersion
     fetch.groupID = Data(repeating: 7, count: 32)
     fetch.fromEpoch = 8
     fetch.throughEpoch = 10
@@ -345,11 +366,11 @@ extension PigeonCoreFacadeTests {
           capabilities: [
             PigeonGroupRelayCapability(
               capabilityID: Data(repeating: 6, count: 32),
-              publicKey: Data(repeating: 1, count: 32), canAppend: true,
+              publicKey: Data(repeating: 1, count: pigeonSigningPublicKeyBytes), canAppend: true,
               canRead: true, canControl: false)
           ],
-          signature: Data(repeating: 3, count: 64), authorizationGeneration: 0,
-          permanentControllerPublicKey: Data(repeating: 1, count: 32))))
+          signature: Data(repeating: 3, count: pigeonSignatureBytes), authorizationGeneration: 0,
+          permanentControllerPublicKey: Data(repeating: 1, count: pigeonSigningPublicKeyBytes))))
     XCTAssertEqual(
       actions[1],
       .control(
@@ -358,10 +379,10 @@ extension PigeonCoreFacadeTests {
           capabilities: [
             PigeonGroupRelayCapability(
               capabilityID: Data(repeating: 6, count: 32),
-              publicKey: Data(repeating: 1, count: 32), canAppend: true,
+              publicKey: Data(repeating: 1, count: pigeonSigningPublicKeyBytes), canAppend: true,
               canRead: true, canControl: false)
           ], expectedGeneration: 4, newGeneration: 5,
-          permanentControllerPublicKey: Data(repeating: 1, count: 32))))
+          permanentControllerPublicKey: Data(repeating: 1, count: pigeonSigningPublicKeyBytes))))
     XCTAssertEqual(
       actions[2],
       .coordinatorSubmission(
@@ -418,7 +439,8 @@ extension PigeonCoreFacadeTests {
     let receipt = PigeonCoordinatorReceipt(
       coordinationID: Data(repeating: 1, count: 32), sequence: 2,
       priorReceiptHash: Data(repeating: 3, count: 32), claimedBaseEpoch: 1,
-      entryHash: Data(repeating: 4, count: 32), signature: Data(repeating: 5, count: 64))
+      entryHash: Data(repeating: 4, count: 32),
+      signature: Data(repeating: 5, count: pigeonSignatureBytes))
     let inbound = try PigeonApplyInbound.coordinatorCandidate(
       receipt: receipt, candidate: Data([6, 7]), requestID: "coordinator-2")
 
@@ -448,6 +470,7 @@ extension PigeonCoreFacadeTests {
     group.capabilityID = Data([10])
     group.coordinatorPublicKey = Data([9])
     group.coordinatorSequence = 11
+    group.pendingInviteeIdentities = [Data([12])]
     var snapshot = Pigeon_Wire_V1_ClientSnapshot()
     snapshot.checkpointGeneration = 10
     snapshot.groups = [group]
@@ -466,7 +489,8 @@ extension PigeonCoreFacadeTests {
             relayURL: "https://relay.example", coordinationID: Data([5]),
             meshEnabled: true, epoch: 6, policyRevision: 7, dissolved: false,
             capabilityPublicKey: Data([8]), capabilityID: Data([10]),
-            coordinatorPublicKey: Data([9]), coordinatorSequence: 11)
+            coordinatorPublicKey: Data([9]), coordinatorSequence: 11,
+            pendingInviteeIdentities: [Data([12])])
         ]))
   }
 }

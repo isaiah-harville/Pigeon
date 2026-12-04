@@ -227,6 +227,8 @@ extension GroupChatView {
       return "\(displayName(for: actor)) turned local mesh \(enabled ? "on" : "off")"
     case .relayChanged(let actor, _): return "\(displayName(for: actor)) changed the group relay"
     case .dissolved(let actor): return "\(displayName(for: actor)) dissolved the group"
+    case .inviteeNotAdded(let subject, let reason):
+      return "\(displayName(for: subject)) could not be added: \(reason)"
     }
   }
 

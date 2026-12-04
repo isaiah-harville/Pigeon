@@ -4,7 +4,12 @@ import PigeonFFI
 /// The shareable bearer ticket. Its URL fragment is never sent in an HTTP
 /// request, but anyone who receives the full link can request membership.
 struct GroupInviteLink {
-  static let maximumLinkBytes = 8_192
+  /// pigeon-core's `MAX_GROUP_INVITE_TICKET_BYTES`. A ticket carries ML-DSA-65
+  /// and ML-KEM-768 inbox keys and a signature, so it is several kilobytes.
+  static let maximumTicketBytes = 8_192
+  /// The unpadded base64url length of the largest ticket.
+  static let maximumEncodedTicketBytes = (maximumTicketBytes * 4 + 2) / 3
+  static let maximumLinkBytes = maximumEncodedTicketBytes + 64
 
   let ticket: Data
   let metadata: GroupInviteTicketView
@@ -14,7 +19,7 @@ struct GroupInviteLink {
   }
 
   init?(ticket: Data, now: Date) {
-    guard ticket.count <= 4_096,
+    guard ticket.count <= Self.maximumTicketBytes,
       let metadata = try? parseGroupInviteTicket(
         encoded: ticket, nowMs: Int64(now.timeIntervalSince1970 * 1_000))
     else { return nil }
@@ -34,7 +39,7 @@ struct GroupInviteLink {
   var shareURL: URL? { Self.url(for: ticket) }
 
   static func url(for ticket: Data) -> URL? {
-    guard !ticket.isEmpty, ticket.count <= 4_096 else { return nil }
+    guard !ticket.isEmpty, ticket.count <= maximumTicketBytes else { return nil }
     var components = URLComponents()
     components.scheme = "https"
     components.host = "pigeonwire.app"
@@ -57,7 +62,7 @@ struct GroupInviteLink {
     else { return nil }
     let value = String(fragment.dropFirst("ticket=".count))
     guard !value.isEmpty,
-      value.utf8.count <= 5_464,
+      value.utf8.count <= maximumEncodedTicketBytes,
       value.utf8.allSatisfy({ byte in
         (65...90).contains(byte) || (97...122).contains(byte)
           || (48...57).contains(byte) || byte == 45 || byte == 95
@@ -66,7 +71,7 @@ struct GroupInviteLink {
     var standard = value.replacingOccurrences(of: "-", with: "+")
       .replacingOccurrences(of: "_", with: "/")
     standard += String(repeating: "=", count: (4 - standard.count % 4) % 4)
-    guard let decoded = Data(base64Encoded: standard), decoded.count <= 4_096,
+    guard let decoded = Data(base64Encoded: standard), decoded.count <= maximumTicketBytes,
       base64URL(decoded) == value
     else { return nil }
     return decoded

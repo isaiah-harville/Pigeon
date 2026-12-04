@@ -3,8 +3,8 @@
 A **zero-knowledge, federated ciphertext relay**: Pigeon's internet path. One deployment hosts pairwise mailboxes, authenticated opaque group
 mailboxes, and the group's signed MLS commit coordinator.
 
-It stores and forwards opaque ciphertext addressed by a recipient's public
-key. It **cannot read messages**, holds no keys, keeps no accounts, and logs no
+It stores and forwards opaque ciphertext addressed by a digest of a
+recipient's public key. It **cannot read messages**, holds no keys, keeps no accounts, and logs no
 addresses or content. Pigeon clients enforce confidentiality, authentication,
 integrity, forward secrecy, and the safety-number check end to end. A
 compromised relay learns metadata, such as who connects and when, and can drop
@@ -18,7 +18,7 @@ threat model and why remote delivery cannot be serverless.
 ```sh
 docker run -p 8080:8080 \
   -v pigeon-relay-state:/var/lib/pigeon-relay \
-  -e PIGEON_COORDINATOR_SIGNING_SEED_HEX="<64-hex-character-secret>" \
+  -e PIGEON_COORDINATOR_MLDSA65_SEED_HEX="<64-hex-character-secret>" \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
 
@@ -43,11 +43,20 @@ the relay copy is often the only one while the recipient is offline or its phone
 is locked; it survives a restart until the recipient acks it or it expires. A
 reconnecting reader receives its whole backlog under channel backpressure, not
 just the first channel-full. Group registrations, opaque group entries, capability
-cursors/tombstones, coordinator receipt chains, and opaque invite envelopes are committed to SQLite under
+cursors/tombstones, coordinator receipt chains, opaque invite envelopes, and group Welcome drops (`welcome_drops.sqlite3`) are committed to SQLite under
 `PIGEON_RELAY_STATE_DIR` before the relay acknowledges them. Mount that directory
 on persistent storage and back it up together with the coordinator seed. Clients
-authenticate the coordinator public key, and startup fails if the configured seed
-does not match the key bound into the stored receipt logs.
+authenticate the coordinator's ML-DSA-65 public key, and startup fails if the
+configured seed does not match the key bound into the stored receipt logs.
+
+Every key the relay checks is ML-DSA-65 (1,952-byte keys, 3,309-byte
+signatures, empty context). A 32-byte Ed25519 key is rejected as an invalid
+registration. On first start over the state of an Ed25519-era relay, the relay
+deletes every row an Ed25519 key bound (group registrations, retirement records,
+coordinator logs, and queued pairwise and invite envelopes), because no client
+can use them again, and logs one line of counts. The old
+`PIGEON_COORDINATOR_SIGNING_SEED_HEX` variable stops startup with an error that
+names it.
 
 An unused registration expires after one group TTL if it has never stored a
 group entry, submitted a coordinator candidate, or changed authorization. Groups that have carried traffic retain
@@ -102,16 +111,25 @@ Health: `GET /healthz` → `ok`.
 Every WebSocket must negotiate the relay protocol before any mailbox operation:
 
 ```json
-{ "type": "hello", "min_protocol_version": 2, "max_protocol_version": 2 }
-← { "type": "compatible", "protocol_version": 2 }
+{ "type": "hello", "min_protocol_version": 5, "max_protocol_version": 5 }
+← { "type": "compatible", "protocol_version": 5 }
 ```
 
 The relay selects the highest overlapping version. A disjoint range receives an
 `incompatible` response containing the relay's minimum and maximum, and the
 connection cannot publish, subscribe, authenticate, or acknowledge messages.
 
-Shareable invite inboxes require pairwise protocol version 3. An anonymous sender
-uses `invite_publish` with a pseudonymous Ed25519 `recipient`, opaque
+A mailbox address is 32 bytes, written as hex:
+`SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`. Ownership is
+proved by presenting the full public key with an ML-DSA-65 signature over
+`"pigeon/mailbox-challenge/v1" || nonce`, where `nonce` is the 32 bytes of the
+`challenge` frame; the relay checks that the key hashes to the address before
+it checks the signature. Protocol version 5 is the only version: Ed25519-era
+clients (versions 2 and 3) and clients that sign the raw nonce (version 4)
+receive `incompatible`.
+
+Shareable invite inboxes use the same addresses. An anonymous sender
+uses `invite_publish` with a pseudonymous mailbox address as `recipient`, opaque
 `ciphertext`, and optional `request_id`; a `published` receipt follows a durable
 SQLite commit. A reader uses `invite_subscribe`, then signs the normal challenge
 with that inbox key and sends `auth`. It receives retained and live `envelope`
@@ -124,16 +142,16 @@ wait until an admin reconnects to the invite inbox.
 **Deposit (sender, no auth, because the sender is anonymous to the relay):**
 
 ```json
-{ "type": "publish", "recipient": "<hex pubkey>", "ciphertext": "<base64>", "request_id": "<sender nonce>" }
+{ "type": "publish", "recipient": "<hex mailbox address>", "ciphertext": "<base64>", "request_id": "<sender nonce>" }
 → { "type": "published", "id": "<id>", "request_id": "<sender nonce>" }
 ```
 
 **Read your mailbox (recipient, must prove key ownership):**
 
 ```json
-{ "type": "subscribe", "mailbox": "<hex pubkey>" }
+{ "type": "subscribe", "mailbox": "<hex mailbox address>" }
 ← { "type": "challenge", "nonce": "<base64>" }
-{ "type": "auth", "signature": "<base64 Ed25519 sig over the nonce bytes>" }
+{ "type": "auth", "public_key": "<hex ML-DSA-65 public key>", "signature": "<base64 ML-DSA-65 signature over the nonce bytes>" }
 ← { "type": "ok", "detail": "authenticated" }
 ← { "type": "envelope", "id": "...", "ciphertext": "<base64>", "ts": 1718500000 }
    …(queued, then live as they arrive)…
@@ -153,12 +171,20 @@ Only honored on an **authenticated** connection (so a token is bound to a mailbo
 solely by that mailbox's key holder) and only when an APNs gateway is configured;
 otherwise the relay replies `{ "type": "error", "message": "push not supported" }`.
 
-The challenge–response means the relay only ever learns *public* keys (which are
-the addresses anyway), and only the holder of a mailbox's private key can drain
-it. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
+The challenge–response means the relay only ever learns *public* keys, and only
+the holder of a mailbox's private key can drain it. A depositor needs only the
+address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
 
-Group connections separately negotiate protocol version 7 and authenticate a
-group-scoped capability challenge. A canonical registration atomically replaces
+Group connections separately negotiate protocol version 9 and authenticate a
+group-scoped capability challenge with an ML-DSA-65 signature. Capability and
+controller keys are hex ML-DSA-65 public keys; registration and coordinator
+signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
+MLS object plus its envelope), base64-encoded, so frames reach about 5.8 MiB.
+A group socket accepts frames that large only after it authenticates as a
+capability. Before that its limit is about 521 KiB, enough for a `register`
+carrying 128 capability keys. Mailbox and invite sockets accept about 257 KiB,
+one largest ciphertext plus its envelope. A larger frame closes the connection.
+A canonical registration atomically replaces
 the complete capability set, which revokes removed members without exposing the
 roster's root identities. The coordinator orders opaque candidates and signs an
 append-only receipt chain; clients still validate every MLS commit and policy
@@ -192,6 +218,31 @@ sees only a relay that no longer recognizes the group.
 
 On the official deployment, group readers with a registered push token are woken
 for new mailbox entries, new coordinator receipts, and dissolution.
+
+**Welcome drops.** An MLS Welcome is too large for a mailbox
+entry once a group has a dozen members, so an admin deposits it once on the
+group relay under a random 32-byte locator, and each joiner fetches it by
+locator ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+
+```json
+{ "type": "deposit_welcome", "locator": "<64 hex>", "welcome": "<base64>", "readers": 3 }
+← { "type": "welcome_deposited", "locator": "<64 hex>" }
+{ "type": "fetch_welcome", "locator": "<64 hex>" }
+← { "type": "welcome_drop", "locator": "<64 hex>", "welcome": "<base64>" }
+← { "type": "welcome_missing", "locator": "<64 hex>" }
+```
+
+`deposit_welcome` needs an authenticated capability that can append, and
+`readers` from 1 to 128. The relay replies only after the drop is committed.
+Resending the same locator with the same bytes for the same group replies
+`welcome_deposited` again and changes nothing; different bytes or a different
+group get `error`. A full per-group or relay-wide budget gets
+`error { "message": "capacity" }` and never evicts another drop.
+`fetch_welcome` needs no authentication: the joiner is not a member yet, and
+the locator is the authorization. Each drop allows three fetches per reader and
+is deleted after the last one or when `PIGEON_WELCOME_DROP_TTL_SECS` passes. An
+unknown, expired, or used-up locator gets `welcome_missing`. A connection may
+send at most four `fetch_welcome` messages.
 
 ## Develop
 

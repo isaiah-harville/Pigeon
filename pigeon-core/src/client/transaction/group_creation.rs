@@ -1,7 +1,11 @@
 use prost::Message;
 
 use super::PigeonClient;
+use super::checkpoint::consume_key_packages;
 use super::checkpoint::stored_group;
+use super::execution::pending_effect_bytes;
+use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
+use super::group_welcome::{keep_group_welcome, take_fetched_welcome};
 
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -9,7 +13,9 @@ use crate::group::{
     CoordinatorBinding, GroupCreationConfig, GroupEngine, GroupId, GroupMutationCandidate,
     GroupRelayRegistration, PigeonGroupPolicy,
 };
-use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
+use crate::identity::{
+    GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
+};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -30,27 +36,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let members = create
             .member_identities
             .iter()
-            .map(|identity| {
-                identity
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)
-            })
-            .collect::<Result<Vec<[u8; 32]>, _>>()?;
-        PigeonGroupPolicy::validate_draft(
-            owner,
-            members,
-            &create.name,
-            &create.relay_url,
-            CoordinatorBinding::new(
-                coordination_id,
-                create
-                    .coordinator_public_key
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)?,
-            ),
-        )?;
+            .map(|identity| SigningPublicKey::from_bytes(identity))
+            .collect::<Result<Vec<_>, _>>()?;
+        PigeonGroupPolicy::validate_draft(owner, members, &create.name, &create.relay_url)?;
         let request = GroupJoinRequest::create(
             &self.identity,
             group_id,
@@ -227,67 +215,73 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .as_slice()
             .try_into()
             .map_err(|_| Error::InvalidKey)?;
+        let coordinator_public_key = draft
+            .coordinator_public_key
+            .as_slice()
+            .try_into()
+            .map_err(|_| Error::InvalidKey)?;
         let materials = draft
             .join_materials
             .iter()
             .map(|bytes| GroupJoinMaterial::decode(bytes))
             .collect::<Result<Vec<_>, _>>()?;
-        let consumed_hashes: Vec<_> = materials
-            .iter()
-            .map(|material| material.package_hash().to_vec())
-            .collect();
-        let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
-            TransactionalOpenMlsStorage::new()
-        } else {
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
+        let mut build = |batch: usize| -> Result<(CreatedGroup, BatchCost), Error> {
+            let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
+                TransactionalOpenMlsStorage::new()
+            } else {
+                TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
+            };
+            let (engine, initial_commit, welcome) = GroupEngine::create_configured(
+                &self.identity,
+                &mut mls_storage,
+                GroupCreationConfig {
+                    group_id,
+                    name: draft.name.clone(),
+                    relay_url: draft.relay_url.clone(),
+                    coordinator: CoordinatorBinding::new(coordination_id, coordinator_public_key),
+                    mesh_enabled: draft.mesh_enabled,
+                },
+                materials[..batch].to_vec(),
+            )?;
+            let event = group_created_event(format!("{command_id}:created"), &engine);
+            let registration = self.registration_item(command_id, &engine)?;
+            let cost = BatchCost {
+                commit_bytes: initial_commit.len(),
+                welcome_bytes: welcome.len(),
+                effect_bytes: event.inner.encoded_len()
+                    + registration.inner.encoded_len()
+                    + initial_commit.len()
+                    + COORDINATOR_ITEM_FRAMING_BYTES,
+            };
+            let created = CreatedGroup {
+                engine,
+                mls_storage,
+                initial_commit,
+                welcome,
+                event,
+                registration,
+            };
+            Ok((created, cost))
         };
-        let (engine, initial_commit, welcome) = GroupEngine::create_configured(
-            &self.identity,
-            &mut mls_storage,
-            GroupCreationConfig {
-                group_id,
-                name: draft.name,
-                relay_url: draft.relay_url,
-                coordinator: CoordinatorBinding::new(
-                    coordination_id,
-                    draft
-                        .coordinator_public_key
-                        .as_slice()
-                        .try_into()
-                        .map_err(|_| Error::InvalidKey)?,
-                ),
-                mesh_enabled: draft.mesh_enabled,
-            },
-            materials,
-        )?;
-        let registration =
-            GroupRelayRegistration::create(&self.identity, engine.policy(), engine.epoch())?;
-        candidate
-            .consumed_key_package_hashes
-            .extend(consumed_hashes);
-        let overflow = candidate
-            .consumed_key_package_hashes
-            .len()
-            .saturating_sub(crate::MAX_PENDING_OUTBOUND_ENTRIES);
-        candidate.consumed_key_package_hashes.drain(..overflow);
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        let policy = engine.policy();
-        candidate.groups.push(stored_group(&engine));
-        output.events.push(group_created_event(
-            format!("{command_id}:created"),
-            &engine,
-        ));
-        output.outbound.push(OutboundItem {
-            inner: proto::OutboundItem {
-                item_id: format!("{command_id}:register"),
-                kind: proto::OutboundKind::GroupRelayRegistration as i32,
-                relay_url: policy.relay_url().to_owned(),
-                destination: policy.coordination_id().to_vec(),
-                payload: registration.encode(),
-                local_only: false,
-            },
-        });
-        if !initial_commit.is_empty() {
+        let available = crate::wire::MAX_PENDING_EFFECT_BYTES
+            .saturating_sub(pending_effect_bytes(candidate, output));
+        let (batch, created) = match stage_largest_batch(materials.len(), available, &mut build)? {
+            Some(staged) => staged,
+            None => (0, build(0)?.0),
+        };
+        consume_key_packages(
+            candidate,
+            materials[..batch]
+                .iter()
+                .map(|material| material.package_hash()),
+        );
+        candidate.openmls_checkpoint = created.mls_storage.export_checkpoint()?;
+        candidate.groups.push(stored_group(&created.engine));
+        let policy = created.engine.policy();
+        let first_effect = output.outbound.len();
+        output.events.push(created.event);
+        output.outbound.push(created.registration);
+        if !created.initial_commit.is_empty() {
             output.outbound.push(OutboundItem {
                 inner: proto::OutboundItem {
                     item_id: format!("{command_id}:coordinate"),
@@ -297,7 +291,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     payload: proto::GroupCoordinatorSubmission {
                         version: PROTOCOL_VERSION,
                         claimed_base_epoch: 0,
-                        candidate: GroupMutationCandidate::new(Vec::new(), initial_commit)?
+                        candidate: GroupMutationCandidate::new(Vec::new(), created.initial_commit)?
                             .encode(),
                     }
                     .encode_to_vec(),
@@ -305,27 +299,60 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             });
         }
-        output
-            .outbound
-            .extend(
-                draft
-                    .member_identities
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, member)| OutboundItem {
-                        inner: proto::OutboundItem {
-                            item_id: format!("{command_id}:welcome:{index}"),
-                            kind: proto::OutboundKind::GroupWelcome as i32,
-                            relay_url: policy.relay_url().to_owned(),
-                            destination: member,
-                            payload: welcome.clone(),
-                            local_only: false,
-                        },
-                    }),
-            );
+        let welcome_ids = keep_group_welcome(
+            candidate,
+            group_id.as_bytes(),
+            policy.relay_url(),
+            created.welcome,
+            &draft.member_identities[..batch],
+            &format!("{command_id}:welcome"),
+        )?;
+        if batch < materials.len() {
+            candidate
+                .pending_group_invitations
+                .push(proto::PendingGroupInvitation {
+                    group_id: group_id.as_bytes().to_vec(),
+                    invitees: draft.member_identities[batch..]
+                        .iter()
+                        .zip(&draft.join_materials[batch..])
+                        .map(|(identity, material)| proto::PendingGroupInvitee {
+                            identity: identity.clone(),
+                            join_material: material.clone(),
+                        })
+                        .collect(),
+                    in_flight: Vec::new(),
+                    unreleased_item_ids: output.outbound[first_effect..]
+                        .iter()
+                        .map(|item| item.inner.item_id.clone())
+                        .chain(welcome_ids)
+                        .collect(),
+                });
+        }
         Ok(())
     }
 
+    /// The relay registration that announces a created group.
+    fn registration_item(
+        &self,
+        command_id: &str,
+        engine: &GroupEngine,
+    ) -> Result<OutboundItem, Error> {
+        let policy = engine.policy();
+        let registration = GroupRelayRegistration::create(&self.identity, policy, engine.epoch())?;
+        Ok(OutboundItem {
+            inner: proto::OutboundItem {
+                item_id: format!("{command_id}:register"),
+                kind: proto::OutboundKind::GroupRelayRegistration as i32,
+                relay_url: policy.relay_url().to_owned(),
+                destination: policy.coordination_id().to_vec(),
+                payload: registration.encode(),
+                local_only: false,
+            },
+        })
+    }
+
+    /// Joins from a fetched Welcome drop, only if a pending fetch's notice
+    /// names its hash.
     pub(super) fn stage_apply_group_welcome(
         &self,
         command_id: &str,
@@ -333,6 +360,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        take_fetched_welcome(candidate, &inbound.payload)?;
         let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
             TransactionalOpenMlsStorage::new()
         } else {
@@ -372,6 +400,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .push(group_created_event(format!("{command_id}:joined"), &engine));
         Ok(())
     }
+}
+
+struct CreatedGroup {
+    engine: GroupEngine,
+    mls_storage: TransactionalOpenMlsStorage,
+    initial_commit: Vec<u8>,
+    welcome: Vec<u8>,
+    event: AppEvent,
+    registration: OutboundItem,
 }
 
 fn group_created_event(event_id: String, engine: &GroupEngine) -> AppEvent {

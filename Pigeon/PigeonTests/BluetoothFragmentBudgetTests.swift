@@ -1,9 +1,12 @@
+import PigeonFFI
 import XCTest
 
 @testable import Pigeon
 
 @MainActor
 final class BluetoothFragmentBudgetTests: XCTestCase {
+
+  private let headerBytes = Int(meshLimits().fragmentHeaderBytes)
 
   func testNoLivePathFallsBackToTheFloor() {
     XCTAssertEqual(
@@ -19,7 +22,7 @@ final class BluetoothFragmentBudgetTests: XCTestCase {
 
   func testNegotiatedMtuRaisesThePayloadByTheHeader() {
     let budget = PeerTransport.fragmentPayloadBudget(smallestNegotiatedLength: 185)
-    XCTAssertEqual(budget, 185 - BluetoothConstants.fragmentHeaderSize)
+    XCTAssertEqual(budget, 185 - headerBytes)
     XCTAssertGreaterThan(budget, BluetoothConstants.maxFragmentPayload)
   }
 
@@ -32,7 +35,7 @@ final class BluetoothFragmentBudgetTests: XCTestCase {
   func testRealisticMtuFragmentsFitTheNegotiatedLength() {
     for length in [185, 247, 400, 512, 1000] {
       let budget = PeerTransport.fragmentPayloadBudget(smallestNegotiatedLength: length)
-      XCTAssertLessThanOrEqual(budget + BluetoothConstants.fragmentHeaderSize, length)
+      XCTAssertLessThanOrEqual(budget + headerBytes, length)
       XCTAssertGreaterThanOrEqual(budget, BluetoothConstants.maxFragmentPayload)
     }
   }

@@ -1,8 +1,14 @@
+import CryptoKit
 import Foundation
 
 /// Discovery is anonymous. `pigeon-core` binds the resolved key into the group
 /// policy at creation, so later coordinator receipts must match it.
 enum GroupRelayCoordinatorKey {
+  /// A relay coordinator key is an ML-DSA-65 public key (1,952 bytes).
+  static func isValid(_ key: Data) -> Bool {
+    (try? MLDSA65.PublicKey(rawRepresentation: key)) != nil
+  }
+
   static func resolve(for relayURL: URL) async throws -> Data {
     guard let endpoint = GroupRelayTransport.endpoint(for: relayURL) else {
       throw RelayError.protocolError

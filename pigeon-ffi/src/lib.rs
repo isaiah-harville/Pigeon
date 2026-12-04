@@ -1,10 +1,10 @@
 //! UniFFI surface for `pigeon-core` — the seam the Swift app calls across.
 //!
 //! Protocol behavior crosses through the transactional [`FfiClient`] as opaque
-//! command/output bytes. Identity keys, pairwise ratchets, and MLS state remain
-//! inside `pigeon-core`, which stays free of UniFFI coupling.
+//! command/output bytes. Identity keys and MLS state, for groups and 1:1 chats
+//! alike, remain inside `pigeon-core`, which stays free of UniFFI coupling.
 
-use pigeon_core::{GroupInviteMode, GroupInviteTicket, IdentityBundle, PrekeyBundle};
+use pigeon_core::{GroupInviteMode, GroupInviteTicket};
 
 uniffi::setup_scaffolding!();
 
@@ -12,6 +12,13 @@ mod client;
 pub use client::{
     Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
     PlatformError, PlatformIdentity,
+};
+
+/// Contact cards, member ids, mailbox addresses, and safety numbers.
+mod contact;
+pub use contact::{
+    encode_contact_card, mailbox_address, mailbox_challenge_transcript, member_id,
+    parse_contact_card, safety_number, ContactCardView,
 };
 
 /// The transport-agnostic mesh surface (framing, fragmentation, routing,
@@ -25,10 +32,7 @@ pub enum PigeonError {
     InvalidKey,
     InvalidSignature,
     MalformedBundle,
-    NotAPreKeyMessage,
     Entropy,
-    SessionCreation,
-    Encryption,
     Decryption,
     Serialization,
     ResourceLimit,
@@ -37,6 +41,9 @@ pub enum PigeonError {
     Identity,
     GroupPolicy,
     Mls,
+    /// A contact card from before post-quantum Pigeon. Ask the contact to
+    /// share their card again.
+    LegacyContactCard,
 }
 
 impl std::fmt::Display for PigeonError {
@@ -45,11 +52,8 @@ impl std::fmt::Display for PigeonError {
             PigeonError::InvalidKey => "invalid key",
             PigeonError::InvalidSignature => "signature did not verify",
             PigeonError::MalformedBundle => "malformed bundle or message encoding",
-            PigeonError::NotAPreKeyMessage => "expected an Olm pre-key message",
             PigeonError::Entropy => "OS entropy source failed",
-            PigeonError::SessionCreation => "session creation failed",
-            PigeonError::Encryption => "encryption failed",
-            PigeonError::Decryption => "decryption failed",
+            PigeonError::Decryption => "ciphertext did not authenticate",
             PigeonError::Serialization => "state serialization failed",
             PigeonError::ResourceLimit => "resource limit exceeded",
             PigeonError::UnsupportedVersion => "unsupported protocol version",
@@ -57,6 +61,9 @@ impl std::fmt::Display for PigeonError {
             PigeonError::Identity => "secure identity operation failed",
             PigeonError::GroupPolicy => "group policy rejected the transition",
             PigeonError::Mls => "MLS operation failed",
+            PigeonError::LegacyContactCard => {
+                "this contact card is from an older Pigeon; ask the contact to share their card again"
+            }
         };
         f.write_str(message)
     }
@@ -71,37 +78,21 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::InvalidKey => PigeonError::InvalidKey,
             CoreError::InvalidSignature => PigeonError::InvalidSignature,
             CoreError::MalformedBundle => PigeonError::MalformedBundle,
-            CoreError::NotAPreKeyMessage => PigeonError::NotAPreKeyMessage,
             CoreError::Entropy => PigeonError::Entropy,
+            CoreError::Decryption => PigeonError::Decryption,
             CoreError::Serialization => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
             CoreError::FutureEpochBufferFull => PigeonError::ResourceLimit,
-            CoreError::UnsupportedVersion { .. } => PigeonError::UnsupportedVersion,
+            CoreError::UnsupportedVersion { .. } | CoreError::UnsupportedCiphersuite(_) => {
+                PigeonError::UnsupportedVersion
+            }
             CoreError::Persistence(_) => PigeonError::Persistence,
             CoreError::Identity(_) => PigeonError::Identity,
-            CoreError::SessionCreation(_) => PigeonError::SessionCreation,
-            CoreError::Encryption(_) => PigeonError::Encryption,
-            CoreError::Decryption(_) => PigeonError::Decryption,
             CoreError::GroupPolicy(_) => PigeonError::GroupPolicy,
             CoreError::Mls(_) => PigeonError::Mls,
+            CoreError::LegacyContactCard => PigeonError::LegacyContactCard,
         }
     }
-}
-
-/// Verified public fields from an encoded [`pigeon_core::IdentityBundle`].
-#[derive(uniffi::Record)]
-pub struct IdentityBundleView {
-    pub identity_key: Vec<u8>,
-    pub curve_identity_key: Vec<u8>,
-}
-
-/// Verified public fields from an encoded [`pigeon_core::PrekeyBundle`].
-#[derive(uniffi::Record)]
-pub struct PrekeyBundleView {
-    pub identity_key: Vec<u8>,
-    pub curve_identity_key: Vec<u8>,
-    pub prekey: Vec<u8>,
-    pub one_time: bool,
 }
 
 /// Public, validated fields of a shareable invite. The bearer secret remains
@@ -138,18 +129,18 @@ pub fn parse_group_invite_ticket(
 #[cfg(test)]
 mod invite_ticket_tests {
     use super::*;
-    use pigeon_core::{GroupId, GroupInviteTicket};
+    use pigeon_core::{GroupId, GroupInviteTicket, SigningKeypair};
 
     #[test]
     fn ffi_parser_exposes_only_valid_public_fields() {
+        let inbox = SigningKeypair::from_seed(&[4; 32]).public_key();
         let ticket = GroupInviteTicket::new(
             GroupId::from_bytes([1; 32]),
             [2; 32],
-            [3; 32],
+            SigningKeypair::from_seed(&[3; 32]).public_key(),
             "wss://relay.example/group".to_owned(),
-            [4; 32],
-            [5; 32],
-            [6; 32],
+            inbox,
+            vec![5; 1184],
             GroupInviteMode::Private,
             1_800_000_000_000,
         )
@@ -157,33 +148,8 @@ mod invite_ticket_tests {
         let encoded = ticket.encode();
         let parsed = parse_group_invite_ticket(encoded.clone(), 1_700_000_000_000).unwrap();
         assert_eq!(parsed.group_id, vec![1; 32]);
-        assert_eq!(parsed.inbox_address, vec![4; 32]);
+        assert_eq!(parsed.inbox_address, inbox.to_vec());
         assert!(!parsed.public_mode);
         assert!(parse_group_invite_ticket(encoded, 1_800_000_000_000).is_err());
     }
-}
-
-/// Decodes and verifies an identity binding before returning public fields.
-#[uniffi::export]
-pub fn parse_identity_bundle(encoded: Vec<u8>) -> Result<IdentityBundleView, PigeonError> {
-    let bundle = IdentityBundle::decode(&encoded)?;
-    bundle.verify()?;
-    Ok(IdentityBundleView {
-        identity_key: bundle.identity_key.to_vec(),
-        curve_identity_key: bundle.curve_identity_key.to_vec(),
-    })
-}
-
-/// Decodes and verifies an identity binding and signed prekey before returning
-/// public fields.
-#[uniffi::export]
-pub fn parse_prekey_bundle(encoded: Vec<u8>) -> Result<PrekeyBundleView, PigeonError> {
-    let bundle = PrekeyBundle::decode(&encoded)?;
-    bundle.verify()?;
-    Ok(PrekeyBundleView {
-        identity_key: bundle.identity.identity_key.to_vec(),
-        curve_identity_key: bundle.identity.curve_identity_key.to_vec(),
-        prekey: bundle.prekey.to_vec(),
-        one_time: bundle.one_time,
-    })
 }

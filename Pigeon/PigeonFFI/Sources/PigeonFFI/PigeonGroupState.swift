@@ -18,13 +18,17 @@ public struct PigeonGroupState: Equatable, Sendable {
   public let coordinatorPublicKey: Data
   public let coordinatorSequence: UInt64
   public let localLeavePending: Bool
+  /// Invitees the creator's core still adds, one commit each, after creating
+  /// a group too large for one creation commit. Empty on other members.
+  public let pendingInviteeIdentities: [Data]
 
   public init(
     groupID: Data, ownerIdentity: Data, adminIdentities: [Data],
     memberIdentities: [Data], name: String, relayURL: String, coordinationID: Data,
     meshEnabled: Bool, epoch: UInt64, policyRevision: UInt64, dissolved: Bool,
     capabilityPublicKey: Data, capabilityID: Data, coordinatorPublicKey: Data,
-    coordinatorSequence: UInt64 = 0, localLeavePending: Bool = false
+    coordinatorSequence: UInt64 = 0, localLeavePending: Bool = false,
+    pendingInviteeIdentities: [Data] = []
   ) {
     self.groupID = groupID
     self.ownerIdentity = ownerIdentity
@@ -42,5 +46,6 @@ public struct PigeonGroupState: Equatable, Sendable {
     self.coordinatorPublicKey = coordinatorPublicKey
     self.coordinatorSequence = coordinatorSequence
     self.localLeavePending = localLeavePending
+    self.pendingInviteeIdentities = pendingInviteeIdentities
   }
 }

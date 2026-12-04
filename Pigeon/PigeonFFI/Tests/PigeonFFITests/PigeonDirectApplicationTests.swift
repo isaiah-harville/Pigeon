@@ -23,11 +23,12 @@ final class PigeonDirectApplicationTests: XCTestCase {
         id: "command-\(index)",
         body: .sendDirectApplication(
           PigeonSendDirectApplication(
-            recipientIdentity: Data(repeating: 7, count: 32), application: application)))
+            recipientMemberID: Data(repeating: 7, count: 48), application: application)))
 
       let proto = try command.proto()
 
-      XCTAssertEqual(proto.sendDirectApplication.recipientIdentity, Data(repeating: 7, count: 32))
+      XCTAssertEqual(
+        proto.sendDirectApplication.recipientMemberID, Data(repeating: 7, count: 48))
       XCTAssertEqual(
         try PigeonDirectApplication(proto: proto.sendDirectApplication.application),
         application)
@@ -44,6 +45,7 @@ final class PigeonDirectApplicationTests: XCTestCase {
     application.message = message
     var received = Pigeon_Wire_V1_DirectApplicationReceived()
     received.senderIdentity = Data(repeating: 9, count: 32)
+    received.senderMemberID = Data(repeating: 8, count: 48)
     received.application = application
     var event = Pigeon_Wire_V1_AppEvent()
     event.version = 1
@@ -55,6 +57,7 @@ final class PigeonDirectApplicationTests: XCTestCase {
       .directApplicationReceived(
         PigeonDirectApplicationReceivedEvent(
           senderIdentity: Data(repeating: 9, count: 32),
+          senderMemberID: Data(repeating: 8, count: 48),
           application: PigeonDirectApplication(
             id: "direct-message",
             body: .message(
@@ -66,8 +69,10 @@ final class PigeonDirectApplicationTests: XCTestCase {
   func testSnapshotMapsPairwiseRequestAdmission() throws {
     var contact = Pigeon_Wire_V1_PairwiseContactState()
     contact.identity = Data(repeating: 4, count: 32)
+    contact.memberID = Data(repeating: 5, count: 48)
     contact.relationship = .incomingRequest
     contact.introductionReceived = true
+    contact.established = true
     var snapshot = Pigeon_Wire_V1_ClientSnapshot()
     snapshot.checkpointGeneration = 9
     snapshot.pairwiseContacts = [contact]
@@ -78,28 +83,9 @@ final class PigeonDirectApplicationTests: XCTestCase {
       mapped.pairwiseContacts,
       [
         PigeonPairwiseContactState(
-          identity: Data(repeating: 4, count: 32), relationship: .incomingRequest,
-          introductionReceived: true, introductionSent: false)
+          identity: Data(repeating: 4, count: 32), memberID: Data(repeating: 5, count: 48),
+          relationship: .incomingRequest, introductionReceived: true, introductionSent: false,
+          established: true)
       ])
-  }
-
-  func testLegacyPairwiseMigrationIsVersionedAndOpaque() throws {
-    let command = PigeonCoreCommand(
-      id: "migrate-pairwise",
-      body: .migrateLegacyPairwiseState(
-        PigeonLegacyPairwiseMigration(
-          accountState: Data([1, 2]), fallbackKey: Data(repeating: 3, count: 32),
-          sessions: [
-            PigeonLegacyPairwiseSession(
-              remoteIdentity: Data(repeating: 4, count: 32), state: Data([5, 6]))
-          ])))
-
-    let proto = try command.proto().migrateLegacyPairwiseState
-
-    XCTAssertEqual(proto.formatVersion, 1)
-    XCTAssertEqual(proto.accountState, Data([1, 2]))
-    XCTAssertEqual(proto.fallbackKey, Data(repeating: 3, count: 32))
-    XCTAssertEqual(proto.sessions.first?.remoteIdentity, Data(repeating: 4, count: 32))
-    XCTAssertEqual(proto.sessions.first?.state, Data([5, 6]))
   }
 }

@@ -3,10 +3,13 @@ use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::group::{CoordinatorChain, GroupEngine, GroupId};
+use crate::identity::SigningPublicKey;
 use crate::storage::{SealedCheckpoint, StorageError};
+use crate::wire::{CHECKPOINT_VERSION, MAILBOX_ADDRESS_BYTES, MEMBER_ID_BYTES};
 use crate::wire::{
-    MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES,
-    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, PROTOCOL_VERSION, proto,
+    IDENTITY_KEY_BYTES, MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_INVITE_INTENT_BYTES,
+    MAX_GROUP_INVITE_TICKET_BYTES, MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES,
+    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, check_version, proto,
 };
 
 pub(super) fn encode_message_id(bytes: &[u8; 16]) -> String {
@@ -46,11 +49,6 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
         group_id: engine.group_id().as_bytes().to_vec(),
         owner_identity: policy.owner().to_vec(),
         name: policy.name().to_owned(),
-        member_identities: policy
-            .members()
-            .iter()
-            .map(|identity| identity.to_vec())
-            .collect(),
         relay_url: policy.relay_url().to_owned(),
         mesh_enabled: policy.mesh_enabled(),
         epoch: engine.epoch(),
@@ -62,6 +60,22 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
         )
         .encode(),
     }
+}
+
+/// Records the KeyPackages a commit consumed, so their join material is not
+/// accepted again, keeping only the most recent entries.
+pub(super) fn consume_key_packages(
+    candidate: &mut proto::ClientCheckpoint,
+    hashes: impl IntoIterator<Item = [u8; 32]>,
+) {
+    candidate
+        .consumed_key_package_hashes
+        .extend(hashes.into_iter().map(|hash| hash.to_vec()));
+    let overflow = candidate
+        .consumed_key_package_hashes
+        .len()
+        .saturating_sub(MAX_PENDING_OUTBOUND_ENTRIES);
+    candidate.consumed_key_package_hashes.drain(..overflow);
 }
 
 pub(super) fn find_stored_group(
@@ -79,8 +93,8 @@ pub(super) fn find_stored_group(
 pub(super) fn apply_delivery_acknowledgement(
     candidate: &mut proto::ClientCheckpoint,
     group_id: GroupId,
-    authenticated_sender: [u8; 32],
-    original_sender: [u8; 32],
+    authenticated_sender: SigningPublicKey,
+    original_sender: SigningPublicKey,
     message_id: crate::GroupMessageId,
 ) -> Result<Option<(proto::GroupDeliveryState, u32, u32)>, Error> {
     let ledger = candidate
@@ -142,8 +156,8 @@ pub(super) fn decode_checkpoint(
     }
     let state = proto::ClientCheckpoint::decode(checkpoint.bytes.as_slice())
         .map_err(|_| Error::Persistence(StorageError::Corrupt))?;
-    if state.version != PROTOCOL_VERSION
-        || state.generation != checkpoint.generation
+    check_version("client checkpoint", state.version, CHECKPOINT_VERSION)?;
+    if state.generation != checkpoint.generation
         || state.applied_command_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
             .applied_command_ids
@@ -160,7 +174,8 @@ pub(super) fn decode_checkpoint(
         || state.processed_group_messages.iter().any(|processed| {
             processed.group_id.len() != 32
                 || processed.message_id.len() != 16
-                || !(processed.sender_identity.is_empty() || processed.sender_identity.len() == 32)
+                || !(processed.sender_identity.is_empty()
+                    || processed.sender_identity.len() == IDENTITY_KEY_BYTES)
                 || !(processed.ciphertext_hash.is_empty() || processed.ciphertext_hash.len() == 32)
         })
         || state.delivery_ledgers.len() > MAX_PENDING_OUTBOUND_ENTRIES
@@ -170,35 +185,67 @@ pub(super) fn decode_checkpoint(
         || state.pending_outbound.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_events.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pairwise_contacts.len() > MAX_PENDING_OUTBOUND_ENTRIES
-        || state.pairwise_sessions.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pairwise_contacts.iter().any(|contact| {
+            contact.member_id.len() != MEMBER_ID_BYTES
+                || contact.mailbox_address.len() != MAILBOX_ADDRESS_BYTES
+                || !(contact.identity.is_empty() || contact.identity.len() == IDENTITY_KEY_BYTES)
+                || !(contact.group_id.is_empty() || contact.group_id.len() == 32)
+                || contact.queued.len() > 256
+                || contact.queued.iter().any(|queued| {
+                    queued.item_id.is_empty() || queued.item_id.len() > MAX_STABLE_ID_BYTES
+                })
+        })
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32
-                || pending.original_sender_identity.len() != 32
+                || pending.original_sender_identity.len() != IDENTITY_KEY_BYTES
                 || pending.message_id.len() != 16
         })
         || state.pending_group_leaves.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_welcomes.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || !state
+            .pending_group_welcomes
+            .iter()
+            .all(super::group_welcome::is_valid_kept_welcome)
+        || state.pending_group_invitations.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_invitations.iter().any(|invitation| {
+            invitation.group_id.len() != 32
+                || invitation.invitees.len() >= MAX_GROUP_MEMBERS
+                || invitation.in_flight.len() >= MAX_GROUP_MEMBERS
+                || invitation
+                    .invitees
+                    .iter()
+                    .chain(&invitation.in_flight)
+                    .any(|invitee| {
+                        invitee.identity.len() != IDENTITY_KEY_BYTES
+                            || invitee.join_material.is_empty()
+                            || invitee.join_material.len() > MAX_MLS_OBJECT_BYTES
+                    })
+                || invitation.unreleased_item_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        })
         || state.group_invites.len() > 16
         || state.group_invite_joins.len() > 64
         || state.group_invites.iter().any(|invite| {
             invite.ticket.is_empty()
-                || invite.ticket.len() > 4096
+                || invite.ticket.len() > MAX_GROUP_INVITE_TICKET_BYTES
                 || invite.inbox_state.is_empty()
                 || invite.inbox_state.len() > 256 * 1024
                 || invite.requests.len() > 128
                 || invite.requests.iter().any(|request| {
                     request.intent.is_empty()
-                        || request.intent.len() > 512
+                        || request.intent.len() > MAX_GROUP_INVITE_INTENT_BYTES
                         || proto::GroupInviteProgress::try_from(request.progress).is_err()
                 })
         })
         || state.group_invite_joins.iter().any(|join| {
             join.ticket.is_empty()
-                || join.ticket.len() > 4096
+                || join.ticket.len() > MAX_GROUP_INVITE_TICKET_BYTES
                 || join.request_id.len() != 32
-                || (join.reply_inbox_state.is_empty() && join.reply_address.len() != 32)
+                || (join.reply_inbox_state.is_empty()
+                    && join.reply_address.len() != IDENTITY_KEY_BYTES)
                 || join.reply_inbox_state.len() > 64 * 1024
-                || !(join.reply_address.is_empty() || join.reply_address.len() == 32)
+                || !(join.reply_address.is_empty()
+                    || join.reply_address.len() == IDENTITY_KEY_BYTES)
                 || (join.reply_inbox_state.is_empty()
                     && matches!(
                         proto::GroupInviteProgress::try_from(join.progress),
@@ -216,11 +263,16 @@ pub(super) fn decode_checkpoint(
             .consumed_pairwise_envelope_hashes
             .iter()
             .any(|hash| hash.len() != 32)
-        || state.retired_pairwise_session_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.blocked_pairwise_members.len() > crate::wire::MAX_BLOCKED_PAIRWISE_MEMBERS
         || state
-            .retired_pairwise_session_ids
+            .blocked_pairwise_members
             .iter()
-            .any(|id| id.is_empty() || id.len() > MAX_STABLE_ID_BYTES)
+            .any(|member| member.len() != MEMBER_ID_BYTES)
+        || state.retired_pairwise_peers.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state
+            .retired_pairwise_peers
+            .iter()
+            .any(|retired| retired.member_id.len() != MEMBER_ID_BYTES)
         || state.deferred_events.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_recoveries.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_recoveries.iter().any(|pending| {

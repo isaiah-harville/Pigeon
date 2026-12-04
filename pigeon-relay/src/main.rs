@@ -15,13 +15,16 @@ mod coordinator;
 mod durable;
 mod group;
 mod invite;
+mod limits;
 mod mailbox;
 mod push;
+mod signing;
 mod socket;
 mod socket_admission;
+mod welcome;
 
 #[cfg(test)]
-mod live_group_socket_tests;
+mod live_socket_tests;
 
 #[tokio::main]
 async fn main() {

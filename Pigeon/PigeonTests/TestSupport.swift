@@ -49,7 +49,11 @@ final class TestBus {
     transport.onConnectivity?()
   }
 
-  func disconnect(_ identity: Data) { online[identity] = nil }
+  /// Takes the transport offline under every address it was connected with.
+  func disconnect(_ identity: Data) {
+    guard let transport = online[identity] else { return }
+    online = online.filter { $0.value !== transport }
+  }
 
   func send(from sender: Data, _ bytes: Data, to recipient: Data?) {
     if let recipient {
@@ -98,29 +102,46 @@ final class InMemoryKeyStore: KeyStore {
   func delete() throws { data = nil }
 }
 
-func randomSeed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
+func randomSeed() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
 
 func launchSession(seed: Data, key: SymmetricKey, file: String, bus: TestBus) throws
   -> SessionManager
 {
-  let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-  let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
+  let identity = try IdentityManager(
+    store: InMemoryKeyStore(seed: seed))
+  let transport = BusTransport(identity: identity.publicKey, bus: bus)
   let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+  manager.useSeededScopedKeys(seed)
   try manager.attachStore(EncryptedStore(key: key, fileName: file))
   bus.connect(manager.myID, transport)
+  bus.connect(try XCTUnwrap(manager.myMailboxAddress), transport)
   return manager
 }
 
-func contactCard(_ manager: SessionManager) throws
-  -> (PigeonIdentityBundle, ContactPrekeyBundles)
-{
-  let card = try XCTUnwrap(manager.myCard)
-  return (
-    card.bundle,
-    ContactPrekeyBundles(
-      chat: try XCTUnwrap(card.prekeyBundle),
-      control: try XCTUnwrap(card.pairwiseControlPrekeyBundle))
-  )
+func contactCard(_ manager: SessionManager) throws -> ContactCard {
+  try XCTUnwrap(manager.myCard)
+}
+
+/// Scoped keys derived from the session seed instead of the shared simulator
+/// Keychain, so two sessions in one test hold distinct MLS keys and a
+/// relaunched session gets its own back.
+struct SeededScopedKeyStores: IdentityKeyStoreFactory {
+  let seed: Data
+
+  func makeStore(account: String) -> any KeyStore {
+    InMemoryKeyStore(seed: Data(SHA256.hash(data: seed + Data(account.utf8))))
+  }
+}
+
+extension SessionManager {
+  /// The id other sessions know this one by.
+  var memberID: Data { myMemberID! }
+
+  func useSeededScopedKeys(_ seed: Data) {
+    makeCoreIdentityProvider = { identity in
+      CoreIdentityProvider(rootIdentity: identity, storeFactory: SeededScopedKeyStores(seed: seed))
+    }
+  }
 }
 
 func wipeStoreFamily(_ store: EncryptedStore) {

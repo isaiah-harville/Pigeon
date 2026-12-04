@@ -1,45 +1,50 @@
 use std::sync::{Arc, Mutex};
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use pigeon_core::{wire_proto, ClientCommand, GroupInviteTicket};
+use pigeon_core::{
+    wire_proto, ClientCommand, GroupInviteTicket, Signature, SigningKeypair, SigningPublicKey,
+};
 use pigeon_ffi::{
     Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
     PlatformError, PlatformIdentity,
 };
 use prost::Message;
 
-#[derive(Debug)]
 struct TestIdentity {
-    root: SigningKey,
-    mls: SigningKey,
-    capability: SigningKey,
-    recovery: SigningKey,
+    root: SigningKeypair,
+    mls: SigningKeypair,
+    capability: SigningKeypair,
+    recovery: SigningKeypair,
+}
+
+impl std::fmt::Debug for TestIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("TestIdentity")
+    }
 }
 
 impl TestIdentity {
     fn new() -> Self {
         Self {
-            root: SigningKey::from_bytes(&[1; 32]),
-            mls: SigningKey::from_bytes(&[2; 32]),
-            capability: SigningKey::from_bytes(&[3; 32]),
-            recovery: SigningKey::from_bytes(&[4; 32]),
+            root: SigningKeypair::from_seed(&[1; 32]),
+            mls: SigningKeypair::from_seed(&[2; 32]),
+            capability: SigningKeypair::from_seed(&[3; 32]),
+            recovery: SigningKeypair::from_seed(&[4; 32]),
         }
     }
 
-    fn key(&self, purpose: &IdentityPurposeRequest) -> &SigningKey {
+    fn key(&self, purpose: &IdentityPurposeRequest) -> &SigningKeypair {
         match purpose.kind {
-            IdentityPurposeKind::Root => &self.root,
-            IdentityPurposeKind::Mls => &self.mls,
-            IdentityPurposeKind::Relay => &self.root,
+            IdentityPurposeKind::Root | IdentityPurposeKind::Relay => &self.root,
             IdentityPurposeKind::GroupCapability => &self.capability,
             IdentityPurposeKind::GroupRecovery => &self.recovery,
+            IdentityPurposeKind::Mls => &self.mls,
         }
     }
 }
 
 impl PlatformIdentity for TestIdentity {
     fn ensure_public_key(&self, purpose: IdentityPurposeRequest) -> Result<Vec<u8>, PlatformError> {
-        Ok(self.key(&purpose).verifying_key().to_bytes().to_vec())
+        Ok(self.key(&purpose).public_key().to_vec())
     }
 
     fn sign(
@@ -47,8 +52,12 @@ impl PlatformIdentity for TestIdentity {
         purpose: IdentityPurposeRequest,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PlatformError> {
-        Ok(self.key(&purpose).sign(&message).to_bytes().to_vec())
+        Ok(self.key(&purpose).sign(&message).to_vec())
     }
+}
+
+fn public_key(byte: u8) -> SigningPublicKey {
+    SigningKeypair::from_seed(&[byte; 32]).public_key()
 }
 
 #[derive(Debug, Default)]
@@ -83,9 +92,9 @@ fn create_group() -> ClientCommand {
     ClientCommand::create_group(
         "ffi-create",
         "Birds",
-        vec![[8; 32], [9; 32]],
+        vec![public_key(8), public_key(9)],
         "https://relay.example",
-        SigningKey::from_bytes(&[10; 32]).verifying_key().to_bytes(),
+        public_key(10),
         false,
     )
     .unwrap()
@@ -156,7 +165,7 @@ fn invite_mailbox_challenge_uses_the_checkpointed_ephemeral_key() {
         "Birds",
         vec![],
         "wss://relay.example",
-        SigningKey::from_bytes(&[10; 32]).verifying_key().to_bytes(),
+        public_key(10),
         false,
     )
     .unwrap();
@@ -167,7 +176,7 @@ fn invite_mailbox_challenge_uses_the_checkpointed_ephemeral_key() {
         .group_id
         .clone();
     let command = wire_proto::ClientCommand {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         command_id: "invite".into(),
         body: Some(wire_proto::client_command::Body::CreateGroupInvite(
             wire_proto::CreateGroupInvite {
@@ -187,9 +196,11 @@ fn invite_mailbox_challenge_uses_the_checkpointed_ephemeral_key() {
     let signature = client
         .sign_group_invite_mailbox_challenge(address.to_vec(), nonce.to_vec())
         .unwrap();
-    VerifyingKey::from_bytes(&address)
-        .unwrap()
-        .verify(&nonce, &Signature::from_slice(&signature).unwrap())
+    address
+        .verify(
+            &pigeon_core::mailbox_challenge_transcript(&nonce),
+            &Signature::from_bytes(&signature).unwrap(),
+        )
         .unwrap();
 
     let restored = FfiClient::new(Arc::new(TestIdentity::new()), store).unwrap();

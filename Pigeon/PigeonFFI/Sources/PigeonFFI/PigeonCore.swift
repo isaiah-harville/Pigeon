@@ -4,8 +4,8 @@
 //
 //  A thin ergonomic layer over the generated UniFFI bindings (Generated/). The
 //  generated types are already usable; this facade gives the app typed,
-//  transport-neutral commands, events, snapshots, and verified public bundles.
-//  Ratchet and MLS objects are intentionally not exposed to Swift.
+//  transport-neutral commands, events, snapshots, and contact cards. MLS
+//  objects are intentionally not exposed to Swift.
 //
 
 import Foundation
@@ -24,119 +24,34 @@ extension FfiClient {
   }
 }
 
-/// A device's public identity: its Ed25519 identity key, its Olm Curve25519
-/// identity key, and the binding signature — the QR payload. Decoding verifies
-/// the binding, so a value of this type is always authentic (the Curve key is
-/// genuinely bound to the Ed25519 identity). Replaces the Swift
-/// `PigeonCrypto.IdentityBundle`.
-public struct PigeonIdentityBundle: Equatable, Sendable {
-  /// The protobuf encoding, as transported in the QR card and persisted.
+/// A version 4 contact card: the QR or link payload that names its owner by
+/// member id. It is unsigned, so every field is a hint until the owner's root
+/// key arrives in the chat and the core checks it hashes to `memberID`.
+public struct PigeonContactCard: Equatable, Sendable {
+  /// The protobuf encoding, as transported in the QR code and persisted.
   public let encoded: Data
-  /// Ed25519 identity public key (32 bytes) — the safety-number root / contact id.
-  public let identityKey: Data
-  /// Olm Curve25519 identity public key (32 bytes).
-  public let curveIdentityKey: Data
+  /// SHA-384 member id of the owner's ML-DSA-65 root key (48 bytes).
+  public let memberID: Data
+  /// The owner's 32-byte relay mailbox address.
+  public let mailboxAddress: Data
+  public let name: String
+  public let relayURLs: [String]
 
-  /// Decodes **and verifies** a protobuf identity bundle. Throws if it is
-  /// malformed or its binding signature does not verify.
+  /// Decodes a card. A card from before post-quantum Pigeon throws
+  /// `PigeonError.LegacyContactCard`.
   public init(decoding data: Data) throws {
-    let view = try parseIdentityBundle(encoded: data)
+    let view = try parseContactCard(encoded: data)
     self.encoded = Data(data)
-    self.identityKey = view.identityKey
-    self.curveIdentityKey = view.curveIdentityKey
+    self.memberID = view.memberId
+    self.mailboxAddress = view.mailboxAddress
+    self.name = view.name
+    self.relayURLs = view.relayUrls
   }
-}
 
-/// The schema-defined contact-card payload used by QR/paste exchange.
-public struct PigeonContactCardPayload: Equatable, Sendable {
-  public var version: UInt32
-  public var identityBundle: Data
-  public var name: String
-  public var relayURLs: [String]
-  public var relaySignature: Data
-  public var prekeyBundle: Data
-  public var pairwiseControlPrekeyBundle: Data
-
-  public init(
-    version: UInt32,
-    identityBundle: Data,
-    name: String,
-    relayURLs: [String],
-    relaySignature: Data,
-    prekeyBundle: Data,
-    pairwiseControlPrekeyBundle: Data = Data()
-  ) {
-    self.version = version
-    self.identityBundle = identityBundle
-    self.name = name
-    self.relayURLs = relayURLs
-    self.relaySignature = relaySignature
-    self.prekeyBundle = prekeyBundle
-    self.pairwiseControlPrekeyBundle = pairwiseControlPrekeyBundle
-  }
-}
-
-public enum PigeonWireError: Error, Equatable, Sendable {
-  case missingIdentity
-}
-
-public func encodeContactCardPayload(_ payload: PigeonContactCardPayload) throws -> Data {
-  var card = Pigeon_Wire_V1_ContactCard()
-  card.version = payload.version
-  card.identity = try Pigeon_Wire_V1_IdentityBundle(serializedBytes: payload.identityBundle)
-  card.name = payload.name
-  card.relayUrls = payload.relayURLs
-  card.relaySignature = payload.relaySignature
-  card.prekeyBundle = payload.prekeyBundle
-  card.pairwiseControlPrekeyBundle = payload.pairwiseControlPrekeyBundle
-  return try card.serializedData()
-}
-
-public func decodeContactCardPayload(_ data: Data) throws -> PigeonContactCardPayload {
-  let card = try Pigeon_Wire_V1_ContactCard(serializedBytes: data)
-  guard card.hasIdentity else {
-    throw PigeonWireError.missingIdentity
-  }
-  return try PigeonContactCardPayload(
-    version: card.version,
-    identityBundle: card.identity.serializedData(),
-    name: card.name,
-    relayURLs: card.relayUrls,
-    relaySignature: card.relaySignature,
-    prekeyBundle: card.prekeyBundle,
-    pairwiseControlPrekeyBundle: card.pairwiseControlPrekeyBundle
-  )
-}
-
-/// A published prekey bundle (identity + one signed Curve25519 prekey) a peer
-/// uses to open a session asynchronously. Decoding verifies the identity binding
-/// and the prekey signature. Replaces the Swift `PigeonCrypto.X3DHPrekeyBundle`.
-public struct PigeonPrekeyBundle: Equatable, Sendable {
-  /// The full encoding, as transported in the QR card and persisted.
-  public let encoded: Data
-  /// The verified identity bundle embedded in this prekey bundle.
-  public let identityBundle: PigeonIdentityBundle
-  /// Ed25519 identity public key (32 bytes) the bundle is bound to.
-  public let identityKey: Data
-  /// Olm Curve25519 identity public key (32 bytes).
-  public let curveIdentityKey: Data
-  /// The Curve25519 prekey public key (32 bytes).
-  public let prekey: Data
-  /// `true` if the prekey is a (replay-defended) one-time key, `false` if the
-  /// long-lived fallback (signed) prekey.
-  public let oneTime: Bool
-
-  /// Decodes **and verifies** a prekey bundle (binding + prekey signature).
-  /// Throws if malformed or any signature does not verify.
-  public init(decoding data: Data) throws {
-    let view = try parsePrekeyBundle(encoded: data)
-    let proto = try Pigeon_Wire_V1_PrekeyBundle(serializedBytes: data)
-    guard proto.hasIdentity else { throw PigeonWireError.missingIdentity }
-    self.encoded = Data(data)
-    self.identityBundle = try PigeonIdentityBundle(decoding: proto.identity.serializedData())
-    self.identityKey = view.identityKey
-    self.curveIdentityKey = view.curveIdentityKey
-    self.prekey = view.prekey
-    self.oneTime = view.oneTime
+  /// This device's own card for its ML-DSA-65 root public key.
+  public init(rootPublicKey: Data, name: String, relayURLs: [String]) throws {
+    try self.init(
+      decoding: encodeContactCard(
+        rootPublicKey: rootPublicKey, name: name, relayUrls: relayURLs))
   }
 }

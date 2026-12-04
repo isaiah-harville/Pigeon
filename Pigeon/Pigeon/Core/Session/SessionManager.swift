@@ -69,7 +69,6 @@ final class SessionManager {
   var groupRelayCapacityLimited: Set<Data> = []
   var groupConversations: [Data: GroupConversation] = [:]
   var coreSnapshotGeneration: UInt64 = 0
-  var pairwisePrekeyBundleBytes: Data?
   var meshedPairwiseOutboundIDs: Set<String> = []
   @ObservationIgnored var groupAcknowledgementFlushes: [Data: Task<Void, Never>] = [:]
 
@@ -93,10 +92,8 @@ final class SessionManager {
       self.relay = nil
     } else {
       let connectivityEnabled = ConnectivitySettings.isEnabled
-      let mailboxHex = identity.publicKey.rawRepresentation.hexEncoded
       let relay = RelayTransport(
-        mailboxHex: mailboxHex, enabled: connectivityEnabled
-      ) { [identity] nonce in try? identity.sign(nonce) }
+        mailbox: Self.mailboxOwner(identity), enabled: connectivityEnabled)
       self.mesh = MeshService(
         transport: CompositeTransport([
           PeerTransport(enabled: connectivityEnabled),
@@ -126,6 +123,18 @@ final class SessionManager {
     self.mesh.onConnectivity = { [weak self] in self?.flushOnConnectivity() }
   }
 
+  /// Signs with the ML-DSA-65 root directly, not through the core client: a
+  /// cold relaunch while locked must authenticate before the vault, and so
+  /// the core, can load. The root seed's accessibility follows Background
+  /// Delivery, like every key on the locked receive path.
+  private static func mailboxOwner(_ identity: IdentityManager) -> RelayTransport.MailboxOwner? {
+    let publicKey = identity.publicKey
+    guard let address = try? mailboxAddress(publicKey: publicKey) else { return nil }
+    return RelayTransport.MailboxOwner(address: address, publicKey: publicKey) { transcript in
+      try? identity.sign(transcript)
+    }
+  }
+
   func attachStore(_ store: EncryptedStore) throws {
     let resumeMove = try makeSourceMoveJournal().requiresSourceFreeze(identity: identity)
     if resumeMove {
@@ -133,7 +142,7 @@ final class SessionManager {
       mesh.setConnectivityEnabled(false)
       groupInviteRelay.disconnect()
     }
-    let loaded = try loadCore(store, allowMutations: !resumeMove)
+    let loaded = try loadCore(store)
     let coreClient = loaded.client
     let coreSnapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(coreSnapshot)
@@ -190,7 +199,7 @@ final class SessionManager {
       transmit(message, to: contact)
     } else {
       note(.messageQueued)
-      note(.missingPrekey)
+      note(.coreUnavailable)
     }
   }
 
@@ -211,7 +220,7 @@ final class SessionManager {
 }
 
 extension SessionManager {
-  private func loadCore(_ store: EncryptedStore, allowMutations: Bool) throws -> (
+  private func loadCore(_ store: EncryptedStore) throws -> (
     state: SessionPersistence.Loaded, client: PigeonCoreClient
   ) {
     let loaded = try persistence.attach(store)
@@ -228,11 +237,13 @@ extension SessionManager {
     }
     let coreClient = try PigeonCoreClient(
       identity: coreIdentityProvider, store: coreCheckpointStore)
-    if allowMutations {
-      try migrateLegacyPairwiseStateIfNeeded(loaded.legacyPairwiseMigration, into: coreClient)
+    if existingCheckpoint == nil {
+      // The first unlock writes the core checkpoint, so a store that cannot
+      // persist fails here, before the session unlocks, and an identity move
+      // always has a checkpoint to carry.
       _ = try coreClient.execute(
         PigeonCoreCommand(
-          id: "ensure-pairwise-account-v1", body: .ensurePairwiseAccount))
+          id: "create-checkpoint-v1", body: .acknowledgeEffects(PigeonAcknowledgeEffects())))
     }
     self.coreIdentityProvider = coreIdentityProvider
     self.coreCheckpointStore = coreCheckpointStore
@@ -256,7 +267,7 @@ extension SessionManager {
         sha256: checkpoint.sha256)
       return try IdentityMoveArchive(
         transferID: transferID,
-        rootSeed: identity.identitySeed,
+        rootSeed: identity.rootSeed,
         scopedKeySeeds: CoreIdentityProvider.exportStoredScopedKeys(),
         checkpoint: persisted,
         appState: persistence.exportIdentityMoveState(),

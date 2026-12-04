@@ -15,6 +15,19 @@ final class MailboxSpoolTests: XCTestCase {
     try? FileManager.default.removeItem(at: directory)
   }
 
+  func testRemovingAllEntriesEmptiesTheSpoolAndItStillAcceptsNewOnes() throws {
+    let spool = MailboxSpool(directory: directory)
+    XCTAssertNoThrow(try spool.removeAll())
+    try spool.store(Data([1]))
+    try spool.store(Data([2]))
+
+    try spool.removeAll()
+
+    XCTAssertTrue(try spool.entries().isEmpty)
+    try spool.store(Data([3]))
+    XCTAssertEqual(try spool.entries().map(\.data), [Data([3])])
+  }
+
   func testEntriesDrainInArrivalOrderAndDuplicatesCollapse() throws {
     let spool = MailboxSpool(directory: directory)
     try spool.store(Data([2]), receivedAt: Date(timeIntervalSince1970: 20))

@@ -3,13 +3,14 @@
 FROM rust:1.100.0-slim-bookworm AS build
 WORKDIR /src
 
-# A blind mailbox does not need to be large or fast; optimize the standalone
-# Docker build for size. These replace Cargo.toml profile settings so the relay
-# can also live cleanly inside the repository workspace.
+# Optimize for speed: ML-DSA-65 verification is the relay's main CPU cost, and
+# a size build ("z") runs it at about a third of the speed. These replace
+# Cargo.toml profile settings so the relay can also live cleanly inside the
+# repository workspace.
 ENV CARGO_PROFILE_RELEASE_STRIP=true \
     CARGO_PROFILE_RELEASE_LTO=true \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
-    CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
+    CARGO_PROFILE_RELEASE_OPT_LEVEL=3 \
     CARGO_PROFILE_RELEASE_PANIC=abort
 
 COPY Cargo.toml Cargo.lock ./

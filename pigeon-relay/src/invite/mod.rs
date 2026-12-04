@@ -13,9 +13,10 @@ use crate::mailbox::store::{has_room_for, Subscriber};
 #[cfg(test)]
 mod tests;
 
-const DATABASE: &str = "invites.sqlite3";
-const SCHEMA_VERSION: i64 = 1;
-const SCHEMA: &str = "
+pub(crate) const INVITE_DATABASE: &str = "invites.sqlite3";
+/// Version 2 is the post-quantum cutover (see `durable::cutover`).
+pub(crate) const INVITE_SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA: &str = "
     CREATE TABLE envelopes (
         id BLOB PRIMARY KEY NOT NULL,
         mailbox BLOB NOT NULL,
@@ -162,8 +163,8 @@ impl Service {
 
 impl Store {
     pub fn open(dir: &Path, config: Config, now: u64) -> Result<Self, DurableError> {
-        let mut connection = durable::open(&dir.join(DATABASE))?;
-        durable::migrate(&mut connection, SCHEMA, SCHEMA_VERSION)?;
+        let mut connection = durable::open(&dir.join(INVITE_DATABASE))?;
+        durable::migrate(&mut connection, SCHEMA, INVITE_SCHEMA_VERSION)?;
         let mut store = Self {
             connection,
             config,

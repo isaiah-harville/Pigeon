@@ -44,6 +44,7 @@ public enum PigeonCoreRelayAction: Equatable, Sendable {
   case control(PigeonGroupRelayControl)
   case coordinatorSubmission(PigeonGroupCoordinatorSubmission)
   case coordinatorFetch(PigeonGroupCoordinatorFetch)
+  case welcomeDeposit(PigeonGroupWelcomeDeposit)
 }
 
 public struct PigeonGroupRelayAppend: Equatable, Sendable {
@@ -182,13 +183,13 @@ extension PigeonApplyInbound {
     guard receipt.coordinationID.count == 32,
       receipt.priorReceiptHash.count == 32,
       receipt.entryHash.count == 32,
-      receipt.signature.count == 64,
+      receipt.signature.count == pigeonSignatureBytes,
       !candidate.isEmpty
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
     var wireReceipt = Pigeon_Wire_V1_CoordinatorReceipt()
-    wireReceipt.version = 1
+    wireReceipt.version = pigeonCoreProtocolVersion
     wireReceipt.coordinationID = receipt.coordinationID
     wireReceipt.sequence = receipt.sequence
     wireReceipt.priorReceiptHash = receipt.priorReceiptHash

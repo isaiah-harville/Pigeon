@@ -2,8 +2,42 @@
 
 ## Unreleased
 
+This is the post-quantum release. Every asymmetric primitive Pigeon controls is
+now ML-KEM-768 or ML-DSA-65, with no classical component
+([ADR 0002](docs/adr/0002-post-quantum-only-asymmetric-cryptography.md)). It is
+a clean break: nothing in it talks to an earlier app, terminal client, or relay.
+
+### Breaking
+
+- Every chat, 1:1 or group, is an MLS group on the post-quantum ciphersuite `0x0051` (ML-KEM-768, ML-DSA-65, AES-256-GCM). A 1:1 chat is a group of two, opened with a KeyPackage and a Welcome, so the person whose card you scanned must come online once before your first message goes out. Olm and `vodozemac` are gone ([ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)).
+- Identity, MLS, group capability, recovery, and coordinator keys are ML-DSA-65. Safety numbers are derived from the two SHA-384 member ids, so every contact must compare safety numbers again.
+- Contact cards are version 4: a member id, a mailbox address, a name, and relay URLs, about 132 bytes. Older cards are refused with a request to share the card again.
+- Relay mailbox addresses are the SHA-256 of `pigeon/mailbox-address/v1` and the ML-DSA-65 public key. Relay mailbox protocol 5 and group relay protocol 9 are the only versions a relay accepts.
+- Moving an identity to a new phone uses ML-KEM-768. Both phones need this release.
+- The terminal client's vault is format 2. A format 1 vault is refused; create a new identity with `pigeon init`.
+
+### Added
+
+- On first launch after the update, an iPhone with a classical identity shows a full-screen notice before anything else runs. It lists what is erased (contacts, chats, history, groups, display name) and what is kept (relay list, app settings). The reset runs only after **Create New Identity**, a second confirmation, and device-owner authentication. **Not Now** pauses with nothing deleted.
+- A group's Welcome is stored once on the group relay as a Welcome drop, and each new member gets a small notice to fetch it ([ADR 0005](docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)). Groups of 13 or more can form over relays, and people who join through an invite link join.
+- `deny.toml` bans classical asymmetric crates as direct dependencies, and `scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and `P256`. Both run in `scripts/check.sh` and CI.
+
+### Changed
+
+- The terminal client connects to relays only over the hybrid post-quantum TLS group `X25519MLKEM768`.
+- Messages are larger: a short text is about 3.4 KB in a 1:1 chat and 5.5 KB in a group, and a 128-member group's Welcome is about 2.6 MB.
+- An owner can create a group alone and add members later.
+
+### For relay operators
+
+- Deploy the new relay together with the app and terminal client release. On first start it deletes every row an Ed25519 key bound (group registrations, retirement records, coordinator logs, queued pairwise and invite envelopes) and logs only the count. Back up the state directory first if you want a copy.
+- Replace `PIGEON_COORDINATOR_SIGNING_SEED_HEX` with a new `PIGEON_COORDINATOR_MLDSA65_SEED_HEX` from `openssl rand -hex 32`. The relay refuses to start while the old variable is set. Never reuse the old seed.
+- Configure your TLS proxy to negotiate `X25519MLKEM768`, or the terminal client cannot connect. See [Host a Relay](docs/host-a-relay.md).
+- New settings: `PIGEON_RELAY_MAX_INBOUND_BYTES` bounds memory for large authenticated group frames, and the `PIGEON_WELCOME_DROP_*` variables bound Welcome drops. `PIGEON_INVITE_MAX_ENTRY_BYTES` defaults to 87,384 bytes to fit post-quantum join material.
+
 ### Fixed
 
+- In the `pigeon` terminal client, `✓` appears only once the relay has stored a message. Before, a message was marked `✓` as soon as it was queued, even with no relay reachable.
 - Group invites reach relays whose address uses capital letters (`WSS://`) or carries a query (`wss://relay.example/?v=1`). Group messages already used such relays, but invites to them were dropped, so join requests never arrived. Group relays from peers must now use TLS: a group's `ws://` or `http://` relay is ignored instead of carrying group traffic in plaintext.
 
 ## [1.5.2] - 2026-11-26 (beta)

@@ -18,16 +18,16 @@ pigeon-mesh = { version = "=0.3.0", path = "../pigeon-mesh" }
 prost.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "time", "signal"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
-# tokio-tungstenite enables no rustls crypto backend; select ring (the backend
-# the relay already uses) explicitly so a standalone build can make TLS calls.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# tokio-tungstenite enables no rustls crypto backend. aws-lc-rs is the one
+# rustls provider with the hybrid X25519MLKEM768 group, the only key exchange
+# `src/tls.rs` offers (ADR 0002).
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true
 hex.workspace = true
 sha2.workspace = true
-ed25519-dalek.workspace = true
 getrandom.workspace = true
 zeroize.workspace = true
 clap = { version = "4", features = ["derive", "env"] }

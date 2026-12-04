@@ -18,23 +18,24 @@ final class SessionCoreIntegrationTests: XCTestCase {
     try fixture.manager.attachStore(fixture.store)
 
     XCTAssertTrue(fixture.manager.isUnlocked)
-    XCTAssertEqual(try fixture.manager.coreClient?.checkpointGeneration(), 1)
-    XCTAssertEqual(fixture.manager.coreSnapshotGeneration, 1)
+    XCTAssertNotNil(fixture.manager.coreClient)
+    XCTAssertEqual(
+      try fixture.manager.coreClient?.checkpointGeneration(),
+      fixture.manager.coreSnapshotGeneration)
     XCTAssertEqual(fixture.manager.groups, [])
-    XCTAssertFalse(
-      try XCTUnwrap(fixture.manager.coreClient?.stateSnapshot())
-        .pairwisePrekeyBundle.isEmpty)
   }
 
-  func testShareCardUsesOneCoreOwnedPairwiseIdentity() throws {
+  func testShareCardNamesThisDeviceByItsCoreRootKey() throws {
     let fixture = try makeFixture()
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
+    let root = fixture.manager.identity.publicKey
 
     let card = try XCTUnwrap(fixture.manager.myCard)
 
-    XCTAssertEqual(card.prekeyBundle, card.pairwiseControlPrekeyBundle)
-    XCTAssertEqual(card.bundle.curveIdentityKey, card.prekeyBundle?.curveIdentityKey)
+    XCTAssertEqual(card.memberID, try memberId(rootPublicKey: root))
+    XCTAssertEqual(card.mailboxAddress, try mailboxAddress(publicKey: root))
+    XCTAssertEqual(ContactCard(scanned: card.encoded()), card)
   }
 
   func testForegroundDuringIdentityMoveDoesNotPoisonSession() throws {
@@ -81,7 +82,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     XCTAssertThrowsError(
       try restored.executeCore(
         PigeonCoreCommand(
-          id: "must-not-advance", body: .ensurePairwiseAccount)))
+          id: "must-not-advance", body: .flushGroupAcknowledgements(groupID: nil))))
 
     try journal.cancelBeforeRetirement(identity: fixture.manager.identity)
     restored.cancelIdentityMove()
@@ -261,12 +262,12 @@ final class SessionCoreIntegrationTests: XCTestCase {
     let initialGeneration = try fixture.manager.coreClient?.checkpointGeneration()
     let peer = try makeCorePeer(seedByte: 31)
     fixture.manager.contacts = [
-      Contact(bundle: peer.bundle, displayName: "Peer", verifiedInPerson: true)
+      Contact(card: peer.card.card, displayName: "Peer", verifiedInPerson: true)
     ]
     let envelope = SessionEnvelope(
       type: .pairwise,
-      sender: peer.bundle.identityKey,
-      recipient: fixture.manager.myID,
+      sender: Data(repeating: 9, count: 32),
+      recipient: try XCTUnwrap(fixture.manager.myMailboxAddress),
       payload: Data("malformed pairwise ciphertext".utf8))
 
     let disposition = fixture.manager.handleInbound(envelope.encoded(), channel: .bluetooth)
@@ -324,7 +325,7 @@ extension SessionCoreIntegrationTests {
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 61)
-    let contact = Contact(bundle: peer.bundle, displayName: "Peer", verifiedInPerson: true)
+    let contact = Contact(card: peer.card.card, displayName: "Peer", verifiedInPerson: true)
     fixture.manager.contacts = [contact]
     let contactID = contact.id
     var message = ChatMessage(mine: true, text: "hello", pending: true)
@@ -335,7 +336,8 @@ extension SessionCoreIntegrationTests {
       id: "direct-ack-event",
       body: .directApplicationReceived(
         PigeonDirectApplicationReceivedEvent(
-          senderIdentity: contactID,
+          senderIdentity: peer.identity.rootPublicKey,
+          senderMemberID: contactID,
           application: PigeonDirectApplication(
             id: "22222222-2222-2222-2222-222222222222",
             body: .acknowledgement(messageID: message.id.uuidString)))))

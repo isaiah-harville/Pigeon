@@ -97,7 +97,7 @@ struct MenuView: View {
     HStack(spacing: 14) {
       Avatar(
         mark: .initials(session.myName),
-        seed: identity.publicKey.rawRepresentation,
+        seed: identity.publicKey,
         size: 56)
       VStack(alignment: .leading, spacing: 2) {
         Text(session.myName.isEmpty ? "You" : session.myName)

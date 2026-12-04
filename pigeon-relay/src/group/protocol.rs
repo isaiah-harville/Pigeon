@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
-use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::coordinator::protocol::{CandidateWire, ReceiptWire};
 use crate::group::store::{CapabilityRegistration, GroupCapability, GroupRegistration, StoreError};
+use crate::signing::{PublicKey, Signature, PUBLIC_KEY_BYTES};
 
-pub const GROUP_PROTOCOL_VERSION: u32 = 7;
-pub const MAX_GROUP_FRAME_BYTES: usize = 2 * 1024 * 1024;
+pub const GROUP_PROTOCOL_VERSION: u32 = 9;
 pub const GROUP_REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v2";
 pub const GROUP_CHALLENGE_DOMAIN: &[u8] = b"pigeon.relay.group.challenge.v2";
 pub const GROUP_ADMISSION_DOMAIN: &[u8] = b"pigeon.relay.group.admission.v1";
@@ -79,6 +76,14 @@ pub enum GroupClientMsg {
     CoordinatorFetch {
         after_sequence: u64,
     },
+    DepositWelcome {
+        locator: String,
+        welcome: String,
+        readers: u32,
+    },
+    FetchWelcome {
+        locator: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -119,6 +124,16 @@ pub enum GroupServerMsg {
     },
     CoordinatorCandidates {
         candidates: Vec<CandidateWire>,
+    },
+    WelcomeDeposited {
+        locator: String,
+    },
+    WelcomeDrop {
+        locator: String,
+        welcome: String,
+    },
+    WelcomeMissing {
+        locator: String,
     },
 }
 
@@ -177,7 +192,7 @@ pub fn verify_registration(
         .iter()
         .map(decode_capability)
         .collect::<Result<Vec<_>, _>>()?;
-    let permanent_controller_public_key = decode_fixed(permanent_controller_public_key)?;
+    let permanent_controller_public_key = decode_public_key(permanent_controller_public_key)?;
     if !capabilities.iter().any(|capability| {
         capability.can_control && capability.public_key == permanent_controller_public_key
     }) {
@@ -193,10 +208,7 @@ pub fn verify_registration(
     let valid_signers = capabilities
         .iter()
         .filter(|capability| capability.can_control)
-        .filter(|capability| {
-            VerifyingKey::from_bytes(&capability.public_key)
-                .is_ok_and(|key| key.verify_strict(&transcript, &signature).is_ok())
-        })
+        .filter(|capability| capability.public_key.verify(&transcript, &signature))
         .count();
     if valid_signers != 1 {
         return Err(StoreError::Unauthorized);
@@ -210,32 +222,33 @@ pub fn verify_registration(
 }
 
 pub fn verify_challenge(capability: &GroupCapability, nonce: &[u8; 32], signature: &str) -> bool {
-    let Ok(key) = VerifyingKey::from_bytes(&capability.public_key) else {
-        return false;
-    };
-    let Ok(signature) = decode_signature(signature) else {
-        return false;
-    };
-    key.verify_strict(&challenge_transcript(capability, nonce), &signature)
-        .is_ok()
+    decode_signature(signature).is_ok_and(|signature| {
+        capability
+            .public_key
+            .verify(&challenge_transcript(capability, nonce), &signature)
+    })
 }
 
 pub fn registration_transcript(
     coordination_id: [u8; 32],
     authorization_generation: u64,
-    permanent_controller_public_key: [u8; 32],
+    permanent_controller_public_key: PublicKey,
     capabilities: &[CapabilityRegistration],
 ) -> Vec<u8> {
-    let mut transcript =
-        Vec::with_capacity(GROUP_REGISTRATION_DOMAIN.len() + 76 + capabilities.len() * 67);
+    let mut transcript = Vec::with_capacity(
+        GROUP_REGISTRATION_DOMAIN.len()
+            + 44
+            + PUBLIC_KEY_BYTES
+            + capabilities.len() * (35 + PUBLIC_KEY_BYTES),
+    );
     transcript.extend_from_slice(GROUP_REGISTRATION_DOMAIN);
     transcript.extend_from_slice(&coordination_id);
     transcript.extend_from_slice(&authorization_generation.to_be_bytes());
-    transcript.extend_from_slice(&permanent_controller_public_key);
+    transcript.extend_from_slice(permanent_controller_public_key.as_bytes());
     transcript.extend_from_slice(&(capabilities.len() as u32).to_be_bytes());
     for capability in capabilities {
         transcript.extend_from_slice(&capability.capability_id);
-        transcript.extend_from_slice(&capability.public_key);
+        transcript.extend_from_slice(capability.public_key.as_bytes());
         transcript.push(capability.can_append.into());
         transcript.push(capability.can_read.into());
         transcript.push(capability.can_control.into());
@@ -274,9 +287,8 @@ pub fn challenge_transcript(capability: &GroupCapability, nonce: &[u8; 32]) -> V
 pub fn decode_capability(
     capability: &CapabilityWire,
 ) -> Result<CapabilityRegistration, StoreError> {
-    let public_key = decode_fixed(&capability.public_key)?;
+    let public_key = decode_public_key(&capability.public_key)?;
     let capability_id = decode_fixed(&capability.capability_id)?;
-    VerifyingKey::from_bytes(&public_key).map_err(|_| StoreError::InvalidRegistration)?;
     Ok(CapabilityRegistration {
         capability_id,
         public_key,
@@ -293,8 +305,10 @@ pub fn decode_group_capability(
     Ok((decode_fixed(coordination_id)?, decode_fixed(capability_id)?))
 }
 
-pub fn decode_public_key(encoded: &str) -> Result<[u8; 32], StoreError> {
-    decode_fixed(encoded)
+/// Anything but an ML-DSA-65 key, including a 32-byte Ed25519 key, is an
+/// invalid registration.
+pub fn decode_public_key(encoded: &str) -> Result<PublicKey, StoreError> {
+    PublicKey::from_hex(encoded).ok_or(StoreError::InvalidRegistration)
 }
 
 fn decode_fixed(encoded: &str) -> Result<[u8; 32], StoreError> {
@@ -306,8 +320,5 @@ fn decode_fixed(encoded: &str) -> Result<[u8; 32], StoreError> {
 }
 
 fn decode_signature(encoded: &str) -> Result<Signature, StoreError> {
-    let bytes = B64
-        .decode(encoded)
-        .map_err(|_| StoreError::InvalidRegistration)?;
-    Signature::from_slice(&bytes).map_err(|_| StoreError::InvalidRegistration)
+    Signature::from_base64(encoded).ok_or(StoreError::InvalidRegistration)
 }

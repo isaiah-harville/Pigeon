@@ -4,7 +4,7 @@ use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
 use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
-use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity, Signature};
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -79,13 +79,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .pending_group_leaves
                         .iter()
                         .any(|pending| pending.group_id == stored.group_id),
+                    pending_invitee_identities: self
+                        .state
+                        .pending_group_invitations
+                        .iter()
+                        .filter(|invitation| invitation.group_id == stored.group_id)
+                        .flat_map(|invitation| &invitation.invitees)
+                        .map(|invitee| invitee.identity.clone())
+                        .collect(),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let pairwise_prekey_bundle = pairwise_account(&self.state)?
-            .map(|account| account.signed_prekey_bundle(&self.identity))
-            .transpose()?
-            .map_or_else(Vec::new, |bundle| bundle.encode());
         let pairwise_contacts = self
             .state
             .pairwise_contacts
@@ -95,6 +99,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 relationship: contact.relationship,
                 introduction_received: contact.introduction_received,
                 introduction_sent: contact.introduction_sent,
+                member_id: contact.member_id.clone(),
+                established: !contact.group_id.is_empty(),
             })
             .collect();
         Ok(ClientSnapshot {
@@ -109,7 +115,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .cloned()
                     .collect(),
                 pending_events: self.state.pending_events.clone(),
-                pairwise_prekey_bundle,
                 pairwise_contacts,
                 group_invites: self.group_invite_snapshot()?,
                 group_invite_joins: self.group_invite_join_snapshot()?,
@@ -124,7 +129,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         group_id: crate::GroupId,
         nonce: [u8; 32],
-    ) -> Result<[u8; 64], Error> {
+    ) -> Result<Signature, Error> {
         let stored = self
             .state
             .groups
@@ -164,6 +169,24 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map_err(Error::from)
     }
 
+    /// This client's member id, the commitment its contact card carries.
+    pub fn member_id(&self) -> Result<crate::MemberId, Error> {
+        Ok(crate::MemberId::of(
+            &self.identity.ensure_public_key(IdentityPurpose::Root)?,
+        ))
+    }
+
+    /// This client's encoded contact card, read at its root key's mailbox on
+    /// `relay_urls`.
+    pub fn contact_card(
+        &self,
+        name: impl Into<String>,
+        relay_urls: Vec<String>,
+    ) -> Result<Vec<u8>, Error> {
+        let root = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        Ok(crate::ContactCard::new(&root, name, relay_urls)?.encode())
+    }
+
     pub fn store(&self) -> &S {
         &self.store
     }
@@ -184,9 +207,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 {
                     return Ok(());
                 }
-                let (payload, sender_contact_card, suppress_direct_event) =
-                    self.stage_apply_pairwise_control(inbound, candidate)?;
-                match payload.body.ok_or(Error::MalformedBundle)? {
+                let mut opened = Vec::new();
+                let applied = self.stage_apply_pairwise(inbound, candidate, &mut opened)?;
+                output.outbound.extend(
+                    opened
+                        .into_iter()
+                        .map(|inner| crate::client::OutboundItem { inner }),
+                );
+                let Some(applied) = applied else {
+                    remember_pairwise_envelope(candidate, envelope_hash);
+                    return Ok(());
+                };
+                let contact = candidate.pairwise_contacts[applied.contact].clone();
+                let suppress_direct_event = applied.suppress_direct_event;
+                let sender_contact_card = applied.payload.sender_contact_card;
+                match applied.payload.body.ok_or(Error::MalformedBundle)? {
                     proto::pairwise_payload::Body::DirectApplication(application) => {
                         crate::wire::validate_direct_application(&application)?;
                         if !suppress_direct_event {
@@ -196,11 +231,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                 candidate.pending_outbound.retain(|item| {
                                     item.item_id != ack.message_id
                                         || item.kind != proto::OutboundKind::Pairwise as i32
-                                        || item.destination != payload.sender_identity
+                                        || item.destination != contact.mailbox_address
                                 });
                             }
                             let event_id = direct_application_event_id(
-                                &payload.sender_identity,
+                                &contact.member_id,
                                 &application.application_id,
                             );
                             output.events.push(crate::client::AppEvent {
@@ -209,9 +244,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                     event_id,
                                     body: Some(proto::app_event::Body::DirectApplicationReceived(
                                         proto::DirectApplicationReceived {
-                                            sender_identity: payload.sender_identity,
+                                            sender_identity: contact.identity,
                                             application: Some(application),
                                             sender_contact_card,
+                                            sender_member_id: contact.member_id,
                                         },
                                     )),
                                 },
@@ -237,8 +273,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                 .stage_apply_group_join_material(
                                     command_id, &inner, candidate, output,
                                 ),
-                            proto::OutboundKind::GroupWelcome => self
-                                .stage_apply_group_welcome(command_id, &inner, candidate, output),
+                            proto::OutboundKind::GroupWelcome => {
+                                super::group_welcome::stage_fetch_welcome(
+                                    command_id,
+                                    &inner.payload,
+                                    None,
+                                    candidate,
+                                    output,
+                                )
+                            }
                             proto::OutboundKind::GroupLeaveProposal => self
                                 .stage_apply_group_leave_proposal(
                                     command_id, &inner, candidate, output,
@@ -247,20 +290,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         }?;
                     }
                 }
-                if candidate.consumed_pairwise_envelope_hashes.len()
-                    >= crate::MAX_PENDING_OUTBOUND_ENTRIES
-                {
-                    candidate.consumed_pairwise_envelope_hashes.remove(0);
-                }
-                candidate
-                    .consumed_pairwise_envelope_hashes
-                    .push(envelope_hash);
+                remember_pairwise_envelope(candidate, envelope_hash);
                 Ok(())
             }
             proto::OutboundKind::GroupJoinRequest
             | proto::OutboundKind::GroupJoinMaterial
-            | proto::OutboundKind::GroupWelcome
             | proto::OutboundKind::GroupLeaveProposal => Err(Error::InvalidSignature),
+            proto::OutboundKind::GroupWelcome => {
+                self.stage_apply_group_welcome(command_id, inbound, candidate, output)
+            }
             proto::OutboundKind::GroupMessage => {
                 self.stage_apply_group_message(command_id, inbound, candidate, output)
             }
@@ -329,7 +367,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 /// relay-control replacement is still in flight. The snapshot and the relay
 /// challenge signer must agree on it, or authentication fails until the
 /// replacement lands.
-fn pending_active_capability_id(
+pub(super) fn pending_active_capability_id(
     state: &proto::ClientCheckpoint,
     group_id: crate::GroupId,
 ) -> Option<&[u8]> {
@@ -354,7 +392,7 @@ pub(super) fn is_rejected_sequenced_input(error: &Error) -> bool {
             | Error::UnsupportedVersion { .. }
             | Error::GroupPolicy(_)
             | Error::Mls(_)
-            | Error::Decryption(_)
+            | Error::Decryption
     )
 }
 
@@ -367,41 +405,25 @@ pub(super) fn is_rejected_invite_envelope(error: &Error) -> bool {
             | Error::Serialization
             | Error::ResourceLimit(_)
             | Error::UnsupportedVersion { .. }
-            | Error::Decryption(_)
-            | Error::NotAPreKeyMessage
-            | Error::SessionCreation(_)
+            | Error::Decryption
     )
 }
 
-fn direct_application_event_id(sender_identity: &[u8], application_id: &str) -> String {
-    let mut digest = Sha256::new();
-    digest.update(b"pigeon.direct-application.event.v1\0");
-    digest.update(sender_identity);
-    digest.update(application_id.as_bytes());
-    format!("direct-application:{:x}", digest.finalize())
+fn remember_pairwise_envelope(candidate: &mut proto::ClientCheckpoint, envelope_hash: Vec<u8>) {
+    if candidate.consumed_pairwise_envelope_hashes.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
+        candidate.consumed_pairwise_envelope_hashes.remove(0);
+    }
+    candidate
+        .consumed_pairwise_envelope_hashes
+        .push(envelope_hash);
 }
 
-pub(super) fn pairwise_account(
-    state: &proto::ClientCheckpoint,
-) -> Result<Option<PlatformAccount>, Error> {
-    match (
-        state.pairwise_account_state.is_empty(),
-        state.pairwise_fallback_key.is_empty(),
-    ) {
-        (true, true) => Ok(None),
-        (false, false) => {
-            let fallback_key = state
-                .pairwise_fallback_key
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::Serialization)?;
-            Ok(Some(PlatformAccount::import(
-                &state.pairwise_account_state,
-                fallback_key,
-            )?))
-        }
-        _ => Err(Error::Serialization),
-    }
+fn direct_application_event_id(sender_member_id: &[u8], application_id: &str) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"pigeon.direct-application.event.v2\0");
+    digest.update(sender_member_id);
+    digest.update(application_id.as_bytes());
+    format!("direct-application:{:x}", digest.finalize())
 }
 
 #[cfg(test)]

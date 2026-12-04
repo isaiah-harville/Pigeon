@@ -3,29 +3,32 @@
 
 //! The terminal client's long-term identity and its sealed checkpoint store.
 //!
-//! The Ed25519 root key is Pigeon's identity: the safety-number root, the
-//! signer of Olm's Curve25519 identity binding, and the relay mailbox address.
-//! It lives only inside the passphrase-sealed vault and is handed to
-//! `pigeon-core` through the same `SecureIdentity` boundary the iOS Keychain
-//! implements, so core never sees the seed.
+//! The ML-DSA-65 root key is Pigeon's identity: its digest is the member id,
+//! it signs the MLS leaf key, and it signs relay mailbox challenges. A second
+//! ML-DSA-65 key signs MLS messages in 1:1 chats. Both live only inside the
+//! passphrase-sealed vault and are handed to `pigeon-core` through the same
+//! `SecureIdentity` boundary the iOS Keychain implements, so core never sees
+//! a seed.
 
 use std::sync::Arc;
 
-use ed25519_dalek::{Signer, SigningKey};
 use pigeon_core::{
-    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, StateStore, StorageError,
+    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
+    SigningPublicKey, StateStore, StorageError,
 };
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::vault::{Vault, VaultError};
 
-const IDENTITY_LABEL: &str = "identity";
+const IDENTITY_LABEL: &str = "identity.mldsa65";
+const MLS_IDENTITY_LABEL: &str = "identity.mls.mldsa65";
 const CHECKPOINT_LABEL: &str = "checkpoint";
 
 #[derive(Clone)]
 pub struct CliIdentity {
-    key: Arc<SigningKey>,
+    key: Arc<SigningKeypair>,
+    mls: Arc<SigningKeypair>,
 }
 
 impl std::fmt::Debug for CliIdentity {
@@ -42,60 +45,83 @@ impl CliIdentity {
         if vault.load(IDENTITY_LABEL)?.is_some() {
             return Err(VaultError::AlreadyExists);
         }
-        let mut seed = Zeroizing::new([0u8; 32]);
-        getrandom::getrandom(seed.as_mut()).map_err(|_| VaultError::Kdf)?;
-        vault.store(IDENTITY_LABEL, seed.as_ref())?;
-        Ok(Self::from_seed(&seed))
+        let root = fresh_key(vault, IDENTITY_LABEL)?;
+        let mls = fresh_key(vault, MLS_IDENTITY_LABEL)?;
+        Ok(Self {
+            key: Arc::new(root),
+            mls: Arc::new(mls),
+        })
     }
 
     /// Unseals the identity; this is also the vault's passphrase check.
     pub fn load(vault: &Vault) -> Result<Self, VaultError> {
-        let seed = vault
-            .load(IDENTITY_LABEL)?
-            .ok_or(VaultError::NotInitialized)?;
-        let seed: Zeroizing<[u8; 32]> = Zeroizing::new(
-            seed.as_slice()
-                .try_into()
-                .map_err(|_| VaultError::Corrupt("identity seed length"))?,
-        );
-        Ok(Self::from_seed(&seed))
+        let root = stored_key(vault, IDENTITY_LABEL)?.ok_or(VaultError::NotInitialized)?;
+        let mls = stored_key(vault, MLS_IDENTITY_LABEL)?
+            .ok_or(VaultError::Corrupt("the MLS signing key is missing"))?;
+        Ok(Self {
+            key: Arc::new(root),
+            mls: Arc::new(mls),
+        })
     }
 
-    fn from_seed(seed: &[u8; 32]) -> Self {
-        Self {
-            key: Arc::new(SigningKey::from_bytes(seed)),
-        }
+    pub fn public(&self) -> SigningPublicKey {
+        self.key.public_key()
     }
 
-    pub fn public(&self) -> [u8; 32] {
-        self.key.verifying_key().to_bytes()
+    pub fn sign(&self, message: &[u8]) -> Signature {
+        self.key.sign(message)
     }
 
-    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.key.sign(message).to_bytes()
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8; 32]) -> Signature {
+        self.key.sign_mailbox_challenge(nonce)
     }
 }
 
-/// The root key serves the root and relay purposes, matching the iOS
-/// `CoreIdentityProvider`. MLS and group-scoped keys are not provisioned: the
-/// terminal client does direct messaging only, so group operations fail closed.
+fn fresh_key(vault: &Vault, label: &str) -> Result<SigningKeypair, VaultError> {
+    let mut seed = Zeroizing::new([0u8; 32]);
+    getrandom::getrandom(seed.as_mut()).map_err(|_| VaultError::Kdf)?;
+    vault.store(label, seed.as_ref())?;
+    Ok(SigningKeypair::from_seed(&seed))
+}
+
+fn stored_key(vault: &Vault, label: &str) -> Result<Option<SigningKeypair>, VaultError> {
+    let Some(seed) = vault.load(label)? else {
+        return Ok(None);
+    };
+    let seed: Zeroizing<[u8; 32]> = Zeroizing::new(
+        seed.as_slice()
+            .try_into()
+            .map_err(|_| VaultError::Corrupt("identity seed length"))?,
+    );
+    Ok(Some(SigningKeypair::from_seed(&seed)))
+}
+
+/// The root key serves the root and relay purposes and the MLS key the MLS
+/// purpose, matching the iOS `CoreIdentityProvider`. Group-scoped keys are not
+/// provisioned: the terminal client does direct messaging only, so group
+/// operations fail closed.
 impl SecureIdentity for CliIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
+    fn ensure_public_key(
+        &self,
+        purpose: IdentityPurpose,
+    ) -> Result<SigningPublicKey, IdentityError> {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(self.public()),
+            IdentityPurpose::Mls => Ok(self.mls.public_key()),
             _ => Err(IdentityError::Unavailable),
         }
     }
 
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(CliIdentity::sign(self, message)),
+            IdentityPurpose::Mls => Ok(self.mls.sign(message)),
             _ => Err(IdentityError::Unavailable),
         }
     }
 }
 
-/// Seals the core checkpoint (Olm account, sessions, pending effects) in the
+/// Seals the core checkpoint (MLS chats, pending effects) in the
 /// vault. `replace` returns only after the new generation is durable.
 pub struct SealedCheckpointStore {
     vault: Arc<Vault>,
@@ -163,17 +189,24 @@ mod tests {
     #[test]
     fn identity_persists_and_is_never_replaced() {
         let dir = tempfile::tempdir().unwrap();
-        let public = {
+        let keys = |identity: &CliIdentity| {
+            (
+                identity.ensure_public_key(IdentityPurpose::Root).unwrap(),
+                identity.ensure_public_key(IdentityPurpose::Mls).unwrap(),
+            )
+        };
+        let created = {
             let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
             let identity = CliIdentity::create(&vault).unwrap();
             assert!(matches!(
                 CliIdentity::create(&vault),
                 Err(VaultError::AlreadyExists)
             ));
-            identity.public()
+            keys(&identity)
         };
+        assert_ne!(created.0, created.1, "the MLS key is not the root key");
         let vault = Vault::open(dir.path(), "pw").unwrap();
-        assert_eq!(CliIdentity::load(&vault).unwrap().public(), public);
+        assert_eq!(keys(&CliIdentity::load(&vault).unwrap()), created);
     }
 
     #[test]

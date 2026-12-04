@@ -28,9 +28,9 @@ The repo has the **app** (`Pigeon/`), a five-crate Rust workspace
 bindings and XCFramework. The Xcode project uses file-system-synchronized
 groups (auto-include).
 
-The pairwise messaging core is `pigeon-core`, built on Olm through the audited
-`vodozemac` crate—not a clean-room Noise XX + X3DH + Double Ratchet
-implementation. The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
+The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
+on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
+[ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
 under `proto/pigeon/wire/v1/`. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
@@ -38,10 +38,10 @@ deleted; do not reintroduce it.
 - `Pigeon/` contains the SwiftUI app and Xcode project (`Pigeon/Pigeon.xcodeproj`,
   scheme `Pigeon`). Source lives under `Pigeon/Pigeon/`, split into `Core/`
   (model/logic) and `Features/` (SwiftUI views).
-- `pigeon-core/` is a Rust workspace crate (`AGPL-3.0-only`) — the pairwise
-  messaging core built on Olm/`vodozemac`. It keeps Pigeon's identity binding (a
-  long-term Ed25519 key signs Olm's Curve25519 identity key) on top of Olm's
-  session establishment + Double Ratchet.
+- `pigeon-core/` is a Rust workspace crate (`AGPL-3.0-only`) — the messaging
+  core. It runs 1:1 and group chats as OpenMLS groups and adds Pigeon's root
+  binding to each leaf: the ML-DSA-65 root key, whose SHA-384 member id names
+  the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
 - `pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
   builds the Apple static libs, generates the Swift bindings + protobuf, and
@@ -50,8 +50,7 @@ deleted; do not reintroduce it.
   commit them.
 - `Pigeon/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
-  `PigeonIdentityBundle`, `PigeonPrekeyBundle`, contact-card codec) over the
-  generated bindings.
+  contact-card codec) over the generated bindings.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`AGPL-3.0-only`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
@@ -70,34 +69,20 @@ deleted; do not reintroduce it.
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
 
 
-## vodozemac 0.10 API facts (save future spelunking)
-
-- `SessionConfig::version_2()` does **not** exist — use `SessionConfig::default()` (both sides).
-- `Session::encrypt` returns `Result<OlmMessage, EncryptionError>`; `decrypt(&OlmMessage)`.
-- `Curve25519PublicKey::from_bytes([u8;32])` is **infallible**.
-- `fallback_key()` / `one_time_keys()` return only **unpublished** keys (empty after
-  `mark_keys_as_published()` and after a pickle round-trip) — that's why `Account` stores
-  the fallback public bytes itself and `import()` takes them.
-- ed25519-dalek 2.x: `SigningKey::from_bytes(&[u8;32])`, `verify_strict`. Used `getrandom`
-  (not `rand`) for the seed to dodge the rand_core version skew.
-- Olm message wire encoding lives in `pigeon-core/src/wire.rs`
-  (`encode_olm_message`/`decode_olm_message`, `Initiation::encode/decode`); the
-  FFI just calls `.encode()`/`.decode()` — no hand-rolled bytes in the FFI.
-
-
 ### Repository map (where things live)
 
 App `Core/`:
-- `Core/Identity/` — long-term Ed25519 identity keys (`IdentityKey`), Keychain
-  persistence (`KeychainStore`), `IdentityManager`, fingerprints, and
-  `SafetyNumber` generation.
+- `Core/Identity/` — the ML-DSA-65 root key (`IdentityManager`), purpose-scoped
+  keys (`CoreIdentityProvider`), Keychain persistence (`KeychainStore`), the
+  classical-identity upgrade (`IdentityUpgradeFlow`), the device move over
+  ML-KEM-768 (`IdentityMove*`), and `SafetyNumber` (from member ids).
 - `Core/Session/` — `SessionManager` (`@MainActor @Observable`) is the central
   coordinator: projects transactional core state, manages contacts and
   conversations, and bridges opaque ciphertext to transports. It is split
   across `SessionManager.swift`, `+Messaging.swift`, `+Delivery.swift`,
   `+Reactions.swift`, and `+UI.swift` (UI passthroughs).
-- `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload: identity
-  bundle + display name + advertised relay URLs + relay signature).
+- `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
+  unsigned version 4 card: member id, mailbox address, name, relay URLs).
 - `Core/Transport/` — `Transport` protocol, `CompositeTransport` (mesh + relay),
   `RelayTransport`, `RelaySettings`, `PeerTransport`, `BluetoothConstants`.
 - `Core/Mesh/` — `MeshService` (CoreBluetooth driver feeding `pigeon-mesh` via
@@ -110,9 +95,12 @@ App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`), `Home/`
 `Contacts/` (`AddContactView` = scan/paste flow, `IdentityQRView` = show my QR,
 `QRScanner`, `QRCode`), `Components/`.
 
-`pigeon-core/src/`: `identity/` owns root identity, MLS identity, and the private
-`identity/pairwise/` Olm implementation; `client/` owns commands, events, and
-transactions; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
+`pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
+(`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
+and safety number (`identity/contact.rs`); `group/` owns the MLS group engine,
+policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
+groups; `client/` owns commands, events, and transactions,
+with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `proto/pigeon/wire/v1/`. Behavioral tests live
 under `pigeon-core/tests/`.
@@ -137,6 +125,17 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 - Long-term private identity material must stay in the Keychain and must not sync
   through iCloud or backups.
 - Prefer CryptoKit or audited platform APIs. Do not implement cryptographic math.
+- Every asymmetric primitive Pigeon controls is post-quantum only: ML-KEM-768
+  for key establishment, ML-DSA-65 for signatures, and MLS ciphersuite `0x0051`
+  for groups and 1:1 chats. A classical asymmetric primitive (X25519,
+  Curve25519, Ed25519, P-256) is a defect, not a fallback. The two exceptions
+  are APNs provider tokens (ES256, required by Apple) and relay TLS (hybrid
+  `X25519MLKEM768`); neither carries message content. See
+  [ADR 0002](docs/adr/0002-post-quantum-only-asymmetric-cryptography.md).
+  The migration record and its open device checks are in
+  [docs/design/post-quantum-migration-plan.md](docs/design/post-quantum-migration-plan.md).
+  Classical names that remain in code only refuse or delete pre-migration
+  state (an Ed25519 seed, a version 1 to 3 card, a format 1 vault).
 - Treat Bluetooth transport metadata as observable by attackers unless explicitly
   protected.
 - Authenticate all protocol headers and routing metadata that affect decryption,
@@ -153,8 +152,8 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
     must be writable/readable with the device locked. This is why the encrypted
     store uses `completeFileProtectionUntilFirstUserAuthentication` rather than
     `complete`: a `complete` file cannot be written while locked, so saves failed
-    silently, losing received messages and leaving the sealed Olm pickle behind
-    the live ratchet (index reuse after relaunch). Confidentiality still comes
+    silently, losing received messages and leaving the sealed MLS state behind
+    the live state (key reuse after relaunch). Confidentiality still comes
     from sealing the blob under the presence-gated DEK, not from the file class.
   - *Cold background relaunch while locked.* The DEK is unreachable, so the app
     cannot decrypt or persist: buffer in memory (`LockedInbox`), fire a
@@ -163,10 +162,10 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   - *Push while the app is not running.* The notification service extension
     spools ciphertext (fsynced) and only then acks the relay; the app drains the
     spool after unlock (`drainMailboxSpool`). The extension must never decrypt,
-    touch core/Olm state, or ack anything it has not durably spooled.
+    touch core or MLS state, or ack anything it has not durably spooled.
 - Never let a persistence failure pass silently. A save that does not land means
-  the sealed state is behind the live state; for the crypto blob that is a stale
-  ratchet pickle, which is a correctness *and* security problem.
+  the sealed state is behind the live state; for the crypto blob that is stale
+  MLS state, which is a correctness *and* security problem.
 - For security-affecting code, add or update tests before considering the work
   complete.
 
@@ -179,6 +178,17 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 - Preserve Swift 6 concurrency assumptions. Add `Sendable` only when the type
   really is safe to move across isolation boundaries.
 - Keep wire encodings deterministic and documented.
+- `pigeon-core/src/storage/openmls_codec.rs` is deliberately hand-rolled: it
+  stores OpenMLS's JSON values compactly, and no maintained crate does that
+  with length independent of the secret bytes. See
+  [ADR 0003](docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
+- The relay's WebSocket upgrade is deliberately hand-rolled
+  (`pigeon-relay/src/socket/handshake.rs`) and reads through `LimitedRead`
+  (`pigeon-relay/src/socket/inbound.rs`). axum's `WebSocketUpgrade` and
+  tokio-tungstenite fix a socket's message limit at upgrade time, but a group
+  socket must accept only small frames until it authenticates and then charge
+  larger ones to the relay-wide inbound byte budget. The handshake checks
+  mirror axum's, and tungstenite still derives the accept key and parses frames.
 - Avoid broad refactors while changing cryptographic or identity code.
 - Use `rg` for search and read nearby code before editing.
 
@@ -187,10 +197,11 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
 scripts/check.sh --all   # also the XCFramework, Swift FFI tests, and iOS device build (macOS)
 ```
 
+`scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `proto/`, or the app. While iterating, these narrower commands
 are optional:
@@ -205,6 +216,12 @@ xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'g
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
 cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
 ```
+
+`scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with
+their real relay transports against a local `pigeon-relay` behind TLS, on a
+throwaway simulator that trusts a throwaway CA. It is opt-in (the test skips
+unless `PIGEON_LIVE_RELAY_URL` is set) and needs `uv`. Run it after changing
+how the app talks to relays.
 
 Useful discovery command:
 
@@ -248,7 +265,16 @@ same end-to-end ciphertext. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
   services beyond the decided relay (above), without an explicit product decision.
 - The relay must stay zero-knowledge: never give it plaintext, keys, linkable
   logs, or any field that lets it read, link, or forge content.
-- Do not introduce unaudited crypto dependencies casually.
+- Do not introduce unaudited crypto dependencies casually. The one recorded
+  exception is RustCrypto `ml-dsa` for ML-DSA-65 verification (ADR 0002).
+- Do not enable draft, debug, or test-only OpenMLS features, except
+  `draft-ietf-mls-pq-ciphersuites` (ADR 0002). Keep the OpenMLS crate family
+  pinned exactly.
+- Do not add a classical asymmetric primitive or crate (`ed25519-dalek`,
+  `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256`, `ring`, CryptoKit
+  `Curve25519` or `P256`). `deny.toml` bans the crates as direct dependencies
+  of workspace crates, and `scripts/check-swift-classical-crypto.sh` refuses the
+  CryptoKit types; both run in `scripts/check.sh`.
 - Do not weaken Keychain accessibility for convenience.
 - Do not break locked-device delivery (see Security Invariants). Tightening a
   file-protection class or Keychain accessibility that sits on the receive path

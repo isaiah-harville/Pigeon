@@ -2,9 +2,10 @@ use prost::Message;
 
 use super::GroupId;
 use crate::Error;
+use crate::identity::{MemberId, SigningPublicKey};
 use crate::wire::{
-    GROUP_ID_BYTES, IDENTITY_KEY_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH,
-    MAX_GROUP_APPLICATION_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
+    GROUP_ID_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
+    MAX_GROUP_CONTENT_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
     decode_bounded, fixed, proto,
 };
 
@@ -40,7 +41,7 @@ pub enum GroupApplication {
     },
     RecoveryControl {
         kind: RecoveryControlKind,
-        recipient: Option<[u8; IDENTITY_KEY_BYTES]>,
+        recipient: Option<Box<SigningPublicKey>>,
         payload: Vec<u8>,
     },
 }
@@ -48,7 +49,7 @@ pub enum GroupApplication {
 /// One received message covered by a batched delivery receipt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AcknowledgedMessage {
-    pub original_sender: [u8; IDENTITY_KEY_BYTES],
+    pub original_sender: SigningPublicKey,
     pub message_id: GroupMessageId,
 }
 
@@ -87,12 +88,12 @@ impl GroupApplication {
 
     pub fn recovery_control(
         kind: RecoveryControlKind,
-        recipient: Option<[u8; IDENTITY_KEY_BYTES]>,
+        recipient: Option<SigningPublicKey>,
         payload: Vec<u8>,
     ) -> Self {
         Self::RecoveryControl {
             kind,
-            recipient,
+            recipient: recipient.map(Box::new),
             payload,
         }
     }
@@ -165,7 +166,7 @@ impl GroupApplication {
                 }
                 Ok(Body::RecoveryControl(proto::GroupRecoveryControl {
                     kind: kind.to_proto() as i32,
-                    recipient_identity: recipient.map(Vec::from).unwrap_or_default(),
+                    recipient_identity: recipient.map(|key| key.to_vec()).unwrap_or_default(),
                     payload,
                 }))
             }
@@ -208,10 +209,10 @@ impl GroupApplication {
                         .iter()
                         .map(|message| {
                             Ok(AcknowledgedMessage {
-                                original_sender: fixed(
+                                original_sender: SigningPublicKey::from_bytes(
                                     &message.original_sender_identity,
-                                    Error::Serialization,
-                                )?,
+                                )
+                                .map_err(|_| Error::Serialization)?,
                                 message_id: message_id(&message.message_id)?,
                             })
                         })
@@ -225,7 +226,10 @@ impl GroupApplication {
                 let recipient = if control.recipient_identity.is_empty() {
                     None
                 } else {
-                    Some(fixed(&control.recipient_identity, Error::Serialization)?)
+                    Some(Box::new(
+                        SigningPublicKey::from_bytes(&control.recipient_identity)
+                            .map_err(|_| Error::Serialization)?,
+                    ))
                 };
                 Ok(Self::RecoveryControl {
                     kind: RecoveryControlKind::from_proto(control.kind)?,
@@ -334,7 +338,7 @@ impl GroupCiphertext {
 pub struct AuthenticatedGroupMessage {
     group_id: GroupId,
     epoch: u64,
-    sender_identity: [u8; IDENTITY_KEY_BYTES],
+    sender_identity: SigningPublicKey,
     message_id: GroupMessageId,
     application: GroupApplication,
 }
@@ -348,7 +352,7 @@ impl AuthenticatedGroupMessage {
         self.epoch
     }
 
-    pub fn sender_identity(&self) -> [u8; IDENTITY_KEY_BYTES] {
+    pub fn sender_identity(&self) -> SigningPublicKey {
         self.sender_identity
     }
 
@@ -364,7 +368,7 @@ impl AuthenticatedGroupMessage {
 pub(crate) fn encode_content(
     group_id: GroupId,
     epoch: u64,
-    sender_identity: [u8; IDENTITY_KEY_BYTES],
+    sender_identity: SigningPublicKey,
     message_id: GroupMessageId,
     application: GroupApplication,
 ) -> Result<Vec<u8>, Error> {
@@ -379,31 +383,35 @@ pub(crate) fn encode_content(
         body: Some(application.into_proto()?),
     };
     let bytes = content.encode_to_vec();
-    if bytes.len() > MAX_GROUP_APPLICATION_BYTES {
+    if bytes.len() > MAX_GROUP_CONTENT_BYTES {
         return Err(Error::ResourceLimit("group application bytes"));
     }
     Ok(bytes)
 }
 
+/// Decodes application content whose MLS sender leaf has the credential
+/// `authenticated_sender`. The content names the sender's root key, which must
+/// hash to that member id.
 pub(crate) fn decode_content(
     bytes: &[u8],
     outer: &GroupCiphertext,
-    authenticated_sender: [u8; IDENTITY_KEY_BYTES],
+    authenticated_sender: MemberId,
 ) -> Result<AuthenticatedGroupMessage, Error> {
     let content: proto::GroupApplicationContent = decode_bounded(
         bytes,
-        MAX_GROUP_APPLICATION_BYTES,
+        MAX_GROUP_CONTENT_BYTES,
         Error::ResourceLimit("group application bytes"),
         Error::Serialization,
     )?;
     let group_id = GroupId::from_bytes(fixed(&content.group_id, Error::Serialization)?);
-    let sender_identity = fixed(&content.sender_identity, Error::Serialization)?;
+    let sender_identity =
+        SigningPublicKey::from_bytes(&content.sender_identity).map_err(|_| Error::Serialization)?;
     let message_id = message_id(&content.message_id)?;
     if content.version != PROTOCOL_VERSION
         || group_id != outer.group_id
         || content.epoch != outer.epoch
         || message_id != outer.message_id
-        || sender_identity != authenticated_sender
+        || MemberId::of(&sender_identity) != authenticated_sender
     {
         return Err(Error::InvalidSignature);
     }

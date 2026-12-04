@@ -2,8 +2,12 @@ import Foundation
 import PigeonFFI
 
 enum GroupRelayProtocol {
-  nonisolated static let version = 7
+  nonisolated static let version = 9
   nonisolated private static let identifierBytes = 32
+
+  /// The relay's largest group frame (`MAX_GROUP_FRAME_BYTES`): a base64 MLS
+  /// object of up to 4 MiB plus a 256 KiB envelope, and 64 KiB of JSON.
+  nonisolated static let maximumFrameBytes = (4 * 1024 * 1024 + 256 * 1024 + 2) / 3 * 4 + 64 * 1024
 
   nonisolated static func hello() throws -> Data {
     try encode([
@@ -69,7 +73,17 @@ enum GroupRelayProtocol {
       ])
     case .coordinatorFetch:
       throw RelayError.protocolError
+    case .welcomeDeposit(let value):
+      return try encode([
+        "type": "deposit_welcome", "locator": value.locator.hexEncoded,
+        "welcome": value.welcome.base64EncodedString(), "readers": value.readers,
+      ])
     }
+  }
+
+  nonisolated static func fetchWelcome(locator: Data) throws -> Data {
+    guard locator.count == identifierBytes else { throw RelayError.protocolError }
+    return try encode(["type": "fetch_welcome", "locator": locator.hexEncoded])
   }
 
   nonisolated static func fetch(after cursor: UInt64) throws -> Data {

@@ -2,7 +2,7 @@
 
 `pigeon` is Pigeon for the terminal. It sends and receives end-to-end-encrypted
 direct messages over Pigeon relays and talks to the iPhone app as an equal: the
-same messaging core (`pigeon-core`, Olm through the audited `vodozemac` crate),
+same messaging core (`pigeon-core`, MLS through OpenMLS),
 the same contact links, the same safety numbers, and the same relay protocol.
 
 It runs on macOS, Linux, and Windows.
@@ -17,8 +17,11 @@ It runs on macOS, Linux, and Windows.
 ## Install
 
 You need a Rust toolchain, version 1.89 or newer
-([rustup.rs](https://rustup.rs/)). No system TLS library is required; the client
-uses rustls.
+([rustup.rs](https://rustup.rs/)), and a C compiler: the Xcode Command Line
+Tools on macOS, `gcc` or `clang` on Linux. The client's TLS library, rustls,
+uses [aws-lc-rs](https://github.com/aws/aws-lc-rs), which compiles AWS-LC from
+C source during the build. CMake is not needed. No system TLS library is
+required.
 
 ```sh
 git clone https://github.com/isaiah-harville/Pigeon.git
@@ -64,8 +67,9 @@ This prints your contact link, a `https://pigeonwire.app/contact#card=…` URL.
 Send it to the person you want to talk to, by any channel. On an iPhone, opening
 the link adds you in Pigeon; they can also paste it under **Contacts → Add
 Contact → Enter Contact Code**. The link carries
-only public information: your name, your public identity and pre-keys, and the
-relays you receive on, signed by your identity key. `pigeon card --raw` prints
+only public information: your name, your member id (a hash of your public
+identity key), your mailbox address, and the relays you receive on. It is not
+signed; the safety number is how you check it. `pigeon card --raw` prints
 the bare payload the app encodes in its QR code.
 
 ## Add a contact
@@ -99,7 +103,7 @@ pigeon accept bob        # accept the request from Bob
 ```
 
 Wherever a command takes a contact, you can give the start of their name
-(`bo` for Bob) or at least six characters of their identity key, as long as
+(`bo` for Bob) or at least six hex characters of their member id, as long as
 only one contact matches.
 
 ## Chat
@@ -132,7 +136,8 @@ send it. Messages that arrive while you are in the chat print as they come in.
 `pigeon chat bob` opens straight into the conversation with Bob.
 
 Your own messages show `✓` once the relay has stored them and `✓✓` once the
-recipient's device has confirmed delivery.
+recipient's device has confirmed delivery. A message with no mark is still
+queued in your vault and goes out the next time a relay is reachable.
 
 ### One-off commands
 
@@ -196,11 +201,15 @@ PIGEON_HOME=~/.pigeon-work pigeon
 
 The directory is created owner-only (`0700`, files `0600`). It holds:
 
-- your identity seed, the messaging core's checkpoint (the Olm account and every
-  session's ratchet state), and your contacts and message history, each sealed
+- your ML-DSA-65 identity seeds, the messaging core's checkpoint (the MLS state of every
+  chat), and your contacts and message history, each sealed
   with XChaCha20-Poly1305 under a key derived from your passphrase with Argon2id
   (64 MiB, 3 passes), with the file's purpose bound as associated data;
 - a lock file that stops two `pigeon` processes from opening the same vault.
+
+This is vault format 2. Format 1, written by `pigeon` before it moved to
+post-quantum keys, held a classical Ed25519 identity. Pigeon refuses to open it
+and never turns its keys into new ones; see Troubleshooting.
 
 Writes are atomic and flushed to disk, and a message from the relay is
 acknowledged only after it has been durably applied, so a crash never loses a
@@ -211,8 +220,8 @@ received message.
 You can copy the directory while no `pigeon` process is running; the copy is as
 safe as your passphrase. Restore a backup only to **replace** the original,
 never to run alongside it: two copies of one identity would each advance their
-own ratchets, and messages would stop decrypting for one of them. Restoring an
-older backup also rewinds the ratchets, so some messages that arrived after the
+own MLS state, and messages would stop decrypting for one of them. Restoring an
+older backup also rewinds the MLS state, so some messages that arrived after the
 backup may fail to open.
 
 ## Scripting
@@ -230,6 +239,11 @@ standard error.
 
 ## Security notes
 
+- Connections to `wss://` relays use only the hybrid post-quantum key exchange
+  `X25519MLKEM768`. A relay whose TLS proxy does not support it is refused; the
+  client never falls back to a classical key exchange. Message content does not
+  depend on TLS: it is end-to-end encrypted with ML-KEM-768 and signed with
+  ML-DSA-65 before it leaves your machine.
 - Names and messages from other people have control characters and
   bidirectional-override characters removed before they reach your terminal, so
   a message cannot rewrite your screen or disguise text.
@@ -247,8 +261,23 @@ standard error.
 
 `another Pigeon process is using this vault`
 : Another `pigeon` (perhaps a `listen` in another window) has the vault open.
-  Close it first. This is deliberate: two processes would fork the ratchet
+  Close it first. This is deliberate: two processes would fork the MLS
   state.
+
+`this vault holds a classical (pre-post-quantum) identity that Pigeon no longer opens`
+: The vault was created by an older `pigeon` with Ed25519 keys. Create a new
+  identity in a new directory (`pigeon --home ~/.pigeon-pq init --name …`),
+  send your contacts the new card, and add them again. Their old chats with you
+  do not carry over.
+
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`
+: The relay's TLS proxy cannot negotiate the post-quantum key exchange, and the
+  client does not fall back. The relay operator has to enable it; see
+  [Host a Relay](host-a-relay.md#2-terminate-tls).
+
+`relay speaks protocol …, this client 5`
+: The relay and this client speak different versions of the relay protocol.
+  Update whichever is older.
 
 `no Pigeon identity here; run pigeon init first`
 : Nothing exists at the vault location. Check `--home` and `PIGEON_HOME`.

@@ -32,11 +32,15 @@ final class Vault {
     self.isUnlocked = true
   }
 
-  /// Destructive actions must never reuse launch-time auth.
+  /// Destructive actions must never reuse launch-time auth. A device with no
+  /// passcode has no owner authentication to ask for and stores the DEK
+  /// ungated, so there the caller's own confirmation is the consent.
   func authorizeDestructiveAction(reason: String) async throws {
     let context = LAContext()
     context.localizedReason = reason
-    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+    var unavailable: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &unavailable) else {
+      if unavailable?.code == LAError.passcodeNotSet.rawValue { return }
       throw VaultError.authenticationFailed
     }
     do {

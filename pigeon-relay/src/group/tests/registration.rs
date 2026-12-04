@@ -64,7 +64,7 @@ fn expired_registration_id_remains_bound_to_original_controller() {
     store.expire_at(62);
 
     let mut takeover = original.clone();
-    takeover.permanent_controller_public_key = [2; 32];
+    takeover.permanent_controller_public_key = test_key(2);
     takeover.capabilities[1].can_control = true;
     assert_eq!(
         store.register_at(takeover, 0),

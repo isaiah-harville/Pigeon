@@ -24,9 +24,10 @@ extension SessionManager {
   }
 
   func publishSpoolConfiguration() {
+    guard let mailbox = myMailboxAddress else { return }
     let receiving = (relay?.isEnabled ?? false) ? RelaySettings.urls() : []
     SharedMailboxConfig.publish(
-      mailboxHex: myID.hexEncoded,
+      mailboxHex: mailbox.hexEncoded,
       relayURLs: receiving,
       backgroundDeliveryEnabled: BackgroundDelivery.isEnabled)
   }

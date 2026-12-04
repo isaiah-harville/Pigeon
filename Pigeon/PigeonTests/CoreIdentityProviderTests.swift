@@ -53,16 +53,28 @@ private final class MemoryScopedKeyStoreFactory: IdentityKeyStoreFactory {
 
 final class CoreIdentityProviderTests: XCTestCase {
 
-  func testScopedKeyCleanupSelectsOnlyCorePurposeKeys() {
-    XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount("identity.mls.ed25519.private"))
+  func testScopedKeysArePostQuantumAndClassicalSeedsAreSeparate() {
+    let classical = [
+      "identity.mls.ed25519.private",
+      "identity.group.abcdef.capability.ed25519.private",
+      "identity.group.abcdef.recovery.ed25519.private",
+    ]
+    for account in classical {
+      XCTAssertFalse(CoreIdentityProvider.isScopedIdentityAccount(account), account)
+      XCTAssertTrue(CoreIdentityProvider.isClassicalScopedAccount(account), account)
+    }
+    XCTAssertFalse(CoreIdentityProvider.isClassicalScopedAccount("identity.mls.mldsa65.seed"))
+    XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount("identity.mls.mldsa65.seed"))
     XCTAssertTrue(
       CoreIdentityProvider.isScopedIdentityAccount(
-        "identity.group.abcdef.capability.ed25519.private"))
+        "identity.group.abcdef.capability.mldsa65.seed"))
     XCTAssertTrue(
       CoreIdentityProvider.isScopedIdentityAccount(
-        "identity.group.abcdef.recovery.ed25519.private"))
+        "identity.group.abcdef.recovery.mldsa65.seed"))
     XCTAssertFalse(
       CoreIdentityProvider.isScopedIdentityAccount("identity.ed25519.private"))
+    XCTAssertFalse(
+      CoreIdentityProvider.isScopedIdentityAccount(IdentityManager.rootAccount))
     XCTAssertFalse(
       CoreIdentityProvider.isScopedIdentityAccount("clean-slate.identity.target"))
   }
@@ -75,7 +87,8 @@ final class CoreIdentityProviderTests: XCTestCase {
   }
 
   func testPurposeKeysAreStableAndCryptographicallySeparated() throws {
-    let root = try IdentityManager(store: InMemoryKeyStore(seed: Data(repeating: 1, count: 32)))
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 1, count: 32)))
     let factory = MemoryScopedKeyStoreFactory()
     let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
 
@@ -88,9 +101,13 @@ final class CoreIdentityProviderTests: XCTestCase {
       purpose: request(.groupCapability, group: 3))
     let recoveryA = try provider.ensurePublicKey(purpose: request(.groupRecovery, group: 2))
 
-    XCTAssertEqual(rootKey, root.publicKey.rawRepresentation)
+    XCTAssertEqual(rootKey, root.publicKey)
+    XCTAssertEqual(rootKey.count, 1952)
     XCTAssertEqual(relayKey, rootKey)
+    XCTAssertEqual(mlsKey.count, 1952)
     XCTAssertNotEqual(mlsKey, rootKey)
+    XCTAssertEqual(capabilityA.count, 1952)
+    XCTAssertEqual(recoveryA.count, 1952)
     XCTAssertNotEqual(capabilityA, capabilityB)
     XCTAssertNotEqual(capabilityA, recoveryA)
 
@@ -104,7 +121,8 @@ final class CoreIdentityProviderTests: XCTestCase {
   }
 
   func testScopedKeysUseUnlockedOnlyKeychainAccessibility() throws {
-    let root = try IdentityManager(store: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
     let factory = MemoryScopedKeyStoreFactory()
     let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
 
@@ -113,19 +131,20 @@ final class CoreIdentityProviderTests: XCTestCase {
     _ = try provider.ensurePublicKey(purpose: request(.groupRecovery, group: 2))
 
     XCTAssertEqual(
-      factory.store(account: "identity.mls.ed25519.private")?.accessibility,
+      factory.store(account: "identity.mls.mldsa65.seed")?.accessibility,
       .whenUnlocked)
     let group = String(repeating: "02", count: 32)
     XCTAssertEqual(
-      factory.store(account: "identity.group.\(group).capability.ed25519.private")?.accessibility,
+      factory.store(account: "identity.group.\(group).capability.mldsa65.seed")?.accessibility,
       .whenUnlocked)
     XCTAssertEqual(
-      factory.store(account: "identity.group.\(group).recovery.ed25519.private")?.accessibility,
+      factory.store(account: "identity.group.\(group).recovery.mldsa65.seed")?.accessibility,
       .whenUnlocked)
   }
 
   func testPreloadedScopedKeysStillSignAfterTheKeychainLocks() throws {
-    let root = try IdentityManager(store: InMemoryKeyStore(seed: Data(repeating: 8, count: 32)))
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 8, count: 32)))
     let factory = MemoryScopedKeyStoreFactory()
     let purpose = request(.groupCapability, group: 9)
     let expected = try CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
@@ -134,34 +153,82 @@ final class CoreIdentityProviderTests: XCTestCase {
     let relaunched = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
     relaunched.preloadScopedKeys(groupIDs: [Data(repeating: 9, count: 32), Data([1])])
     let group = String(repeating: "09", count: 32)
-    factory.store(account: "identity.group.\(group).capability.ed25519.private")?
+    factory.store(account: "identity.group.\(group).capability.mldsa65.seed")?
       .isUnavailable = true
 
     XCTAssertEqual(try relaunched.ensurePublicKey(purpose: purpose), expected)
     XCTAssertNil(
-      factory.store(account: "identity.group.\(group).recovery.ed25519.private")?.data,
+      factory.store(account: "identity.group.\(group).recovery.mldsa65.seed")?.data,
       "preloading never generates a key")
     XCTAssertEqual(
-      factory.store(account: "identity.group.\(group).capability.ed25519.private")?
+      factory.store(account: "identity.group.\(group).capability.mldsa65.seed")?
         .accessibility, .whenUnlocked)
   }
 
   func testSignaturesVerifyUnderTheRequestedPurposeOnly() throws {
-    let root = try IdentityManager(store: InMemoryKeyStore(seed: Data(repeating: 4, count: 32)))
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 4, count: 32)))
     let provider = CoreIdentityProvider(
       rootIdentity: root, storeFactory: MemoryScopedKeyStoreFactory())
     let purpose = request(.groupCapability, group: 5)
     let message = Data("authenticated group control".utf8)
-    let publicKey = try Curve25519.Signing.PublicKey(
+    let publicKey = try MLDSA65.PublicKey(
       rawRepresentation: provider.ensurePublicKey(purpose: purpose))
     let signature = try provider.sign(purpose: purpose, message: message)
+    let rootKey = try MLDSA65.PublicKey(
+      rawRepresentation: provider.ensurePublicKey(purpose: request(.root)))
+    let rootSignature = try provider.sign(purpose: request(.root), message: message)
 
+    XCTAssertEqual(signature.count, 3309)
     XCTAssertTrue(publicKey.isValidSignature(signature, for: message))
-    XCTAssertFalse(root.publicKey.isValidSignature(signature, for: message))
+    XCTAssertFalse(rootKey.isValidSignature(signature, for: message))
+    XCTAssertTrue(rootKey.isValidSignature(rootSignature, for: message))
+    XCTAssertFalse(publicKey.isValidSignature(rootSignature, for: message))
+  }
+
+  func testClassicalMLSSeedIsNeverReadAsMLDSA() throws {
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 15, count: 32)))
+    let factory = MemoryScopedKeyStoreFactory()
+    let legacySeed = randomSeed()
+    let legacy = factory.makeStore(account: "identity.mls.ed25519.private")
+    try legacy.set(legacySeed, accessibility: .whenUnlocked)
+    let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
+
+    let key = try provider.ensurePublicKey(purpose: request(.mls))
+    let message = Data("pigeon.test.mls".utf8)
+    let signature = try provider.sign(purpose: request(.mls), message: message)
+
+    XCTAssertEqual(key.count, 1952)
+    XCTAssertTrue(
+      try MLDSA65.PublicKey(rawRepresentation: key).isValidSignature(signature, for: message))
+    XCTAssertEqual(try legacy.get(), legacySeed)
+    let stored = try XCTUnwrap(factory.store(account: "identity.mls.mldsa65.seed")?.data)
+    XCTAssertNotEqual(stored, legacySeed)
+  }
+
+  func testClassicalGroupSeedIsNeverReadAsMLDSA() throws {
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 13, count: 32)))
+    let factory = MemoryScopedKeyStoreFactory()
+    let group = String(repeating: "05", count: 32)
+    let legacySeed = randomSeed()
+    let legacy = factory.makeStore(account: "identity.group.\(group).capability.ed25519.private")
+    try legacy.set(legacySeed, accessibility: .whenUnlocked)
+    let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
+
+    let key = try provider.ensurePublicKey(purpose: request(.groupCapability, group: 5))
+
+    XCTAssertEqual(key.count, 1952)
+    XCTAssertEqual(try legacy.get(), legacySeed)
+    let stored = try XCTUnwrap(
+      factory.store(account: "identity.group.\(group).capability.mldsa65.seed")?.data)
+    XCTAssertNotEqual(stored, legacySeed)
   }
 
   func testGroupScopedPurposesRequireAnExactGroupID() throws {
-    let root = try IdentityManager(store: InMemoryKeyStore(seed: Data(repeating: 6, count: 32)))
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 6, count: 32)))
     let provider = CoreIdentityProvider(
       rootIdentity: root, storeFactory: MemoryScopedKeyStoreFactory())
 

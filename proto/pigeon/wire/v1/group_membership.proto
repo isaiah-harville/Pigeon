@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+// Creator-side checkpoint state for adding members to a group: invitations
+// waiting for join material and invitees waiting for their own commit.
+
+message PendingGroupCreation {
+  string command_id = 1;
+  string name = 2;
+  repeated bytes member_identities = 3;
+  string relay_url = 4;
+  bool mesh_enabled = 5;
+  repeated bytes join_materials = 6;
+  repeated string join_request_ids = 7;
+  bytes coordinator_public_key = 8;
+  bytes group_id = 9;
+  bytes coordination_id = 10;
+}
+
+// Invitees of a created group that did not fit the creation commit. The
+// creator adds them in batches, one commit per batch.
+message PendingGroupInvitation {
+  bytes group_id = 1;
+  // In the order they are added. Each join material was verified when it
+  // arrived for the group's creation.
+  repeated PendingGroupInvitee invitees = 2;
+  // Outbound items of the previous batch, its Welcome copies included. The
+  // next batch is staged only after the host has acknowledged every one.
+  repeated string unreleased_item_ids = 3;
+  // The batch whose commit is in flight. They return to the front of
+  // invitees if another admin's commit wins the epoch.
+  repeated PendingGroupInvitee in_flight = 4;
+}
+
+// A Welcome whose commit has landed. The core deposits it once on the group
+// relay as a Welcome drop; once the host acknowledges the deposit, it sends
+// each added member a locator notice as the pending effect budget allows.
+message PendingGroupWelcome {
+  bytes group_id = 1;
+  string relay_url = 2;
+  // Kept until the deposit fits the pending effect budget, then cleared.
+  bytes welcome = 3;
+  repeated PendingWelcomeCopy copies = 4;
+  // The deposit's outbound item. Notices wait until it is queued and
+  // acknowledged.
+  string drop_item_id = 5;
+  // An encoded GroupWelcomeLocator.
+  bytes notice = 6;
+}
+
+message PendingWelcomeCopy {
+  string item_id = 1;
+  bytes destination = 2;
+}
+
+// The notice an admin sends each member a commit adds, in place of the
+// Welcome: where the Welcome drop is, and the hash its bytes must match.
+message GroupWelcomeLocator {
+  uint32 version = 1;
+  string relay_url = 2;
+  bytes locator = 3;
+  // SHA-256 of "pigeon/welcome-drop/v1" and the Welcome.
+  bytes welcome_hash = 4;
+}
+
+// The payload of an OUTBOUND_KIND_GROUP_WELCOME_DROP item: one Welcome to
+// deposit on the group relay for `readers` members.
+message GroupWelcomeDrop {
+  uint32 version = 1;
+  bytes locator = 2;
+  bytes welcome = 3;
+  uint32 readers = 4;
+}
+
+message PendingGroupInvitee {
+  bytes identity = 1;
+  bytes join_material = 2;
+}
+
+message PendingGroupAddition {
+  string request_id = 1;
+  bytes group_id = 2;
+  bytes member_identity = 3;
+}

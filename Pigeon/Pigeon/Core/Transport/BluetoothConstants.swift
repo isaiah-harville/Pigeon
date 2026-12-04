@@ -15,10 +15,4 @@ enum BluetoothConstants {
   /// here so a fragment stays within one BLE notification PDU (iOS negotiates ATT
   /// MTUs up to about 517 bytes).
   static let maxFragmentPayloadCeiling = 503
-
-  /// Bytes the `pigeon-mesh` fragmenter prepends to every fragment payload
-  /// (`version‖messageID‖index‖count`). Mirrors `HEADER_SIZE` in
-  /// `pigeon-mesh/src/fragment.rs` — a stable, versioned wire constant — and is
-  /// subtracted from a link's negotiated value length to get the usable payload.
-  static let fragmentHeaderSize = 7
 }

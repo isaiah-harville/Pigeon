@@ -16,7 +16,7 @@ pub fn print_contacts(engine: &Engine) {
         println!(
             "  {:<24} {} {}",
             contact.name,
-            short(&contact.identity),
+            short(&contact.member_id),
             badge(contact)
         );
     }

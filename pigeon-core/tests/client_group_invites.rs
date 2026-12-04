@@ -11,7 +11,7 @@ const EXPIRY: i64 = NOW + 7 * 24 * 60 * 60 * 1000;
 
 fn execute(client: &mut TestClient, id: &str, body: Body) -> wire_proto::ClientOutput {
     let wire = wire_proto::ClientCommand {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         command_id: id.to_owned(),
         body: Some(body),
     }
@@ -230,11 +230,14 @@ fn invite_mailbox_challenge_signer_uses_only_active_stored_keys() {
     let ticket = pigeon_core::GroupInviteTicket::decode(&ticket).unwrap();
     let nonce = [7u8; 32];
     let signature = admin
-        .sign_group_invite_mailbox_challenge(&ticket.inbox_address(), &nonce)
+        .sign_group_invite_mailbox_challenge(ticket.inbox_address().as_slice(), &nonce)
         .unwrap();
-    ed25519_dalek::VerifyingKey::from_bytes(&ticket.inbox_address())
-        .unwrap()
-        .verify_strict(&nonce, &ed25519_dalek::Signature::from_bytes(&signature))
+    ticket
+        .inbox_address()
+        .verify(
+            &pigeon_core::mailbox_challenge_transcript(&nonce),
+            &signature,
+        )
         .unwrap();
     execute(
         &mut admin,
@@ -245,7 +248,7 @@ fn invite_mailbox_challenge_signer_uses_only_active_stored_keys() {
     );
     assert!(
         admin
-            .sign_group_invite_mailbox_challenge(&ticket.inbox_address(), &nonce)
+            .sign_group_invite_mailbox_challenge(ticket.inbox_address().as_slice(), &nonce)
             .is_err()
     );
 }
@@ -383,9 +386,29 @@ fn refresh_expires_unanswered_join_and_removes_unsent_request() {
     assert!(refreshed.pending_outbound.is_empty());
     let state = checkpoint(&joiner);
     assert!(state.group_invite_joins[0].reply_inbox_state.is_empty());
-    assert_eq!(state.group_invite_joins[0].reply_address.len(), 32);
+    assert_eq!(
+        state.group_invite_joins[0].reply_address.len(),
+        pigeon_core::SIGNING_PUBLIC_KEY_BYTES
+    );
     refresh(&mut joiner, "refresh-again", EXPIRY + 2);
     assert!(snapshot(&joiner).group_invite_joins.is_empty());
     refresh(&mut admin, "refresh", EXPIRY + 1);
     assert!(snapshot(&admin).group_invites.is_empty());
+}
+
+#[test]
+fn invite_envelopes_fit_the_invite_ciphertext_limits() {
+    let mut admin = owner_with_group();
+    let ticket = create_invite(&mut admin, "invite", wire_proto::GroupInviteMode::Public);
+    let mut joiner = joiner(2);
+    let request = start_join(&mut joiner, "start", ticket).outbound.remove(0);
+    let reply = deliver_to_inbox(&mut admin, "receive", &request)
+        .outbound
+        .remove(0);
+    let material = deliver_reply(&mut joiner, "reply", &reply, NOW)
+        .outbound
+        .remove(0);
+    assert!(request.payload.len() <= pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES);
+    assert!(material.payload.len() <= pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES);
+    assert!(reply.payload.len() <= pigeon_core::MAX_GROUP_INVITE_REPLY_BYTES);
 }

@@ -4,9 +4,10 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::durable::{GroupJournal, GroupRecord};
+use crate::signing::PublicKey;
 
 pub const GROUP_ID_BYTES: usize = 32;
-pub const CAPABILITY_KEY_BYTES: usize = 32;
+pub const CAPABILITY_ID_BYTES: usize = 32;
 
 mod delivery;
 mod maintenance;
@@ -26,8 +27,8 @@ pub struct Config {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapabilityRegistration {
-    pub capability_id: [u8; CAPABILITY_KEY_BYTES],
-    pub public_key: [u8; CAPABILITY_KEY_BYTES],
+    pub capability_id: [u8; CAPABILITY_ID_BYTES],
+    pub public_key: PublicKey,
     pub can_append: bool,
     pub can_read: bool,
     pub can_control: bool,
@@ -37,15 +38,15 @@ pub struct CapabilityRegistration {
 pub struct GroupRegistration {
     pub coordination_id: [u8; GROUP_ID_BYTES],
     pub authorization_generation: u64,
-    pub permanent_controller_public_key: [u8; CAPABILITY_KEY_BYTES],
+    pub permanent_controller_public_key: PublicKey,
     pub capabilities: Vec<CapabilityRegistration>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GroupCapability {
     pub coordination_id: [u8; GROUP_ID_BYTES],
-    pub capability_id: [u8; CAPABILITY_KEY_BYTES],
-    pub public_key: [u8; CAPABILITY_KEY_BYTES],
+    pub capability_id: [u8; CAPABILITY_ID_BYTES],
+    pub public_key: PublicKey,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -96,7 +97,7 @@ pub enum StoreError {
 
 #[derive(Clone, Debug)]
 struct CapabilityState {
-    public_key: [u8; CAPABILITY_KEY_BYTES],
+    public_key: PublicKey,
     can_append: bool,
     can_read: bool,
     can_control: bool,
@@ -105,8 +106,8 @@ struct CapabilityState {
 
 #[derive(Debug)]
 struct StoredGroup {
-    capabilities: HashMap<[u8; CAPABILITY_KEY_BYTES], CapabilityState>,
-    permanent_controller_public_key: [u8; CAPABILITY_KEY_BYTES],
+    capabilities: HashMap<[u8; CAPABILITY_ID_BYTES], CapabilityState>,
+    permanent_controller_public_key: PublicKey,
     authorization_generation: u64,
     entries: VecDeque<GroupEntry>,
     next_sequence: u64,
@@ -164,7 +165,7 @@ impl StoredGroup {
     fn matches_registration(
         &self,
         capabilities: &[CapabilityRegistration],
-        permanent_controller_public_key: [u8; CAPABILITY_KEY_BYTES],
+        permanent_controller_public_key: PublicKey,
         authorization_generation: u64,
     ) -> bool {
         self.permanent_controller_public_key == permanent_controller_public_key

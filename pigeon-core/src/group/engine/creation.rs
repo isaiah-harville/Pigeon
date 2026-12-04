@@ -2,9 +2,9 @@ use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
-use super::mutation::{
-    action_actor, binding_from_credential, load_group, member_index, policy_capabilities,
-    policy_extensions, policy_from_extensions, verify_group_policy, verify_staged_roster,
+use super::mutation::{action_actor, load_group};
+use super::roster::{
+    group_policy, member_index, policy_extensions, require_own_leaf, verify_group_policy,
 };
 use super::{GroupCreationConfig, GroupEngine};
 use crate::Error;
@@ -13,8 +13,8 @@ use crate::group::{
     PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
 use crate::identity::{
-    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MlsIdentityBinding, PlatformMlsSigner,
-    SecureIdentity,
+    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MemberId, MlsIdentityBinding, MlsLeafBinding,
+    PlatformMlsSigner, SecureIdentity, SigningPublicKey, leaf_capabilities, require_ciphersuite,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
@@ -46,7 +46,7 @@ impl GroupEngine {
         next_policy: PigeonGroupPolicy,
         event: PolicyEvent,
     ) -> Result<Self, Error> {
-        policy.relay_capability_delta(&next_policy, &event)?;
+        policy.validate_event(&next_policy, &event)?;
         let mut engine = Self::restore(storage, policy, expected_epoch)?;
         engine.pending = Some(PendingMutation {
             commit,
@@ -103,10 +103,7 @@ impl GroupEngine {
         let provider = storage.provider();
         let signer = PlatformMlsSigner(identity);
         let mut group = load_group(provider, self.group_id)?;
-        let credential = group.credential().map_err(|_| Error::InvalidKey)?;
-        if binding_from_credential(credential)?.root_public_key() != sender {
-            return Err(Error::InvalidSignature);
-        }
+        require_own_leaf(&group, sender)?;
         let ciphertext = group
             .create_message(provider, &signer, &plaintext)
             .map_err(|_| Error::Mls("encrypt group application"))?
@@ -144,7 +141,7 @@ impl GroupEngine {
         let processed = group
             .process_message(provider, protocol_message)
             .map_err(|_| Error::Mls("decrypt group application"))?;
-        let sender = binding_from_credential(processed.credential())?.root_public_key();
+        let sender = MemberId::from_credential(processed.credential())?;
         let ProcessedMessageContent::ApplicationMessage(application) = processed.into_content()
         else {
             return Err(Error::Mls("group input was not an application message"));
@@ -169,8 +166,9 @@ impl GroupEngine {
         materials: Vec<GroupJoinMaterial>,
     ) -> Result<(Self, Vec<u8>, Vec<u8>), Error> {
         let owner = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        let owner_keys = GroupMemberKeys::issue(identity, owner, config.group_id)?;
         let mut member_keys = Vec::with_capacity(materials.len() + 1);
-        member_keys.push(GroupMemberKeys::issue(identity, owner, config.group_id)?);
+        member_keys.push(owner_keys.clone());
         let mut key_packages = Vec::with_capacity(materials.len());
         for material in materials {
             material.verify_for_requester(
@@ -193,6 +191,7 @@ impl GroupEngine {
             config.mesh_enabled,
         )?;
         let binding = MlsIdentityBinding::create(identity)?;
+        let owner_leaf = MlsLeafBinding::new(&binding, &owner_keys)?.extensions()?;
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = MlsGroup::builder()
@@ -202,7 +201,9 @@ impl GroupEngine {
             .ciphersuite(CIPHERSUITE)
             .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .use_ratchet_tree_extension(true)
-            .with_capabilities(policy_capabilities())
+            .with_capabilities(leaf_capabilities())
+            .with_leaf_node_extensions(owner_leaf)
+            .map_err(|_| Error::Mls("set owner leaf binding"))?
             .with_group_context_extensions(policy_extensions(&policy)?)
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build(provider, &signer, binding.credential_with_key())
@@ -270,31 +271,22 @@ impl GroupEngine {
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return Err(Error::Serialization);
         };
+        require_ciphersuite(welcome.ciphersuite())?;
         let join_config = MlsGroupJoinConfig::builder()
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build();
         let staged =
             StagedWelcome::new_from_welcome(storage.provider(), &join_config, welcome, None)
                 .map_err(|_| Error::Mls("stage Welcome"))?;
-        let policy = policy_from_extensions(staged.group_context().extensions())?;
-        verify_staged_roster(&staged, &policy)?;
-        let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
-        let own_binding = binding_from_credential(
-            staged
-                .own_leaf_node()
-                .ok_or(Error::Mls("missing own MLS leaf"))?
-                .credential(),
-        )?;
-        if own_binding.root_public_key() != local_root {
-            return Err(Error::InvalidSignature);
-        }
-        let mls_group_id = staged.group_context().group_id().as_slice();
-        if mls_group_id != policy.group_id().as_bytes() {
-            return Err(Error::InvalidSignature);
-        }
         let group = staged
             .into_group(storage.provider())
             .map_err(|_| Error::Mls("join Welcome"))?;
+        let policy = group_policy(&group)?;
+        let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        require_own_leaf(&group, local_root)?;
+        if group.group_id().as_slice() != policy.group_id().as_bytes() {
+            return Err(Error::InvalidSignature);
+        }
         Ok(Self {
             group_id: policy.group_id(),
             policy,
@@ -303,18 +295,54 @@ impl GroupEngine {
         })
     }
 
+    /// Stages one commit that adds every member in `materials`, with one
+    /// Welcome for all of them. The policy refuses the whole batch if any
+    /// member cannot be added.
+    pub fn stage_add_members<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        materials: Vec<GroupJoinMaterial>,
+    ) -> Result<PendingMutation, Error> {
+        let actor = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        let mut member_keys = Vec::with_capacity(materials.len());
+        let mut key_packages = Vec::with_capacity(materials.len());
+        for material in materials {
+            key_packages.push(admit_member(&self.policy, actor, &material)?);
+            member_keys.push(material.member_keys());
+        }
+        self.stage_commit(
+            identity,
+            storage,
+            GroupAction::Add { actor, member_keys },
+            key_packages,
+        )
+    }
+
     pub fn stage_candidate<I: SecureIdentity>(
         &mut self,
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
         action: GroupAction,
-        join_material: Option<GroupJoinMaterial>,
+    ) -> Result<PendingMutation, Error> {
+        match action {
+            GroupAction::Add { .. } => Err(Error::Mls("adding members requires join material")),
+            GroupAction::Leave { .. } => {
+                Err(Error::Mls("leave requires a signed self-remove proposal"))
+            }
+            action => self.stage_commit(identity, storage, action, Vec::new()),
+        }
+    }
+
+    fn stage_commit<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        action: GroupAction,
+        key_packages: Vec<KeyPackage>,
     ) -> Result<PendingMutation, Error> {
         if self.pending.is_some() {
             return Err(Error::Mls("candidate already pending"));
-        }
-        if matches!(action, GroupAction::Leave { .. }) {
-            return Err(Error::Mls("leave requires a signed self-remove proposal"));
         }
         let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         if action_actor(&action) != local_root {
@@ -324,40 +352,15 @@ impl GroupEngine {
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        let (add, remove) = match &action {
-            GroupAction::Add { actor, member_keys } => {
-                let material = join_material.ok_or(Error::InvalidKey)?;
-                material.verify_for_requester(
-                    *actor,
-                    self.policy.owner(),
-                    self.group_id,
-                    self.policy.coordination_id(),
-                )?;
-                if material.member_keys() != **member_keys {
-                    return Err(Error::InvalidSignature);
-                }
-                (Some(material.key_package().validated_key_package()?), None)
-            }
-            GroupAction::Remove { subject, .. } | GroupAction::Leave { actor: subject, .. } => {
-                if join_material.is_some() {
-                    return Err(Error::InvalidKey);
-                }
-                (None, Some(member_index(&group, *subject)?))
-            }
-            _ => {
-                if join_material.is_some() {
-                    return Err(Error::InvalidKey);
-                }
-                (None, None)
-            }
+        let remove = match &action {
+            GroupAction::Remove { subject, .. } => Some(member_index(&group, *subject)?),
+            _ => None,
         };
         let mut builder = group
             .commit_builder()
             .propose_group_context_extensions(policy_extensions(&candidate)?)
-            .map_err(|_| Error::Mls("propose policy extension"))?;
-        if let Some(package) = add {
-            builder = builder.propose_adds([package]);
-        }
+            .map_err(|_| Error::Mls("propose policy extension"))?
+            .propose_adds(key_packages);
         if let Some(index) = remove {
             builder = builder.propose_removals([index]);
         }
@@ -386,4 +389,24 @@ impl GroupEngine {
         self.pending = Some(pending.clone());
         Ok(pending)
     }
+}
+
+/// Checks one member's join material the way a batch addition does: it is
+/// bound to this group and to `actor`, its KeyPackage is valid, and the
+/// member is not in the group yet.
+pub(crate) fn admit_member(
+    policy: &PigeonGroupPolicy,
+    actor: SigningPublicKey,
+    material: &GroupJoinMaterial,
+) -> Result<KeyPackage, Error> {
+    material.verify_for_requester(
+        actor,
+        policy.owner(),
+        policy.group_id(),
+        policy.coordination_id(),
+    )?;
+    if policy.members().contains(&material.member_identity()) {
+        return Err(Error::GroupPolicy(crate::group::PolicyError::InvalidRoster));
+    }
+    material.key_package().validated_key_package()
 }

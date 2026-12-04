@@ -10,30 +10,30 @@ final class RelayRoutingTests: XCTestCase {
   func testRelayInfoParsesCompatibleVersionMetadata() {
     let info = RelayTransport.relayInfo(from: [
       "type": "compatible",
-      "protocol_version": 2,
-      "relay_version": "0.2.0",
-      "min_protocol_version": 1,
-      "max_protocol_version": 2,
+      "protocol_version": 5,
+      "relay_version": "0.4.0",
+      "min_protocol_version": 5,
+      "max_protocol_version": 5,
     ])
 
     XCTAssertEqual(
       info,
       .init(
-        relayVersion: "0.2.0", minimumProtocolVersion: 1, maximumProtocolVersion: 2,
-        selectedProtocolVersion: 2, compatibility: .compatible))
+        relayVersion: "0.4.0", minimumProtocolVersion: 5, maximumProtocolVersion: 5,
+        selectedProtocolVersion: 5, compatibility: .compatible))
   }
 
   func testRelayInfoDirectsUpdateTowardOlderSide() {
     XCTAssertEqual(
       RelayTransport.relayInfo(from: [
         "type": "incompatible", "relay_version": "0.1.0",
-        "min_protocol_version": 0, "max_protocol_version": 0,
+        "min_protocol_version": 2, "max_protocol_version": 3,
       ])?.compatibility,
       .updateRelay)
     XCTAssertEqual(
       RelayTransport.relayInfo(from: [
         "type": "incompatible", "relay_version": "0.3.0",
-        "min_protocol_version": 3, "max_protocol_version": 4,
+        "min_protocol_version": 6, "max_protocol_version": 7,
       ])?.compatibility,
       .updateApp)
   }
@@ -73,10 +73,10 @@ final class RelayRoutingTests: XCTestCase {
 
   func testOlderCompatibleRelayWithoutReleaseMetadataRemainsUsable() {
     XCTAssertEqual(
-      RelayTransport.relayInfo(from: ["type": "compatible", "protocol_version": 2]),
+      RelayTransport.relayInfo(from: ["type": "compatible", "protocol_version": 5]),
       .init(
         relayVersion: nil, minimumProtocolVersion: nil, maximumProtocolVersion: nil,
-        selectedProtocolVersion: 2, compatibility: .compatible))
+        selectedProtocolVersion: 5, compatibility: .compatible))
   }
 
   func testAnonymousProbeUsesTextHelloFrameAcceptedByRelay() throws {
@@ -85,8 +85,8 @@ final class RelayRoutingTests: XCTestCase {
       let object = try XCTUnwrap(
         JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
       XCTAssertEqual(object["type"] as? String, "hello")
-      XCTAssertEqual(object["min_protocol_version"] as? Int, 2)
-      XCTAssertEqual(object["max_protocol_version"] as? Int, 2)
+      XCTAssertEqual(object["min_protocol_version"] as? Int, 5)
+      XCTAssertEqual(object["max_protocol_version"] as? Int, 5)
     case .data:
       XCTFail("The relay ignores binary WebSocket frames")
     @unknown default:

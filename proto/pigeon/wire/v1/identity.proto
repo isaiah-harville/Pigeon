@@ -2,25 +2,36 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
-message IdentityBundle {
-  bytes identity_key = 1;
-  bytes curve_identity_key = 2;
-  bytes binding_signature = 3;
-}
-
-message PrekeyBundle {
-  IdentityBundle identity = 1;
-  bytes prekey = 2;
-  bytes prekey_signature = 3;
-  bool one_time = 4;
-}
-
+// Root identity, group capability, recovery, coordinator, and mailbox keys in
+// every pigeon.wire.v1 message are ML-DSA-65 public keys (FIPS 204, 1,952
+// bytes), and their signatures are ML-DSA-65 signatures (3,309 bytes) with an
+// empty context. MLS leaf signature keys are ML-DSA-65 too (suite 0x0051).
 message MlsIdentityBinding {
   uint32 version = 1;
   uint32 ciphersuite = 2;
   bytes root_public_key = 3;
   bytes mls_public_key = 4;
   bytes signature = 5;
+}
+
+// MLS leaf node extension 0xf002. The leaf's credential is the member id,
+// SHA-384("pigeon.mls.member-id.v1" || root_public_key). binding_signature is
+// the root key's MlsIdentityBinding signature over the leaf's signature key.
+// Exactly one scope is set. A group leaf carries fields 4 to 6, the member's
+// GroupMemberKeys for this group; the member identity is root_public_key, the
+// intended creator is the group owner, and the group id is the MLS group id.
+// A pairwise leaf carries pairwise_peer, the member id of the one contact the
+// leaf was issued for, and pairwise_issued_at_ms, the issuer's clock in Unix
+// milliseconds when it made the leaf.
+message MlsLeafBinding {
+  uint32 version = 1;
+  bytes root_public_key = 2;
+  bytes binding_signature = 3;
+  bytes capability_public_key = 4;
+  bytes recovery_public_key = 5;
+  bytes member_keys_signature = 6;
+  bytes pairwise_peer = 7;
+  uint64 pairwise_issued_at_ms = 8;
 }
 
 message ReservedKeyPackage {
@@ -70,11 +81,13 @@ message GroupInviteTicket {
   bytes coordinator_public_key = 4;
   string relay_url = 5;
   bytes inbox_address = 6;
-  bytes inbox_curve_identity_key = 7;
-  bytes inbox_fallback_prekey = 8;
+  reserved 7, 8;
+  reserved "inbox_curve_identity_key", "inbox_fallback_prekey";
   bytes bearer_secret = 9;
   int64 expires_at_ms = 10;
   GroupInviteMode mode = 11;
+  // The invite mailbox's ML-KEM-768 public key (1,184 bytes).
+  bytes inbox_kem_public_key = 12;
 }
 
 enum GroupInviteMode {
@@ -89,26 +102,35 @@ message GroupInviteIntent {
   bytes ticket_digest = 2;
   bytes requester_identity = 3;
   bytes request_id = 4;
-  bytes reply_prekey = 5;
+  reserved 5, 8;
+  reserved "reply_prekey", "reply_curve_identity_key";
   bytes signature = 6;
   bytes reply_address = 7;
-  bytes reply_curve_identity_key = 8;
+  // The joiner's reply mailbox ML-KEM-768 public key (1,184 bytes).
+  bytes reply_kem_public_key = 9;
 }
 
-// Sent to the invite inbox. The root identity and request body are encrypted.
+// Sent to an invite or reply mailbox: RFC 9180 HPKE base mode with suite
+// 0x0051's ML-KEM-768, HKDF-SHA384, and AES-256-GCM. The root identity and
+// request body are encrypted.
 message GroupInviteCiphertext {
   uint32 version = 1;
-  bytes sender_curve_identity_key = 2;
-  bytes olm_message = 3;
+  reserved 2, 3;
+  reserved "sender_curve_identity_key", "olm_message";
+  bytes kem_output = 4;
+  bytes ciphertext = 5;
 }
 
 // Stored only inside the client's sealed checkpoint.
 message GroupInviteInboxState {
   uint32 version = 1;
   bytes ticket_digest = 2;
-  bytes olm_pickle = 3;
+  reserved 3;
+  reserved "olm_pickle";
   repeated bytes consumed_request_ids = 4;
   bytes mailbox_signing_seed = 5;
+  // Seed of the mailbox's ML-KEM-768 key pair.
+  bytes kem_seed = 6;
 }
 
 enum GroupInviteReplyStatus {
@@ -130,14 +152,27 @@ message GroupInviteReply {
   bytes signature = 6;
 }
 
+// A Welcome locator for an approved invite joiner, signed by the invite
+// mailbox key pinned in the ticket, then encrypted to the joiner's reply inbox.
+message GroupInviteWelcome {
+  uint32 version = 1;
+  bytes ticket_digest = 2;
+  bytes request_id = 3;
+  // An encoded GroupWelcomeLocator.
+  bytes welcome_locator = 4;
+  bytes signature = 5;
+}
+
 message GroupInviteReplyInboxState {
   uint32 version = 1;
   bytes ticket_digest = 2;
   bytes request_id = 3;
-  bytes olm_pickle = 4;
+  reserved 4, 7;
+  reserved "olm_pickle", "fallback_prekey";
   bytes mailbox_signing_seed = 5;
   bool consumed = 6;
-  bytes fallback_prekey = 7;
+  // Seed of the reply mailbox's ML-KEM-768 key pair.
+  bytes kem_seed = 8;
 }
 
 message GroupInviteMaterial {
@@ -147,12 +182,18 @@ message GroupInviteMaterial {
   bytes material = 4;
 }
 
+// The QR or link payload two people exchange to start a chat. It names its
+// owner by member id, SHA-384("pigeon.mls.member-id.v1" || ML-DSA-65 root
+// key), because the 1,952-byte key does not fit a QR code. It is unsigned; the
+// member id is checked when the owner's root key first arrives. Versions 1 to
+// 3 carried Olm bundles and are refused.
 message ContactCard {
   uint32 version = 1;
-  IdentityBundle identity = 2;
+  reserved 2, 5, 6, 7;
+  reserved "identity", "relay_signature", "prekey_bundle", "pairwise_control_prekey_bundle";
   string name = 3;
   repeated string relay_urls = 4;
-  bytes relay_signature = 5;
-  bytes prekey_bundle = 6;
-  bytes pairwise_control_prekey_bundle = 7;
+  bytes member_id = 8;
+  // SHA-256("pigeon/mailbox-address/v1" || root key): the owner's relay mailbox.
+  bytes mailbox_address = 9;
 }

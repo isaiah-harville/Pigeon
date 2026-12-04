@@ -1,48 +1,56 @@
 # pigeon-core
 
-Pigeon's **pairwise end-to-end-encrypted messaging core**, built on **Olm** via
-the audited [`vodozemac`](https://crates.io/crates/vodozemac) crate. It provides
-async-first session establishment plus the Double Ratchet — forward secrecy,
-post-compromise security, and tolerance of out-of-order and skipped messages.
+Pigeon's **end-to-end-encrypted messaging core**. Every chat, 1:1 or group, is
+an MLS 1.0 ([RFC 9420](https://www.rfc-editor.org/rfc/rfc9420)) group run by
+[OpenMLS](https://github.com/openmls/openmls) on the post-quantum ciphersuite
+`0x0051` (`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`): ML-KEM-768 for key
+establishment, ML-DSA-65 for signatures, and AES-256-GCM for messages. A 1:1
+chat is a group of exactly two. See
+[ADR 0002](../docs/adr/0002-post-quantum-only-asymmetric-cryptography.md) and
+[ADR 0004](../docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
 
-The ratchet math is vodozemac's. This crate deliberately hand-rolls no
-cryptographic protocol; it replaced the earlier clean-room Swift `PigeonCrypto`
-package (Noise XX + X3DH + Double Ratchet) for exactly that reason.
+The key schedule, secret tree, and every primitive come from OpenMLS and the
+RustCrypto crates. This crate implements no cryptographic primitive.
 
-## What Pigeon keeps on top of Olm
+## What Pigeon adds on top of MLS
 
-Olm authenticates sessions with Curve25519 keys, but does not by itself tie a
-peer's Curve25519 identity key to a stable, human-verifiable identity. Pigeon's
-trust model rests on a long-term **Ed25519 identity key** — the safety-number
-root, verified out of band (in person, via QR).
+MLS authenticates members by their leaf signature keys, but does not tie a key
+to a stable, human-verifiable identity. Pigeon's trust model rests on a
+long-term **ML-DSA-65 root key**, verified out of band with a safety number.
 
-So pigeon-core keeps exactly one piece of protocol trust: the Ed25519 identity
-key **signs** Olm's Curve25519 identity key (the *identity binding*,
-`IdentityBundle`) and every published prekey (`PrekeyBundle`). Verifying a peer's
-safety number therefore authenticates the whole channel. The Ed25519 identity is
-independent of the Olm account, so re-pickling or rotating Olm keys never churns
-safety numbers.
+- A contact is named by its **member id**: SHA-384 of
+  `"pigeon.mls.member-id.v1"` and the 1,952-byte root key, 48 bytes. The QR
+  contact card carries the member id, not the key.
+- Each MLS leaf carries extension `0xf002`: the root key and the root's
+  signature over the leaf signature key. A client accepts a leaf only if its
+  root key hashes to the member id it holds for that contact.
+- The safety number is derived from the two member ids, so comparing it
+  authenticates the chat.
 
-## Lifecycle
+Groups add an authenticated policy (owner, admins, relay capabilities, recovery
+keys) in the MLS group context; see
+[ADR 0003](../docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
 
-1. Each device owns one `Account` (Ed25519 identity + Olm account + prekeys).
-2. A recipient publishes a `PrekeyBundle` ahead of time — via QR, mesh gossip,
-   or a relay.
-3. An initiator calls `Session::establish_outbound` against a *verified* bundle,
-   producing the session and an `Initiation` (identity bundle + first Olm
-   pre-key message) to send.
-4. The recipient calls `Session::establish_inbound` when it next comes online,
-   recovering the session and the first plaintext.
-5. Both ends exchange traffic with `Session::encrypt` / `Session::decrypt`.
+## Lifecycle of a 1:1 chat
 
-Async-first is the point: Pigeon peers are frequently offline, so establishment
-must complete from a stored bundle with no interactive round trip.
+1. Alice scans Bob's card and her core issues a KeyPackage whose leaf names
+   Bob's member id as its only peer.
+2. Bob's core checks the leaf, creates the two-member group, and replies with a
+   Welcome.
+3. Alice accepts the Welcome only for her outstanding KeyPackage and only if
+   Bob's root key hashes to the member id she scanned. Anything she wrote in the
+   meantime goes out.
+
+Every step runs through `PigeonClient` as a transaction: the core persists its
+checkpoint before it releases ciphertext or events to the host.
 
 ## Layout
 
 | File          | Contents                                                        |
 | ------------- | --------------------------------------------------------------- |
-| `identity/` | Root identity, MLS binding, and identity-bound pairwise Olm. |
+| `identity/` | Root identity, ML-DSA-65 keys, MLS identity, contact card, safety number. |
+| `pairwise/` | Opens and joins two-member MLS groups for 1:1 chats. |
+| `group/` | MLS group engine, policy, coordinator, and recovery. |
 | `client/` | Transactional commands, events, and outbound work. |
 | `storage/` | Atomic app checkpoints and copy-on-write OpenMLS storage. |
 | `wire/` | Bounded protobuf encode/decode for `pigeon.wire.v1`. |
@@ -61,8 +69,9 @@ cargo clippy --manifest-path pigeon-core/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path pigeon-core/Cargo.toml
 ```
 
-Behavioral tests (full pairwise conversations, out-of-order delivery, tampering,
-persistence round-trips) live in `tests/pairwise.rs`.
+Behavioral tests live in `tests/`: 1:1 chats in `pairwise_chats.rs` and
+`pairwise_recovery.rs`, groups in `group_*.rs` and `client_*.rs`, and the
+ciphersuite refusal in `mls_ciphersuite.rs`.
 
 ## Status
 

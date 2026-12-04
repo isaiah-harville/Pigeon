@@ -6,15 +6,15 @@
 //  and fsyncs it *before* acking the relay, so the device, not the relay, holds
 //  the only copy from then on. Entries are the relay's opaque ciphertext
 //  exactly as received (a mesh packet around a pairwise session envelope); the
-//  extension never decrypts and never touches the Olm ratchet. The app drains
+//  extension never decrypts and never touches core or MLS state. The app drains
 //  the spool through the same inbound path as live relay delivery once the
 //  vault is unlocked, and deletes an entry only after the core has durably
 //  consumed it.
 //
 //  Files use `completeUntilFirstUserAuthentication` so a locked device can
 //  write them. That is no new exposure: the bytes are end-to-end ciphertext
-//  the relay already held, and confidentiality still rests on the sealed Olm
-//  state behind the presence-gated vault key.
+//  the relay already held, and confidentiality still rests on the sealed core
+//  checkpoint behind the presence-gated vault key.
 
 import CryptoKit
 import Foundation
@@ -106,6 +106,16 @@ nonisolated struct MailboxSpool: Sendable {
   /// Deletes an entry once the app has durably consumed it.
   func remove(_ entry: Entry) {
     try? FileManager.default.removeItem(at: entry.url)
+  }
+
+  /// Deletes every entry, for a reset that replaces the identity the entries
+  /// are addressed to. Throws unless the deletion is on stable storage.
+  func removeAll() throws {
+    for url in try entryURLs() {
+      try FileManager.default.removeItem(at: url)
+    }
+    guard FileManager.default.fileExists(atPath: directory.path) else { return }
+    try synchronizeDirectory()
   }
 
   private func entryURLs() throws -> [URL] {

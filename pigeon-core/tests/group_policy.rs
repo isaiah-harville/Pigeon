@@ -3,14 +3,14 @@ mod common;
 use common::{COORDINATOR, TestIdentity};
 use pigeon_core::{
     CoordinatorBinding, GroupAction, GroupId, GroupMemberKeys, GroupRelayControl,
-    GroupRelayControlKind, PigeonGroupPolicy, PolicyError, validate_transition,
+    GroupRelayControlKind, PigeonGroupPolicy, PolicyError, SigningPublicKey, validate_transition,
 };
 use sha2::{Digest, Sha256};
 
 const GROUP_ID: GroupId = GroupId::from_bytes([9; 32]);
 const COORDINATION_ID: [u8; 32] = [8; 32];
 
-fn root(byte: u8) -> [u8; 32] {
+fn root(byte: u8) -> SigningPublicKey {
     TestIdentity::new(byte).root_public()
 }
 
@@ -18,7 +18,7 @@ fn member_keys(byte: u8) -> GroupMemberKeys {
     GroupMemberKeys::issue(&TestIdentity::new(byte), root(1), GROUP_ID).unwrap()
 }
 
-fn coordinator_key() -> [u8; 32] {
+fn coordinator_key() -> SigningPublicKey {
     TestIdentity::new(COORDINATOR).root_public()
 }
 
@@ -51,7 +51,7 @@ fn policy_role_matrix_is_fail_closed() {
     let four_members = policy
         .apply(&GroupAction::Add {
             actor: root(2),
-            member_keys: Box::new(member_keys(4)),
+            member_keys: vec![member_keys(4)],
         })
         .unwrap()
         .0;
@@ -67,7 +67,7 @@ fn policy_role_matrix_is_fail_closed() {
         policy
             .apply(&GroupAction::Add {
                 actor: root(3),
-                member_keys: Box::new(member_keys(4)),
+                member_keys: vec![member_keys(4)],
             })
             .is_err()
     );
@@ -161,7 +161,7 @@ fn roster_bounds_and_duplicates_are_rejected() {
         at_cap
             .apply(&GroupAction::Add {
                 actor: root(1),
-                member_keys: Box::new(member_keys(129)),
+                member_keys: vec![member_keys(129)],
             })
             .is_err()
     );
@@ -201,7 +201,7 @@ fn membership_transitions_derive_exact_relay_capability_changes() {
     let (with_dave, added) = prior
         .apply(&GroupAction::Add {
             actor: root(2),
-            member_keys: Box::new(dave_keys),
+            member_keys: vec![dave_keys],
         })
         .unwrap();
     let grant = GroupRelayControl::for_transition(&prior, &with_dave, 1, 2, &added)
@@ -262,19 +262,10 @@ fn membership_transitions_derive_exact_relay_capability_changes() {
 }
 
 #[test]
-fn coordinator_signing_key_is_required_and_authenticated() {
-    assert_eq!(
-        PigeonGroupPolicy::new(
-            GROUP_ID,
-            root(1),
-            vec![member_keys(1), member_keys(2), member_keys(3)],
-            "Friends",
-            "https://relay.example",
-            CoordinatorBinding::new(COORDINATION_ID, [0; 32]),
-        ),
-        Err(PolicyError::InvalidRelay)
-    );
-    assert_eq!(policy().coordinator_public_key(), coordinator_key());
+fn coordinator_signing_key_is_bound_into_the_policy() {
+    let policy = policy();
+    assert_eq!(policy.coordinator_public_key(), coordinator_key());
+    assert_eq!(PigeonGroupPolicy::decode(&policy.encode()).unwrap(), policy);
 }
 
 #[test]
@@ -307,9 +298,9 @@ fn deterministic_policy_vectors_are_stable() {
     assert_eq!(
         hashes,
         [
-            "a3dd290b1711b69a698981bb7011b9f9694d26ec210efea305b862567b602cf8",
-            "7965587c041f9cbb49235126633758c1f49632e468b0d040786d1cf2184e03af",
-            "df3fad37abb18a65683d8b1bf05d7c6947c936606d4d4a4e26c8262b484e9338",
+            "771a9618850fe32b6a69fc87d2bddfa1417425cee4ed01932797eee21afd3ea1",
+            "2a2686fa1edf4baced88fcd914c75c38e7667c9fd0183cfa776d1769f6a3f8dc",
+            "66becf9f4658f08a485c5465d0e920cd0757d382c053c28c153f75e2a77a3e87",
         ]
     );
 }
@@ -377,5 +368,75 @@ fn names_must_already_be_canonical_nfc() {
                 name: "x".repeat(65),
             })
             .is_err()
+    );
+}
+
+#[test]
+fn one_add_event_names_every_member_of_its_batch() {
+    let (next, event) = policy()
+        .apply(&GroupAction::Add {
+            actor: root(2),
+            member_keys: vec![member_keys(6), member_keys(4), member_keys(5)],
+        })
+        .unwrap();
+
+    let mut added = vec![root(4), root(5), root(6)];
+    added.sort_unstable();
+    assert_eq!(event.subjects, added);
+    assert_eq!(next.members().len(), 6);
+    assert_eq!(event.revision, policy().revision() + 1);
+}
+
+#[test]
+fn a_batch_with_one_member_that_cannot_join_adds_nobody() {
+    let policy = policy();
+    for batch in [
+        vec![member_keys(4), member_keys(2)],
+        vec![member_keys(4), member_keys(4)],
+        Vec::new(),
+    ] {
+        assert_eq!(
+            policy.apply(&GroupAction::Add {
+                actor: root(2),
+                member_keys: batch,
+            }),
+            Err(PolicyError::InvalidRoster)
+        );
+    }
+    let foreign = GroupMemberKeys::issue(&TestIdentity::new(5), root(3), GROUP_ID).unwrap();
+    assert!(
+        policy
+            .apply(&GroupAction::Add {
+                actor: root(2),
+                member_keys: vec![member_keys(4), foreign],
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn a_batch_may_not_grow_the_group_past_its_maximum() {
+    let policy = policy();
+    let room = pigeon_core::MAX_GROUP_MEMBERS - policy.members().len();
+    let batch = |count: usize| -> Vec<_> {
+        (0..count)
+            .map(|index| member_keys(10 + index as u8))
+            .collect()
+    };
+
+    assert!(
+        policy
+            .apply(&GroupAction::Add {
+                actor: root(1),
+                member_keys: batch(room),
+            })
+            .is_ok()
+    );
+    assert_eq!(
+        policy.apply(&GroupAction::Add {
+            actor: root(1),
+            member_keys: batch(room + 1),
+        }),
+        Err(PolicyError::InvalidRoster)
     );
 }

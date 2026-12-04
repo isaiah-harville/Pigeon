@@ -1,17 +1,19 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use prost::Message;
-use vodozemac::olm::{Account as OlmAccount, AccountPickle, OlmMessage, SessionConfig};
 
+use super::hpke::{KemInbox, seal};
 use super::invite::{GroupInviteIntent, GroupInviteTicket};
 use super::request::GroupJoinRequest;
 use crate::Error;
-use crate::identity::{decode_olm_message, encode_olm_message};
-use crate::wire::{check_version, decode_bounded, fixed, proto};
+use crate::identity::{Signature, SigningKeypair, SigningPublicKey};
+use crate::wire::{
+    MAX_GROUP_INVITE_REPLY_BYTES as MAX_REPLY_BYTES, check_version, decode_bounded, fixed, proto,
+};
 
 const REPLY_VERSION: u32 = 1;
-const MAX_REPLY_BYTES: usize = 8192;
 const MAX_REPLY_STATE_BYTES: usize = 64 * 1024;
 const REPLY_DOMAIN: &[u8] = b"pigeon.identity.group-invite-reply.v1";
+const REPLY_INFO: &[u8] = b"pigeon.group-invite.reply.v2";
+const REPLY_STATE_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GroupInviteReplyStatus {
@@ -48,12 +50,12 @@ pub struct GroupInviteReply {
     request_id: [u8; 32],
     status: GroupInviteReplyStatus,
     join_request: Option<GroupJoinRequest>,
-    signature: [u8; 64],
+    signature: Signature,
 }
 
 impl GroupInviteReply {
     pub(super) fn create(
-        signer: &SigningKey,
+        signer: &SigningKeypair,
         ticket: &GroupInviteTicket,
         intent: &GroupInviteIntent,
         status: GroupInviteReplyStatus,
@@ -64,14 +66,12 @@ impl GroupInviteReply {
         let ticket_digest = ticket.digest();
         let request_id = intent.request_id();
         let join_request = join_request.cloned();
-        let signature = signer
-            .sign(&transcript(
-                ticket_digest,
-                request_id,
-                status,
-                join_request.as_ref(),
-            ))
-            .to_bytes();
+        let signature = signer.sign(&transcript(
+            ticket_digest,
+            request_id,
+            status,
+            join_request.as_ref(),
+        ));
         Ok(Self {
             ticket_digest,
             request_id,
@@ -90,18 +90,15 @@ impl GroupInviteReply {
             return Err(Error::InvalidSignature);
         }
         check_join_request(self.status, self.join_request.as_ref(), ticket)?;
-        let key =
-            VerifyingKey::from_bytes(&ticket.inbox_address()).map_err(|_| Error::InvalidKey)?;
-        key.verify_strict(
+        ticket.inbox_address().verify(
             &transcript(
                 self.ticket_digest,
                 self.request_id,
                 self.status,
                 self.join_request.as_ref(),
             ),
-            &Signature::from_bytes(&self.signature),
+            &self.signature,
         )
-        .map_err(|_| Error::InvalidSignature)
     }
 
     pub fn status(&self) -> GroupInviteReplyStatus {
@@ -150,11 +147,7 @@ impl GroupInviteReply {
             } else {
                 Some(GroupJoinRequest::decode(&wire.group_join_request)?)
             },
-            signature: wire
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&wire.signature)?,
         })
     }
 }
@@ -180,12 +173,11 @@ fn transcript(
 }
 
 pub struct GroupInviteReplyInbox {
-    olm: OlmAccount,
-    mailbox_signing_key: SigningKey,
+    kem: KemInbox,
+    mailbox_signing_key: SigningKeypair,
     ticket_digest: [u8; 32],
     request_id: [u8; 32],
     consumed: bool,
-    fallback_prekey: [u8; 32],
 }
 
 impl GroupInviteReplyInbox {
@@ -193,41 +185,25 @@ impl GroupInviteReplyInbox {
         if request_id == [0; 32] {
             return Err(Error::MalformedBundle);
         }
-        let mut olm = OlmAccount::new();
-        olm.generate_fallback_key();
-        let fallback_prekey = olm
-            .fallback_key()
-            .into_values()
-            .next()
-            .ok_or(Error::InvalidKey)?
-            .to_bytes();
-        let mut seed = [0; 32];
-        getrandom::getrandom(&mut seed).map_err(|_| Error::Entropy)?;
         Ok(Self {
-            olm,
-            mailbox_signing_key: SigningKey::from_bytes(&seed),
+            kem: KemInbox::generate()?,
+            mailbox_signing_key: SigningKeypair::generate()?,
             ticket_digest: ticket.digest(),
             request_id,
             consumed: false,
-            fallback_prekey,
         })
     }
 
-    pub fn address(&self) -> [u8; 32] {
-        self.mailbox_signing_key.verifying_key().to_bytes()
+    pub fn address(&self) -> SigningPublicKey {
+        self.mailbox_signing_key.public_key()
     }
-    pub fn curve_identity_key(&self) -> [u8; 32] {
-        self.olm.curve25519_key().to_bytes()
-    }
-    pub fn fallback_prekey(&self) -> [u8; 32] {
-        self.fallback_prekey
+    pub fn kem_public_key(&self) -> &[u8] {
+        self.kem.public_key()
     }
 
-    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<[u8; 64], Error> {
-        if nonce.len() != 32 {
-            return Err(Error::MalformedBundle);
-        }
-        Ok(self.mailbox_signing_key.sign(nonce).to_bytes())
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<Signature, Error> {
+        let nonce = nonce.try_into().map_err(|_| Error::MalformedBundle)?;
+        Ok(self.mailbox_signing_key.sign_mailbox_challenge(nonce))
     }
 
     pub fn open_reply(
@@ -239,39 +215,39 @@ impl GroupInviteReplyInbox {
         if self.consumed || self.ticket_digest != ticket.digest() {
             return Err(Error::InvalidSignature);
         }
-        let wire: proto::GroupInviteCiphertext = decode_bounded(
+        let plaintext = self.kem.open(
+            REPLY_INFO,
+            &reply_aad(self.ticket_digest, self.request_id),
             ciphertext,
             MAX_REPLY_BYTES,
-            Error::ResourceLimit("group invite reply ciphertext bytes"),
-            Error::MalformedBundle,
         )?;
-        check_version("group invite ciphertext", wire.version, 1)?;
-        let sender = vodozemac::Curve25519PublicKey::from_bytes(fixed(
-            &wire.sender_curve_identity_key,
-            Error::MalformedBundle,
-        )?);
-        let OlmMessage::PreKey(message) = decode_olm_message(&wire.olm_message)? else {
-            return Err(Error::NotAPreKeyMessage);
-        };
-        let mut candidate = OlmAccount::from_pickle(self.olm.pickle());
-        let inbound =
-            candidate.create_inbound_session(SessionConfig::default(), sender, &message)?;
-        let reply = GroupInviteReply::decode(&inbound.plaintext)?;
+        let reply = GroupInviteReply::decode(&plaintext)?;
         reply.verify(ticket, self.request_id)?;
-        self.olm = candidate;
         self.consumed = true;
         Ok(reply)
     }
 
+    /// Opens the Welcome locator the admin sends after approving the request,
+    /// and returns it encoded. Works after the reply was opened.
+    pub fn open_welcome(
+        &self,
+        ticket: &GroupInviteTicket,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        if self.ticket_digest != ticket.digest() {
+            return Err(Error::InvalidSignature);
+        }
+        super::welcome::open_welcome(&self.kem, ticket, self.request_id, ciphertext)
+    }
+
     pub fn export_state(&self) -> Result<Vec<u8>, Error> {
         let bytes = proto::GroupInviteReplyInboxState {
-            version: 1,
+            version: REPLY_STATE_VERSION,
             ticket_digest: self.ticket_digest.to_vec(),
             request_id: self.request_id.to_vec(),
-            olm_pickle: serde_json::to_vec(&self.olm.pickle()).map_err(|_| Error::Serialization)?,
-            mailbox_signing_seed: self.mailbox_signing_key.to_bytes().to_vec(),
+            mailbox_signing_seed: self.mailbox_signing_key.seed().to_vec(),
             consumed: self.consumed,
-            fallback_prekey: self.fallback_prekey.to_vec(),
+            kem_seed: self.kem.seed().to_vec(),
         }
         .encode_to_vec();
         if bytes.len() > MAX_REPLY_STATE_BYTES {
@@ -287,54 +263,52 @@ impl GroupInviteReplyInbox {
             Error::ResourceLimit("group invite reply inbox state bytes"),
             Error::Serialization,
         )?;
-        check_version("group invite reply inbox state", state.version, 1)?;
+        check_version(
+            "group invite reply inbox state",
+            state.version,
+            REPLY_STATE_VERSION,
+        )?;
         let ticket_digest = fixed(&state.ticket_digest, Error::MalformedBundle)?;
         if ticket_digest != ticket.digest() {
             return Err(Error::InvalidSignature);
         }
         let request_id = fixed(&state.request_id, Error::MalformedBundle)?;
-        let mailbox_signing_key =
-            SigningKey::from_bytes(&fixed(&state.mailbox_signing_seed, Error::MalformedBundle)?);
-        let pickle: AccountPickle =
-            serde_json::from_slice(&state.olm_pickle).map_err(|_| Error::Serialization)?;
-        let olm = OlmAccount::from_pickle(pickle);
-        let fallback_prekey = fixed(&state.fallback_prekey, Error::MalformedBundle)?;
+        let mailbox_signing_key = SigningKeypair::from_seed(&zeroize::Zeroizing::new(fixed(
+            &state.mailbox_signing_seed,
+            Error::MalformedBundle,
+        )?));
         Ok(Self {
-            olm,
+            kem: KemInbox::decode_seed(&state.kem_seed)?,
             mailbox_signing_key,
             ticket_digest,
             request_id,
             consumed: state.consumed,
-            fallback_prekey,
         })
     }
 }
 
 pub(super) fn seal_reply(
-    signer: &SigningKey,
+    signer: &SigningKeypair,
     ticket: &GroupInviteTicket,
     intent: &GroupInviteIntent,
     status: GroupInviteReplyStatus,
     join_request: Option<&GroupJoinRequest>,
 ) -> Result<Vec<u8>, Error> {
     let reply = GroupInviteReply::create(signer, ticket, intent, status, join_request)?;
-    let sender = OlmAccount::new();
-    let mut session = sender.create_outbound_session(
-        SessionConfig::default(),
-        vodozemac::Curve25519PublicKey::from_bytes(intent.reply_curve_identity_key()),
-        vodozemac::Curve25519PublicKey::from_bytes(intent.reply_prekey()),
-    )?;
-    let message = session.encrypt(reply.encode())?;
-    let bytes = proto::GroupInviteCiphertext {
-        version: 1,
-        sender_curve_identity_key: sender.curve25519_key().to_bytes().to_vec(),
-        olm_message: encode_olm_message(&message),
-    }
-    .encode_to_vec();
-    if bytes.len() > MAX_REPLY_BYTES {
-        return Err(Error::ResourceLimit("group invite reply ciphertext bytes"));
-    }
-    Ok(bytes)
+    seal(
+        intent.reply_kem_public_key(),
+        REPLY_INFO,
+        &reply_aad(ticket.digest(), intent.request_id()),
+        &reply.encode(),
+        MAX_REPLY_BYTES,
+    )
+}
+
+fn reply_aad(ticket_digest: [u8; 32], request_id: [u8; 32]) -> [u8; 64] {
+    let mut aad = [0; 64];
+    aad[..32].copy_from_slice(&ticket_digest);
+    aad[32..].copy_from_slice(&request_id);
+    aad
 }
 
 fn check_join_request(

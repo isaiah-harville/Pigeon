@@ -11,8 +11,8 @@ enum SessionPersistenceError: Error {
 final class SessionPersistence {
 
   private var store: EncryptedStore?
-  /// The legacy crypto store, kept until its opaque account and session bytes
-  /// are imported into pigeon-core and a replacement save succeeds.
+  /// The retired crypto store. Every save writes it empty, so Olm bytes from an
+  /// older install do not outlive the first save.
   private var cryptoStore: EncryptedStore?
   /// Durable intent for a full two-file generation. It exists only while a
   /// recoverable full-state commit still needs to be applied or cleaned up.
@@ -30,7 +30,9 @@ final class SessionPersistence {
     var activeConversationIDs: Set<Data>
     var blockedContacts: [BlockedContact]
     var myName: String
-    var legacyPairwiseMigration: PigeonLegacyPairwiseMigration?
+    /// Contacts stored before post-quantum Pigeon. They have no member id, so
+    /// they cannot be carried forward; the person must share their card again.
+    var droppedLegacyContactCount: Int
   }
 
   struct Snapshot {
@@ -44,13 +46,10 @@ final class SessionPersistence {
     var myName: String
   }
 
-  /// Legacy crypto fields are returned as one opaque migration payload; Swift
-  /// never decodes or advances them.
   func attach(_ store: EncryptedStore) throws -> Loaded {
     let cryptoStore = store.companion(suffix: Self.cryptoSuffix)
     let transactionStore = store.companion(suffix: Self.transactionSuffix)
     let bulk: PersistedState
-    let crypto: PersistedCrypto
     do {
       if let pending = try transactionStore.load(PersistedStateTransaction.self) {
         let bulkRecovered = store.save(pending.bulk)
@@ -60,12 +59,13 @@ final class SessionPersistence {
         }
       }
       bulk = try store.load(PersistedState.self) ?? PersistedState()
-      crypto = try cryptoStore.load(PersistedCrypto.self) ?? PersistedCrypto(migratingFrom: bulk)
+      _ = try cryptoStore.load(PersistedCrypto.self)
     } catch {
       throw SessionPersistenceError.unreadableStore
     }
+    let contacts = try Self.decodeContacts(bulk.contacts)
     let loaded = try Loaded(
-      contacts: Self.decodeContacts(bulk.contacts),
+      contacts: contacts,
       conversations: Self.decodeConversations(bulk.conversations),
       groupConversations: try Self.decodeGroupConversations(bulk.groupConversations),
       ephemeralContactIDs: Self.decodeIDs(bulk.ephemeralContactIDs),
@@ -75,7 +75,7 @@ final class SessionPersistence {
         BlockedContact(id: blocked.id, displayName: blocked.name)
       },
       myName: bulk.myName,
-      legacyPairwiseMigration: try Self.legacyPairwiseMigration(crypto))
+      droppedLegacyContactCount: bulk.contacts.count - contacts.count)
     self.store = store
     self.cryptoStore = cryptoStore
     self.transactionStore = transactionStore
@@ -91,11 +91,9 @@ final class SessionPersistence {
 
   private static func encodeContact(_ contact: Contact) -> PersistedContact {
     PersistedContact(
-      name: contact.displayName, bundle: contact.bundle.encoded,
+      name: contact.displayName, contactCard: contact.card.encoded,
       relayURLs: contact.relayURLs.map(\.absoluteString),
       preferredRelayURL: contact.preferredRelayURL?.absoluteString,
-      prekeyBundle: contact.prekeyBundle?.encoded,
-      pairwiseControlPrekeyBundle: contact.pairwiseControlPrekeyBundle?.encoded,
       verifiedInPerson: contact.verifiedInPerson,
       requestState: contact.requestState,
       introductionSent: contact.introductionSent ? 1 : 0,
@@ -103,37 +101,19 @@ final class SessionPersistence {
       requestCreatedAt: contact.requestCreatedAt?.timeIntervalSince1970)
   }
 
+  /// A contact stored before post-quantum Pigeon has no card and is left out;
+  /// `Loaded.droppedLegacyContactCount` reports it. A card that no longer
+  /// decodes means the store is damaged, so the load fails.
   private static func decodeContacts(_ persisted: [PersistedContact]) throws -> [Contact] {
-    // swiftlint:disable:next closure_body_length
-    try persisted.map { persisted in
-      // Decoding a PigeonIdentityBundle verifies its binding signature.
-      guard let bundle = try? PigeonIdentityBundle(decoding: persisted.bundle) else {
+    try persisted.compactMap { persisted in
+      guard let encoded = persisted.contactCard else { return nil }
+      guard let card = try? PigeonContactCard(decoding: encoded) else {
         throw SessionPersistenceError.unreadableStore
       }
-      let prekeyBundle: PigeonPrekeyBundle?
-      if let encoded = persisted.prekeyBundle {
-        guard let decoded = try? PigeonPrekeyBundle(decoding: encoded),
-          decoded.identityKey == bundle.identityKey
-        else { throw SessionPersistenceError.unreadableStore }
-        prekeyBundle = decoded
-      } else {
-        prekeyBundle = nil
-      }
-      let pairwiseControlPrekeyBundle: PigeonPrekeyBundle?
-      if let encoded = persisted.pairwiseControlPrekeyBundle {
-        guard let decoded = try? PigeonPrekeyBundle(decoding: encoded),
-          decoded.identityKey == bundle.identityKey
-        else { throw SessionPersistenceError.unreadableStore }
-        pairwiseControlPrekeyBundle = decoded
-      } else {
-        pairwiseControlPrekeyBundle = nil
-      }
       return Contact(
-        bundle: bundle, displayName: persisted.name,
+        card: card, displayName: persisted.name,
         relayURLs: persisted.relayURLs.compactMap { URL(string: $0) },
         preferredRelayURL: persisted.preferredRelayURL.flatMap { URL(string: $0) },
-        prekeyBundle: prekeyBundle,
-        pairwiseControlPrekeyBundle: pairwiseControlPrekeyBundle,
         verifiedInPerson: persisted.verifiedInPerson,
         requestState: persisted.requestState ?? .none,
         introductionSent: persisted.introductionSent == 1,

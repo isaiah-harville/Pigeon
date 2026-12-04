@@ -1,13 +1,12 @@
-use ed25519_dalek::SigningKey;
 use tempfile::tempdir;
 
-use super::store::{Config, Store, StoreError};
+use super::store::{receipt_transcript, Config, CoordinatorReceipt, Store, StoreError};
 use crate::durable::{CoordinatorJournal, DurableError, COORDINATOR_DATABASE};
+use crate::signing::{Signature, SigningKey, SIGNATURE_BYTES};
 
 pub(crate) fn open_store(directory: &tempfile::TempDir, config: Config, now: u64) -> Store {
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
+    let signer = SigningKey::from_seed(&[77; 32]);
+    let journal = CoordinatorJournal::open(directory.path(), &signer.public_key()).unwrap();
     Store::durable(config, signer, journal, now).unwrap()
 }
 
@@ -30,8 +29,8 @@ fn coordinator_receipts_form_one_signed_append_only_chain() {
     assert_eq!(first.sequence, 1);
     assert_eq!(second.sequence, 2);
     assert_eq!(second.prior_receipt_hash, first.receipt_hash());
-    assert!(first.verify(store.verifying_key()));
-    assert!(second.verify(store.verifying_key()));
+    assert!(first.verify(&store.public_key()));
+    assert!(second.verify(&store.public_key()));
     assert_eq!(store.fetch([1; 32], 0).len(), 2);
 }
 
@@ -150,35 +149,109 @@ fn durable_coordinator_chain_survives_restart_and_rejects_a_new_signer() {
     assert!(matches!(
         CoordinatorJournal::open(
             directory.path(),
-            SigningKey::from_bytes(&[78; 32]).verifying_key().to_bytes(),
+            &SigningKey::from_seed(&[78; 32]).public_key(),
         ),
         Err(DurableError::CoordinatorKeyMismatch)
     ));
 }
 
-#[test]
-fn durable_coordinator_rejects_a_tampered_receipt_on_restart() {
-    let directory = tempdir().unwrap();
-    let mut store = open_store(&directory, store_config(), 1);
-    store
-        .submit([8; 32], [9; 32], 1, b"first".to_vec(), 1)
-        .unwrap();
-    drop(store);
-
+fn reopen_after(directory: &tempfile::TempDir, tamper: &str) -> Result<Store, DurableError> {
     let connection =
         rusqlite::Connection::open(directory.path().join(COORDINATOR_DATABASE)).unwrap();
-    connection
-        .execute("UPDATE candidates SET signature = zeroblob(64)", [])
-        .unwrap();
+    connection.execute(tamper, []).unwrap();
     drop(connection);
+    let signer = SigningKey::from_seed(&[77; 32]);
+    let journal = CoordinatorJournal::open(directory.path(), &signer.public_key()).unwrap();
+    Store::durable(store_config(), signer, journal, 2)
+}
 
-    let signer = SigningKey::from_bytes(&[77; 32]);
-    let journal =
-        CoordinatorJournal::open(directory.path(), signer.verifying_key().to_bytes()).unwrap();
-    assert!(matches!(
-        Store::durable(store_config(), signer, journal, 2),
-        Err(DurableError::Corrupt("invalid coordinator receipt chain"))
-    ));
+#[test]
+fn durable_coordinator_rejects_a_tampered_receipt_on_restart() {
+    for (tamper, error) in [
+        (
+            "UPDATE candidates SET signature = zeroblob(3309)",
+            "invalid coordinator receipt chain",
+        ),
+        (
+            "UPDATE candidates SET signature = substr(signature, 1, 3308)",
+            "receipt signature",
+        ),
+        (
+            "UPDATE candidates SET signature = zeroblob(64)",
+            "receipt signature",
+        ),
+    ] {
+        let directory = tempdir().unwrap();
+        let mut store = open_store(&directory, store_config(), 1);
+        store
+            .submit([8; 32], [9; 32], 1, b"first".to_vec(), 1)
+            .unwrap();
+        drop(store);
+        assert!(
+            matches!(reopen_after(&directory, tamper), Err(DurableError::Corrupt(what)) if what == error),
+            "{tamper}"
+        );
+    }
+}
+
+fn core_receipt(receipt: &CoordinatorReceipt) -> pigeon_core::CoordinatorReceipt {
+    pigeon_core::CoordinatorReceipt {
+        coordination_id: receipt.coordination_id,
+        sequence: receipt.sequence,
+        prior_receipt_hash: receipt.prior_receipt_hash,
+        claimed_base_epoch: receipt.claimed_base_epoch,
+        entry_hash: receipt.entry_hash,
+        signature: pigeon_core::Signature::from_bytes(receipt.signature.as_bytes()).unwrap(),
+    }
+}
+
+#[test]
+fn pigeon_core_accepts_relay_receipts_under_the_relay_key_only() {
+    let (_directory, mut store) = store(store_config());
+    let first = store
+        .submit([1; 32], [9; 32], 7, b"first".to_vec(), 1)
+        .unwrap();
+    let second = store
+        .submit([1; 32], [9; 32], 7, b"second".to_vec(), 2)
+        .unwrap();
+    let relay_key =
+        pigeon_core::SigningPublicKey::from_bytes(store.public_key().as_bytes()).unwrap();
+    let other_key = pigeon_core::SigningPublicKey::from_bytes(
+        SigningKey::from_seed(&[78; 32]).public_key().as_bytes(),
+    )
+    .unwrap();
+
+    let mut chain = pigeon_core::CoordinatorChain::new([1; 32], relay_key);
+    assert_eq!(chain.accept(&core_receipt(&first), b"first"), Ok(true));
+    assert_eq!(chain.accept(&core_receipt(&second), b"second"), Ok(true));
+    assert_eq!(core_receipt(&second).receipt_hash(), second.receipt_hash());
+    assert!(!core_receipt(&first).verify(&other_key, b"first"));
+    assert!(!core_receipt(&first).verify(&relay_key, b"forged"));
+}
+
+#[test]
+fn receipt_under_another_domain_or_key_is_refused() {
+    let signer = SigningKey::from_seed(&[77; 32]);
+    let transcript = receipt_transcript([1; 32], 1, [0; 32], 7, [2; 32]);
+    let receipt = CoordinatorReceipt {
+        coordination_id: [1; 32],
+        sequence: 1,
+        prior_receipt_hash: [0; 32],
+        claimed_base_epoch: 7,
+        entry_hash: [2; 32],
+        signature: signer.sign(&transcript),
+    };
+    assert!(receipt.verify(&signer.public_key()));
+    assert!(!receipt.verify(&SigningKey::from_seed(&[78; 32]).public_key()));
+
+    let mut other_domain = transcript.clone();
+    other_domain.splice(..4, *b"evil");
+    let forged = CoordinatorReceipt {
+        signature: signer.sign(&other_domain),
+        ..receipt.clone()
+    };
+    assert!(!forged.verify(&signer.public_key()));
+    assert_eq!(Signature::from_bytes(&[0; SIGNATURE_BYTES - 1]), None);
 }
 
 fn store_config() -> Config {

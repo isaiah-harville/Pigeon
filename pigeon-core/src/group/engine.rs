@@ -1,7 +1,9 @@
 use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
 mod creation;
+pub(crate) use creation::admit_member;
 mod mutation;
+mod roster;
 
 #[derive(Clone, Debug)]
 pub struct GroupEngine {

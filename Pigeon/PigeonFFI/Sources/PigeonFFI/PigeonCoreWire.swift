@@ -1,6 +1,12 @@
 import Foundation
 import SwiftProtobuf
 
+/// pigeon-core's `PROTOCOL_VERSION`.
+let pigeonCoreProtocolVersion: UInt32 = 2
+/// ML-DSA-65 public key and signature sizes (FIPS 204).
+public let pigeonSigningPublicKeyBytes = 1952
+public let pigeonSignatureBytes = 3309
+
 public enum PigeonCoreWireError: Error, Equatable, Sendable {
   case invalidCommandBody
   case missingEventBody
@@ -104,6 +110,8 @@ extension PigeonCoreOutboundItem {
       return try decodeControl()
     case .groupCoordinator:
       return try decodeCoordinatorAction()
+    case .groupWelcomeDrop:
+      return try decodeWelcomeDeposit()
     default:
       throw PigeonCoreWireError.notRelayAction(kind)
     }
@@ -113,10 +121,13 @@ extension PigeonCoreOutboundItem {
     let value = try Pigeon_Wire_V1_GroupRelayRegistration(serializedBytes: payload)
     guard value.version == 2,
       value.coordinationID == destination,
-      value.signature.count == 64,
-      value.permanentControllerPublicKey.count == 32,
+      value.signature.count == pigeonSignatureBytes,
+      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
       !value.capabilities.isEmpty,
-      value.capabilities.allSatisfy({ $0.capabilityID.count == 32 && $0.publicKey.count == 32 })
+      value.capabilities.allSatisfy({ capability in
+        capability.capabilityID.count == 32
+          && capability.publicKey.count == pigeonSigningPublicKeyBytes
+      })
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
@@ -133,8 +144,11 @@ extension PigeonCoreOutboundItem {
     let value = try Pigeon_Wire_V1_GroupRelayControl(serializedBytes: payload)
     guard value.version == 2,
       value.coordinationID == destination,
-      value.permanentControllerPublicKey.count == 32,
-      value.capabilities.allSatisfy({ $0.capabilityID.count == 32 && $0.publicKey.count == 32 })
+      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
+      value.capabilities.allSatisfy({ capability in
+        capability.capabilityID.count == 32
+          && capability.publicKey.count == pigeonSigningPublicKeyBytes
+      })
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
@@ -143,7 +157,7 @@ extension PigeonCoreOutboundItem {
 
   private func decodeCoordinatorAction() throws -> PigeonCoreRelayAction {
     if let fetch = try? Pigeon_Wire_V1_GroupEpochFetch(serializedBytes: payload),
-      fetch.version == 1,
+      fetch.version == pigeonCoreProtocolVersion,
       fetch.groupID.count == 32,
       fetch.fromEpoch <= fetch.throughEpoch
     {
@@ -153,7 +167,7 @@ extension PigeonCoreOutboundItem {
           fromEpoch: fetch.fromEpoch, throughEpoch: fetch.throughEpoch))
     }
     let submission = try Pigeon_Wire_V1_GroupCoordinatorSubmission(serializedBytes: payload)
-    guard submission.version == 1, !submission.candidate.isEmpty else {
+    guard submission.version == pigeonCoreProtocolVersion, !submission.candidate.isEmpty else {
       throw PigeonCoreWireError.malformedRelayAction
     }
     return .coordinatorSubmission(
@@ -212,10 +226,13 @@ extension PigeonCoreEvent {
       body = .groupDeliveryChanged(PigeonGroupDeliveryChangedEvent(proto: event))
     case .groupSecurityWarning(let event):
       body = .groupSecurityWarning(PigeonGroupSecurityWarningEvent(proto: event))
+    case .groupInviteeNotAdded(let event):
+      body = .groupInviteeNotAdded(PigeonGroupInviteeNotAddedEvent(proto: event))
     case .directApplicationReceived(let event):
       body = .directApplicationReceived(
         PigeonDirectApplicationReceivedEvent(
           senderIdentity: event.senderIdentity,
+          senderMemberID: event.senderMemberID,
           application: try PigeonDirectApplication(proto: event.application),
           senderContactCard: event.senderContactCard))
     case nil:
@@ -267,56 +284,6 @@ extension PigeonGroupDeliveryChangedEvent {
       groupID: proto.groupID, messageID: proto.messageID,
       state: PigeonGroupDeliveryState(proto: proto.state), epoch: proto.epoch,
       deliveredCount: proto.deliveredCount, intendedCount: proto.intendedCount)
-  }
-}
-
-extension PigeonGroupSecurityWarningEvent {
-  init(proto: Pigeon_Wire_V1_GroupSecurityWarning) {
-    self.init(
-      groupID: proto.groupID, code: proto.code,
-      evidenceID: proto.evidenceID, epoch: proto.epoch)
-  }
-}
-
-extension PigeonCoreOutboundKind {
-  init(proto: Pigeon_Wire_V1_OutboundKind) {
-    switch proto {
-    case .unspecified: self = .unspecified
-    case .pairwise: self = .pairwise
-    case .groupMessage: self = .groupMessage
-    case .groupCoordinator: self = .groupCoordinator
-    case .groupJoinRequest: self = .groupJoinRequest
-    case .mesh: self = .mesh
-    case .groupJoinMaterial: self = .groupJoinMaterial
-    case .groupWelcome: self = .groupWelcome
-    case .groupRelayRegistration: self = .groupRelayRegistration
-    case .groupRelayControl: self = .groupRelayControl
-    case .groupLeaveProposal: self = .groupLeaveProposal
-    case .groupInviteRequest: self = .groupInviteRequest
-    case .groupInviteReply: self = .groupInviteReply
-    case .groupInviteMaterial: self = .groupInviteMaterial
-    case .UNRECOGNIZED(let raw): self = .unknown(raw)
-    }
-  }
-
-  func proto() throws -> Pigeon_Wire_V1_OutboundKind {
-    switch self {
-    case .unspecified: return .unspecified
-    case .pairwise: return .pairwise
-    case .groupMessage: return .groupMessage
-    case .groupCoordinator: return .groupCoordinator
-    case .groupJoinRequest: return .groupJoinRequest
-    case .mesh: return .mesh
-    case .groupJoinMaterial: return .groupJoinMaterial
-    case .groupWelcome: return .groupWelcome
-    case .groupRelayRegistration: return .groupRelayRegistration
-    case .groupRelayControl: return .groupRelayControl
-    case .groupLeaveProposal: return .groupLeaveProposal
-    case .groupInviteRequest: return .groupInviteRequest
-    case .groupInviteReply: return .groupInviteReply
-    case .groupInviteMaterial: return .groupInviteMaterial
-    case .unknown(let raw): throw PigeonCoreWireError.invalidOutboundKind(raw)
-    }
   }
 }
 

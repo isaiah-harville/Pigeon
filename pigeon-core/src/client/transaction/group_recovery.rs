@@ -8,14 +8,14 @@ use crate::group::{
     GroupMutationCandidate, GroupRelayRegistration, PigeonGroupPolicy, RecoveryCertificate,
     RecoveryControlKind, RecoveryEndorsement, RecoveryError, RecoveryProposal,
 };
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 struct RecoveryControl {
     group_id: GroupId,
     kind: RecoveryControlKind,
-    recipient: Option<[u8; 32]>,
+    recipient: Option<SigningPublicKey>,
     payload: Vec<u8>,
 }
 
@@ -132,12 +132,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         command_id: &str,
         group_id: GroupId,
-        sender_identity: &[u8],
+        sender: SigningPublicKey,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let sender: [u8; 32] = sender_identity.try_into().map_err(|_| Error::InvalidKey)?;
         let Ok(proposal) = RecoveryProposal::decode(&inbound.payload) else {
             return Ok(());
         };
@@ -189,12 +188,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         command_id: &str,
         group_id: GroupId,
-        sender_identity: &[u8],
+        sender: SigningPublicKey,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let sender: [u8; 32] = sender_identity.try_into().map_err(|_| Error::InvalidKey)?;
         let Ok(endorsement) = RecoveryEndorsement::decode(&inbound.payload) else {
             return Ok(());
         };
@@ -344,9 +342,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 next_policy: pending.next_policy().encode(),
                 event_kind: proto::GroupPolicyChangeKind::RelayChanged as i32,
                 actor_identity: pending.event().actor.to_vec(),
-                subject_identity: Vec::new(),
+                subject_identities: Vec::new(),
                 welcome: Vec::new(),
-                welcome_destination: Vec::new(),
+                welcome_destinations: Vec::new(),
                 coordinator_candidate: mutation.encode(),
             });
         output.outbound.push(OutboundItem {

@@ -3,7 +3,7 @@ import Foundation
 extension PigeonSendDirectApplication {
   func proto() throws -> Pigeon_Wire_V1_SendDirectApplication {
     var body = Pigeon_Wire_V1_SendDirectApplication()
-    body.recipientIdentity = recipientIdentity
+    body.recipientMemberID = recipientMemberID
     body.application = try application.proto()
     body.localOnly = localOnly
     body.senderContactCard = senderContactCard

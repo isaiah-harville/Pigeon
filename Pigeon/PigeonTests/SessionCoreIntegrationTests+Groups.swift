@@ -12,15 +12,9 @@ extension SessionCoreIntegrationTests {
     try fixture.manager.attachStore(fixture.store)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let peers = try [33, 34].map { seed -> Contact in
-      let peer = try makeCorePeer(seedByte: UInt8(seed))
-      XCTAssertTrue(
-        fixture.manager.addContact(
-          peer.bundle, name: "Peer \(seed)", relayURLs: [relay],
-          prekeys: ContactPrekeyBundles(chat: nil, control: peer.prekey),
-          admission: .verifiedInPerson))
-      return try XCTUnwrap(fixture.manager.contacts.first { $0.id == peer.bundle.identityKey })
+      try fixture.manager.establishChat(with: try makeCorePeer(seedByte: UInt8(seed)))
     }
-    let coordinatorKey = fixture.manager.myID
+    let coordinatorKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
     fixture.manager.resolveGroupCoordinatorKey = { requestedRelay in
       XCTAssertEqual(requestedRelay, relay)
       return coordinatorKey
@@ -34,7 +28,7 @@ extension SessionCoreIntegrationTests {
     XCTAssertEqual(Set(output.outbound.map(\.relayURL)), [relay.absoluteString])
   }
 
-  func testCreateGroupRejectsContactsWithoutCoreControlPrekeys() async throws {
+  func testCreateGroupRejectsContactsWithoutAnEstablishedChat() async throws {
     let fixture = try makeFixture()
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
@@ -42,7 +36,7 @@ extension SessionCoreIntegrationTests {
     let peers = try [35, 36].map { seed -> Contact in
       let peer = try makeCorePeer(seedByte: UInt8(seed))
       return Contact(
-        bundle: peer.bundle, displayName: "Peer \(seed)", relayURLs: [relay],
+        card: peer.card.card, displayName: "Peer \(seed)", relayURLs: [relay],
         verifiedInPerson: true)
     }
     fixture.manager.contacts = peers
@@ -142,24 +136,20 @@ extension SessionCoreIntegrationTests {
     }
   }
 
-  func testAddingContactRegistersCorePairwiseControlPrekey() throws {
+  func testAddingContactOpensAChatThatCarriesGroupControls() throws {
     let fixture = try makeFixture()
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 32)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
 
-    XCTAssertTrue(
-      fixture.manager.addContact(
-        peer.bundle, name: "Peer", relayURLs: [relay],
-        prekeys: ContactPrekeyBundles(chat: nil, control: peer.prekey),
-        admission: .outgoingRequest))
+    try fixture.manager.establishChat(with: peer, admission: .outgoingRequest)
     let output = try fixture.manager.executeCore(
       PigeonCoreCommand(
         id: "send-registered-control",
         body: .sendPairwiseControl(
           PigeonSendPairwiseControl(
-            recipientIdentity: peer.bundle.identityKey,
+            recipientIdentity: peer.identity.rootPublicKey,
             contentKind: .groupWelcome,
             payload: Data("opaque welcome".utf8)))))
 

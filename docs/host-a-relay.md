@@ -1,7 +1,7 @@
 # Host a Relay
 
 A Pigeon relay is a **blind ciphertext mailbox**. It stores and forwards opaque
-blobs addressed by a recipient's public key so people can reach each other when
+blobs addressed by a digest of a recipient's public key so people can reach each other when
 they are out of Bluetooth/local range and on different networks.
 
 A relay **cannot read your messages**. It holds no keys, keeps no accounts, and
@@ -30,13 +30,26 @@ the stable coordinator signing seed in a separate secret manager.
 
 ## 1. Run the container
 
+!!! note "Upgrading a relay that used Ed25519"
+    Relays from before the post-quantum release used Ed25519 keys. On its first
+    start, the new relay deletes everything an Ed25519 key bound: group
+    registrations and retirement records, coordinator receipt logs, and queued
+    pairwise and invite envelopes. None of it is usable after the change: no
+    client can prove ownership of an Ed25519 address or verify an Ed25519
+    receipt again. The relay logs one line with the number of rows it removed,
+    and never logs keys or addresses. Back up the state directory first if you
+    want to keep a copy. Replace `PIGEON_COORDINATOR_SIGNING_SEED_HEX` with a
+    new `PIGEON_COORDINATOR_MLDSA65_SEED_HEX`; the relay refuses to start while
+    the old variable is set. Clients must update before they can use the relay
+    again.
+
 ```sh
 openssl rand -hex 32 # store this in your secret manager
 docker run -d --name pigeon-relay \
   --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -v pigeon-relay-state:/var/lib/pigeon-relay \
-  -e PIGEON_COORDINATOR_SIGNING_SEED_HEX='<stored 64-character hex seed>' \
+  -e PIGEON_COORDINATOR_MLDSA65_SEED_HEX='<stored 64-character hex seed>' \
   -e PIGEON_TRUSTED_PROXY_IP='<proxy IP seen by the container>' \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
@@ -65,7 +78,7 @@ services:
     environment:
       PIGEON_RELAY_TTL_SECS: "2592000"
       PIGEON_RELAY_MAX_QUEUE: "1000"
-      PIGEON_COORDINATOR_SIGNING_SEED_HEX: "${PIGEON_COORDINATOR_SIGNING_SEED_HEX}"
+      PIGEON_COORDINATOR_MLDSA65_SEED_HEX: "${PIGEON_COORDINATOR_MLDSA65_SEED_HEX}"
 
 volumes:
   pigeon-relay-state:
@@ -80,8 +93,9 @@ names the variable when a value is invalid.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
-| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, and invite inboxes. |
+| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, invite inboxes, and welcome drops (`welcome_drops.sqlite3`). |
 | `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws` and `/group/ws`. |
+| `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long an undelivered pairwise envelope is kept. |
 | `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
@@ -91,26 +105,32 @@ names the variable when a value is invalid.
 | `PIGEON_GROUP_LEASE_SECS` | `2592000` (30 days) | Idle time before a group leaves active capacity. Its authorization and unexpired entries stay on disk. |
 | `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading zero bits of SHA-256 proof of work required to register a new group, from 1 to 28. Benchmark on supported phones before you raise it. |
 | `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups. Inactive authorization stays on disk. |
-| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. |
-| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `1048576` (1 MiB) | Maximum opaque group entry. At most 1 MiB. |
+| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. At most 128. |
+| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `4456448` (4.25 MiB) | Maximum opaque group entry: one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum entries kept per group. |
 | `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on group ciphertext. |
 | `PIGEON_GROUP_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum group fetch response. |
 | `PIGEON_INVITE_TTL_SECS` | `604800` (7 days) | How long opaque invite requests and replies are kept. At most one year. |
 | `PIGEON_INVITE_MAX_MAILBOXES` | `10000` | Maximum invite inboxes holding ciphertext. |
 | `PIGEON_INVITE_MAX_ENTRIES` | `128` | Maximum envelopes kept per invite inbox. At most 128. |
-| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `16384` (16 KiB) | Maximum invite envelope. At most 256 KiB. |
+| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `87384` (about 85 KiB) | Maximum invite envelope, counted as the base64 text clients publish. The default admits the largest envelope a client accepts (64 KiB); a joiner's post-quantum join material is about 64 KB as base64, so a lower value breaks invite joins. At most 256 KiB. |
 | `PIGEON_INVITE_MAX_TOTAL_BYTES` | `67108864` (64 MiB) | Hard ceiling on invite ciphertext. |
 | `PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE` | `120` | Deposit limit that applies to each invite inbox and to the whole relay. |
+| `PIGEON_WELCOME_DROP_TTL_SECS` | `604800` (7 days) | How long a group Welcome waits on the relay for its joiners. A joiner who comes online later must be invited again. At most one year. |
+| `PIGEON_WELCOME_DROP_MAX_BYTES` | `4456448` (4.25 MiB) | Maximum Welcome in one drop. At most the default, which fits the Welcome of a full 128-member group. |
+| `PIGEON_WELCOME_DROP_MAX_PER_GROUP` | `32` | Maximum unexpired drops one group holds at once. |
+| `PIGEON_WELCOME_DROP_MAX_GROUP_BYTES` | `33554432` (32 MiB) | Maximum Welcome bytes one group holds at once. At least `PIGEON_WELCOME_DROP_MAX_BYTES`. |
+| `PIGEON_WELCOME_DROP_MAX_TOTAL_BYTES` | `1073741824` (1 GiB) | Hard ceiling on stored Welcome drops. At least `PIGEON_WELCOME_DROP_MAX_GROUP_BYTES`. |
 | `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate commits kept per group epoch. |
 | `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate commits kept per member capability per epoch. At most `PIGEON_COORDINATOR_MAX_PER_EPOCH`. |
 | `PIGEON_COORDINATOR_MAX_LOGS` | value of `PIGEON_GROUP_MAX_GROUPS` | Maximum group logs holding candidates. Receipt heads stay on disk. |
 | `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum candidates kept per group log. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `1048576` (1 MiB) | Maximum opaque MLS candidate. At most 1 MiB. |
+| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `4456448` (4.25 MiB) | Maximum opaque MLS candidate: one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_COORDINATOR_MAX_TOTAL_BYTES` | `268435456` (256 MiB) | Hard ceiling on stored candidates. |
 | `PIGEON_COORDINATOR_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum coordinator fetch response. |
 | `PIGEON_COORDINATOR_TTL_SECS` | `2592000` (30 days) | How long a candidate is kept. |
-| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | required in release builds | Stable 32-byte Ed25519 seed as 64 hex characters. A debug build without it uses a random seed. |
+| `PIGEON_COORDINATOR_MLDSA65_SEED_HEX` | required in release builds | Stable 32-byte ML-DSA-65 seed (FIPS 204 `ξ`) as 64 hex characters, from `openssl rand -hex 32`. A debug build without it uses a random seed. |
+| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | must be unset | The old Ed25519 seed. The relay refuses to start while it is set; remove it and never reuse its value as the ML-DSA-65 seed. |
 
 A per-item size limit must not exceed its total-byte ceiling, and a fetch limit
 must not exceed its ceiling either.
@@ -155,6 +175,17 @@ pressure rather than evicting everyone else's mail.
 Clients require `wss://`, so the proxy must upgrade WebSocket connections and
 serve a valid certificate. Point it at `http://127.0.0.1:8080`.
 
+The proxy must also negotiate the post-quantum TLS key exchange
+`X25519MLKEM768` (TLS 1.3). The terminal client offers no other group, so a
+proxy without it fails every terminal client handshake with
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`. The iOS app
+uses the system TLS stack, which also offers classical groups, so without the
+hybrid group its relay connections fall back to classical TLS. Message content
+is end-to-end encrypted either way. Caddy 2.10 or
+newer, or any server built with Go 1.24 or newer, negotiates it by default.
+nginx needs OpenSSL 3.5 or newer and the group named in its configuration, as
+below.
+
 ### Caddy
 
 Caddy gets you a certificate automatically and proxies WebSockets:
@@ -176,6 +207,10 @@ server {
 
     ssl_certificate     /etc/letsencrypt/live/relay.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/relay.example.com/privkey.pem;
+
+    # Post-quantum key exchange; requires nginx linked against OpenSSL 3.5+.
+    ssl_protocols  TLSv1.3;
+    ssl_ecdh_curve X25519MLKEM768;
 
     location / {
         proxy_pass http://127.0.0.1:8080;
@@ -201,6 +236,13 @@ From anywhere:
 
 ```sh
 curl https://relay.example.com/healthz   # -> ok
+```
+
+Check the post-quantum key exchange with OpenSSL 3.5 or newer. The handshake
+must succeed and report `Negotiated TLS1.3 group: X25519MLKEM768`:
+
+```sh
+openssl s_client -groups X25519MLKEM768 -connect relay.example.com:443 </dev/null 2>&1 | grep -i 'group'
 ```
 
 Then check the WebSocket endpoint upgrades (`websocat` or any WS client):
@@ -249,13 +291,30 @@ the same as a large one.
   your proxy; only that peer's `X-Real-IP` header is trusted. Without this
   setting, all proxied clients share one per-IP quota. Make the relay port
   private and have the proxy overwrite `X-Real-IP` with its observed client IP.
-- **Sizing.** Memory is capped by `MAX_TOTAL_BYTES` (512 MiB by default) plus a
-  small per-connection overhead. A small VPS handles a community.
+- **Sizing.** Stored ciphertext is capped by the `MAX_TOTAL_BYTES` settings.
+  Each connection can also hold one partly received message. On its own it
+  holds up to about 521 KiB on `/group/ws` and 257 KiB on `/ws`, plus one
+  4 KiB read. An authenticated `/group/ws` connection can receive a frame of
+  up to about 5.7 MiB, and it reserves the bytes beyond its own 521 KiB from
+  `PIGEON_RELAY_MAX_INBOUND_BYTES`. It returns them once the message is
+  processed or the connection closes. A connection that waits 5 seconds for
+  that budget is closed. With the defaults, the most the relay holds in
+  partly received messages is 1,024 × (521 KiB + 4 KiB) + 256 MiB, about
+  781 MiB. One client IP holds at
+  most 32 × 5.2 MiB, about 167 MiB, of the budget, so a single address cannot
+  take all of the default. Lower `PIGEON_RELAY_MAX_CONNECTIONS` and
+  `PIGEON_RELAY_MAX_INBOUND_BYTES` on a small machine. A small VPS handles a
+  community. A Welcome deposit is an ordinary authenticated group frame, so it
+  counts against the same frame limit and inbound budget. Stored drops are
+  capped by the `PIGEON_WELCOME_DROP_*` limits; a full relay answers `capacity`
+  and never evicts a drop to make room.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware
   snapshot; copying only the main database files while WAL files are active can
   omit committed state. The backup includes pairwise envelopes still waiting for
-their recipients.
+their recipients and the Welcome drops in `welcome_drops.sqlite3`. Losing that
+  file only means joiners who have not fetched their Welcome must be invited
+  again.
 - **Updates.** `docker pull` the `latest` tag and recreate the container.
   Versioned tags (for example `v1.2.3`) are published for pinning.
 - **Logs.** The relay does not log addresses or content. Don't add proxy access

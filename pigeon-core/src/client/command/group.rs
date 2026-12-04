@@ -1,15 +1,16 @@
 use super::ClientCommand;
 use crate::Error;
 use crate::group::GroupId;
+use crate::identity::SigningPublicKey;
 use crate::wire::proto;
 
 impl ClientCommand {
     pub fn create_group(
         command_id: impl Into<String>,
         name: impl Into<String>,
-        member_identities: Vec<[u8; 32]>,
+        member_identities: Vec<SigningPublicKey>,
         relay_url: impl Into<String>,
-        coordinator_public_key: [u8; 32],
+        coordinator_public_key: SigningPublicKey,
         mesh_enabled: bool,
     ) -> Result<Self, Error> {
         Self::from_body(
@@ -75,7 +76,7 @@ impl ClientCommand {
         group_id: GroupId,
         replacement_relay_url: impl Into<String>,
         replacement_coordination_id: [u8; 32],
-        replacement_coordinator_public_key: [u8; 32],
+        replacement_coordinator_public_key: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
@@ -106,6 +107,15 @@ impl ClientCommand {
         envelope: Vec<u8>,
     ) -> Result<Self, Error> {
         Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::Pairwise, envelope)
+    }
+
+    /// Joins from the bytes of a fetched Welcome drop. The core accepts them
+    /// only if a pending fetch's notice names their hash.
+    pub fn apply_group_welcome_drop(
+        command_id: impl Into<String>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::GroupWelcome, welcome)
     }
 
     pub fn apply_group_message(
@@ -188,7 +198,7 @@ impl ClientCommand {
     pub fn promote_group_admin(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,
@@ -202,7 +212,7 @@ impl ClientCommand {
     pub fn remove_group_member(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,
@@ -216,7 +226,7 @@ impl ClientCommand {
     pub fn add_group_member(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,

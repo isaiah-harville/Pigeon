@@ -1,238 +1,290 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
-use vodozemac::olm::OlmMessage;
 
-use super::MAX_PAIRWISE_SESSIONS_PER_PEER;
-use crate::client::transaction::{PigeonClient, pairwise_account};
-use crate::identity::{
-    IdentityBundle, Initiation, PlatformSession, PrekeyBundle, decode_olm_message,
+use super::contacts::{group_id, is_blocked, take_retired_floor};
+use super::{
+    contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
 };
+use crate::client::transaction::PigeonClient;
+use crate::identity::{ContactCard, MemberId, is_relay_url, mailbox_address};
+use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::StateStore;
-use crate::wire::{PROTOCOL_VERSION, proto};
-use crate::{Error, SecureIdentity};
+use crate::wire::{
+    MAX_DIRECT_RELAY_URLS, MAX_INCOMING_MESSAGE_REQUESTS, PAIRWISE_PAYLOAD_VERSION,
+    PROTOCOL_VERSION, decode_bounded, proto,
+};
+use crate::{Error, SecureIdentity, pairwise};
+
+/// An authenticated chat payload and what the transaction learned about it.
+pub(in crate::client::transaction) struct InboundPayload {
+    pub(in crate::client::transaction) payload: proto::PairwisePayload,
+    pub(in crate::client::transaction) contact: usize,
+    pub(in crate::client::transaction) suppress_direct_event: bool,
+}
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(in crate::client::transaction) fn stage_apply_pairwise_control(
+    /// Applies a pairwise envelope. A KeyPackage or Welcome changes chat state
+    /// and returns `None`; a chat message returns its payload.
+    pub(in crate::client::transaction) fn stage_apply_pairwise(
         &self,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<(proto::PairwisePayload, Vec<u8>, bool), Error> {
-        let envelope = proto::PairwiseEnvelope::decode(inbound.payload.as_slice())
-            .map_err(|_| Error::MalformedBundle)?;
+        outbound: &mut Vec<proto::OutboundItem>,
+    ) -> Result<Option<InboundPayload>, Error> {
+        let envelope: proto::PairwiseEnvelope = decode_bounded(
+            &inbound.payload,
+            crate::MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("pairwise envelope bytes"),
+            Error::MalformedBundle,
+        )?;
         if envelope.version != PROTOCOL_VERSION {
             return Err(Error::UnsupportedVersion {
                 kind: "pairwise envelope",
                 version: envelope.version,
             });
         }
-        let sender: [u8; 32] = envelope
-            .sender_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        let recipient: [u8; 32] = envelope
-            .recipient_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        let local_identity = self
-            .identity
-            .ensure_public_key(crate::IdentityPurpose::Root)?;
-        if recipient != local_identity {
-            return Err(Error::InvalidSignature);
+        match envelope.body.ok_or(Error::MalformedBundle)? {
+            proto::pairwise_envelope::Body::KeyPackage(request) => {
+                outbound.extend(self.stage_receive_key_package(&request, candidate)?);
+                Ok(None)
+            }
+            proto::pairwise_envelope::Body::Welcome(welcome) => {
+                outbound.extend(self.stage_receive_welcome(&welcome, candidate)?);
+                Ok(None)
+            }
+            proto::pairwise_envelope::Body::Message(message) => {
+                self.stage_receive_message(&message, candidate).map(Some)
+            }
         }
-        let sender_contact_card = envelope.sender_contact_card;
-        let (message, announced) = match envelope.body.ok_or(Error::MalformedBundle)? {
-            proto::pairwise_envelope::Body::Initiation(bytes) => {
-                let initiation = Initiation::decode(&bytes)?;
-                (initiation.message, Some(initiation.identity))
-            }
-            proto::pairwise_envelope::Body::Message(bytes) => (decode_olm_message(&bytes)?, None),
+    }
+
+    /// Opens or replaces the chat a peer's KeyPackage asks for. A sender who
+    /// is not a contact becomes an incoming request. A KeyPackage no newer
+    /// than the newest one seen from the sender is a replay and is refused.
+    /// When both sides sent KeyPackages before either chat existed, the side
+    /// with the lower member id creates the chat and the other waits for its
+    /// Welcome. A blocked member's KeyPackage is dropped without a trace.
+    fn stage_receive_key_package(
+        &self,
+        request: &proto::PairwiseKeyPackage,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let local = local_member(&self.identity)?;
+        let peer = PeerKeyPackage::parse(&request.key_package, local)?;
+        if request.relay_urls.len() > MAX_DIRECT_RELAY_URLS
+            || !request.relay_urls.iter().all(|url| is_relay_url(url))
+        {
+            return Err(Error::MalformedBundle);
+        }
+        let member = peer.member_id();
+        if is_blocked(candidate, member) {
+            return Ok(Vec::new());
+        }
+        let index = match contact_index(candidate, &member) {
+            Some(index) => index,
+            None => self.admit_requester(&peer, request, candidate)?,
         };
-        // A sender keeps sending pre-key messages until it hears back, and only
-        // the first carries an `Initiation` body. Any of them can open the
-        // session, so a lost or reordered first message does not strand it.
-        let plaintext = match decrypt_on_existing_session(candidate, sender, &message)? {
-            Some(plaintext) => {
-                // A card only travels with the message that opens a session.
-                if !sender_contact_card.is_empty() {
-                    return Err(Error::InvalidSignature);
-                }
-                plaintext
-            }
-            None => self.stage_establish_inbound_session(
-                candidate,
-                sender,
-                &sender_contact_card,
-                announced,
-                &message,
-            )?,
-        };
-        let control = proto::PairwisePayload::decode(plaintext.as_slice())
-            .map_err(|_| Error::MalformedBundle)?;
-        if control.version != crate::wire::PAIRWISE_PAYLOAD_VERSION
-            || control.sender_identity.as_slice() != sender
-            || control.recipient_identity.as_slice() != recipient
+        let contact = &mut candidate.pairwise_contacts[index];
+        if peer.issued_at_ms() <= contact.key_package_floor
+            || !(contact.identity.is_empty()
+                || contact.identity.as_slice() == peer.root().as_slice())
         {
             return Err(Error::InvalidSignature);
         }
-        let contact_index = candidate
+        contact.key_package_floor = peer.issued_at_ms();
+        contact.identity = peer.root().to_vec();
+        contact.mailbox_address = mailbox_address(&peer.root()).to_vec();
+        if contact.relay_url.is_empty() {
+            contact.relay_url = request.relay_urls.first().cloned().unwrap_or_default();
+        }
+        let crossing = contact.group_id.is_empty() && !contact.pending_key_package_ref.is_empty();
+        if crossing && local > member {
+            return Ok(Vec::new());
+        }
+        with_mls(candidate, |storage, candidate| {
+            let contact = &mut candidate.pairwise_contacts[index];
+            if !contact.group_id.is_empty() {
+                pairwise::delete(storage, group_id(&contact.group_id)?)?;
+            }
+            if !contact.pending_key_package_ref.is_empty() {
+                pairwise::delete_key_package(storage, &contact.pending_key_package_ref)?;
+            }
+            let (chat, welcome) = pairwise::create(&self.identity, storage, &peer)?;
+            contact.group_id = chat.as_bytes().to_vec();
+            contact.pending_key_package_ref.clear();
+            let mut items = vec![envelope_item(
+                derived_item_id("pairwise-welcome", chat.as_bytes()),
+                contact,
+                proto::pairwise_envelope::Body::Welcome(welcome),
+                false,
+            )];
+            items.extend(self.flush_queued(storage, candidate, index)?);
+            Ok(items)
+        })
+    }
+
+    fn admit_requester(
+        &self,
+        peer: &PeerKeyPackage,
+        request: &proto::PairwiseKeyPackage,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<usize, Error> {
+        let incoming = candidate
             .pairwise_contacts
             .iter()
-            .position(|contact| contact.identity.as_slice() == sender)
+            .filter(|contact| {
+                contact.relationship == proto::PairwiseRelationship::IncomingRequest as i32
+            })
+            .count();
+        if incoming >= MAX_INCOMING_MESSAGE_REQUESTS {
+            return Err(Error::ResourceLimit("incoming message requests"));
+        }
+        let key_package_floor = take_retired_floor(candidate, peer.member_id());
+        candidate
+            .pairwise_contacts
+            .push(proto::StoredPairwiseContact {
+                member_id: peer.member_id().as_bytes().to_vec(),
+                relay_url: request.relay_urls.first().cloned().unwrap_or_default(),
+                relationship: proto::PairwiseRelationship::IncomingRequest as i32,
+                key_package_floor,
+                ..Default::default()
+            });
+        Ok(candidate.pairwise_contacts.len() - 1)
+    }
+
+    /// Joins the chat a Welcome opens. It must answer this client's
+    /// outstanding KeyPackage, so a replayed Welcome is refused, and the
+    /// creator's leaf must belong to the contact that KeyPackage was for.
+    fn stage_receive_welcome(
+        &self,
+        bytes: &[u8],
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let welcome = PairwiseWelcome::parse(bytes)?;
+        let index = candidate
+            .pairwise_contacts
+            .iter()
+            .position(|contact| {
+                !contact.pending_key_package_ref.is_empty()
+                    && welcome.is_for(&contact.pending_key_package_ref)
+            })
             .ok_or(Error::InvalidSignature)?;
-        let relationship = pairwise_relationship(&candidate.pairwise_contacts[contact_index])?;
-        let mut suppress_direct_event = false;
-        match (&control.body, relationship) {
-            (
-                Some(proto::pairwise_payload::Body::DirectApplication(application)),
-                proto::PairwiseRelationship::IncomingRequest,
-            ) => {
-                let is_message = matches!(
-                    application.body.as_ref(),
-                    Some(proto::direct_application::Body::Message(_))
-                );
-                if !is_message || candidate.pairwise_contacts[contact_index].introduction_received {
-                    suppress_direct_event = true;
-                } else {
-                    candidate.pairwise_contacts[contact_index].introduction_received = true;
-                }
-            }
-            (
-                Some(proto::pairwise_payload::Body::DirectApplication(application)),
-                proto::PairwiseRelationship::OutgoingRequest,
-            ) => match application.body.as_ref() {
-                Some(proto::direct_application::Body::Acknowledgement(_)) => {}
-                Some(proto::direct_application::Body::ContactAcceptance(_)) => {
-                    let contact = &mut candidate.pairwise_contacts[contact_index];
-                    contact.relationship = proto::PairwiseRelationship::Contact as i32;
-                    contact.introduction_sent = false;
-                }
-                // A message from the peer is acceptance. Either both sides sent
-                // requests (crossing requests) or the peer already added us;
-                // each side chose to message the other, so neither waits on
-                // an explicit acceptance.
-                Some(proto::direct_application::Body::Message(_)) => {
-                    let contact = &mut candidate.pairwise_contacts[contact_index];
-                    contact.relationship = proto::PairwiseRelationship::Contact as i32;
-                    contact.introduction_sent = false;
-                    contact.introduction_received = false;
-                }
-                _ => suppress_direct_event = true,
-            },
-            (Some(proto::pairwise_payload::Body::GroupControl(_)), relationship)
-                if relationship != proto::PairwiseRelationship::Contact =>
+        let peer = MemberId::from_bytes(&candidate.pairwise_contacts[index].member_id)?;
+        with_mls(candidate, |storage, candidate| {
+            let joined = pairwise::join(&self.identity, storage, welcome, peer)?;
+            if candidate
+                .pairwise_contacts
+                .iter()
+                .any(|contact| contact.group_id.as_slice() == joined.group_id.as_bytes())
             {
                 return Err(Error::InvalidSignature);
             }
-            _ => {}
-        }
-        Ok((control, sender_contact_card, suppress_direct_event))
-    }
-
-    /// Opens a session from a pre-key message that matched no stored session,
-    /// admitting an unknown sender through its contact card, and returns the
-    /// plaintext.
-    fn stage_establish_inbound_session(
-        &self,
-        candidate: &mut proto::ClientCheckpoint,
-        sender: [u8; 32],
-        sender_contact_card: &[u8],
-        announced: Option<IdentityBundle>,
-        message: &OlmMessage,
-    ) -> Result<Vec<u8>, Error> {
-        // A session we dropped never reopens, so a replayed pre-key message
-        // cannot bring back an old ratchet or redeliver its first message.
-        if let OlmMessage::PreKey(prekey) = message
-            && candidate
-                .retired_pairwise_session_ids
-                .contains(&prekey.session_id())
-        {
-            return Err(Error::InvalidSignature);
-        }
-        // Before any session with the peer has received a message, a second
-        // session is admitted only for initiation glare: both sides opened a
-        // session before either received the other's, so the one existing
-        // session is our own. Once a session is confirmed, a fresh pre-key
-        // message means the peer lost its side (it removed and re-added us, or
-        // lost its state), so the new session replaces ours. Olm only opens it
-        // for a sender holding the peer's identity key.
-        let existing = candidate
-            .pairwise_sessions
-            .iter()
-            .filter(|session| session.remote_identity.as_slice() == sender)
-            .map(|session| PlatformSession::import(&session.state, sender))
-            .collect::<Result<Vec<_>, _>>()?;
-        let replaces_confirmed = existing.iter().any(PlatformSession::has_received_message);
-        if !replaces_confirmed && existing.len() >= MAX_PAIRWISE_SESSIONS_PER_PEER {
-            return Err(Error::InvalidSignature);
-        }
-        if !candidate
-            .pairwise_contacts
-            .iter()
-            .any(|contact| contact.identity.as_slice() == sender)
-        {
-            let incoming =
-                verified_incoming_contact(sender_contact_card, sender, announced.as_ref())?;
-            let incoming_count = candidate
-                .pairwise_contacts
-                .iter()
-                .filter(|contact| {
-                    matches!(
-                        pairwise_relationship(contact),
-                        Ok(proto::PairwiseRelationship::IncomingRequest)
-                    )
-                })
-                .count();
-            if incoming_count >= crate::wire::MAX_INCOMING_MESSAGE_REQUESTS {
-                return Err(Error::ResourceLimit("incoming message requests"));
-            }
-            candidate.pairwise_contacts.push(incoming);
-        } else if !sender_contact_card.is_empty() {
-            // A known sender's card is a message request that crossed ours,
-            // or one sent before the sender learned we had added them. An
-            // admitted requester gets no second introduction. The card must
-            // still authenticate the sender; its contents never replace the
-            // contact we added.
-            let known = candidate
-                .pairwise_contacts
-                .iter()
-                .find(|contact| contact.identity.as_slice() == sender)
-                .ok_or(Error::InvalidSignature)?;
-            if pairwise_relationship(known)? == proto::PairwiseRelationship::IncomingRequest {
+            let contact = &mut candidate.pairwise_contacts[index];
+            if !(contact.identity.is_empty()
+                || contact.identity.as_slice() == joined.peer_root.as_slice())
+            {
                 return Err(Error::InvalidSignature);
             }
-            verified_incoming_contact(sender_contact_card, sender, announced.as_ref())?;
-        }
-        let contact = candidate
+            contact.identity = joined.peer_root.to_vec();
+            contact.mailbox_address = mailbox_address(&joined.peer_root).to_vec();
+            contact.group_id = joined.group_id.as_bytes().to_vec();
+            contact.pending_key_package_ref.clear();
+            contact.key_package_floor = contact.key_package_floor.max(joined.peer_issued_at_ms);
+            self.flush_queued(storage, candidate, index)
+        })
+    }
+
+    fn stage_receive_message(
+        &self,
+        message: &[u8],
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<InboundPayload, Error> {
+        let chat = pairwise::message_group_id(message)?;
+        let index = candidate
             .pairwise_contacts
             .iter()
-            .find(|contact| contact.identity.as_slice() == sender)
-            .ok_or(Error::InvalidSignature)?;
-        let registered = PrekeyBundle::decode(&contact.prekey_bundle)?;
-        // Without an announced identity, the registered control prekey's
-        // signed binding names the Curve25519 key; Olm then refuses a pre-key
-        // message sent from any other identity key.
-        let registered_curve = registered.identity.curve_identity_key;
-        let identity = announced.unwrap_or(registered.identity);
-        if identity.identity_key != sender || identity.curve_identity_key != registered_curve {
-            return Err(Error::InvalidSignature);
-        }
-        let mut account = pairwise_account(candidate)?.ok_or(Error::InvalidKey)?;
-        let (session, plaintext) =
-            PlatformSession::establish_inbound(&mut account, &identity, message)?;
-        candidate.pairwise_account_state = account.export_state()?;
-        candidate.pairwise_fallback_key = account.export_fallback_key().to_vec();
-        if replaces_confirmed {
-            retire_pairwise_sessions(candidate, sender)?;
-        }
-        candidate
-            .pairwise_sessions
-            .push(proto::StoredPairwiseSession {
-                remote_identity: sender.to_vec(),
-                state: session.export()?,
+            .position(|contact| !contact.group_id.is_empty() && contact.group_id == chat)
+            .ok_or(Error::InvalidKey)?;
+        let peer = MemberId::from_bytes(&candidate.pairwise_contacts[index].member_id)?;
+        let plaintext = with_mls(candidate, |storage, _| {
+            pairwise::decrypt(storage, group_id(&chat)?, message, peer)
+        })?;
+        let payload = proto::PairwisePayload::decode(plaintext.as_slice())
+            .map_err(|_| Error::MalformedBundle)?;
+        if payload.version != PAIRWISE_PAYLOAD_VERSION {
+            return Err(Error::UnsupportedVersion {
+                kind: "pairwise payload",
+                version: payload.version,
             });
-        Ok(plaintext)
+        }
+        let suppress_direct_event =
+            admit_payload(&mut candidate.pairwise_contacts[index], &payload, peer)?;
+        Ok(InboundPayload {
+            payload,
+            contact: index,
+            suppress_direct_event,
+        })
+    }
+}
+
+/// Applies the message-request rules to an authenticated payload and returns
+/// whether its event is suppressed. A card rides only on a message request's
+/// first message and must name the authenticated sender.
+fn admit_payload(
+    contact: &mut proto::StoredPairwiseContact,
+    payload: &proto::PairwisePayload,
+    sender: MemberId,
+) -> Result<bool, Error> {
+    let relationship = pairwise_relationship(contact)?;
+    let application = match payload.body.as_ref().ok_or(Error::MalformedBundle)? {
+        proto::pairwise_payload::Body::GroupControl(_) => {
+            if relationship != proto::PairwiseRelationship::Contact
+                || !payload.sender_contact_card.is_empty()
+            {
+                return Err(Error::InvalidSignature);
+            }
+            return Ok(false);
+        }
+        proto::pairwise_payload::Body::DirectApplication(application) => application,
+    };
+    let is_message = matches!(
+        application.body,
+        Some(proto::direct_application::Body::Message(_))
+    );
+    if !payload.sender_contact_card.is_empty()
+        && (!is_message || ContactCard::decode(&payload.sender_contact_card)?.member_id() != sender)
+    {
+        return Err(Error::InvalidSignature);
+    }
+    match relationship {
+        proto::PairwiseRelationship::IncomingRequest => {
+            if !is_message || contact.introduction_received {
+                return Ok(true);
+            }
+            if payload.sender_contact_card.is_empty() {
+                return Err(Error::InvalidSignature);
+            }
+            contact.introduction_received = true;
+            Ok(false)
+        }
+        proto::PairwiseRelationship::OutgoingRequest => match application.body.as_ref() {
+            Some(proto::direct_application::Body::Acknowledgement(_)) => Ok(false),
+            Some(proto::direct_application::Body::ContactAcceptance(_)) => {
+                contact.relationship = proto::PairwiseRelationship::Contact as i32;
+                contact.introduction_sent = false;
+                Ok(false)
+            }
+            // A message from the peer is acceptance: both sides chose to
+            // message each other, so neither waits on an explicit acceptance.
+            Some(proto::direct_application::Body::Message(_)) => {
+                contact.relationship = proto::PairwiseRelationship::Contact as i32;
+                contact.introduction_sent = false;
+                contact.introduction_received = false;
+                Ok(false)
+            }
+            _ => Ok(true),
+        },
+        proto::PairwiseRelationship::Contact => Ok(false),
+        proto::PairwiseRelationship::Unspecified => Err(Error::Serialization),
     }
 }
 
@@ -244,183 +296,4 @@ pub(in crate::client::transaction) fn is_addressed_group_control(kind: i32) -> b
             | proto::OutboundKind::GroupWelcome
             | proto::OutboundKind::GroupLeaveProposal)
     )
-}
-
-/// Decrypts on the stored session the message belongs to. A pre-key message
-/// belongs only to the session whose id it carries, and that session's verdict
-/// is final, so a replay fails as a duplicate instead of opening a new session.
-/// After initiation glare the peer may send normal messages on either session.
-/// Returns `None` for a pre-key message that matches no stored session.
-fn decrypt_on_existing_session(
-    candidate: &mut proto::ClientCheckpoint,
-    sender: [u8; 32],
-    message: &OlmMessage,
-) -> Result<Option<Vec<u8>>, Error> {
-    let prekey_session_id = match message {
-        OlmMessage::PreKey(prekey) => Some(prekey.session_id()),
-        OlmMessage::Normal(_) => None,
-    };
-    let mut last_error = Error::InvalidKey;
-    for stored in candidate
-        .pairwise_sessions
-        .iter_mut()
-        .filter(|session| session.remote_identity.as_slice() == sender)
-    {
-        let mut session = PlatformSession::import(&stored.state, sender)?;
-        if session.remote_identity_key() != sender {
-            return Err(Error::InvalidSignature);
-        }
-        if let Some(id) = &prekey_session_id {
-            if session.session_id() != *id {
-                continue;
-            }
-            let plaintext = session.decrypt(message)?;
-            stored.state = session.export()?;
-            return Ok(Some(plaintext));
-        }
-        // A failed attempt leaves the stored state untouched; only the session
-        // that authenticates the message is advanced.
-        match session.decrypt(message) {
-            Ok(plaintext) => {
-                stored.state = session.export()?;
-                return Ok(Some(plaintext));
-            }
-            Err(error) => last_error = error,
-        }
-    }
-    match prekey_session_id {
-        Some(_) => Ok(None),
-        None => Err(last_error),
-    }
-}
-
-fn verified_incoming_contact(
-    encoded: &[u8],
-    sender: [u8; 32],
-    announced: Option<&IdentityBundle>,
-) -> Result<proto::StoredPairwiseContact, Error> {
-    if encoded.is_empty() {
-        return Err(Error::InvalidSignature);
-    }
-    let card = proto::ContactCard::decode(encoded).map_err(|_| Error::MalformedBundle)?;
-    if card.version != crate::wire::CONTACT_CARD_VERSION
-        || card.relay_urls.len() > crate::wire::MAX_DIRECT_RELAY_URLS
-        || card.name.len() > crate::wire::MAX_GROUP_NAME_BYTES
-    {
-        return Err(Error::InvalidSignature);
-    }
-    let identity = IdentityBundle::decode(
-        &card
-            .identity
-            .as_ref()
-            .ok_or(Error::InvalidSignature)?
-            .encode_to_vec(),
-    )?;
-    identity.verify()?;
-    // A public card can carry the chat account's distinct Curve25519 binding.
-    // Both bindings are independently signed by the same root; only the core
-    // prekey must match the Curve25519 key the sender announced, if any.
-    if identity.identity_key != sender {
-        return Err(Error::InvalidSignature);
-    }
-    let prekey = PrekeyBundle::decode(&card.pairwise_control_prekey_bundle)?;
-    prekey.verify()?;
-    if prekey.identity.identity_key != sender {
-        return Err(Error::InvalidSignature);
-    }
-    if let Some(announced) = announced
-        && (announced.identity_key != sender
-            || announced.curve_identity_key != prekey.identity.curve_identity_key)
-    {
-        return Err(Error::InvalidSignature);
-    }
-    for relay in &card.relay_urls {
-        if relay.len() > crate::wire::MAX_RELAY_URL_BYTES
-            || !(relay.starts_with("wss://")
-                || relay.starts_with("ws://")
-                || relay.starts_with("https://"))
-        {
-            return Err(Error::InvalidSignature);
-        }
-    }
-    if card.relay_urls.is_empty() {
-        if !card.relay_signature.is_empty() {
-            return Err(Error::InvalidSignature);
-        }
-    } else {
-        let relay_transcript = card.relay_urls.join("\n");
-        let signature_bytes: [u8; 64] = card
-            .relay_signature
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidSignature)?;
-        VerifyingKey::from_bytes(&sender)
-            .map_err(|_| Error::InvalidKey)?
-            .verify_strict(
-                relay_transcript.as_bytes(),
-                &Signature::from_bytes(&signature_bytes),
-            )
-            .map_err(|_| Error::InvalidSignature)?;
-    }
-    Ok(proto::StoredPairwiseContact {
-        identity: sender.to_vec(),
-        prekey_bundle: card.pairwise_control_prekey_bundle,
-        relay_url: card.relay_urls.first().cloned().unwrap_or_default(),
-        relationship: proto::PairwiseRelationship::IncomingRequest as i32,
-        introduction_received: false,
-        introduction_sent: false,
-    })
-}
-
-/// Chooses the session to encrypt with: the first one the peer has confirmed by
-/// sending on it, otherwise the first (our own unconfirmed outbound session).
-pub(super) fn preferred_session_index(
-    candidate: &proto::ClientCheckpoint,
-    recipient: [u8; 32],
-) -> Result<Option<usize>, Error> {
-    let mut first = None;
-    for (index, stored) in candidate.pairwise_sessions.iter().enumerate() {
-        if stored.remote_identity.as_slice() != recipient {
-            continue;
-        }
-        if PlatformSession::import(&stored.state, recipient)?.has_received_message() {
-            return Ok(Some(index));
-        }
-        first.get_or_insert(index);
-    }
-    Ok(first)
-}
-
-/// Drops every stored session with `peer` and records their ids, so a
-/// replayed pre-key message can never reopen one. Once the list is full the
-/// oldest ids fall out.
-pub(super) fn retire_pairwise_sessions(
-    candidate: &mut proto::ClientCheckpoint,
-    peer: [u8; 32],
-) -> Result<(), Error> {
-    let (retired, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut candidate.pairwise_sessions)
-        .into_iter()
-        .partition(|session| session.remote_identity.as_slice() == peer);
-    candidate.pairwise_sessions = kept;
-    for stored in retired {
-        let id = PlatformSession::import(&stored.state, peer)?.session_id();
-        if candidate.retired_pairwise_session_ids.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
-            candidate.retired_pairwise_session_ids.remove(0);
-        }
-        candidate.retired_pairwise_session_ids.push(id);
-    }
-    Ok(())
-}
-
-pub(super) fn pairwise_relationship(
-    contact: &proto::StoredPairwiseContact,
-) -> Result<proto::PairwiseRelationship, Error> {
-    match proto::PairwiseRelationship::try_from(contact.relationship)
-        .map_err(|_| Error::Serialization)?
-    {
-        // Checkpoints created before relationship admission shipped only
-        // established contacts. Preserve that meaning during upgrade.
-        proto::PairwiseRelationship::Unspecified => Ok(proto::PairwiseRelationship::Contact),
-        relationship => Ok(relationship),
-    }
 }

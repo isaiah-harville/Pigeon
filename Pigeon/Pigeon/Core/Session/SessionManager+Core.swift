@@ -31,7 +31,7 @@ extension SessionManager {
   ) async throws -> PigeonCoreOutput {
     guard Self.isValidGroupName(name) else { throw GroupCreationError.invalidName }
     guard memberIDs.count < Self.maximumGroupMembers,
-      !memberIDs.contains(myID)
+      myMemberID.map(memberIDs.contains) != true
     else { throw GroupCreationError.invalidRoster }
     guard GroupRelayTransport.endpoint(for: relayURL) != nil
     else { throw GroupCreationError.invalidRelay }
@@ -39,24 +39,24 @@ extension SessionManager {
     let selected = memberIDs.compactMap { memberID in
       contacts.first { $0.id == memberID && $0.requestState == .none }
     }
-    guard selected.count == memberIDs.count,
-      selected.allSatisfy({ contact in
-        contact.pairwiseControlPrekeyBundle != nil
-          && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
-      })
+    let memberIdentities = selected.compactMap { contact in
+      contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty
+        ? contact.rootIdentity : nil
+    }
+    guard selected.count == memberIDs.count, memberIdentities.count == memberIDs.count
     else { throw GroupCreationError.unreachableMember }
 
     let coordinatorKey = try await resolveGroupCoordinatorKey(relayURL)
-    guard coordinatorKey.count == 32,
-      (try? Curve25519.Signing.PublicKey(rawRepresentation: coordinatorKey)) != nil
-    else { throw GroupCreationError.invalidCoordinatorKey }
+    guard GroupRelayCoordinatorKey.isValid(coordinatorKey) else {
+      throw GroupCreationError.invalidCoordinatorKey
+    }
     return try executeCore(
       PigeonCoreCommand(
         id: "create-group:\(UUID().uuidString.lowercased())",
         body: .createGroup(
           PigeonCreateGroup(
             name: name,
-            memberIdentities: memberIDs.sorted { $0.lexicographicallyPrecedes($1) },
+            memberIdentities: memberIdentities.sorted { $0.lexicographicallyPrecedes($1) },
             relayURL: relayURL.absoluteString,
             meshEnabled: false,
             coordinatorPublicKey: coordinatorKey))))
@@ -122,54 +122,45 @@ extension SessionManager {
   }
 
   func makePairwiseRelay() -> PairwiseRelayTransport {
-    let transport = PairwiseRelayTransport(sender: myID)
+    let transport = PairwiseRelayTransport(sender: myMailboxAddress ?? Data())
     transport.onEffectDelivered = { [weak self] itemID in
       self?.acknowledgeCoreOutbound(itemID) ?? false
     }
     return transport
   }
 
+  /// Registers app contacts the core does not know, so the two never disagree
+  /// about who has a chat.
   func registerPairwiseContacts() throws {
-    for contact in contacts where contact.requestState != .incoming {
-      try registerPairwiseContactIfAvailable(contact)
+    guard let coreClient else { throw PlatformError.Unavailable }
+    let known = Set(try coreClient.stateSnapshot().pairwiseContacts.map(\.memberID))
+    for contact in contacts where contact.requestState != .incoming && !known.contains(contact.id) {
+      try registerPairwiseContact(contact)
     }
   }
 
-  func registerPairwiseContactIfAvailable(_ contact: Contact) throws {
-    guard let prekey = contact.pairwiseControlPrekeyBundle else { return }
+  /// Each registration is its own command: after a removal the same card must
+  /// register again and send a fresh KeyPackage.
+  func registerPairwiseContact(_ contact: Contact) throws {
     let relayURL = (contact.preferredRelayURL ?? contact.relayURLs.first)?.absoluteString ?? ""
-    let transcript = contact.id + prekey.encoded + Data(relayURL.utf8)
-    let commandID = Data(SHA256.hash(data: transcript)).hexEncoded
     try executeCore(
       PigeonCoreCommand(
-        id: "register-pairwise-contact:\(commandID)",
+        id: "register-pairwise-contact:\(UUID().uuidString.lowercased())",
         body: .registerPairwiseContact(
           PigeonRegisterPairwiseContact(
-            prekeyBundle: prekey.encoded,
+            contactCard: contact.card.encoded,
             relayURL: relayURL,
             relationship: contact.requestState == .outgoing ? .outgoingRequest : .contact))))
   }
 
   func setCorePairwiseRelationship(
-    _ relationship: PigeonPairwiseRelationship, for identity: Data
+    _ relationship: PigeonPairwiseRelationship, for memberID: Data
   ) throws {
     try executeCore(
       PigeonCoreCommand(
         id: "set-pairwise-relationship:\(UUID().uuidString.lowercased())",
         body: .setPairwiseRelationship(
-          PigeonSetPairwiseRelationship(identity: identity, relationship: relationship))))
-  }
-
-  func removeCorePairwiseContact(_ identity: Data) {
-    guard coreClient != nil else { return }
-    do {
-      try executeCore(
-        PigeonCoreCommand(
-          id: "remove-pairwise-contact:\(identity.hexEncoded):\(UUID().uuidString.lowercased())",
-          body: .removePairwiseContact(identity: identity)))
-    } catch {
-      note(.persistenceFailed)
-    }
+          PigeonSetPairwiseRelationship(memberID: memberID, relationship: relationship))))
   }
 
   func makeGroupRelay() -> GroupRelayTransport {
@@ -194,6 +185,9 @@ extension SessionManager {
     transport.onAuthenticated = { [weak self] groupID, capabilityID in
       self?.confirmGroupRelayAuthorization(groupID: groupID, capabilityID: capabilityID) ?? false
     }
+    transport.onWelcomeFetched = { [weak self] itemID, welcome in
+      self?.settleWelcomeFetch(itemID, welcome: welcome) ?? false
+    }
     bindGroupRelayCapacityCallbacks(to: transport)
     return transport
   }
@@ -207,10 +201,13 @@ extension SessionManager {
     let sendersWithPendingEvents = Set(
       snapshot.pendingEvents.compactMap { event -> Data? in
         guard case .directApplicationReceived(let direct) = event.body else { return nil }
-        return direct.senderIdentity
+        return direct.senderMemberID
       })
     for state in snapshot.pairwiseContacts {
-      guard let index = contacts.firstIndex(where: { $0.id == state.identity }) else { continue }
+      guard let index = contacts.firstIndex(where: { $0.id == state.memberID }) else { continue }
+      if !state.identity.isEmpty, contacts[index].rootIdentity != state.identity {
+        contacts[index].rootIdentity = state.identity
+      }
       switch state.relationship {
       case .contact:
         contacts[index].requestState = .none
@@ -223,13 +220,10 @@ extension SessionManager {
       case .unknown:
         continue
       }
-      if !sendersWithPendingEvents.contains(state.identity) {
+      if !sendersWithPendingEvents.contains(state.memberID) {
         contacts[index].introductionReceived = state.introductionReceived
         contacts[index].introductionSent = state.introductionSent
       }
-    }
-    if pairwisePrekeyBundleBytes != snapshot.pairwisePrekeyBundle {
-      pairwisePrekeyBundleBytes = snapshot.pairwisePrekeyBundle
     }
     coreSnapshotGeneration = snapshot.checkpointGeneration
   }
@@ -310,16 +304,16 @@ extension SessionManager {
     requestID: String
   ) -> Bool {
     guard isUnlocked, isPersistenceHealthy else { return false }
+    // The core caps inbound request ids like command ids, and a receipt's
+    // request id embeds an effect id that can already be at that cap.
+    let commandID = Self.coreCommandID("group-coordinator", requestID)
     do {
       let inbound = try PigeonApplyInbound.coordinatorCandidate(
         receipt: receipt,
         candidate: candidate,
-        requestID: requestID,
+        requestID: commandID,
         nowMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000))
-      try executeCore(
-        PigeonCoreCommand(
-          id: Self.coreCommandID("group-coordinator", requestID),
-          body: .applyInbound(inbound)))
+      try executeCore(PigeonCoreCommand(id: commandID, body: .applyInbound(inbound)))
       return true
     } catch {
       return false
@@ -362,6 +356,7 @@ extension SessionManager {
     case .groupPolicyChanged(let value): value.groupID
     case .groupDeliveryChanged(let value): value.groupID
     case .groupSecurityWarning(let value): value.groupID
+    case .groupInviteeNotAdded(let value): value.groupID
     case .directApplicationReceived: nil
     }
   }

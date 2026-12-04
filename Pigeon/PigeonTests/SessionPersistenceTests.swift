@@ -31,36 +31,31 @@ final class SessionPersistenceTests: XCTestCase {
         EncryptedStore(key: SymmetricKey(size: .bits256), url: url)))
   }
 
-  func testLegacyPairwiseBytesAreExposedAsOneOpaqueMigration() throws {
+  func testOlmEraContactIsDroppedAndCountedInsteadOfFailingTheLoad() throws {
     let store = freshStore()
-    var crypto = PersistedCrypto()
-    crypto.olmAccountPickle = Data("account".utf8)
-    crypto.olmFallbackKey = Data(repeating: 3, count: 32)
-    let peer = Data(repeating: 4, count: 32)
-    crypto.sessions[peer.base64EncodedString()] = PersistedSession(
-      pickle: Data("session".utf8), pendingInitiation: nil,
-      lastInitiationIn: nil, acceptedInitiationDigests: [])
-    XCTAssertTrue(store.companion(suffix: ".crypto").save(crypto))
+    defer { wipeStoreFamily(store) }
+    let peer = try makeCorePeer(seedByte: 90)
+    let olmEra = try JSONDecoder().decode(
+      PersistedContact.self, from: Data(#"{"name":"Olm peer","bundle":"AAEC"}"#.utf8))
+    let current = PersistedContact(
+      name: "PQ peer", contactCard: peer.card.card.encoded, relayURLs: [],
+      verifiedInPerson: true)
+    XCTAssertTrue(store.save(PersistedState(contacts: [olmEra, current], myName: "Alice")))
 
     let loaded = try SessionPersistence().attach(store)
-    let migration = try XCTUnwrap(loaded.legacyPairwiseMigration)
 
-    XCTAssertEqual(migration.accountState, Data("account".utf8))
-    XCTAssertEqual(migration.fallbackKey, Data(repeating: 3, count: 32))
-    XCTAssertEqual(migration.sessions.first?.remoteIdentity, peer)
-    XCTAssertEqual(migration.sessions.first?.state, Data("session".utf8))
+    XCTAssertEqual(loaded.contacts.map(\.id), [peer.memberID])
+    XCTAssertEqual(loaded.contacts.first?.displayName, "PQ peer")
+    XCTAssertEqual(loaded.droppedLegacyContactCount, 1)
+    XCTAssertEqual(loaded.myName, "Alice")
   }
 
-  func testLegacyMigrationRejectsInFlightInitiationStateInsteadOfDroppingIt() throws {
+  func testStoredContactCardThatNoLongerDecodesFailsTheLoad() throws {
     let store = freshStore()
-    var crypto = PersistedCrypto()
-    crypto.olmAccountPickle = Data("account".utf8)
-    crypto.olmFallbackKey = Data(repeating: 3, count: 32)
-    let peer = Data(repeating: 4, count: 32)
-    crypto.sessions[peer.base64EncodedString()] = PersistedSession(
-      pickle: Data("session".utf8), pendingInitiation: Data("pending".utf8),
-      lastInitiationIn: nil, acceptedInitiationDigests: [])
-    XCTAssertTrue(store.companion(suffix: ".crypto").save(crypto))
+    defer { wipeStoreFamily(store) }
+    let damaged = PersistedContact(
+      name: "Damaged", contactCard: Data([1, 2, 3]), relayURLs: [], verifiedInPerson: false)
+    XCTAssertTrue(store.save(PersistedState(contacts: [damaged])))
 
     XCTAssertThrowsError(try SessionPersistence().attach(store))
   }
@@ -114,7 +109,7 @@ final class SessionPersistenceTests: XCTestCase {
   }
 
   func testStoredContactWithoutVerificationKeyDecodesAsUnverified() throws {
-    let stored = Data(#"{"name":"Early peer","bundle":"AAEC"}"#.utf8)
+    let stored = Data(#"{"name":"Early peer","contactCard":"AAEC"}"#.utf8)
 
     let contact = try JSONDecoder().decode(PersistedContact.self, from: stored)
 

@@ -1,30 +1,31 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 
-use super::super::{IdentityPurpose, ReservedKeyPackage, SecureIdentity};
+use super::super::{
+    IdentityPurpose, ReservedKeyPackage, SecureIdentity, Signature, SigningPublicKey,
+};
 use crate::Error;
 use crate::group::GroupId;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
 const MEMBER_KEYS_VERSION: u32 = 2;
-const JOIN_MATERIAL_VERSION: u32 = 1;
+const JOIN_MATERIAL_VERSION: u32 = 2;
 const MEMBER_KEYS_DOMAIN: &[u8] = b"pigeon.identity.group-member-keys.v2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupMemberKeys {
     group_id: GroupId,
-    intended_creator: [u8; 32],
-    member_identity: [u8; 32],
-    capability_public_key: [u8; 32],
-    recovery_public_key: [u8; 32],
-    binding_signature: [u8; 64],
+    intended_creator: SigningPublicKey,
+    member_identity: SigningPublicKey,
+    capability_public_key: SigningPublicKey,
+    recovery_public_key: SigningPublicKey,
+    binding_signature: Signature,
 }
 
 impl GroupMemberKeys {
     pub fn issue(
         identity: &impl SecureIdentity,
-        intended_creator: [u8; 32],
+        intended_creator: SigningPublicKey,
         group_id: GroupId,
     ) -> Result<Self, Error> {
         let member_identity = identity.ensure_public_key(IdentityPurpose::Root)?;
@@ -52,19 +53,15 @@ impl GroupMemberKeys {
         })
     }
 
-    pub fn verify(&self, intended_creator: [u8; 32], group_id: GroupId) -> Result<(), Error> {
-        if self.intended_creator != intended_creator
-            || self.group_id != group_id
-            || self.capability_public_key == [0; 32]
-            || self.recovery_public_key == [0; 32]
-        {
+    pub fn verify(
+        &self,
+        intended_creator: SigningPublicKey,
+        group_id: GroupId,
+    ) -> Result<(), Error> {
+        if self.intended_creator != intended_creator || self.group_id != group_id {
             return Err(Error::InvalidSignature);
         }
-        VerifyingKey::from_bytes(&self.capability_public_key).map_err(|_| Error::InvalidKey)?;
-        VerifyingKey::from_bytes(&self.recovery_public_key).map_err(|_| Error::InvalidKey)?;
-        let root =
-            VerifyingKey::from_bytes(&self.member_identity).map_err(|_| Error::InvalidKey)?;
-        root.verify_strict(
+        self.member_identity.verify(
             &member_keys_transcript(
                 self.group_id,
                 self.intended_creator,
@@ -72,12 +69,11 @@ impl GroupMemberKeys {
                 self.capability_public_key,
                 self.recovery_public_key,
             ),
-            &Signature::from_bytes(&self.binding_signature),
+            &self.binding_signature,
         )
-        .map_err(|_| Error::InvalidSignature)
     }
 
-    pub fn member_identity(&self) -> [u8; 32] {
+    pub fn member_identity(&self) -> SigningPublicKey {
         self.member_identity
     }
 
@@ -85,16 +81,38 @@ impl GroupMemberKeys {
         self.group_id
     }
 
-    pub fn intended_creator(&self) -> [u8; 32] {
+    pub fn intended_creator(&self) -> SigningPublicKey {
         self.intended_creator
     }
 
-    pub fn capability_public_key(&self) -> [u8; 32] {
+    pub fn capability_public_key(&self) -> SigningPublicKey {
         self.capability_public_key
     }
 
-    pub fn recovery_public_key(&self) -> [u8; 32] {
+    pub fn recovery_public_key(&self) -> SigningPublicKey {
         self.recovery_public_key
+    }
+
+    pub(crate) fn from_parts(
+        group_id: GroupId,
+        intended_creator: SigningPublicKey,
+        member_identity: SigningPublicKey,
+        capability_public_key: SigningPublicKey,
+        recovery_public_key: SigningPublicKey,
+        binding_signature: Signature,
+    ) -> Self {
+        Self {
+            group_id,
+            intended_creator,
+            member_identity,
+            capability_public_key,
+            recovery_public_key,
+            binding_signature,
+        }
+    }
+
+    pub(crate) fn binding_signature(&self) -> Signature {
+        self.binding_signature
     }
 
     pub(crate) fn to_proto(&self) -> proto::GroupMemberKeys {
@@ -113,15 +131,11 @@ impl GroupMemberKeys {
         check_version("group member keys", keys.version, MEMBER_KEYS_VERSION)?;
         Ok(Self {
             group_id: GroupId::from_bytes(fixed(&keys.group_id, Error::InvalidKey)?),
-            intended_creator: fixed(&keys.intended_creator, Error::InvalidKey)?,
-            member_identity: fixed(&keys.member_identity, Error::InvalidKey)?,
-            capability_public_key: fixed(&keys.capability_public_key, Error::InvalidKey)?,
-            recovery_public_key: fixed(&keys.recovery_public_key, Error::InvalidKey)?,
-            binding_signature: keys
-                .binding_signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            intended_creator: SigningPublicKey::from_bytes(&keys.intended_creator)?,
+            member_identity: SigningPublicKey::from_bytes(&keys.member_identity)?,
+            capability_public_key: SigningPublicKey::from_bytes(&keys.capability_public_key)?,
+            recovery_public_key: SigningPublicKey::from_bytes(&keys.recovery_public_key)?,
+            binding_signature: Signature::from_bytes(&keys.binding_signature)?,
         })
     }
 }
@@ -137,7 +151,7 @@ pub struct GroupJoinMaterial {
 impl GroupJoinMaterial {
     pub fn issue(
         identity: &impl SecureIdentity,
-        intended_creator: [u8; 32],
+        intended_creator: SigningPublicKey,
         group_id: GroupId,
         coordination_id: [u8; 32],
         storage: &mut TransactionalOpenMlsStorage,
@@ -154,23 +168,29 @@ impl GroupJoinMaterial {
 
     pub fn issue_for(
         identity: &impl SecureIdentity,
-        intended_consumer: [u8; 32],
-        intended_creator: [u8; 32],
+        intended_consumer: SigningPublicKey,
+        intended_creator: SigningPublicKey,
         group_id: GroupId,
         coordination_id: [u8; 32],
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
+        let member_keys = GroupMemberKeys::issue(identity, intended_creator, group_id)?;
         Ok(Self {
             group_id,
             coordination_id,
-            key_package: ReservedKeyPackage::issue(identity, intended_consumer, storage)?,
-            member_keys: GroupMemberKeys::issue(identity, intended_creator, group_id)?,
+            key_package: ReservedKeyPackage::issue(
+                identity,
+                intended_consumer,
+                &member_keys,
+                storage,
+            )?,
+            member_keys,
         })
     }
 
     pub fn verify_for(
         &self,
-        intended_creator: [u8; 32],
+        intended_creator: SigningPublicKey,
         group_id: GroupId,
         coordination_id: [u8; 32],
     ) -> Result<(), Error> {
@@ -184,31 +204,33 @@ impl GroupJoinMaterial {
 
     pub fn verify_for_requester(
         &self,
-        intended_consumer: [u8; 32],
-        intended_creator: [u8; 32],
+        intended_consumer: SigningPublicKey,
+        intended_creator: SigningPublicKey,
         group_id: GroupId,
         coordination_id: [u8; 32],
     ) -> Result<(), Error> {
         if self.group_id != group_id || self.coordination_id != coordination_id {
             return Err(Error::InvalidSignature);
         }
-        self.key_package.verify_for(intended_consumer)?;
+        let leaf = self.key_package.leaf_binding_for(intended_consumer)?;
         self.member_keys.verify(intended_creator, group_id)?;
-        if self.key_package.issuer() != self.member_keys.member_identity {
+        if self.key_package.issuer() != self.member_keys.member_identity
+            || leaf.member_keys(group_id, intended_creator).as_ref() != Some(&self.member_keys)
+        {
             return Err(Error::InvalidSignature);
         }
         Ok(())
     }
 
-    pub fn member_identity(&self) -> [u8; 32] {
+    pub fn member_identity(&self) -> SigningPublicKey {
         self.member_keys.member_identity()
     }
 
-    pub fn capability_public_key(&self) -> [u8; 32] {
+    pub fn capability_public_key(&self) -> SigningPublicKey {
         self.member_keys.capability_public_key()
     }
 
-    pub fn recovery_public_key(&self) -> [u8; 32] {
+    pub fn recovery_public_key(&self) -> SigningPublicKey {
         self.member_keys.recovery_public_key()
     }
 
@@ -260,18 +282,20 @@ impl GroupJoinMaterial {
 
 fn member_keys_transcript(
     group_id: GroupId,
-    intended_creator: [u8; 32],
-    member_identity: [u8; 32],
-    capability_public_key: [u8; 32],
-    recovery_public_key: [u8; 32],
+    intended_creator: SigningPublicKey,
+    member_identity: SigningPublicKey,
+    capability_public_key: SigningPublicKey,
+    recovery_public_key: SigningPublicKey,
 ) -> Vec<u8> {
-    let mut transcript = Vec::with_capacity(MEMBER_KEYS_DOMAIN.len() + 4 + 32 * 5);
+    let mut transcript = Vec::with_capacity(
+        MEMBER_KEYS_DOMAIN.len() + 4 + 32 + 4 * crate::identity::SIGNING_PUBLIC_KEY_BYTES,
+    );
     transcript.extend_from_slice(MEMBER_KEYS_DOMAIN);
     transcript.extend_from_slice(&MEMBER_KEYS_VERSION.to_be_bytes());
     transcript.extend_from_slice(group_id.as_bytes());
-    transcript.extend_from_slice(&intended_creator);
-    transcript.extend_from_slice(&member_identity);
-    transcript.extend_from_slice(&capability_public_key);
-    transcript.extend_from_slice(&recovery_public_key);
+    transcript.extend_from_slice(intended_creator.as_bytes());
+    transcript.extend_from_slice(member_identity.as_bytes());
+    transcript.extend_from_slice(capability_public_key.as_bytes());
+    transcript.extend_from_slice(recovery_public_key.as_bytes());
     transcript
 }

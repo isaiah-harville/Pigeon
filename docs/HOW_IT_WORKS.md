@@ -30,9 +30,8 @@ channel that someone may be watching.
 
 The simplest encryption uses **one** secret key to both lock and unlock, like a
 physical key that works in both directions. This is **symmetric** encryption.
-Direct Olm chats use **AES-256**, the Advanced Encryption Standard at its
-256-bit key size ([FIPS 197][fips197]). MLS group chats use the standardized
-AES-128-GCM cipher suite selected by OpenMLS.
+Every chat, direct or group, uses **AES-256**, the Advanced Encryption Standard
+at its 256-bit key size ([FIPS 197][fips197]), as MLS suite `0x0051` specifies.
 
 But a cipher alone only hides content; it doesn't stop tampering. Every secret
 Pigeon stores or sends is therefore **authenticated** too:
@@ -42,12 +41,8 @@ Pigeon stores or sends is therefore **authenticated** too:
 - **Integrity/authenticity:** if anyone flips even one bit, decryption *fails
   loudly* rather than returning garbage — you cannot tamper undetected.
 
-Standard constructions provide that second guarantee. Direct Olm messages use
-**AES-256-CBC encrypt-then-MAC**: encrypt with AES, then stamp the ciphertext
-with **HMAC-SHA256** (a keyed hash) so any change is detected — the classic
-authenticated-encryption recipe ([Bellare & Namprempre 2000][etm]). MLS messages
-use AES-GCM authenticated encryption. At-rest storage on the device uses
-**AES-256-GCM**, a single-pass **AEAD** mode —
+Standard constructions provide that second guarantee. Chat messages and
+at-rest storage on the device both use **AES-256-GCM**, a single-pass **AEAD** mode —
 *Authenticated Encryption with Associated Data* ([Rogaway 2002][aead]) — that
 locks content and authenticity together in one operation.
 
@@ -64,29 +59,31 @@ device. They're linked by a mathematical "trapdoor" — easy to compute one way,
 infeasible to reverse. This idea was introduced by Diffie and Hellman in 1976
 ([New Directions in Cryptography][dh76]).
 
-Pigeon's pairs live on **Curve25519**, an elliptic curve designed by Daniel
-Bernstein for speed and to avoid the subtle implementation pitfalls of older
-curves ([Bernstein 2006][curve25519]). It's used in two distinct roles, with two
-separate keys:
+Classical key pairs live on elliptic curves such as **Curve25519**, designed
+by Daniel Bernstein for speed and to avoid the subtle implementation pitfalls
+of older curves ([Bernstein 2006][curve25519]). A large quantum computer could
+break them, so Pigeon's chats use post-quantum schemes for the same two roles,
+each with its own key:
 
-- **X25519** — for *key agreement* (Diffie–Hellman on Curve25519),
-  standardized in [RFC 7748][rfc7748]. This is the key the **Olm** session
-  protocol (below) uses as a device's **Curve25519 identity key** and for every
-  ratchet step.
-- **Ed25519** — for *digital signatures* (the EdDSA scheme), standardized in
-  [RFC 8032][rfc8032] (paper: [Bernstein et al. 2012][ed25519]). This is Pigeon's
-  long-term **identity key** — the root of who you are.
+- **Key agreement.** The classical scheme is **X25519** (Diffie–Hellman on
+  Curve25519, [RFC 7748][rfc7748]). Pigeon's chats use **ML-KEM-768**
+  ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)), a key encapsulation
+  scheme, inside MLS (Step 2).
+- **Digital signatures.** The classical scheme is **Ed25519**
+  ([RFC 8032][rfc8032], paper: [Bernstein et al. 2012][ed25519]). Pigeon's
+  long-term **root identity key**, the root of who you are, is **ML-DSA-65**
+  ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)).
 
-> **Why two keys, not one?** Signing and key-agreement are different jobs with
-> different math, and good hygiene keeps them on separate keys. Pigeon's Ed25519
-> identity key *signs* (proves "this came from me") while the Curve25519 key
-> *agrees on secrets* (used to derive shared keys). Apple's Secure Enclave can't
-> hold these — it only supports the NIST P-256 curve, not Curve25519 — which is
-> the deliberate trade-off noted in the [Security Model](SECURITY_MODEL.md) §4.
+> **Why two keys, not one?** Signing and key agreement are different jobs with
+> different math, and good hygiene keeps them on separate keys. Your root key
+> *signs* (proves "this came from me") while ML-KEM keys *agree on secrets*
+> (used to derive shared keys). Pigeon keeps the root seed in the Keychain, not
+> the Secure Enclave, because the seed has to reach the messaging core and a
+> phone-to-phone move; see the [Security Model](SECURITY_MODEL.md) §4.
 
 The two operations public keys enable:
 
-1. **Signatures.** You stamp data with your **private** Ed25519 key; anyone checks
+1. **Signatures.** You stamp data with your **private** signing key; anyone checks
    the stamp with your **public** key and learns it genuinely came from you and
    wasn't altered. Forging a stamp without the private key is infeasible.
 2. **Key agreement (Diffie–Hellman).** Two parties combine *their own private key*
@@ -94,8 +91,8 @@ The two operations public keys enable:
    secret — without that secret ever crossing the wire (mechanism below).
 
 On every diagram in this doc, red identifies private cryptographic state. The
-long-term Ed25519 signing key lives in the Keychain; sealed core checkpoints
-contain Olm and MLS state under the presence-gated vault key. None of it leaves
+long-term signing keys live in the Keychain; sealed core checkpoints contain
+MLS state under the presence-gated vault key. None of it leaves
 the device in plaintext.
 
 ### Hashes and key derivation
@@ -104,11 +101,12 @@ Two more tools appear throughout:
 
 - A **cryptographic hash** turns any input into a fixed-size fingerprint that's
   infeasible to reverse or to collide. Pigeon uses the SHA-2 family
-  ([SHA-256/SHA-512][fips180]). Your device's **fingerprint/address** is the
-  SHA-256 hash of your public identity key.
+  ([SHA-256/SHA-384/SHA-512][fips180]). Your **member id**, which names you to
+  your contacts, is the SHA-384 hash of your root public key. Your relay
+  **mailbox address** is a SHA-256 hash of the same key.
 - A **KDF** (key derivation function) stretches and mixes secret material into
   fresh keys with clean separation between uses. Pigeon uses **HKDF**
-  ([RFC 5869][rfc5869]) and per-message hashing, which is what lets the ratchet
+  ([RFC 5869][rfc5869]) and per-message hashing, which is what lets MLS
   (below) mint a new key for every message.
 
 ---
@@ -129,9 +127,11 @@ Digitally, "mixing" is multiplying points on Curve25519, and "un-mixing" is the
 size. Concretely (**X25519**, [RFC 7748][rfc7748]): Alice has private `a`/public
 `A`, Bob has `b`/`B`. Alice computes `a·B`, Bob computes `b·A`, and the curve math
 makes both equal `a·b·G` — the shared secret. The private keys `a` and `b` never
-leave their devices; only the public points `A` and `B` are sent. This single
-operation — "**ECDH**" on the badges — is the foundation of everything that
-follows.
+leave their devices; only the public points `A` and `B` are sent. This
+operation is called **ECDH**. Pigeon's chats get the same result from
+ML-KEM-768 instead: the sender makes a fresh secret and locks it to the
+recipient's public key, and only the recipient's private key can unlock it.
+Unlike ECDH, ML-KEM is designed to resist attack by a quantum computer.
 
 ---
 
@@ -143,42 +143,42 @@ follows.
 and verify a safety number.*
 
 Pigeon has no accounts, phone numbers, or central directory. **You are your key
-pair**, addressed by your fingerprint. Nearby contacts can scan QR codes. People
+pair**, named by your member id. Nearby contacts can scan QR codes. People
 anywhere in the world can exchange `https://pigeonwire.app/contact` links through a channel
 they already use; the link contains the same public card and Pigeon clearly marks
 that contact as not verified in person.
 
-1. **Each phone generates its keys** (an Ed25519 identity key, plus an Olm
-   account holding a Curve25519 identity key and a pool of prekeys) on first
-   launch. The Ed25519 private key lives in the **Keychain**; evolving Olm state
-   lives in the atomically persisted, encrypted core checkpoint (details in
+1. **Each phone generates its keys** on first launch, including a long-term
+   **root identity key** (ML-DSA-65, a post-quantum signature scheme,
+   [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)). Its private half
+   lives in the **Keychain**. MLS state lives in the atomically persisted,
+   encrypted core checkpoint (details in
    [Where the secrets live](DELIVERY_AND_PRIVACY.md#where-the-secrets-live)).
 2. **You exchange a ContactCard** by scanning each other's QR codes or sharing
-   contact links. The card contains your *public* Ed25519 identity key, your
-   *public* Olm Curve25519 key, a signed *prekey* bundle (so people can message
-   you while you're offline — see Step 2), a display name, and any relay
-   addresses. It's all public — safe even if photographed or forwarded.
-3. **Each phone verifies the card is internally consistent.** The card carries an
-   Ed25519 signature, made by the identity key, over the Curve25519 key. Checking
-   it proves the two keys belong together — an attacker can't staple their own
-   Curve25519 key onto your identity.
-4. **You compare a safety number.** Pigeon derives one 60-digit number from *both*
-   public identity keys — identical on both phones — and you confirm they match
-   in person or over a trusted channel. Until this happens, a remotely imported
-   contact remains visibly unverified. This mirrors Signal's "safety number" design
-   ([Signal][safetynum]); Pigeon computes it by iterated SHA-512 hashing over the
-   two keys sorted into a fixed order, so the result is the same on both devices
-   and grinding a collision is expensive.
+   contact links. The root public key is 1,952 bytes, too big for a QR code, so
+   the card carries your **member id** instead: a 48-byte SHA-384 hash of that
+   key. The card also holds your relay mailbox address, a display name, and up
+   to four relay addresses, 132 bytes in a typical card. It's all public — safe
+   even if photographed or forwarded. The card is not signed: the member id is
+   the commitment, and Step 2 checks the real key against it.
+3. **You compare a safety number.** Pigeon derives one 60-digit number from
+   *both* member ids — identical on both phones — and you confirm they match in
+   person or over a trusted channel. Until this happens, a remotely imported
+   contact remains visibly unverified. This mirrors Signal's "safety number"
+   design ([Signal][safetynum]). Pigeon computes each half by iterated SHA-512
+   hashing over one member id and orders the halves by member id, so the result
+   is the same on both devices and grinding a collision is expensive.
 
-Why step 4 is the linchpin:
+Why step 3 is the linchpin:
 
 > **The man-in-the-middle (MITM) attack it stops.** Picture an adversary who can
 > intercept and relay your traffic, handing each of you *their* key while
 > impersonating the other. They could then sit invisibly between you and read
 > everything. The defense isn't math alone — it's *human verification*: the safety
-> number is computed from the **real** keys each phone holds, so an injected key
-> changes it. Comparing it while looking at your actual friend is what anchors the
-> cryptography to a real person. (Authenticated key exchange formalizes exactly
+> number is computed from the member ids each phone holds, and Step 2 checks
+> those against the real keys, so an injected key changes it. Comparing it
+> while looking at your actual friend is what anchors the cryptography to a
+> real person. (Authenticated key exchange formalizes exactly
 > this guarantee; see the Signal protocol analysis, [Cohn-Gordon et al.
 > 2017][signalanalysis].)
 
@@ -186,93 +186,70 @@ After this, your friend is a **verified contact**, permanently.
 
 ---
 
-## Step 2 — Opening a channel: an Olm session
+## Step 2 — Opening a chat: a two-member MLS group
 
 Now both phones must derive a shared secret *and* each confirm **who** the other
-is. Pigeon does this with **Olm**, the session protocol from the Matrix project,
-as implemented by the audited [`vodozemac`][vodozemac] Rust crate. Pigeon does
-**not** re-implement the ratchet or the key math — it drives Olm's account and
-session API and adds exactly one thing of its own: the identity check at the end.
+is. Pigeon runs every chat, including a 1:1 chat, as a group in the IETF
+**Messaging Layer Security** protocol ([MLS, RFC 9420][rfc9420]), implemented by
+OpenMLS inside `pigeon-core`. A 1:1 chat is a group of exactly two. Pigeon does
+**not** re-implement MLS or its key math. It adds one check of its own: the
+member-id check at the end.
 
-Olm is **asynchronous**: the sender does **not** need the recipient online. That
-matters enormously for a mesh — peers are out of range all the time. It works
-through **prekeys**: keys the recipient publishes *ahead of time* in its
-ContactCard so anyone can start a session with them later.
+The card cannot carry the keys MLS needs, so opening a chat takes one round
+trip. Say Alice scanned Bob's card:
 
-- Each device's Olm account holds a long-term **Curve25519 identity key**, a
-  rotating **signed prekey**, and a pool of **one-time prekeys** — all public,
-  all carried in the QR card from Step 1, and each one signed by the Ed25519
-  identity key.
-- To open a session, the sender generates a fresh **ephemeral** key and performs
-  several Diffie–Hellman operations against the recipient's published keys —
-  ephemeral-with-identity, ephemeral-with-signed-prekey, ephemeral-with-one-time
-  — and folds the results together (via **HKDF-SHA256**) into a shared root
-  secret. This is the same multi-DH idea pioneered by Signal's X3DH
-  ([Marlinspike & Perrin][x3dh]); Olm uses it as its session-setup step.
-- That first encrypted message carries the sender's ephemeral and one-time-key
-  choices, so the recipient — whenever it next comes online — can run the
-  matching DHs and arrive at the *same* root secret. The one-time prekey is then
-  **deleted**, so it can never be reused.
+1. Alice's phone makes a **KeyPackage**: a signed bundle of her public keys,
+   including her root key, that names Bob's member id as the one peer it is for.
+   It sends the KeyPackage to Bob's mailbox, over Bluetooth or a relay.
+2. Bob's phone checks the KeyPackage names him, creates the two-member group,
+   and replies with a **Welcome**: the group's secrets, locked to Alice's
+   KeyPackage with ML-KEM-768.
+3. Alice's phone opens the Welcome and runs the **member-id check**: Bob's root
+   key in the group must hash to the member id on the card she scanned. A
+   Welcome from anyone else is refused.
 
-The outcome is the same as any good handshake: **a shared secret** no
-eavesdropper can reconstruct (they only saw public points), with **forward
-secrecy** from the ephemeral and one-time keys, plus each side learning the
-other's Curve25519 identity key.
+If Alice is a stranger to Bob, she shows up as a message request. Bob's phone
+still answers with the Welcome, so the chat is ready if he accepts. That answer
+tells Alice his phone is online.
 
-Then Pigeon adds its one project-specific check — the **binding check**: it
-confirms the Curve25519 identity key in the session **equals the one in the
-ContactCard you verified in person**, which the Ed25519 identity signed (Security
-Model §5.2). This staples the encrypted channel to the specific human you checked,
-so "encrypted" also means "encrypted *to the right person*."
+Anything Alice writes before the Welcome arrives waits, sealed, on her phone and
+goes out as soon as it does. This staples the encrypted chat to the specific
+human you checked, so "encrypted" also means "encrypted *to the right person*."
+The precise rules, including replays and re-adding a contact, are in the
+[Security Model](SECURITY_MODEL.md) §5.7.
 
 ---
 
-## Step 3 — Every message its own key: the Double Ratchet
+## Step 3 — Every message its own key
 
-The handshake yields a shared secret, but Pigeon doesn't just reuse it forever. It
-runs the **Double Ratchet** ([Perrin & Marlinspike][doubleratchet]), the algorithm
-behind Signal, WhatsApp, and others.
+The group secret is not used to encrypt messages directly. MLS derives a fresh
+**message key** for every message from a one-way chain, and each key is
+*deleted right after use*. Because the chain only moves forward, knowing a
+current key tells you nothing about earlier ones.
 
-"Ratchet" = a mechanism that only moves forward and can't be wound back. There are
-two interlocking ratchets:
+That gives **forward secrecy**: past messages stay confidential even if the
+device is later compromised, because their keys were already destroyed. (The
+general principle dates to the authenticated-key-exchange literature; see
+[Cohn-Gordon et al. 2017][signalanalysis].)
 
-- **The symmetric-key ratchet.** For each message, a per-message **message key** is
-  derived from a "chain key" via a one-way KDF, and the chain key is advanced. The
-  old message key is *deleted immediately after use.* Because the KDF is one-way,
-  knowing a current key tells you nothing about previous ones.
-- **The Diffie–Hellman ratchet.** Periodically (as each side replies), the parties
-  attach a fresh ephemeral public key and perform a new DH, injecting brand-new
-  randomness into the key schedule. This is what lets the conversation *recover*
-  after a compromise.
+A 1:1 chat stays in the group state it opened with. It does not get
+**post-compromise security** ("self-healing",
+[Cohn-Gordon, Cremers & Garratt 2016][pcs]) until it is replaced: someone who
+copies a phone's chat state can read later messages in that chat. A group chat
+heals as its members' commits refresh their keys.
 
-Together they provide two properties worth naming:
-
-- **Forward secrecy** — past messages stay confidential even if the device is
-  later compromised, because their keys were already destroyed. (The general
-  principle dates to the authenticated-key-exchange literature; see
-  [Cohn-Gordon et al. 2017][signalanalysis].)
-- **Post-compromise security** ("self-healing") — if an attacker transiently
-  learns a key, the next DH-ratchet step locks them back out
-  ([Cohn-Gordon, Cremers & Garratt 2016][pcs]).
-
-On the diagrams this is the *"ratchet message key → decrypt"* step — and it's why
-stealing one key can never unlock your whole history.
-
-> **You can message someone who's offline.** Because the Olm session in Step 2 is
-> built from the recipient's *published* prekeys, you never need both phones awake
-> at once. Your first message ships as a self-contained "pre-key message" — it
-> carries everything the recipient needs to derive the shared secret whenever they
-> next come online, over Bluetooth or via a relay. From their reply onward, the
-> Double Ratchet above takes over.
+> **The recipient must be online once.** Opening a chat needs Bob's phone to
+> answer Alice's KeyPackage with a Welcome. After that, neither phone needs the
+> other awake: messages wait in a relay mailbox or travel over Bluetooth until
+> the recipient comes online.
 
 ---
 
 ## Step 4 — Group chats with MLS
 
-Direct chats use one Olm Double Ratchet per pair. Group chats use the IETF
-**Messaging Layer Security** protocol ([MLS, RFC 9420][rfc9420]), implemented by
-OpenMLS inside `pigeon-core`. MLS maintains a shared group key schedule while
-updating membership in logarithmic rather than linear work. Swift, the FFI, the
+Group chats use the same MLS protocol as 1:1 chats, with up to 128 members. MLS
+maintains a shared group key schedule while updating membership in logarithmic
+rather than linear work. Swift, the FFI, the
 relay, and transports handle typed commands, public policy, and opaque
 ciphertext; they never manipulate MLS secrets.
 
@@ -294,7 +271,8 @@ Pigeon groups have these product rules:
 - 1–128 members, with mutable membership.
 - A permanent owner who cannot be demoted or removed. Admins can add/remove
   members and promote/demote other admins; no admin can demote themself.
-- Members other than the owner can leave while at least three members remain.
+- Members other than the owner can leave at any time; an online admin commits
+  the leave.
   The owner can permanently dissolve the group. Nobody can post after that, but
   the relay keeps the group readable for a while (30 days by default) so members
   who were offline still learn it ended.
@@ -336,25 +314,29 @@ that the group ended. The relay then reclaims the tombstoned group.
 An admin can share a group as a link or QR code. Nobody needs a Pigeon account
 to use one. The link's URL fragment carries a random bearer secret, the group
 and relay locator, the coordinator public key, the mode, an expiry, and the
-public keys of a short-lived Olm account made for this invite. A browser does
+ML-KEM-768 public key of a short-lived inbox made for this invite. A browser does
 not send a URL fragment to a server, so the bearer secret stays out of ordinary
 HTTP requests. The link holds no admin's long-term identity, and the invite
-account's private key stays in the admin's encrypted core checkpoint until the
+inbox's private key stays in the admin's encrypted core checkpoint until the
 invite is revoked or expires.
 
-The joiner's app also makes a throwaway Olm account. It encrypts a request to
-the invite account and deposits it in an invite inbox on the group's relay.
+The joiner's app makes a throwaway inbox key of its own for replies. It seals a
+request to the invite's key with HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180))
+and deposits it in an invite inbox on the group's relay.
 Inside the ciphertext are the joiner's root-signed intent, a fresh request ID,
 and a reply address. The two apps then exchange the join request and the
-joiner's root-bound MLS join material over that encrypted session. The relay
+joiner's root-bound MLS join material, each sealed the same way. The relay
 sees only pseudonymous inbox keys and opaque bytes, so it cannot read or
 approve the request or link it to either person's identity.
 
 The request waits until an admin's app connects to the inbox. A public invite
 is accepted automatically while it is current and the group has fewer than 128
 members. A private invite asks the admin to approve each request. The admin's
-app then runs the ordinary MLS Add and Welcome, and coordinator receipts order
-joins that race each other. Declining, expiry, revocation, removal of the
+app then runs the ordinary MLS Add, and coordinator receipts order joins that
+race each other. The Welcome is too large for a mailbox once a group has a
+dozen members, so the admin leaves it once on the group relay under a random
+locator and sends the joiner only that locator, sealed to its reply inbox; the
+joiner fetches the Welcome with it. Declining, expiry, revocation, removal of the
 issuing admin, or a full group stops further joins from that link. Revoking a
 link does not remove people who already joined. The joiner's app shows the
 request as pending, approved, rejected, expired, or full, and shows membership
@@ -375,9 +357,23 @@ When there are no delegated admins, the permanent owner is the sole recovery
 signer. The replacement deployment registers rotated capabilities and orders one
 recovery commit; each client verifies the recovery certificate, signed receipt,
 MLS commit, and unchanged policy fields before switching. Recovery controls are
-MLS-encrypted once and carried by the existing group mailbox; an opted-in local
-mesh carries the same ciphertext during a relay outage. If neither path can
-reach quorum members and the remaining roster, recovery waits rather than
+MLS-encrypted once and carried by the existing group mailbox. Group traffic does
+not use the local mesh, so if that relay cannot reach quorum members and the
+remaining roster, recovery waits rather than
 resetting identity state or exposing the control data.
 
 Continue with [delivery, notifications, attacker limits, and references](DELIVERY_AND_PRIVACY.md).
+
+[aead]: https://web.cs.ucdavis.edu/~rogaway/papers/ad.html
+[curve25519]: https://cr.yp.to/ecdh.html
+[dh76]: https://doi.org/10.1109/TIT.1976.1055638
+[ed25519]: https://ed25519.cr.yp.to/
+[fips180]: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+[fips197]: https://csrc.nist.gov/pubs/fips/197/final
+[pcs]: https://eprint.iacr.org/2016/221
+[rfc5869]: https://www.rfc-editor.org/rfc/rfc5869
+[rfc7748]: https://www.rfc-editor.org/rfc/rfc7748
+[rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
+[rfc9420]: https://www.rfc-editor.org/rfc/rfc9420
+[safetynum]: https://support.signal.org/hc/en-us/articles/360007060632
+[signalanalysis]: https://eprint.iacr.org/2016/1013

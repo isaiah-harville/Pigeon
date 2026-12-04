@@ -1,11 +1,10 @@
-//! Splits logical messages into BLE-sized fragments and reassembles them.
+//! Splits logical messages into BLE-sized fragments.
 //!
 //! Bluetooth LE delivers small payloads (the usable ATT MTU is often
-//! ~180–500 bytes), so any message larger than one fragment must be chopped up
-//! on send and stitched back together on receive — tolerating fragments that
-//! arrive out of order or duplicated.
+//! ~180–500 bytes), so any message larger than one fragment is chopped up on
+//! send. [`crate::reassembly`] stitches the pieces back together.
 
-use std::collections::HashMap;
+use crate::limits::MAX_MESSAGE_BYTES;
 
 /// Fixed header size: `version(1) ‖ messageID(2) ‖ index(2) ‖ count(2)`.
 pub const HEADER_SIZE: usize = 7;
@@ -19,7 +18,7 @@ pub enum FragmentationError {
     MalformedFragment,
     /// A fragment's index/count fields are inconsistent (e.g. index >= count).
     InconsistentFragment,
-    /// The message exceeds the configured reassembly size limit.
+    /// The message exceeds [`MAX_MESSAGE_BYTES`], so it must travel by relay.
     MessageTooLarge,
     /// The message needs more fragments than the wire format can address.
     TooManyFragments,
@@ -30,7 +29,7 @@ impl std::fmt::Display for FragmentationError {
         let s = match self {
             FragmentationError::MalformedFragment => "malformed fragment",
             FragmentationError::InconsistentFragment => "inconsistent fragment index/count",
-            FragmentationError::MessageTooLarge => "reassembled message too large",
+            FragmentationError::MessageTooLarge => "message too large for the mesh",
             FragmentationError::TooManyFragments => "message needs too many fragments",
         };
         f.write_str(s)
@@ -116,7 +115,8 @@ impl Fragmenter {
 
     /// Fragments `message` so each fragment's payload is at most
     /// `max_payload_per_fragment` bytes (the negotiated usable MTU minus
-    /// [`HEADER_SIZE`]).
+    /// [`HEADER_SIZE`]). A message over [`MAX_MESSAGE_BYTES`] is refused with
+    /// [`FragmentationError::MessageTooLarge`] before any fragment is made.
     pub fn fragment(
         &mut self,
         message: &[u8],
@@ -126,6 +126,9 @@ impl Fragmenter {
             max_payload_per_fragment > 0,
             "fragment payload size must be positive"
         );
+        if message.len() > MAX_MESSAGE_BYTES {
+            return Err(FragmentationError::MessageTooLarge);
+        }
 
         let id = self.next_message_id;
         self.next_message_id = self.next_message_id.wrapping_add(1);
@@ -151,153 +154,13 @@ impl Fragmenter {
     }
 }
 
-struct Pending {
-    count: u16,
-    fragments: HashMap<u16, Vec<u8>>,
-    byte_count: usize,
-    sequence: u64,
-}
-
-/// Reassembles fragments into whole messages, tolerating reordering and
-/// duplicates, with bounds to resist memory exhaustion from malicious or lost
-/// fragment streams.
-pub struct Reassembler {
-    max_message_bytes: usize,
-    max_concurrent_messages: usize,
-    max_buffered_bytes: usize,
-    pending: HashMap<u16, Pending>,
-    sequence_counter: u64,
-}
-
-impl Default for Reassembler {
-    fn default() -> Self {
-        Self::new(256 * 1024, 64)
-    }
-}
-
-impl Reassembler {
-    pub fn new(max_message_bytes: usize, max_concurrent_messages: usize) -> Self {
-        Self {
-            max_message_bytes,
-            max_concurrent_messages,
-            // The per-message and count limits alone permit 16 MiB per BLE
-            // source. A device can track several sources at once.
-            max_buffered_bytes: max_message_bytes
-                .saturating_mul(max_concurrent_messages)
-                .min(4 * 1024 * 1024),
-            pending: HashMap::new(),
-            sequence_counter: 0,
-        }
-    }
-
-    /// Feeds one fragment in. Returns the complete message once its final
-    /// missing fragment arrives, otherwise `None`.
-    pub fn ingest(&mut self, fragment: Fragment) -> Result<Option<Vec<u8>>, FragmentationError> {
-        if fragment.count < 1 || fragment.index >= fragment.count {
-            return Err(FragmentationError::InconsistentFragment);
-        }
-
-        if fragment.count == 1 {
-            return self.ingest_single_fragment(fragment).map(Some);
-        }
-
-        self.sequence_counter = self.sequence_counter.wrapping_add(1);
-
-        // Reuse the existing entry when its shape matches; a different count
-        // signals a reused message id, so start fresh (dropping the old).
-        let mut entry = match self.pending.remove(&fragment.message_id) {
-            Some(existing) if existing.count == fragment.count => existing,
-            _ => Pending {
-                count: fragment.count,
-                fragments: HashMap::new(),
-                byte_count: 0,
-                sequence: self.sequence_counter,
-            },
-        };
-
-        if let std::collections::hash_map::Entry::Vacant(slot) =
-            entry.fragments.entry(fragment.index)
-        {
-            entry.byte_count += fragment.payload.len();
-            if entry.byte_count > self.max_message_bytes {
-                return Err(FragmentationError::MessageTooLarge);
-            }
-            slot.insert(fragment.payload);
-        }
-
-        if entry.fragments.len() == entry.count as usize {
-            let mut message = Vec::with_capacity(entry.byte_count);
-            for index in 0..entry.count {
-                match entry.fragments.get(&index) {
-                    Some(part) => message.extend_from_slice(part),
-                    None => return Err(FragmentationError::InconsistentFragment),
-                }
-            }
-            return Ok(Some(message));
-        }
-
-        self.pending.insert(fragment.message_id, entry);
-        self.evict_if_needed();
-        Ok(None)
-    }
-
-    /// Number of in-flight (incomplete) messages currently buffered.
-    pub fn pending_count(&self) -> usize {
-        self.pending.len()
-    }
-
-    /// Total fragment payload bytes retained for incomplete messages.
-    pub fn pending_bytes(&self) -> usize {
-        self.pending.values().map(|entry| entry.byte_count).sum()
-    }
-
-    fn ingest_single_fragment(
-        &mut self,
-        fragment: Fragment,
-    ) -> Result<Vec<u8>, FragmentationError> {
-        self.pending.remove(&fragment.message_id);
-        if fragment.payload.len() > self.max_message_bytes {
-            return Err(FragmentationError::MessageTooLarge);
-        }
-        Ok(fragment.payload)
-    }
-
-    fn evict_if_needed(&mut self) {
-        while self.pending.len() > self.max_concurrent_messages
-            || self.pending_bytes() > self.max_buffered_bytes
-        {
-            let Some(oldest) = self
-                .pending
-                .iter()
-                .min_by_key(|(_, p)| p.sequence)
-                .map(|(&id, _)| id)
-            else {
-                break;
-            };
-            self.pending.remove(&oldest);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn pseudo_data(count: usize, seed: u64) -> Vec<u8> {
-        let mut state = seed.wrapping_add(0x9E3779B97F4A7C15);
-        (0..count)
-            .map(|_| {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                (state & 0xFF) as u8
-            })
-            .collect()
-    }
-
     #[test]
     fn fragment_round_trip() {
-        let fragment = Fragment::new(0xBEEF, 3, 10, pseudo_data(50, 1));
+        let fragment = Fragment::new(0xBEEF, 3, 10, vec![0x5A; 50]);
         let decoded = Fragment::decode(&fragment.encode()).unwrap();
         assert_eq!(decoded, fragment);
         assert_eq!(fragment.encode().len(), HEADER_SIZE + 50);
@@ -331,130 +194,28 @@ mod tests {
     }
 
     #[test]
-    fn single_fragment_message() {
-        let mut fragmenter = Fragmenter::default();
-        let mut reassembler = Reassembler::default();
-        let message = pseudo_data(30, 2);
-        let frags = fragmenter.fragment(&message, 100).unwrap();
-        assert_eq!(frags.len(), 1);
-        assert_eq!(reassembler.ingest(frags[0].clone()).unwrap(), Some(message));
-    }
-
-    #[test]
-    fn empty_message_is_deliverable() {
-        let mut fragmenter = Fragmenter::default();
-        let mut reassembler = Reassembler::default();
-        let frags = fragmenter.fragment(&[], 100).unwrap();
-        assert_eq!(frags.len(), 1);
-        assert_eq!(
-            reassembler.ingest(frags[0].clone()).unwrap(),
-            Some(Vec::new())
-        );
-    }
-
-    #[test]
-    fn multi_fragment_in_order() {
-        let mut fragmenter = Fragmenter::default();
-        let mut reassembler = Reassembler::default();
-        let message = pseudo_data(1000, 3);
-        let frags = fragmenter.fragment(&message, 180).unwrap();
-        assert_eq!(frags.len(), 6);
-        let mut result = None;
-        for fragment in frags {
-            result = reassembler.ingest(fragment).unwrap();
-        }
-        assert_eq!(result, Some(message));
-    }
-
-    #[test]
-    fn multi_fragment_out_of_order() {
-        let mut fragmenter = Fragmenter::default();
-        let mut reassembler = Reassembler::default();
-        let message = pseudo_data(900, 4);
-        let mut frags = fragmenter.fragment(&message, 100).unwrap();
-        frags.reverse();
-        let mut result = None;
-        for fragment in frags {
-            if let Some(done) = reassembler.ingest(fragment).unwrap() {
-                result = Some(done);
-            }
-        }
-        assert_eq!(result, Some(message));
-    }
-
-    #[test]
-    fn duplicate_fragments_tolerated() {
-        let mut fragmenter = Fragmenter::default();
-        let mut reassembler = Reassembler::default();
-        let message = pseudo_data(500, 5);
-        let frags = fragmenter.fragment(&message, 100).unwrap();
-        let mut result = None;
-        for fragment in frags.iter().chain(frags.iter()) {
-            if let Some(done) = reassembler.ingest(fragment.clone()).unwrap() {
-                result = Some(done);
-            }
-        }
-        assert_eq!(result, Some(message));
-    }
-
-    #[test]
     fn each_message_gets_distinct_id() {
         let mut fragmenter = Fragmenter::default();
-        let first = fragmenter.fragment(&pseudo_data(10, 6), 100).unwrap()[0].message_id;
-        let second = fragmenter.fragment(&pseudo_data(10, 7), 100).unwrap()[0].message_id;
+        let first = fragmenter.fragment(&[1; 10], 100).unwrap()[0].message_id;
+        let second = fragmenter.fragment(&[2; 10], 100).unwrap()[0].message_id;
         assert_ne!(first, second);
     }
 
     #[test]
-    fn oversize_message_rejected() {
-        let mut reassembler = Reassembler::new(200, 64);
-        let id = 7;
-        let _ = reassembler.ingest(Fragment::new(id, 0, 2, pseudo_data(150, 8)));
+    fn a_message_at_the_mesh_limit_is_fragmented() {
+        let fragments = Fragmenter::default()
+            .fragment(&vec![0; MAX_MESSAGE_BYTES], 175)
+            .unwrap();
+        assert_eq!(fragments.len(), MAX_MESSAGE_BYTES.div_ceil(175));
+    }
+
+    #[test]
+    fn a_message_over_the_mesh_limit_is_refused_before_fragmenting() {
+        let mut fragmenter = Fragmenter::new(9);
         assert_eq!(
-            reassembler.ingest(Fragment::new(id, 1, 2, pseudo_data(150, 9))),
+            fragmenter.fragment(&vec![0; MAX_MESSAGE_BYTES + 1], 175),
             Err(FragmentationError::MessageTooLarge)
         );
-    }
-
-    #[test]
-    fn concurrent_pending_bounded() {
-        let mut reassembler = Reassembler::new(256 * 1024, 4);
-        for id in 0..10u16 {
-            let _ = reassembler.ingest(Fragment::new(id, 0, 2, vec![0x01]));
-        }
-        assert!(reassembler.pending_count() <= 4);
-    }
-
-    #[test]
-    fn aggregate_pending_bytes_bounded_across_messages() {
-        let mut reassembler = Reassembler::default();
-        for id in 0..24 {
-            reassembler
-                .ingest(Fragment::new(id, 0, 2, vec![0xAB; 240 * 1024]))
-                .unwrap();
-        }
-        assert!(reassembler.pending_bytes() <= 4 * 1024 * 1024);
-        assert!(reassembler.pending_count() < 24);
-        assert_eq!(
-            reassembler
-                .ingest(Fragment::new(23, 1, 2, vec![0xCD]))
-                .unwrap()
-                .map(|message| message.len()),
-            Some(240 * 1024 + 1)
-        );
-    }
-
-    #[test]
-    fn reused_message_id_resets_state() {
-        let mut reassembler = Reassembler::default();
-        let _ = reassembler.ingest(Fragment::new(1, 0, 3, vec![0xAA]));
-        let first = reassembler
-            .ingest(Fragment::new(1, 0, 2, vec![0xBB]))
-            .unwrap();
-        assert_eq!(first, None);
-        let second = reassembler
-            .ingest(Fragment::new(1, 1, 2, vec![0xCC]))
-            .unwrap();
-        assert_eq!(second, Some(vec![0xBB, 0xCC]));
+        assert_eq!(fragmenter.fragment(&[1], 175).unwrap()[0].message_id, 9);
     }
 }

@@ -6,7 +6,15 @@ use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 
-const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65;
+
+/// Without the `openmls` crate's own draft feature, default leaf capabilities
+/// omit the post-quantum suites, so they are set explicitly as Pigeon does.
+fn capabilities() -> Capabilities {
+    Capabilities::builder()
+        .ciphersuites(vec![CIPHERSUITE])
+        .build()
+}
 
 fn credential(
     identity: &[u8],
@@ -32,12 +40,16 @@ fn selected_openmls_release_creates_joins_and_encrypts() {
     let (bob_credential, bob_signer) = credential(b"bob", &bob_provider);
 
     let bob_key_package = KeyPackage::builder()
+        .leaf_node_capabilities(capabilities())
         .build(CIPHERSUITE, &bob_provider, &bob_signer, bob_credential)
         .unwrap();
     let mut alice_group = MlsGroup::new(
         &alice_provider,
         &alice_signer,
-        &MlsGroupCreateConfig::default(),
+        &MlsGroupCreateConfig::builder()
+            .ciphersuite(CIPHERSUITE)
+            .capabilities(capabilities())
+            .build(),
         alice_credential,
     )
     .unwrap();

@@ -18,7 +18,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
       items: [localItem, remoteItem, groupItem], sender: sender,
-      sentItemIDs: &sentItemIDs)
+      sentItemIDs: &sentItemIDs, opensChatLocally: { _ in true })
 
     XCTAssertEqual(envelopes.count, 1)
     XCTAssertEqual(envelopes[0].type, .pairwise)
@@ -34,10 +34,36 @@ final class PairwiseMeshBridgeTests: XCTestCase {
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
       items: [item(id: "pending", destination: recipient)],
-      sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs)
+      sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      opensChatLocally: { _ in true })
 
     XCTAssertTrue(envelopes.isEmpty)
     XCTAssertEqual(sentItemIDs, ["pending"])
+  }
+
+  func testAKeyPackageGoesOverTheMeshOnlyToAMailboxReachedLocally() throws {
+    let peer = try makeCorePeer(seedByte: 51)
+    let alice = try makeCorePeer(seedByte: 52)
+    let keyPackage = try XCTUnwrap(
+      alice.client.execute(
+        PigeonCoreCommand(
+          id: "alice-adds-peer",
+          body: .registerPairwiseContact(
+            PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
+      ).outbound.first)
+    XCTAssertFalse(keyPackage.localOnly, "the core addresses a KeyPackage to the relay")
+    XCTAssertTrue(keyPackage.opensPairwiseChat)
+    var sentItemIDs: Set<String> = []
+
+    let overRelay = PairwiseMeshBridge.outboundEnvelopes(
+      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      opensChatLocally: { _ in false })
+    let overMesh = PairwiseMeshBridge.outboundEnvelopes(
+      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      opensChatLocally: { $0 == peer.card.mailboxAddress })
+
+    XCTAssertTrue(overRelay.isEmpty)
+    XCTAssertEqual(overMesh.map(\.recipient), [peer.card.mailboxAddress])
   }
 
   private func item(

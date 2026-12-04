@@ -1,11 +1,11 @@
-//! End-to-end-encrypted messaging core for Pigeon. Pairwise sessions use Olm
-//! through the audited [`vodozemac`] crate; groups use MLS.
+//! End-to-end-encrypted messaging core for Pigeon. Groups and 1:1 chats are
+//! both MLS groups on ciphersuite `0x0051` (ML-KEM-768, ML-DSA-65); a 1:1 chat
+//! is a group of two.
 //!
-//! A long-term Ed25519 identity key signs Olm's Curve25519 identity key
-//! ([`IdentityBundle`]) and every published prekey ([`PrekeyBundle`]), so
-//! verifying a peer's safety number authenticates the whole channel. The
-//! Ed25519 identity is separate from the Olm account, so rotating Olm keys
-//! never changes a safety number.
+//! A long-term ML-DSA-65 root key signs each MLS leaf's signature key, and a
+//! member is named by [`MemberId`], the SHA-384 digest of that root key.
+//! Comparing a [`safety_number`] in person authenticates both root keys, and
+//! with them every leaf they signed.
 //!
 //! Wire types use the `pigeon.wire.v1` protobuf schemas in
 //! `proto/pigeon/wire/v1/`.
@@ -16,6 +16,7 @@ mod client;
 mod error;
 mod group;
 mod identity;
+mod pairwise;
 mod storage;
 mod wire;
 
@@ -36,11 +37,12 @@ pub use group::{
     validate_transition,
 };
 pub use identity::{
-    Account, GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReply,
-    GroupInviteReplyInbox, GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial,
-    GroupJoinRequest, GroupMemberKeys, IdentityBundle, IdentityError, IdentityKeypair,
-    IdentityPurpose, Initiation, KeyPackagePool, MlsIdentityBinding, PrekeyBundle,
-    ReservedKeyPackage, SecureIdentity, Session, decode_olm_message, encode_olm_message,
+    CONTACT_CARD_VERSION, ContactCard, GroupInviteInbox, GroupInviteIntent, GroupInviteMode,
+    GroupInviteReply, GroupInviteReplyInbox, GroupInviteReplyStatus, GroupInviteTicket,
+    GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys, IdentityError, IdentityPurpose,
+    KeyPackagePool, MemberId, MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES,
+    SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair,
+    SigningPublicKey, mailbox_address, mailbox_challenge_transcript, safety_number,
 };
 pub use storage::{
     MemoryStateStore, SealedCheckpoint, StateStore, StorageError, TransactionalOpenMlsStorage,
@@ -49,8 +51,7 @@ pub use wire::proto as wire_proto;
 pub use wire::{
     MAX_CLIENT_COMMAND_BYTES, MAX_DIRECT_MESSAGE_BYTES, MAX_FUTURE_EPOCH_BUFFER_BYTES,
     MAX_FUTURE_EPOCHS, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
-    MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, MAX_PROPOSAL_CANDIDATES,
-    decode_client_command,
+    MAX_GROUP_INVITE_CIPHERTEXT_BYTES, MAX_GROUP_INVITE_REPLY_BYTES, MAX_GROUP_MEMBERS,
+    MAX_MLS_OBJECT_BYTES, MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES,
+    MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION, decode_client_command,
 };
-
-pub use vodozemac::olm::OlmMessage;

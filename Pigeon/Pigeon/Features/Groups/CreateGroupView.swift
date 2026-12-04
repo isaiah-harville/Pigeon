@@ -13,7 +13,7 @@ struct CreateGroupView: View {
   private var eligibleContacts: [Contact] {
     session.contacts
       .filter { contact in
-        contact.requestState == .none && contact.pairwiseControlPrekeyBundle != nil
+        contact.requestState == .none && contact.rootIdentity != nil
           && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
       }
       .sorted { first, second in

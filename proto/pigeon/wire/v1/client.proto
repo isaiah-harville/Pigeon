@@ -3,25 +3,26 @@ syntax = "proto3";
 package pigeon.wire.v1;
 
 import "pigeon/wire/v1/group.proto";
+import "pigeon/wire/v1/group_membership.proto";
 import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/pairwise.proto";
 
 message ClientCommand {
   uint32 version = 1;
   string command_id = 2;
+  reserved 15, 21;
+  reserved "ensure_pairwise_account", "migrate_legacy_pairwise_state";
   oneof body {
     CreateGroup create_group = 10;
     SendGroupMessage send_group_message = 11;
     ApplyInbound apply_inbound = 12;
     ChangeGroupPolicy change_group_policy = 13;
     AcknowledgeEffects acknowledge_effects = 14;
-    EnsurePairwiseAccount ensure_pairwise_account = 15;
     RegisterPairwiseContact register_pairwise_contact = 16;
     SendPairwiseControl send_pairwise_control = 17;
     SendDirectApplication send_direct_application = 18;
     SetPairwiseRelationship set_pairwise_relationship = 19;
     RemovePairwiseContact remove_pairwise_contact = 20;
-    MigrateLegacyPairwiseState migrate_legacy_pairwise_state = 21;
     ConfirmGroupRelayAuthorization confirm_group_relay_authorization = 22;
     RecoverGroup recover_group = 23;
     BeginGroupRecovery begin_group_recovery = 24;
@@ -33,50 +34,39 @@ message ClientCommand {
     DecideGroupInviteRequest decide_group_invite_request = 30;
     ApplyGroupInviteReply apply_group_invite_reply = 31;
     RefreshGroupInvites refresh_group_invites = 32;
+    UnblockPairwiseContact unblock_pairwise_contact = 33;
   }
 }
 
-// Creates the core-owned Olm account if it does not already exist. The public
-// signed prekey is exposed only through ClientSnapshot after this transaction
-// has durably persisted the matching private account state.
-message EnsurePairwiseAccount {}
-
+// Adds or refreshes a contact from their card. Until the chat exists, the core
+// sends a KeyPackage to the card's mailbox and queues what is sent to them.
+// relay_url overrides the card's first relay when set.
 message RegisterPairwiseContact {
-  bytes prekey_bundle = 1;
+  bytes contact_card = 1;
   string relay_url = 2;
   PairwiseRelationship relationship = 3;
 }
 
-enum PairwiseRelationship {
-  PAIRWISE_RELATIONSHIP_UNSPECIFIED = 0;
-  PAIRWISE_RELATIONSHIP_CONTACT = 1;
-  PAIRWISE_RELATIONSHIP_OUTGOING_REQUEST = 2;
-  PAIRWISE_RELATIONSHIP_INCOMING_REQUEST = 3;
-}
-
+// Contacts are named by member id (48 bytes): it is known from the card,
+// before the contact's root key arrives.
 message SetPairwiseRelationship {
-  bytes identity = 1;
+  bytes member_id = 1;
   PairwiseRelationship relationship = 2;
 }
 
+// Forgets a contact. With block set, the member id is also remembered so the
+// core drops their KeyPackages and never opens a chat with them again, until
+// UnblockPairwiseContact or a deliberate RegisterPairwiseContact.
 message RemovePairwiseContact {
-  bytes identity = 1;
+  bytes member_id = 1;
+  bool block = 2;
 }
 
-// pigeon-core decodes and canonicalizes the opaque vodozemac pickles in the
-// same transaction that installs them.
-message MigrateLegacyPairwiseState {
-  uint32 format_version = 1;
-  bytes account_state = 2;
-  bytes fallback_key = 3;
-  repeated LegacyPairwiseSession sessions = 4;
+message UnblockPairwiseContact {
+  bytes member_id = 1;
 }
 
-message LegacyPairwiseSession {
-  bytes remote_identity = 1;
-  bytes state = 2;
-}
-
+// A group control for a contact whose chat exists, named by root key.
 message SendPairwiseControl {
   bytes recipient_identity = 1;
   OutboundKind content_kind = 2;
@@ -84,16 +74,21 @@ message SendPairwiseControl {
 }
 
 message SendDirectApplication {
-  bytes recipient_identity = 1;
+  bytes recipient_member_id = 1;
   DirectApplication application = 2;
   bool local_only = 3;
+  // This client's own card, on the first message of a message request only.
   bytes sender_contact_card = 4;
 }
 
 message DirectApplicationReceived {
+  // The sender's ML-DSA-65 root key.
   bytes sender_identity = 1;
   DirectApplication application = 2;
+  // The sender's card, on the first message of a message request only. Its
+  // member id has been checked against the authenticated sender.
   bytes sender_contact_card = 3;
+  bytes sender_member_id = 4;
 }
 
 message CreateGroup {
@@ -142,7 +137,6 @@ message ApplyGroupInviteReply {
 message RefreshGroupInvites {
   int64 now_ms = 1;
 }
-
 
 message SendGroupMessage {
   bytes group_id = 1;
@@ -211,6 +205,7 @@ message AppEvent {
     GroupSecurityWarning group_security_warning = 24;
     GroupReactionReceived group_reaction_received = 25;
     DirectApplicationReceived direct_application_received = 26;
+    GroupInviteeNotAdded group_invitee_not_added = 27;
   }
 }
 
@@ -230,12 +225,21 @@ enum OutboundKind {
   OUTBOUND_KIND_GROUP_INVITE_REQUEST = 14;
   OUTBOUND_KIND_GROUP_INVITE_REPLY = 15;
   OUTBOUND_KIND_GROUP_INVITE_MATERIAL = 16;
+  // Deposits a GroupWelcomeDrop on the group relay; destination is the
+  // coordination id.
+  OUTBOUND_KIND_GROUP_WELCOME_DROP = 17;
+  // Fetches a Welcome drop; destination is the locator and the payload the
+  // GroupWelcomeLocator. The host applies the fetched bytes as an inbound
+  // OUTBOUND_KIND_GROUP_WELCOME, or acknowledges the item if the relay no
+  // longer has the drop.
+  OUTBOUND_KIND_GROUP_WELCOME_FETCH = 18;
 }
 
 message OutboundItem {
   string item_id = 1;
   OutboundKind kind = 2;
   string relay_url = 3;
+  // For OUTBOUND_KIND_PAIRWISE, the recipient's 32-byte relay mailbox address.
   bytes destination = 4;
   bytes payload = 5;
   bool local_only = 6;
@@ -271,7 +275,8 @@ message ClientSnapshot {
   repeated GroupState groups = 2;
   repeated OutboundItem pending_outbound = 3;
   repeated AppEvent pending_events = 4;
-  bytes pairwise_prekey_bundle = 5;
+  reserved 5;
+  reserved "pairwise_prekey_bundle";
   repeated PairwiseContactState pairwise_contacts = 6;
   repeated GroupInviteState group_invites = 7;
   repeated GroupInviteJoinState group_invite_joins = 8;
@@ -306,10 +311,14 @@ message GroupInviteJoinState {
 }
 
 message PairwiseContactState {
+  // The root key, empty until the chat exists.
   bytes identity = 1;
   PairwiseRelationship relationship = 2;
   bool introduction_received = 3;
   bool introduction_sent = 4;
+  bytes member_id = 5;
+  // True once the two-member MLS group exists on this side.
+  bool established = 6;
 }
 
 message GroupState {
@@ -333,6 +342,9 @@ message GroupState {
   // True while this client is waiting for an admin to commit its authenticated
   // leave proposal. This is durable so hosts do not invent lifecycle state.
   bool local_leave_pending = 16;
+  // Invitees the creator still adds, in batches, after creating the group.
+  // Empty on every other client.
+  repeated bytes pending_invitee_identities = 17;
 }
 
 message ClientCheckpoint {
@@ -350,10 +362,9 @@ message ClientCheckpoint {
   repeated PendingGroupAddition pending_group_additions = 12;
   repeated OutboundItem pending_outbound = 13;
   repeated AppEvent pending_events = 14;
-  bytes pairwise_account_state = 15;
-  bytes pairwise_fallback_key = 16;
+  reserved 15, 16, 18, 26;
+  reserved "pairwise_account_state", "pairwise_fallback_key", "pairwise_sessions", "retired_pairwise_session_ids";
   repeated StoredPairwiseContact pairwise_contacts = 17;
-  repeated StoredPairwiseSession pairwise_sessions = 18;
   repeated bytes consumed_pairwise_envelope_hashes = 19;
   repeated DeferredAppEvent deferred_events = 20;
   repeated PendingGroupRecovery pending_group_recoveries = 21;
@@ -361,9 +372,12 @@ message ClientCheckpoint {
   repeated PendingGroupLeave pending_group_leaves = 23;
   repeated StoredGroupInvite group_invites = 24;
   repeated StoredGroupInviteJoin group_invite_joins = 25;
-  // Ids of pairwise sessions this client has dropped, oldest first. A pre-key
-  // message carrying one of them is a replay and never opens a session.
-  repeated string retired_pairwise_session_ids = 26;
+  repeated PendingGroupInvitation pending_group_invitations = 27;
+  // Removed contacts' KeyPackage floors, oldest first.
+  repeated RetiredPairwisePeer retired_pairwise_peers = 28;
+  // Member ids of blocked contacts, oldest first.
+  repeated bytes blocked_pairwise_members = 29;
+  repeated PendingGroupWelcome pending_group_welcomes = 30;
 }
 
 message StoredGroupInvite {
@@ -413,33 +427,6 @@ message DeferredAppEvent {
   bytes release_capability_id = 5;
 }
 
-message StoredPairwiseContact {
-  bytes identity = 1;
-  bytes prekey_bundle = 2;
-  string relay_url = 3;
-  PairwiseRelationship relationship = 4;
-  bool introduction_received = 5;
-  bool introduction_sent = 6;
-}
-
-message StoredPairwiseSession {
-  bytes remote_identity = 1;
-  bytes state = 2;
-}
-
-message PendingGroupCreation {
-  string command_id = 1;
-  string name = 2;
-  repeated bytes member_identities = 3;
-  string relay_url = 4;
-  bool mesh_enabled = 5;
-  repeated bytes join_materials = 6;
-  repeated string join_request_ids = 7;
-  bytes coordinator_public_key = 8;
-  bytes group_id = 9;
-  bytes coordination_id = 10;
-}
-
 message ProcessedGroupMessage {
   bytes group_id = 1;
   bytes message_id = 2;
@@ -472,14 +459,10 @@ message PendingGroupMutation {
   bytes next_policy = 4;
   GroupPolicyChangeKind event_kind = 5;
   bytes actor_identity = 6;
-  bytes subject_identity = 7;
+  // Sorted. Several only when the commit adds members.
+  repeated bytes subject_identities = 7;
+  // One Welcome for every member the commit adds.
   bytes welcome = 8;
-  bytes welcome_destination = 9;
+  repeated bytes welcome_destinations = 9;
   bytes coordinator_candidate = 10;
-}
-
-message PendingGroupAddition {
-  string request_id = 1;
-  bytes group_id = 2;
-  bytes member_identity = 3;
 }

@@ -2,7 +2,8 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
-  var myID: Data { identity.publicKey.rawRepresentation }
+  /// This device's ML-DSA-65 root public key, which names it in groups.
+  var myID: Data { identity.publicKey }
   var banner: InAppBanner? { presenter.banner }
   var isAppActive: Bool { presenter.isAppActive }
 
@@ -179,22 +180,24 @@ extension SessionManager {
     }
   }
 
+  /// This device's version 4 card. A card holds at most four relays and a
+  /// 64-byte name, so both are trimmed to fit.
   var myCard: ContactCard? {
-    guard coreClient != nil,
-      let corePrekeyBytes = pairwisePrekeyBundleBytes
-        ?? (try? coreClient?.stateSnapshot().pairwisePrekeyBundle),
-      let prekeyBundle = try? PigeonPrekeyBundle(decoding: corePrekeyBytes)
-    else { return nil }
-    let relayURLs = self.relayURLs
-    let payload = ContactCard.relayPayload(relayURLs)
-    guard let signature = try? identity.sign(payload) else { return nil }
-    return ContactCard(
-      name: myName,
-      bundle: prekeyBundle.identityBundle,
-      relayURLs: relayURLs,
-      relaySignature: signature,
-      prekeyBundle: prekeyBundle,
-      pairwiseControlPrekeyBundle: prekeyBundle)
+    var name = myName
+    while name.utf8.count > 64 { name.removeLast() }
+    let card = try? PigeonContactCard(
+      rootPublicKey: identity.publicKey, name: name,
+      relayURLs: relayURLs.prefix(4).map(\.absoluteString))
+    return card.map(ContactCard.init(card:))
+  }
+
+  var myMemberID: Data? {
+    try? memberId(rootPublicKey: identity.publicKey)
+  }
+
+  /// The relay mailbox chat envelopes for this device are addressed to.
+  var myMailboxAddress: Data? {
+    try? mailboxAddress(publicKey: identity.publicKey)
   }
 
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
@@ -208,11 +211,9 @@ extension SessionManager {
     persist()
   }
 
-  var myFingerprint: String { identity.publicKey.fingerprint }
-
   func groupMemberName(_ identity: Data) -> String {
     if identity == myID { return "You" }
-    return contacts.first { $0.id == identity }?.displayName
+    return contacts.first { $0.rootIdentity == identity || $0.id == identity }?.displayName
       ?? "Member \(identity.prefix(3).hexEncoded)"
   }
 
@@ -299,7 +300,7 @@ extension SessionManager {
     if !blockedContactIDs.contains(contact.id) {
       blockedContacts.append(BlockedContact(id: contact.id, displayName: contact.displayName))
     }
-    removeCorePairwiseContact(contact.id)
+    blockCorePairwiseContact(contact.id)
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     ephemeralContactIDs.remove(contact.id)
@@ -311,6 +312,7 @@ extension SessionManager {
 
   func unblockContact(id: Data) {
     guard blockedContactIDs.contains(id) else { return }
+    unblockCorePairwiseContact(id)
     blockedContacts.removeAll { $0.id == id }
     persist()
   }
@@ -359,9 +361,9 @@ extension SessionManager {
   }
 
   func safetyNumber(with contact: Contact) -> String {
-    guard let remote = try? IdentityPublicKey(rawRepresentation: contact.bundle.identityKey) else {
-      return "—"
-    }
-    return SafetyNumber.compute(local: identity.publicKey, remote: remote)
+    guard let myMemberID,
+      let number = try? SafetyNumber.compute(localMemberID: myMemberID, remoteMemberID: contact.id)
+    else { return "—" }
+    return number
   }
 }

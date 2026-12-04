@@ -12,12 +12,14 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))
-    let bundle = try makeCorePeer(seedByte: 24).bundle
-    manager.contacts = [Contact(bundle: bundle, displayName: "Peer", verifiedInPerson: true)]
+    let peer = try makeCorePeer(seedByte: 24)
+    manager.contacts = [
+      Contact(card: peer.card.card, displayName: "Peer", verifiedInPerson: true)
+    ]
 
     manager.applyCoreSnapshot(
       snapshot(
-        generation: 1, identity: bundle.identityKey,
+        generation: 1, memberID: peer.memberID,
         relationship: .outgoingRequest, introductionSent: true))
 
     XCTAssertEqual(manager.contacts[0].requestState, ContactRequestState.outgoing)
@@ -25,7 +27,7 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
 
     manager.applyCoreSnapshot(
       snapshot(
-        generation: 2, identity: bundle.identityKey,
+        generation: 2, memberID: peer.memberID,
         relationship: .contact, introductionSent: false))
 
     XCTAssertEqual(manager.contacts[0].requestState, ContactRequestState.none)
@@ -33,7 +35,7 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
   }
 
   private func snapshot(
-    generation: UInt64, identity: Data,
+    generation: UInt64, memberID: Data,
     relationship: PigeonPairwiseRelationship, introductionSent: Bool
   ) -> PigeonCoreSnapshot {
     PigeonCoreSnapshot(
@@ -41,8 +43,8 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
       groups: [],
       pairwiseContacts: [
         PigeonPairwiseContactState(
-          identity: identity, relationship: relationship,
-          introductionReceived: false, introductionSent: introductionSent)
+          identity: Data(), memberID: memberID, relationship: relationship,
+          introductionReceived: false, introductionSent: introductionSent, established: false)
       ])
   }
 }

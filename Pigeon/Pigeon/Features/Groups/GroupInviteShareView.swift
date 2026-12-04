@@ -39,10 +39,10 @@ struct GroupInviteShareView: View {
     VStack(spacing: 20) {
       modeNotice
       if let url = link.shareURL {
-        QRCode.image(from: url.absoluteString)
-          .frame(maxWidth: 280, maxHeight: 280)
-          .padding()
-          .background(.background.secondary, in: RoundedRectangle(cornerRadius: 20))
+        Text("This link is too long for a QR code. Send it through an app you trust.")
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
         ShareLink(item: url) {
           Label("Share Invite Link", systemImage: "square.and.arrow.up")
             .frame(maxWidth: .infinity)

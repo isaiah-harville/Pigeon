@@ -2,29 +2,54 @@
 
 ## Decision
 
-Pigeon 1.4 uses the stable OpenMLS 0.9.0 crate family for RFC 9420 group
-messaging. The selected cipher suite is
-`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`.
+Pigeon uses the stable OpenMLS 0.9.0 crate family for RFC 9420 group
+messaging. The selected cipher suite is `0x0051`,
+`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`, from
+`draft-ietf-mls-pq-ciphersuites` ([ADR 0002](../adr/0002-post-quantum-only-asymmetric-cryptography.md)).
 
 Exact production dependencies:
 
 | Crate | Version | Default features |
 | --- | --- | --- |
 | `openmls` | 0.9.0 | disabled |
-| `openmls_rust_crypto` | 0.6.0 | disabled |
-| `openmls_traits` | 0.6.0 | disabled |
-| `openmls_basic_credential` | 0.6.0 | disabled |
+| `openmls_rust_crypto` | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
+| `openmls_traits` | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
+| `openmls_basic_credential` (tests only) | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
 | `tls_codec` | 0.5.0 | disabled; `derive`, `mls`, `serde`, and `std` enabled |
+| `ml-dsa` | 0.1.1 | disabled; `alloc` enabled |
+
+`openmls` itself does not take `draft-ietf-mls-pq-ciphersuites`. Its weak
+`openmls_sqlite_storage?/...` feature edge pulls `rusqlite` 0.37 into Cargo's
+lock resolution, which conflicts with the relay's `rusqlite`. On `openmls` the
+feature only adds the post-quantum suites to default leaf capabilities, and
+Pigeon sets leaf capabilities explicitly to `0x0051` alone. Any MLS object on
+another suite is refused with `Error::UnsupportedCiphersuite`.
+
+`ml-dsa` is the same exact version `openmls_rust_crypto` compiles in, so the
+lockfile carries one copy. It has not been audited
+([SECURITY_REVIEW.md](../SECURITY_REVIEW.md#audit-scope-post-quantum-release)).
+The suite's code points are provisional until the draft becomes an RFC.
+
+`openmls_rust_crypto` still compiles the classical suites, so `ed25519-dalek`,
+`x25519-dalek`, `curve25519-dalek`, and `p256` stay in the lockfile. `deny.toml`
+bans them as direct dependencies of any workspace crate; `cargo tree -i
+ed25519-dalek` shows only `openmls_rust_crypto` and the test-only
+`openmls_basic_credential` as parents.
+
+Pigeon stores OpenMLS's values through its own compact codec,
+`pigeon-core/src/storage/openmls_codec.rs`
+([ADR 0003](../adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md)).
 
 OpenMLS and its RustCrypto provider require Rust 1.91.0. Pigeon's development
-toolchain is Rust 1.96.0.
+toolchain is pinned in `rust-toolchain.toml`.
 
 ## Forbidden release features
 
 Pigeon release builds must not enable OpenMLS `content-debug`, `crypto-debug`,
 `test-utils`, `extensions-draft`, `extensions-draft-test-dependencies`,
 `targeted-messages-draft`, `virtual-clients-draft`, `all-ciphersuites`, or
-`unchecked-conversions`.
+`unchecked-conversions`. The one draft feature allowed is
+`draft-ietf-mls-pq-ciphersuites` ([ADR 0002](../adr/0002-post-quantum-only-asymmetric-cryptography.md)).
 
 ## Release gates
 

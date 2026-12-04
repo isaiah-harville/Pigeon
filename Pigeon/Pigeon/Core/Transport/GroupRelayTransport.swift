@@ -21,10 +21,17 @@ final class GroupRelayTransport {
   var onAuthenticated: ((_ groupID: Data, _ capabilityID: Data) -> Bool)?
   var onCapacity: ((Data) -> Void)?
   var onCapacityAvailable: ((Data) -> Void)?
+  /// Delivers a fetched Welcome drop, or `nil` when the relay no longer has
+  /// it. Returns whether the core settled the fetch.
+  var onWelcomeFetched: ((_ itemID: String, _ welcome: Data?) -> Bool)? {
+    get { welcomeFetcher.onFetched }
+    set { welcomeFetcher.onFetched = newValue }
+  }
 
   private let signer: ChallengeSigner
   private let session: URLSession
   private var connections: [Data: Connection] = [:]
+  private let welcomeFetcher: GroupWelcomeFetcher
 
   convenience init(signer: @escaping ChallengeSigner) {
     self.init(session: .shared, signer: signer)
@@ -33,6 +40,7 @@ final class GroupRelayTransport {
   init(session: URLSession, signer: @escaping ChallengeSigner) {
     self.session = session
     self.signer = signer
+    welcomeFetcher = GroupWelcomeFetcher(session: session)
   }
 
   func disconnect() {
@@ -40,12 +48,13 @@ final class GroupRelayTransport {
       stop(connection)
     }
     connections.removeAll()
+    welcomeFetcher.disconnect()
   }
 
   func reconfigure(snapshot: PigeonCoreSnapshot) {
     let active = snapshot.groups.filter { group in
       !group.dissolved
-        && group.capabilityPublicKey.count == 32
+        && group.capabilityPublicKey.count == pigeonSigningPublicKeyBytes
         && group.capabilityID.count == 32
         && Self.endpoint(for: URL(string: group.relayURL)) != nil
     }
@@ -72,6 +81,7 @@ final class GroupRelayTransport {
       }
     }
     reconcileEffects(snapshot.pendingOutbound, groups: snapshot.groups)
+    welcomeFetcher.reconcile(snapshot.pendingOutbound)
   }
 
 }
@@ -153,6 +163,7 @@ extension GroupRelayTransport {
       throw RelayError.protocolError
     }
     let socket = session.webSocketTask(with: url)
+    socket.maximumMessageSize = GroupRelayProtocol.maximumFrameBytes
     connection.socket = socket
     socket.resume()
     try await RelaySocket.send(GroupRelayProtocol.hello(), over: socket)
@@ -262,6 +273,8 @@ extension GroupRelayTransport {
       try consume(entries, for: connection)
     case .appended:
       try completeSimpleEffect(for: connection)
+    case .welcomeDeposited(let locator):
+      try completeWelcomeDeposit(locator, for: connection)
     case .ok:
       try completeOK(for: connection)
     case .coordinatorReceipt(let receipt):
@@ -271,6 +284,8 @@ extension GroupRelayTransport {
     case .error:
       throw RelayError.protocolError
     case .ignored:
+      throw RelayError.protocolError
+    case .welcomeDrop, .welcomeMissing:
       throw RelayError.protocolError
     case .compatible, .incompatible, .challenge, .registrationChallenge, .registered,
       .coordinatorKey:
@@ -299,6 +314,17 @@ extension GroupRelayTransport {
   private func completeSimpleEffect(for connection: Connection) throws {
     guard case .effect(let effect)? = connection.awaiting,
       case .append = effect.action
+    else { throw RelayError.protocolError }
+    connection.awaiting = nil
+    guard onEffectDelivered?(effect.id) == true else {
+      connection.awaiting = .effect(effect)
+      throw RelayError.protocolError
+    }
+  }
+
+  private func completeWelcomeDeposit(_ locator: Data, for connection: Connection) throws {
+    guard case .effect(let effect)? = connection.awaiting,
+      case .welcomeDeposit(let deposit) = effect.action, deposit.locator == locator
     else { throw RelayError.protocolError }
     connection.awaiting = nil
     guard onEffectDelivered?(effect.id) == true else {

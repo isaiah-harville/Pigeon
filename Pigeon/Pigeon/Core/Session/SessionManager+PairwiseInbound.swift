@@ -38,11 +38,10 @@ extension TransportMessageDisposition {
   /// will not decode) can clear, so the copy stays for a clean retry.
   init(pairwiseFailure error: any Error) {
     switch error as? PigeonError {
-    case .InvalidKey, .InvalidSignature, .MalformedBundle, .NotAPreKeyMessage,
-      .SessionCreation, .Decryption, .ResourceLimit, .UnsupportedVersion:
+    case .InvalidKey, .InvalidSignature, .MalformedBundle, .Decryption, .ResourceLimit,
+      .UnsupportedVersion, .LegacyContactCard:
       self = .consumed
-    case .Entropy, .Encryption, .Serialization, .Persistence, .Identity,
-      .GroupPolicy, .Mls, nil:
+    case .Entropy, .Serialization, .Persistence, .Identity, .GroupPolicy, .Mls, nil:
       self = .retryAfterRestart
     }
   }

@@ -6,12 +6,15 @@ use std::path::Path;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+use crate::signing::{PublicKey, Signature};
 
 pub const COORDINATOR_DATABASE: &str = "coordinator.sqlite3";
-const COORDINATOR_SCHEMA_VERSION: i64 = 1;
+/// Version 2 is the post-quantum cutover (see `cutover`): receipts are
+/// signed with ML-DSA-65.
+pub(super) const COORDINATOR_SCHEMA_VERSION: i64 = 2;
 const COORDINATOR_KEY: &str = "coordinator_public_key";
 
-const COORDINATOR_SCHEMA: &str = "
+pub(super) const COORDINATOR_SCHEMA: &str = "
     CREATE TABLE metadata (
         key TEXT PRIMARY KEY NOT NULL,
         value BLOB NOT NULL
@@ -43,7 +46,7 @@ pub struct CandidateRecord {
     pub prior_receipt_hash: [u8; 32],
     pub claimed_base_epoch: u64,
     pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
+    pub signature: Signature,
     pub candidate: Vec<u8>,
     pub timestamp: u64,
     pub submitter_capability_id: [u8; 32],
@@ -54,7 +57,7 @@ pub struct CandidateWrite<'a> {
     pub prior_receipt_hash: [u8; 32],
     pub claimed_base_epoch: u64,
     pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
+    pub signature: Signature,
     pub candidate: &'a [u8],
     pub timestamp: u64,
     pub submitter_capability_id: [u8; 32],
@@ -76,7 +79,7 @@ impl CoordinatorJournal {
     /// Opens the coordinator database and binds it to `public_key`. Stored
     /// receipt chains were signed by one key; continuing them with another
     /// would break every group's chain, so a mismatch refuses to start.
-    pub fn open(dir: &Path, public_key: [u8; 32]) -> Result<Self, DurableError> {
+    pub fn open(dir: &Path, public_key: &PublicKey) -> Result<Self, DurableError> {
         let mut connection = open(&dir.join(COORDINATOR_DATABASE))?;
         migrate(
             &mut connection,
@@ -91,14 +94,14 @@ impl CoordinatorJournal {
             )
             .optional()?;
         match stored {
-            Some(stored) if stored != public_key => {
+            Some(stored) if stored != public_key.as_bytes() => {
                 return Err(DurableError::CoordinatorKeyMismatch)
             }
             Some(_) => {}
             None => {
                 connection.execute(
                     "INSERT INTO metadata (key, value) VALUES (?1, ?2)",
-                    params![COORDINATOR_KEY, public_key.as_slice()],
+                    params![COORDINATOR_KEY, public_key.as_bytes().as_slice()],
                 )?;
             }
         }
@@ -136,7 +139,8 @@ impl CoordinatorJournal {
                     prior_receipt_hash: fixed(row.get(1)?, "prior receipt hash")?,
                     claimed_base_epoch: from_sql(row.get(2)?),
                     entry_hash: fixed(row.get(3)?, "entry hash")?,
-                    signature: fixed(row.get(4)?, "receipt signature")?,
+                    signature: Signature::from_bytes(&row.get::<_, Vec<u8>>(4)?)
+                        .ok_or(DurableError::Corrupt("receipt signature"))?,
                     candidate: row.get(5)?,
                     timestamp: from_sql(row.get(6)?),
                     submitter_capability_id: fixed(row.get(7)?, "submitter capability")?,
@@ -177,7 +181,7 @@ impl CoordinatorJournal {
                 candidate.prior_receipt_hash.as_slice(),
                 to_sql(candidate.claimed_base_epoch),
                 candidate.entry_hash.as_slice(),
-                candidate.signature.as_slice(),
+                candidate.signature.as_bytes().as_slice(),
                 candidate.candidate,
                 to_sql(candidate.timestamp),
                 candidate.submitter_capability_id.as_slice(),

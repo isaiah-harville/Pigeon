@@ -3,9 +3,8 @@ mod common;
 use common::fixtures::{
     CreatedGroup, ThreeMemberGroup, create_group_with_members, group_text, three_member_group,
 };
-use common::{
-    COORDINATOR, TestIdentity, TestStore, created_group_id, decode_outbound, event, outbound,
-};
+use common::welcome::{deposit_welcome, join_from_notice};
+use common::{COORDINATOR, TestIdentity, TestStore, created_group_id, decode_outbound, event};
 use pigeon_core::{ClientCommand, ClientOutput, Error, wire_proto};
 use prost::Message;
 
@@ -36,18 +35,15 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
         true,
     );
     let bob_store = bob_client.store().clone();
-    let welcome = outbound(&created)
-        .into_iter()
-        .find(|item| {
-            item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == TestIdentity::new(12).root_public()
-        })
-        .unwrap();
     let group_id = created_group_id(&created);
-
-    bob_client
-        .execute(ClientCommand::apply_pairwise_control("welcome", welcome.payload).unwrap())
-        .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner_client, "deposit");
+    join_from_notice(
+        &mut bob_client,
+        &TestIdentity::new(12).root_public(),
+        "welcome",
+        &released,
+        &welcome,
+    );
 
     let sent = owner_client
         .execute(
@@ -216,7 +212,7 @@ fn acknowledgement_batches_are_bounded() {
     use pigeon_core::{AcknowledgedMessage, GroupApplication, GroupMessageId};
     assert!(GroupApplication::acknowledgements(Vec::new()).is_err());
     let one = AcknowledgedMessage {
-        original_sender: [1; 32],
+        original_sender: common::public_key(1),
         message_id: GroupMessageId::from_bytes([2; 16]),
     };
     assert!(

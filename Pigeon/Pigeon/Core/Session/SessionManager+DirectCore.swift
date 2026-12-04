@@ -17,8 +17,8 @@ extension SessionManager {
     return oneLine.count > maxReplySnippet ? String(oneLine.prefix(maxReplySnippet)) : oneLine
   }
 
-  func canUseCorePairwise(with contact: Contact) -> Bool {
-    coreClient != nil && contact.pairwiseControlPrekeyBundle != nil
+  func canUseCorePairwise(with _: Contact) -> Bool {
+    coreClient != nil
   }
 
   func transmitDirectCore(_ message: ChatMessage, to contact: Contact) -> Bool {
@@ -53,35 +53,22 @@ extension SessionManager {
   private func contactForDirectCoreEvent(
     _ event: PigeonDirectApplicationReceivedEvent
   ) throws -> Contact {
-    if let index = contacts.firstIndex(where: { $0.id == event.senderIdentity }) {
-      if contacts[index].pairwiseControlPrekeyBundle == nil,
-        !event.senderContactCard.isEmpty
-      {
-        guard let card = ContactCard(scanned: event.senderContactCard.base64EncodedString()),
-          card.bundle.identityKey == event.senderIdentity,
-          let controlPrekey = card.pairwiseControlPrekeyBundle
-        else { throw PlatformError.InvalidOutput }
-        contacts[index].pairwiseControlPrekeyBundle = controlPrekey
-      }
+    if let index = contacts.firstIndex(where: { $0.id == event.senderMemberID }) {
       return contacts[index]
     }
-    guard !blockedContactIDs.contains(event.senderIdentity),
-      stagedIncomingRequestCount < Self.maximumIncomingRequests,
-      !event.senderContactCard.isEmpty,
-      let card = ContactCard(scanned: event.senderContactCard.base64EncodedString()),
-      card.bundle.identityKey == event.senderIdentity,
-      let controlPrekey = card.pairwiseControlPrekeyBundle
+    guard stagedIncomingRequestCount < Self.maximumIncomingRequests,
+      let card = try? ContactCard(bytes: event.senderContactCard),
+      card.memberID == event.senderMemberID
     else { throw PlatformError.InvalidOutput }
     let sanitized = DisplayName.sanitize(card.name)
     let contact = Contact(
-      bundle: card.bundle,
+      card: card.card,
       displayName: sanitized.isEmpty ? "Unnamed" : sanitized,
       relayURLs: card.relayURLs,
-      prekeyBundle: card.prekeyBundle,
-      pairwiseControlPrekeyBundle: controlPrekey,
       verifiedInPerson: false,
       requestState: .incoming,
-      requestCreatedAt: Date())
+      requestCreatedAt: Date(),
+      rootIdentity: event.senderIdentity.isEmpty ? nil : event.senderIdentity)
     contacts.append(contact)
     return contact
   }
@@ -150,10 +137,8 @@ extension SessionManager {
     }
     let senderContactCard: Data
     if current.requestState == .outgoing, case .message = body {
-      guard let encoded = myCard?.encoded(), let bytes = Data(base64Encoded: encoded) else {
-        throw PlatformError.Unavailable
-      }
-      senderContactCard = bytes
+      guard let card = myCard else { throw PlatformError.Unavailable }
+      senderContactCard = card.card.encoded
     } else {
       senderContactCard = Data()
     }
@@ -162,7 +147,7 @@ extension SessionManager {
         id: "send-direct:\(id.uuidString.lowercased())",
         body: .sendDirectApplication(
           PigeonSendDirectApplication(
-            recipientIdentity: current.id,
+            recipientMemberID: current.id,
             application: PigeonDirectApplication(id: id.uuidString, body: body),
             localOnly: usesBluetooth(current) || relay == nil,
             senderContactCard: senderContactCard))))
@@ -249,7 +234,7 @@ extension SessionManager {
         id: "send-direct-ack:\(id.uuidString.lowercased())",
         body: .sendDirectApplication(
           PigeonSendDirectApplication(
-            recipientIdentity: contact.id,
+            recipientMemberID: contact.id,
             application: PigeonDirectApplication(
               id: id.uuidString,
               body: .acknowledgement(messageID: messageID)),

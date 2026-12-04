@@ -1,45 +1,81 @@
-use pigeon_core::{ClientCommand, ClientOutput, GroupId, MemoryStateStore, StateStore, wire_proto};
-
-use super::{
-    COORDINATOR, TestClient, TestIdentity, TestStore, apply_candidate, created_group_id,
-    decode_outbound, outbound, outbound_of, receipt_hash, sequence_submission, snapshot,
+use pigeon_core::{
+    ClientCommand, ClientOutput, ContactCard, GroupId, MemoryStateStore, SigningPublicKey,
+    StateStore, wire_proto,
 };
 
-pub fn pairwise_prekey<S: StateStore>(client: &TestClient<S>) -> Vec<u8> {
-    snapshot(client).pairwise_prekey_bundle
+use super::welcome::{deposit_welcome, join_from_notice};
+use super::{
+    COORDINATOR, TestClient, TestIdentity, TestStore, apply_candidate, created_group_id,
+    decode_outbound, outbound, outbound_of, receipt_hash, sequence_submission,
+};
+
+/// The contact card `identity` would show as a QR code.
+pub fn contact_card(identity: &TestIdentity) -> Vec<u8> {
+    ContactCard::new(
+        &identity.root_public(),
+        "Test",
+        vec!["https://relay.example".to_owned()],
+    )
+    .unwrap()
+    .encode()
 }
 
+/// Delivers every item to `recipient` and returns what it sent in reply.
+pub fn deliver<S: StateStore>(
+    recipient: &mut TestClient<S>,
+    label: &str,
+    items: &[pigeon_core::OutboundItem],
+) -> Vec<pigeon_core::OutboundItem> {
+    items
+        .iter()
+        .enumerate()
+        .flat_map(|(index, item)| {
+            receive_pairwise_control(recipient, &format!("{label}-{index}"), item).outbound
+        })
+        .collect()
+}
+
+/// Both sides add each other from their cards and exchange KeyPackages and
+/// the Welcome until the chat exists on both.
 pub fn register_pairwise_peers<S: StateStore>(
     left: &mut TestClient<S>,
     right: &mut TestClient<S>,
     label: &str,
 ) {
-    left.execute(ClientCommand::ensure_pairwise_account(format!("{label}-left-account")).unwrap())
+    let left_card = left
+        .contact_card("Test", vec!["https://relay.example".to_owned()])
         .unwrap();
-    right
-        .execute(ClientCommand::ensure_pairwise_account(format!("{label}-right-account")).unwrap())
+    let right_card = right
+        .contact_card("Test", vec!["https://relay.example".to_owned()])
         .unwrap();
-    let left_prekey = pairwise_prekey(left);
-    let right_prekey = pairwise_prekey(right);
-    left.execute(
-        ClientCommand::register_pairwise_contact(
-            format!("{label}-register-right"),
-            right_prekey,
-            "https://relay.example",
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    right
+    let left_sent = left
         .execute(
             ClientCommand::register_pairwise_contact(
-                format!("{label}-register-left"),
-                left_prekey,
+                format!("{label}-register-right"),
+                right_card,
                 "https://relay.example",
             )
             .unwrap(),
         )
-        .unwrap();
+        .unwrap()
+        .outbound;
+    let right_sent = right
+        .execute(
+            ClientCommand::register_pairwise_contact(
+                format!("{label}-register-left"),
+                left_card,
+                "https://relay.example",
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .outbound;
+    let to_left = deliver(right, &format!("{label}-right-in"), &left_sent);
+    let to_right = deliver(left, &format!("{label}-left-in"), &right_sent);
+    assert!(deliver(left, &format!("{label}-left-welcome"), &to_left).is_empty());
+    assert!(deliver(right, &format!("{label}-right-welcome"), &to_right).is_empty());
+    acknowledge_all(left, &format!("{label}-left-ack"));
+    acknowledge_all(right, &format!("{label}-right-ack"));
 }
 
 pub fn receive_pairwise_control<S: StateStore>(
@@ -97,7 +133,7 @@ pub fn create_group_with_members<S: StateStore + Default>(
     seeds: [u8; 3],
     command_id: &str,
     name: &str,
-    coordinator: [u8; 32],
+    coordinator: SigningPublicKey,
     mesh_enabled: bool,
 ) -> CreatedGroup<S> {
     let [mut owner, mut bob, mut carol] = group_clients(owner_store, seeds);
@@ -206,13 +242,6 @@ pub fn create_group_with_dave() -> GroupWithDave {
     let canonical = sequence_submission(&staged, 2, anchored.receipt_head, coordination_id);
     let merged = apply_candidate(&mut owner, "helper-merge-dave", canonical.clone());
     let merged = outbound(&merged);
-    let welcome = merged
-        .iter()
-        .find(|item| {
-            item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == dave_identity
-        })
-        .unwrap();
     let relay_control = merged
         .iter()
         .find(|item| item.kind == wire_proto::OutboundKind::GroupRelayControl as i32)
@@ -227,10 +256,14 @@ pub fn create_group_with_dave() -> GroupWithDave {
             .unwrap(),
         )
         .unwrap();
-    dave.execute(
-        ClientCommand::apply_pairwise_control("helper-join-dave", welcome.payload.clone()).unwrap(),
-    )
-    .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "helper-deposit-dave");
+    join_from_notice(
+        &mut dave,
+        &dave_identity,
+        "helper-join-dave",
+        &released,
+        &welcome,
+    );
     apply_candidate(
         &mut dave,
         "helper-anchor-initial",
@@ -257,7 +290,7 @@ pub struct ThreeMemberGroup {
 /// Peers 21, 22, and 23 in one group bound to coordinator 61, with both Welcomes applied.
 pub fn three_member_group() -> ThreeMemberGroup {
     let CreatedGroup {
-        owner,
+        mut owner,
         mut bob,
         mut carol,
         created,
@@ -269,22 +302,21 @@ pub fn three_member_group() -> ThreeMemberGroup {
         TestIdentity::new(61).root_public(),
         false,
     );
-    let welcome_for = |member: [u8; 32]| {
-        outbound(&created)
-            .into_iter()
-            .find(|item| {
-                item.kind == wire_proto::OutboundKind::Pairwise as i32 && item.destination == member
-            })
-            .unwrap()
-            .payload
-    };
-    let bob_welcome = welcome_for(TestIdentity::new(22).root_public());
-    let carol_welcome = welcome_for(TestIdentity::new(23).root_public());
-    bob.execute(ClientCommand::apply_pairwise_control("welcome-bob", bob_welcome).unwrap())
-        .unwrap();
-    carol
-        .execute(ClientCommand::apply_pairwise_control("welcome-carol", carol_welcome).unwrap())
-        .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "deposit-receipts");
+    join_from_notice(
+        &mut bob,
+        &TestIdentity::new(22).root_public(),
+        "welcome-bob",
+        &released,
+        &welcome,
+    );
+    join_from_notice(
+        &mut carol,
+        &TestIdentity::new(23).root_public(),
+        "welcome-carol",
+        &released,
+        &welcome,
+    );
     ThreeMemberGroup {
         owner,
         bob_store: bob.store().clone(),
@@ -311,4 +343,28 @@ pub fn group_text<S: StateStore>(
         )
         .unwrap();
     outbound_of(&sent, wire_proto::OutboundKind::GroupMessage).payload
+}
+
+/// Acknowledges every pending outbound item and event, as a host does once
+/// it has delivered them.
+pub fn acknowledge_all<S: StateStore>(client: &mut TestClient<S>, command_id: &str) {
+    let state = super::snapshot(client);
+    client
+        .execute(
+            ClientCommand::acknowledge_effects(
+                command_id,
+                state
+                    .pending_outbound
+                    .into_iter()
+                    .map(|item| item.item_id)
+                    .collect(),
+                state
+                    .pending_events
+                    .into_iter()
+                    .map(|event| event.event_id)
+                    .collect(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
 }

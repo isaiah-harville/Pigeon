@@ -38,7 +38,7 @@ final class PeerTransport: NSObject, Transport {
   var inboundCharacteristics: [UUID: CBCharacteristic] = [:]
 
   private var fragmenter = Fragmenter()
-  var reassembly = ReassemblyPool()
+  let reassembly = Reassembler()
   private var sweepTimer: Timer?
   private var pendingNotifications: [(bytes: Data, centrals: [CBCentral])] = []
   var didAddService = false
@@ -75,6 +75,7 @@ final class PeerTransport: NSObject, Transport {
 
   private func sweep() {
     guard isEnabled else { return }
+    reassembly.expire()
     guard central.state == .poweredOn else { return }
     startScanningIfReady()
     for peripheral in peripherals.values
@@ -180,7 +181,7 @@ final class PeerTransport: NSObject, Transport {
     guard let length = smallestNegotiatedLength else {
       return BluetoothConstants.maxFragmentPayload
     }
-    let usable = length - BluetoothConstants.fragmentHeaderSize
+    let usable = length - Int(meshLimits().fragmentHeaderBytes)
     return min(
       max(usable, BluetoothConstants.maxFragmentPayload),
       BluetoothConstants.maxFragmentPayloadCeiling)

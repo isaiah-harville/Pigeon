@@ -4,13 +4,17 @@ package pigeon.wire.v1;
 
 import "pigeon/wire/v1/identity.proto";
 
+// The full policy a client stores. Each member's keys are a GroupMemberKeys
+// whose group id is group_id and whose intended creator is owner_identity, so
+// neither is repeated per member.
 message PigeonGroupPolicy {
   uint32 protocol_version = 1;
   uint32 policy_version = 2;
   bytes group_id = 3;
   bytes owner_identity = 4;
   repeated bytes admin_identities = 5;
-  repeated bytes member_identities = 6;
+  reserved 6, 14;
+  reserved "member_identities", "member_keys";
   string name = 7;
   string relay_url = 8;
   bytes coordination_id = 9;
@@ -18,7 +22,33 @@ message PigeonGroupPolicy {
   uint64 revision = 11;
   bool dissolved = 12;
   bytes coordinator_public_key = 13;
-  repeated GroupMemberKeys member_keys = 14;
+  repeated PolicyMember members = 15;
+}
+
+message PolicyMember {
+  bytes member_identity = 1;
+  bytes capability_public_key = 2;
+  bytes recovery_public_key = 3;
+  bytes binding_signature = 4;
+}
+
+// The policy as it rides in the MLS group context (extension 0xf001). Members
+// are named by member id (48 bytes, see MlsLeafBinding); their root, capability,
+// and recovery keys are in their leaves. Fields match PigeonGroupPolicy.
+message GroupPolicyContext {
+  uint32 protocol_version = 1;
+  uint32 policy_version = 2;
+  bytes group_id = 3;
+  bytes owner_member_id = 4;
+  repeated bytes admin_member_ids = 5;
+  repeated bytes member_ids = 6;
+  string name = 7;
+  string relay_url = 8;
+  bytes coordination_id = 9;
+  bool mesh_enabled = 10;
+  uint64 revision = 11;
+  bool dissolved = 12;
+  bytes coordinator_public_key = 13;
 }
 
 enum GroupPolicyChangeKind {
@@ -100,11 +130,22 @@ message GroupSecurityWarning {
   uint64 epoch = 4;
 }
 
+// The creator's core could not add an invitee left over from creating a
+// large group, and dropped them from the pending invitees.
+message GroupInviteeNotAdded {
+  bytes group_id = 1;
+  bytes invitee_identity = 2;
+  // Why the addition was rejected, for display to the creator.
+  string reason = 3;
+  uint64 epoch = 4;
+}
+
 message StoredGroup {
   bytes group_id = 1;
   bytes owner_identity = 2;
   string name = 3;
-  repeated bytes member_identities = 4;
+  reserved 4;
+  reserved "member_identities";
   string relay_url = 5;
   bool mesh_enabled = 6;
   uint64 epoch = 7;
@@ -293,7 +334,7 @@ enum GroupRecoveryControlKind {
 }
 
 // MLS-encrypted recovery coordination carried by the existing group mailbox.
-// An empty recipient is a group broadcast; a 32-byte recipient is processed
+// An empty recipient is a group broadcast; a recipient root key is processed
 // only by that member after MLS authenticates the sender and content.
 message GroupRecoveryControl {
   GroupRecoveryControlKind kind = 1;

@@ -1,9 +1,10 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 
 use super::{PigeonGroupPolicy, PolicyEvent, relay_capability_id};
 use crate::Error;
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{
+    IdentityPurpose, SIGNING_PUBLIC_KEY_BYTES, SecureIdentity, Signature, SigningPublicKey,
+};
 use crate::wire::{
     MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto,
 };
@@ -29,7 +30,7 @@ pub(crate) fn challenge_transcript(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupRelayCapability {
     capability_id: [u8; 32],
-    public_key: [u8; 32],
+    public_key: SigningPublicKey,
     can_append: bool,
     can_read: bool,
     can_control: bool,
@@ -40,7 +41,7 @@ impl GroupRelayCapability {
         self.capability_id
     }
 
-    pub fn public_key(&self) -> [u8; 32] {
+    pub fn public_key(&self) -> SigningPublicKey {
         self.public_key
     }
 
@@ -70,7 +71,7 @@ pub struct GroupRelayControl {
     capabilities: Vec<GroupRelayCapability>,
     expected_generation: u64,
     new_generation: u64,
-    permanent_controller_public_key: [u8; 32],
+    permanent_controller_public_key: SigningPublicKey,
 }
 
 impl GroupRelayControl {
@@ -81,7 +82,7 @@ impl GroupRelayControl {
         next_epoch: u64,
         event: &PolicyEvent,
     ) -> Result<Option<Self>, super::PolicyError> {
-        prior.relay_capability_delta(next, event)?;
+        prior.validate_event(next, event)?;
         let kind = if next.dissolved() {
             GroupRelayControlKind::RevokeAll
         } else {
@@ -124,7 +125,7 @@ impl GroupRelayControl {
         self.new_generation
     }
 
-    pub fn permanent_controller_public_key(&self) -> [u8; 32] {
+    pub fn permanent_controller_public_key(&self) -> SigningPublicKey {
         self.permanent_controller_public_key
     }
 
@@ -182,9 +183,8 @@ impl GroupRelayControl {
             capabilities,
             expected_generation: control.expected_generation,
             new_generation: control.new_generation,
-            permanent_controller_public_key: fixed(
+            permanent_controller_public_key: SigningPublicKey::from_bytes(
                 &control.permanent_controller_public_key,
-                Error::InvalidKey,
             )?,
         })
     }
@@ -194,9 +194,9 @@ impl GroupRelayControl {
 pub struct GroupRelayRegistration {
     coordination_id: [u8; 32],
     capabilities: Vec<GroupRelayCapability>,
-    signature: [u8; 64],
+    signature: Signature,
     authorization_generation: u64,
-    permanent_controller_public_key: [u8; 32],
+    permanent_controller_public_key: SigningPublicKey,
 }
 
 impl GroupRelayRegistration {
@@ -256,10 +256,10 @@ impl GroupRelayRegistration {
             .iter()
             .filter(|capability| capability.can_control)
             .filter(|capability| {
-                VerifyingKey::from_bytes(&capability.public_key).is_ok_and(|key| {
-                    key.verify_strict(&transcript, &Signature::from_bytes(&self.signature))
-                        .is_ok()
-                })
+                capability
+                    .public_key
+                    .verify(&transcript, &self.signature)
+                    .is_ok()
             })
             .count();
         (valid_signers == 1)
@@ -275,7 +275,7 @@ impl GroupRelayRegistration {
         &self.capabilities
     }
 
-    pub fn signature(&self) -> [u8; 64] {
+    pub fn signature(&self) -> Signature {
         self.signature
     }
 
@@ -283,7 +283,7 @@ impl GroupRelayRegistration {
         self.authorization_generation
     }
 
-    pub fn permanent_controller_public_key(&self) -> [u8; 32] {
+    pub fn permanent_controller_public_key(&self) -> SigningPublicKey {
         self.permanent_controller_public_key
     }
 
@@ -318,15 +318,10 @@ impl GroupRelayRegistration {
                 .into_iter()
                 .map(capability_from_proto)
                 .collect::<Result<_, _>>()?,
-            signature: value
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&value.signature)?,
             authorization_generation: value.authorization_generation,
-            permanent_controller_public_key: fixed(
+            permanent_controller_public_key: SigningPublicKey::from_bytes(
                 &value.permanent_controller_public_key,
-                Error::InvalidKey,
             )?,
         };
         registration.verify()?;
@@ -367,17 +362,14 @@ fn capabilities_for_policy(
 }
 
 fn validate_capabilities(capabilities: &[GroupRelayCapability]) -> Result<(), Error> {
-    if capabilities.len() < 3
+    if capabilities.is_empty()
         || capabilities.len() > MAX_GROUP_MEMBERS
         || capabilities
             .windows(2)
             .any(|pair| pair[0].capability_id >= pair[1].capability_id)
         || !capabilities.iter().any(|capability| capability.can_control)
         || capabilities.iter().any(|capability| {
-            !capability.can_append
-                || !capability.can_read
-                || capability.capability_id == [0; 32]
-                || VerifyingKey::from_bytes(&capability.public_key).is_err()
+            !capability.can_append || !capability.can_read || capability.capability_id == [0; 32]
         })
     {
         return Err(Error::InvalidSignature);
@@ -400,7 +392,7 @@ fn capability_from_proto(
 ) -> Result<GroupRelayCapability, Error> {
     Ok(GroupRelayCapability {
         capability_id: fixed(&value.capability_id, Error::InvalidKey)?,
-        public_key: fixed(&value.public_key, Error::InvalidKey)?,
+        public_key: SigningPublicKey::from_bytes(&value.public_key)?,
         can_append: value.can_append,
         can_read: value.can_read,
         can_control: value.can_control,
@@ -410,19 +402,23 @@ fn capability_from_proto(
 fn registration_transcript(
     coordination_id: [u8; 32],
     generation: u64,
-    permanent_controller_public_key: [u8; 32],
+    permanent_controller_public_key: SigningPublicKey,
     capabilities: &[GroupRelayCapability],
 ) -> Vec<u8> {
-    let mut transcript =
-        Vec::with_capacity(REGISTRATION_DOMAIN.len() + 76 + capabilities.len() * 67);
+    let mut transcript = Vec::with_capacity(
+        REGISTRATION_DOMAIN.len()
+            + 44
+            + SIGNING_PUBLIC_KEY_BYTES
+            + capabilities.len() * (35 + SIGNING_PUBLIC_KEY_BYTES),
+    );
     transcript.extend_from_slice(REGISTRATION_DOMAIN);
     transcript.extend_from_slice(&coordination_id);
     transcript.extend_from_slice(&generation.to_be_bytes());
-    transcript.extend_from_slice(&permanent_controller_public_key);
+    transcript.extend_from_slice(permanent_controller_public_key.as_bytes());
     transcript.extend_from_slice(&(capabilities.len() as u32).to_be_bytes());
     for capability in capabilities {
         transcript.extend_from_slice(&capability.capability_id);
-        transcript.extend_from_slice(&capability.public_key);
+        transcript.extend_from_slice(capability.public_key.as_bytes());
         transcript.push(capability.can_append.into());
         transcript.push(capability.can_read.into());
         transcript.push(capability.can_control.into());

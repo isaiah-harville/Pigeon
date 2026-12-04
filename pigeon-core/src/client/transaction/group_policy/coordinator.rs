@@ -5,10 +5,14 @@ use super::membership::{
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::group_invitation::{
+    hold_pending_invitees, remove_pending_invitee, settle_in_flight_invitees,
+};
+use crate::client::transaction::group_welcome::keep_group_welcome;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
-    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEventKind,
+    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEvent, PolicyEventKind,
     RecoveryCertificate, RecoveryControlKind, RecoveryProposal, relay_capability_id,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity};
@@ -170,7 +174,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 engine.merge_canonical_candidate(&mut mls_storage, &mutation)?
             };
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        if event.kind == PolicyEventKind::MemberLeft && event.subject == Some(local_identity) {
+        if event.kind == PolicyEventKind::MemberLeft && event.subjects.contains(&local_identity) {
             candidate
                 .pending_group_leaves
                 .retain(|pending| pending.group_id != stored.group_id);
@@ -192,7 +196,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
             candidate.pending_group_mutations.remove(index);
+            settle_in_flight_invitees(candidate, &stored.group_id, canonical_is_local);
         }
+        let first_effect = output.outbound.len();
         let mut retained_recoveries = Vec::with_capacity(candidate.pending_group_recoveries.len());
         for pending_recovery in candidate.pending_group_recoveries.drain(..) {
             let proposal = RecoveryProposal::decode(&pending_recovery.proposal)
@@ -214,46 +220,29 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             });
         }
-        let app_event = proto::AppEvent {
-            version: PROTOCOL_VERSION,
-            event_id: format!("{command_id}:policy"),
-            body: Some(proto::app_event::Body::GroupPolicyChanged(
-                proto::GroupPolicyChanged {
-                    kind: event_kind(event.kind) as i32,
-                    group_id: engine.group_id().as_bytes().to_vec(),
-                    actor_identity: event.actor.to_vec(),
-                    subject_identity: event
-                        .subject
-                        .map(|subject| subject.to_vec())
-                        .unwrap_or_default(),
-                    epoch: engine.epoch(),
-                    policy_revision: event.revision,
-                    name: engine.policy().name().to_owned(),
-                    mesh_enabled: engine.policy().mesh_enabled(),
-                    relay_url: engine.policy().relay_url().to_owned(),
-                },
-            )),
-        };
+        let app_events = policy_changed_events(command_id, &engine, &event);
         if let Some(control) = relay_control {
             let item_id = format!("{command_id}:relay-control");
             let active_public_key = prior
                 .member_capability_key(local_identity)
                 .ok_or(Error::InvalidKey)?;
-            candidate.deferred_events.push(proto::DeferredAppEvent {
-                outbound_item_id: item_id.clone(),
-                group_id: engine.group_id().as_bytes().to_vec(),
-                active_capability_id: relay_capability_id(
-                    *engine.group_id().as_bytes(),
-                    prior.coordination_id(),
-                    stored.epoch,
-                    prior.revision(),
-                    prior.roster_hash(),
-                    active_public_key,
-                )
-                .to_vec(),
-                event: Some(app_event),
-                release_capability_id: Vec::new(),
-            });
+            let active_capability_id = relay_capability_id(
+                *engine.group_id().as_bytes(),
+                prior.coordination_id(),
+                stored.epoch,
+                prior.revision(),
+                prior.roster_hash(),
+                active_public_key,
+            );
+            candidate
+                .deferred_events
+                .extend(app_events.into_iter().map(|event| proto::DeferredAppEvent {
+                    outbound_item_id: item_id.clone(),
+                    group_id: engine.group_id().as_bytes().to_vec(),
+                    active_capability_id: active_capability_id.to_vec(),
+                    event: Some(event),
+                    release_capability_id: Vec::new(),
+                }));
             output.outbound.push(OutboundItem {
                 inner: proto::OutboundItem {
                     item_id,
@@ -269,41 +258,43 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .policy()
                 .member_capability_key(local_identity)
                 .ok_or(Error::InvalidKey)?;
-            candidate.deferred_events.push(proto::DeferredAppEvent {
-                outbound_item_id: String::new(),
-                group_id: engine.group_id().as_bytes().to_vec(),
-                active_capability_id: Vec::new(),
-                event: Some(app_event),
-                release_capability_id: relay_capability_id(
-                    *engine.group_id().as_bytes(),
-                    engine.policy().coordination_id(),
-                    engine.epoch(),
-                    engine.policy().revision(),
-                    engine.policy().roster_hash(),
-                    capability_public_key,
-                )
-                .to_vec(),
-            });
+            let release_capability_id = relay_capability_id(
+                *engine.group_id().as_bytes(),
+                engine.policy().coordination_id(),
+                engine.epoch(),
+                engine.policy().revision(),
+                engine.policy().roster_hash(),
+                capability_public_key,
+            );
+            candidate
+                .deferred_events
+                .extend(app_events.into_iter().map(|event| proto::DeferredAppEvent {
+                    outbound_item_id: String::new(),
+                    group_id: engine.group_id().as_bytes().to_vec(),
+                    active_capability_id: Vec::new(),
+                    event: Some(event),
+                    release_capability_id: release_capability_id.to_vec(),
+                }));
         } else {
-            output.events.push(AppEvent { inner: app_event });
+            output
+                .events
+                .extend(app_events.into_iter().map(|inner| AppEvent { inner }));
         }
-        if canonical_is_local
-            && pending
-                .as_ref()
-                .is_some_and(|pending| !pending.welcome.is_empty())
-        {
-            let pending = pending.as_ref().ok_or(Error::Serialization)?;
-            output.outbound.push(OutboundItem {
-                inner: proto::OutboundItem {
-                    item_id: format!("{command_id}:welcome"),
-                    kind: proto::OutboundKind::GroupWelcome as i32,
-                    relay_url: prior.relay_url().to_owned(),
-                    destination: pending.welcome_destination.clone(),
-                    payload: pending.welcome.clone(),
-                    local_only: false,
-                },
-            });
+        let mut unreleased: Vec<_> = output.outbound[first_effect..]
+            .iter()
+            .map(|item| item.inner.item_id.clone())
+            .collect();
+        if let Some(pending) = pending.filter(|_| canonical_is_local) {
+            unreleased.extend(keep_group_welcome(
+                candidate,
+                &stored.group_id,
+                prior.relay_url(),
+                pending.welcome,
+                &pending.welcome_destinations,
+                &format!("{command_id}:welcome"),
+            )?);
         }
+        hold_pending_invitees(candidate, &stored.group_id, unreleased);
         Ok(())
     }
 
@@ -322,6 +313,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if kind == proto::GroupPolicyChangeKind::MemberLeft {
             return self.stage_propose_group_leave(command_id, change, candidate, output);
         }
+        if kind == proto::GroupPolicyChangeKind::MemberRemoved
+            && remove_pending_invitee(candidate, &change.group_id, &change.subject_identity)
+            && !PigeonGroupPolicy::decode(&find_stored_group(candidate, &change.group_id)?.policy)?
+                .members()
+                .iter()
+                .any(|member| member.as_slice() == change.subject_identity)
+        {
+            return Ok(());
+        }
         if candidate
             .pending_group_mutations
             .iter()
@@ -336,7 +336,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
-        let pending = engine.stage_candidate(&self.identity, &mut mls_storage, action, None)?;
+        let pending = engine.stage_candidate(&self.identity, &mut mls_storage, action)?;
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         let coordinator_candidate =
             GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
@@ -358,4 +358,43 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         ));
         Ok(())
     }
+}
+
+/// The app events for a canonical policy change: one per member it names, so
+/// a batch addition reads as each member being added.
+fn policy_changed_events(
+    command_id: &str,
+    engine: &GroupEngine,
+    event: &PolicyEvent,
+) -> Vec<proto::AppEvent> {
+    let subjects: Vec<_> = if event.subjects.is_empty() {
+        vec![Vec::new()]
+    } else {
+        event
+            .subjects
+            .iter()
+            .map(|subject| subject.to_vec())
+            .collect()
+    };
+    subjects
+        .into_iter()
+        .enumerate()
+        .map(|(index, subject_identity)| proto::AppEvent {
+            version: PROTOCOL_VERSION,
+            event_id: format!("{command_id}:policy:{index}"),
+            body: Some(proto::app_event::Body::GroupPolicyChanged(
+                proto::GroupPolicyChanged {
+                    kind: event_kind(event.kind) as i32,
+                    group_id: engine.group_id().as_bytes().to_vec(),
+                    actor_identity: event.actor.to_vec(),
+                    subject_identity,
+                    epoch: engine.epoch(),
+                    policy_revision: event.revision,
+                    name: engine.policy().name().to_owned(),
+                    mesh_enabled: engine.policy().mesh_enabled(),
+                    relay_url: engine.policy().relay_url().to_owned(),
+                },
+            )),
+        })
+        .collect()
 }

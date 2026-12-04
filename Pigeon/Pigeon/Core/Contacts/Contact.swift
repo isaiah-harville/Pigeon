@@ -21,18 +21,25 @@ struct BlockedContact: Identifiable, Equatable {
   let displayName: String
 }
 
+/// A contact named by member id. The root key and its mailbox come from the
+/// core once the chat exists; until then the card's mailbox is a hint.
 struct Contact: Identifiable, Equatable {
-  let bundle: PigeonIdentityBundle
+  let card: PigeonContactCard
   var displayName: String
   var relayURLs: [URL] = []
   var preferredRelayURL: URL?
-  var prekeyBundle: PigeonPrekeyBundle?
-  var pairwiseControlPrekeyBundle: PigeonPrekeyBundle?
   var verifiedInPerson: Bool
   var requestState: ContactRequestState = .none
   var introductionSent: Bool = false
   var introductionReceived: Bool = false
   var requestCreatedAt: Date?
+  /// The contact's ML-DSA-65 root key, known once the chat exists.
+  var rootIdentity: Data?
 
-  var id: Data { bundle.identityKey }
+  var id: Data { card.memberID }
+
+  /// Where the core addresses chat envelopes for this contact.
+  var mailboxAddress: Data {
+    rootIdentity.flatMap { try? PigeonFFI.mailboxAddress(publicKey: $0) } ?? card.mailboxAddress
+  }
 }

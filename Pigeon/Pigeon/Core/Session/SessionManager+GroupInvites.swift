@@ -73,13 +73,13 @@ extension SessionManager {
   }
 
   func makeGroupInviteRelay() -> GroupInviteRelayTransport {
-    let transport = GroupInviteRelayTransport { [weak self] address, nonce in
+    let transport = GroupInviteRelayTransport { [weak self] inbox, nonce in
       guard let coreClient = self?.coreClient else { throw GroupInviteError.unavailable }
-      return try coreClient.inviteMailboxChallengeSignature(address: address, nonce: nonce)
+      return try coreClient.inviteMailboxChallengeSignature(address: inbox, nonce: nonce)
     }
-    transport.onEnvelope = { [weak self] address, ciphertext, requestID in
+    transport.onEnvelope = { [weak self] inbox, ciphertext, requestID in
       self?.consumeGroupInviteEnvelope(
-        address: address, ciphertext: ciphertext, requestID: requestID) ?? false
+        address: inbox, ciphertext: ciphertext, requestID: requestID) ?? false
     }
     transport.onEffectDelivered = { [weak self] itemID in
       self?.acknowledgeCoreOutbound(itemID) ?? false
@@ -95,18 +95,20 @@ extension SessionManager {
     let issuerSubscriptions: [GroupInviteRelayTransport.Subscription] =
       groupInvites.compactMap { invite in
         guard let link = GroupInviteLink(ticket: invite.ticket),
-          let relayURL = URL(string: link.metadata.relayUrl)
+          let relayURL = URL(string: link.metadata.relayUrl),
+          let address = try? mailboxAddress(publicKey: link.metadata.inboxAddress)
         else { return nil }
-        return .init(relayURL: relayURL, address: link.metadata.inboxAddress)
+        return .init(relayURL: relayURL, inbox: link.metadata.inboxAddress, address: address)
       }
     let joinSubscriptions: [GroupInviteRelayTransport.Subscription] =
       groupInviteJoins.compactMap { join in
         guard join.progress == .pending || join.progress == .approved,
           let link = GroupInviteLink(
             ticket: join.ticket, now: Date(timeIntervalSince1970: 0)),
-          let relayURL = URL(string: link.metadata.relayUrl)
+          let relayURL = URL(string: link.metadata.relayUrl),
+          let address = try? mailboxAddress(publicKey: join.replyAddress)
         else { return nil }
-        return .init(relayURL: relayURL, address: join.replyAddress)
+        return .init(relayURL: relayURL, inbox: join.replyAddress, address: address)
       }
     let subscriptions = issuerSubscriptions + joinSubscriptions
     let effects = snapshot.pendingOutbound
@@ -115,10 +117,11 @@ extension SessionManager {
       case .groupInviteRequest, .groupInviteReply, .groupInviteMaterial: break
       default: return nil
       }
-      guard let relayURL = URL(string: item.relayURL) else { return nil }
+      guard let relayURL = URL(string: item.relayURL),
+        let destination = try? mailboxAddress(publicKey: item.destination)
+      else { return nil }
       return .init(
-        id: item.id, relayURL: relayURL,
-        destination: item.destination, ciphertext: item.payload)
+        id: item.id, relayURL: relayURL, destination: destination, ciphertext: item.payload)
     }
     groupInviteRelay.reconfigure(subscriptions: subscriptions, outbound: outbound)
   }
