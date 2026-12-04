@@ -130,6 +130,16 @@ message GroupSecurityWarning {
   uint64 epoch = 4;
 }
 
+// The creator's core could not add an invitee left over from creating a
+// large group, and dropped them from the pending invitees.
+message GroupInviteeNotAdded {
+  bytes group_id = 1;
+  bytes invitee_identity = 2;
+  // Why the addition was rejected, for display to the creator.
+  string reason = 3;
+  uint64 epoch = 4;
+}
+
 message StoredGroup {
   bytes group_id = 1;
   bytes owner_identity = 2;

@@ -39,6 +39,7 @@ pub const MAX_FUTURE_EPOCH_BUFFER_BYTES: usize = 2 * MAX_MLS_OBJECT_BYTES;
 pub const MAX_PROPOSAL_CANDIDATES: usize = 256;
 pub const MAX_PENDING_OUTBOUND_ENTRIES: usize = 1024;
 /// Creating a group queues one Welcome per invitee, and a Welcome grows by
-/// about 20 KB per member, so one creation command fits 26 members (measured:
-/// 26 succeed, 28 exceed this limit). Larger groups add members afterwards.
+/// about 20 KB per member, so one creation transaction welcomes about 24
+/// invitees. Creation adds the batch that fits and the creator adds the rest
+/// one commit at a time.
 pub const MAX_PENDING_EFFECT_BYTES: usize = 16 * 1024 * 1024;

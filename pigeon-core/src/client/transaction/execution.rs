@@ -325,6 +325,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &mut candidate,
             &mut output,
         )?;
+        self.stage_add_pending_invitees(&command.inner.command_id, &mut candidate, &mut output)?;
         self.stage_wrap_addressed_controls(&mut candidate, &mut output)?;
 
         if candidate.pending_outbound.len() + output.outbound.len()
@@ -335,32 +336,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::ResourceLimit("pending core effects"));
         }
+        if pending_effect_bytes(&candidate, &output) > crate::wire::MAX_PENDING_EFFECT_BYTES {
+            return Err(Error::ResourceLimit("pending core effect bytes"));
+        }
         candidate
             .pending_outbound
             .extend(output.outbound.iter().map(|item| item.inner.clone()));
         candidate
             .pending_events
             .extend(output.events.iter().map(|event| event.inner.clone()));
-        let pending_effect_bytes = candidate
-            .pending_outbound
-            .iter()
-            .map(prost::Message::encoded_len)
-            .chain(
-                candidate
-                    .pending_events
-                    .iter()
-                    .map(prost::Message::encoded_len),
-            )
-            .chain(
-                candidate
-                    .deferred_events
-                    .iter()
-                    .map(prost::Message::encoded_len),
-            )
-            .sum::<usize>();
-        if pending_effect_bytes > crate::wire::MAX_PENDING_EFFECT_BYTES {
-            return Err(Error::ResourceLimit("pending core effect bytes"));
-        }
 
         candidate.generation += 1;
         if candidate.applied_command_ids.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
@@ -375,6 +359,41 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.state = candidate;
         Ok(output)
     }
+}
+
+/// Encoded bytes of every effect the host has not yet acknowledged, counting
+/// the ones `output` is about to add.
+pub(super) fn pending_effect_bytes(
+    candidate: &proto::ClientCheckpoint,
+    output: &ClientOutput,
+) -> usize {
+    let queued = candidate
+        .pending_outbound
+        .iter()
+        .map(prost::Message::encoded_len)
+        .chain(
+            candidate
+                .pending_events
+                .iter()
+                .map(prost::Message::encoded_len),
+        )
+        .chain(
+            candidate
+                .deferred_events
+                .iter()
+                .map(prost::Message::encoded_len),
+        );
+    let staged = output
+        .outbound
+        .iter()
+        .map(|item| prost::Message::encoded_len(&item.inner))
+        .chain(
+            output
+                .events
+                .iter()
+                .map(|event| prost::Message::encoded_len(&event.inner)),
+        );
+    queued.chain(staged).sum()
 }
 
 fn stage_invite_envelope(

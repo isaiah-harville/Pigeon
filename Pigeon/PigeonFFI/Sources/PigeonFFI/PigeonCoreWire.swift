@@ -224,6 +224,8 @@ extension PigeonCoreEvent {
       body = .groupDeliveryChanged(PigeonGroupDeliveryChangedEvent(proto: event))
     case .groupSecurityWarning(let event):
       body = .groupSecurityWarning(PigeonGroupSecurityWarningEvent(proto: event))
+    case .groupInviteeNotAdded(let event):
+      body = .groupInviteeNotAdded(PigeonGroupInviteeNotAddedEvent(proto: event))
     case .directApplicationReceived(let event):
       body = .directApplicationReceived(
         PigeonDirectApplicationReceivedEvent(
@@ -279,14 +281,6 @@ extension PigeonGroupDeliveryChangedEvent {
       groupID: proto.groupID, messageID: proto.messageID,
       state: PigeonGroupDeliveryState(proto: proto.state), epoch: proto.epoch,
       deliveredCount: proto.deliveredCount, intendedCount: proto.intendedCount)
-  }
-}
-
-extension PigeonGroupSecurityWarningEvent {
-  init(proto: Pigeon_Wire_V1_GroupSecurityWarning) {
-    self.init(
-      groupID: proto.groupID, code: proto.code,
-      evidenceID: proto.evidenceID, epoch: proto.epoch)
   }
 }
 

@@ -112,6 +112,7 @@ protoc \
   "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
   "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
   "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
+  "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \
   "$CRATE_DIR/../proto/pigeon/wire/v1/client.proto"
 
 echo "==> Writing PigeonFFIBindings.sha256"

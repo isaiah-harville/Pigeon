@@ -159,7 +159,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
     XCTAssertEqual(
       mapped.events.map(\.id),
       [
-        "created", "message", "reaction", "policy", "delivery", "warning",
+        "created", "message", "reaction", "policy", "delivery", "warning", "not-added",
       ])
     assertEventBodies(mapped.events)
     XCTAssertEqual(mapped.outbound.map(\.kind), [.unknown(73)])
@@ -198,7 +198,17 @@ final class PigeonCoreFacadeTests: XCTestCase {
       event(id: "policy", body: .groupPolicyChanged(policyFixture())),
       event(id: "delivery", body: .groupDeliveryChanged(deliveryFixture())),
       event(id: "warning", body: .groupSecurityWarning(warningFixture())),
+      event(id: "not-added", body: .groupInviteeNotAdded(notAddedFixture())),
     ]
+  }
+
+  private func notAddedFixture() -> Pigeon_Wire_V1_GroupInviteeNotAdded {
+    var notAdded = Pigeon_Wire_V1_GroupInviteeNotAdded()
+    notAdded.groupID = Data([1])
+    notAdded.inviteeIdentity = Data([8])
+    notAdded.reason = "invalid key"
+    notAdded.epoch = 12
+    return notAdded
   }
 
   private func policyFixture() -> Pigeon_Wire_V1_GroupPolicyChanged {
@@ -271,6 +281,11 @@ final class PigeonCoreFacadeTests: XCTestCase {
       .groupSecurityWarning(
         PigeonGroupSecurityWarningEvent(
           groupID: Data([1]), code: 10, evidenceID: Data([7]), epoch: 11)))
+    XCTAssertEqual(
+      events[6].body,
+      .groupInviteeNotAdded(
+        PigeonGroupInviteeNotAddedEvent(
+          groupID: Data([1]), inviteeIdentity: Data([8]), reason: "invalid key", epoch: 12)))
   }
 
   private func event(
@@ -455,6 +470,7 @@ extension PigeonCoreFacadeTests {
     group.capabilityID = Data([10])
     group.coordinatorPublicKey = Data([9])
     group.coordinatorSequence = 11
+    group.pendingInviteeIdentities = [Data([12])]
     var snapshot = Pigeon_Wire_V1_ClientSnapshot()
     snapshot.checkpointGeneration = 10
     snapshot.groups = [group]
@@ -473,7 +489,8 @@ extension PigeonCoreFacadeTests {
             relayURL: "https://relay.example", coordinationID: Data([5]),
             meshEnabled: true, epoch: 6, policyRevision: 7, dissolved: false,
             capabilityPublicKey: Data([8]), capabilityID: Data([10]),
-            coordinatorPublicKey: Data([9]), coordinatorSequence: 11)
+            coordinatorPublicKey: Data([9]), coordinatorSequence: 11,
+            pendingInviteeIdentities: [Data([12])])
         ]))
   }
 }

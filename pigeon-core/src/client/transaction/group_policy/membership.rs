@@ -182,6 +182,23 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if material.member_identity().as_slice() != addition.member_identity {
             return Err(Error::InvalidSignature);
         }
+        candidate.pending_group_additions.remove(addition_index);
+        self.stage_group_addition(command_id, &stored, policy, material, candidate, output)?;
+        Ok(true)
+    }
+
+    /// Stages the commit that adds `material`'s member and submits it to the
+    /// coordinator. The Welcome is released when the commit is canonical.
+    pub(in crate::client::transaction) fn stage_group_addition(
+        &self,
+        command_id: &str,
+        stored: &proto::StoredGroup,
+        policy: PigeonGroupPolicy,
+        material: &GroupJoinMaterial,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
@@ -206,21 +223,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate
             .pending_group_mutations
             .push(pending_group_mutation(
-                addition.group_id.clone(),
+                stored.group_id.clone(),
                 stored.epoch,
                 &pending,
                 pending.welcome().ok_or(Error::Serialization)?.to_vec(),
-                addition.member_identity,
+                material.member_identity().to_vec(),
                 coordinator_candidate.clone(),
             ));
-        candidate.pending_group_additions.remove(addition_index);
         output.outbound.push(coordinator_submission(
             command_id,
-            &stored,
+            stored,
             engine.policy().coordination_id(),
             coordinator_candidate,
         ));
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn stage_invite_group_member(

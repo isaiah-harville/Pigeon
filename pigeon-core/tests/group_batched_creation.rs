@@ -1,0 +1,171 @@
+//! Creating a group whose Welcomes do not fit one transaction's effect budget.
+//!
+//! Only the 3-invitee test runs by default. The others build groups past the
+//! budget, which takes minutes in debug, so `scripts/check.sh` runs them once
+//! in release:
+//! `cargo test --release -p pigeon-core --test group_batched_creation --
+//! --ignored --nocapture`.
+
+mod common;
+
+use common::flock::{Flock, OVER_BUDGET, invitee_identity};
+use common::{TestStore, checkpoint, snapshot};
+use pigeon_core::{ClientCommand, GroupId, MAX_GROUP_MEMBERS, SealedCheckpoint, wire_proto};
+use prost::Message;
+use sha2::{Digest, Sha256};
+
+#[test]
+#[ignore = "152 s in debug, 2 s in release; scripts/check.sh runs it in release"]
+fn creating_a_group_of_forty_adds_every_invitee_and_delivers_every_welcome() {
+    let mut flock = Flock::create(40);
+
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+}
+
+#[test]
+fn small_groups_add_every_invitee_in_the_creation_commit() {
+    let mut flock = Flock::create(3);
+
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    assert_eq!(flock.sequence, 1);
+}
+
+#[test]
+#[ignore = "builds a 128-member group; scripts/check.sh runs it in release"]
+fn creating_a_full_group_adds_every_invitee_and_delivers_every_welcome() {
+    let started = std::time::Instant::now();
+    let mut flock = Flock::create(MAX_GROUP_MEMBERS - 1);
+    let contacts_and_command = started.elapsed();
+    let first_batch = MAX_GROUP_MEMBERS - 1 - flock.deliver_until_pending_invitees();
+
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    println!(
+        "128-member creation: first batch {first_batch} invitees; contacts and CreateGroup \
+         {contacts_and_command:?}; total {:?}; {} owner outbound bytes; {} coordinator commits",
+        started.elapsed(),
+        flock.owner_outbound_bytes,
+        flock.sequence
+    );
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn a_relaunched_creator_resumes_adding_invitees_without_repeating_any() {
+    let mut flock = Flock::create(OVER_BUDGET);
+    let pending = flock.deliver_until_pending_invitees();
+
+    flock.relaunch();
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    assert_eq!(flock.sequence as usize, 1 + pending);
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn relaunching_between_follow_up_adds_repeats_no_add_and_no_welcome() {
+    let mut flock = Flock::create(OVER_BUDGET);
+    let pending = flock.deliver_until_pending_invitees();
+
+    flock.deliver_until(|flock| checkpoint(&flock.owner).pending_group_mutations.len() == 1);
+    flock.relaunch();
+    flock.deliver_until(|flock| {
+        snapshot(&flock.owner)
+            .pending_outbound
+            .iter()
+            .any(|item| item.item_id.ends_with(":welcome"))
+    });
+    assert!(checkpoint(&flock.owner).pending_group_mutations.is_empty());
+    flock.relaunch();
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    assert_eq!(flock.sequence as usize, 1 + pending);
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn an_invitee_that_cannot_be_added_is_dropped_with_an_event() {
+    let mut flock = Flock::create(OVER_BUDGET);
+    flock.deliver_until_pending_invitees();
+    let mut state = checkpoint(&flock.owner);
+    let rejected = state.pending_group_invitations[0].invitees[0]
+        .identity
+        .clone();
+    state.pending_group_invitations[0].invitees[0].join_material = vec![0xff; 8];
+    let bytes = state.encode_to_vec();
+    flock.owner_store = TestStore::from_checkpoint(SealedCheckpoint {
+        generation: state.generation,
+        sha256: Sha256::digest(&bytes).into(),
+        bytes,
+    });
+    flock.relaunch();
+
+    flock.deliver_all();
+
+    assert_eq!(flock.not_added.len(), 1);
+    assert_eq!(flock.not_added[0].invitee_identity, rejected);
+    assert!(!flock.not_added[0].reason.is_empty());
+    let group = flock.owner_group();
+    assert_eq!(group.member_identities.len(), OVER_BUDGET);
+    assert!(group.pending_invitee_identities.is_empty());
+    let index = (0..OVER_BUDGET)
+        .find(|index| invitee_identity(*index).to_vec() == rejected)
+        .unwrap();
+    assert!(!flock.is_member(index) && !flock.has_joined(index));
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn removing_a_pending_invitee_stops_its_addition() {
+    let mut flock = Flock::create(OVER_BUDGET);
+    flock.deliver_until_pending_invitees();
+    let removed = OVER_BUDGET - 1;
+    let group_id = flock.group_id();
+
+    flock.owner_executes("owner-removes-pending", |id| {
+        ClientCommand::remove_group_member(id, group_id, invitee_identity(removed)).unwrap()
+    });
+    flock.deliver_all();
+
+    let group = flock.owner_group();
+    assert_eq!(group.member_identities.len(), OVER_BUDGET);
+    assert!(group.pending_invitee_identities.is_empty());
+    assert!(!flock.is_member(removed) && !flock.has_joined(removed));
+    assert!((0..removed).all(|index| flock.is_member(index) && flock.has_joined(index)));
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn dissolving_the_group_stops_adding_pending_invitees() {
+    let mut flock = Flock::create(OVER_BUDGET);
+    let pending = flock.deliver_until_pending_invitees();
+    let group_id = flock.group_id();
+
+    flock.owner_executes("owner-dissolves", |id| dissolve(id, group_id));
+    flock.deliver_all();
+
+    let group = flock.owner_group();
+    assert!(group.dissolved);
+    assert!(group.pending_invitee_identities.is_empty());
+    assert_eq!(group.member_identities.len(), OVER_BUDGET + 1 - pending);
+    assert!((OVER_BUDGET - pending..OVER_BUDGET).all(|index| !flock.has_joined(index)));
+}
+
+fn dissolve(command_id: String, group_id: GroupId) -> ClientCommand {
+    let rename = ClientCommand::rename_group(command_id, group_id, "unused").unwrap();
+    let mut command = wire_proto::ClientCommand::decode(rename.encode().as_slice()).unwrap();
+    let Some(wire_proto::client_command::Body::ChangeGroupPolicy(change)) = &mut command.body
+    else {
+        panic!("expected a policy change");
+    };
+    change.kind = wire_proto::GroupPolicyChangeKind::Dissolved as i32;
+    change.string_value.clear();
+    ClientCommand::decode(&command.encode_to_vec()).unwrap()
+}

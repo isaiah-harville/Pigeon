@@ -79,6 +79,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .pending_group_leaves
                         .iter()
                         .any(|pending| pending.group_id == stored.group_id),
+                    pending_invitee_identities: self
+                        .state
+                        .pending_group_invitations
+                        .iter()
+                        .filter(|invitation| invitation.group_id == stored.group_id)
+                        .flat_map(|invitation| &invitation.invitees)
+                        .map(|invitee| invitee.identity.clone())
+                        .collect(),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;

@@ -176,6 +176,17 @@ pub(super) fn decode_checkpoint(
                 || pending.message_id.len() != 16
         })
         || state.pending_group_leaves.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_invitations.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_invitations.iter().any(|invitation| {
+            invitation.group_id.len() != 32
+                || invitation.invitees.len() >= MAX_GROUP_MEMBERS
+                || invitation.invitees.iter().any(|invitee| {
+                    invitee.identity.len() != IDENTITY_KEY_BYTES
+                        || invitee.join_material.is_empty()
+                        || invitee.join_material.len() > MAX_MLS_OBJECT_BYTES
+                })
+                || invitation.unreleased_item_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        })
         || state.group_invites.len() > 16
         || state.group_invite_joins.len() > 64
         || state.group_invites.iter().any(|invite| {

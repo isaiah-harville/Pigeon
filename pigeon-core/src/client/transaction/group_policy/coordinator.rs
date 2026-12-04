@@ -5,6 +5,7 @@ use super::membership::{
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::group_invitation::{hold_pending_invitees, remove_pending_invitee};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
@@ -193,6 +194,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if let Some(index) = pending_index {
             candidate.pending_group_mutations.remove(index);
         }
+        let first_effect = output.outbound.len();
         let mut retained_recoveries = Vec::with_capacity(candidate.pending_group_recoveries.len());
         for pending_recovery in candidate.pending_group_recoveries.drain(..) {
             let proposal = RecoveryProposal::decode(&pending_recovery.proposal)
@@ -304,6 +306,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             });
         }
+        hold_pending_invitees(
+            candidate,
+            &stored.group_id,
+            &output.outbound[first_effect..],
+        );
         Ok(())
     }
 
@@ -321,6 +328,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         if kind == proto::GroupPolicyChangeKind::MemberLeft {
             return self.stage_propose_group_leave(command_id, change, candidate, output);
+        }
+        if kind == proto::GroupPolicyChangeKind::MemberRemoved
+            && remove_pending_invitee(candidate, &change.group_id, &change.subject_identity)
+            && !PigeonGroupPolicy::decode(&find_stored_group(candidate, &change.group_id)?.policy)?
+                .members()
+                .iter()
+                .any(|member| member.as_slice() == change.subject_identity)
+        {
+            return Ok(());
         }
         if candidate
             .pending_group_mutations

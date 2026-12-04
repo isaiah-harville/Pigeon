@@ -21,6 +21,13 @@ enum GroupEventReducer {
       try reduceDelivery(value, into: &conversation)
     case .groupSecurityWarning(let value):
       try reduceWarning(value, eventID: event.id, into: &conversation)
+    case .groupInviteeNotAdded(let value):
+      try requireGroup(value.groupID, in: conversation)
+      conversation.messages.append(
+        GroupChatEntry(
+          id: event.id, senderIdentity: nil, mine: false,
+          content: .status(.inviteeNotAdded(subject: value.inviteeIdentity, reason: value.reason)),
+          epoch: value.epoch))
     case .directApplicationReceived:
       throw GroupEventReductionError.unsupportedEvent
     }

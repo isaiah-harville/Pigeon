@@ -101,7 +101,7 @@ Sizes, measured with `cargo test --release -p pigeon-core --test group_sizes -- 
 
 The reduction is [ADR 0003](../adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md). Floors: a 128-member Welcome cannot go below about 1.65 MB without dropping the root binding (MLS alone is about 6.4 KB per leaf, Pigeon's binding 5.3 KB more). With 8 retained past epochs OpenMLS keeps about 3.3 MB of past member keys, so a steady-state checkpoint stays above about 5.3 MB. The budget test holds the fresh client checkpoint to 5 MB and the steady one to 8 MB.
 
-One creation command fits 26 members: each invitee's Welcome is queued separately against the 16 MiB pending-effect limit (measured: 26 succeed, 28 fail with `ResourceLimit("pending core effect bytes")`). Larger groups add members after creation. The group maximum stays 128.
+One creation transaction fits 24 invitees' Welcomes at the group sizes it builds: each invitee's Welcome is queued separately against the 16 MiB pending-effect limit, and a Welcome grows by about 20 KB per member. `CreateGroup` creates the group with the largest batch whose effects fit, measured by building it, and the creator's core adds each remaining invitee with its own commit after the host acknowledges the previous Welcome (`tests/group_batched_creation.rs`). Fully populating a 128-member group in-process (M5 Pro, release, one test client per member, coordinator and relay simulated in memory): first batch 24 invitees, 103 follow-up commits, 81 s, 201 MB of owner outbound effects, most of it the 103 Welcomes (each carries the whole ratchet tree). Rerun: `cargo test --release -p pigeon-core --test group_batched_creation -- --ignored --nocapture`. The group maximum stays 128.
 
 ## PQ-3. 1:1 chats as two-member MLS groups
 
