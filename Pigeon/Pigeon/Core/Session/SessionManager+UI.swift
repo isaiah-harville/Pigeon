@@ -2,7 +2,9 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
-  var myID: Data { identity.publicKey.rawRepresentation }
+  /// This device's ML-DSA-65 root public key, which names it in groups. Empty,
+  /// and so never a member, when the device has no post-quantum root.
+  var myID: Data { (try? identity.postQuantumPublicKey()) ?? Data() }
   var banner: InAppBanner? { presenter.banner }
   var isAppActive: Bool { presenter.isAppActive }
 

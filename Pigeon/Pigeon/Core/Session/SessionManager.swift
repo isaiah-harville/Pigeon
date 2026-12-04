@@ -92,10 +92,8 @@ final class SessionManager {
       self.relay = nil
     } else {
       let connectivityEnabled = ConnectivitySettings.isEnabled
-      let mailboxHex = identity.publicKey.rawRepresentation.hexEncoded
       let relay = RelayTransport(
-        mailboxHex: mailboxHex, enabled: connectivityEnabled
-      ) { [identity] nonce in try? identity.sign(nonce) }
+        mailbox: Self.mailboxOwner(identity), enabled: connectivityEnabled)
       self.mesh = MeshService(
         transport: CompositeTransport([
           PeerTransport(enabled: connectivityEnabled),
@@ -123,6 +121,19 @@ final class SessionManager {
       self?.handleInbound(data, channel: channel) ?? .retryAfterRestart
     }
     self.mesh.onConnectivity = { [weak self] in self?.flushOnConnectivity() }
+  }
+
+  /// Signs with the ML-DSA-65 root directly, not through the core client: a
+  /// cold relaunch while locked must authenticate before the vault, and so
+  /// the core, can load. The root seed's accessibility follows Background
+  /// Delivery, like every key on the locked receive path.
+  private static func mailboxOwner(_ identity: IdentityManager) -> RelayTransport.MailboxOwner? {
+    guard let publicKey = try? identity.postQuantumPublicKey(),
+      let address = try? mailboxAddress(publicKey: publicKey)
+    else { return nil }
+    return RelayTransport.MailboxOwner(address: address, publicKey: publicKey) { transcript in
+      try? identity.postQuantumSign(transcript)
+    }
   }
 
   func attachStore(_ store: EncryptedStore) throws {
@@ -189,7 +200,7 @@ final class SessionManager {
       transmit(message, to: contact)
     } else {
       note(.messageQueued)
-      note(.missingPrekey)
+      note(.coreUnavailable)
     }
   }
 

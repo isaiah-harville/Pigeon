@@ -100,8 +100,8 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   follows the **background-delivery** preference (see below).
 - **Background delivery (opt-out, on by default).** To notify the user of new
   messages while the device is locked, a background relaunch must read the
-  identity key to authenticate to the relay. When background delivery is
-  enabled, the identity key uses
+  ML-DSA-65 root seed to authenticate to the relay. When background delivery is
+  enabled, the identity keys use
   `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (readable while locked after
   the first unlock since boot); when disabled, they use the stricter
   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (readable only while unlocked).
@@ -110,11 +110,11 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   notifications. The message itself is never decrypted while locked. A cold
   background launch holds inbound envelopes in memory and leaves them on the
   relay, unacked. The notification service extension (run on each content-free
-  push) reads the same identity key from a shared `…ThisDeviceOnly` Keychain
-  access group, authenticates to our mailbox, and moves envelopes into an
-  app-group spool (`completeUntilFirstUserAuthentication`), fsyncing each before
-  acking the relay. Spooled entries are the relay's opaque ciphertext; their
-  only new at-rest exposure is the sender/recipient identity keys in the
+  push) reads the same root seed from a shared `…ThisDeviceOnly` Keychain
+  access group, signs the relay's challenge with CryptoKit `MLDSA65`, and moves
+  envelopes into an app-group spool (`completeUntilFirstUserAuthentication`),
+  fsyncing each before acking the relay. Spooled entries are the relay's opaque ciphertext; their
+  only new at-rest exposure is the sender and recipient mailbox addresses in the
   session-envelope header, which the relay already sees. The extension never
   decrypts or touches core or MLS state; the app drains the spool through the live
   inbound path after the vault is unlocked and deletes an entry only once the
@@ -200,7 +200,7 @@ Pigeon's own hashes:
 - **SHA-512** for the safety number (§4).
 
 App-side, via CryptoKit:
-- **Ed25519** signatures for relay-challenge auth.
+- **ML-DSA-65** (`MLDSA65`) signatures for relay mailbox auth, with the root key.
 - **AES-256-GCM** for at-rest storage (`SecretBox`).
 - **SHA-256** for fingerprints.
 

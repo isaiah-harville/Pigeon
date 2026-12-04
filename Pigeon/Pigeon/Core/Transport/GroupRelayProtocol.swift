@@ -2,8 +2,12 @@ import Foundation
 import PigeonFFI
 
 enum GroupRelayProtocol {
-  nonisolated static let version = 7
+  nonisolated static let version = 8
   nonisolated private static let identifierBytes = 32
+
+  /// The relay's largest group frame (`MAX_GROUP_FRAME_BYTES`): a base64 MLS
+  /// object of up to 4 MiB plus a 256 KiB envelope, and 64 KiB of JSON.
+  nonisolated static let maximumFrameBytes = (4 * 1024 * 1024 + 256 * 1024 + 2) / 3 * 4 + 64 * 1024
 
   nonisolated static func hello() throws -> Data {
     try encode([

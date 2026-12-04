@@ -1,4 +1,5 @@
 import Foundation
+import PigeonFFI
 
 extension GroupRelayProtocol {
   nonisolated private static var maximumDecodedEntries: Int { 512 }
@@ -21,7 +22,7 @@ extension GroupRelayProtocol {
     case "ok": return .ok
     case "error": return .error(object["message"] as? String ?? "error")
     case "coordinator_key":
-      return fixedData(object["public_key"], base64: false)
+      return fixedData(object["public_key"], base64: false, count: pigeonSigningPublicKeyBytes)
         .map(ServerFrame.coordinatorKey) ?? .ignored
     case "coordinator_receipt":
       return receipt(object["receipt"]).map(ServerFrame.coordinatorReceipt) ?? .ignored
@@ -83,7 +84,8 @@ extension GroupRelayProtocol {
       let claimedBaseEpoch = uint64(object["claimed_base_epoch"]),
       let entryHash = fixedData(object["entry_hash"], base64: false),
       let encodedSignature = object["signature"] as? String,
-      let signature = Data(base64Encoded: encodedSignature), signature.count == 64
+      let signature = Data(base64Encoded: encodedSignature),
+      signature.count == pigeonSignatureBytes
     else { return nil }
     return CoordinatorReceipt(
       coordinationID: coordinationID, sequence: sequence,
@@ -91,10 +93,12 @@ extension GroupRelayProtocol {
       entryHash: entryHash, signature: signature)
   }
 
-  nonisolated private static func fixedData(_ value: Any?, base64: Bool) -> Data? {
+  nonisolated private static func fixedData(
+    _ value: Any?, base64: Bool, count: Int = 32
+  ) -> Data? {
     guard let encoded = value as? String else { return nil }
     let data = base64 ? Data(base64Encoded: encoded) : decodeHex(encoded)
-    return data?.count == 32 ? data : nil
+    return data?.count == count ? data : nil
   }
 
   nonisolated private static func int(_ value: Any?) -> Int? {

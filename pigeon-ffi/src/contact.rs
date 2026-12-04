@@ -52,6 +52,15 @@ pub fn mailbox_address(public_key: Vec<u8>) -> Result<Vec<u8>, PigeonError> {
     Ok(pigeon_core::mailbox_address(&SigningPublicKey::from_bytes(&public_key)?).to_vec())
 }
 
+/// The bytes a mailbox key signs to answer the relay's 32-byte challenge
+/// nonce. The notification service extension builds the same bytes without
+/// the core; the app tests both agree.
+#[uniffi::export]
+pub fn mailbox_challenge_transcript(nonce: Vec<u8>) -> Result<Vec<u8>, PigeonError> {
+    let nonce: [u8; 32] = nonce.try_into().map_err(|_| PigeonError::InvalidKey)?;
+    Ok(pigeon_core::mailbox_challenge_transcript(&nonce))
+}
+
 /// The 60-digit safety number for two member ids, in groups of five. Both
 /// sides compute the same number.
 #[uniffi::export]
@@ -91,6 +100,18 @@ mod tests {
             safety_number(card.member_id.clone(), other.clone()).unwrap(),
             safety_number(other, card.member_id).unwrap()
         );
+    }
+
+    #[test]
+    fn a_mailbox_challenge_transcript_needs_a_32_byte_nonce() {
+        assert_eq!(
+            mailbox_challenge_transcript(vec![7; 32]).unwrap(),
+            [b"pigeon/mailbox-challenge/v1".as_slice(), &[7; 32]].concat()
+        );
+        assert!(matches!(
+            mailbox_challenge_transcript(vec![7; 31]),
+            Err(PigeonError::InvalidKey)
+        ));
     }
 
     #[test]

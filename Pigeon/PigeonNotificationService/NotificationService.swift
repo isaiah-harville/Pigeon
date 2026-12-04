@@ -43,9 +43,7 @@ final class NotificationService: UNNotificationServiceExtension {
       config.backgroundDeliveryEnabled,
       !config.relayURLs.isEmpty,
       let spool = MailboxSpool.shared,
-      let key = SharedIdentityKey.load(),
-      key.publicKey.rawRepresentation.hexEncoded
-        == config.mailboxHex
+      let key = SharedIdentityKey.load()
     else { return }
     _ = await MailboxDrainer(spool: spool, config: config, signingKey: key).drain(until: deadline)
   }

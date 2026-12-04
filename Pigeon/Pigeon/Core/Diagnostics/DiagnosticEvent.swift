@@ -4,7 +4,7 @@ import Foundation
 /// Cases intentionally carry no associated values: display names, peer ids,
 /// relay hosts, payload sizes, and underlying error strings cannot enter logs.
 enum DiagnosticEvent: CaseIterable {
-  case missingPrekey
+  case coreUnavailable
   case refreshingChats
   case backgroundSettingFailed
   case manualRetry
@@ -16,7 +16,7 @@ enum DiagnosticEvent: CaseIterable {
 
   var message: String {
     switch self {
-    case .missingPrekey: "Contact has no usable prekey"
+    case .coreUnavailable: "Message core not loaded; message kept until it is"
     case .refreshingChats: "Refreshing chats"
     case .backgroundSettingFailed: "Background-delivery setting failed"
     case .manualRetry: "Manual delivery retry"
@@ -30,7 +30,7 @@ enum DiagnosticEvent: CaseIterable {
 
   var isReleaseVisible: Bool {
     switch self {
-    case .missingPrekey, .backgroundSettingFailed, .persistenceFailed, .legacyContactsDropped:
+    case .coreUnavailable, .backgroundSettingFailed, .persistenceFailed, .legacyContactsDropped:
       true
     default:
       false

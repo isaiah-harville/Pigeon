@@ -102,7 +102,7 @@ final class InMemoryKeyStore: KeyStore {
   func delete() throws { data = nil }
 }
 
-func randomSeed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
+func randomSeed() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
 
 func launchSession(seed: Data, key: SymmetricKey, file: String, bus: TestBus) throws
   -> SessionManager

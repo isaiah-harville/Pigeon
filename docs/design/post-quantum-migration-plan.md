@@ -182,6 +182,8 @@ drops from 1,024 × 5.73 MiB ≈ 5.73 GiB to 1,024 × 525 KiB + 256 MiB ≈ 781 
 - [ ] Live: two simulators pair by QR, exchange messages, form a group; locked-device delivery still works for running-app, cold-relaunch, and extension-spool paths
 - [ ] Perf: notification extension memory peak while spooling a 22 KB commit; fails above the extension's 24 MB budget minus 25%
 
+PQ-6a (relay plumbing) landed the relay half: the app, the notification service extension, and invite inboxes speak mailbox protocol 5 (32-byte address, `auth` with the full ML-DSA-65 key, signature over `"pigeon/mailbox-challenge/v1" || nonce`); the extension reads `identity.root.mldsa65.seed` and signs with CryptoKit `MLDSA65`; groups speak relay protocol 8 with ML-DSA-65 coordinator, capability, and controller keys and the relay's 5.7 MiB frame cap. No `Curve25519` or `P256` remains in `Core/Transport`, `Core/Session`, `Core/Notifications`, `Pigeon/Shared`, or the extension. Live, against a local relay behind TLS (in-process harness, two app sessions with their real transports, the extension's `MailboxDrainer` compiled in, not committed): pairing by pasted v4 card link, messages both ways, group creation and a group message, and an extension drain that spools, acks, and is applied once after "unlock". A public-invite join stalls after the joiner's material reaches the admin: the admin's add commit never reaches the coordinator. The relay's default `PIGEON_INVITE_MAX_ENTRY_BYTES` (16 KiB) also refuses the joiner's material, which carries a 23.5 KB KeyPackage; the run used 96 KiB. Identity migration UX, identity move, and the QR flows are PQ-6b; perf is not measured.
+
 ## PQ-7. Mesh budget for PQ sizes
 
 - [x] Depends on: PQ-2

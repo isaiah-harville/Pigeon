@@ -31,9 +31,10 @@ enum PairwiseMeshBridge {
 
 extension SessionManager {
   func fanOutPairwiseMesh(snapshot: PigeonCoreSnapshot) {
+    guard let sender = myMailboxAddress else { return }
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
       items: snapshot.pendingOutbound,
-      sender: myID,
+      sender: sender,
       sentItemIDs: &meshedPairwiseOutboundIDs
     ) { [self] mailbox in
       relay == nil

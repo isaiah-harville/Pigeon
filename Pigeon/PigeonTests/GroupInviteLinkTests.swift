@@ -12,6 +12,14 @@ final class GroupInviteLinkTests: XCTestCase {
     XCTAssertEqual(GroupInviteLink.ticketBytes(from: url.absoluteString), ticket)
   }
 
+  func testATicketAtTheCoreLimitRoundTripsAndALargerOneIsRefused() throws {
+    let largest = Data(repeating: 0xa5, count: GroupInviteLink.maximumTicketBytes)
+    let url = try XCTUnwrap(GroupInviteLink.url(for: largest))
+    XCTAssertLessThanOrEqual(url.absoluteString.utf8.count, GroupInviteLink.maximumLinkBytes)
+    XCTAssertEqual(GroupInviteLink.ticketBytes(from: url.absoluteString), largest)
+    XCTAssertNil(GroupInviteLink.url(for: largest + Data([0])))
+  }
+
   func testRejectsForeignHostsAndTicketInQuery() {
     let ticket = Data([1, 2, 3])
     let url = GroupInviteLink.url(for: ticket)!.absoluteString

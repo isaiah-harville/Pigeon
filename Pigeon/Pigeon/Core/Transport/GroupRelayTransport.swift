@@ -45,7 +45,7 @@ final class GroupRelayTransport {
   func reconfigure(snapshot: PigeonCoreSnapshot) {
     let active = snapshot.groups.filter { group in
       !group.dissolved
-        && group.capabilityPublicKey.count == 32
+        && group.capabilityPublicKey.count == pigeonSigningPublicKeyBytes
         && group.capabilityID.count == 32
         && Self.endpoint(for: URL(string: group.relayURL)) != nil
     }

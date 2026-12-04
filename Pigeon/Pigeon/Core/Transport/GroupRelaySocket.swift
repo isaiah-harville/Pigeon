@@ -9,7 +9,7 @@ enum GroupRelaySocket {
 
   static func decode(_ data: Data) throws -> GroupRelayProtocol.ServerFrame {
     let frame = GroupRelayProtocol.classify(
-      try RelaySocket.object(from: data, maximumBytes: 2 * 1024 * 1024))
+      try RelaySocket.object(from: data, maximumBytes: GroupRelayProtocol.maximumFrameBytes))
     guard frame != .ignored else { throw RelayError.protocolError }
     return frame
   }

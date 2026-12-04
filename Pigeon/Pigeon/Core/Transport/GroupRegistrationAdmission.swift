@@ -11,7 +11,7 @@ enum GroupRegistrationAdmission {
 
   nonisolated static func transcript(_ registration: PigeonGroupRelayRegistration) throws -> Data {
     guard registration.coordinationID.count == 32,
-      registration.permanentControllerPublicKey.count == 32,
+      registration.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
       registration.capabilities.count <= 128
     else { throw RelayError.protocolError }
     var data = registrationDomain
@@ -20,7 +20,9 @@ enum GroupRegistrationAdmission {
     data.append(registration.permanentControllerPublicKey)
     appendBigEndian(UInt32(registration.capabilities.count), to: &data)
     for capability in registration.capabilities {
-      guard capability.capabilityID.count == 32, capability.publicKey.count == 32 else {
+      guard capability.capabilityID.count == 32,
+        capability.publicKey.count == pigeonSigningPublicKeyBytes
+      else {
         throw RelayError.protocolError
       }
       data.append(capability.capabilityID)
