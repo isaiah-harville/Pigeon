@@ -363,14 +363,18 @@ history before acknowledging them to the core. This ordering prevents a crash
 from reusing an MLS state or losing the sender's local message projection.
 
 Membership is mutable and capped at 128. An owner can create a group alone and
-add members later. When the Welcomes for every invitee do not fit the
-16 MiB pending-effect budget of one transaction, the creation commit adds the
-largest batch that fits, and the owner's core adds each remaining invitee with
-its own policy-checked commit once the host has acknowledged the previous
-Welcome. The remaining invitees and their already verified join material are
-kept in the owner's sealed checkpoint and shown in the group snapshot. An
-invitee whose addition is rejected is dropped and reported to the owner with a
-`GroupInviteeNotAdded` event. The
+add members later. One policy-checked commit adds a batch of members with one
+Welcome; the policy checks each member and accepts or refuses the batch whole.
+The owner's core keeps that Welcome once in its sealed checkpoint and queues a
+copy for each new member, in that member's 1:1 chat, as the host acknowledges
+earlier effects. The creation commit adds the largest batch whose commit, one
+Welcome copy, and other effects fit the 16 MiB pending-effect budget; a
+128-member group fits in one commit. Invitees left over when the budget is
+short are added in further batches once the host has acknowledged the previous
+batch's effects; they and their already verified join material are kept in the
+owner's sealed checkpoint and shown in the group snapshot. An invitee whose
+join material fails a check is dropped before its batch is staged and reported
+to the owner with a `GroupInviteeNotAdded` event. The
 immutable
 owner identity is always an admin and cannot be removed or demoted. Authenticated
 policy commits enforce admin membership changes, owner-only name/relay/mesh
