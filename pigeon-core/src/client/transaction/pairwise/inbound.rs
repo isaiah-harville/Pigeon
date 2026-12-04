@@ -1,6 +1,6 @@
 use prost::Message;
 
-use super::contacts::{group_id, take_retired_floor};
+use super::contacts::{group_id, is_blocked, take_retired_floor};
 use super::{
     contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
 };
@@ -62,7 +62,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// than the newest one seen from the sender is a replay and is refused.
     /// When both sides sent KeyPackages before either chat existed, the side
     /// with the lower member id creates the chat and the other waits for its
-    /// Welcome.
+    /// Welcome. A blocked member's KeyPackage is dropped without a trace.
     fn stage_receive_key_package(
         &self,
         request: &proto::PairwiseKeyPackage,
@@ -76,6 +76,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::MalformedBundle);
         }
         let member = peer.member_id();
+        if is_blocked(candidate, member) {
+            return Ok(Vec::new());
+        }
         let index = match contact_index(candidate, &member) {
             Some(index) => index,
             None => self.admit_requester(&peer, request, candidate)?,

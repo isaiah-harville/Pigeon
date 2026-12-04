@@ -23,6 +23,7 @@ extension SessionManager {
     }
     replaceOrAppendContact(contact)
     activeConversationIDs.insert(contact.id)
+    blockedContacts.removeAll { $0.id == contact.id }
     guard persist() else { return false }
     if admission == .verifiedInPerson, contact.requestState == .incoming {
       acceptMessageRequest(from: contact)
@@ -65,6 +66,39 @@ extension SessionManager {
       contacts[index] = contact
     } else {
       contacts.append(contact)
+    }
+  }
+}
+
+extension SessionManager {
+  func removeCorePairwiseContact(_ memberID: Data) {
+    executeContactCommand(
+      "remove-pairwise-contact", memberID, .removePairwiseContact(memberID: memberID))
+  }
+
+  /// The core then drops the member's KeyPackages, so they cannot reopen a chat.
+  func blockCorePairwiseContact(_ memberID: Data) {
+    executeContactCommand(
+      "block-pairwise-contact", memberID, .blockPairwiseContact(memberID: memberID))
+  }
+
+  func unblockCorePairwiseContact(_ memberID: Data) {
+    executeContactCommand(
+      "unblock-pairwise-contact", memberID, .unblockPairwiseContact(memberID: memberID))
+  }
+
+  private func executeContactCommand(
+    _ prefix: String, _ memberID: Data, _ body: PigeonCoreCommand.Body
+  ) {
+    guard coreClient != nil else { return }
+    do {
+      try executeCore(
+        PigeonCoreCommand(
+          id: Self.coreCommandID(
+            prefix, "\(memberID.hexEncoded):\(UUID().uuidString.lowercased())"),
+          body: body))
+    } catch {
+      note(.persistenceFailed)
     }
   }
 }

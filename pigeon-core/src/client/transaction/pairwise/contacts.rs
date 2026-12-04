@@ -2,13 +2,13 @@ use super::{contact_index, local_member, pairwise_relationship, with_mls};
 use crate::client::transaction::PigeonClient;
 use crate::identity::{ContactCard, MemberId, is_relay_url};
 use crate::storage::StateStore;
-use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
+use crate::wire::{MAX_BLOCKED_PAIRWISE_MEMBERS, MAX_PENDING_OUTBOUND_ENTRIES, proto};
 use crate::{Error, SecureIdentity, pairwise};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Adds a contact from their card, or refreshes how to reach one. A
     /// contact without a chat and without an outstanding KeyPackage is sent
-    /// one.
+    /// one. Adding a blocked member's card is deliberate, so it unblocks them.
     pub(in crate::client::transaction) fn stage_register_pairwise_contact(
         &self,
         register: &proto::RegisterPairwiseContact,
@@ -18,6 +18,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if card.member_id() == local_member(&self.identity)? {
             return Err(Error::InvalidKey);
         }
+        unblock(candidate, card.member_id());
         let relay_url = if register.relay_url.is_empty() {
             card.relay_urls().first().cloned().unwrap_or_default()
         } else if is_relay_url(&register.relay_url) {
@@ -90,14 +91,29 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Forgets a contact, their chat, and its keys. Their KeyPackage floor is
-    /// kept, so a replayed KeyPackage cannot reopen the chat.
+    /// kept, so a replayed KeyPackage cannot reopen the chat. Blocking also
+    /// remembers the member, so no later KeyPackage of theirs opens one.
     pub(in crate::client::transaction) fn stage_remove_pairwise_contact(
         &self,
         remove: &proto::RemovePairwiseContact,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<(), Error> {
         let member = MemberId::from_bytes(&remove.member_id)?;
-        let index = contact_index(candidate, &member).ok_or(Error::InvalidKey)?;
+        if remove.block && !is_blocked(candidate, member) {
+            if candidate.blocked_pairwise_members.len() >= MAX_BLOCKED_PAIRWISE_MEMBERS {
+                return Err(Error::ResourceLimit("blocked contacts"));
+            }
+            candidate
+                .blocked_pairwise_members
+                .push(member.as_bytes().to_vec());
+        }
+        let Some(index) = contact_index(candidate, &member) else {
+            return if remove.block {
+                Ok(())
+            } else {
+                Err(Error::InvalidKey)
+            };
+        };
         let contact = candidate.pairwise_contacts.remove(index);
         with_mls(candidate, |storage, _| {
             if !contact.group_id.is_empty() {
@@ -128,6 +144,30 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         Ok(())
     }
+}
+
+impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    pub(in crate::client::transaction) fn stage_unblock_pairwise_contact(
+        &self,
+        unblock_command: &proto::UnblockPairwiseContact,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<(), Error> {
+        unblock(candidate, MemberId::from_bytes(&unblock_command.member_id)?);
+        Ok(())
+    }
+}
+
+pub(super) fn is_blocked(candidate: &proto::ClientCheckpoint, member: MemberId) -> bool {
+    candidate
+        .blocked_pairwise_members
+        .iter()
+        .any(|blocked| blocked.as_slice() == member.as_bytes())
+}
+
+fn unblock(candidate: &mut proto::ClientCheckpoint, member: MemberId) {
+    candidate
+        .blocked_pairwise_members
+        .retain(|blocked| blocked.as_slice() != member.as_bytes());
 }
 
 /// The floor a removed contact left behind, moved back onto the contact.

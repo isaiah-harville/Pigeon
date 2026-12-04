@@ -267,6 +267,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             proto::client_command::Body::RemovePairwiseContact(remove) => {
                 self.stage_remove_pairwise_contact(remove, &mut candidate)?;
             }
+            proto::client_command::Body::UnblockPairwiseContact(unblock) => {
+                self.stage_unblock_pairwise_contact(unblock, &mut candidate)?;
+            }
             proto::client_command::Body::SendDirectApplication(send) => {
                 let items = self.stage_send_direct_application(send, &mut candidate)?;
                 output.outbound.extend(

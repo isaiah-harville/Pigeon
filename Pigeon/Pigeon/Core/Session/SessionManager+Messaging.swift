@@ -15,7 +15,6 @@ extension SessionManager {
     }
     guard isPersistenceHealthy, !isIdentityMoveFrozen else { return .retryAfterRestart }
     guard purgeExpiredIncomingRequests(now: Date()) else { return .retryAfterRestart }
-    guard !blockedContactIDs.contains(envelope.sender) else { return .consumed }
     guard envelope.type == .pairwise else { return .consumed }
     let requestID = "pairwise-\(Data(SHA256.hash(data: data)).hexEncoded)"
     return consumePairwiseMessage(envelope.payload, requestID: requestID)
