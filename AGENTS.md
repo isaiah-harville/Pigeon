@@ -137,6 +137,16 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 - Long-term private identity material must stay in the Keychain and must not sync
   through iCloud or backups.
 - Prefer CryptoKit or audited platform APIs. Do not implement cryptographic math.
+- Every asymmetric primitive Pigeon controls is post-quantum only: ML-KEM-768
+  for key establishment, ML-DSA-65 for signatures, and MLS ciphersuite `0x0051`
+  for groups and 1:1 chats. A classical asymmetric primitive (X25519,
+  Curve25519, Ed25519, P-256) is a defect, not a fallback. The two exceptions
+  are APNs provider tokens (ES256, required by Apple) and relay TLS (hybrid
+  `X25519MLKEM768`); neither carries message content. See
+  [ADR 0002](docs/adr/0002-post-quantum-only-asymmetric-cryptography.md).
+  The migration is tracked in
+  [docs/design/post-quantum-migration-plan.md](docs/design/post-quantum-migration-plan.md);
+  until it lands, the classical code it lists is known debt.
 - Treat Bluetooth transport metadata as observable by attackers unless explicitly
   protected.
 - Authenticate all protocol headers and routing metadata that affect decryption,
@@ -248,7 +258,14 @@ same end-to-end ciphertext. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
   services beyond the decided relay (above), without an explicit product decision.
 - The relay must stay zero-knowledge: never give it plaintext, keys, linkable
   logs, or any field that lets it read, link, or forge content.
-- Do not introduce unaudited crypto dependencies casually.
+- Do not introduce unaudited crypto dependencies casually. The one recorded
+  exception is RustCrypto `ml-dsa` for ML-DSA-65 verification (ADR 0002).
+- Do not enable draft, debug, or test-only OpenMLS features, except
+  `draft-ietf-mls-pq-ciphersuites` (ADR 0002). Keep the OpenMLS crate family
+  pinned exactly.
+- Do not add a classical asymmetric primitive or crate (`ed25519-dalek`,
+  `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256`, CryptoKit
+  `Curve25519` or `P256` for protocol keys).
 - Do not weaken Keychain accessibility for convenience.
 - Do not break locked-device delivery (see Security Invariants). Tightening a
   file-protection class or Keychain accessibility that sits on the receive path

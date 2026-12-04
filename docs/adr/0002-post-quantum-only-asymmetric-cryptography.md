@@ -1,6 +1,6 @@
 # 0002. Every asymmetric primitive is post-quantum only
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 
 ## Context

@@ -55,13 +55,13 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 
 ## PQ-0. Decision and invariants
 
-- [ ] Depends on: nothing
-- [ ] Edits: `docs/adr/0002-*.md` (status to Accepted), `docs/adr/README.md`, `AGENTS.md`, this plan
-- [ ] Builds: `AGENTS.md` states the PQ-only invariant, the one allowed draft feature, and the two exceptions, each linking ADR 0002
-- [ ] Result: a reader of `AGENTS.md` cannot add a classical asymmetric primitive without contradicting a written rule
-- [ ] Unit: n/a (docs)
-- [ ] Live: `rg -n 'post-quantum' AGENTS.md` shows the invariant and the ADR link
-- [ ] Perf: n/a
+- [x] Depends on: nothing
+- [x] Edits: `docs/adr/0002-*.md` (status to Accepted), `docs/adr/README.md`, `AGENTS.md`, this plan
+- [x] Builds: `AGENTS.md` states the PQ-only invariant, the one allowed draft feature, and the two exceptions, each linking ADR 0002
+- [x] Result: a reader of `AGENTS.md` cannot add a classical asymmetric primitive without contradicting a written rule
+- [x] Unit: n/a (docs)
+- [x] Live: `rg -n 'post-quantum' AGENTS.md` shows the invariant and the ADR link
+- [x] Perf: n/a
 
 ## PQ-1. ML-DSA-65 identity keys in the core
 
