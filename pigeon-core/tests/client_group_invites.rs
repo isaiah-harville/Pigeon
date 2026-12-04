@@ -395,3 +395,20 @@ fn refresh_expires_unanswered_join_and_removes_unsent_request() {
     refresh(&mut admin, "refresh", EXPIRY + 1);
     assert!(snapshot(&admin).group_invites.is_empty());
 }
+
+#[test]
+fn invite_envelopes_fit_the_invite_ciphertext_limits() {
+    let mut admin = owner_with_group();
+    let ticket = create_invite(&mut admin, "invite", wire_proto::GroupInviteMode::Public);
+    let mut joiner = joiner(2);
+    let request = start_join(&mut joiner, "start", ticket).outbound.remove(0);
+    let reply = deliver_to_inbox(&mut admin, "receive", &request)
+        .outbound
+        .remove(0);
+    let material = deliver_reply(&mut joiner, "reply", &reply, NOW)
+        .outbound
+        .remove(0);
+    assert!(request.payload.len() <= pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES);
+    assert!(material.payload.len() <= pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES);
+    assert!(reply.payload.len() <= pigeon_core::MAX_GROUP_INVITE_REPLY_BYTES);
+}
