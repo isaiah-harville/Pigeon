@@ -49,6 +49,7 @@ The transports run at the same time and carry the same ciphertext:
 - `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
 - `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
+- `formal/`: ProVerif models of Pigeon's own protocol steps.
 
 [AGENTS.md](AGENTS.md#repository-map-where-things-live) has the detailed map.
 
@@ -68,6 +69,7 @@ cargo test --manifest-path pigeon-relay/Cargo.toml
 cargo test --manifest-path pigeon-cli/Cargo.toml
 cargo install --locked --path pigeon-cli   # install the terminal client
 uv run --group docs zensical build --strict
+scripts/verify-protocols.sh   # ProVerif models of Pigeon's protocol steps (needs OCaml)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for review expectations, local tooling,
@@ -82,6 +84,11 @@ suite's code points are still provisional, and the Rust ML-DSA-65 crate is not
 audited. Pigeon's identity binding, wire formats, transports,
 persistence, and UI safety flows are project code that still needs independent
 review.
+
+[formal/](formal/README.md) holds ProVerif models of first contact, relay
+mailbox ownership, and Welcome drops. They prove authentication, secrecy, and
+replay properties against an attacker who controls every relay, assuming the
+primitives are secure. They do not cover the implementation.
 
 See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 

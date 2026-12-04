@@ -44,6 +44,13 @@ device; there is nothing to register with a central Pigeon service.
 - **Auditability**: security-critical code is small, dependency-free, and
   readable.
 
+Pigeon's own protocol steps on top of MLS have symbolic models in
+[`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md): first contact (§5.7), relay mailbox ownership (§6.1), and
+Welcome drops (§5.8). ProVerif proves their authentication, secrecy, and replay
+properties against an attacker who controls every relay, assuming ML-KEM-768
+and ML-DSA-65 are secure. The models do not cover MLS, the primitives, or the
+Rust and Swift code. `scripts/verify-protocols.sh` runs them.
+
 ## 2. Non-Goals (current prototype)
 
 - Production-grade security guarantees (pending external audit).
@@ -543,7 +550,8 @@ Pigeon keeps the trust cost minimal:
   checks that the key hashes to the address before it verifies the signature,
   in one function. The transcript does not name the relay, so a malicious relay
   could forward another relay's challenge and use the answer there to read (and
-  acknowledge) that mailbox's ciphertext; content stays end-to-end encrypted. A
+  acknowledge) that mailbox's ciphertext; content stays end-to-end encrypted.
+  The [mailbox ownership model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md) reproduces this forwarding attack. A
   depositor needs only the address, so the relay learns a mailbox's public key
   only from its owner. Every relay check (mailbox ownership, group capability
   registration and challenge, coordinator receipts) is ML-DSA-65; a 32-byte

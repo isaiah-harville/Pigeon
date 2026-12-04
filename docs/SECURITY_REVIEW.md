@@ -97,6 +97,12 @@ These are new or unusual, and none has had outside review.
    reinterpret an Ed25519 seed as an ML-DSA-65 seed. The phone-to-phone move runs
    an ML-KEM-768 handshake with HKDF-SHA256 and AES-GCM frames.
 
+Items 5 and 6, and relay mailbox ownership, have ProVerif models in
+[`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md). Check that each model matches the code it names, and that its
+assumptions hold: ideal primitives, an abstracted MLS, and the issue-time rule
+written as a restriction. The models leave out compromise, privacy, invite
+mailboxes, identity move, and group policy.
+
 ### Should-address
 8. **Skipped-key DoS bound.** A receiver keeps keys for up to 64 earlier messages
    per sender and refuses a message more than 1,000 ahead. Review the memory cost
