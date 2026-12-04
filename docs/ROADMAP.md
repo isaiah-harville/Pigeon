@@ -54,7 +54,7 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 - **Relay metadata minimization.** Sealed-sender addressing, padding, and
   optional Tor routing so the relay sees as little as possible (audit items
-  16–20).
+  14 and 16).
 - **External security audit.** Required before any claim that Pigeon is secure.
 
 ## Horizon

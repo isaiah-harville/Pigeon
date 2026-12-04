@@ -230,9 +230,7 @@ extension SessionPersistence {
       blockedContacts: snapshot.blockedContacts.map { blocked in
         PersistedBlockedContact(id: blocked.id, name: blocked.displayName)
       },
-      myName: snapshot.myName,
-      olmAccountPickle: nil,
-      olmFallbackKey: nil)
+      myName: snapshot.myName)
     guard transactionStore.save(PersistedStateTransaction(bulk: bulk, crypto: crypto)) else {
       return false
     }

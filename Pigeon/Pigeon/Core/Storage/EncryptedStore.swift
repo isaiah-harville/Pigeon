@@ -60,15 +60,12 @@ struct PersistedState: Codable {
   var activeConversationIDs: [String] = []
   var blockedContacts: [PersistedBlockedContact] = []
   var myName: String = ""
-  var olmAccountPickle: Data?
-  var olmFallbackKey: Data?
-
 }
 
 extension PersistedState {
   private enum CodingKeys: String, CodingKey {
     case contacts, conversations, groupConversations, ephemeralContactIDs, bluetoothContactIDs
-    case activeConversationIDs, blockedContacts, myName, olmAccountPickle, olmFallbackKey
+    case activeConversationIDs, blockedContacts, myName
   }
 
   init(from decoder: Decoder) throws {
@@ -88,8 +85,6 @@ extension PersistedState {
     blockedContacts =
       try values.decodeIfPresent([PersistedBlockedContact].self, forKey: .blockedContacts) ?? []
     myName = try values.decodeIfPresent(String.self, forKey: .myName) ?? ""
-    olmAccountPickle = try values.decodeIfPresent(Data.self, forKey: .olmAccountPickle)
-    olmFallbackKey = try values.decodeIfPresent(Data.self, forKey: .olmFallbackKey)
   }
 }
 
