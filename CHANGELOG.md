@@ -24,7 +24,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 
 ### Changed
 
-- The terminal client connects to relays only over the hybrid post-quantum TLS group `X25519MLKEM768`.
+- The terminal client connects to relays only over the hybrid post-quantum TLS group `X25519MLKEM768`. A relay that closes the handshake without an alert, as classical-only servers often do, is reported as probably lacking that group instead of as `tls handshake eof`.
 - Messages are larger: a short text is about 3.4 KB in a 1:1 chat and 5.5 KB in a group, and a 128-member group's Welcome is about 2.6 MB.
 - An owner can create a group alone and add members later.
 - The terminal client's vault, messaging engine, and relay delivery are a library crate, `pigeon-client`, that the `pigeon` command is built on. The command behaves as before. The relay image (0.5.4) includes the new crate's manifest in its build workspace; the relay is unchanged.

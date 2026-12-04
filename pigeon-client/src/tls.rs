@@ -31,6 +31,11 @@ pub fn no_post_quantum_group(host: &str, error: &WsError) -> Option<String> {
     let WsError::Io(error) = error else {
         return None;
     };
+    if closed_during_handshake(error) {
+        return Some(format!(
+            "relay {host} closed the TLS handshake; it probably does not offer post-quantum TLS (X25519MLKEM768), see docs/host-a-relay.md"
+        ));
+    }
     let refused = error
         .get_ref()
         .and_then(|inner| inner.downcast_ref::<rustls::Error>())
@@ -46,6 +51,13 @@ pub fn no_post_quantum_group(host: &str, error: &WsError) -> Option<String> {
             "relay {host} does not offer post-quantum TLS (X25519MLKEM768); its TLS proxy must support it, see docs/host-a-relay.md"
         )
     })
+}
+
+/// A classical-only endpoint hangs up instead of sending an alert, and
+/// tokio-rustls reports a peer that closes mid-handshake with exactly this
+/// error. An end of stream after the handshake carries another message.
+fn closed_during_handshake(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::UnexpectedEof && error.to_string() == "tls handshake eof"
 }
 
 #[cfg(test)]
@@ -77,6 +89,24 @@ mod tests {
         .unwrap();
         assert!(message.contains("relay.example.com does not offer post-quantum TLS"));
         assert!(message.contains("docs/host-a-relay.md"));
+    }
+
+    #[test]
+    fn a_handshake_closed_without_an_alert_is_reported_as_likely_missing_post_quantum_tls() {
+        let eof = WsError::Io(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "tls handshake eof",
+        ));
+        let message = no_post_quantum_group("relay.example.com", &eof).unwrap();
+        assert!(message.contains("relay.example.com closed the TLS handshake"));
+        assert!(message.contains("probably does not offer post-quantum TLS (X25519MLKEM768)"));
+        assert!(message.contains("docs/host-a-relay.md"));
+    }
+
+    #[test]
+    fn an_end_of_stream_after_the_handshake_keeps_its_own_error() {
+        let eof = WsError::Io(io::Error::from(io::ErrorKind::UnexpectedEof));
+        assert_eq!(no_post_quantum_group("relay", &eof), None);
     }
 
     #[test]

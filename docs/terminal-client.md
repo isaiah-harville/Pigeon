@@ -275,6 +275,12 @@ standard error.
   client does not fall back. The relay operator has to enable it; see
   [Host a Relay](host-a-relay.md#2-terminate-tls).
 
+`relay <host> closed the TLS handshake; it probably does not offer post-quantum TLS`
+: The same cause, most likely. Many classical-only TLS servers hang up instead
+  of refusing with an alert, so the client can only infer the reason. Check the
+  relay with the `openssl s_client` command in
+  [Host a Relay](host-a-relay.md#3-verify-it).
+
 `relay speaks protocol …, this client 5`
 : The relay and this client speak different versions of the relay protocol.
   Update whichever is older.
