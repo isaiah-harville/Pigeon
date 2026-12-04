@@ -3,11 +3,14 @@
 
 //! How contacts, history, and relay events print in the terminal.
 
-use pigeon_client::engine::{Contact, Delivery, Engine, HistoryEntry, Notice, Relationship};
-use pigeon_client::relay::Event;
+use pigeon_client::client::Client;
+use pigeon_client::directory::{Contact, Relationship};
+use pigeon_client::event::EventBody;
 
-pub fn print_contacts(engine: &Engine) {
-    let contacts = engine.contacts();
+use crate::history::{Delivery, HistoryEntry};
+
+pub fn print_contacts(client: &Client) {
+    let contacts = client.contacts();
     if contacts.is_empty() {
         println!("No contacts yet. Share `pigeon card`, or add someone with `pigeon add <link>`.");
         return;
@@ -48,17 +51,34 @@ pub fn format_entry(contact: &Contact, entry: &HistoryEntry) -> String {
     format!("  {who}: {}{status}", entry.text)
 }
 
-pub fn print_event(event: &Event) {
-    match event {
-        Event::Notice(Notice::Message { from, text }) => println!("  {from}: {text}"),
-        Event::Notice(Notice::Request { from, text }) => {
-            println!("  [request] {from}: {text}\n  /accept {from} to reply.")
-        }
-        Event::Notice(Notice::Delivered { to }) => println!("  · delivered to {to}"),
-        Event::Notice(Notice::Accepted { by }) => println!("  · {by} accepted your request"),
-        Event::Notice(Notice::System { from, text }) => println!("  · {from} {text}"),
-        Event::Status(status) => println!("  · {status}"),
+/// Prints an event that was new to history. A relay storing a message
+/// prints nothing; history shows it as a check mark.
+pub fn print_event(body: &EventBody) {
+    match body {
+        EventBody::Message {
+            from,
+            text,
+            request: false,
+            ..
+        } => println!("  {}: {text}", from.name),
+        EventBody::Message {
+            from,
+            text,
+            request: true,
+            ..
+        } => println!(
+            "  [request] {}: {text}\n  /accept {} to reply.",
+            from.name, from.name
+        ),
+        EventBody::Delivered { to, .. } => println!("  · delivered to {}", to.name),
+        EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
+        EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
+        EventBody::Sent { .. } => {}
     }
+}
+
+pub fn print_status(status: &str) {
+    println!("  · {status}");
 }
 
 pub fn short(identity: &str) -> String {

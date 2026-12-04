@@ -2,11 +2,12 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! The terminal side of the `pigeon` client: the interactive chat, how
-//! events print, and waiting on the relay hub. The vault, engine, and relay
-//! hub live in `pigeon-client`.
+//! events print, message history, and waiting on the relay hub. The vault,
+//! client, contact directory, and relay hub live in `pigeon-client`.
 
 pub mod chat;
 pub mod connect;
 pub mod display;
+pub mod history;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;

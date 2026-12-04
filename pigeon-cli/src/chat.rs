@@ -9,46 +9,69 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use pigeon_client::card;
-use pigeon_client::engine::{Contact, Engine, Relationship};
-use pigeon_client::relay::{self, Hub};
+use pigeon_client::client::Client;
+use pigeon_client::directory::{Contact, Relationship};
+use pigeon_client::relay::{self, Hub, Update};
 use pigeon_client::tls::ClientConfig;
 
 use crate::connect::{flush_outbox, start_session};
-use crate::display::{badge, format_entry, print_contacts, print_event};
+use crate::display::{badge, format_entry, print_contacts, print_event, print_status};
+use crate::history::{History, HistoryEntry};
 use crate::Result;
 
+/// The chat session's state: the client the hub shares, and the history only
+/// this loop writes.
+struct Session {
+    client: Arc<Mutex<Client>>,
+    history: History,
+    hub: Hub,
+}
+
 pub async fn interactive(
-    engine: Arc<Mutex<Engine>>,
+    client: Arc<Mutex<Client>>,
+    history: History,
     tls: &Arc<ClientConfig>,
     initial: Option<String>,
 ) -> Result<()> {
-    let (hub, mut events) = start_session(&engine, tls);
+    let (hub, mut updates) = start_session(&client, tls);
     hub.start(true);
+    let mut session = Session {
+        client,
+        history,
+        hub,
+    };
     let mut current: Option<Contact> = match initial {
-        Some(query) => Some(engine.lock().unwrap().resolve(&query)?),
+        Some(query) => Some(session.client.lock().unwrap().resolve(&query)?),
         None => None,
     };
     println!(
         "Pigeon — signed in as {}. Type /help for commands.",
-        engine.lock().unwrap().name()
+        session.client.lock().unwrap().name()
     );
     if let Some(contact) = &current {
-        open_chat(&engine, contact);
+        open_chat(&session, contact);
     }
     prompt(&current);
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     loop {
         tokio::select! {
-            event = events.recv() => {
-                let Some(event) = event else { break };
+            update = updates.recv() => {
+                let Some(update) = update else { break };
                 clear_prompt();
-                print_event(&event);
+                match update {
+                    Update::EventsReady => {
+                        if let Err(error) = session.history.drain(&session.client, print_event) {
+                            println!("  ! could not record a received event: {error}");
+                        }
+                    }
+                    Update::Status(status) => print_status(&status),
+                }
                 prompt(&current);
             }
             line = lines.next_line() => {
                 let Some(line) = line? else { break };
-                match handle_line(&engine, &hub, &mut current, line.trim()) {
+                match handle_line(&mut session, &mut current, line.trim()) {
                     Ok(true) => break,
                     Ok(false) => {}
                     Err(error) => println!("  ! {error}"),
@@ -57,21 +80,21 @@ pub async fn interactive(
             }
         }
     }
-    let pending = hub.pending_count();
+    let pending = session.hub.pending_count();
     if pending > 0 {
         println!("Delivering {pending} queued item(s) before exit…");
-        flush_outbox(&hub).await?;
+        flush_outbox(&session.hub).await?;
     }
-    Ok(())
+    session.history.drain(&session.client, |_| {})
 }
 
 /// Returns `true` to quit.
-fn handle_line(
-    engine: &Arc<Mutex<Engine>>,
-    hub: &Hub,
-    current: &mut Option<Contact>,
-    line: &str,
-) -> Result<bool> {
+fn handle_line(session: &mut Session, current: &mut Option<Contact>, line: &str) -> Result<bool> {
+    let Session {
+        client,
+        history,
+        hub,
+    } = session;
     if line.is_empty() {
         return Ok(false);
     }
@@ -80,7 +103,11 @@ fn handle_line(
             println!("  Pick a conversation first: /chat <name>  (see /contacts)");
             return Ok(false);
         };
-        engine.lock().unwrap().send_text(contact, line)?;
+        let id = client.lock().unwrap().send_text(contact, line)?;
+        history.record(
+            &contact.member_id,
+            HistoryEntry::message(id, true, line.to_owned()),
+        )?;
         hub.kick();
         return Ok(false);
     };
@@ -89,11 +116,11 @@ fn handle_line(
     match name {
         "q" | "quit" | "exit" => return Ok(true),
         "h" | "help" => print_help(),
-        "card" => println!("{}", card::share_link(&engine.lock().unwrap().card()?)),
-        "contacts" | "c" => print_contacts(&engine.lock().unwrap()),
+        "card" => println!("{}", card::share_link(&client.lock().unwrap().card()?)),
+        "contacts" | "c" => print_contacts(&client.lock().unwrap()),
         "chat" | "open" => {
-            let contact = engine.lock().unwrap().resolve(rest)?;
-            open_chat(engine, &contact);
+            let contact = client.lock().unwrap().resolve(rest)?;
+            open_chat(session, &contact);
             *current = Some(contact);
         }
         "add" => {
@@ -101,26 +128,30 @@ fn handle_line(
                 Some(input) => (input.trim(), true),
                 None => (rest, false),
             };
-            let contact = engine.lock().unwrap().add_contact(input, mutual)?;
+            let contact = client.lock().unwrap().add_contact(input, mutual)?;
             println!(
                 "  Added {}. /chat {} to message them.",
                 contact.name, contact.name
             );
         }
         "accept" => {
-            let contact = engine.lock().unwrap().resolve(rest)?;
-            engine.lock().unwrap().accept(&contact)?;
+            let contact = client.lock().unwrap().resolve(rest)?;
+            let id = client.lock().unwrap().accept(&contact)?;
+            history.record(
+                &contact.member_id,
+                HistoryEntry::system(id, true, "accepted the message request".into()),
+            )?;
             hub.kick();
             println!("  Accepted {}.", contact.name);
             if current
                 .as_ref()
                 .is_some_and(|c| c.member_id == contact.member_id)
             {
-                *current = Some(engine.lock().unwrap().resolve(&contact.member_id)?);
+                *current = Some(client.lock().unwrap().resolve(&contact.member_id)?);
             }
         }
         "safety" => {
-            let guard = engine.lock().unwrap();
+            let guard = client.lock().unwrap();
             let contact = match rest {
                 "" => current.clone().ok_or("usage: /safety <name>")?,
                 query => guard.resolve(query)?,
@@ -133,19 +164,19 @@ fn handle_line(
             println!("  If it matches their screen, run /verify {}", contact.name);
         }
         "verify" => {
-            let mut guard = engine.lock().unwrap();
+            let mut guard = client.lock().unwrap();
             let contact = guard.resolve(rest)?;
             guard.mark_verified(&contact.member_id)?;
             println!("  Marked {} as verified.", contact.name);
         }
         "rename" => {
             let contact = current.clone().ok_or("open a chat first")?;
-            engine.lock().unwrap().rename(&contact.member_id, rest)?;
-            *current = Some(engine.lock().unwrap().resolve(&contact.member_id)?);
+            client.lock().unwrap().rename(&contact.member_id, rest)?;
+            *current = Some(client.lock().unwrap().resolve(&contact.member_id)?);
         }
         "history" => {
             if let Some(contact) = current.as_ref() {
-                open_chat(engine, contact);
+                open_chat(session, contact);
             }
         }
         "status" => {
@@ -167,13 +198,15 @@ fn handle_line(
     Ok(false)
 }
 
-fn open_chat(engine: &Arc<Mutex<Engine>>, contact: &Contact) {
-    let guard = engine.lock().unwrap();
-    let current = guard
+fn open_chat(session: &Session, contact: &Contact) {
+    let current = session
+        .client
+        .lock()
+        .unwrap()
         .resolve(&contact.member_id)
         .unwrap_or_else(|_| contact.clone());
     println!("── {} {}", current.name, badge(&current));
-    let history = guard.history(&current.member_id);
+    let history = session.history.of(&current.member_id);
     for entry in &history[history.len().saturating_sub(20)..] {
         println!("{}", format_entry(&current, entry));
     }

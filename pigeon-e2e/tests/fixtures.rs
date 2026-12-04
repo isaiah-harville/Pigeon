@@ -3,7 +3,7 @@
 
 //! Self-tests of the harness fixtures against the real relay and proxy.
 
-use pigeon_client::engine::Notice;
+use pigeon_client::event::EventBody;
 use pigeon_e2e::World;
 
 #[test]
@@ -19,13 +19,13 @@ fn the_relay_restarts_on_the_same_state_dir_and_keeps_an_undelivered_envelope() 
     alice.send("Bob", "before the restart");
     bob.expect(
         "Alice's first message",
-        |n| matches!(n, Notice::Message { text, .. } if text == "before the restart"),
+        |b| matches!(b, EventBody::Message { text, .. } if text == "before the restart"),
     );
     bob.crash();
 
     alice.send("Bob", "kept across the restart");
-    alice.wait_until("the relay stored the message", |engine| {
-        engine.pending_deposits().unwrap().is_empty()
+    alice.wait_until("the relay stored the message", |client| {
+        client.pending_deposits().unwrap().is_empty()
     });
     world.relay.restart();
 
@@ -33,9 +33,10 @@ fn the_relay_restarts_on_the_same_state_dir_and_keeps_an_undelivered_envelope() 
     bob.go_online();
     bob.expect(
         "the message the relay kept",
-        |n| matches!(n, Notice::Message { text, .. } if text == "kept across the restart"),
+        |b| matches!(b, EventBody::Message { text, .. } if text == "kept across the restart"),
     );
-    alice.expect("Bob's receipt after Alice reconnects", |n| {
-        *n == Notice::Delivered { to: "Bob".into() }
-    });
+    alice.expect(
+        "Bob's receipt after Alice reconnects",
+        |b| matches!(b, EventBody::Delivered { to, .. } if to.name == "Bob"),
+    );
 }

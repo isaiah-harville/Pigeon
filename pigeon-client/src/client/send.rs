@@ -9,37 +9,32 @@ use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 use sha2::{Digest, Sha256};
 
-use super::{
-    new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry, Relationship,
-};
+use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
 use crate::{card, route};
 
-impl Engine {
-    pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, EngineError> {
+impl Client {
+    /// Queues a text and returns its message id, which `Sent` and
+    /// `Delivered` events name later. The host records the text itself.
+    pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(EngineError::NotAllowed("message is empty"));
+            return Err(ClientError::NotAllowed("message is empty"));
         }
         if text.len() > pigeon_core::MAX_DIRECT_MESSAGE_BYTES / 2 {
-            return Err(EngineError::NotAllowed("message is too long"));
+            return Err(ClientError::NotAllowed("message is too long"));
         }
         let current = self
             .find_by_member(&contact.member()?)
             .cloned()
-            .ok_or_else(|| EngineError::UnknownContact(contact.name.clone()))?;
+            .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
         match current.relationship {
             Relationship::IncomingRequest => {
-                return Err(EngineError::NotAllowed(
+                return Err(ClientError::NotAllowed(
                     "accept this message request before replying (`accept <name>`)",
                 ))
             }
-            Relationship::OutgoingRequest
-                if self
-                    .history(&current.member_id)
-                    .iter()
-                    .any(|entry| entry.mine && !entry.system) =>
-            {
-                return Err(EngineError::NotAllowed(
+            Relationship::OutgoingRequest if self.introduction_sent(&current)? => {
+                return Err(ClientError::NotAllowed(
                     "you sent an introduction; you can send more after they accept",
                 ))
             }
@@ -54,17 +49,23 @@ impl Engine {
             ClientCommand::send_direct_text(&id, recipient, text, "", now)?
         };
         self.execute(command)?;
-        self.record(
-            &current.member_id,
-            HistoryEntry::message(id.clone(), true, text.to_owned(), now, None),
-        )?;
         Ok(id)
     }
 
-    /// Accepts an incoming message request and tells the requester.
-    pub fn accept(&mut self, contact: &Contact) -> Result<(), EngineError> {
+    fn introduction_sent(&self, contact: &Contact) -> Result<bool, ClientError> {
+        let member_id = contact.member()?;
+        Ok(self
+            .snapshot()?
+            .pairwise_contacts
+            .iter()
+            .any(|state| state.member_id == member_id.as_bytes() && state.introduction_sent))
+    }
+
+    /// Accepts an incoming message request and tells the requester. Returns
+    /// the acceptance's id, for a host that records it.
+    pub fn accept(&mut self, contact: &Contact) -> Result<String, ClientError> {
         if contact.relationship != Relationship::IncomingRequest {
-            return Err(EngineError::NotAllowed(
+            return Err(ClientError::NotAllowed(
                 "that contact has no pending request",
             ));
         }
@@ -77,34 +78,33 @@ impl Engine {
             member,
             proto::PairwiseRelationship::Contact,
         )?)?;
-        if let Some(stored) = self.contact_mut(&contact.member_id) {
+        if let Some(stored) = self.directory.find_mut(&contact.member_id) {
             stored.relationship = Relationship::Contact;
         }
         self.save()?;
         let id = new_uuid();
         self.execute(ClientCommand::send_direct_contact_acceptance(&id, member)?)?;
-        self.record(
-            &contact.member_id,
-            HistoryEntry::system(id, true, "accepted the message request".into()),
-        )
+        Ok(id)
     }
 
     /// Everything the core still wants deposited on a relay mailbox, as
-    /// [`route::route`] decides. Re-derived from the durable snapshot each
-    /// time, so a crash or a lost receipt simply means the item is deposited
-    /// again (the recipient deduplicates). This client has no nearby links, so
-    /// an item routed only to them stays pending.
+    /// [`route::route`] decides, that no relay has stored yet. Re-derived
+    /// from the durable snapshot each time, so a crash or a lost receipt
+    /// simply means the item is deposited again (the recipient deduplicates).
+    /// This client has no nearby links, so an item routed only to them stays
+    /// pending.
     ///
     /// An item for a contact whose card lists several relays yields one
     /// deposit per relay, as the app sends it, so one relay being down does
     /// not hold the message. The first relay to store it retires the item.
-    pub fn pending_deposits(&self) -> Result<Vec<Deposit>, EngineError> {
+    pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
         let me = self.mailbox_address().to_vec();
         let snapshot = self.snapshot()?;
         let advertised = self.advertised_relays(&snapshot);
         Ok(snapshot
             .pending_outbound
             .into_iter()
+            .filter(|item| !self.is_stored(&item.item_id))
             .flat_map(|item| {
                 let Ok(route::Action::Pairwise(pairwise)) = route::route(&item) else {
                     return Vec::new();
@@ -164,26 +164,10 @@ impl Engine {
             .collect()
     }
 
-    /// Records the relay's durable-storage receipt for an outbound item. A
-    /// message's outbound item id is its message id, so the receipt is what
-    /// marks the message sent. History is sealed before the core forgets the
-    /// item, so a crash in between redeposits a message already shown as
-    /// sent instead of leaving a stored one unmarked.
-    pub fn deposit_confirmed(&mut self, item_id: &str) -> Result<(), EngineError> {
-        let stored = self.app.history.values_mut().flatten().find(|entry| {
-            entry.mine && !entry.system && entry.id == item_id && entry.delivery.is_none()
-        });
-        if let Some(entry) = stored {
-            entry.delivery = Some(Delivery::Sent);
-            self.save()?;
-        }
-        self.execute_proto(
-            format!("ack-outbound:{item_id}"),
-            proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
-                outbound_item_ids: vec![item_id.to_owned()],
-                event_ids: Vec::new(),
-            }),
-        )?;
-        Ok(())
+    /// Records the relay's durable-storage receipt for an outbound item. The
+    /// host learns it from a `Sent` event; the core forgets the item only
+    /// when the host acknowledges that event.
+    pub fn deposit_confirmed(&mut self, item_id: &str) {
+        self.mark_stored(item_id);
     }
 }

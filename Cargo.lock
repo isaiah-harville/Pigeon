@@ -2331,6 +2331,9 @@ dependencies = [
  "clap",
  "pigeon-client",
  "rpassword",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
  "zeroize",
 ]

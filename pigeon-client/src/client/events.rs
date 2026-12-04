@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! The event stream: core events and relay receipts become host [`Event`]s,
+//! and the core forgets each one only after the host acknowledges it.
+
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use sha2::{Digest, Sha256};
+
+use super::{derived_uuid, Client, ClientError, Contact, Relationship};
+use crate::card;
+use crate::event::{ContactRef, Event, EventBody};
+
+/// Prefix of the ids of `Sent` events; the rest is the outbound item id.
+const SENT_EVENT: &str = "sent:";
+
+/// What one core event means: something for the host, a delivery receipt
+/// owed to the sender once it is recorded, or neither.
+struct Reading {
+    body: Option<EventBody>,
+    receipt: Option<(MemberId, String)>,
+}
+
+impl Reading {
+    const NOTHING: Self = Self {
+        body: None,
+        receipt: None,
+    };
+}
+
+impl Client {
+    /// The oldest event the host has not acknowledged, or `None`. It is
+    /// returned again, with the same id, until [`Client::ack`] is called,
+    /// including after the client is reopened from its vault. Core events
+    /// with nothing for a host (another device's UI toggles, a sender that
+    /// cannot be identified) are settled here without reaching the host.
+    pub fn next_event(&mut self) -> Result<Option<Event>, ClientError> {
+        for event in self.snapshot()?.pending_events {
+            let id = event.event_id.clone();
+            let reading = self.read(event)?;
+            match reading.body {
+                Some(body) => return Ok(Some(Event { id, body })),
+                None => self.settle(&id, reading.receipt)?,
+            }
+        }
+        Ok(self.stored.first().map(|item| Event {
+            id: format!("{SENT_EVENT}{item}"),
+            body: EventBody::Sent {
+                message_id: item.clone(),
+            },
+        }))
+    }
+
+    /// Records that the host has durably handled event `id`. The client then
+    /// sends the sender's delivery receipt, if one is owed, and tells the
+    /// core to forget the event. Acknowledging an id twice is a no-op.
+    pub fn ack(&mut self, id: &str) -> Result<(), ClientError> {
+        if self.acked.contains(id) {
+            return Ok(());
+        }
+        if let Some(item) = id.strip_prefix(SENT_EVENT) {
+            if let Some(index) = self.stored.iter().position(|stored| stored == item) {
+                let item = self.stored[index].clone();
+                self.forget_outbound(&item)?;
+                self.stored.remove(index);
+                self.acked.insert(id.to_owned());
+                return Ok(());
+            }
+        }
+        let event = self
+            .snapshot()?
+            .pending_events
+            .into_iter()
+            .find(|event| event.event_id == id)
+            .ok_or_else(|| ClientError::UnknownEvent(id.to_owned()))?;
+        let reading = self.read(event)?;
+        self.settle(id, reading.receipt)
+    }
+
+    /// Marks an outbound item as stored by its relay. It stays pending in the
+    /// core, but is not deposited again, until the host acknowledges the
+    /// `Sent` event for it; a crash before that deposits it again.
+    pub(super) fn mark_stored(&mut self, item_id: &str) {
+        if !self.stored.iter().any(|stored| stored == item_id) {
+            self.stored.push(item_id.to_owned());
+        }
+    }
+
+    pub(super) fn is_stored(&self, item_id: &str) -> bool {
+        self.stored.iter().any(|stored| stored == item_id)
+    }
+
+    fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
+        self.execute_proto(
+            format!("ack-outbound:{item_id}"),
+            proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
+                outbound_item_ids: vec![item_id.to_owned()],
+                event_ids: Vec::new(),
+            }),
+        )
+    }
+
+    /// Sends the receipt (if owed) and acknowledges the core event. Both
+    /// command ids derive from the event id, so a retry after a crash
+    /// between the two is absorbed by the core instead of repeated.
+    fn settle(&mut self, id: &str, receipt: Option<(MemberId, String)>) -> Result<(), ClientError> {
+        let digest = hex::encode(Sha256::digest(id.as_bytes()));
+        if let Some((member, message_id)) = receipt {
+            let receipt_id = derived_uuid(format!("receipt:{id}").as_bytes());
+            self.execute(ClientCommand::send_direct_acknowledgement(
+                receipt_id, member, message_id,
+            )?)?;
+        }
+        self.execute_proto(
+            format!("ack-event:{digest}"),
+            proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
+                outbound_item_ids: Vec::new(),
+                event_ids: vec![id.to_owned()],
+            }),
+        )?;
+        self.acked.insert(id.to_owned());
+        Ok(())
+    }
+
+    /// Reads one core event against the directory. A first message from
+    /// someone new adds them as a message request, and an acceptance turns
+    /// an outgoing request into a contact; the directory is sealed before
+    /// the event is returned, so the host never sees a contact the directory
+    /// could lose. Reading the same event again changes nothing more.
+    fn read(&mut self, event: proto::AppEvent) -> Result<Reading, ClientError> {
+        let Some(proto::app_event::Body::DirectApplicationReceived(received)) = event.body else {
+            return Ok(Reading::NOTHING);
+        };
+        let Ok(sender) = MemberId::from_bytes(&received.sender_member_id) else {
+            return Ok(Reading::NOTHING);
+        };
+        let Some(contact) = self.sender_contact(&sender, &received.sender_contact_card)? else {
+            return Ok(Reading::NOTHING);
+        };
+        let Some(application) = received.application else {
+            return Ok(Reading::NOTHING);
+        };
+        let id = application.application_id;
+        let from = ContactRef {
+            member_id: contact.member_id.clone(),
+            name: contact.name.clone(),
+        };
+        let owed = |body| Reading {
+            body,
+            receipt: Some((sender, id.clone())),
+        };
+        use proto::direct_application::Body;
+        Ok(match application.body {
+            Some(Body::Message(message)) => owed(Some(EventBody::Message {
+                from,
+                message_id: id.clone(),
+                text: card::sanitize_message(&message.text),
+                request: contact.relationship == Relationship::IncomingRequest,
+            })),
+            Some(Body::Acknowledgement(ack)) => Reading {
+                body: Some(EventBody::Delivered {
+                    to: from,
+                    message_id: ack.message_id,
+                }),
+                receipt: None,
+            },
+            Some(Body::ContactAcceptance(_)) => {
+                if contact.relationship == Relationship::OutgoingRequest {
+                    if let Some(stored) = self.directory.find_mut(&contact.member_id) {
+                        stored.relationship = Relationship::Contact;
+                    }
+                    self.save()?;
+                }
+                owed(Some(EventBody::Accepted {
+                    by: from,
+                    acceptance_id: id.clone(),
+                }))
+            }
+            Some(Body::Reaction(reaction)) => owed(Some(activity(
+                from,
+                &id,
+                match reaction.emoji {
+                    Some(emoji) => format!("reacted {}", card::sanitize_message(&emoji)),
+                    None => "removed a reaction".into(),
+                },
+            ))),
+            Some(Body::ScreenshotNotice(_)) => {
+                owed(Some(activity(from, &id, "took a screenshot".into())))
+            }
+            Some(Body::RelayRecommendation(recommendation)) => {
+                let urls: Vec<_> = recommendation
+                    .relay_urls
+                    .into_iter()
+                    .filter(|url| card::is_valid_relay_url(url))
+                    .collect();
+                let text = format!("shared a relay: {}", urls.join(", "));
+                owed(Some(activity(from, &id, text)))
+            }
+            // Ephemeral and transport-mode toggles are phone UI state; the
+            // receipt lets the sender's status settle.
+            Some(Body::EphemeralState(_)) | Some(Body::TransportState(_)) => owed(None),
+            None => Reading::NOTHING,
+        })
+    }
+
+    /// The directory entry for a sender, adding a first-time sender from the
+    /// card on their message request.
+    fn sender_contact(
+        &mut self,
+        sender: &MemberId,
+        card_bytes: &[u8],
+    ) -> Result<Option<Contact>, ClientError> {
+        if let Some(contact) = self.find_by_member(sender) {
+            return Ok(Some(contact.clone()));
+        }
+        // Core already checked the card's member id against the sender.
+        let Ok(card) = card::verify(card_bytes) else {
+            return Ok(None);
+        };
+        if card.member_id != *sender {
+            return Ok(None);
+        }
+        let contact = Contact {
+            member_id: hex::encode(sender.as_bytes()),
+            name: card.name,
+            relays: card.relay_urls,
+            relationship: Relationship::IncomingRequest,
+            verified: false,
+        };
+        self.directory.contacts.push(contact.clone());
+        self.save()?;
+        Ok(Some(contact))
+    }
+}
+
+fn activity(from: ContactRef, id: &str, text: String) -> EventBody {
+    EventBody::Activity {
+        from,
+        activity_id: id.to_owned(),
+        text,
+    }
+}

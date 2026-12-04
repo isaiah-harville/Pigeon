@@ -45,7 +45,7 @@ async fn take(peer: &Peer, relay_url: &str, tls: Arc<ClientConfig>) -> Vec<u8> {
         _ => None,
     })
     .await;
-    let mailbox = peer.engine().mailbox_address();
+    let mailbox = peer.client().mailbox_address();
     socket
         .send(ClientFrame::subscribe(&mailbox).to_message())
         .await
@@ -56,10 +56,10 @@ async fn take(peer: &Peer, relay_url: &str, tls: Arc<ClientConfig>) -> Vec<u8> {
     })
     .await;
     let auth = {
-        let engine = peer.engine();
+        let client = peer.client();
         ClientFrame::auth(
-            &engine.public_identity(),
-            &engine.sign_relay_challenge(&nonce),
+            &client.public_identity(),
+            &client.sign_relay_challenge(&nonce),
         )
         .to_message()
     };
