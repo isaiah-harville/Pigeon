@@ -7,18 +7,20 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use ed25519_dalek::{Signer, SigningKey};
+use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use super::protocol::{
     gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
-use crate::mailbox::{register_push, verify_ownership, Service};
+use crate::mailbox::{mailbox_address, register_push, verify_ownership, Service};
 use crate::push::PushRegistry;
+use crate::signing::tests::encode_signature;
+use crate::signing::SigningKey;
 use crate::{
     app::SUBSCRIBER_CHANNEL_CAPACITY,
-    mailbox::store::{is_valid_address, Config, MAX_CIPHERTEXT_LEN, PUBKEY_LEN},
+    mailbox::store::{is_valid_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN},
 };
 
 mod delivery;
@@ -79,7 +81,7 @@ fn channel() -> (mpsc::Sender<ServerMsg>, mpsc::Receiver<ServerMsg>) {
 }
 
 fn addr(byte: u8) -> String {
-    hex::encode([byte; PUBKEY_LEN])
+    hex::encode([byte; ADDRESS_BYTES])
 }
 
 fn queue_len(state: &TestState, mailbox: &str) -> usize {

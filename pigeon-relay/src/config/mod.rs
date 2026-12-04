@@ -9,7 +9,9 @@ use std::time::Duration;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
+use crate::limits::MAX_GROUP_ITEM_BYTES;
 use crate::mailbox::store::Config as MailboxConfig;
+use crate::signing::SEED_BYTES;
 
 mod apns;
 
@@ -17,9 +19,9 @@ use self::apns::apns_config;
 pub use self::apns::{ApnsConfig, ApnsKey};
 
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
-// One MiB of opaque bytes expands below the client's two MiB JSON frame limit.
-const MAX_FETCHED_ITEM_BYTES: usize = 1024 * 1024;
-const WITHIN_ONE_MIB: &str = "must not exceed one MiB";
+const WITHIN_ONE_ITEM: &str = "must not exceed one MLS object plus its envelope (4.25 MiB)";
+const COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_MLDSA65_SEED_HEX";
+const ED25519_COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_SIGNING_SEED_HEX";
 const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 
 #[derive(Clone)]
@@ -34,7 +36,7 @@ pub struct RelayConfig {
     pub coordinator: CoordinatorConfig,
     pub apns: Option<ApnsConfig>,
     pub apns_min_interval: Duration,
-    pub coordinator_signing_seed: Option<[u8; 32]>,
+    pub coordinator_signing_seed: Option<[u8; SEED_BYTES]>,
     pub state_dir: PathBuf,
 }
 
@@ -127,7 +129,11 @@ impl RelayConfig {
                 "PIGEON_GROUP_MAX_CAPABILITIES",
                 128,
             )?,
-            max_entry_bytes: parse_usize(&mut lookup, "PIGEON_GROUP_MAX_ENTRY_BYTES", 1024 * 1024)?,
+            max_entry_bytes: parse_usize(
+                &mut lookup,
+                "PIGEON_GROUP_MAX_ENTRY_BYTES",
+                MAX_GROUP_ITEM_BYTES,
+            )?,
             max_entries_per_group: parse_usize(&mut lookup, "PIGEON_GROUP_MAX_ENTRIES", 10_000)?,
             max_total_bytes: parse_usize(
                 &mut lookup,
@@ -192,8 +198,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
             group.max_entry_bytes,
-            MAX_FETCHED_ITEM_BYTES,
-            WITHIN_ONE_MIB,
+            MAX_GROUP_ITEM_BYTES,
+            WITHIN_ONE_ITEM,
         )?;
         at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
@@ -228,7 +234,7 @@ impl RelayConfig {
             max_candidate_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
-                1024 * 1024,
+                MAX_GROUP_ITEM_BYTES,
             )?,
             max_total_bytes: parse_usize(
                 &mut lookup,
@@ -245,8 +251,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
             coordinator.max_candidate_bytes,
-            MAX_FETCHED_ITEM_BYTES,
-            WITHIN_ONE_MIB,
+            MAX_GROUP_ITEM_BYTES,
+            WITHIN_ONE_ITEM,
         )?;
         at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
@@ -270,10 +276,16 @@ impl RelayConfig {
         let apns = apns_config(&mut lookup);
         let apns_min_interval =
             Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
-        let coordinator_signing_seed = parse_seed(
-            lookup("PIGEON_COORDINATOR_SIGNING_SEED_HEX"),
-            "PIGEON_COORDINATOR_SIGNING_SEED_HEX",
-        )?;
+        if lookup(ED25519_COORDINATOR_SEED_VARIABLE).is_some() {
+            return Err(ConfigError::new(
+                ED25519_COORDINATOR_SEED_VARIABLE,
+                "holds an Ed25519 seed, which this relay no longer reads. Remove it and set \
+                 PIGEON_COORDINATOR_MLDSA65_SEED_HEX to a new seed from `openssl rand -hex 32`; \
+                 never reuse the old one",
+            ));
+        }
+        let coordinator_signing_seed =
+            parse_seed(lookup(COORDINATOR_SEED_VARIABLE), COORDINATOR_SEED_VARIABLE)?;
         let state_dir = PathBuf::from(
             lookup("PIGEON_RELAY_STATE_DIR").unwrap_or_else(|| "/var/lib/pigeon-relay".into()),
         );
@@ -330,7 +342,7 @@ fn parse_usize(
 fn parse_seed(
     value: Option<String>,
     variable: &'static str,
-) -> Result<Option<[u8; 32]>, ConfigError> {
+) -> Result<Option<[u8; SEED_BYTES]>, ConfigError> {
     let Some(value) = value else {
         return Ok(None);
     };
@@ -415,13 +427,13 @@ mod tests {
     }
 
     #[test]
-    fn fetched_item_limits_keep_single_json_frame_below_client_limit() {
+    fn group_item_limits_cannot_exceed_one_mls_object_plus_envelope() {
         for variable in [
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
         ] {
             let error = RelayConfig::from_lookup(|key| {
-                (key == variable).then(|| (1024 * 1024 + 1).to_string())
+                (key == variable).then(|| (MAX_GROUP_ITEM_BYTES + 1).to_string())
             })
             .unwrap_err();
             assert_eq!(error.variable(), variable);
@@ -429,9 +441,39 @@ mod tests {
     }
 
     #[test]
+    fn group_items_default_to_one_mls_object_plus_envelope() {
+        let config = RelayConfig::from_lookup(|_| None).unwrap();
+        assert_eq!(config.group.max_entry_bytes, MAX_GROUP_ITEM_BYTES);
+        assert_eq!(config.coordinator.max_candidate_bytes, MAX_GROUP_ITEM_BYTES);
+    }
+
+    #[test]
+    fn ed25519_coordinator_seed_variable_stops_startup_by_name() {
+        let error = RelayConfig::from_lookup(|key| {
+            (key == "PIGEON_COORDINATOR_SIGNING_SEED_HEX").then(|| "11".repeat(32))
+        })
+        .unwrap_err();
+        assert_eq!(error.variable(), "PIGEON_COORDINATOR_SIGNING_SEED_HEX");
+        assert!(error
+            .to_string()
+            .contains("PIGEON_COORDINATOR_MLDSA65_SEED_HEX"));
+    }
+
+    #[test]
+    fn coordinator_seed_must_be_32_hex_bytes() {
+        for value in ["11".repeat(31), "11".repeat(64), "zz".repeat(32)] {
+            let error = RelayConfig::from_lookup(|key| {
+                (key == "PIGEON_COORDINATOR_MLDSA65_SEED_HEX").then(|| value.clone())
+            })
+            .unwrap_err();
+            assert_eq!(error.variable(), "PIGEON_COORDINATOR_MLDSA65_SEED_HEX");
+        }
+    }
+
+    #[test]
     fn coordinator_seed_is_redacted_from_debug_output() {
         let config = RelayConfig::from_lookup(|key| {
-            (key == "PIGEON_COORDINATOR_SIGNING_SEED_HEX").then(|| "11".repeat(32))
+            (key == "PIGEON_COORDINATOR_MLDSA65_SEED_HEX").then(|| "11".repeat(32))
         })
         .unwrap();
         let debug = format!("{config:?}");

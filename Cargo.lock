@@ -2304,10 +2304,11 @@ version = "0.5.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "ed25519-dalek",
  "futures-util",
  "hex",
  "jsonwebtoken",
+ "ml-dsa",
+ "pigeon-core",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",

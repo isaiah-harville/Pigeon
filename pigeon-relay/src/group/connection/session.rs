@@ -375,11 +375,11 @@ pub(super) async fn handle_socket(socket: WebSocket, state: ConnectionState) {
                 }
             }
             GroupClientMsg::CoordinatorKey => {
-                let public_key = state.coordinator.store.lock().unwrap().verifying_key();
+                let public_key = state.coordinator.store.lock().unwrap().public_key();
                 reply(
                     &tx,
                     GroupServerMsg::CoordinatorKey {
-                        public_key: hex::encode(public_key.to_bytes()),
+                        public_key: hex::encode(public_key.as_bytes()),
                     },
                 );
             }

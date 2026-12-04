@@ -5,9 +5,10 @@ use serde::Serialize;
 
 use super::ConnectionState;
 use crate::coordinator::protocol::CandidateWire;
-use crate::group::protocol::{GroupEntryWire, GroupServerMsg, MAX_GROUP_FRAME_BYTES};
+use crate::group::protocol::{GroupEntryWire, GroupServerMsg};
 use crate::group::store::{GroupCapability, Store};
 use crate::group::Subscriber;
+use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push;
 
 pub(super) fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 32]) {
@@ -160,6 +161,8 @@ mod tests {
     use super::*;
     use crate::group::store::{CapabilityRegistration, Config, GroupRegistration};
     use crate::group::tests::{open_store, temp_store};
+    use crate::limits::MAX_GROUP_ITEM_BYTES;
+    use crate::signing::tests::test_key;
 
     #[test]
     fn group_pages_at_512_entries_and_within_encoded_frame_limit() {
@@ -180,7 +183,7 @@ mod tests {
         let entries = (1..=3)
             .map(|sequence| GroupEntryWire {
                 sequence,
-                ciphertext: B64.encode(vec![0_u8; 600_000]),
+                ciphertext: B64.encode(vec![0_u8; 2_000_000]),
                 timestamp: 1,
             })
             .collect();
@@ -196,7 +199,7 @@ mod tests {
     fn group_page_includes_one_maximum_sized_entry() {
         let page = batch_entries(vec![GroupEntryWire {
             sequence: u64::MAX,
-            ciphertext: B64.encode(vec![0_u8; 1024 * 1024]),
+            ciphertext: B64.encode(vec![0_u8; MAX_GROUP_ITEM_BYTES]),
             timestamp: u64::MAX,
         }])
         .unwrap();
@@ -216,7 +219,7 @@ mod tests {
             prior_receipt_hash: "b".repeat(64),
             claimed_base_epoch: 1,
             entry_hash: "c".repeat(64),
-            signature: "d".repeat(88),
+            signature: "d".repeat(4412),
         };
         let candidates = (0..513)
             .map(|_| CandidateWire {
@@ -235,7 +238,7 @@ mod tests {
         let candidates = (0..3)
             .map(|_| CandidateWire {
                 receipt: receipt.clone(),
-                candidate: B64.encode(vec![1_u8; 600_000]),
+                candidate: B64.encode(vec![1_u8; 2_000_000]),
                 timestamp: 1,
             })
             .collect();
@@ -248,7 +251,7 @@ mod tests {
 
         let page = batch_candidates(vec![CandidateWire {
             receipt,
-            candidate: B64.encode(vec![1_u8; 1024 * 1024]),
+            candidate: B64.encode(vec![1_u8; MAX_GROUP_ITEM_BYTES]),
             timestamp: u64::MAX,
         }])
         .unwrap();
@@ -274,11 +277,11 @@ mod tests {
         let registration = GroupRegistration {
             coordination_id: [9; 32],
             authorization_generation: 0,
-            permanent_controller_public_key: [1; 32],
+            permanent_controller_public_key: test_key(1),
             capabilities: (1..=3)
                 .map(|id| CapabilityRegistration {
                     capability_id: [id; 32],
-                    public_key: [id; 32],
+                    public_key: test_key(id),
                     can_append: true,
                     can_read: true,
                     can_control: id == 1,
@@ -305,7 +308,7 @@ mod tests {
         let replacements = vec![
             CapabilityRegistration {
                 capability_id: [11; 32],
-                public_key: [1; 32],
+                public_key: test_key(1),
                 can_append: true,
                 can_read: true,
                 can_control: true,
@@ -319,14 +322,14 @@ mod tests {
             },
             CapabilityRegistration {
                 capability_id: [14; 32],
-                public_key: [4; 32],
+                public_key: test_key(4),
                 can_append: true,
                 can_read: true,
                 can_control: false,
             },
         ];
         store
-            .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+            .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
             .unwrap();
         wake_authorized_subscribers(&store, &mut subscribers);
         assert!(removed_rx.try_recv().is_err());
@@ -354,11 +357,11 @@ mod tests {
                 GroupRegistration {
                     coordination_id: [7; 32],
                     authorization_generation: 0,
-                    permanent_controller_public_key: [1; 32],
+                    permanent_controller_public_key: test_key(1),
                     capabilities: (1..=3)
                         .map(|id| CapabilityRegistration {
                             capability_id: [id; 32],
-                            public_key: [id; 32],
+                            public_key: test_key(id),
                             can_append: true,
                             can_read: true,
                             can_control: id == 1,
@@ -391,11 +394,11 @@ mod tests {
                 GroupRegistration {
                     coordination_id: [7; 32],
                     authorization_generation: 0,
-                    permanent_controller_public_key: [1; 32],
+                    permanent_controller_public_key: test_key(1),
                     capabilities: (1..=3)
                         .map(|id| CapabilityRegistration {
                             capability_id: [id; 32],
-                            public_key: [id; 32],
+                            public_key: test_key(id),
                             can_append: true,
                             can_read: true,
                             can_control: id == 1,

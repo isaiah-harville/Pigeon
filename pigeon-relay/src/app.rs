@@ -13,6 +13,7 @@ use crate::clock::now;
 use crate::config::RelayConfig;
 use crate::durable::{self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal};
 use crate::push::{ApnsGateway, PushRegistry};
+use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
 use crate::{coordinator, group, invite, mailbox};
@@ -39,10 +40,12 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
     }
 
     durable::prepare_data_dir(&config.state_dir)?;
+    if let Some(report) = durable::post_quantum_cutover(&config.state_dir)? {
+        eprintln!("{report}");
+    }
     let signer = coordinator_signer(config.coordinator_signing_seed);
     let group_journal = GroupJournal::open(&config.state_dir)?;
-    let coordinator_journal =
-        CoordinatorJournal::open(&config.state_dir, signer.verifying_key().to_bytes())?;
+    let coordinator_journal = CoordinatorJournal::open(&config.state_dir, &signer.public_key())?;
     let (mailbox, first_id) = mailbox::Service::durable(
         config.mailbox,
         MailboxJournal::open(&config.state_dir)?,
@@ -98,20 +101,20 @@ pub async fn expiry_loop(state: AppState) {
     }
 }
 
-fn coordinator_signer(seed: Option<[u8; 32]>) -> ed25519_dalek::SigningKey {
+fn coordinator_signer(seed: Option<[u8; SEED_BYTES]>) -> SigningKey {
     if let Some(seed) = seed {
-        return ed25519_dalek::SigningKey::from_bytes(&seed);
+        return SigningKey::from_seed(&seed);
     }
     #[cfg(not(debug_assertions))]
-    panic!("PIGEON_COORDINATOR_SIGNING_SEED_HEX is required in release builds");
+    panic!("PIGEON_COORDINATOR_MLDSA65_SEED_HEX is required in release builds");
 
     #[cfg(debug_assertions)]
     {
         use rand::RngCore;
 
-        let mut seed = [0_u8; 32];
+        let mut seed = [0_u8; SEED_BYTES];
         rand::thread_rng().fill_bytes(&mut seed);
-        ed25519_dalek::SigningKey::from_bytes(&seed)
+        SigningKey::from_seed(&seed)
     }
 }
 

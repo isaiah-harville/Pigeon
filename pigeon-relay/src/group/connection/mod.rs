@@ -11,10 +11,10 @@ use axum::http::HeaderMap;
 use axum::response::IntoResponse;
 
 use self::session::handle_socket;
-use super::protocol::MAX_GROUP_FRAME_BYTES;
 use super::Service;
 use crate::app::AppState;
 use crate::coordinator;
+use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push::PushRegistry;
 use crate::socket::SocketLimits;
 

@@ -14,7 +14,7 @@ use base64::Engine;
 use rand::RngCore;
 
 use super::protocol::{gate_protocol_message, ClientMsg, ProtocolGate, ServerMsg};
-use super::store::{parse_address, PUBKEY_LEN};
+use super::store::{parse_address, ADDRESS_BYTES};
 use super::{is_valid_request_id, register_push, send_error, verify_ownership, Service};
 use crate::app::AppState;
 use crate::invite;
@@ -48,7 +48,7 @@ impl FromRef<AppState> for ConnectionState {
 /// when the subscribe request is validated.
 struct Subscription {
     mailbox: String,
-    address: [u8; PUBKEY_LEN],
+    address: [u8; ADDRESS_BYTES],
     invite: bool,
 }
 
@@ -80,7 +80,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
     let mut pending_challenge: Option<PendingChallenge> = None;
     let mut authenticated: Option<Subscription> = None;
     let mut negotiated = false;
-    let mut selected_version = 0;
 
     while let Some(text) = socket.next_text(authenticated.is_some()).await {
         let Ok(cmsg) = serde_json::from_str::<ClientMsg>(&text) else {
@@ -90,12 +89,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
 
         let cmsg = match gate_protocol_message(cmsg, &mut negotiated) {
             ProtocolGate::Reply(response) => {
-                if let ServerMsg::Compatible {
-                    protocol_version, ..
-                } = &response
-                {
-                    selected_version = *protocol_version;
-                }
                 let _ = tx.try_send(response);
                 continue;
             }
@@ -127,10 +120,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                     send_error(&tx, "invite publish rate exceeded", request_id);
                     continue;
                 }
-                if selected_version < 3 {
-                    send_error(&tx, "protocol version 3 required", request_id);
-                    continue;
-                }
                 if !is_valid_request_id(request_id.as_deref()) {
                     send_error(&tx, "invalid request id", None);
                     continue;
@@ -156,10 +145,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
             }
             ClientMsg::Subscribe { mailbox } | ClientMsg::InviteSubscribe { mailbox } => {
                 let invite = is_invite_subscribe;
-                if invite && selected_version < 3 {
-                    send_error(&tx, "protocol version 3 required", None);
-                    continue;
-                }
                 let Some(address) = parse_address(&mailbox) else {
                     send_error(&tx, "invalid mailbox", None);
                     continue;
@@ -178,7 +163,10 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                     nonce,
                 });
             }
-            ClientMsg::Auth { signature } => {
+            ClientMsg::Auth {
+                public_key,
+                signature,
+            } => {
                 let Some(PendingChallenge {
                     subscription,
                     nonce,
@@ -187,7 +175,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                     send_error(&tx, "subscribe first", None);
                     continue;
                 };
-                if !verify_ownership(&subscription.mailbox, &nonce, &signature) {
+                if !verify_ownership(&subscription.address, &public_key, &nonce, &signature) {
                     send_error(&tx, "authentication failed", None);
                     continue;
                 }

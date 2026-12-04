@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Mailbox JSON frames exchanged over the WebSocket at `/ws`.
-//! Addresses are hex Ed25519 public keys; ciphertext blobs are base64 and the
-//! relay never decodes them.
+//! Addresses are hex SHA-256 digests of the owner's ML-DSA-65 public key (see
+//! `mailbox_address`); ciphertext blobs are base64 and the relay never decodes
+//! them.
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_MIN_VERSION: u32 = 2;
-pub const PROTOCOL_MAX_VERSION: u32 = 3;
+pub const PROTOCOL_MIN_VERSION: u32 = 4;
+pub const PROTOCOL_MAX_VERSION: u32 = 4;
 pub const RELAY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn select_protocol(client_min: u32, client_max: u32) -> Option<u32> {
@@ -70,27 +71,31 @@ pub enum ClientMsg {
         min_protocol_version: u32,
         max_protocol_version: u32,
     },
-    /// Deposit ciphertext for `recipient` (hex Ed25519 public key). The sender
+    /// Deposit ciphertext for `recipient` (hex mailbox address). The sender
     /// is anonymous to the relay; no authentication is required to publish.
     Publish {
         recipient: String,
         ciphertext: String,
         request_id: Option<String>,
     },
-    /// Durable encrypted request to a shareable invite inbox (protocol v3).
+    /// Durable encrypted request to a shareable invite inbox.
     InvitePublish {
         recipient: String,
         ciphertext: String,
         request_id: Option<String>,
     },
-    /// Begin reading the mailbox for `mailbox` (hex Ed25519 public key). The
+    /// Begin reading the mailbox for `mailbox` (hex mailbox address). The
     /// relay replies with a `challenge` the client must sign to prove ownership.
     Subscribe { mailbox: String },
-    /// Authenticate and read a durable invite inbox (protocol v3).
+    /// Authenticate and read a durable invite inbox.
     InviteSubscribe { mailbox: String },
-    /// Prove ownership of the just-subscribed mailbox by signing the challenge
-    /// nonce with the mailbox's Ed25519 private key (signature base64).
-    Auth { signature: String },
+    /// Prove ownership of the just-subscribed mailbox: the ML-DSA-65 public key
+    /// whose address it is (hex) and its signature over the challenge nonce
+    /// (base64).
+    Auth {
+        public_key: String,
+        signature: String,
+    },
     /// Acknowledge an `envelope`, deleting it from the mailbox.
     Ack { id: String },
     /// Register an APNs device token (hex) for content-free wake-up pushes.
