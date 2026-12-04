@@ -237,6 +237,11 @@ pub(super) fn decode_checkpoint(
             .consumed_pairwise_envelope_hashes
             .iter()
             .any(|hash| hash.len() != 32)
+        || state.blocked_pairwise_members.len() > crate::wire::MAX_BLOCKED_PAIRWISE_MEMBERS
+        || state
+            .blocked_pairwise_members
+            .iter()
+            .any(|member| member.len() != MEMBER_ID_BYTES)
         || state.retired_pairwise_peers.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
             .retired_pairwise_peers

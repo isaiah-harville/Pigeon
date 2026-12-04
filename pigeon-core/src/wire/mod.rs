@@ -281,6 +281,11 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::InvalidKey);
             }
         }
+        proto::client_command::Body::UnblockPairwiseContact(unblock) => {
+            if unblock.member_id.len() != MEMBER_ID_BYTES {
+                return Err(Error::InvalidKey);
+            }
+        }
         proto::client_command::Body::SendPairwiseControl(send) => {
             if send.recipient_identity.len() != IDENTITY_KEY_BYTES {
                 return Err(Error::InvalidKey);

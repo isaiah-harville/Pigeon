@@ -131,3 +131,62 @@ fn a_replayed_welcome_is_refused() {
     );
     assert!(!contact(&alice, member(2)).established);
 }
+
+#[test]
+fn a_blocked_member_cannot_reopen_a_chat_until_unblocked() {
+    let (mut alice, mut bob) = chatting();
+    bob.execute(ClientCommand::block_pairwise_contact("bob-blocks-alice", member(1)).unwrap())
+        .unwrap();
+    remove(&mut alice, "alice-removes-bob", 2);
+    let key_package = envelopes(&register(
+        &mut alice,
+        "alice-re-adds-bob",
+        card(&bob, "Bob"),
+        wire_proto::PairwiseRelationship::Contact,
+    ));
+    assert!(pump(&mut bob, "bob-drops", &key_package).is_empty());
+    assert!(
+        !common::snapshot(&bob)
+            .pairwise_contacts
+            .iter()
+            .any(|contact| contact.member_id == member(1).as_bytes()),
+        "a blocked member's KeyPackage opens no chat and no request"
+    );
+
+    bob.execute(ClientCommand::unblock_pairwise_contact("bob-unblocks-alice", member(1)).unwrap())
+        .unwrap();
+    remove(&mut alice, "alice-removes-bob-again", 2);
+    let key_package = envelopes(&register(
+        &mut alice,
+        "alice-retries",
+        card(&bob, "Bob"),
+        wire_proto::PairwiseRelationship::Contact,
+    ));
+    let welcome = pump(&mut bob, "bob-accepts", &key_package);
+    assert_eq!(
+        welcome.len(),
+        1,
+        "an unblocked member can open a chat again"
+    );
+}
+
+#[test]
+fn adding_a_blocked_members_card_unblocks_them() {
+    let mut alice = client(1);
+    let mut bob = client(2);
+    bob.execute(ClientCommand::block_pairwise_contact("bob-blocks-alice", member(1)).unwrap())
+        .unwrap();
+    register(
+        &mut bob,
+        "bob-adds-alice",
+        card(&alice, "Alice"),
+        wire_proto::PairwiseRelationship::Contact,
+    );
+    let key_package = envelopes(&register(
+        &mut alice,
+        "alice-adds-bob",
+        card(&bob, "Bob"),
+        wire_proto::PairwiseRelationship::Contact,
+    ));
+    assert_eq!(pump(&mut bob, "bob-in", &key_package).len(), 1);
+}

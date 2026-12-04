@@ -165,20 +165,6 @@ extension SessionManager {
           PigeonSetPairwiseRelationship(memberID: memberID, relationship: relationship))))
   }
 
-  func removeCorePairwiseContact(_ memberID: Data) {
-    guard coreClient != nil else { return }
-    do {
-      try executeCore(
-        PigeonCoreCommand(
-          id: Self.coreCommandID(
-            "remove-pairwise-contact",
-            "\(memberID.hexEncoded):\(UUID().uuidString.lowercased())"),
-          body: .removePairwiseContact(memberID: memberID)))
-    } catch {
-      note(.persistenceFailed)
-    }
-  }
-
   func makeGroupRelay() -> GroupRelayTransport {
     let transport = GroupRelayTransport { [weak self] groupID, nonce in
       guard let coreClient = self?.coreClient else {

@@ -24,6 +24,8 @@ public struct PigeonCoreCommand: Equatable, Sendable {
     case sendDirectApplication(PigeonSendDirectApplication)
     case setPairwiseRelationship(PigeonSetPairwiseRelationship)
     case removePairwiseContact(memberID: Data)
+    case blockPairwiseContact(memberID: Data)
+    case unblockPairwiseContact(memberID: Data)
   }
 
   public let id: String

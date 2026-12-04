@@ -165,6 +165,32 @@ impl ClientCommand {
             command_id.into(),
             proto::client_command::Body::RemovePairwiseContact(proto::RemovePairwiseContact {
                 member_id: member.as_bytes().to_vec(),
+                block: false,
+            }),
+        )
+    }
+
+    pub fn block_pairwise_contact(
+        command_id: impl Into<String>,
+        member: MemberId,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::RemovePairwiseContact(proto::RemovePairwiseContact {
+                member_id: member.as_bytes().to_vec(),
+                block: true,
+            }),
+        )
+    }
+
+    pub fn unblock_pairwise_contact(
+        command_id: impl Into<String>,
+        member: MemberId,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::UnblockPairwiseContact(proto::UnblockPairwiseContact {
+                member_id: member.as_bytes().to_vec(),
             }),
         )
     }

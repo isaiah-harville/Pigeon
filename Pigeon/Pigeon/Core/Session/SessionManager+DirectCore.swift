@@ -56,8 +56,7 @@ extension SessionManager {
     if let index = contacts.firstIndex(where: { $0.id == event.senderMemberID }) {
       return contacts[index]
     }
-    guard !blockedContactIDs.contains(event.senderMemberID),
-      stagedIncomingRequestCount < Self.maximumIncomingRequests,
+    guard stagedIncomingRequestCount < Self.maximumIncomingRequests,
       let card = try? ContactCard(bytes: event.senderContactCard),
       card.memberID == event.senderMemberID
     else { throw PlatformError.InvalidOutput }

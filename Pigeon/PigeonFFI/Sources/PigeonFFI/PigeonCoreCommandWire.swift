@@ -81,6 +81,15 @@ extension PigeonCoreCommand {
       var body = Pigeon_Wire_V1_RemovePairwiseContact()
       body.memberID = memberID
       command.removePairwiseContact = body
+    case .blockPairwiseContact(let memberID):
+      var body = Pigeon_Wire_V1_RemovePairwiseContact()
+      body.memberID = memberID
+      body.block = true
+      command.removePairwiseContact = body
+    case .unblockPairwiseContact(let memberID):
+      var body = Pigeon_Wire_V1_UnblockPairwiseContact()
+      body.memberID = memberID
+      command.unblockPairwiseContact = body
     default:
       return false
     }

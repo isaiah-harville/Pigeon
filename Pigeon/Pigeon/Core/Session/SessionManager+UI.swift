@@ -300,7 +300,7 @@ extension SessionManager {
     if !blockedContactIDs.contains(contact.id) {
       blockedContacts.append(BlockedContact(id: contact.id, displayName: contact.displayName))
     }
-    removeCorePairwiseContact(contact.id)
+    blockCorePairwiseContact(contact.id)
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     ephemeralContactIDs.remove(contact.id)
@@ -312,6 +312,7 @@ extension SessionManager {
 
   func unblockContact(id: Data) {
     guard blockedContactIDs.contains(id) else { return }
+    unblockCorePairwiseContact(id)
     blockedContacts.removeAll { $0.id == id }
     persist()
   }

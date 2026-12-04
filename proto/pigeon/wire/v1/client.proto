@@ -34,6 +34,7 @@ message ClientCommand {
     DecideGroupInviteRequest decide_group_invite_request = 30;
     ApplyGroupInviteReply apply_group_invite_reply = 31;
     RefreshGroupInvites refresh_group_invites = 32;
+    UnblockPairwiseContact unblock_pairwise_contact = 33;
   }
 }
 
@@ -53,7 +54,15 @@ message SetPairwiseRelationship {
   PairwiseRelationship relationship = 2;
 }
 
+// Forgets a contact. With block set, the member id is also remembered so the
+// core drops their KeyPackages and never opens a chat with them again, until
+// UnblockPairwiseContact or a deliberate RegisterPairwiseContact.
 message RemovePairwiseContact {
+  bytes member_id = 1;
+  bool block = 2;
+}
+
+message UnblockPairwiseContact {
   bytes member_id = 1;
 }
 
@@ -358,6 +367,8 @@ message ClientCheckpoint {
   repeated PendingGroupInvitation pending_group_invitations = 27;
   // Removed contacts' KeyPackage floors, oldest first.
   repeated RetiredPairwisePeer retired_pairwise_peers = 28;
+  // Member ids of blocked contacts, oldest first.
+  repeated bytes blocked_pairwise_members = 29;
 }
 
 message StoredGroupInvite {

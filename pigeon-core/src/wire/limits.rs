@@ -17,6 +17,7 @@ pub(crate) const MAX_GROUP_INVITE_INTENT_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_GROUP_INVITE_CIPHERTEXT_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_GROUP_INVITE_REPLY_BYTES: usize = 32 * 1024;
 pub const MAX_INCOMING_MESSAGE_REQUESTS: usize = 50;
+pub const MAX_BLOCKED_PAIRWISE_MEMBERS: usize = 1024;
 pub const IDENTITY_KEY_BYTES: usize = crate::identity::SIGNING_PUBLIC_KEY_BYTES;
 pub const GROUP_ID_BYTES: usize = 32;
 pub const MAX_CLIENT_COMMAND_BYTES: usize = MAX_MLS_OBJECT_BYTES + 256 * 1024;
