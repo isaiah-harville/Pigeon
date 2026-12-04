@@ -27,7 +27,7 @@
   <text class="label" x="808" y="471" text-anchor="middle">COMMIT</text><text class="small" x="808" y="500" text-anchor="middle">Carol leaves</text>
   <rect class="later" x="830" y="192" width="308" height="216" rx="23"/>
   <text class="eyebrow" x="860" y="231">EPOCH 9</text><text class="epoch" x="860" y="269">Alice · Bob · Dana</text>
-  <text class="small" x="860" y="306">Minimum group size remains three</text>
+  <text class="small" x="860" y="306">A member can leave at any time</text>
   <rect class="denied" x="860" y="341" width="248" height="43" rx="13"/><text class="small" x="984" y="368" text-anchor="middle">Carol lacks epoch-9 secrets</text>
   <rect class="old" x="90" y="570" width="1020" height="79" rx="20"/>
   <text class="label" x="600" y="600" text-anchor="middle">WHAT THE RELAY CANNOT DO</text>

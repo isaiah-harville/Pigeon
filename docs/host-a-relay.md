@@ -176,9 +176,12 @@ Clients require `wss://`, so the proxy must upgrade WebSocket connections and
 serve a valid certificate. Point it at `http://127.0.0.1:8080`.
 
 The proxy must also negotiate the post-quantum TLS key exchange
-`X25519MLKEM768` (TLS 1.3). Pigeon clients offer no other group, so a proxy
-without it fails every handshake, and the terminal client reports
-`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`. Caddy 2.10 or
+`X25519MLKEM768` (TLS 1.3). The terminal client offers no other group, so a
+proxy without it fails every terminal client handshake with
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`. The iOS app
+uses the system TLS stack, which also offers classical groups, so without the
+hybrid group its relay connections fall back to classical TLS. Message content
+is end-to-end encrypted either way. Caddy 2.10 or
 newer, or any server built with Go 1.24 or newer, negotiates it by default.
 nginx needs OpenSSL 3.5 or newer and the group named in its configuration, as
 below.

@@ -13,8 +13,8 @@ In-range, messages can travel end-to-end encrypted over a local **Bluetooth Low
 Energy mesh**. For peers who are **out of local range and on different
 networks** (e.g. cellular), Pigeon can deliver the same end-to-end ciphertext
 over the internet through a **zero-knowledge relay** — a self-hostable mailbox
-that stores and forwards ciphertext addressed by public key and **never sees
-plaintext**.
+that stores and forwards ciphertext addressed by a digest of the recipient's
+public key and **never sees plaintext**.
 
 Local mesh and federated relay delivery are transport options, not different
 trust models. Relays learn connection metadata (endpoints, timing,
@@ -80,8 +80,8 @@ device; there is nothing to register with a central Pigeon service.
 │   MLS suite 0x0051 (OpenMLS) for 1:1 and group   │
 │   chats · root binding in every leaf             │
 ├──────────────────────────────────────────────┤
-│ Identity (app)  Ed25519 key in Keychain,         │
-│                 fingerprint, safety number       │
+│ Identity (app)  ML-DSA-65 root seed in Keychain, │
+│                 member id, safety number         │
 └──────────────────────────────────────────────┘
 ```
 
@@ -93,9 +93,9 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
 
 ## 4. Identity & Trust
 
-- Each device generates a long-term **Ed25519** identity key pair on first
-  launch (`Curve25519.Signing` via CryptoKit).
-- The private key is stored in the **Keychain**, always `…ThisDeviceOnly`:
+- Each device generates a long-term **ML-DSA-65** root identity key on first
+  launch (CryptoKit `MLDSA65`, from a random 32-byte seed).
+- The seed is stored in the **Keychain**, always `…ThisDeviceOnly`:
   device-only, excluded from iCloud and backups. Its lock-state accessibility
   follows the **background-delivery** preference (see below).
 - **Background delivery (opt-out, on by default).** To notify the user of new
@@ -127,9 +127,11 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   class when loaded. A process that loaded them before screen lock may retain
   them in memory for durable running-process delivery; a cold locked launch
   cannot load them or mutate group cryptographic state.
-- **Secure Enclave is deliberately not used**: it supports only P-256, which is
-  incompatible with the X25519/Ed25519 stack the protocols require.
-- The public key's **SHA-256 fingerprint** is the device's address/handle.
+- **Secure Enclave is deliberately not used**: the root seed must reach the
+  Rust core, the notification service extension, and a phone-to-phone move,
+  and a Secure Enclave key cannot leave the enclave.
+- The root key's **member id** (SHA-384, below) names the device's identity. Its
+  relay **mailbox address** is a SHA-256 digest of the key (§6.1).
 - Public identities are exchanged **in person via QR code** or remotely as a
   `https://pigeonwire.app/contact` link containing the same public ContactCard. A remotely
   imported card is explicitly marked **not verified in person**. The card is
@@ -146,6 +148,14 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   number, so contacts must re-compare in person.
 - **Identity reset** generates a fresh key, irreversibly invalidating all
   existing trust relationships. This is, and must remain, user-visible.
+- **Upgrade from a classical identity.** An install from before post-quantum
+  Pigeon holds an Ed25519 root. It starts at a full-screen notice and builds no
+  services, so nothing is sent with classical keys. The notice says what is
+  erased (contacts, chats, history, groups, display name), what is kept (relay
+  list, app settings), and that contacts must add each other again and
+  recompare safety numbers. Only an explicit confirmation and device-owner
+  authentication run the reset, which also deletes the Ed25519 seeds. Old keys
+  are never reinterpreted as new ones.
 - A reinstall that loses the app container but retains the Keychain identity
   stops at a recovery screen. Starting fresh requires device-owner
   authentication, erases the old store family and scoped keys, and rotates both
@@ -153,7 +163,10 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   an existing installation from silently recreating missing core state.
 - A phone-to-phone move requires the unlocked old phone and fresh owner
   authentication. Both phones compare a 12-digit code derived from an ephemeral
-  P-256 key agreement. Directional AES-GCM frames carry the root seed, scoped
+  ML-KEM-768 key exchange (CryptoKit `MLKEM768`): the old phone sends a
+  1,184-byte encapsulation key and the new phone returns a 1,088-byte
+  ciphertext. A 65-byte P-256 hello from an older build is refused with an
+  "update both phones" message. Directional AES-GCM frames carry the root seed, scoped
   signing seeds, the live core checkpoint, contacts, and group metadata over
   nearby transport. Saved direct and group message history is excluded. The
   receiving phone stages identity seeds in ThisDeviceOnly Keychain slots and
@@ -180,7 +193,7 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
 Every chat, 1:1 or group, is an **MLS 1.0 (RFC 9420)** group run by OpenMLS
 inside `pigeon-core` on suite `0x0051`
 (`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`). A 1:1 chat is a group of exactly
-two members. Pigeon does **not** implement the key schedule, the ratchet, or
+two members. Pigeon does **not** implement the key schedule, the secret tree, or
 any primitive. It adds the root binding in each leaf (§5.2) and the rules for
 opening and replacing a 1:1 chat (§5.7). App-side at-rest storage uses Apple
 **CryptoKit**. The decision and its alternatives are in
@@ -200,9 +213,29 @@ Pigeon's own hashes:
 - **SHA-512** for the safety number (§4).
 
 App-side, via CryptoKit:
-- **ML-DSA-65** (`MLDSA65`) signatures for relay mailbox auth, with the root key.
-- **AES-256-GCM** for at-rest storage (`SecretBox`).
-- **SHA-256** for fingerprints.
+- **ML-DSA-65** (`MLDSA65`) for the root key, relay mailbox auth, group relay
+  capabilities, and retirement receipts.
+- **ML-KEM-768** (`MLKEM768`) with HKDF-SHA256 for the phone-to-phone move.
+- **AES-256-GCM** for at-rest storage (`SecretBox`) and move frames.
+- **SHA-256** for checkpoint and move-archive integrity digests.
+
+The relay mailbox address (SHA-256) and the member id (SHA-384) are computed
+in `pigeon-core` and reach the app through the FFI.
+
+Every asymmetric primitive Pigeon controls is ML-KEM-768 or ML-DSA-65, with no
+classical component ([ADR 0002](adr/0002-post-quantum-only-asymmetric-cryptography.md)).
+Two classical exceptions sit outside Pigeon's control, and neither carries
+message content:
+- **APNs provider tokens** are ES256 (P-256) JWTs, because Apple requires it.
+  Only the official relay's push gateway signs them.
+- **TLS to relays** uses the hybrid `X25519MLKEM768` group, because client TLS
+  stacks offer no ML-KEM-only group. The terminal client offers only that group;
+  the app uses the system TLS stack. Message confidentiality never depends on
+  TLS.
+
+`deny.toml` refuses a direct dependency on a classical asymmetric crate, and
+`scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and
+`P256` in Swift. Both run in `scripts/check.sh` and CI.
 
 ### 5.2 Identity binding
 A contact is named by its **member id**: SHA-384 of `"pigeon.mls.member-id.v1"`
@@ -402,7 +435,7 @@ The coordinator is untrusted for confidentiality and authorization: clients
 validate receipts, MLS commits, and policy transitions. A malicious coordinator
 can delay, drop, replay, or withhold progress, but should not be able to forge a
 valid transition or decrypt content. Control messages inside the members' 1:1
-chats carry join requests, join material, and welcomes before a new member can authenticate to
+chats carry join requests, join material, and Welcome locator notices before a new member can authenticate to
 the group mailbox. They also carry a member's signed leave proposal to current
 admins, allowing any online admin to commit the leave without owner availability.
 The core rejects signed addressed controls received outside their
@@ -485,7 +518,7 @@ Pigeon keeps the trust cost minimal:
 - The relay is a **zero-knowledge mailbox**: clients connect *outbound* (e.g.
   WebSocket), upload ciphertext **addressed by a digest of the recipient's public
   key**, and the relay stores-and-forwards it. It is just another `Transport` carrying the same
-  ratchet ciphertext — **it cannot read messages**, and confidentiality,
+  MLS ciphertext — **it cannot read messages**, and confidentiality,
   authentication, integrity, forward secrecy, and the safety-number trust check
   are all unchanged and enforced end-to-end below it.
 - It is **on by default, user-controllable**, and **self-hostable** (run your own; a homelab/Kubernetes or

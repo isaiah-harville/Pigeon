@@ -15,16 +15,20 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 - **Remote delivery:** a self-hostable, federated, zero-knowledge relay is on by
   default and can be turned off. Relays are never trusted for confidentiality,
   authentication, or integrity.
-- **Crypto:** pairwise chats use Olm through the audited `vodozemac` crate in
-  the Rust `pigeon-core`, with Pigeon's own Ed25519 identity binding on top.
-  Group chats use MLS (RFC 9420) through OpenMLS in the same core. libsignal was
-  rejected because its AGPL license conflicts with App Store distribution and
-  its design is coupled to Signal's servers. A Rust core keeps the protocol
+- **Crypto:** every asymmetric primitive is post-quantum only: ML-KEM-768 and
+  ML-DSA-65 ([ADR 0002](adr/0002-post-quantum-only-asymmetric-cryptography.md)).
+  Every chat, 1:1 or group, is an MLS (RFC 9420) group on suite `0x0051`,
+  through OpenMLS in the Rust `pigeon-core`
+  ([ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md)).
+  libsignal was rejected because its AGPL license conflicts with App Store
+  distribution, its design is coupled to Signal's servers, and its identity
+  signatures stay classical. A Rust core keeps the protocol
   portable across clients, and the app reaches it through a UniFFI bridge.
 - **Storage:** history is encrypted at rest under a key gated by biometrics or
   the passcode. Each chat can switch to ephemeral mode, which stores nothing.
-- **Identity:** an on-device Ed25519 root identity key signs Olm's Curve25519
-  identity key. There are no accounts or phone numbers. Trust comes from an
+- **Identity:** an on-device ML-DSA-65 root key, named by its SHA-384 member
+  id, signs each of the member's MLS leaf keys. There are no accounts or phone
+  numbers. Trust comes from an
   in-person QR exchange and a safety-number comparison.
 - **Mesh:** framing, dedup and TTL flood routing, BLE fragmentation, and the
   session envelope live in the shared Rust `pigeon-mesh` crate. It carries
@@ -33,6 +37,11 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 ## In progress
 
+- **Post-quantum release checks on devices.** Two-phone pairing by QR,
+  locked-device delivery on all three paths, BLE delivery time, notification
+  extension memory, and ML-DSA-65 time on an iPhone are measured only in tests
+  or on a Mac so far. The open items are listed in
+  [the migration plan](design/post-quantum-migration-plan.md).
 - **Release validation for groups and identity move.** Physical multi-device,
   invite-link, two-phone interruption, and locked-delivery checks remain release
   gates.
@@ -45,7 +54,7 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 
 - **Relay metadata minimization.** Sealed-sender addressing, padding, and
   optional Tor routing so the relay sees as little as possible (audit items
-  12–16).
+  16–20).
 - **External security audit.** Required before any claim that Pigeon is secure.
 
 ## Horizon
@@ -66,12 +75,17 @@ cover traffic are the planned mitigations.
 
 ## Tracked gaps
 
-- **Pairwise session loss.** If one side loses its pairwise state while keeping
-  its identity, or removes and re-adds the contact, its next message opens a
-  fresh session that replaces the peer's old one. Messages the peer sent on the
-  old session in between are lost and show as undelivered. Dropped session IDs
-  are kept so replays cannot reopen them, but only the newest 1,024. See
-  [ADR 0001](adr/0001-fresh-pairwise-session-replaces-a-confirmed-one.md).
+- **1:1 chat replacement loses in-flight messages.** If one side loses its chat
+  state while keeping its identity, or removes and re-adds the contact, it sends
+  a fresh KeyPackage and the other side replaces the chat. Messages sent on the
+  old chat in between are lost and show as undelivered. Removed peers' issue
+  times are kept so replays cannot reopen a chat, but only the newest 1,024. See
+  [ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
+- **No post-compromise healing in a 1:1 chat.** A 1:1 chat never commits after
+  it opens, so it heals only when it is replaced.
+- **Provisional MLS code points and an unaudited `ml-dsa`.** A different suite
+  value in the final RFC is another clean break. See
+  [SECURITY_REVIEW.md](SECURITY_REVIEW.md#audit-scope-post-quantum-release).
 - **Two BLE links per pair.** Two dual-role devices form two
   central-to-peripheral links, so each message crosses BLE twice. Mesh dedup
   drops the duplicate, so this costs efficiency, not correctness.
