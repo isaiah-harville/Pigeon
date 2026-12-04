@@ -33,8 +33,6 @@ struct IdentityMoveArchive: Codable {
       withoutHistory.messages.removeAll()
       return withoutHistory
     }
-    state.olmAccountPickle = nil
-    state.olmFallbackKey = nil
     self.formatVersion = Self.version
     self.transferID = transferID
     self.rootSeed = rootSeed
@@ -71,7 +69,6 @@ struct IdentityMoveArchive: Codable {
       checkpoint.bytes.count <= 64 * 1024 * 1024,
       appState.conversations.isEmpty,
       appState.groupConversations.values.allSatisfy(\.messages.isEmpty),
-      appState.olmAccountPickle == nil, appState.olmFallbackKey == nil,
       scopedKeySeeds.allSatisfy({ account, seed in
         CoreIdentityProvider.isScopedIdentityAccount(account) && seed.count == 32
       }),

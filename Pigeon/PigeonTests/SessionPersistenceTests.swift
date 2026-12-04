@@ -60,6 +60,25 @@ final class SessionPersistenceTests: XCTestCase {
     XCTAssertThrowsError(try SessionPersistence().attach(store))
   }
 
+  func testAStoreSavedWithRetiredOlmFieldsStillLoadsAndDropsThemOnSave() throws {
+    struct RetiredState: Encodable {
+      let myName = "Alice"
+      let olmAccountPickle = Data("account".utf8)
+      let olmFallbackKey = Data(repeating: 3, count: 32)
+    }
+    let store = freshStore()
+    defer { wipeStoreFamily(store) }
+    XCTAssertTrue(store.save(RetiredState()))
+
+    let loaded = try XCTUnwrap(store.load(PersistedState.self))
+    XCTAssertEqual(loaded.myName, "Alice")
+
+    let resaved = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(loaded)) as? [String: Any])
+    XCTAssertNil(resaved["olmAccountPickle"])
+    XCTAssertNil(resaved["olmFallbackKey"])
+  }
+
   func testFirstCoreOwnedSaveRetiresLegacyPairwiseBlob() throws {
     let store = freshStore()
     var crypto = PersistedCrypto()
