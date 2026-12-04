@@ -135,6 +135,7 @@ extension RelayTransport {
     case envelope(Envelope)
     case published(requestID: String)
     case error(message: String, requestID: String?)
+    case pushUnregistered
     case ignored
 
     struct Envelope: Equatable {
@@ -158,6 +159,8 @@ extension RelayTransport {
     case "published":
       guard let requestID = message["request_id"] as? String else { return .ignored }
       return .published(requestID: requestID)
+    case "ok" where message["detail"] as? String == MailboxProtocol.pushUnregisteredDetail:
+      return .pushUnregistered
     default:
       return .ignored
     }

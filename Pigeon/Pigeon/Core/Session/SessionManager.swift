@@ -93,7 +93,8 @@ final class SessionManager {
     } else {
       let connectivityEnabled = ConnectivitySettings.isEnabled
       let relay = RelayTransport(
-        mailbox: Self.mailboxOwner(identity), enabled: connectivityEnabled)
+        mailbox: Self.mailboxOwner(identity), enabled: connectivityEnabled,
+        pushStore: .standard)
       self.mesh = MeshService(
         transport: CompositeTransport([
           PeerTransport(enabled: connectivityEnabled),

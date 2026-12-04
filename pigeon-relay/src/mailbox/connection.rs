@@ -13,7 +13,9 @@ use rand::RngCore;
 
 use super::protocol::{gate_protocol_message, ClientMsg, ProtocolGate, ServerMsg};
 use super::store::{parse_address, ADDRESS_BYTES};
-use super::{is_valid_request_id, register_push, send_error, verify_ownership, Service};
+use super::{
+    is_valid_request_id, register_push, send_error, unregister_push, verify_ownership, Service,
+};
 use crate::app::AppState;
 use crate::invite;
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;
@@ -237,18 +239,15 @@ async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr
                     token,
                 );
             }
-            ClientMsg::UnregisterPush { token } => match &authenticated {
-                Some(subscription) if subscription.invite => {
-                    send_error(&tx, "invite push not supported", None);
-                }
-                Some(subscription) => {
-                    state.push.unregister(&subscription.mailbox, &token);
-                    let _ = tx.try_send(ServerMsg::Ok {
-                        detail: "push unregistered".into(),
-                    });
-                }
-                None => send_error(&tx, "not authenticated", None),
-            },
+            ClientMsg::UnregisterPush { token } => {
+                unregister_push(
+                    &state.push,
+                    &tx,
+                    authenticated.as_ref().map(|s| s.mailbox.as_str()),
+                    authenticated.as_ref().is_some_and(|s| s.invite),
+                    &token,
+                );
+            }
             ClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),
         }
     }

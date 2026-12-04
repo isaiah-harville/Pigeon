@@ -222,6 +222,32 @@ pub fn register_push(
     });
 }
 
+/// Answers every authenticated pairwise `unregister_push` with the same `ok`,
+/// whether or not the token was registered and whether or not this relay has a
+/// push gateway. Clients keep a removal pending until they read this reply.
+pub fn unregister_push(
+    push_registry: &PushRegistry,
+    tx: &mpsc::Sender<ServerMsg>,
+    authed_mailbox: Option<&str>,
+    invite_mailbox: bool,
+    token: &str,
+) {
+    let Some(mailbox) = authed_mailbox else {
+        send_error(tx, "not authenticated", None);
+        return;
+    };
+    if invite_mailbox {
+        send_error(tx, "invite push not supported", None);
+        return;
+    }
+    push_registry.unregister(mailbox, token);
+    let _ = tx.try_send(ServerMsg::Ok {
+        detail: PUSH_UNREGISTERED.into(),
+    });
+}
+
+pub const PUSH_UNREGISTERED: &str = "push unregistered";
+
 pub const MAILBOX_ADDRESS_DOMAIN: &[u8] = b"pigeon/mailbox-address/v1";
 
 /// A mailbox address: SHA-256 over the domain and the owner's ML-DSA-65 public

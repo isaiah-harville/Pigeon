@@ -45,6 +45,29 @@ fn invite_mailbox_cannot_register_a_device_token() {
 }
 
 #[test]
+fn unregister_push_acknowledges_every_repeat_even_without_a_gateway() {
+    let st = state(3600, 100);
+    let (tx, mut rx) = channel();
+    for _ in 0..2 {
+        unregister_push(&st.push, &tx, Some(&addr(1)), false, "aabbccdd");
+        match rx.try_recv().unwrap() {
+            ServerMsg::Ok { detail } => assert_eq!(detail, PUSH_UNREGISTERED),
+            other => panic!("expected an Ok reply, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn unregister_push_requires_a_pairwise_authenticated_mailbox() {
+    let st = state(3600, 100);
+    let (tx, mut rx) = channel();
+    unregister_push(&st.push, &tx, None, false, "aabbccdd");
+    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
+    unregister_push(&st.push, &tx, Some(&addr(1)), true, "aabbccdd");
+    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
+}
+
+#[test]
 fn pairwise_mailbox_limits_concurrent_backlog_readers() {
     let st = state(3600, 100);
     let address = addr(1);

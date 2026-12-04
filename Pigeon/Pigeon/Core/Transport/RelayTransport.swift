@@ -42,9 +42,11 @@ final class RelayTransport: Transport {
 
   /// Sent only to our own authenticated relays, which already know our mailbox,
   /// never to publish-only contact relays. Relays without a push gateway reply
-  /// with an error that is ignored.
-  var pushToken: String?
+  /// to a registration with an error that is ignored.
+  var pushToken: String? { pushRegistrations.current }
+  var pushRegistrations: PushRegistrations
   private(set) var isEnabled: Bool
+  @ObservationIgnored let pushStore: PushRegistrationStore
 
   var myRelays: [URL] = []
 
@@ -68,6 +70,9 @@ final class RelayTransport: Transport {
     var socket: URLSessionWebSocketTask?
     var task: Task<Void, Never>?
     var ready = false
+    /// Tokens whose `unregister_push` this socket sent and the relay has not
+    /// yet answered. The relay answers frames in order.
+    var unansweredPushRemovals: [String] = []
     init(authenticate: Bool) { self.authenticate = authenticate }
   }
 
@@ -79,8 +84,10 @@ final class RelayTransport: Transport {
     let sign: (Data) -> Data?
   }
 
-  init(mailbox: MailboxOwner?, enabled: Bool) {
+  init(mailbox: MailboxOwner?, enabled: Bool, pushStore: PushRegistrationStore) {
     self.mailbox = mailbox
+    self.pushStore = pushStore
+    pushRegistrations = pushStore.load()
     isEnabled = enabled
     startPathMonitor()
   }
@@ -190,7 +197,10 @@ extension RelayTransport {
     try await negotiateProtocol(with: socket)
     markCompatible(url)
 
-    if connection.authenticate { try await authenticate(socket) }
+    if connection.authenticate {
+      try await authenticate(socket)
+      syncPushRegistration(over: connection, socket: socket, relay: url)
+    }
 
     connection.ready = true
     refreshLinkState()
@@ -206,22 +216,27 @@ extension RelayTransport {
       case .envelope(let envelope):
         consume(envelope, from: url, over: socket)
       case .published(let requestID):
-        if pendingDeposits.acknowledge(requestID: requestID) {
-          unconfirmedDepositCount = pendingDeposits.count
-          if pendingDeposits.isEmpty {
-            depositRetryTask?.cancel()
-            depositRetryTask = nil
-          }
-        }
+        confirmDeposit(requestID: requestID)
       case .error(_, let requestID):
         if let requestID,
           pendingDeposits.deposits.contains(where: { $0.requestID == requestID })
         {
           scheduleDepositRetry()
         }
+      case .pushUnregistered:
+        confirmPushRemoval(over: connection, relay: url)
       case .ignored:
         break
       }
+    }
+  }
+
+  private func confirmDeposit(requestID: String) {
+    guard pendingDeposits.acknowledge(requestID: requestID) else { return }
+    unconfirmedDepositCount = pendingDeposits.count
+    if pendingDeposits.isEmpty {
+      depositRetryTask?.cancel()
+      depositRetryTask = nil
     }
   }
 
@@ -251,9 +266,6 @@ extension RelayTransport {
     send(socket, auth)
     let result = try await receive(socket)
     guard result["type"] as? String == "ok" else { throw RelayError.handshake }
-    if let token = pushToken {
-      send(socket, MailboxProtocol.registerPushFrame(token: token))
-    }
   }
 
   /// Queues `object` on `socket` behind any earlier write to it. A failed

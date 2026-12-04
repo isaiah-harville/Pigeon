@@ -34,6 +34,7 @@ final class LiveRelayTests: XCTestCase {
     stores.forEach(wipeStoreFamily)
     stores = []
     guard relayURL != nil else { return }
+    PushRegistrationStore.standard.save(PushRegistrations())
     UserDefaults.standard.set(savedRelayURLs, forKey: "pigeon.relay.urls")
     UserDefaults.standard.set(savedDisabledRelays, forKey: "pigeon.relay.disabled")
   }
@@ -75,6 +76,24 @@ final class LiveRelayTests: XCTestCase {
     b.relay?.setEnabled(true)
     try await waitUntil("Bob collects the message the relay held") {
       self.texts(b, from: a).contains("while Bob is away")
+    }
+  }
+
+  func testAPushOptOutMadeWhileTheRelayIsUnreachableReachesItOnReconnect() async throws {
+    let a = try launch("Alice")
+    let relay = try XCTUnwrap(a.relay)
+    try await waitUntil("the mailbox authenticates") { relay.linkState == .online }
+    relay.setPushToken(String(repeating: "a1", count: 32))
+
+    relay.setEnabled(false)
+    relay.setPushToken(nil)
+    XCTAssertEqual(
+      PushRegistrationStore.standard.load().removals(pendingAt: relayURL),
+      [String(repeating: "a1", count: 32)])
+
+    relay.setEnabled(true)
+    try await waitUntil("the relay confirms the removal") {
+      PushRegistrationStore.standard.load().pendingRemovals.isEmpty
     }
   }
 

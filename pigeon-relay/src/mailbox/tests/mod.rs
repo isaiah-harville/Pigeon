@@ -15,7 +15,8 @@ use super::protocol::{
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
 use crate::mailbox::{
-    challenge_transcript, mailbox_address, register_push, verify_ownership, Service,
+    challenge_transcript, mailbox_address, register_push, unregister_push, verify_ownership,
+    Service, PUSH_UNREGISTERED,
 };
 use crate::push::PushRegistry;
 use crate::signing::tests::encode_signature;
