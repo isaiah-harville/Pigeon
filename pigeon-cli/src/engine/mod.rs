@@ -124,11 +124,7 @@ impl Engine {
     }
 
     pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), EngineError> {
-        if !relays.iter().all(|url| card::is_valid_relay_url(url)) {
-            return Err(EngineError::NotAllowed(
-                "relay URLs must be ws:// or wss://",
-            ));
-        }
+        validate_relays(&relays)?;
         self.app.relays = relays;
         self.save()
     }
@@ -309,14 +305,7 @@ impl Engine {
         }
         self.push_history(
             identity,
-            HistoryEntry {
-                id: id.to_owned(),
-                mine: false,
-                text: text.to_owned(),
-                at_ms: now_ms(),
-                delivery: None,
-                system: true,
-            },
+            HistoryEntry::system(id.to_owned(), false, text.to_owned()),
         );
     }
 
@@ -331,6 +320,16 @@ impl Engine {
         );
         self.vault.store(APP_LABEL, &bytes)?;
         Ok(())
+    }
+}
+
+pub fn validate_relays(relays: &[String]) -> Result<(), EngineError> {
+    if relays.iter().all(|url| card::is_valid_relay_url(url)) {
+        Ok(())
+    } else {
+        Err(EngineError::NotAllowed(
+            "relay URLs must start with ws:// or wss://",
+        ))
     }
 }
 
@@ -355,9 +354,4 @@ pub fn new_uuid() -> String {
         &hex[16..20],
         &hex[20..32]
     )
-}
-
-fn base64_encode(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
 }

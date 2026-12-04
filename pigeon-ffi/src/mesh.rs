@@ -8,7 +8,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use pigeon_mesh::{envelope as core_env, fragment as core_frag, packet as core_pkt};
+use pigeon_mesh::{
+    envelope as core_env, fragment as core_frag, packet as core_pkt, EnvelopeType, Fragment,
+    MeshPacket, Reception, SessionEnvelope,
+};
 
 /// Everything the mesh FFI can fail with, unifying the three `pigeon-mesh`
 /// error enums. Decoding errors are surfaced (never papered over) so the host
@@ -63,31 +66,15 @@ impl From<core_frag::FragmentationError> for MeshError {
 }
 
 /// An end-to-end mesh packet (`version ‖ ttl ‖ packetID(16) ‖ payload`).
-#[derive(uniffi::Record, Clone)]
+#[uniffi::remote(Record)]
 pub struct MeshPacket {
     pub packet_id: Vec<u8>,
     pub ttl: u8,
     pub payload: Vec<u8>,
 }
 
-impl From<core_pkt::MeshPacket> for MeshPacket {
-    fn from(p: core_pkt::MeshPacket) -> Self {
-        Self {
-            packet_id: p.packet_id,
-            ttl: p.ttl,
-            payload: p.payload,
-        }
-    }
-}
-
-impl From<MeshPacket> for core_pkt::MeshPacket {
-    fn from(p: MeshPacket) -> Self {
-        core_pkt::MeshPacket::new(p.packet_id, p.ttl, p.payload)
-    }
-}
-
 /// One BLE-sized piece of a logical message.
-#[derive(uniffi::Record, Clone)]
+#[uniffi::remote(Record)]
 pub struct Fragment {
     pub message_id: u16,
     pub index: u16,
@@ -95,68 +82,15 @@ pub struct Fragment {
     pub payload: Vec<u8>,
 }
 
-impl From<core_frag::Fragment> for Fragment {
-    fn from(f: core_frag::Fragment) -> Self {
-        Self {
-            message_id: f.message_id,
-            index: f.index,
-            count: f.count,
-            payload: f.payload,
-        }
-    }
-}
-
-impl From<Fragment> for core_frag::Fragment {
-    fn from(f: Fragment) -> Self {
-        core_frag::Fragment::new(f.message_id, f.index, f.count, f.payload)
-    }
-}
-
 /// What a [`SessionEnvelope`] carries.
-#[derive(uniffi::Enum, Clone, Copy)]
+#[uniffi::remote(Enum)]
 pub enum EnvelopeType {
-    Handshake,
-    Message,
-    RehandshakeRequest,
-    Ack,
-    Control,
-    X3dhInit,
-    Pairwise,
-    GroupMls,
-}
-
-impl From<core_env::EnvelopeType> for EnvelopeType {
-    fn from(t: core_env::EnvelopeType) -> Self {
-        match t {
-            core_env::EnvelopeType::Handshake => EnvelopeType::Handshake,
-            core_env::EnvelopeType::Message => EnvelopeType::Message,
-            core_env::EnvelopeType::RehandshakeRequest => EnvelopeType::RehandshakeRequest,
-            core_env::EnvelopeType::Ack => EnvelopeType::Ack,
-            core_env::EnvelopeType::Control => EnvelopeType::Control,
-            core_env::EnvelopeType::X3dhInit => EnvelopeType::X3dhInit,
-            core_env::EnvelopeType::Pairwise => EnvelopeType::Pairwise,
-            core_env::EnvelopeType::GroupMls => EnvelopeType::GroupMls,
-        }
-    }
-}
-
-impl From<EnvelopeType> for core_env::EnvelopeType {
-    fn from(t: EnvelopeType) -> Self {
-        match t {
-            EnvelopeType::Handshake => core_env::EnvelopeType::Handshake,
-            EnvelopeType::Message => core_env::EnvelopeType::Message,
-            EnvelopeType::RehandshakeRequest => core_env::EnvelopeType::RehandshakeRequest,
-            EnvelopeType::Ack => core_env::EnvelopeType::Ack,
-            EnvelopeType::Control => core_env::EnvelopeType::Control,
-            EnvelopeType::X3dhInit => core_env::EnvelopeType::X3dhInit,
-            EnvelopeType::Pairwise => core_env::EnvelopeType::Pairwise,
-            EnvelopeType::GroupMls => core_env::EnvelopeType::GroupMls,
-        }
-    }
+    Pairwise = 7,
+    GroupMls = 8,
 }
 
 /// An identity-addressed envelope routed inside a packet payload.
-#[derive(uniffi::Record, Clone)]
+#[uniffi::remote(Record)]
 pub struct SessionEnvelope {
     pub kind: EnvelopeType,
     pub sender: Vec<u8>,
@@ -164,26 +98,9 @@ pub struct SessionEnvelope {
     pub payload: Vec<u8>,
 }
 
-impl From<core_env::SessionEnvelope> for SessionEnvelope {
-    fn from(e: core_env::SessionEnvelope) -> Self {
-        Self {
-            kind: e.kind.into(),
-            sender: e.sender,
-            recipient: e.recipient,
-            payload: e.payload,
-        }
-    }
-}
-
-impl From<SessionEnvelope> for core_env::SessionEnvelope {
-    fn from(e: SessionEnvelope) -> Self {
-        core_env::SessionEnvelope::new(e.kind.into(), e.sender, e.recipient, e.payload)
-    }
-}
-
 /// The outcome of ingesting a packet: an optional payload to deliver locally and
 /// an optional packet to rebroadcast.
-#[derive(uniffi::Record, Clone)]
+#[uniffi::remote(Record)]
 pub struct Reception {
     pub deliver: Option<Vec<u8>>,
     pub relay: Option<MeshPacket>,
@@ -192,43 +109,43 @@ pub struct Reception {
 /// A fresh random 16-byte packet id.
 #[uniffi::export]
 pub fn mesh_packet_random_id() -> Vec<u8> {
-    core_pkt::MeshPacket::random_id()
+    MeshPacket::random_id()
 }
 
 #[uniffi::export]
 pub fn encode_mesh_packet(packet: MeshPacket) -> Vec<u8> {
-    core_pkt::MeshPacket::from(packet).encode()
+    packet.encode()
 }
 
 #[uniffi::export]
 pub fn decode_mesh_packet(data: Vec<u8>) -> Result<MeshPacket, MeshError> {
-    Ok(core_pkt::MeshPacket::decode(&data)?.into())
+    Ok(MeshPacket::decode(&data)?)
 }
 
 /// The packet to relay (one fewer hop), or `None` at the hop limit.
 #[uniffi::export]
 pub fn relay_mesh_packet(packet: MeshPacket) -> Option<MeshPacket> {
-    core_pkt::MeshPacket::from(packet).relayed().map(Into::into)
+    packet.relayed()
 }
 
 #[uniffi::export]
 pub fn encode_fragment(fragment: Fragment) -> Vec<u8> {
-    core_frag::Fragment::from(fragment).encode()
+    fragment.encode()
 }
 
 #[uniffi::export]
 pub fn decode_fragment(data: Vec<u8>) -> Result<Fragment, MeshError> {
-    Ok(core_frag::Fragment::decode(&data)?.into())
+    Ok(Fragment::decode(&data)?)
 }
 
 #[uniffi::export]
 pub fn encode_session_envelope(envelope: SessionEnvelope) -> Vec<u8> {
-    core_env::SessionEnvelope::from(envelope).encode()
+    envelope.encode()
 }
 
 #[uniffi::export]
 pub fn decode_session_envelope(data: Vec<u8>) -> Result<SessionEnvelope, MeshError> {
-    Ok(core_env::SessionEnvelope::decode(&data)?.into())
+    Ok(SessionEnvelope::decode(&data)?)
 }
 
 /// Flood-based mesh routing with duplicate suppression. Wraps the core router
@@ -248,37 +165,20 @@ impl MeshRouter {
         })
     }
 
-    /// A router with an explicit hop limit and seen-cache capacity.
-    #[uniffi::constructor]
-    pub fn with_config(default_ttl: u8, seen_capacity: u32) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Mutex::new(core_pkt::MeshRouter::new(
-                default_ttl,
-                seen_capacity as usize,
-            )),
-        })
-    }
-
     /// Wraps `payload` in a fresh, self-suppressed packet for sending.
     pub fn originate(&self, payload: Vec<u8>) -> MeshPacket {
         self.inner
             .lock()
             .expect("mesh router poisoned")
             .originate(payload)
-            .into()
     }
 
     /// Processes an inbound packet; retryable duplicates deliver locally only.
     pub fn ingest(&self, packet: MeshPacket) -> Reception {
-        let r = self
-            .inner
+        self.inner
             .lock()
             .expect("mesh router poisoned")
-            .ingest(packet.into());
-        Reception {
-            deliver: r.deliver,
-            relay: r.relay.map(Into::into),
-        }
+            .ingest(packet)
     }
 
     /// Reports whether the local consumer needs redelivery before it can ack.
@@ -315,12 +215,11 @@ impl Fragmenter {
         if max_payload_per_fragment == 0 {
             return Err(MeshError::Inconsistent);
         }
-        let frags = self
+        Ok(self
             .inner
             .lock()
             .expect("fragmenter poisoned")
-            .fragment(&message, max_payload_per_fragment as usize)?;
-        Ok(frags.into_iter().map(Into::into).collect())
+            .fragment(&message, max_payload_per_fragment as usize)?)
     }
 }
 
@@ -342,32 +241,13 @@ impl Reassembler {
         })
     }
 
-    /// A reassembler with explicit size/concurrency bounds.
-    #[uniffi::constructor]
-    pub fn with_limits(max_message_bytes: u32, max_concurrent_messages: u32) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Mutex::new(core_frag::Reassembler::new(
-                max_message_bytes as usize,
-                max_concurrent_messages as usize,
-            )),
-        })
-    }
-
     /// Feeds one fragment in; returns the whole message once complete.
     pub fn ingest(&self, fragment: Fragment) -> Result<Option<Vec<u8>>, MeshError> {
         Ok(self
             .inner
             .lock()
             .expect("reassembler poisoned")
-            .ingest(fragment.into())?)
-    }
-
-    /// Number of in-flight (incomplete) messages currently buffered.
-    pub fn pending_count(&self) -> u32 {
-        self.inner
-            .lock()
-            .expect("reassembler poisoned")
-            .pending_count() as u32
+            .ingest(fragment)?)
     }
 
     pub fn pending_bytes(&self) -> u64 {
@@ -418,7 +298,7 @@ mod tests {
 
     #[test]
     fn router_preserves_retryable_delivery_across_ffi() {
-        let router = MeshRouter::with_config(3, 8);
+        let router = MeshRouter::new();
         let inbound = MeshPacket {
             packet_id: mesh_packet_random_id(),
             ttl: 3,

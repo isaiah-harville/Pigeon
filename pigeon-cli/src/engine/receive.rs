@@ -138,14 +138,7 @@ impl Engine {
                 let text = card::sanitize_message(&message.text);
                 self.push_history(
                     &contact.identity,
-                    HistoryEntry {
-                        id: id.clone(),
-                        mine: false,
-                        text: text.clone(),
-                        at_ms: now_ms(),
-                        delivery: None,
-                        system: false,
-                    },
+                    HistoryEntry::message(id.clone(), false, text.clone(), now_ms(), None),
                 );
                 notices.push(if contact.relationship == Relationship::IncomingRequest {
                     Notice::Request {
@@ -193,20 +186,11 @@ impl Engine {
                     Some(emoji) => format!("reacted {}", card::sanitize_message(&emoji)),
                     None => "removed a reaction".into(),
                 };
-                notices.push(Notice::System {
-                    from: contact.name.clone(),
-                    text: text.clone(),
-                });
-                self.push_system(&contact.identity, &id, &text);
+                self.announce(&contact, &id, text, notices);
                 Ok(Some((contact, id)))
             }
             Some(Body::ScreenshotNotice(_)) => {
-                let text = "took a screenshot";
-                notices.push(Notice::System {
-                    from: contact.name.clone(),
-                    text: text.into(),
-                });
-                self.push_system(&contact.identity, &id, text);
+                self.announce(&contact, &id, "took a screenshot".into(), notices);
                 Ok(Some((contact, id)))
             }
             Some(Body::RelayRecommendation(recommendation)) => {
@@ -216,11 +200,7 @@ impl Engine {
                     .filter(|url| card::is_valid_relay_url(url))
                     .collect();
                 let text = format!("shared a relay: {}", urls.join(", "));
-                notices.push(Notice::System {
-                    from: contact.name.clone(),
-                    text: text.clone(),
-                });
-                self.push_system(&contact.identity, &id, &text);
+                self.announce(&contact, &id, text, notices);
                 Ok(Some((contact, id)))
             }
             // Ephemeral and transport-mode toggles are phone UI state; the
@@ -230,6 +210,14 @@ impl Engine {
             }
             None => Ok(None),
         }
+    }
+
+    fn announce(&mut self, contact: &Contact, id: &str, text: String, notices: &mut Vec<Notice>) {
+        self.push_system(&contact.identity, id, &text);
+        notices.push(Notice::System {
+            from: contact.name.clone(),
+            text,
+        });
     }
 }
 

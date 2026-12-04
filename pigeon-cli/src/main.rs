@@ -18,7 +18,7 @@ use pigeon_cli::card;
 use pigeon_cli::chat::interactive;
 use pigeon_cli::connect::{flush_outbox, start_hub, start_session};
 use pigeon_cli::display::{format_entry, print_contacts, print_event, short};
-use pigeon_cli::engine::Engine;
+use pigeon_cli::engine::{validate_relays, Engine};
 use pigeon_cli::vault::{KdfCost, Vault};
 use pigeon_cli::Result;
 
@@ -103,12 +103,13 @@ async fn main() {
 async fn run(cli: Cli) -> Result<()> {
     let home = cli.home.unwrap_or_else(default_home);
     let command = cli.command.unwrap_or(Command::Chat { contact: None });
+    // `PIGEON_PASSPHRASE` exists for scripts and tests; interactive use prompts
+    // without echo so the passphrase never lands in shell history.
+    let env_passphrase = std::env::var("PIGEON_PASSPHRASE").ok().map(Zeroizing::new);
 
     if let Command::Init { name, relays } = command {
-        if !relays.iter().all(|url| card::is_valid_relay_url(url)) {
-            return Err("relay URLs must start with ws:// or wss://".into());
-        }
-        let passphrase = new_passphrase()?;
+        validate_relays(&relays)?;
+        let passphrase = new_passphrase(env_passphrase)?;
         eprintln!("Sealing your identity (this takes a moment)…");
         let vault = Vault::create(&home, &passphrase, KdfCost::default())?;
         let engine = Engine::create(vault, &name, relays)?;
@@ -122,7 +123,7 @@ async fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
-    let passphrase = existing_passphrase()?;
+    let passphrase = existing_passphrase(env_passphrase)?;
     let engine = Engine::open(Vault::open(&home, &passphrase)?)?;
     drop(passphrase);
     let engine = Arc::new(Mutex::new(engine));
@@ -231,18 +232,16 @@ fn default_home() -> PathBuf {
         )
 }
 
-/// `PIGEON_PASSPHRASE` exists for scripts and tests; interactive use prompts
-/// without echo so the passphrase never lands in shell history.
-fn existing_passphrase() -> Result<Zeroizing<String>> {
-    if let Ok(value) = std::env::var("PIGEON_PASSPHRASE") {
-        return Ok(Zeroizing::new(value));
+fn existing_passphrase(from_env: Option<Zeroizing<String>>) -> Result<Zeroizing<String>> {
+    if let Some(value) = from_env {
+        return Ok(value);
     }
     Ok(Zeroizing::new(rpassword::prompt_password("Passphrase: ")?))
 }
 
-fn new_passphrase() -> Result<Zeroizing<String>> {
-    if let Ok(value) = std::env::var("PIGEON_PASSPHRASE") {
-        return Ok(Zeroizing::new(value));
+fn new_passphrase(from_env: Option<Zeroizing<String>>) -> Result<Zeroizing<String>> {
+    if let Some(value) = from_env {
+        return Ok(value);
     }
     let first = Zeroizing::new(rpassword::prompt_password("Choose a passphrase: ")?);
     if first.chars().count() < 8 {

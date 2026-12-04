@@ -31,12 +31,6 @@ impl std::error::Error for EnvelopeError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum EnvelopeType {
-    Handshake = 1,
-    Message = 2,
-    RehandshakeRequest = 3,
-    Ack = 4,
-    Control = 5,
-    X3dhInit = 6,
     /// Opaque pairwise ciphertext produced and consumed by `pigeon-core`.
     /// Hosts may route it but never inspect or advance its ratchet.
     Pairwise = 7,
@@ -50,12 +44,6 @@ pub enum EnvelopeType {
 impl EnvelopeType {
     pub fn from_u8(value: u8) -> Option<Self> {
         match value {
-            1 => Some(Self::Handshake),
-            2 => Some(Self::Message),
-            3 => Some(Self::RehandshakeRequest),
-            4 => Some(Self::Ack),
-            5 => Some(Self::Control),
-            6 => Some(Self::X3dhInit),
             7 => Some(Self::Pairwise),
             8 => Some(Self::GroupMls),
             _ => None,
@@ -123,65 +111,19 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_handshake() {
-        let env = SessionEnvelope::new(
-            EnvelopeType::Handshake,
-            id(0xA1),
-            id(0xB2),
-            b"e,ee,s,es".to_vec(),
-        );
-        let decoded = SessionEnvelope::decode(&env.encode()).unwrap();
-        assert_eq!(decoded, env);
-        assert_eq!(decoded.kind, EnvelopeType::Handshake);
-    }
+    fn every_envelope_type_round_trips() {
+        for (kind, wire_byte) in [(EnvelopeType::Pairwise, 7), (EnvelopeType::GroupMls, 8)] {
+            let env = SessionEnvelope::new(kind, id(0x31), id(0x42), b"opaque ciphertext".to_vec());
+            let encoded = env.encode();
 
-    #[test]
-    fn round_trip_message() {
-        let env = SessionEnvelope::new(
-            EnvelopeType::Message,
-            id(0x11),
-            id(0x22),
-            b"ciphertext".to_vec(),
-        );
-        let decoded = SessionEnvelope::decode(&env.encode()).unwrap();
-        assert_eq!(decoded.sender, id(0x11));
-        assert_eq!(decoded.recipient, id(0x22));
-        assert_eq!(decoded.payload, b"ciphertext");
-    }
-
-    #[test]
-    fn round_trip_core_owned_pairwise_ciphertext() {
-        let env = SessionEnvelope::new(
-            EnvelopeType::Pairwise,
-            id(0x31),
-            id(0x42),
-            b"opaque core ciphertext".to_vec(),
-        );
-
-        let decoded = SessionEnvelope::decode(&env.encode()).unwrap();
-
-        assert_eq!(decoded, env);
-        assert_eq!(decoded.kind, EnvelopeType::Pairwise);
-    }
-
-    #[test]
-    fn round_trip_core_owned_group_ciphertext() {
-        let env = SessionEnvelope::new(
-            EnvelopeType::GroupMls,
-            id(0x51),
-            id(0x62),
-            b"opaque MLS ciphertext".to_vec(),
-        );
-
-        let decoded = SessionEnvelope::decode(&env.encode()).unwrap();
-
-        assert_eq!(decoded, env);
-        assert_eq!(decoded.kind, EnvelopeType::GroupMls);
+            assert_eq!(encoded[1], wire_byte);
+            assert_eq!(SessionEnvelope::decode(&encoded).unwrap(), env);
+        }
     }
 
     #[test]
     fn empty_payload_is_valid() {
-        let env = SessionEnvelope::new(EnvelopeType::Handshake, id(1), id(2), Vec::new());
+        let env = SessionEnvelope::new(EnvelopeType::Pairwise, id(1), id(2), Vec::new());
         let decoded = SessionEnvelope::decode(&env.encode()).unwrap();
         assert_eq!(decoded.payload, Vec::<u8>::new());
         assert_eq!(env.encode().len(), HEADER_SIZE);
@@ -198,7 +140,7 @@ mod tests {
     #[test]
     fn decode_rejects_bad_version() {
         let mut bytes =
-            SessionEnvelope::new(EnvelopeType::Message, id(1), id(2), Vec::new()).encode();
+            SessionEnvelope::new(EnvelopeType::Pairwise, id(1), id(2), Vec::new()).encode();
         bytes[0] = 0x09;
         assert_eq!(
             SessionEnvelope::decode(&bytes),
@@ -207,13 +149,15 @@ mod tests {
     }
 
     #[test]
-    fn decode_rejects_bad_type() {
+    fn decode_rejects_unknown_types() {
         let mut bytes =
-            SessionEnvelope::new(EnvelopeType::Message, id(1), id(2), Vec::new()).encode();
-        bytes[1] = 0xFF;
-        assert_eq!(
-            SessionEnvelope::decode(&bytes),
-            Err(EnvelopeError::MalformedEnvelope)
-        );
+            SessionEnvelope::new(EnvelopeType::Pairwise, id(1), id(2), Vec::new()).encode();
+        for type_byte in [0, 1, 2, 3, 4, 5, 6, 9, 0xFF] {
+            bytes[1] = type_byte;
+            assert_eq!(
+                SessionEnvelope::decode(&bytes),
+                Err(EnvelopeError::MalformedEnvelope)
+            );
+        }
     }
 }

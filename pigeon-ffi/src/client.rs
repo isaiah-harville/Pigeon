@@ -1,5 +1,5 @@
 use std::fmt::Debug;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use pigeon_core::{
     ClientCommand, GroupId, IdentityError, IdentityPurpose, PigeonClient, SealedCheckpoint,
@@ -154,31 +154,18 @@ impl FfiClient {
 
     pub fn execute(&self, command: Vec<u8>) -> Result<Vec<u8>, PigeonError> {
         let command = ClientCommand::decode(&command)?;
-        let output = self
-            .inner
-            .lock()
-            .map_err(|_| PigeonError::Persistence)?
-            .execute(command)?;
+        let output = self.client()?.execute(command)?;
         Ok(output.encode())
     }
 
     pub fn checkpoint_generation(&self) -> Result<u64, PigeonError> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| PigeonError::Persistence)?
-            .checkpoint_generation())
+        Ok(self.client()?.checkpoint_generation())
     }
 
     /// Returns a versioned, read-only projection of durable group state. This
     /// never advances or replaces the checkpoint.
     pub fn snapshot(&self) -> Result<Vec<u8>, PigeonError> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| PigeonError::Persistence)?
-            .snapshot()?
-            .encode())
+        Ok(self.client()?.snapshot()?.encode())
     }
 
     /// Signs an authenticated group relay challenge without exposing the
@@ -192,9 +179,7 @@ impl FfiClient {
             GroupId::from_bytes(group_id.try_into().map_err(|_| PigeonError::InvalidKey)?);
         let nonce = nonce.try_into().map_err(|_| PigeonError::InvalidKey)?;
         Ok(self
-            .inner
-            .lock()
-            .map_err(|_| PigeonError::Persistence)?
+            .client()?
             .sign_group_relay_challenge(group_id, nonce)?
             .to_vec())
     }
@@ -207,11 +192,17 @@ impl FfiClient {
         nonce: Vec<u8>,
     ) -> Result<Vec<u8>, PigeonError> {
         Ok(self
-            .inner
-            .lock()
-            .map_err(|_| PigeonError::Persistence)?
+            .client()?
             .sign_group_invite_mailbox_challenge(&address, &nonce)?
             .to_vec())
+    }
+}
+
+impl FfiClient {
+    fn client(
+        &self,
+    ) -> Result<MutexGuard<'_, PigeonClient<ForeignStore, ForeignIdentity>>, PigeonError> {
+        self.inner.lock().map_err(|_| PigeonError::Persistence)
     }
 }
 

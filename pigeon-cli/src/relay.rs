@@ -25,8 +25,8 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
-use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
-use tokio_tungstenite::tungstenite::Message;
+use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use crate::engine::{Deposit, Disposition, Engine, Notice};
 
@@ -37,6 +37,7 @@ const PING_EVERY: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
 const RESEND_AFTER: Duration = Duration::from_secs(30);
 const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
+const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 /// What the transport reports to the user interface.
@@ -110,7 +111,7 @@ impl Hub {
     // MARK: - Receiving
 
     async fn supervise_mailbox(self, url: String) {
-        let mut backoff = Duration::from_secs(1);
+        let mut backoff = INITIAL_BACKOFF;
         loop {
             let started = Instant::now();
             match self.serve_mailbox(&url).await {
@@ -120,10 +121,9 @@ impl Hub {
             self.online.lock().unwrap().remove(&url);
             // A connection that was healthy for a while reconnects promptly.
             if started.elapsed() > Duration::from_secs(60) {
-                backoff = Duration::from_secs(1);
+                backoff = INITIAL_BACKOFF;
             }
-            sleep(backoff).await;
-            backoff = (backoff * 2).min(MAX_BACKOFF);
+            back_off(&mut backoff).await;
         }
     }
 
@@ -152,22 +152,13 @@ impl Hub {
         self.online.lock().unwrap().insert(url.to_owned());
         self.status(format!("receiving on {}", host(url)));
 
-        let mut heartbeat = interval(PING_EVERY);
-        heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
         loop {
             tokio::select! {
-                _ = heartbeat.tick() => {
-                    if last_seen.elapsed() > IDLE_LIMIT {
-                        return Err("relay stopped responding".into());
-                    }
-                    socket.send(Message::Ping(Vec::new())).await.map_err(|e| e.to_string())?;
-                }
+                _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 frame = socket.next() => {
-                    let Some(frame) = frame else { return Err("connection closed".into()) };
-                    let frame = frame.map_err(|e| e.to_string())?;
-                    last_seen = Instant::now();
-                    let Some(value) = parse(&frame) else { continue };
+                    let Some(value) = received(frame, &mut last_seen)? else { continue };
                     if value["type"] == "envelope" {
                         self.consume(&mut socket, &value).await?;
                     }
@@ -243,7 +234,7 @@ impl Hub {
     }
 
     async fn supervise_publisher(self, url: String, mut queue: mpsc::UnboundedReceiver<Deposit>) {
-        let mut backoff = Duration::from_secs(1);
+        let mut backoff = INITIAL_BACKOFF;
         let mut held: Vec<Deposit> = Vec::new();
         loop {
             match self.serve_publisher(&url, &mut queue, &mut held).await {
@@ -257,8 +248,7 @@ impl Hub {
                     in_flight.remove(&deposit.item_id);
                 }
             }
-            sleep(backoff).await;
-            backoff = (backoff * 2).min(MAX_BACKOFF);
+            back_off(&mut backoff).await;
             self.kick();
         }
     }
@@ -270,8 +260,7 @@ impl Hub {
         held: &mut Vec<Deposit>,
     ) -> Result<(), String> {
         let mut socket = connect(url).await?;
-        let mut heartbeat = interval(PING_EVERY);
-        heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
         // Deposits queued while this connection was coming up.
         for deposit in held.iter() {
@@ -279,22 +268,14 @@ impl Hub {
         }
         loop {
             tokio::select! {
-                _ = heartbeat.tick() => {
-                    if last_seen.elapsed() > IDLE_LIMIT {
-                        return Err("relay stopped responding".into());
-                    }
-                    socket.send(Message::Ping(Vec::new())).await.map_err(|e| e.to_string())?;
-                }
+                _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 next = queue.recv() => {
                     let Some(deposit) = next else { return Ok(()) };
                     publish(&mut socket, &deposit).await?;
                     held.push(deposit);
                 }
                 frame = socket.next() => {
-                    let Some(frame) = frame else { return Err("connection closed".into()) };
-                    let frame = frame.map_err(|e| e.to_string())?;
-                    last_seen = Instant::now();
-                    let Some(value) = parse(&frame) else { continue };
+                    let Some(value) = received(frame, &mut last_seen)? else { continue };
                     let request_id = value["request_id"].as_str().map(str::to_owned);
                     match value["type"].as_str() {
                         Some("published") => {
@@ -322,6 +303,39 @@ impl Hub {
             }
         }
     }
+}
+
+async fn back_off(delay: &mut Duration) {
+    sleep(*delay).await;
+    *delay = (*delay * 2).min(MAX_BACKOFF);
+}
+
+fn heartbeat() -> Interval {
+    let mut heartbeat = interval(PING_EVERY);
+    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    heartbeat
+}
+
+/// Pings the relay, or gives up on a connection that has gone quiet.
+async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), String> {
+    if last_seen.elapsed() > IDLE_LIMIT {
+        return Err("relay stopped responding".into());
+    }
+    socket
+        .send(Message::Ping(Vec::new()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn received(
+    frame: Option<Result<Message, WsError>>,
+    last_seen: &mut Instant,
+) -> Result<Option<Value>, String> {
+    let frame = frame
+        .ok_or("connection closed")?
+        .map_err(|e| e.to_string())?;
+    *last_seen = Instant::now();
+    Ok(parse(&frame))
 }
 
 async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
