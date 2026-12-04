@@ -136,7 +136,8 @@ send it. Messages that arrive while you are in the chat print as they come in.
 `pigeon chat bob` opens straight into the conversation with Bob.
 
 Your own messages show `✓` once the relay has stored them and `✓✓` once the
-recipient's device has confirmed delivery.
+recipient's device has confirmed delivery. A message with no mark is still
+queued in your vault and goes out the next time a relay is reachable.
 
 ### One-off commands
 

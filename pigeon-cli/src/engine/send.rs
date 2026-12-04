@@ -54,7 +54,7 @@ impl Engine {
         self.execute(command)?;
         self.record(
             &current.member_id,
-            HistoryEntry::message(id.clone(), true, text.to_owned(), now, Some(Delivery::Sent)),
+            HistoryEntry::message(id.clone(), true, text.to_owned(), now, None),
         )?;
         Ok(id)
     }
@@ -123,8 +123,19 @@ impl Engine {
             .collect())
     }
 
-    /// Records the relay's durable-storage receipt for an outbound item.
+    /// Records the relay's durable-storage receipt for an outbound item. A
+    /// message's outbound item id is its message id, so the receipt is what
+    /// marks the message sent. History is sealed before the core forgets the
+    /// item, so a crash in between redeposits a message already shown as
+    /// sent instead of leaving a stored one unmarked.
     pub fn deposit_confirmed(&mut self, item_id: &str) -> Result<(), EngineError> {
+        let stored = self.app.history.values_mut().flatten().find(|entry| {
+            entry.mine && !entry.system && entry.id == item_id && entry.delivery.is_none()
+        });
+        if let Some(entry) = stored {
+            entry.delivery = Some(Delivery::Sent);
+            self.save()?;
+        }
         self.execute_proto(
             format!("ack-outbound:{item_id}"),
             proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
