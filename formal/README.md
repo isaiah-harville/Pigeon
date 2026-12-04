@@ -1,0 +1,190 @@
+# Formal models of Pigeon's own protocol layers
+
+MLS itself has published security analyses. The protocol steps Pigeon adds on
+top of MLS have none: opening a 1:1 chat from a QR card, proving ownership of a
+relay mailbox, and fetching a group Welcome from a relay. This directory holds
+[ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of those
+steps. ProVerif checks each security property against an attacker who controls
+the network and every relay, for any number of users and sessions.
+
+A pass means the property holds in the model. It does not mean the Rust or
+Swift code is correct, or that ML-KEM-768 and ML-DSA-65 are secure. The model is
+a hand-written description of the code. Each step names the function it stands
+for, so a reviewer can check the match.
+
+## Run it
+
+```sh
+scripts/verify-protocols.sh               # every model, then every broken variant
+scripts/verify-protocols.sh first_contact # one model
+scripts/verify-protocols.sh --no-mutants  # skip the broken variants
+```
+
+The first run builds ProVerif 2.05 from its source tarball, pinned by SHA-256,
+into `~/.cache/pigeon-tools`. That build needs OCaml: `brew install ocaml` on
+macOS, or `sudo apt-get install ocaml` on Debian and Ubuntu. Later runs take a
+few seconds. ProVerif logs, with attack traces, go to
+`target/verify-protocols/`. CI runs the same command in the `Formal` workflow.
+
+The script also checks that no Pigeon domain string, such as
+`pigeon/mailbox-challenge/v1`, is a prefix of another. The models treat each
+domain-separated message as distinct, and that is only true while the strings
+are prefix-free.
+
+## What is proved
+
+Each property holds for unbounded sessions and members, in the symbolic model
+described under [Assumptions](#assumptions).
+
+### First contact (`first_contact.pv`)
+
+Alice scans Bob's card, sends a KeyPackage, and joins the chat Bob creates
+([ADR 0004](../docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)).
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `adder-joins-only-the-card-owners-chat` | A chat Alice joins as Bob's was created by the root key behind the member id she scanned, for her, with the same group secrets, and she joins it once. | A relay that answers Alice's KeyPackage with its own chat reads everything she sends "to Bob". |
+| `owner-chat-answers-an-issued-key-package` | Each chat Bob creates for Alice answers a KeyPackage Alice issued for Bob, and a replayed KeyPackage opens no second chat. | A relay replays or redirects an old KeyPackage and Bob opens a chat Alice never asked for. |
+| `first-message-stays-secret` | The first message Alice sends after the Welcome stays secret if Bob is honest. | A relay reads the messages queued before the chat opened. |
+| `owner-reply-stays-secret` | Bob's message in the chat stays secret if Alice is honest. | A relay reads Bob's side of the chat. |
+| `adder-accepts-only-the-owners-messages` | Every message Alice accepts in the chat was sent by Bob in that chat. | Someone else speaks as Bob. |
+| `owner-accepts-only-the-adders-messages` | Every message Bob accepts in the chat was sent by Alice in that chat. | Someone else speaks as Alice. |
+
+Code: `pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
+`PeerKeyPackage::parse`, `create`, `PairwiseWelcome::is_for`, `join`,
+`encrypt`, `decrypt`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
+(`stage_receive_key_package`, `stage_receive_welcome`),
+`pigeon-core/src/identity/mls_leaf.rs` (`MemberId::of`,
+`MlsLeafBinding::pairwise`, `MlsLeafBinding::from_leaf`), and
+`pigeon-core/src/identity/mls.rs` (`MlsIdentityBinding`, `binding_message`).
+
+The model also lets every honest member answer relay mailbox challenges with
+the same root key. That is how the property catches a mailbox challenge that
+loses its domain string: a relay could then get Alice's root key to sign an MLS
+identity binding for a leaf key the relay holds.
+
+### Relay mailbox ownership (`mailbox_ownership.pv`)
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `relay-grants-a-mailbox-only-to-its-key-holder` | An honest relay opens a mailbox only for a connection that returned the address's key and that key's signature over this relay's fresh nonce, once per nonce. | Anyone reads and acknowledges someone else's ciphertext, which deletes it before the owner sees it. |
+| `challenge-answer-names-the-relay` (known gap) | Expected to fail. The owner's answer does not say which relay it was for. | See [Findings](#findings). |
+
+Code: `pigeon-relay/src/mailbox/connection.rs` (`Subscribe` and `Auth`
+handling, `pending_challenge`), `pigeon-relay/src/mailbox/mod.rs`
+(`verify_ownership`, `mailbox_address`, `challenge_transcript`), and the client
+transcript in `pigeon-core/src/identity/contact.rs`
+(`mailbox_challenge_transcript`) and `Pigeon/Shared/MailboxProtocol.swift`
+(`challengeTranscript`).
+
+### Welcome drops (`welcome_drop.pv`)
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `member-joins-only-a-noticed-welcome` | A member joins only the group an admin added it to, with the secrets that admin's Welcome carried, and applies each Welcome once. | A relay swaps the stored Welcome and puts the member in a group of the relay's choosing. |
+
+Code: `pigeon-core/src/client/transaction/group_welcome.rs`
+(`keep_group_welcome`, `stage_send_group_welcomes`, `stage_fetch_welcome`,
+`take_fetched_welcome`, `welcome_hash`) and
+`pigeon-core/src/client/transaction/group_creation.rs`
+(`stage_apply_group_welcome`).
+
+## Each property can fail
+
+`formal/mutants.tsv` lists a broken variant of each guarded check. The script
+applies each one to a copy of the model and requires ProVerif to find an attack
+on the properties that check guards. A property that cannot fail proves
+nothing, so CI runs these on every change too.
+
+| Variant | The code change it stands for | Properties ProVerif breaks |
+| --- | --- | --- |
+| `no-member-id-check` | `join` stops comparing the creator's member id with the scanned one | adder authentication, first-message secrecy, adder message authentication |
+| `no-root-binding-check` | `MlsLeafBinding::from_leaf` stops verifying the root key's signature over the leaf key | adder authentication, first-message secrecy |
+| `no-named-peer-check` | `PeerKeyPackage::parse` accepts a KeyPackage issued for someone else | owner authentication |
+| `no-issue-time-floor` | `stage_receive_key_package` drops the `key_package_floor` check | owner authentication (replay) |
+| `key-package-answers-many-welcomes` | a joined KeyPackage stays pending and the group-id duplicate check is gone | adder authentication (replay) |
+| `no-mailbox-challenge-domain` | the client signs the relay's nonce without `pigeon/mailbox-challenge/v1` | owner authentication, owner message authentication, reply secrecy |
+| `no-address-check` | `verify_ownership` stops checking that the key hashes to the address | mailbox ownership |
+| `challenge-not-taken` | `Auth` leaves `pending_challenge` in place, so an answer can be replayed | mailbox ownership |
+| `no-welcome-hash-check` | `take_fetched_welcome` stops matching the hash in the notice | Welcome drops |
+| `fetch-not-taken` | `take_fetched_welcome` leaves the pending fetch, and the duplicate group check is gone | Welcome drops |
+
+## Findings
+
+1. **The mailbox challenge does not name the relay** (known, documented in
+   [SECURITY_MODEL.md §6.1](../docs/SECURITY_MODEL.md)). ProVerif finds the
+   attack on `challenge-answer-names-the-relay`. Steps: Mallory runs relay M and
+   opens a subscription to Alice's address on honest relay R. R sends Mallory a
+   nonce. Alice connects to M, and M sends her R's nonce as its own challenge.
+   Alice signs `pigeon/mailbox-challenge/v1 || nonce` and returns it to M.
+   Mallory forwards the answer to R, and R grants Mallory Alice's mailbox on R.
+   Mallory can read and acknowledge Alice's ciphertext there. The content stays
+   end-to-end encrypted, and acknowledging it deletes it from R.
+2. **The Swift clients sign a nonce of any length.**
+   `Pigeon/Pigeon/Core/Transport/RelayTransport.swift` and
+   `Pigeon/PigeonNotificationService/MailboxDrainer.swift` pass the relay's
+   decoded bytes to `MailboxProtocol.challengeTranscript` without checking that
+   they are 32 bytes. The Rust core and the terminal client take a `[u8; 32]`.
+   So in the app, the domain string is the only thing that separates a mailbox
+   answer from every other root-key signature. The `no-mailbox-challenge-domain`
+   variant shows what it guards: a malicious relay sends
+   `binding_message(Alice's root, Mallory's leaf key)` as the nonce, Alice signs
+   it, and Mallory uses that signature to issue KeyPackages as Alice. Bob then
+   opens a chat with "Alice" that Mallory controls. The current code keeps the
+   domain string, so this is not exploitable today. Refusing any nonce that is
+   not 32 bytes would make it depend on two checks instead of one.
+3. **Some checks are redundant in the model.** Removing any one of these leaves
+   every property proved: the adder's named-peer check in `join`, the
+   credential checks in `MlsLeafBinding::from_leaf`, and the KeyPackage
+   reference match in `stage_receive_welcome`. The adder's named-peer check and
+   OpenMLS's own-leaf check each suffice. Removing both breaks adder
+   authentication. These are defense in depth, not weaknesses.
+
+## Assumptions
+
+- **Symbolic cryptography.** ML-DSA-65 is an unforgeable signature (EUF-CMA)
+  whose signatures reveal their message. ML-KEM-768 is an IND-CCA KEM: only the
+  decapsulation key opens a ciphertext. AES-256-GCM, SHA-256, SHA-384, and the
+  MLS key schedule are ideal one-way functions. Each domain-separated message
+  is its own constructor, which requires the prefix-free domain strings the
+  script checks.
+- **MLS is abstracted.** A KeyPackage is signed by its leaf key. A Welcome
+  encapsulates the group secret to the KeyPackage's init key and carries a
+  GroupInfo signed by the creator's leaf. The ratchet tree, key schedule,
+  secret tree, and generation-based replay protection are not modeled.
+- **The issue-time rule is a restriction.** `restriction` in `first_contact.pv`
+  says a card owner accepts each (peer, issue time) at most once. The code is
+  stricter: it also refuses older times. Every trace the code allows is in the
+  model, so a proof still covers the code.
+- **The notice channel is given.** `welcome_drop.pv` sends the locator notice
+  under a key only the admin and member share, standing for their 1:1 chat,
+  which `first_contact.pv` proves. Invite joiners receive the notice sealed to
+  their reply inbox (HPKE) and signed by the invite mailbox key. That path is
+  not modeled separately.
+- **The Welcome-drop attacker is generous.** The model lets the relay build a
+  Welcome to the member's KeyPackage for a group of its own. The real
+  `GroupEngine::join_welcome` also checks the group policy, which the model
+  leaves out. The proof holds against this stronger attacker. Whether the
+  policy check alone would stop a substituted Welcome is not checked.
+
+## What is not covered
+
+- MLS itself. Its analyses include Bhargavan, Beurdouche, and Naldurg, "Formal
+  Models and Verified Protocols for Group Messaging" (Inria, 2019); Alwen,
+  Coretti, Dodis, and Tselekounis, "Security Analysis and Improvements for the
+  IETF MLS Standard for Group Messaging" (CRYPTO 2020); Brzuska, Cornelissen,
+  and Kohbrok, "Security Analysis of the MLS Key Derivation" (IEEE S&P 2022);
+  and Wallez, Protzenko, Beurdouche, and Bhargavan, "TreeSync: Authenticated
+  Group Management for Messaging Layer Security" (USENIX Security 2023).
+- The primitives and their implementations: OpenMLS, RustCrypto `ml-dsa`,
+  CryptoKit, and the code in this repository. The models are compared with the
+  code by hand.
+- Compromise: no key is ever leaked, so forward secrecy and post-compromise
+  security are not checked.
+- Privacy and metadata, such as what a relay learns from a KeyPackage.
+- The crossing-KeyPackage rule, the 50-request cap, the card inside a message
+  request, contact removal, and the 1,024-entry removed-peer list. The model
+  keeps every issue-time floor forever, so it says nothing about a KeyPackage
+  replayed after its peer has left that list.
+- Invite mailboxes (HPKE requests and replies), identity move, group policy,
+  the coordinator, recovery, and push.

@@ -113,6 +113,11 @@ under `pigeon-core/tests/`.
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
 
+`formal/` holds the ProVerif models of first contact, relay mailbox ownership,
+and Welcome drops, with `properties.tsv` (expected results) and `mutants.tsv`
+(broken variants each property must catch). `formal/README.md` states each
+property and what it does not cover.
+
 Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` (per-module),
 `pigeon-ffi/src/` (Rust FFI seam), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
 and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
@@ -215,7 +220,15 @@ swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
 cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
+scripts/verify-protocols.sh                            # ProVerif models in formal/
 ```
+
+`scripts/verify-protocols.sh` is separate from `scripts/check.sh` because it
+builds ProVerif from source and needs OCaml (`brew install ocaml` or
+`sudo apt-get install ocaml`); CI runs it in the `Formal` workflow. Run it,
+and follow `.claude/skills/verify-protocols/SKILL.md`, when you change
+first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
+property or a model to make it pass.
 
 `scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with
 their real relay transports against a local `pigeon-relay` behind TLS, on a

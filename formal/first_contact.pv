@@ -1,0 +1,226 @@
+(* First contact: Alice scans Bob's card, sends a KeyPackage, and joins the
+   two-member MLS chat Bob creates (ADR 0004, SECURITY_MODEL.md section 5.7).
+
+   The attacker is the network: every relay, every mesh forwarder, and any
+   number of members whose root keys it generated itself. Each honest member
+   also answers relay mailbox challenges, because the same root key signs
+   those (Rust: pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`;
+   Swift: Pigeon/Shared/MailboxProtocol.swift `challengeTranscript`, which
+   signs whatever nonce bytes the relay sends).
+
+   OpenMLS is abstracted to the parts Pigeon's checks rely on: a KeyPackage is
+   signed by its leaf key, the Welcome's group secrets are encapsulated to the
+   KeyPackage's init key, and the GroupInfo is signed by the creator's leaf.
+   The MLS key schedule and secret tree are not modeled; see README.md. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+type kemkey.
+type kempub.
+type key.
+type stamp.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* ML-KEM-768 as an IND-CCA KEM: only the decapsulation key opens a
+   ciphertext, and the shared secret is fresh per encapsulation. *)
+fun kem_pk(kemkey): kempub.
+fun kem_ct(kempub, bitstring): bitstring.
+fun kem_ss(kempub, bitstring): key.
+fun kem_decap(kemkey, bitstring): key
+  reduc forall dk: kemkey, r: bitstring; kem_decap(dk, kem_ct(kem_pk(dk), r)) = kem_ss(kem_pk(dk), r).
+
+(* AES-256-GCM and the MLS key schedule (HKDF-SHA384) as one-way functions. *)
+fun aead(key, bitstring): bitstring.
+fun aead_open(key, bitstring): bitstring
+  reduc forall k: key, m: bitstring; aead_open(k, aead(k, m)) = m.
+fun welcome_key(key): key.
+fun sender_key(key, bitstring): key.
+fun confirmation_tag(key): bitstring.
+const creator_sender: bitstring.
+const joiner_sender: bitstring.
+
+(* Pigeon's hashes. Each is its own constructor, so their domain strings
+   never collide (scripts/verify-protocols.sh checks that no Pigeon domain
+   string is a prefix of another). *)
+fun member_id(verkey): bitstring.      (* pigeon-core/src/identity/mls_leaf.rs MemberId::of *)
+fun key_package_ref(bitstring): bitstring.  (* OpenMLS KeyPackage::hash_ref *)
+
+(* What the root key signs. pigeon-core/src/identity/mls.rs binding_message
+   ("pigeon.identity.mls.v1") and pigeon-core/src/identity/contact.rs
+   mailbox_challenge_transcript ("pigeon/mailbox-challenge/v1"). *)
+fun mls_binding_message(verkey, verkey): bitstring [data].
+fun mailbox_challenge_transcript(bitstring): bitstring [data].
+
+(* Leaf extension 0xf002 in its pairwise scope: root key, root binding
+   signature, the one peer the leaf was issued for, and issued_at_ms.
+   pigeon-core/src/identity/mls_leaf.rs MlsLeafBinding::pairwise. *)
+fun pairwise_binding(verkey, bitstring, bitstring, nat): bitstring [data].
+(* A leaf node: credential (the member id), signature key, extension. *)
+fun leaf_node(bitstring, verkey, bitstring): bitstring [data].
+fun key_package_tbs(kempub, bitstring): bitstring [data].
+fun group_info_tbs(bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun content_tbs(bitstring, bitstring): bitstring [data].
+
+event HonestRoot(sigkey).
+event IssuedKeyPackage(bitstring, bitstring, bitstring).
+event AcceptsKeyPackage(bitstring, bitstring, nat, stamp).
+event CreatedChat(bitstring, bitstring, bitstring, key, bitstring).
+event JoinedChat(bitstring, bitstring, bitstring, key).
+event SentFirstMessage(bitstring, bitstring, bitstring, bitstring).
+event SentReply(bitstring, bitstring, bitstring, bitstring).
+event ReceivedFromCreator(bitstring, bitstring, bitstring, bitstring).
+event ReceivedFromJoiner(bitstring, bitstring, bitstring, bitstring).
+
+(* The issue-time rule: pigeon-core/src/client/transaction/pairwise/inbound.rs
+   stage_receive_key_package refuses a KeyPackage whose issued_at_ms is not
+   strictly newer than contact.key_package_floor, and the floor survives
+   removal (contacts.rs take_retired_floor). So one card owner accepts each
+   (peer, issue time) at most once. The real rule is stricter (it also refuses
+   older times); this restriction allows every trace the code allows. *)
+restriction owner: bitstring, peer: bitstring, t: nat, s1: stamp, s2: stamp;
+  event(AcceptsKeyPackage(owner, peer, t, s1)) && event(AcceptsKeyPackage(owner, peer, t, s2)) ==> s1 = s2.
+
+(* The adder. pigeon-core/src/pairwise/mod.rs issue_key_package, then
+   stage_receive_welcome (inbound.rs) and join. The KeyPackage's private key
+   answers one Welcome: OpenMLS deletes it on join and stage_receive_welcome
+   clears pending_key_package_ref, so a second Welcome finds no KeyPackage. *)
+let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
+  let root_pub = spk(root) in
+  let leaf_pub = spk(leaf_key) in
+  let local = member_id(root_pub) in
+  new init_key: kemkey;
+  in(net, issued_at_ms: nat);
+  let init_pub = kem_pk(init_key) in
+  let binding = sign(root, mls_binding_message(root_pub, leaf_pub)) in
+  let own_leaf = leaf_node(local, leaf_pub, pairwise_binding(root_pub, binding, peer, issued_at_ms)) in
+  let key_package = (init_pub, own_leaf, sign(leaf_key, key_package_tbs(init_pub, own_leaf))) in
+  event IssuedKeyPackage(local, peer, key_package);
+  out(net, key_package);
+  in(net, welcome: bitstring);
+  let (=key_package_ref(key_package), encapsulated: bitstring, sealed_info: bitstring) = welcome in
+  let joiner_secret = kem_decap(init_key, encapsulated) in
+  let (chat: bitstring, creator_leaf: bitstring, =own_leaf, info_signature: bitstring) =
+    aead_open(welcome_key(joiner_secret), sealed_info) in
+  let leaf_node(creator_credential: bitstring, creator_leaf_pub: verkey,
+      pairwise_binding(creator_root: verkey, creator_binding: bitstring, named: bitstring, creator_issued: nat)) = creator_leaf in
+  if checksign(info_signature, creator_leaf_pub,
+      group_info_tbs(chat, creator_leaf, own_leaf, confirmation_tag(joiner_secret))) then
+  if checksign(creator_binding, creator_root, mls_binding_message(creator_root, creator_leaf_pub)) then
+  if creator_credential = member_id(creator_root) then
+  if member_id(creator_root) = peer then
+  if named = local then
+  event JoinedChat(local, peer, chat, joiner_secret);
+  new first_message: bitstring;
+  event SentFirstMessage(local, peer, chat, first_message);
+  out(net, aead(sender_key(joiner_secret, joiner_sender),
+    (first_message, sign(leaf_key, content_tbs(chat, first_message)))));
+  ! in(net, sealed: bitstring);
+  let (reply: bitstring, reply_signature: bitstring) =
+    aead_open(sender_key(joiner_secret, creator_sender), sealed) in
+  if checksign(reply_signature, creator_leaf_pub, content_tbs(chat, reply)) then
+  event ReceivedFromCreator(local, peer, chat, reply).
+
+(* The card owner. inbound.rs stage_receive_key_package, which calls
+   PeerKeyPackage::parse and pairwise::create (pigeon-core/src/pairwise/mod.rs). *)
+let CardOwner(root: sigkey, leaf_key: sigkey) =
+  let root_pub = spk(root) in
+  let leaf_pub = spk(leaf_key) in
+  let local = member_id(root_pub) in
+  in(net, key_package: bitstring);
+  let (peer_init: kempub, peer_leaf: bitstring, package_signature: bitstring) = key_package in
+  let leaf_node(credential: bitstring, peer_leaf_pub: verkey,
+      pairwise_binding(peer_root: verkey, peer_binding: bitstring, peer: bitstring, issued_at_ms: nat)) = peer_leaf in
+  if checksign(package_signature, peer_leaf_pub, key_package_tbs(peer_init, peer_leaf)) then
+  if checksign(peer_binding, peer_root, mls_binding_message(peer_root, peer_leaf_pub)) then
+  if credential = member_id(peer_root) then
+  if peer = local then
+  if credential <> local then
+  let member = member_id(peer_root) in
+  new floor_stamp: stamp;
+  event AcceptsKeyPackage(local, member, issued_at_ms, floor_stamp);
+  new chat: bitstring;
+  new encapsulation_randomness: bitstring;
+  in(net, own_issued: nat);
+  let joiner_secret = kem_ss(peer_init, encapsulation_randomness) in
+  let binding = sign(root, mls_binding_message(root_pub, leaf_pub)) in
+  let own_leaf = leaf_node(local, leaf_pub, pairwise_binding(root_pub, binding, member, own_issued)) in
+  let info = (chat, own_leaf, peer_leaf,
+    sign(leaf_key, group_info_tbs(chat, own_leaf, peer_leaf, confirmation_tag(joiner_secret)))) in
+  event CreatedChat(local, member, chat, joiner_secret, key_package);
+  out(net, (key_package_ref(key_package), kem_ct(peer_init, encapsulation_randomness),
+    aead(welcome_key(joiner_secret), info)));
+  (
+    new reply: bitstring;
+    event SentReply(local, member, chat, reply);
+    out(net, aead(sender_key(joiner_secret, creator_sender),
+      (reply, sign(leaf_key, content_tbs(chat, reply)))))
+  ) | (
+    ! in(net, sealed: bitstring);
+    let (message: bitstring, message_signature: bitstring) =
+      aead_open(sender_key(joiner_secret, joiner_sender), sealed) in
+    if checksign(message_signature, peer_leaf_pub, content_tbs(chat, message)) then
+    event ReceivedFromJoiner(local, member, chat, message)
+  ).
+
+(* Any relay may send any nonce; the member signs the challenge transcript. *)
+let MailboxOwner(root: sigkey) =
+  in(net, nonce: bitstring);
+  out(net, sign(root, mailbox_challenge_transcript(nonce))).
+
+(* Honest members are the ones the process below creates; the attacker can
+   make any number of root keys of its own. *)
+
+(* Authentication for the adder: a chat Alice joins as "the owner of the card
+   she scanned" was created by that card's root key, for her, with the same
+   group secrets, and each such chat is joined at most once. *)
+query adder: bitstring, owner_root: sigkey, chat: bitstring, group_secret: key, package: bitstring;
+  inj-event(JoinedChat(adder, member_id(spk(owner_root)), chat, group_secret)) && event(HonestRoot(owner_root)) ==>
+    inj-event(CreatedChat(member_id(spk(owner_root)), adder, chat, group_secret, package)).
+
+(* Authentication for the card owner: each chat Bob creates for "the member
+   with root key R" answers a KeyPackage that R's holder issued for Bob, and a
+   replayed KeyPackage opens no second chat. *)
+query owner: bitstring, adder_root: sigkey, chat: bitstring, group_secret: key, package: bitstring;
+  inj-event(CreatedChat(owner, member_id(spk(adder_root)), chat, group_secret, package)) && event(HonestRoot(adder_root)) ==>
+    inj-event(IssuedKeyPackage(member_id(spk(adder_root)), owner, package)).
+
+(* Secrecy: the first message Alice sends and Bob's reply stay secret when the
+   other side is honest. *)
+query adder: bitstring, owner_root: sigkey, chat: bitstring, message: bitstring;
+  event(SentFirstMessage(adder, member_id(spk(owner_root)), chat, message)) && event(HonestRoot(owner_root)) && attacker(message) ==> false.
+query owner: bitstring, adder_root: sigkey, chat: bitstring, message: bitstring;
+  event(SentReply(owner, member_id(spk(adder_root)), chat, message)) && event(HonestRoot(adder_root)) && attacker(message) ==> false.
+
+(* Message authentication in both directions. *)
+query adder: bitstring, owner_root: sigkey, chat: bitstring, message: bitstring;
+  event(ReceivedFromCreator(adder, member_id(spk(owner_root)), chat, message)) && event(HonestRoot(owner_root)) ==>
+    event(SentReply(member_id(spk(owner_root)), adder, chat, message)).
+query owner: bitstring, adder_root: sigkey, chat: bitstring, message: bitstring;
+  event(ReceivedFromJoiner(owner, member_id(spk(adder_root)), chat, message)) && event(HonestRoot(adder_root)) ==>
+    event(SentFirstMessage(member_id(spk(adder_root)), owner, chat, message)).
+
+(* Sanity: an honest run completes, so the properties above are not vacuous.
+   ProVerif reports each of these as false, with the trace that reaches it. *)
+query adder: bitstring, owner: bitstring, chat: bitstring, message: bitstring;
+  event(ReceivedFromCreator(adder, owner, chat, message)).
+query owner: bitstring, adder: bitstring, chat: bitstring, message: bitstring;
+  event(ReceivedFromJoiner(owner, adder, chat, message)).
+
+process
+  ! new root: sigkey;
+    new leaf_key: sigkey;
+    event HonestRoot(root);
+    out(net, (spk(root), spk(leaf_key)));
+    (
+      (! in(net, peer: bitstring); Adder(root, leaf_key, peer))
+    | (! CardOwner(root, leaf_key))
+    | (! MailboxOwner(root))
+    )
