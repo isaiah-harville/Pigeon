@@ -18,6 +18,9 @@ tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 # rustls provider with the hybrid X25519MLKEM768 group, the only key exchange
 # `src/tls.rs` offers (ADR 0002).
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+# The WebPKI roots tokio-tungstenite would use, so `src/tls.rs` can add a
+# configured private CA to them instead of replacing them.
+webpki-roots = "1"
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true

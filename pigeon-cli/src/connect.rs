@@ -10,14 +10,18 @@ use tokio::sync::mpsc;
 
 use pigeon_client::engine::Engine;
 use pigeon_client::relay::{Event, Hub};
+use pigeon_client::tls::ClientConfig;
 
-pub fn start_session(engine: &Arc<Mutex<Engine>>) -> (Hub, mpsc::UnboundedReceiver<Event>) {
+pub fn start_session(
+    engine: &Arc<Mutex<Engine>>,
+    tls: &Arc<ClientConfig>,
+) -> (Hub, mpsc::UnboundedReceiver<Event>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    (Hub::new(engine.clone(), tx), rx)
+    (Hub::new(engine.clone(), tx, tls.clone()), rx)
 }
 
-pub fn start_hub(engine: &Arc<Mutex<Engine>>, receive: bool) -> Hub {
-    let (hub, mut events) = start_session(engine);
+pub fn start_hub(engine: &Arc<Mutex<Engine>>, tls: &Arc<ClientConfig>, receive: bool) -> Hub {
+    let (hub, mut events) = start_session(engine, tls);
     tokio::spawn(async move {
         while let Some(event) = events.recv().await {
             if let Event::Status(status) = event {
