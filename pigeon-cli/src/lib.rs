@@ -11,6 +11,7 @@ pub mod display;
 pub mod engine;
 pub mod identity;
 pub mod relay;
+pub mod tls;
 pub mod vault;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
