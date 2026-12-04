@@ -149,6 +149,20 @@ frame (PQ-8); the app's `RelayTransport`, `PairwiseRelayProtocol`,
 `MailboxDrainer` (PQ-6). `pigeon-core` exposes invite inbox keys but computes no
 address, so one shared helper there would keep the FFI and CLI from drifting.
 
+Mailbox challenge (PQ-5c): the key signs
+`"pigeon/mailbox-challenge/v1" || nonce`, not the raw nonce, so a relay cannot
+get a mailbox key's signature over bytes that could pass as another Pigeon
+signature. `pigeon-core`'s `mailbox_challenge_transcript` builds it, and
+`SigningKeypair::sign_mailbox_challenge` (invite and reply inboxes, the CLI)
+signs it. The relay keeps its own copy in `mailbox/mod.rs` so its runtime does
+not link `pigeon-core`; a cross-test checks the two byte for byte and that a
+core signature verifies at the relay. The transcript leaves out the address,
+which the key already fixes, and the relay's origin, which the relay does not
+reliably know behind a TLS proxy. Relay mailbox protocol 5 is the only
+version; version 4 clients receive `incompatible`. The app's root-key signer
+(`RelayTransport`, `MailboxDrainer`) adopts it in PQ-6; the CLI's `hello`
+range in PQ-8.
+
 Relay memory (PQ-5b): an authenticated group socket reserves frame bytes beyond
 its 521 KiB pre-auth limit from one relay-wide budget,
 `PIGEON_RELAY_MAX_INBOUND_BYTES` (default 256 MiB), and is closed after waiting
