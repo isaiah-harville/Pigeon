@@ -83,12 +83,12 @@ final class PairwiseRelayProtocolTests: XCTestCase {
 
     XCTAssertEqual(queue.next(now: now), first)
     XCTAssertEqual(queue.next(now: now), second)
-    XCTAssertFalse(queue.confirm(requestID: "first") { _ in false })
+    XCTAssertEqual(queue.inFlightID(requestID: "first"), "first")
     queue.retryInFlight()
     XCTAssertEqual(queue.next(now: now), first)
     XCTAssertEqual(queue.next(now: now), second)
-    XCTAssertTrue(queue.confirm(requestID: "second") { $0 == "second" })
-    XCTAssertTrue(queue.confirm(requestID: "first") { $0 == "first" })
+    queue.confirm(id: "second")
+    queue.confirm(id: "first")
     XCTAssertTrue(queue.isEmpty)
   }
 
@@ -101,7 +101,7 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     var sent: [PairwiseRelayEffect] = []
     while let next = queue.next(now: now) { sent.append(next) }
     XCTAssertEqual(sent, Array(effects.prefix(PairwiseRelayDeliveryQueue.window)))
-    XCTAssertTrue(queue.confirm(requestID: "item-0") { _ in true })
+    queue.confirm(id: "item-0")
     XCTAssertEqual(queue.next(now: now), effects[PairwiseRelayDeliveryQueue.window])
   }
 
@@ -115,7 +115,7 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     XCTAssertEqual(queue.next(now: now), refused)
     XCTAssertTrue(queue.refuse(requestID: "refused", now: now))
     XCTAssertEqual(queue.next(now: now), later)
-    XCTAssertTrue(queue.confirm(requestID: "later") { _ in true })
+    queue.confirm(id: "later")
     XCTAssertNil(queue.next(now: now), "the refused deposit waits out its backoff")
     XCTAssertEqual(queue.next(now: now + .seconds(1)), refused)
     XCTAssertTrue(queue.refuse(requestID: "refused", now: now + .seconds(1)))
@@ -130,9 +130,21 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     queue.reconcile([effect("a"), effect("b")])
     _ = queue.next(now: now)
     _ = queue.next(now: now)
-    XCTAssertFalse(queue.confirm(requestID: nil) { _ in true })
-    XCTAssertTrue(queue.confirm(requestID: "a") { _ in true })
-    XCTAssertTrue(queue.confirm(requestID: nil) { $0 == "b" })
+    XCTAssertNil(queue.inFlightID(requestID: nil))
+    XCTAssertEqual(queue.inFlightID(requestID: "a"), "a")
+    queue.confirm(id: "a")
+    XCTAssertEqual(queue.inFlightID(requestID: nil), "b")
+  }
+
+  func testConfirmingAnItemTheCoreAlreadyDroppedKeepsTheRestInFlight() {
+    let now = ContinuousClock.now
+    var queue = PairwiseRelayDeliveryQueue()
+    queue.reconcile([effect("a"), effect("b")])
+    _ = queue.next(now: now)
+    _ = queue.next(now: now)
+    queue.reconcile([effect("b")])
+    queue.confirm(id: "a")
+    XCTAssertEqual(queue.inFlightID(requestID: "b"), "b")
   }
 
   func testReconcileDropsItemsTheCoreNoLongerOwns() {
