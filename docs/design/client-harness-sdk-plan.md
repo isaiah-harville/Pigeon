@@ -133,8 +133,9 @@ protection classes, `LockedInbox` and the locked-device rules, background
 a later decision. It needs evidence that a tokio runtime behind UniFFI behaves
 under iOS background suspension.
 
-**Licensing (decided: MPL-2.0 for the SDK path; see Operator decisions).** `pigeon-core`,
-`pigeon-mesh`, and `pigeon-relay` are `AGPL-3.0-only`. `pigeon-client` links
+**Licensing (decided and landed: MPL-2.0 for the SDK path; see Operator
+decisions and [ADR 0007](../adr/0007-the-sdk-path-is-mpl-2-0.md)).** Before the
+relicense, `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` were `AGPL-3.0-only`. `pigeon-client` links
 `pigeon-core`. A closed app such as Inner Swings that embeds the SDK and offers
 it to users over a network takes on AGPL obligations for the combined work,
 whatever license `pigeon-client` itself has. The options:

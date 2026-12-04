@@ -76,6 +76,6 @@ metadata minimization is tracked in
 
 ## License
 
-**GNU Affero General Public License v3.0 only** (`AGPL-3.0-only`) — see
-[LICENSE](LICENSE). The wire format and network code stay copyleft so modified
-versions offered to users cannot be taken closed.
+**Mozilla Public License 2.0** (`MPL-2.0`). See [LICENSE](LICENSE). Closed
+apps can link this crate. The wire format and network code stay copyleft per file: a modified
+file stays MPL-2.0, and its source must be offered with the app.

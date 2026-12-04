@@ -30,5 +30,5 @@ require permission from the Pigeon maintainers.
 
 The app links the `PigeonFFI` package — the Rust `pigeon-core` messaging core
 and `pigeon-mesh` transport layer, both bridged via UniFFI and shipped as one
-XCFramework. `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` are AGPL-3.0-only
-so reusable messaging-core code cannot be taken closed.
+XCFramework. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
+modified messaging-core file stays open. `pigeon-relay` is AGPL-3.0-only.
