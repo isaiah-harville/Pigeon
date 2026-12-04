@@ -7,7 +7,7 @@ enum GroupInviteRelayProtocol {
 
   enum Frame: Equatable {
     case compatible
-    case challenge(Data)
+    case challenge(MailboxChallengeNonce)
     case ok
     case published(requestID: String)
     case envelope(id: String, ciphertext: Data)
@@ -57,7 +57,7 @@ enum GroupInviteRelayProtocol {
       return .compatible
     case "challenge":
       guard let value = object["nonce"] as? String,
-        let nonce = Data(base64Encoded: value), nonce.count == 32
+        let nonce = MailboxChallengeNonce(base64: value)
       else { break }
       return .challenge(nonce)
     case "ok":

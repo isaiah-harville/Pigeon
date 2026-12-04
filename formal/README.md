@@ -120,19 +120,23 @@ nothing, so CI runs these on every change too.
    Mallory forwards the answer to R, and R grants Mallory Alice's mailbox on R.
    Mallory can read and acknowledge Alice's ciphertext there. The content stays
    end-to-end encrypted, and acknowledging it deletes it from R.
-2. **The Swift clients sign a nonce of any length.**
+2. **The Swift clients signed a nonce of any length** (fixed).
    `Pigeon/Pigeon/Core/Transport/RelayTransport.swift` and
-   `Pigeon/PigeonNotificationService/MailboxDrainer.swift` pass the relay's
+   `Pigeon/PigeonNotificationService/MailboxDrainer.swift` passed the relay's
    decoded bytes to `MailboxProtocol.challengeTranscript` without checking that
-   they are 32 bytes. The Rust core and the terminal client take a `[u8; 32]`.
-   So in the app, the domain string is the only thing that separates a mailbox
-   answer from every other root-key signature. The `no-mailbox-challenge-domain`
-   variant shows what it guards: a malicious relay sends
-   `binding_message(Alice's root, Mallory's leaf key)` as the nonce, Alice signs
-   it, and Mallory uses that signature to issue KeyPackages as Alice. Bob then
-   opens a chat with "Alice" that Mallory controls. The current code keeps the
-   domain string, so this is not exploitable today. Refusing any nonce that is
-   not 32 bytes would make it depend on two checks instead of one.
+   they were 32 bytes, while the Rust core and the terminal client take a
+   `[u8; 32]`. So in the app, the domain string was the only thing that
+   separated a mailbox answer from every other root-key signature. The
+   `no-mailbox-challenge-domain` variant shows what it guards: a malicious
+   relay sends `binding_message(Alice's root, Mallory's leaf key)` as the
+   nonce, Alice signs it, and Mallory uses that signature to issue KeyPackages
+   as Alice. Bob then opens a chat with "Alice" that Mallory controls. The
+   domain string kept this from being exploitable. `challengeTranscript` now
+   takes a `MailboxChallengeNonce`, which only holds 32 bytes, and every app
+   path answers through `MailboxProtocol.answer`, which closes the connection
+   without signing when the nonce is any other length. The defense is two
+   checks: the domain string and the nonce length. The model is unchanged: it
+   still shows what the domain string alone guards.
 3. **Some checks are redundant in the model.** Removing any one of these leaves
    every property proved: the adder's named-peer check in `join`, the
    credential checks in `MlsLeafBinding::from_leaf`, and the KeyPackage

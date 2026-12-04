@@ -27,7 +27,7 @@ final class GroupInviteRelayProtocolTests: XCTestCase {
       try object(GroupInviteRelayProtocol.hello()),
       ["type": "hello", "min_protocol_version": 5, "max_protocol_version": 5])
     let inbox = try MLDSA65.PrivateKey()
-    let nonce = Data(repeating: 7, count: 32)
+    let nonce = try XCTUnwrap(MailboxChallengeNonce(Data(repeating: 7, count: 32)))
     let signature = try inbox.signature(for: MailboxProtocol.challengeTranscript(nonce: nonce))
     let auth = try object(
       GroupInviteRelayProtocol.auth(

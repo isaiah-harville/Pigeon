@@ -25,10 +25,10 @@ extension SessionCoreIntegrationTests {
     let link = try fixture.manager.createGroupInvite(
       groupID: group.groupID, publicMode: false, expiresAt: .now + 3_600)
     let inbox = link.metadata.inboxAddress
-    let nonce = Data((0..<32).map(UInt8.init))
+    let nonce = try XCTUnwrap(MailboxChallengeNonce(Data((0..<32).map(UInt8.init))))
 
     let signature = try XCTUnwrap(fixture.manager.coreClient)
-      .inviteMailboxChallengeSignature(address: inbox, nonce: nonce)
+      .inviteMailboxChallengeSignature(address: inbox, nonce: nonce.bytes)
 
     XCTAssertTrue(
       try MLDSA65.PublicKey(rawRepresentation: inbox)
@@ -36,10 +36,10 @@ extension SessionCoreIntegrationTests {
   }
 
   func testSharedChallengeTranscriptEqualsTheCoreTranscript() throws {
-    let nonce = Data((0..<32).map { UInt8(255 - $0) })
+    let nonce = try XCTUnwrap(MailboxChallengeNonce(Data((0..<32).map { UInt8(255 - $0) })))
     XCTAssertEqual(
       MailboxProtocol.challengeTranscript(nonce: nonce),
-      try mailboxChallengeTranscript(nonce: nonce))
+      try mailboxChallengeTranscript(nonce: nonce.bytes))
     XCTAssertEqual(MailboxProtocol.challengeTranscript(nonce: nonce).count, 59)
   }
 

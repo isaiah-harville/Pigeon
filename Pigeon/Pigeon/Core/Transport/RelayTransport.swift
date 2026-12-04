@@ -244,12 +244,11 @@ extension RelayTransport {
     guard let mailbox else { throw RelayError.handshake }
     send(socket, ["type": "subscribe", "mailbox": mailbox.address.hexEncoded])
     let challenge = try await receive(socket)
-    guard challenge["type"] as? String == "challenge",
-      let nonceB64 = challenge["nonce"] as? String,
-      let nonce = Data(base64Encoded: nonceB64),
-      let signature = mailbox.sign(MailboxProtocol.challengeTranscript(nonce: nonce))
+    guard
+      let auth = MailboxProtocol.answer(
+        challenge: challenge, publicKey: mailbox.publicKey, sign: mailbox.sign)
     else { throw RelayError.handshake }
-    send(socket, MailboxProtocol.authFrame(publicKey: mailbox.publicKey, signature: signature))
+    send(socket, auth)
     let result = try await receive(socket)
     guard result["type"] as? String == "ok" else { throw RelayError.handshake }
     if let token = pushToken {

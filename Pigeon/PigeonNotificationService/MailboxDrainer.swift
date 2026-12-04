@@ -43,16 +43,11 @@ nonisolated struct MailboxDrainer: Sendable {
 
     try await send(["type": "subscribe", "mailbox": config.mailboxHex], over: socket)
     guard let challenge = try await receive(from: socket, until: deadline),
-      challenge["type"] as? String == "challenge",
-      let nonceText = challenge["nonce"] as? String,
-      let nonce = Data(base64Encoded: nonceText)
+      let auth = try MailboxProtocol.answer(
+        challenge: challenge, publicKey: signingKey.publicKey.rawRepresentation,
+        sign: { try signingKey.signature(for: $0) })
     else { return 0 }
-    let signature = try signingKey.signature(
-      for: MailboxProtocol.challengeTranscript(nonce: nonce))
-    try await send(
-      MailboxProtocol.authFrame(
-        publicKey: signingKey.publicKey.rawRepresentation, signature: signature),
-      over: socket)
+    try await send(auth, over: socket)
     guard try await receive(from: socket, until: deadline)?["type"] as? String == "ok" else {
       return 0
     }
