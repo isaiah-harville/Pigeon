@@ -331,6 +331,35 @@ new appends and policy changes, while retaining read authentication and the
 terminal coordinator commit for one relay TTL so offline members can still learn
 that the group ended. The relay then reclaims the tombstoned group.
 
+### Invite links
+
+An admin can share a group as a link or QR code. Nobody needs a Pigeon account
+to use one. The link's URL fragment carries a random bearer secret, the group
+and relay locator, the coordinator public key, the mode, an expiry, and the
+public keys of a short-lived Olm account made for this invite. A browser does
+not send a URL fragment to a server, so the bearer secret stays out of ordinary
+HTTP requests. The link holds no admin's long-term identity, and the invite
+account's private key stays in the admin's encrypted core checkpoint until the
+invite is revoked or expires.
+
+The joiner's app also makes a throwaway Olm account. It encrypts a request to
+the invite account and deposits it in an invite inbox on the group's relay.
+Inside the ciphertext are the joiner's root-signed intent, a fresh request ID,
+and a reply address. The two apps then exchange the join request and the
+joiner's root-bound MLS join material over that encrypted session. The relay
+sees only pseudonymous inbox keys and opaque bytes, so it cannot read or
+approve the request or link it to either person's identity.
+
+The request waits until an admin's app connects to the inbox. A public invite
+is accepted automatically while it is current and the group has fewer than 128
+members. A private invite asks the admin to approve each request. The admin's
+app then runs the ordinary MLS Add and Welcome, and coordinator receipts order
+joins that race each other. Declining, expiry, revocation, removal of the
+issuing admin, or a full group stops further joins from that link. Revoking a
+link does not remove people who already joined. The joiner's app shows the
+request as pending, approved, rejected, expired, or full, and shows membership
+only after it validates the Welcome, the group policy, and the coordinator key.
+
 ### Coordinator and relay recovery
 
 If the selected coordinator can no longer make progress, any current admin can

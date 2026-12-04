@@ -458,6 +458,25 @@ Pigeon keeps the trust cost minimal:
   plaintext or private client keys, but it does retain group-level metadata and
   opaque content until TTL/cursor reclamation. Startup fails closed if the
   configured coordinator signing key does not match the stored log identity.
+- **New group registrations cost proof of work.** Anyone can register a group
+  without an account, so a relay asks for a SHA-256 proof of work bound to the
+  signed registration before it allocates a slot. This raises the cost of mass
+  registration but does not stop a well-funded attacker; the active-group limit
+  and operator monitoring still matter. An idle group's lease expires and frees
+  its active slot, but the relay keeps its capabilities, authorization
+  generation, cursors, and next sequence on disk. A stale admin therefore cannot
+  re-register the group to reset them, and a current member can reactivate it.
+  The retained state grows over time, so it needs a disk budget.
+- **Invite inboxes hide who is joining.** A group invite link names a
+  pseudonymous inbox key, not an admin's identity. The joiner encrypts its
+  request from a throwaway Olm account, with its root-signed intent inside the
+  ciphertext, so the relay sees neither party's root identity. The relay stores
+  the request durably until an admin acknowledges it and cannot approve a join.
+  Invite inboxes never register push tokens, so the relay cannot link a public
+  invite address to a device. Revocation and use limits are enforced by the
+  issuing admin's app. A malicious current admin can already add anyone, so a
+  link adds no protection against one; current members still verify every MLS
+  Add and capability rotation.
 - **Relay compatibility is negotiated before mailbox access.** The app and relay
   exchange inclusive minimum/maximum relay-protocol versions before publish,
   subscribe, authentication, acknowledgement, or push registration. Both select
