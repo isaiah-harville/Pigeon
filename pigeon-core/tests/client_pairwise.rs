@@ -1,3 +1,13 @@
+mod common;
+
+use common::fixtures::create_group;
+use common::{TestIdentity, TestStore};
+use pigeon_core::{
+    ClientCommand, Error, GroupId, GroupJoinRequest, MemoryStateStore, PigeonClient, StateStore,
+    wire_proto,
+};
+use prost::Message;
+
 #[test]
 fn inbound_pairwise_control_is_decrypted_and_dispatched_inside_one_transaction() {
     let mut alice = PigeonClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
@@ -293,82 +303,110 @@ fn inbound_pairwise_rejects_an_unregistered_olm_key_for_a_known_root() {
     assert_eq!(bob.snapshot().unwrap().encode(), before);
 }
 
-struct CheckpointFixtureStore {
-    checkpoint: Option<pigeon_core::SealedCheckpoint>,
-}
-
-impl CheckpointFixtureStore {
-    fn from_checkpoint(checkpoint: pigeon_core::SealedCheckpoint) -> Self {
-        Self {
-            checkpoint: Some(checkpoint),
-        }
-    }
-}
-
-impl StateStore for CheckpointFixtureStore {
-    fn load(&self) -> Result<Option<pigeon_core::SealedCheckpoint>, pigeon_core::StorageError> {
-        Ok(self.checkpoint.clone())
-    }
-
-    fn replace(
-        &mut self,
-        expected_generation: u64,
-        next: pigeon_core::SealedCheckpoint,
-    ) -> Result<(), pigeon_core::StorageError> {
-        let current = self
-            .checkpoint
-            .as_ref()
-            .map_or(0, |checkpoint| checkpoint.generation);
-        if current != expected_generation || next.generation != expected_generation + 1 {
-            return Err(pigeon_core::StorageError::Conflict);
-        }
-        self.checkpoint = Some(next);
-        Ok(())
-    }
-}
-
 #[test]
-fn checkpoint_rejects_unbounded_idempotency_history() {
-    let mut client = PigeonClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
-    client
-        .execute(ClientCommand::ensure_pairwise_account("seed-checkpoint").unwrap())
+fn pairwise_account_is_persisted_before_its_public_prekey_is_exposed() {
+    let identity = TestIdentity::new(1);
+    let expected_identity = identity.root_public();
+    let mut client = PigeonClient::new(MemoryStateStore::default(), identity).unwrap();
+
+    let output = client
+        .execute(ClientCommand::ensure_pairwise_account("pairwise-setup").unwrap())
         .unwrap();
-    let checkpoint = client.store().load().unwrap().unwrap();
-    let mut state = wire_proto::ClientCheckpoint::decode(checkpoint.bytes.as_slice()).unwrap();
-    state.applied_command_ids = (0..=pigeon_core::MAX_PENDING_OUTBOUND_ENTRIES)
-        .map(|index| format!("command-{index}"))
-        .collect();
-    let bytes = state.encode_to_vec();
-    let oversized = pigeon_core::SealedCheckpoint {
-        generation: state.generation,
-        sha256: Sha256::digest(&bytes).into(),
-        bytes,
-    };
+    assert_eq!(output.checkpoint_generation, 1);
+    let snapshot =
+        wire_proto::ClientSnapshot::decode(client.snapshot().unwrap().encode().as_slice()).unwrap();
+    let published = pigeon_core::PrekeyBundle::decode(&snapshot.pairwise_prekey_bundle).unwrap();
+    published.verify().unwrap();
+    assert_eq!(published.identity.identity_key, expected_identity);
 
-    let result = PigeonClient::new(
-        CheckpointFixtureStore::from_checkpoint(oversized),
-        TestIdentity::new(1),
+    let stored = client.store().load().unwrap().unwrap();
+    let mut reloaded =
+        PigeonClient::new(TestStore::from_checkpoint(stored), TestIdentity::new(1)).unwrap();
+    let reloaded_snapshot =
+        wire_proto::ClientSnapshot::decode(reloaded.snapshot().unwrap().encode().as_slice())
+            .unwrap();
+    assert_eq!(
+        reloaded_snapshot.pairwise_prekey_bundle,
+        snapshot.pairwise_prekey_bundle
     );
 
-    assert!(matches!(
-        result,
-        Err(Error::Persistence(pigeon_core::StorageError::Corrupt))
-    ));
+    let duplicate = reloaded
+        .execute(ClientCommand::ensure_pairwise_account("pairwise-setup-again").unwrap())
+        .unwrap();
+    assert_eq!(duplicate.checkpoint_generation, 2);
+    let duplicate_snapshot =
+        wire_proto::ClientSnapshot::decode(reloaded.snapshot().unwrap().encode().as_slice())
+            .unwrap();
+    assert_eq!(
+        duplicate_snapshot.pairwise_prekey_bundle,
+        snapshot.pairwise_prekey_bundle
+    );
 }
 
 #[test]
-fn output_is_released_only_after_the_checkpoint_advances() {
-    let (mut client, _, _) = group_clients();
-    let previous_generation = client.checkpoint_generation();
+fn pairwise_control_ratchet_is_persisted_before_envelopes_are_released() {
+    let mut bob = PigeonClient::new(MemoryStateStore::default(), TestIdentity::new(2)).unwrap();
+    bob.execute(ClientCommand::ensure_pairwise_account("bob-pairwise").unwrap())
+        .unwrap();
+    let bob_snapshot =
+        wire_proto::ClientSnapshot::decode(bob.snapshot().unwrap().encode().as_slice()).unwrap();
 
-    let output = client.execute(create_group()).unwrap();
+    let mut alice = PigeonClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
+    alice
+        .execute(ClientCommand::ensure_pairwise_account("alice-pairwise").unwrap())
+        .unwrap();
+    alice
+        .execute(
+            ClientCommand::register_pairwise_contact(
+                "register-bob",
+                bob_snapshot.pairwise_prekey_bundle,
+                "https://bob-relay.example",
+            )
+            .unwrap(),
+        )
+        .unwrap();
 
-    assert_eq!(output.checkpoint_generation, previous_generation + 1);
-    assert!(output.events.is_empty());
-    assert_eq!(output.outbound.len(), 2);
-    assert_eq!(client.checkpoint_generation(), previous_generation + 1);
-    assert_eq!(
-        client.store().load().unwrap().unwrap().generation,
-        previous_generation + 1
-    );
+    let first = alice
+        .execute(
+            ClientCommand::send_pairwise_control(
+                "send-first",
+                TestIdentity::new(2).root_public(),
+                wire_proto::OutboundKind::GroupJoinRequest,
+                b"first control".to_vec(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(first.outbound.len(), 1);
+    let first_item =
+        wire_proto::OutboundItem::decode(first.outbound[0].encode().as_slice()).unwrap();
+    assert_eq!(first_item.kind, wire_proto::OutboundKind::Pairwise as i32);
+    assert_eq!(first_item.destination, TestIdentity::new(2).root_public());
+    assert_eq!(first_item.relay_url, "https://bob-relay.example");
+    let first_envelope =
+        wire_proto::PairwiseEnvelope::decode(first_item.payload.as_slice()).unwrap();
+    assert!(matches!(
+        first_envelope.body,
+        Some(wire_proto::pairwise_envelope::Body::Initiation(_))
+    ));
+
+    let second = alice
+        .execute(
+            ClientCommand::send_pairwise_control(
+                "send-second",
+                TestIdentity::new(2).root_public(),
+                wire_proto::OutboundKind::GroupWelcome,
+                b"second control".to_vec(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let second_item =
+        wire_proto::OutboundItem::decode(second.outbound[0].encode().as_slice()).unwrap();
+    let second_envelope =
+        wire_proto::PairwiseEnvelope::decode(second_item.payload.as_slice()).unwrap();
+    assert!(matches!(
+        second_envelope.body,
+        Some(wire_proto::pairwise_envelope::Body::Message(_))
+    ));
 }
