@@ -10,6 +10,7 @@
 //! acknowledged and the relay's copy deleted. A crash between steps replays an
 //! idempotent command instead of losing a message or reusing a ratchet index.
 
+mod contacts;
 mod events;
 mod model;
 mod receive;
@@ -29,7 +30,7 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 pub use crate::route::Disposition;
-pub use model::{ClientError, Deposit};
+pub use model::{ClientError, Deposit, Received};
 
 use crate::card::{self, VerifiedCard};
 use crate::directory::{Contact, Directory, Relationship};
@@ -58,6 +59,7 @@ impl Client {
             name: card::sanitize_name(name),
             relays,
             contacts: Vec::new(),
+            blocked: Vec::new(),
         };
         let client = Self::assemble(vault, identity, directory)?;
         client.save()?;
@@ -155,6 +157,10 @@ impl Client {
             Relationship::OutgoingRequest
         };
         self.register_in_core(&verified, relationship)?;
+        // The core unblocks a member whose card is added; so does the list.
+        self.directory
+            .blocked
+            .retain(|blocked| blocked.member_id != hex::encode(verified.member_id.as_bytes()));
         let contact = Contact {
             member_id: hex::encode(verified.member_id.as_bytes()),
             name: verified.name,
@@ -195,12 +201,10 @@ impl Client {
         relationship: Relationship,
     ) -> Result<(), ClientError> {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
-        let digest = Sha256::new()
-            .chain_update(&card.encoded)
-            .chain_update(relay_url.as_bytes())
-            .finalize();
+        // A fresh id each time: after a block or decline the same card must
+        // register again and send a fresh KeyPackage, not replay the first.
         self.execute(ClientCommand::register_pairwise_contact_with_relationship(
-            format!("register-pairwise-contact:{}", hex::encode(digest)),
+            format!("register-pairwise-contact:{}", new_uuid()),
             card.encoded.clone(),
             relay_url,
             match relationship {

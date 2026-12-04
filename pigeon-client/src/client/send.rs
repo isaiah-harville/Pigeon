@@ -7,7 +7,6 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
-use sha2::{Digest, Sha256};
 
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
 use crate::{card, route};
@@ -59,32 +58,6 @@ impl Client {
             .pairwise_contacts
             .iter()
             .any(|state| state.member_id == member_id.as_bytes() && state.introduction_sent))
-    }
-
-    /// Accepts an incoming message request and tells the requester. Returns
-    /// the acceptance's id, for a host that records it.
-    pub fn accept(&mut self, contact: &Contact) -> Result<String, ClientError> {
-        if contact.relationship != Relationship::IncomingRequest {
-            return Err(ClientError::NotAllowed(
-                "that contact has no pending request",
-            ));
-        }
-        let member = contact.member()?;
-        self.execute(ClientCommand::set_pairwise_relationship(
-            format!(
-                "set-pairwise-relationship:{}:contact",
-                hex::encode(Sha256::digest(member.as_bytes()))
-            ),
-            member,
-            proto::PairwiseRelationship::Contact,
-        )?)?;
-        if let Some(stored) = self.directory.find_mut(&contact.member_id) {
-            stored.relationship = Relationship::Contact;
-        }
-        self.save()?;
-        let id = new_uuid();
-        self.execute(ClientCommand::send_direct_contact_acceptance(&id, member)?)?;
-        Ok(id)
     }
 
     /// Everything the core still wants deposited on a relay mailbox, as

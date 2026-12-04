@@ -136,7 +136,7 @@ fn handle_line(session: &mut Session, current: &mut Option<Contact>, line: &str)
         }
         "accept" => {
             let contact = client.lock().unwrap().resolve(rest)?;
-            let id = client.lock().unwrap().accept(&contact)?;
+            let id = client.lock().unwrap().accept_request(&contact)?;
             history.record(
                 &contact.member_id,
                 HistoryEntry::system(id, true, "accepted the message request".into()),

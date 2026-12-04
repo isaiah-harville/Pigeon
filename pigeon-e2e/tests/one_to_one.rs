@@ -101,7 +101,10 @@ fn a_frame_that_fails_to_apply_stays_on_the_relay_and_arrives_after_a_crash() {
     let blocker = bob.home().join("checkpoint.tmp");
     std::fs::create_dir(&blocker).unwrap();
     let frame = take_envelope_without_ack(&bob, &world.relay_url(), world.tls.clone());
-    assert_eq!(bob.client().receive(&frame), Disposition::Retry);
+    assert_eq!(
+        bob.client().receive(&frame).disposition(),
+        Disposition::Retry
+    );
     assert!(bob.client().next_event().unwrap().is_none());
     bob.crash();
 

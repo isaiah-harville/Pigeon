@@ -25,7 +25,7 @@ use tempfile::TempDir;
 
 pub use ca::ThrowawayCa;
 pub use peer::Peer;
-pub use probe::take_envelope_without_ack;
+pub use probe::{envelope_within, take_envelope_without_ack};
 pub use proxy::{require_post_quantum_openssl, ProxyGroups, TlsProxy};
 pub use relay::Relay;
 
