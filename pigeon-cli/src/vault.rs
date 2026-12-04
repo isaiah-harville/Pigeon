@@ -26,12 +26,16 @@ use zeroize::Zeroizing;
 
 const HEADER_FILE: &str = "vault.json";
 const LOCK_FILE: &str = "vault.lock";
-const SEALED_MAGIC: &[u8; 4] = b"PGV1";
+/// Format 2 holds ML-DSA-65 identity seeds and MLS chat state. Format 1 held
+/// Ed25519 and Olm state and is refused, never migrated.
+const VAULT_VERSION: u32 = 2;
+const CLASSICAL_VAULT_VERSION: u32 = 1;
+const SEALED_MAGIC: &[u8; 4] = b"PGV2";
 const NONCE_LEN: usize = 24;
 const SALT_LEN: usize = 16;
 const KEY_LEN: usize = 32;
 /// Domain separation for every sealed file's associated data.
-const AAD_PREFIX: &str = "pigeon-cli.vault.v1:";
+const AAD_PREFIX: &str = "pigeon-cli.vault.v2:";
 
 #[derive(Debug)]
 pub enum VaultError {
@@ -41,8 +45,8 @@ pub enum VaultError {
     Corrupt(&'static str),
     AlreadyExists,
     NotInitialized,
-    /// The vault predates post-quantum identities. Its Ed25519 seed is never
-    /// reused as an ML-DSA seed.
+    /// A format 1 vault, from before post-quantum identities. Its Ed25519
+    /// seed is never reused as an ML-DSA seed.
     ClassicalIdentity,
     /// Another Pigeon process holds the vault. Two writers would fork the
     /// ratchet state, so this is a hard stop rather than a wait.
@@ -59,7 +63,7 @@ impl std::fmt::Display for VaultError {
             Self::AlreadyExists => f.write_str("a Pigeon identity already exists here"),
             Self::NotInitialized => f.write_str("no Pigeon identity here; run `pigeon init` first"),
             Self::ClassicalIdentity => f.write_str(
-                "this vault holds a classical identity that Pigeon no longer accepts; run `pigeon --home <new directory> init` and re-add your contacts",
+                "this vault holds a classical (pre-post-quantum) identity that Pigeon no longer opens; run `pigeon --home <new directory> init`, share your new card, and re-add your contacts",
             ),
             Self::Busy => f.write_str("another Pigeon process is using this vault"),
             Self::Kdf => f.write_str("passphrase key derivation failed"),
@@ -127,7 +131,7 @@ impl Vault {
         let mut salt = [0u8; SALT_LEN];
         getrandom::getrandom(&mut salt).map_err(|_| VaultError::Kdf)?;
         let header = Header {
-            version: 1,
+            version: VAULT_VERSION,
             kdf: "argon2id".into(),
             m_cost_kib: cost.m_cost_kib,
             t_cost: cost.t_cost,
@@ -155,7 +159,10 @@ impl Vault {
         let bytes = fs::read(dir.join(HEADER_FILE))?;
         let header: Header =
             serde_json::from_slice(&bytes).map_err(|_| VaultError::Corrupt("header"))?;
-        if header.version != 1 || header.kdf != "argon2id" {
+        if header.version == CLASSICAL_VAULT_VERSION {
+            return Err(VaultError::ClassicalIdentity);
+        }
+        if header.version != VAULT_VERSION || header.kdf != "argon2id" {
             return Err(VaultError::Corrupt("unsupported vault version"));
         }
         let key = derive_key(passphrase, &header)?;
@@ -320,6 +327,40 @@ mod tests {
         }
         let wrong = Vault::open(dir.path(), "battery staple").unwrap();
         assert!(matches!(wrong.load("identity"), Err(VaultError::Unseal)));
+    }
+
+    #[test]
+    fn a_format_1_vault_is_refused_with_a_reinit_message() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
+        let header_path = dir.path().join(HEADER_FILE);
+        let header = fs::read_to_string(&header_path).unwrap();
+        assert!(header.contains("\"version\": 2"));
+        fs::write(
+            &header_path,
+            header.replace("\"version\": 2", "\"version\": 1"),
+        )
+        .unwrap();
+        let error = Vault::open(dir.path(), "pw").err().unwrap();
+        assert!(matches!(error, VaultError::ClassicalIdentity));
+        assert!(error
+            .to_string()
+            .contains("pigeon --home <new directory> init"));
+    }
+
+    #[test]
+    fn a_format_1_sealed_file_does_not_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
+        vault.store("identity.mldsa65", b"seed").unwrap();
+        let path = dir.path().join("identity.mldsa65.sealed");
+        let mut sealed = fs::read(&path).unwrap();
+        sealed[..4].copy_from_slice(b"PGV1");
+        fs::write(&path, sealed).unwrap();
+        assert!(matches!(
+            vault.load("identity.mldsa65"),
+            Err(VaultError::Corrupt(_))
+        ));
     }
 
     #[test]

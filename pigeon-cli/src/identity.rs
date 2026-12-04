@@ -23,7 +23,6 @@ use crate::vault::{Vault, VaultError};
 
 const IDENTITY_LABEL: &str = "identity.mldsa65";
 const MLS_IDENTITY_LABEL: &str = "identity.mls.mldsa65";
-const CLASSICAL_IDENTITY_LABEL: &str = "identity";
 const CHECKPOINT_LABEL: &str = "checkpoint";
 
 #[derive(Clone)]
@@ -43,8 +42,7 @@ impl std::fmt::Debug for CliIdentity {
 impl CliIdentity {
     /// Generates a fresh identity and seals it. Never overwrites an existing one.
     pub fn create(vault: &Vault) -> Result<Self, VaultError> {
-        if vault.load(IDENTITY_LABEL)?.is_some() || vault.load(CLASSICAL_IDENTITY_LABEL)?.is_some()
-        {
+        if vault.load(IDENTITY_LABEL)?.is_some() {
             return Err(VaultError::AlreadyExists);
         }
         let root = fresh_key(vault, IDENTITY_LABEL)?;
@@ -55,21 +53,11 @@ impl CliIdentity {
         })
     }
 
-    /// Unseals the identity; this is also the vault's passphrase check. A
-    /// vault that holds only a classical Ed25519 identity is refused, never
-    /// reinterpreted. A vault created before 1:1 chats ran on MLS gets its
-    /// MLS key here.
+    /// Unseals the identity; this is also the vault's passphrase check.
     pub fn load(vault: &Vault) -> Result<Self, VaultError> {
-        let Some(root) = stored_key(vault, IDENTITY_LABEL)? else {
-            return Err(match vault.load(CLASSICAL_IDENTITY_LABEL)? {
-                Some(_) => VaultError::ClassicalIdentity,
-                None => VaultError::NotInitialized,
-            });
-        };
-        let mls = match stored_key(vault, MLS_IDENTITY_LABEL)? {
-            Some(mls) => mls,
-            None => fresh_key(vault, MLS_IDENTITY_LABEL)?,
-        };
+        let root = stored_key(vault, IDENTITY_LABEL)?.ok_or(VaultError::NotInitialized)?;
+        let mls = stored_key(vault, MLS_IDENTITY_LABEL)?
+            .ok_or(VaultError::Corrupt("the MLS signing key is missing"))?;
         Ok(Self {
             key: Arc::new(root),
             mls: Arc::new(mls),
@@ -219,21 +207,6 @@ mod tests {
         assert_ne!(created.0, created.1, "the MLS key is not the root key");
         let vault = Vault::open(dir.path(), "pw").unwrap();
         assert_eq!(keys(&CliIdentity::load(&vault).unwrap()), created);
-    }
-
-    #[test]
-    fn classical_identity_vault_is_refused_not_reinterpreted() {
-        let dir = tempfile::tempdir().unwrap();
-        let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
-        vault.store(CLASSICAL_IDENTITY_LABEL, &[7; 32]).unwrap();
-        assert!(matches!(
-            CliIdentity::load(&vault),
-            Err(VaultError::ClassicalIdentity)
-        ));
-        assert!(matches!(
-            CliIdentity::create(&vault),
-            Err(VaultError::AlreadyExists)
-        ));
     }
 
     #[test]
