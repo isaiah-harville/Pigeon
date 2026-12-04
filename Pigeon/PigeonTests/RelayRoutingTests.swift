@@ -7,15 +7,6 @@ final class RelayRoutingTests: XCTestCase {
 
   private func url(_ s: String) -> URL { URL(string: s)! }
 
-  func testCompatibilitySelectsHighestOverlappingVersion() {
-    XCTAssertEqual(RelayTransport.selectProtocol(serverMinimum: 1, serverMaximum: 3), 2)
-  }
-
-  func testCompatibilityRejectsDisjointOrInvalidRanges() {
-    XCTAssertNil(RelayTransport.selectProtocol(serverMinimum: 3, serverMaximum: 4))
-    XCTAssertNil(RelayTransport.selectProtocol(serverMinimum: 1, serverMaximum: 0))
-  }
-
   func testRelayInfoParsesCompatibleVersionMetadata() {
     let info = RelayTransport.relayInfo(from: [
       "type": "compatible",

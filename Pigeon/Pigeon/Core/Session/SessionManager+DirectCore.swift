@@ -3,6 +3,20 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
+  static func screenshotNotice(mine: Bool, contactName: String) -> String {
+    mine ? "You reported a screenshot" : "\(contactName) reported a screenshot"
+  }
+
+  /// Longest reply snippet we keep from a peer. The sender already truncates to
+  /// a preview length, but a modified peer can send anything; clamp on receipt
+  /// so a hostile snippet can't bloat storage or distort layout.
+  private static let maxReplySnippet = 80
+
+  static func clampSnippet(_ snippet: String) -> String {
+    let oneLine = snippet.replacingOccurrences(of: "\n", with: " ")
+    return oneLine.count > maxReplySnippet ? String(oneLine.prefix(maxReplySnippet)) : oneLine
+  }
+
   func canUseCorePairwise(with contact: Contact) -> Bool {
     coreClient != nil && contact.pairwiseControlPrekeyBundle != nil
   }

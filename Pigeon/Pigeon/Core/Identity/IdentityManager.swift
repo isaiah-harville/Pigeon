@@ -121,11 +121,6 @@ final class IdentityManager {
     try privateKey.signature(for: data)
   }
 
-  func resetIdentity() throws {
-    let fresh = Curve25519.Signing.PrivateKey()
-    try replaceIdentity(with: fresh.rawRepresentation)
-  }
-
   func replaceIdentity(with seed: Data) throws {
     let replacement = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
     try store.set(seed, accessibility: BackgroundDelivery.accessibility)

@@ -35,8 +35,6 @@ struct PairwiseRelayDeliveryQueue {
 
   var oldestInFlight: ContinuousClock.Instant? { inFlight.map(\.sentAt).min() }
 
-  var nextParkedRetry: ContinuousClock.Instant? { parked.map(\.retryAt).min() }
-
   mutating func reconcile(_ desired: [PairwiseRelayEffect]) {
     let desiredIDs = Set(desired.map(\.id))
     queued.removeAll { !desiredIDs.contains($0.id) }
