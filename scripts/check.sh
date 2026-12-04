@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The repository check: Rust formatting, lints, tests, and file length.
+# The repository check: Rust formatting, lints, tests, file length, and the
+# classical-crypto bans (Swift CryptoKit and cargo-deny).
 # With --all (macOS only), also rebuilds the FFI XCFramework, runs the Swift
 # FFI tests, and compiles the iOS app for a generic device.
 #
@@ -35,6 +36,13 @@ step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
 step sh scripts/check-file-length.sh
+step sh scripts/check-swift-classical-crypto.sh
+
+if ! cargo deny --version >/dev/null 2>&1; then
+  echo "error: cargo-deny is missing. Install it with \`cargo install --locked cargo-deny\`, then rerun." >&2
+  exit 1
+fi
+step cargo deny check bans licenses sources
 
 if [[ "$all" == true ]]; then
   step bash pigeon-ffi/build-xcframework.sh

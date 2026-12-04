@@ -28,7 +28,21 @@ ignore = false
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# Workspace crates depend on each other by path and are never published.
+allow-wildcard-paths = true
 highlight = "all"
+# Pigeon is post-quantum only (docs/adr/0002). No workspace crate may depend
+# directly on a classical asymmetric crate. The wrappers are the third-party
+# crates that still pull one in: the OpenMLS provider compiles every
+# ciphersuite, HPKE and X-Wing carry X25519, and rustls links ring.
+deny = [
+    { crate = "vodozemac", reason = "1:1 chats run on MLS, not Olm" },
+    { crate = "ed25519-dalek", reason = "signatures are ML-DSA-65", wrappers = ["openmls_basic_credential", "openmls_rust_crypto"] },
+    { crate = "x25519-dalek", reason = "key establishment is ML-KEM-768", wrappers = ["hpke-rs-rust-crypto", "x-wing"] },
+    { crate = "curve25519-dalek", reason = "no classical curve arithmetic in Pigeon crates", wrappers = ["ed25519-dalek", "x25519-dalek"] },
+    { crate = "p256", reason = "no classical curve arithmetic in Pigeon crates", wrappers = ["hpke-rs-rust-crypto", "openmls_basic_credential", "openmls_rust_crypto"] },
+    { crate = "ring", reason = "TLS uses aws-lc-rs for X25519MLKEM768", wrappers = ["rustls", "rustls-webpki"] },
+]
 
 [sources]
 unknown-registry = "deny"

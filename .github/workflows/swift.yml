@@ -23,6 +23,9 @@ jobs:
       - name: Run SwiftLint
         run: swiftlint lint --strict --reporter github-actions-logging
 
+      - name: Refuse classical CryptoKit key types
+        run: sh scripts/check-swift-classical-crypto.sh
+
   format:
     name: SwiftFormat
     runs-on: macos-26

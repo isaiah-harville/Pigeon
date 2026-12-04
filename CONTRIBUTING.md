@@ -17,8 +17,11 @@ For package-specific work, also read the package README and CONTRIBUTING file.
 ## Local checks
 
 `scripts/check.sh` runs `cargo fmt --all --check`, `cargo clippy --workspace
---all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and
-the 500-line file-length check. On macOS, `--all` also rebuilds the
+--all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, the
+500-line file-length check, `scripts/check-swift-classical-crypto.sh`, and
+`cargo deny check bans licenses sources`. The ban list in `deny.toml` stops a
+workspace crate from depending directly on a classical asymmetric crate. Install
+cargo-deny with `cargo install --locked cargo-deny`. On macOS, `--all` also rebuilds the
 XCFramework, runs the Swift FFI tests, and builds the app for a generic iOS
 device:
 
