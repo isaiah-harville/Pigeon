@@ -1,7 +1,10 @@
 use prost::Message;
 
 use crate::Error;
-use crate::wire::{MAX_MLS_OBJECT_BYTES, MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION, proto};
+use crate::wire::{
+    MAX_MLS_OBJECT_BYTES, MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION, check_version, decode_bounded,
+    proto,
+};
 
 /// A coordinator-sequenced MLS commit plus every referenced proposal needed to
 /// process it. The relay treats these bytes as opaque.
@@ -34,17 +37,17 @@ impl GroupMutationCandidate {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group mutation candidate bytes"));
-        }
-        let decoded =
-            proto::GroupMutationCandidate::decode(bytes).map_err(|_| Error::MalformedBundle)?;
-        if decoded.version != PROTOCOL_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group mutation candidate",
-                version: decoded.version,
-            });
-        }
+        let decoded: proto::GroupMutationCandidate = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group mutation candidate bytes"),
+            Error::MalformedBundle,
+        )?;
+        check_version(
+            "group mutation candidate",
+            decoded.version,
+            PROTOCOL_VERSION,
+        )?;
         let candidate = Self {
             proposals: decoded.proposals,
             commit: decoded.commit,

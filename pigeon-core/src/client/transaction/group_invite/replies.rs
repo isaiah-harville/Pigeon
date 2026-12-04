@@ -1,5 +1,18 @@
+use sha2::{Digest, Sha256};
+
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::{ClientOutput, OutboundItem};
+use crate::group::{GroupId, PigeonGroupPolicy};
+use crate::identity::{
+    GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReplyInbox,
+    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, IdentityPurpose, SecureIdentity,
+};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::proto;
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_flush_public_group_invites(
+    pub(in crate::client::transaction) fn stage_flush_public_group_invites(
         &self,
         command_id: &str,
         now_ms: i64,
@@ -41,7 +54,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_apply_group_invite_reply(
+    pub(in crate::client::transaction) fn stage_apply_group_invite_reply(
         &self,
         command_id: &str,
         value: &proto::ApplyGroupInviteReply,
@@ -129,7 +142,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn group_invite_snapshot(&self) -> Result<Vec<proto::GroupInviteState>, Error> {
+    pub(in crate::client::transaction) fn group_invite_snapshot(
+        &self,
+    ) -> Result<Vec<proto::GroupInviteState>, Error> {
         self.state
             .group_invites
             .iter()
@@ -156,7 +171,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .collect()
     }
 
-    pub(super) fn group_invite_join_snapshot(
+    pub(in crate::client::transaction) fn group_invite_join_snapshot(
         &self,
     ) -> Result<Vec<proto::GroupInviteJoinState>, Error> {
         self.state
@@ -207,12 +222,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-
-fn array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::MalformedBundle)
-}
-
-fn invite_index(candidate: &proto::ClientCheckpoint, address: &[u8]) -> Result<usize, Error> {
+pub(super) fn invite_index(
+    candidate: &proto::ClientCheckpoint,
+    address: &[u8],
+) -> Result<usize, Error> {
     candidate
         .group_invites
         .iter()
@@ -223,7 +236,10 @@ fn invite_index(candidate: &proto::ClientCheckpoint, address: &[u8]) -> Result<u
         .ok_or(Error::InvalidKey)
 }
 
-fn request_index(stored: &proto::StoredGroupInvite, request_id: [u8; 32]) -> Result<usize, Error> {
+pub(super) fn request_index(
+    stored: &proto::StoredGroupInvite,
+    request_id: [u8; 32],
+) -> Result<usize, Error> {
     stored
         .requests
         .iter()
@@ -234,7 +250,7 @@ fn request_index(stored: &proto::StoredGroupInvite, request_id: [u8; 32]) -> Res
         .ok_or(Error::InvalidKey)
 }
 
-fn group_policy(
+pub(super) fn group_policy(
     candidate: &proto::ClientCheckpoint,
     group_id: GroupId,
 ) -> Result<PigeonGroupPolicy, Error> {
@@ -246,7 +262,10 @@ fn group_policy(
     Ok(PigeonGroupPolicy::decode(&stored.policy)?)
 }
 
-fn group_has_pending_mutation(candidate: &proto::ClientCheckpoint, group_id: GroupId) -> bool {
+pub(super) fn group_has_pending_mutation(
+    candidate: &proto::ClientCheckpoint,
+    group_id: GroupId,
+) -> bool {
     candidate
         .pending_group_mutations
         .iter()
@@ -257,7 +276,7 @@ fn group_has_pending_mutation(candidate: &proto::ClientCheckpoint, group_id: Gro
             .any(|addition| addition.group_id.as_slice() == group_id.as_bytes())
 }
 
-fn invite_outbound(
+pub(super) fn invite_outbound(
     command_id: &str,
     suffix: &str,
     kind: proto::OutboundKind,

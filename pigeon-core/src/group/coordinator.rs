@@ -2,7 +2,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use crate::wire::{MAX_MLS_OBJECT_BYTES, PROTOCOL_VERSION, proto};
+use crate::wire::{MAX_MLS_OBJECT_BYTES, PROTOCOL_VERSION, decode_bounded, fixed, proto};
 
 pub const COORDINATOR_RECEIPT_DOMAIN: &[u8] = b"pigeon.relay.coordinator.receipt.v1";
 
@@ -33,11 +33,12 @@ pub struct CoordinatorReceipt {
 
 impl CoordinatorReceipt {
     pub fn decode_candidate(bytes: &[u8]) -> Result<(Self, Vec<u8>), CoordinatorChainError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(CoordinatorChainError::ResourceLimit);
-        }
-        let candidate = proto::CoordinatorCandidate::decode(bytes)
-            .map_err(|_| CoordinatorChainError::Malformed)?;
+        let candidate: proto::CoordinatorCandidate = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            CoordinatorChainError::ResourceLimit,
+            CoordinatorChainError::Malformed,
+        )?;
         if candidate.candidate.is_empty() || candidate.candidate.len() > MAX_MLS_OBJECT_BYTES {
             return Err(CoordinatorChainError::ResourceLimit);
         }
@@ -46,12 +47,15 @@ impl CoordinatorReceipt {
             return Err(CoordinatorChainError::Malformed);
         }
         let decoded = Self {
-            coordination_id: fixed(&receipt.coordination_id)?,
+            coordination_id: fixed(&receipt.coordination_id, CoordinatorChainError::Malformed)?,
             sequence: receipt.sequence,
-            prior_receipt_hash: fixed(&receipt.prior_receipt_hash)?,
+            prior_receipt_hash: fixed(
+                &receipt.prior_receipt_hash,
+                CoordinatorChainError::Malformed,
+            )?,
             claimed_base_epoch: receipt.claimed_base_epoch,
-            entry_hash: fixed(&receipt.entry_hash)?,
-            signature: fixed(&receipt.signature)?,
+            entry_hash: fixed(&receipt.entry_hash, CoordinatorChainError::Malformed)?,
+            signature: fixed(&receipt.signature, CoordinatorChainError::Malformed)?,
         };
         Ok((decoded, candidate.candidate))
     }
@@ -207,15 +211,18 @@ impl CoordinatorChain {
         coordination_id: [u8; 32],
         verifying_key: [u8; 32],
     ) -> Result<Self, CoordinatorChainError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(CoordinatorChainError::ResourceLimit);
-        }
-        let state = proto::CoordinatorChainState::decode(bytes)
-            .map_err(|_| CoordinatorChainError::Malformed)?;
+        let state: proto::CoordinatorChainState = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            CoordinatorChainError::ResourceLimit,
+            CoordinatorChainError::Malformed,
+        )?;
         let entry_count = state.accepted_receipts.len();
         if state.version != PROTOCOL_VERSION
-            || fixed::<32>(&state.coordination_id)? != coordination_id
-            || fixed::<32>(&state.verifying_key)? != verifying_key
+            || fixed::<32, _>(&state.coordination_id, CoordinatorChainError::Malformed)?
+                != coordination_id
+            || fixed::<32, _>(&state.verifying_key, CoordinatorChainError::Malformed)?
+                != verifying_key
             || entry_count > 256
         {
             return Err(CoordinatorChainError::Malformed);
@@ -227,8 +234,11 @@ impl CoordinatorChain {
                 Ok((
                     entry.sequence,
                     (
-                        fixed::<32>(&entry.prior_receipt_hash)?,
-                        fixed::<32>(&entry.receipt_hash)?,
+                        fixed::<32, _>(
+                            &entry.prior_receipt_hash,
+                            CoordinatorChainError::Malformed,
+                        )?,
+                        fixed::<32, _>(&entry.receipt_hash, CoordinatorChainError::Malformed)?,
                     ),
                 ))
             })
@@ -240,8 +250,8 @@ impl CoordinatorChain {
             coordination_id,
             verifying_key,
             last_sequence: state.last_sequence,
-            receipt_head: fixed(&state.receipt_head)?,
-            last_prior_hash: fixed(&state.last_prior_hash)?,
+            receipt_head: fixed(&state.receipt_head, CoordinatorChainError::Malformed)?,
+            last_prior_hash: fixed(&state.last_prior_hash, CoordinatorChainError::Malformed)?,
             accepted_receipts,
             frozen: state.frozen,
         };
@@ -336,9 +346,4 @@ pub fn coordinator_receipt_transcript(
     transcript
 }
 
-fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N], CoordinatorChainError> {
-    bytes
-        .try_into()
-        .map_err(|_| CoordinatorChainError::Malformed)
-}
 use std::collections::BTreeMap;

@@ -1,0 +1,258 @@
+use super::ClientCommand;
+use crate::Error;
+use crate::group::GroupId;
+use crate::wire::proto;
+
+impl ClientCommand {
+    pub fn create_group(
+        command_id: impl Into<String>,
+        name: impl Into<String>,
+        member_identities: Vec<[u8; 32]>,
+        relay_url: impl Into<String>,
+        coordinator_public_key: [u8; 32],
+        mesh_enabled: bool,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::CreateGroup(proto::CreateGroup {
+                name: name.into(),
+                member_identities: member_identities
+                    .into_iter()
+                    .map(|identity| identity.to_vec())
+                    .collect(),
+                relay_url: relay_url.into(),
+                mesh_enabled,
+                coordinator_public_key: coordinator_public_key.to_vec(),
+            }),
+        )
+    }
+
+    /// Sends queued delivery receipts for `group_id`, or for every group.
+    pub fn flush_group_acknowledgements(
+        command_id: impl Into<String>,
+        group_id: Option<GroupId>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::FlushGroupAcknowledgements(
+                proto::FlushGroupAcknowledgements {
+                    group_id: group_id.map_or_else(Vec::new, |id| id.as_bytes().to_vec()),
+                },
+            ),
+        )
+    }
+
+    pub fn confirm_group_relay_authorization(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        capability_id: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::ConfirmGroupRelayAuthorization(
+                proto::ConfirmGroupRelayAuthorization {
+                    group_id: group_id.as_bytes().to_vec(),
+                    capability_id: capability_id.to_vec(),
+                },
+            ),
+        )
+    }
+
+    pub fn recover_group(
+        command_id: impl Into<String>,
+        recovery_certificate: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::RecoverGroup(proto::RecoverGroup {
+                recovery_certificate,
+            }),
+        )
+    }
+
+    pub fn begin_group_recovery(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        replacement_relay_url: impl Into<String>,
+        replacement_coordination_id: [u8; 32],
+        replacement_coordinator_public_key: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::BeginGroupRecovery(proto::BeginGroupRecovery {
+                group_id: group_id.as_bytes().to_vec(),
+                replacement_relay_url: replacement_relay_url.into(),
+                replacement_coordination_id: replacement_coordination_id.to_vec(),
+                replacement_coordinator_public_key: replacement_coordinator_public_key.to_vec(),
+            }),
+        )
+    }
+
+    pub fn apply_group_join_request(
+        command_id: impl Into<String>,
+        request_id: impl Into<String>,
+        request: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound(
+            command_id.into(),
+            request_id.into(),
+            proto::OutboundKind::GroupJoinRequest,
+            request,
+        )
+    }
+
+    pub fn apply_pairwise_control(
+        command_id: impl Into<String>,
+        envelope: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::Pairwise, envelope)
+    }
+
+    pub fn apply_group_message(
+        command_id: impl Into<String>,
+        ciphertext: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::GroupMessage, ciphertext)
+    }
+
+    pub fn apply_group_coordinator_candidate(
+        command_id: impl Into<String>,
+        candidate: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound_by_command_id(
+            command_id,
+            proto::OutboundKind::GroupCoordinator,
+            candidate,
+        )
+    }
+
+    fn apply_inbound_by_command_id(
+        command_id: impl Into<String>,
+        kind: proto::OutboundKind,
+        payload: Vec<u8>,
+    ) -> Result<Self, Error> {
+        let command_id = command_id.into();
+        Self::apply_inbound(command_id.clone(), command_id, kind, payload)
+    }
+
+    fn apply_inbound(
+        command_id: String,
+        request_id: String,
+        kind: proto::OutboundKind,
+        payload: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id,
+            proto::client_command::Body::ApplyInbound(proto::ApplyInbound {
+                kind: kind as i32,
+                payload,
+                request_id,
+                now_ms: 0,
+            }),
+        )
+    }
+
+    pub fn send_group_text(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        body: Vec<u8>,
+        reply_to_message_id: impl Into<String>,
+    ) -> Result<Self, Error> {
+        let command_id = command_id.into();
+        Self::from_body(
+            command_id.clone(),
+            proto::client_command::Body::SendGroupMessage(proto::SendGroupMessage {
+                group_id: group_id.as_bytes().to_vec(),
+                message_id: command_id,
+                body,
+                reply_to_message_id: reply_to_message_id.into(),
+                sender_timestamp_ms: 0,
+            }),
+        )
+    }
+
+    pub fn rename_group(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        name: impl Into<String>,
+    ) -> Result<Self, Error> {
+        Self::change_group_policy(
+            command_id,
+            group_id,
+            proto::GroupPolicyChangeKind::NameChanged,
+            Vec::new(),
+            name.into(),
+        )
+    }
+
+    pub fn promote_group_admin(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        subject: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::change_group_policy(
+            command_id,
+            group_id,
+            proto::GroupPolicyChangeKind::AdminPromoted,
+            subject.to_vec(),
+            String::new(),
+        )
+    }
+
+    pub fn remove_group_member(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        subject: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::change_group_policy(
+            command_id,
+            group_id,
+            proto::GroupPolicyChangeKind::MemberRemoved,
+            subject.to_vec(),
+            String::new(),
+        )
+    }
+
+    pub fn add_group_member(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        subject: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::change_group_policy(
+            command_id,
+            group_id,
+            proto::GroupPolicyChangeKind::MemberAdded,
+            subject.to_vec(),
+            String::new(),
+        )
+    }
+
+    pub fn leave_group(command_id: impl Into<String>, group_id: GroupId) -> Result<Self, Error> {
+        Self::change_group_policy(
+            command_id,
+            group_id,
+            proto::GroupPolicyChangeKind::MemberLeft,
+            Vec::new(),
+            String::new(),
+        )
+    }
+
+    fn change_group_policy(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        kind: proto::GroupPolicyChangeKind,
+        subject_identity: Vec<u8>,
+        string_value: String,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::ChangeGroupPolicy(proto::ChangeGroupPolicy {
+                group_id: group_id.as_bytes().to_vec(),
+                kind: kind as i32,
+                subject_identity,
+                string_value,
+                bool_value: false,
+            }),
+        )
+    }
+}

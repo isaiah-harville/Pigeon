@@ -1,8 +1,12 @@
-pub struct PigeonClient<S, I> {
-    store: S,
-    identity: I,
-    state: proto::ClientCheckpoint,
-}
+use super::PigeonClient;
+use super::checkpoint::{decode_checkpoint, encode_checkpoint};
+use super::snapshot::{is_rejected_invite_envelope, is_rejected_sequenced_input, pairwise_account};
+use crate::Error;
+use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
+use crate::group::{PigeonGroupPolicy, relay_capability_id};
+use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::storage::StateStore;
+use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn new(store: S, identity: I) -> Result<Self, Error> {
@@ -10,31 +14,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Some(checkpoint) => decode_checkpoint(checkpoint)?,
             None => proto::ClientCheckpoint {
                 version: PROTOCOL_VERSION,
-                generation: 0,
-                applied_command_ids: Vec::new(),
-                groups: Vec::new(),
-                openmls_checkpoint: Vec::new(),
-                pending_group_creations: Vec::new(),
-                consumed_key_package_hashes: Vec::new(),
-                processed_group_messages: Vec::new(),
-                delivery_ledgers: Vec::new(),
-                buffered_group_messages: Vec::new(),
-                pending_group_mutations: Vec::new(),
-                pending_group_additions: Vec::new(),
-                pending_outbound: Vec::new(),
-                pending_events: Vec::new(),
-                pairwise_account_state: Vec::new(),
-                pairwise_fallback_key: Vec::new(),
-                pairwise_contacts: Vec::new(),
-                pairwise_sessions: Vec::new(),
-                consumed_pairwise_envelope_hashes: Vec::new(),
-                deferred_events: Vec::new(),
-                pending_group_recoveries: Vec::new(),
-                pending_group_acknowledgements: Vec::new(),
-                pending_group_leaves: Vec::new(),
-                group_invites: Vec::new(),
-                group_invite_joins: Vec::new(),
-                retired_pairwise_session_ids: Vec::new(),
+                ..Default::default()
             },
         };
         Ok(Self {
@@ -71,21 +51,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     &mut output,
                 )?,
             proto::client_command::Body::ApplyGroupInviteInboxEnvelope(value) => {
-                let pristine = candidate.clone();
-                match self.stage_apply_group_invite_inbox_envelope(
-                    &command.inner.command_id,
-                    value,
-                    &mut candidate,
-                    &mut output,
-                ) {
-                    Ok(()) => output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Accepted,
-                    Err(error) if is_rejected_invite_envelope(&error) => {
-                        candidate = pristine;
-                        output = ClientOutput::empty(candidate.generation + 1);
-                        output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Rejected;
-                    }
-                    Err(error) => return Err(error),
-                }
+                stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
+                    self.stage_apply_group_invite_inbox_envelope(
+                        &command.inner.command_id,
+                        value,
+                        candidate,
+                        output,
+                    )
+                })?
             }
             proto::client_command::Body::DecideGroupInviteRequest(value) => self
                 .stage_decide_group_invite_request(
@@ -95,21 +68,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     &mut output,
                 )?,
             proto::client_command::Body::ApplyGroupInviteReply(value) => {
-                let pristine = candidate.clone();
-                match self.stage_apply_group_invite_reply(
-                    &command.inner.command_id,
-                    value,
-                    &mut candidate,
-                    &mut output,
-                ) {
-                    Ok(()) => output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Accepted,
-                    Err(error) if is_rejected_invite_envelope(&error) => {
-                        candidate = pristine;
-                        output = ClientOutput::empty(candidate.generation + 1);
-                        output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Rejected;
-                    }
-                    Err(error) => return Err(error),
-                }
+                stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
+                    self.stage_apply_group_invite_reply(
+                        &command.inner.command_id,
+                        value,
+                        candidate,
+                        output,
+                    )
+                })?
             }
             proto::client_command::Body::RefreshGroupInvites(value) => {
                 if !self.stage_refresh_group_invites(value.now_ms, &mut candidate)? {
@@ -409,5 +375,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.state = candidate;
         Ok(output)
     }
+}
 
+fn stage_invite_envelope(
+    candidate: &mut proto::ClientCheckpoint,
+    output: &mut ClientOutput,
+    stage: impl FnOnce(&mut proto::ClientCheckpoint, &mut ClientOutput) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let pristine = candidate.clone();
+    match stage(candidate, output) {
+        Ok(()) => output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Accepted,
+        Err(error) if is_rejected_invite_envelope(&error) => {
+            *candidate = pristine;
+            *output = ClientOutput::empty(candidate.generation + 1);
+            output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Rejected;
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }

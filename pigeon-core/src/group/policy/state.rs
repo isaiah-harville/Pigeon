@@ -1,49 +1,17 @@
-pub(crate) enum RelayCapabilityDelta {
-    Grant,
-    Revoke,
-    PromoteAdmin,
-    DemoteAdmin,
-}
+use ed25519_dalek::VerifyingKey;
+use prost::Message;
+use sha2::{Digest, Sha256};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PigeonGroupPolicy {
-    protocol_version: u32,
-    policy_version: u32,
-    group_id: GroupId,
-    owner: [u8; 32],
-    admins: Vec<[u8; 32]>,
-    members: Vec<[u8; 32]>,
-    member_keys: Vec<GroupMemberKeys>,
-    name: String,
-    relay_url: String,
-    coordination_id: [u8; 32],
-    coordinator_public_key: [u8; 32],
-    mesh_enabled: bool,
-    revision: u64,
-    dissolved: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PolicyError {
-    Unauthorized,
-    InvalidRoster,
-    InvalidName,
-    InvalidRelay,
-    InvalidRevision,
-    UnsupportedVersion,
-    Terminal,
-    NoChange,
-    UnexpectedTransition,
-    Malformed,
-}
-
-impl fmt::Display for PolicyError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "group policy validation failed: {self:?}")
-    }
-}
-
-impl std::error::Error for PolicyError {}
+use super::transitions::{
+    difference, identities, is_sorted_unique, transition_body, validate_name, validate_relay,
+    validate_transition,
+};
+use super::{MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError};
+use crate::group::{
+    CoordinatorBinding, GroupAction, GroupId, PolicyEvent, PolicyEventKind, RecoveryCertificate,
+};
+use crate::identity::GroupMemberKeys;
+use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 impl PigeonGroupPolicy {
     pub(crate) fn validate_draft(
@@ -133,16 +101,17 @@ impl PigeonGroupPolicy {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, PolicyError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(PolicyError::Malformed);
-        }
-        let encoded =
-            proto::PigeonGroupPolicy::decode(bytes).map_err(|_| PolicyError::Malformed)?;
+        let encoded: proto::PigeonGroupPolicy = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            PolicyError::Malformed,
+            PolicyError::Malformed,
+        )?;
         let policy = Self {
             protocol_version: encoded.protocol_version,
             policy_version: encoded.policy_version,
-            group_id: GroupId::from_bytes(to_identity(&encoded.group_id)?),
-            owner: to_identity(&encoded.owner_identity)?,
+            group_id: GroupId::from_bytes(fixed(&encoded.group_id, PolicyError::Malformed)?),
+            owner: fixed(&encoded.owner_identity, PolicyError::Malformed)?,
             admins: identities(encoded.admin_identities)?,
             members: identities(encoded.member_identities)?,
             member_keys: encoded
@@ -153,8 +122,8 @@ impl PigeonGroupPolicy {
                 .map_err(|_| PolicyError::Malformed)?,
             name: encoded.name,
             relay_url: encoded.relay_url,
-            coordination_id: to_identity(&encoded.coordination_id)?,
-            coordinator_public_key: to_identity(&encoded.coordinator_public_key)?,
+            coordination_id: fixed(&encoded.coordination_id, PolicyError::Malformed)?,
+            coordinator_public_key: fixed(&encoded.coordinator_public_key, PolicyError::Malformed)?,
             mesh_enabled: encoded.mesh_enabled,
             revision: encoded.revision,
             dissolved: encoded.dissolved,
@@ -380,5 +349,4 @@ impl PigeonGroupPolicy {
         }
         hasher.finalize().into()
     }
-
 }

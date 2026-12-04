@@ -14,23 +14,18 @@ pub mod proto {
 }
 
 pub fn decode_client_command(bytes: &[u8]) -> Result<proto::ClientCommand, Error> {
-    check_bytes(
-        bytes.len(),
+    let command: proto::ClientCommand = decode_bounded(
+        bytes,
         MAX_CLIENT_COMMAND_BYTES,
-        "client command bytes",
+        Error::ResourceLimit("client command bytes"),
+        Error::MalformedBundle,
     )?;
-    let command = proto::ClientCommand::decode(bytes).map_err(|_| Error::MalformedBundle)?;
     validate_client_command(&command)?;
     Ok(command)
 }
 
 pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<(), Error> {
-    if command.version != PROTOCOL_VERSION {
-        return Err(Error::UnsupportedVersion {
-            kind: "command",
-            version: command.version,
-        });
-    }
+    check_version("command", command.version, PROTOCOL_VERSION)?;
     check_bytes(command.command_id.len(), MAX_STABLE_ID_BYTES, "command id")?;
     if command.command_id.is_empty() {
         return Err(Error::MalformedBundle);
@@ -220,12 +215,11 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
         proto::client_command::Body::EnsurePairwiseAccount(_) => {}
         proto::client_command::Body::MigrateLegacyPairwiseState(migration) => {
-            if migration.format_version != LEGACY_PAIRWISE_MIGRATION_VERSION {
-                return Err(Error::UnsupportedVersion {
-                    kind: "legacy pairwise migration",
-                    version: migration.format_version,
-                });
-            }
+            check_version(
+                "legacy pairwise migration",
+                migration.format_version,
+                LEGACY_PAIRWISE_MIGRATION_VERSION,
+            )?;
             check_bytes(
                 migration.account_state.len(),
                 MAX_MLS_OBJECT_BYTES,
@@ -435,4 +429,28 @@ fn check_bytes(actual: usize, maximum: usize, label: &'static str) -> Result<(),
 
 fn check_count(actual: usize, maximum: usize, label: &'static str) -> Result<(), Error> {
     check_bytes(actual, maximum, label)
+}
+
+pub(crate) fn fixed<const N: usize, E>(bytes: &[u8], error: E) -> Result<[u8; N], E> {
+    bytes.try_into().map_err(|_| error)
+}
+
+pub(crate) fn decode_bounded<M: Message + Default, E>(
+    bytes: &[u8],
+    maximum: usize,
+    too_large: E,
+    malformed: E,
+) -> Result<M, E> {
+    if bytes.len() > maximum {
+        return Err(too_large);
+    }
+    M::decode(bytes).map_err(|_| malformed)
+}
+
+pub(crate) fn check_version(kind: &'static str, version: u32, expected: u32) -> Result<(), Error> {
+    if version == expected {
+        Ok(())
+    } else {
+        Err(Error::UnsupportedVersion { kind, version })
+    }
 }

@@ -6,7 +6,7 @@ use super::invite::{GroupInviteIntent, GroupInviteTicket};
 use super::request::GroupJoinRequest;
 use crate::Error;
 use crate::identity::{decode_olm_message, encode_olm_message};
-use crate::wire::proto;
+use crate::wire::{check_version, decode_bounded, fixed, proto};
 
 const REPLY_VERSION: u32 = 1;
 const MAX_REPLY_BYTES: usize = 8192;
@@ -60,21 +60,7 @@ impl GroupInviteReply {
         join_request: Option<&GroupJoinRequest>,
     ) -> Result<Self, Error> {
         intent.verify(ticket)?;
-        match (status, join_request) {
-            (GroupInviteReplyStatus::Approved, Some(request)) => {
-                request.verify()?;
-                if request.group_id() != ticket.group_id()
-                    || request.coordination_id() != ticket.coordination_id()
-                    || request.relay_url() != ticket.relay_url()
-                {
-                    return Err(Error::InvalidSignature);
-                }
-            }
-            (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => {
-                return Err(Error::MalformedBundle);
-            }
-            _ => {}
-        }
+        check_join_request(status, join_request, ticket)?;
         let ticket_digest = ticket.digest();
         let request_id = intent.request_id();
         let join_request = join_request.cloned();
@@ -103,21 +89,7 @@ impl GroupInviteReply {
         if self.ticket_digest != ticket.digest() || self.request_id != expected_request_id {
             return Err(Error::InvalidSignature);
         }
-        match (self.status, self.join_request.as_ref()) {
-            (GroupInviteReplyStatus::Approved, Some(request)) => {
-                request.verify()?;
-                if request.group_id() != ticket.group_id()
-                    || request.coordination_id() != ticket.coordination_id()
-                    || request.relay_url() != ticket.relay_url()
-                {
-                    return Err(Error::InvalidSignature);
-                }
-            }
-            (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => {
-                return Err(Error::MalformedBundle);
-            }
-            _ => {}
-        }
+        check_join_request(self.status, self.join_request.as_ref(), ticket)?;
         let key =
             VerifyingKey::from_bytes(&ticket.inbox_address()).map_err(|_| Error::InvalidKey)?;
         key.verify_strict(
@@ -159,22 +131,19 @@ impl GroupInviteReply {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_REPLY_BYTES {
-            return Err(Error::ResourceLimit("group invite reply bytes"));
-        }
-        let wire = proto::GroupInviteReply::decode(bytes).map_err(|_| Error::MalformedBundle)?;
+        let wire: proto::GroupInviteReply = decode_bounded(
+            bytes,
+            MAX_REPLY_BYTES,
+            Error::ResourceLimit("group invite reply bytes"),
+            Error::MalformedBundle,
+        )?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);
         }
-        if wire.version != REPLY_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite reply",
-                version: wire.version,
-            });
-        }
+        check_version("group invite reply", wire.version, REPLY_VERSION)?;
         Ok(Self {
-            ticket_digest: array(&wire.ticket_digest)?,
-            request_id: array(&wire.request_id)?,
+            ticket_digest: fixed(&wire.ticket_digest, Error::MalformedBundle)?,
+            request_id: fixed(&wire.request_id, Error::MalformedBundle)?,
             status: GroupInviteReplyStatus::from_proto(wire.status)?,
             join_request: if wire.group_join_request.is_empty() {
                 None
@@ -270,19 +239,17 @@ impl GroupInviteReplyInbox {
         if self.consumed || self.ticket_digest != ticket.digest() {
             return Err(Error::InvalidSignature);
         }
-        if ciphertext.len() > MAX_REPLY_BYTES {
-            return Err(Error::ResourceLimit("group invite reply ciphertext bytes"));
-        }
-        let wire =
-            proto::GroupInviteCiphertext::decode(ciphertext).map_err(|_| Error::MalformedBundle)?;
-        if wire.version != 1 {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite ciphertext",
-                version: wire.version,
-            });
-        }
-        let sender =
-            vodozemac::Curve25519PublicKey::from_bytes(array(&wire.sender_curve_identity_key)?);
+        let wire: proto::GroupInviteCiphertext = decode_bounded(
+            ciphertext,
+            MAX_REPLY_BYTES,
+            Error::ResourceLimit("group invite reply ciphertext bytes"),
+            Error::MalformedBundle,
+        )?;
+        check_version("group invite ciphertext", wire.version, 1)?;
+        let sender = vodozemac::Curve25519PublicKey::from_bytes(fixed(
+            &wire.sender_curve_identity_key,
+            Error::MalformedBundle,
+        )?);
         let OlmMessage::PreKey(message) = decode_olm_message(&wire.olm_message)? else {
             return Err(Error::NotAPreKeyMessage);
         };
@@ -314,27 +281,24 @@ impl GroupInviteReplyInbox {
     }
 
     pub fn import_state(bytes: &[u8], ticket: &GroupInviteTicket) -> Result<Self, Error> {
-        if bytes.len() > MAX_REPLY_STATE_BYTES {
-            return Err(Error::ResourceLimit("group invite reply inbox state bytes"));
-        }
-        let state =
-            proto::GroupInviteReplyInboxState::decode(bytes).map_err(|_| Error::Serialization)?;
-        if state.version != 1 {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite reply inbox state",
-                version: state.version,
-            });
-        }
-        let ticket_digest = array(&state.ticket_digest)?;
+        let state: proto::GroupInviteReplyInboxState = decode_bounded(
+            bytes,
+            MAX_REPLY_STATE_BYTES,
+            Error::ResourceLimit("group invite reply inbox state bytes"),
+            Error::Serialization,
+        )?;
+        check_version("group invite reply inbox state", state.version, 1)?;
+        let ticket_digest = fixed(&state.ticket_digest, Error::MalformedBundle)?;
         if ticket_digest != ticket.digest() {
             return Err(Error::InvalidSignature);
         }
-        let request_id = array(&state.request_id)?;
-        let mailbox_signing_key = SigningKey::from_bytes(&array(&state.mailbox_signing_seed)?);
+        let request_id = fixed(&state.request_id, Error::MalformedBundle)?;
+        let mailbox_signing_key =
+            SigningKey::from_bytes(&fixed(&state.mailbox_signing_seed, Error::MalformedBundle)?);
         let pickle: AccountPickle =
             serde_json::from_slice(&state.olm_pickle).map_err(|_| Error::Serialization)?;
         let olm = OlmAccount::from_pickle(pickle);
-        let fallback_prekey = array(&state.fallback_prekey)?;
+        let fallback_prekey = fixed(&state.fallback_prekey, Error::MalformedBundle)?;
         Ok(Self {
             olm,
             mailbox_signing_key,
@@ -373,6 +337,23 @@ pub(super) fn seal_reply(
     Ok(bytes)
 }
 
-fn array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::MalformedBundle)
+fn check_join_request(
+    status: GroupInviteReplyStatus,
+    join_request: Option<&GroupJoinRequest>,
+    ticket: &GroupInviteTicket,
+) -> Result<(), Error> {
+    match (status, join_request) {
+        (GroupInviteReplyStatus::Approved, Some(request)) => {
+            request.verify()?;
+            if request.group_id() != ticket.group_id()
+                || request.coordination_id() != ticket.coordination_id()
+                || request.relay_url() != ticket.relay_url()
+            {
+                return Err(Error::InvalidSignature);
+            }
+            Ok(())
+        }
+        (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => Err(Error::MalformedBundle),
+        _ => Ok(()),
+    }
 }

@@ -1,16 +1,8 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use prost::Message;
-use sha2::{Digest, Sha256};
-use vodozemac::olm::{Account as OlmAccount, AccountPickle, OlmMessage};
+use ed25519_dalek::SigningKey;
+use vodozemac::olm::Account as OlmAccount;
 
-use super::super::{IdentityPurpose, SecureIdentity};
 use super::material::GroupJoinMaterial;
-use super::reply::{GroupInviteReplyStatus, seal_reply};
-use super::request::GroupJoinRequest;
-use crate::Error;
 use crate::group::GroupId;
-use crate::identity::{decode_olm_message, encode_olm_message};
-use crate::wire::{MAX_RELAY_URL_BYTES, proto};
 
 const TICKET_VERSION: u32 = 1;
 const INTENT_VERSION: u32 = 1;
@@ -21,5 +13,52 @@ const MAX_CIPHERTEXT_BYTES: usize = 8192;
 const MAX_INBOX_STATE_BYTES: usize = 256 * 1024;
 const MAX_CONSUMED_REQUESTS: usize = 1024;
 
-include!("invite_parts/inbox.rs");
-include!("invite_parts/ticket.rs");
+mod inbox;
+mod intent;
+mod ticket;
+
+/// A short-lived Olm inbox. Its exported state contains private keys and must
+/// only be stored inside the presence-gated, transactional client checkpoint.
+pub struct GroupInviteInbox {
+    olm: OlmAccount,
+    mailbox_signing_key: SigningKey,
+    ticket_digest: [u8; 32],
+    consumed_request_ids: Vec<[u8; 32]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupInviteMaterial {
+    request_id: [u8; 32],
+    material: GroupJoinMaterial,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupInviteMode {
+    Public,
+    Private,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupInviteTicket {
+    group_id: GroupId,
+    coordination_id: [u8; 32],
+    coordinator_public_key: [u8; 32],
+    relay_url: String,
+    inbox_address: [u8; 32],
+    inbox_curve_identity_key: [u8; 32],
+    inbox_fallback_prekey: [u8; 32],
+    bearer_secret: [u8; 32],
+    expires_at_ms: i64,
+    mode: GroupInviteMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupInviteIntent {
+    ticket_digest: [u8; 32],
+    requester_identity: [u8; 32],
+    request_id: [u8; 32],
+    reply_address: [u8; 32],
+    reply_curve_identity_key: [u8; 32],
+    reply_prekey: [u8; 32],
+    signature: [u8; 64],
+}

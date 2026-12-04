@@ -1,5 +1,24 @@
+use prost::Message;
+use sha2::{Digest, Sha256};
+
+use super::MAX_BUFFERED_GROUP_MESSAGES;
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::checkpoint::{
+    apply_delivery_acknowledgement, decode_message_id, encode_message_id,
+};
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
+use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{
+    MAX_FUTURE_EPOCH_BUFFER_BYTES, MAX_FUTURE_EPOCHS, MAX_PENDING_OUTBOUND_ENTRIES,
+    PROTOCOL_VERSION, proto,
+};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_replay_buffered_group_messages(
+    pub(in crate::client::transaction) fn stage_replay_buffered_group_messages(
         &self,
         command_id: &str,
         group_id: &[u8],
@@ -30,7 +49,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate,
                 output,
             ) {
-                if !super::is_rejected_sequenced_input(&error) {
+                if !crate::client::transaction::is_rejected_sequenced_input(&error) {
                     return Err(error);
                 }
                 *candidate = before;
@@ -52,7 +71,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_apply_group_message(
+    pub(in crate::client::transaction) fn stage_apply_group_message(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -325,7 +344,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_send_group_message(
+    pub(in crate::client::transaction) fn stage_send_group_message(
         &self,
         command_id: &str,
         send: &proto::SendGroupMessage,
@@ -337,12 +356,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .as_slice()
             .try_into()
             .map_err(|_| Error::MalformedBundle)?;
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == send.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &send.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
@@ -453,5 +467,4 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
-
 }

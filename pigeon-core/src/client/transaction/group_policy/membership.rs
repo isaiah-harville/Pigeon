@@ -1,5 +1,20 @@
+use prost::Message;
+
+use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{
+    CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PendingMutation,
+    PigeonGroupPolicy, PolicyEvent, PolicyEventKind,
+};
+use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PROTOCOL_VERSION, check_version, fixed, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_apply_group_leave_proposal(
+    pub(in crate::client::transaction) fn stage_apply_group_leave_proposal(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -8,12 +23,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<(), Error> {
         let leave = proto::GroupLeaveProposal::decode(inbound.payload.as_slice())
             .map_err(|_| Error::MalformedBundle)?;
-        if leave.version != PROTOCOL_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group leave proposal",
-                version: leave.version,
-            });
-        }
+        check_version("group leave proposal", leave.version, PROTOCOL_VERSION)?;
         if leave.group_id.len() != 32
             || leave.departing_identity.len() != 32
             || leave.proposal.is_empty()
@@ -28,12 +38,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::Mls("group mutation already pending"));
         }
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == leave.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &leave.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let committer = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         if !policy.is_admin(committer) {
@@ -58,22 +63,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         candidate
             .pending_group_mutations
-            .push(proto::PendingGroupMutation {
-                group_id: leave.group_id,
-                base_epoch: stored.epoch,
-                commit: pending.commit().to_vec(),
-                next_policy: pending.next_policy().encode(),
-                event_kind: event_kind(pending.event().kind) as i32,
-                actor_identity: pending.event().actor.to_vec(),
-                subject_identity: pending
-                    .event()
-                    .subject
-                    .map(|subject| subject.to_vec())
-                    .unwrap_or_default(),
-                welcome: Vec::new(),
-                welcome_destination: Vec::new(),
-                coordinator_candidate: coordinator_candidate.clone(),
-            });
+            .push(pending_group_mutation(
+                leave.group_id,
+                stored.epoch,
+                &pending,
+                Vec::new(),
+                Vec::new(),
+                coordinator_candidate.clone(),
+            ));
         output.outbound.push(coordinator_submission(
             command_id,
             &stored,
@@ -83,7 +80,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    fn stage_propose_group_leave(
+    pub(super) fn stage_propose_group_leave(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -104,12 +101,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::Mls("group mutation already pending"));
         }
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == change.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
@@ -150,7 +142,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_apply_group_addition_material(
+    pub(in crate::client::transaction) fn stage_apply_group_addition_material(
         &self,
         command_id: &str,
         _inbound: &proto::ApplyInbound,
@@ -176,12 +168,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::Mls("group mutation already pending"));
         }
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == addition.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &addition.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         material.verify_for_requester(
@@ -216,22 +203,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
         candidate
             .pending_group_mutations
-            .push(proto::PendingGroupMutation {
-                group_id: addition.group_id.clone(),
-                base_epoch: stored.epoch,
-                commit: pending.commit().to_vec(),
-                next_policy: pending.next_policy().encode(),
-                event_kind: event_kind(pending.event().kind) as i32,
-                actor_identity: pending.event().actor.to_vec(),
-                subject_identity: pending
-                    .event()
-                    .subject
-                    .map(|subject| subject.to_vec())
-                    .unwrap_or_default(),
-                welcome: pending.welcome().ok_or(Error::Serialization)?.to_vec(),
-                welcome_destination: addition.member_identity,
-                coordinator_candidate: coordinator_candidate.clone(),
-            });
+            .push(pending_group_mutation(
+                addition.group_id.clone(),
+                stored.epoch,
+                &pending,
+                pending.welcome().ok_or(Error::Serialization)?.to_vec(),
+                addition.member_identity,
+                coordinator_candidate.clone(),
+            ));
         candidate.pending_group_additions.remove(addition_index);
         output.outbound.push(coordinator_submission(
             command_id,
@@ -242,7 +221,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(true)
     }
 
-    fn stage_invite_group_member(
+    pub(super) fn stage_invite_group_member(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -260,15 +239,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::Mls("group mutation already pending"));
         }
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == change.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let subject = decode_subject(&change.subject_identity)?;
+        let subject = fixed(&change.subject_identity, Error::InvalidKey)?;
         policy.can_invite(actor, subject)?;
         let request = GroupJoinRequest::create_for_owner(
             &self.identity,
@@ -299,8 +273,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-
-fn coordinator_fork_event(
+pub(super) fn coordinator_fork_event(
     command_id: &str,
     stored: &proto::StoredGroup,
     receipt: &CoordinatorReceipt,
@@ -321,7 +294,33 @@ fn coordinator_fork_event(
     }
 }
 
-fn coordinator_submission(
+pub(super) fn pending_group_mutation(
+    group_id: Vec<u8>,
+    base_epoch: u64,
+    pending: &PendingMutation,
+    welcome: Vec<u8>,
+    welcome_destination: Vec<u8>,
+    coordinator_candidate: Vec<u8>,
+) -> proto::PendingGroupMutation {
+    proto::PendingGroupMutation {
+        group_id,
+        base_epoch,
+        commit: pending.commit().to_vec(),
+        next_policy: pending.next_policy().encode(),
+        event_kind: event_kind(pending.event().kind) as i32,
+        actor_identity: pending.event().actor.to_vec(),
+        subject_identity: pending
+            .event()
+            .subject
+            .map(|subject| subject.to_vec())
+            .unwrap_or_default(),
+        welcome,
+        welcome_destination,
+        coordinator_candidate,
+    }
+}
+
+pub(super) fn coordinator_submission(
     command_id: &str,
     stored: &proto::StoredGroup,
     coordination_id: [u8; 32],
@@ -344,17 +343,13 @@ fn coordinator_submission(
     }
 }
 
-fn decode_subject(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
-}
-
-fn action_from_change(
+pub(super) fn action_from_change(
     change: &proto::ChangeGroupPolicy,
     actor: [u8; 32],
 ) -> Result<GroupAction, Error> {
     let kind =
         proto::GroupPolicyChangeKind::try_from(change.kind).map_err(|_| Error::MalformedBundle)?;
-    let subject = || decode_subject(&change.subject_identity);
+    let subject = || fixed(&change.subject_identity, Error::InvalidKey);
     match kind {
         proto::GroupPolicyChangeKind::MemberRemoved => Ok(GroupAction::Remove {
             actor,
@@ -385,7 +380,7 @@ fn action_from_change(
     }
 }
 
-fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
+pub(super) fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
     match kind {
         PolicyEventKind::MemberAdded => proto::GroupPolicyChangeKind::MemberAdded,
         PolicyEventKind::MemberRemoved => proto::GroupPolicyChangeKind::MemberRemoved,
@@ -399,7 +394,7 @@ fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
     }
 }
 
-fn decode_event(
+pub(super) fn decode_event(
     pending: &proto::PendingGroupMutation,
     revision: u64,
 ) -> Result<PolicyEvent, Error> {

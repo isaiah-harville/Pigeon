@@ -5,7 +5,7 @@ use super::super::{IdentityPurpose, ReservedKeyPackage, SecureIdentity};
 use crate::Error;
 use crate::group::GroupId;
 use crate::storage::TransactionalOpenMlsStorage;
-use crate::wire::{MAX_MLS_OBJECT_BYTES, proto};
+use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
 const MEMBER_KEYS_VERSION: u32 = 2;
 const JOIN_MATERIAL_VERSION: u32 = 1;
@@ -110,18 +110,13 @@ impl GroupMemberKeys {
     }
 
     pub(crate) fn from_proto(keys: proto::GroupMemberKeys) -> Result<Self, Error> {
-        if keys.version != MEMBER_KEYS_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group member keys",
-                version: keys.version,
-            });
-        }
+        check_version("group member keys", keys.version, MEMBER_KEYS_VERSION)?;
         Ok(Self {
-            group_id: GroupId::from_bytes(to_array(&keys.group_id)?),
-            intended_creator: to_array(&keys.intended_creator)?,
-            member_identity: to_array(&keys.member_identity)?,
-            capability_public_key: to_array(&keys.capability_public_key)?,
-            recovery_public_key: to_array(&keys.recovery_public_key)?,
+            group_id: GroupId::from_bytes(fixed(&keys.group_id, Error::InvalidKey)?),
+            intended_creator: fixed(&keys.intended_creator, Error::InvalidKey)?,
+            member_identity: fixed(&keys.member_identity, Error::InvalidKey)?,
+            capability_public_key: fixed(&keys.capability_public_key, Error::InvalidKey)?,
+            recovery_public_key: fixed(&keys.recovery_public_key, Error::InvalidKey)?,
             binding_signature: keys
                 .binding_signature
                 .as_slice()
@@ -241,19 +236,20 @@ impl GroupJoinMaterial {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group join material bytes"));
-        }
-        let material = proto::GroupJoinMaterial::decode(bytes).map_err(|_| Error::Serialization)?;
-        if material.version != JOIN_MATERIAL_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group join material",
-                version: material.version,
-            });
-        }
+        let material: proto::GroupJoinMaterial = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group join material bytes"),
+            Error::Serialization,
+        )?;
+        check_version(
+            "group join material",
+            material.version,
+            JOIN_MATERIAL_VERSION,
+        )?;
         Ok(Self {
-            group_id: GroupId::from_bytes(to_array(&material.group_id)?),
-            coordination_id: to_array(&material.coordination_id)?,
+            group_id: GroupId::from_bytes(fixed(&material.group_id, Error::InvalidKey)?),
+            coordination_id: fixed(&material.coordination_id, Error::InvalidKey)?,
             key_package: ReservedKeyPackage::decode(&material.reserved_key_package)?,
             member_keys: GroupMemberKeys::from_proto(
                 material.member_keys.ok_or(Error::Serialization)?,
@@ -278,8 +274,4 @@ fn member_keys_transcript(
     transcript.extend_from_slice(&capability_public_key);
     transcript.extend_from_slice(&recovery_public_key);
     transcript
-}
-
-fn to_array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
 }

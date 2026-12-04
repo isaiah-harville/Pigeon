@@ -1,3 +1,13 @@
+use sha2::{Digest, Sha256};
+
+use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
+use crate::Error;
+use crate::client::{ClientOutput, ClientSnapshot};
+use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
+use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::storage::StateStore;
+use crate::wire::{PROTOCOL_VERSION, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn checkpoint_generation(&self) -> u64 {
         self.state.generation
@@ -95,7 +105,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .state
                     .pending_outbound
                     .iter()
-                    .filter(|item| !pairwise::is_addressed_group_control(item.kind))
+                    .filter(|item| !super::pairwise::is_addressed_group_control(item.kind))
                     .cloned()
                     .collect(),
                 pending_events: self.state.pending_events.clone(),
@@ -158,7 +168,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self.store
     }
 
-    fn stage_apply_inbound(
+    pub(super) fn stage_apply_inbound(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -265,7 +275,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// candidate is invalid. Coordinator sequence numbers are a shared ordered
     /// stream: rejecting an entry without durably consuming its receipt would
     /// make every later valid entry fail with a missing predecessor.
-    fn stage_consume_rejected_group_coordinator(
+    pub(super) fn stage_consume_rejected_group_coordinator(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -315,7 +325,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-
 /// The capability a group connection must keep authenticating with while a
 /// relay-control replacement is still in flight. The snapshot and the relay
 /// challenge signer must agree on it, or authentication fails until the
@@ -334,7 +343,7 @@ fn pending_active_capability_id(
         .map(|deferred| deferred.active_capability_id.as_slice())
 }
 
-fn is_rejected_sequenced_input(error: &Error) -> bool {
+pub(super) fn is_rejected_sequenced_input(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidKey
@@ -349,7 +358,7 @@ fn is_rejected_sequenced_input(error: &Error) -> bool {
     )
 }
 
-fn is_rejected_invite_envelope(error: &Error) -> bool {
+pub(super) fn is_rejected_invite_envelope(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidKey
@@ -372,7 +381,9 @@ fn direct_application_event_id(sender_identity: &[u8], application_id: &str) -> 
     format!("direct-application:{:x}", digest.finalize())
 }
 
-fn pairwise_account(state: &proto::ClientCheckpoint) -> Result<Option<PlatformAccount>, Error> {
+pub(super) fn pairwise_account(
+    state: &proto::ClientCheckpoint,
+) -> Result<Option<PlatformAccount>, Error> {
     match (
         state.pairwise_account_state.is_empty(),
         state.pairwise_fallback_key.is_empty(),

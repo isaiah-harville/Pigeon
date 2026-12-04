@@ -9,8 +9,6 @@ pub enum GroupDeliveryState {
     Sent,
     DeliveredTo { delivered: usize, intended: usize },
     Delivered,
-    Failed,
-    Expired,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -21,7 +19,6 @@ pub struct DeliveryLedger {
     original_sender: [u8; 32],
     intended: BTreeSet<[u8; 32]>,
     acknowledged: BTreeSet<[u8; 32]>,
-    terminal: Option<GroupDeliveryState>,
     sent: bool,
 }
 
@@ -44,15 +41,11 @@ impl DeliveryLedger {
             original_sender,
             intended,
             acknowledged: BTreeSet::new(),
-            terminal: None,
             sent: false,
         })
     }
 
     pub fn state(&self) -> GroupDeliveryState {
-        if let Some(state) = self.terminal {
-            return state;
-        }
         let delivered = self.acknowledged.len();
         if delivered == self.intended.len() {
             GroupDeliveryState::Delivered
@@ -69,17 +62,7 @@ impl DeliveryLedger {
     }
 
     pub fn mark_sent(&mut self) {
-        if self.terminal.is_none() {
-            self.sent = true;
-        }
-    }
-
-    pub fn mark_failed(&mut self) {
-        self.terminal = Some(GroupDeliveryState::Failed);
-    }
-
-    pub fn mark_expired(&mut self) {
-        self.terminal = Some(GroupDeliveryState::Expired);
+        self.sent = true;
     }
 
     pub fn acknowledge(
@@ -91,7 +74,6 @@ impl DeliveryLedger {
         if claimed_original_sender != self.original_sender
             || claimed_message_id != self.message_id
             || !self.intended.contains(&authenticated_sender)
-            || self.terminal.is_some()
         {
             return Err(Error::InvalidSignature);
         }

@@ -1,8 +1,18 @@
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::{ClientOutput, OutboundItem};
+use crate::group::{
+    AcknowledgedMessage, GroupApplication, GroupEngine, GroupMessageId, PigeonGroupPolicy,
+};
+use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{MAX_GROUP_ACKNOWLEDGEMENT_BATCH, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Encrypts queued delivery receipts as batched acknowledgements for
     /// `only_group`, or for every group. Receipts for groups this device has
     /// left, or that were dissolved, are dropped: nobody can read them.
-    pub(super) fn stage_flush_group_acknowledgements(
+    pub(in crate::client::transaction) fn stage_flush_group_acknowledgements(
         &self,
         command_id: &str,
         only_group: Option<&[u8]>,
@@ -83,7 +93,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
     /// Flushes any group whose queue holds a full batch, so a burst of
     /// messages is acknowledged without waiting for the host's throttle.
-    pub(super) fn stage_flush_full_acknowledgement_batches(
+    pub(in crate::client::transaction) fn stage_flush_full_acknowledgement_batches(
         &self,
         command_id: &str,
         candidate: &mut proto::ClientCheckpoint,

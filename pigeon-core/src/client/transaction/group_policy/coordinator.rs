@@ -1,5 +1,22 @@
+use super::membership::{
+    action_from_change, coordinator_fork_event, coordinator_submission, decode_event, event_kind,
+    pending_group_mutation,
+};
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{
+    CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
+    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEventKind,
+    RecoveryCertificate, RecoveryControlKind, RecoveryProposal, relay_capability_id,
+};
+use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PROTOCOL_VERSION, proto};
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    pub(super) fn stage_apply_group_coordinator(
+    pub(in crate::client::transaction) fn stage_apply_group_coordinator(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -170,7 +187,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             None
         };
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        let mut updated = super::checkpoint::stored_group(&engine);
+        let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
         updated.coordinator_chain = chain.encode();
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
@@ -290,7 +307,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
-    pub(super) fn stage_change_group_policy(
+    pub(in crate::client::transaction) fn stage_change_group_policy(
         &self,
         command_id: &str,
         change: &proto::ChangeGroupPolicy,
@@ -312,12 +329,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::Mls("group mutation already pending"));
         }
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|group| group.group_id == change.group_id)
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let action = action_from_change(change, actor)?;
@@ -330,38 +342,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
         candidate
             .pending_group_mutations
-            .push(proto::PendingGroupMutation {
-                group_id: change.group_id.clone(),
-                base_epoch: stored.epoch,
-                commit: pending.commit().to_vec(),
-                next_policy: pending.next_policy().encode(),
-                event_kind: event_kind(pending.event().kind) as i32,
-                actor_identity: pending.event().actor.to_vec(),
-                subject_identity: pending
-                    .event()
-                    .subject
-                    .map(|subject| subject.to_vec())
-                    .unwrap_or_default(),
-                welcome: Vec::new(),
-                welcome_destination: Vec::new(),
-                coordinator_candidate: coordinator_candidate.clone(),
-            });
-        output.outbound.push(OutboundItem {
-            inner: proto::OutboundItem {
-                item_id: format!("{command_id}:coordinate"),
-                kind: proto::OutboundKind::GroupCoordinator as i32,
-                relay_url: stored.relay_url,
-                destination: engine.policy().coordination_id().to_vec(),
-                payload: proto::GroupCoordinatorSubmission {
-                    version: PROTOCOL_VERSION,
-                    claimed_base_epoch: stored.epoch,
-                    candidate: coordinator_candidate,
-                }
-                .encode_to_vec(),
-                local_only: false,
-            },
-        });
+            .push(pending_group_mutation(
+                change.group_id.clone(),
+                stored.epoch,
+                &pending,
+                Vec::new(),
+                Vec::new(),
+                coordinator_candidate.clone(),
+            ));
+        output.outbound.push(coordinator_submission(
+            command_id,
+            &stored,
+            engine.policy().coordination_id(),
+            coordinator_candidate,
+        ));
         Ok(())
     }
-
 }

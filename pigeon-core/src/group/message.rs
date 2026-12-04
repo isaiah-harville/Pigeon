@@ -5,7 +5,7 @@ use crate::Error;
 use crate::wire::{
     GROUP_ID_BYTES, IDENTITY_KEY_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH,
     MAX_GROUP_APPLICATION_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
-    proto,
+    decode_bounded, fixed, proto,
 };
 
 pub const GROUP_MESSAGE_ID_BYTES: usize = 16;
@@ -208,7 +208,10 @@ impl GroupApplication {
                         .iter()
                         .map(|message| {
                             Ok(AcknowledgedMessage {
-                                original_sender: fixed_bytes(&message.original_sender_identity)?,
+                                original_sender: fixed(
+                                    &message.original_sender_identity,
+                                    Error::Serialization,
+                                )?,
                                 message_id: message_id(&message.message_id)?,
                             })
                         })
@@ -222,7 +225,7 @@ impl GroupApplication {
                 let recipient = if control.recipient_identity.is_empty() {
                     None
                 } else {
-                    Some(fixed_bytes(&control.recipient_identity)?)
+                    Some(fixed(&control.recipient_identity, Error::Serialization)?)
                 };
                 Ok(Self::RecoveryControl {
                     kind: RecoveryControlKind::from_proto(control.kind)?,
@@ -306,11 +309,12 @@ impl GroupCiphertext {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group ciphertext bytes"));
-        }
-        let wire =
-            proto::GroupApplicationCiphertext::decode(bytes).map_err(|_| Error::Serialization)?;
+        let wire: proto::GroupApplicationCiphertext = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group ciphertext bytes"),
+            Error::Serialization,
+        )?;
         if wire.version != PROTOCOL_VERSION
             || wire.group_id.len() != GROUP_ID_BYTES
             || wire.ciphertext.len() > MAX_MLS_OBJECT_BYTES
@@ -318,7 +322,7 @@ impl GroupCiphertext {
             return Err(Error::Serialization);
         }
         Ok(Self {
-            group_id: GroupId::from_bytes(fixed_bytes(&wire.group_id)?),
+            group_id: GroupId::from_bytes(fixed(&wire.group_id, Error::Serialization)?),
             epoch: wire.epoch,
             message_id: message_id(&wire.message_id)?,
             ciphertext: wire.ciphertext,
@@ -386,13 +390,14 @@ pub(crate) fn decode_content(
     outer: &GroupCiphertext,
     authenticated_sender: [u8; IDENTITY_KEY_BYTES],
 ) -> Result<AuthenticatedGroupMessage, Error> {
-    if bytes.len() > MAX_GROUP_APPLICATION_BYTES {
-        return Err(Error::ResourceLimit("group application bytes"));
-    }
-    let content =
-        proto::GroupApplicationContent::decode(bytes).map_err(|_| Error::Serialization)?;
-    let group_id = GroupId::from_bytes(fixed_bytes(&content.group_id)?);
-    let sender_identity = fixed_bytes(&content.sender_identity)?;
+    let content: proto::GroupApplicationContent = decode_bounded(
+        bytes,
+        MAX_GROUP_APPLICATION_BYTES,
+        Error::ResourceLimit("group application bytes"),
+        Error::Serialization,
+    )?;
+    let group_id = GroupId::from_bytes(fixed(&content.group_id, Error::Serialization)?);
+    let sender_identity = fixed(&content.sender_identity, Error::Serialization)?;
     let message_id = message_id(&content.message_id)?;
     if content.version != PROTOCOL_VERSION
         || group_id != outer.group_id
@@ -416,7 +421,10 @@ pub(crate) fn decode_content(
 }
 
 fn message_id(bytes: &[u8]) -> Result<GroupMessageId, Error> {
-    Ok(GroupMessageId::from_bytes(fixed_bytes(bytes)?))
+    Ok(GroupMessageId::from_bytes(fixed(
+        bytes,
+        Error::Serialization,
+    )?))
 }
 
 fn optional_message_id(bytes: &[u8]) -> Result<Option<GroupMessageId>, Error> {
@@ -425,10 +433,6 @@ fn optional_message_id(bytes: &[u8]) -> Result<Option<GroupMessageId>, Error> {
     } else {
         message_id(bytes).map(Some)
     }
-}
-
-fn fixed_bytes<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Error> {
-    bytes.try_into().map_err(|_| Error::Serialization)
 }
 
 fn check_acknowledgement_batch(len: usize) -> Result<(), Error> {
