@@ -61,26 +61,19 @@ struct PairwiseRelayDeliveryQueue {
     return effect
   }
 
-  /// A receipt without a request id is accepted only while exactly one deposit
-  /// is in flight, so it can never confirm the wrong item.
-  mutating func confirm(
-    requestID: String?, _ acknowledge: (String) -> Bool
-  ) -> Bool {
-    let index: Int
-    if let requestID {
-      guard let match = inFlight.firstIndex(where: { $0.effect.requestID == requestID }) else {
-        return false
-      }
-      index = match
-    } else {
-      guard inFlight.count == 1 else { return false }
-      index = 0
-    }
-    let id = inFlight[index].effect.id
-    guard acknowledge(id) else { return false }
-    inFlight.remove(at: index)
+  /// The item a relay receipt confirms. A receipt without a request id names
+  /// one only while exactly one deposit is in flight, so it can never confirm
+  /// the wrong item.
+  func inFlightID(requestID: String?) -> String? {
+    guard let requestID else { return inFlight.count == 1 ? inFlight[0].effect.id : nil }
+    return inFlight.first { $0.effect.requestID == requestID }?.effect.id
+  }
+
+  /// Forgets an item the core acknowledged. Acknowledging reconciles the
+  /// queue, so the item may already be gone.
+  mutating func confirm(id: String) {
+    inFlight.removeAll { $0.effect.id == id }
     refusals[id] = nil
-    return true
   }
 
   mutating func refuse(requestID: String, now: ContinuousClock.Instant) -> Bool {
@@ -260,11 +253,12 @@ extension PairwiseRelayTransport {
     while !Task.isCancelled {
       switch PairwiseRelayProtocol.classify(try await receive(over: socket)) {
       case .published(let requestID):
-        guard
-          connection.queue.confirm(requestID: requestID, onEffectDelivered ?? { _ in false })
+        guard let id = connection.queue.inFlightID(requestID: requestID),
+          onEffectDelivered?(id) == true
         else {
           throw RelayError.protocolError
         }
+        connection.queue.confirm(id: id)
         sendNext(connection)
       case .refused(let requestID):
         guard let requestID, connection.queue.refuse(requestID: requestID, now: .now) else {

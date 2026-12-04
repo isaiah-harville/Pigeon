@@ -213,6 +213,12 @@ cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
 cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
 ```
 
+`scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with
+their real relay transports against a local `pigeon-relay` behind TLS, on a
+throwaway simulator that trusts a throwaway CA. It is opt-in (the test skips
+unless `PIGEON_LIVE_RELAY_URL` is set) and needs `uv`. Run it after changing
+how the app talks to relays.
+
 Useful discovery command:
 
 ```sh

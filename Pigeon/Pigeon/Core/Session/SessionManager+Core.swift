@@ -303,16 +303,16 @@ extension SessionManager {
     requestID: String
   ) -> Bool {
     guard isUnlocked, isPersistenceHealthy else { return false }
+    // The core caps inbound request ids like command ids, and a receipt's
+    // request id embeds an effect id that can already be at that cap.
+    let commandID = Self.coreCommandID("group-coordinator", requestID)
     do {
       let inbound = try PigeonApplyInbound.coordinatorCandidate(
         receipt: receipt,
         candidate: candidate,
-        requestID: requestID,
+        requestID: commandID,
         nowMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000))
-      try executeCore(
-        PigeonCoreCommand(
-          id: Self.coreCommandID("group-coordinator", requestID),
-          body: .applyInbound(inbound)))
+      try executeCore(PigeonCoreCommand(id: commandID, body: .applyInbound(inbound)))
       return true
     } catch {
       return false

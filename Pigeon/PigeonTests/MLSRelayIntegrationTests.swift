@@ -41,6 +41,43 @@ final class MLSRelayIntegrationTests: XCTestCase {
       "confirming again is idempotent")
   }
 
+  func testRelayReceiptForAnEffectWithTheLongestCommandIDIsApplied() throws {
+    let owner = try launch(seed: 75)
+    defer { wipeStoreFamily(owner.store) }
+    let coordinator = try MLDSA65.PrivateKey()
+    try owner.manager.executeCore(
+      PigeonCoreCommand(
+        id: "create-solo-group",
+        body: .createGroup(
+          PigeonCreateGroup(
+            name: "Solo", memberIdentities: [],
+            relayURL: "wss://relay.example/ws", meshEnabled: false,
+            coordinatorPublicKey: coordinator.publicKey.rawRepresentation))))
+    let group = try XCTUnwrap(owner.manager.groups.first)
+    let longestCommandID =
+      "rename:" + String(repeating: "a", count: SessionManager.maximumCoreCommandIDBytes - 7)
+    try owner.manager.executeCore(
+      PigeonCoreCommand(
+        id: longestCommandID,
+        body: .changeGroupPolicy(
+          PigeonChangeGroupPolicy(
+            groupID: group.groupID, kind: .nameChanged, subjectIdentity: Data(),
+            stringValue: "Renamed", boolValue: false))))
+    let item = try XCTUnwrap(
+      try XCTUnwrap(owner.manager.coreClient).stateSnapshot().pendingOutbound.first {
+        $0.kind == .groupCoordinator
+      })
+    guard case .coordinatorSubmission(let submission) = try item.relayAction() else {
+      return XCTFail("Expected coordinator submission")
+    }
+
+    XCTAssertTrue(
+      owner.manager.consumeCoordinatorCandidate(
+        try signedReceipt(for: submission, key: coordinator), candidate: submission.candidate,
+        requestID: "\(item.id):receipt"))
+    XCTAssertEqual(owner.manager.groups.first?.name, "Renamed")
+  }
+
   func testCoreCommandIDsStayWithinTheCoreLimit() {
     XCTAssertEqual(SessionManager.coreCommandID("ack-outbound", "item-1"), "ack-outbound:item-1")
     let key = String(repeating: "ab", count: 64) + ":" + String(repeating: "cd", count: 32)
