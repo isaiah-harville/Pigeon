@@ -1,6 +1,3 @@
-//  Gate shown until the user unlocks encrypted storage (Face ID / Touch ID) or
-//  chooses ephemeral mode (no history saved).
-
 import SwiftUI
 
 struct UnlockView: View {

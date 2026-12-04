@@ -1,8 +1,3 @@
-//  Holds the at-rest data-encryption key (DEK) behind a biometric / passcode
-//  gate. The DEK is a random 256-bit key stored in the Keychain with an access
-//  control that requires user presence to read; we unlock once per launch and
-//  keep the key in memory for the session.
-
 import CryptoKit
 import Foundation
 import LocalAuthentication
@@ -15,8 +10,6 @@ enum VaultError: Error {
   case missingStoredKey
 }
 
-/// Manages the on-device storage key. Call `unlock()` once (prompts Face ID /
-/// Touch ID); afterwards `key` is available for the `EncryptedStore`.
 @MainActor
 @Observable
 final class Vault {
@@ -28,8 +21,6 @@ final class Vault {
   private(set) var isUnlocked = false
   private(set) var key: SymmetricKey?
 
-  /// Loads (or, on first launch, creates) the DEK. May present a biometric
-  /// prompt. Safe to call repeatedly; a no-op once unlocked.
   func unlock() async throws {
     try await unlock(reason: "Unlock your Pigeon messages")
   }
@@ -41,8 +32,7 @@ final class Vault {
     self.isUnlocked = true
   }
 
-  /// Always requests fresh device-owner authorization, even when the vault is
-  /// already unlocked. Destructive actions must never reuse launch-time auth.
+  /// Destructive actions must never reuse launch-time auth.
   func authorizeDestructiveAction(reason: String) async throws {
     let context = LAContext()
     context.localizedReason = reason
@@ -59,7 +49,6 @@ final class Vault {
     }
   }
 
-  /// Promotes the pre-staged storage DEK after the old store family is gone.
   /// Updating the active Keychain item preserves its access control atomically.
   func replaceKeyAfterCleanSlate(with keyData: Data) throws {
     try Self.promoteCleanSlateKey(keyData)
@@ -67,8 +56,6 @@ final class Vault {
     isUnlocked = true
   }
 
-  /// Used only to resume an already-authorized Clean Slate after a crash. The
-  /// new key remains locked until the normal vault unlock flow reads it.
   nonisolated static func replaceStoredKeyAfterCleanSlate(with keyData: Data) throws {
     try promoteCleanSlateKey(keyData)
   }
@@ -88,11 +75,9 @@ final class Vault {
   }
 
   nonisolated private static func loadOrCreateKeySync(reason: String) throws -> Data {
-    // Authentication context drives the biometric/passcode prompt.
     let context = LAContext()
     context.localizedReason = reason
 
-    // Try to read an existing key (this triggers the auth prompt).
     let readQuery: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -158,8 +143,6 @@ final class Vault {
     UserDefaults.standard.set(true, forKey: initializedKey)
   }
 
-  /// Whether this device can enforce a user-presence gate at all — false only
-  /// when neither biometrics nor a passcode is enrolled.
   nonisolated private static var canGateOnPresence: Bool {
     LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
   }

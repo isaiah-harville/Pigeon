@@ -1,5 +1,3 @@
-//  Shared confirmation toast for clipboard actions.
-
 import SwiftUI
 
 struct CopiedToast: View {

@@ -1,6 +1,5 @@
 import Foundation
 
-/// Wire framing for the anonymous invite inbox on the pairwise `/ws` endpoint.
 enum GroupInviteRelayProtocol {
   static let version = 3
   static let maximumFrameBytes = 2 * 1024 * 1024

@@ -1,13 +1,10 @@
 import Foundation
 import PigeonFFI
 
-// Socket lifecycle and ordered group effects share state in this file.
 // swiftlint:disable file_length
 
-/// Maintains one authenticated opaque WebSocket per active group. All
-/// cryptographic operations are delegated to `pigeon-core`; this layer only
-/// moves typed ciphertext effects and advances a relay cursor after durable
-/// core consumption.
+/// All cryptography stays in `pigeon-core`. The relay cursor advances only after
+/// durable core consumption.
 @MainActor
 final class GroupRelayTransport {
   typealias Connection = GroupRelayConnection

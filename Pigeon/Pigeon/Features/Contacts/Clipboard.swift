@@ -1,5 +1,3 @@
-//  Clipboard write.
-
 import UIKit
 
 enum Clipboard {

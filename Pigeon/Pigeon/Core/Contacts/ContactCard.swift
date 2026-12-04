@@ -1,12 +1,3 @@
-//  What a QR code encodes: a device's signed identity bundle, the display name
-//  its owner chose, and the relay endpoints it can be reached at off-Bluetooth.
-//
-//  Wire format: base64-encoded `pigeon.wire.v1.ContactCard`.
-//
-//  The identity bundle carries the Ed25519 ↔ Olm Curve25519 binding. Relay URLs
-//  are also signed by the identity key: a scanner honours them only if that
-//  signature verifies, otherwise it drops them and falls back to Bluetooth-only.
-
 import Foundation
 import PigeonFFI
 
@@ -14,13 +5,7 @@ struct ContactCard {
   let name: String
   let bundle: PigeonIdentityBundle
   let relayURLs: [URL]
-  /// Identity signature over `relayPayload(relayURLs)`. Empty when no URLs are
-  /// advertised (or for a received card whose URL signature didn't verify).
   let relaySignature: Data
-  /// Olm prekey bundle for async first contact (SECURITY_MODEL.md §5.7). Lets a
-  /// scanner open a session and send a first message while this device is
-  /// offline. `nil` when not published; a received bundle is honoured only if it
-  /// verifies and is bound to this same identity.
   let prekeyBundle: PigeonPrekeyBundle?
   /// Public prekey for core-owned group bootstrap controls. It is distinct from
   /// the legacy chat prekey so migration cannot route ordinary messages to the
@@ -62,7 +47,6 @@ struct ContactCard {
     Data(urls.map(\.absoluteString).joined(separator: "\n").utf8)
   }
 
-  /// Encodes the card as a base64 QR payload.
   func encoded() -> String {
     let payload = PigeonContactCardPayload(
       version: UInt32(Self.version),
@@ -75,9 +59,6 @@ struct ContactCard {
     return (try? encodeContactCardPayload(payload).base64EncodedString()) ?? ""
   }
 
-  /// A tappable contact link suitable for sharing with someone who is not
-  /// physically present. The link contains only the same signed public material
-  /// as the QR card; private keys never leave this device.
   var shareURL: URL? {
     var components = URLComponents()
     components.scheme = Self.shareScheme
@@ -87,11 +68,6 @@ struct ContactCard {
     return components.url
   }
 
-  /// Parses a scanned QR payload, pasted code, or shared Pigeon contact link.
-  /// Returns nil if the input is not a valid, self-consistent contact card.
-  /// A cheap pre-check for chat rendering: a shared card is one long token
-  /// (a share link or bare encoding), so ordinary prose never pays for a
-  /// base64 and protobuf decode attempt.
   static func mightBeShared(_ text: String) -> Bool {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.utf8.count >= 32
@@ -112,9 +88,6 @@ struct ContactCard {
 
     self.name = payload.name
 
-    // Honour a small, syntactically valid WebSocket relay set only if signed by
-    // this identity. Incoming requests do not activate these endpoints until
-    // the recipient accepts, preventing pre-consent network connections.
     let parsedRelayURLs = payload.relayURLs.compactMap(URL.init(string:))
     let relaysAreValid =
       payload.relayURLs.count <= Self.maximumRelayCount
@@ -181,8 +154,7 @@ struct ContactCard {
       .replacingOccurrences(of: "=", with: "")
   }
 
-  /// Restores standard base64 (with padding) from base64url. Standard base64
-  /// contains neither `-` nor `_`, so scanned QR payloads pass through unchanged.
+  /// Standard base64 contains neither `-` nor `_`, so scanned QR payloads pass through unchanged.
   private static func base64Standard(_ encoded: String) -> String {
     var standard =
       encoded

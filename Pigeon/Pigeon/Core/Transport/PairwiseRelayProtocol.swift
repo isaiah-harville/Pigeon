@@ -3,9 +3,7 @@ import PigeonFFI
 
 enum PairwiseRelayProtocol {
   enum ServerFrame: Equatable {
-    /// The relay stored a deposit; `requestID` names it when the relay echoed one.
     case published(requestID: String?)
-    /// The relay refused a request; `requestID` names the deposit, if any.
     case refused(requestID: String?)
     case ignored
   }

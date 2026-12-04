@@ -1,6 +1,5 @@
 import Foundation
 
-/// Carries opaque invite requests and replies through ephemeral relay inboxes.
 /// Core owns the private inbox keys, ciphertext, and durable outbound queue.
 @MainActor
 final class GroupInviteRelayTransport {
@@ -159,7 +158,6 @@ final class GroupInviteRelayTransport {
     let socket = try await connect(url, on: connection)
     while !Task.isCancelled {
       guard let effect = connection.pending.first else {
-        // A reconfigure with new effects cancels this idle socket and reconnects.
         _ = try await receive(over: socket)
         continue
       }
@@ -167,8 +165,6 @@ final class GroupInviteRelayTransport {
       guard case .published(let requestID) = try await receive(over: socket, timeout: 30),
         requestID == effect.id, onEffectDelivered?(effect.id) == true
       else { throw RelayError.protocolError }
-      // The core commit above may reconfigure this connection synchronously.
-      // Remove only the confirmed effect; a newer effect can already be first.
       connection.pending = Self.pendingAfterReceipt(connection.pending, confirmedID: effect.id)
     }
   }

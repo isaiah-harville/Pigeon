@@ -1,7 +1,3 @@
-//  Owns the device's long-term Ed25519 identity key — the root of trust, the
-//  basis of the fingerprint and safety number, and the key used to authenticate
-//  to relays.
-
 import CryptoKit
 import Foundation
 
@@ -30,15 +26,10 @@ private struct UserDefaultsIdentityInitializationStore: IdentityInitializationSt
   }
 }
 
-/// Creates and holds the device's long-term **Ed25519 identity key**, stored in
-/// the Keychain (never leaving the device).
-///
-/// This is deliberately the *only* long-term key the app manages directly: the
-/// Olm account (its Curve25519 identity key, one-time keys, and fallback key)
-/// lives inside pigeon-core's transactional checkpoint. Keeping
-/// the Ed25519 seed here lets locked-time work — the relay-auth signature and
-/// the device's public id — run via CryptoKit without needing the Olm account
-/// (which requires the unlocked vault).
+/// The Ed25519 identity key is the only long-term key the app manages directly.
+/// The Olm account lives in pigeon-core's checkpoint, which needs the unlocked
+/// vault. Keeping the Ed25519 seed in the Keychain lets locked-time work (the
+/// relay-auth signature and the public id) run through CryptoKit.
 ///
 /// Curve25519 (rather than Secure Enclave's P-256) is deliberate: it is the
 /// curve the Olm stack requires, and the same 32-byte seed yields the same
@@ -65,16 +56,13 @@ final class IdentityManager {
   private let store: any KeyStore
   private var privateKey: Curve25519.Signing.PrivateKey
 
-  /// The public identity safe to share with peers (Ed25519).
   var publicKey: IdentityPublicKey {
     IdentityPublicKey(signingKey: privateKey.publicKey)
   }
 
-  /// The 32-byte private identity seed, used only for Clean Slate staging and
-  /// identity replacement. Secret — never logged or persisted outside the Keychain.
+  /// Secret: never log it or persist it outside the Keychain.
   var identitySeed: Data { privateKey.rawRepresentation }
 
-  /// Loads the existing identity key, generating and persisting one if missing.
   convenience init() throws {
     try self.init(
       store: KeychainStore(account: IdentityManager.identityAccount),
@@ -107,8 +95,6 @@ final class IdentityManager {
   ) throws {
     self.store = store
 
-    // A new key adopts the accessibility implied by the background-delivery
-    // preference (default: readable in a locked background launch).
     let accessibility = BackgroundDelivery.accessibility
 
     if let existing = try store.get() {
@@ -125,28 +111,21 @@ final class IdentityManager {
     }
   }
 
-  /// Rewrites the identity key under a new keychain accessibility class. Must be
-  /// called while the device is unlocked (the key has to be readable to rewrite
-  /// it). Used when the user toggles background delivery.
+  /// Must run while the device is unlocked: the Keychain item has to be readable
+  /// to rewrite it.
   func applyKeychainAccessibility(_ accessibility: KeychainAccessibility) throws {
     try store.setAccessibility(accessibility)
   }
 
-  /// Signs `data` with the identity key (used for relay-mailbox authentication).
   func sign(_ data: Data) throws -> Data {
     try privateKey.signature(for: data)
   }
 
-  /// Destroys the current identity and generates a fresh one. Irreversible: all
-  /// existing trust relationships become invalid. The caller must also destroy
-  /// the old pigeon-core checkpoint so the next unlock creates bound state.
   func resetIdentity() throws {
     let fresh = Curve25519.Signing.PrivateKey()
     try replaceIdentity(with: fresh.rawRepresentation)
   }
 
-  /// Idempotently promotes a pre-staged Clean Slate identity. Reapplying the
-  /// same seed after a crash cannot create another public identity.
   func replaceIdentity(with seed: Data) throws {
     let replacement = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
     try store.set(seed, accessibility: BackgroundDelivery.accessibility)

@@ -1,6 +1,3 @@
-//  The app's home: a list of conversations with a pinned creation menu and
-//  a contacts shortcut in the top-right toolbar.
-
 import PigeonFFI
 import SwiftUI
 
@@ -12,9 +9,6 @@ struct ChatsListView: View {
   @State private var showContacts = false
   @State private var showCreateGroup = false
   @State private var showJoinGroup = false
-  /// The chat to push in *this* (home) stack. Set when a contact is opened from
-  /// the contacts sheet, applied after the sheet dismisses so the chat opens in
-  /// the real navigation stack rather than inside the sheet.
   @State private var openedChatID: Data?
   @State private var pendingChatID: Data?
 
@@ -61,8 +55,8 @@ struct ChatsListView: View {
     }
   }
 
-  /// Pushes the chat queued from the contacts sheet, once the sheet has fully
-  /// dismissed (so the push lands in the home stack and animates cleanly).
+  /// Runs after the contacts sheet fully dismisses so the push lands in the home
+  /// stack, not inside the sheet.
   private func openPendingChat() {
     guard let id = pendingChatID else { return }
     pendingChatID = nil
@@ -130,8 +124,6 @@ struct ChatsListView: View {
 
 extension ChatsListView {
 
-  // MARK: - Contact list
-
   private var contactList: some View {
     List {
       messageRequestsSection
@@ -140,7 +132,6 @@ extension ChatsListView {
       chatRows
     }
     .listStyle(.plain)
-    // Room below the last row so the floating + button never covers it.
     .contentMargins(.bottom, 88, for: .scrollContent)
   }
 
@@ -179,9 +170,7 @@ extension ChatsListView {
     }
   }
 
-  /// Direct chats get their own header whenever a Groups section is shown;
-  /// in a plain list, unsectioned rows would otherwise read as part of the
-  /// section above them.
+  /// A plain list renders unsectioned rows as part of the section above them.
   @ViewBuilder
   private var chatRows: some View {
     if activeGroups.isEmpty || session.chatContacts.isEmpty {
@@ -209,10 +198,6 @@ extension ChatsListView {
     }
   }
 
-  // MARK: - Empty state
-
-  // The empty state distinguishes an empty contacts book from contacts with no
-  // open conversation.
   private var hasContacts: Bool {
     session.contacts.contains { $0.requestState != .incoming }
   }
@@ -287,8 +272,6 @@ private struct GroupRow: View {
   }
 }
 
-/// One conversation row: avatar, name, last-message preview, time, and the
-/// per-chat security state.
 private struct ContactRow: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact

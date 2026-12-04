@@ -1,6 +1,3 @@
-//  Scan a nearby peer's QR card or import a shared contact link from anywhere.
-//  The contact's name comes from their card; it can be edited later in the chat.
-
 import PigeonFFI
 import SwiftUI
 
@@ -14,13 +11,7 @@ struct AddContactView: View {
   @State private var showingMyQR = false
   @State private var showingMyFingerprint = false
   @State private var addedName: String?
-  /// Whether the contact we added arrived over a link rather than the camera. The
-  /// other person isn't in the room, so telling them to scan our QR is useless —
-  /// we point at the share link instead.
   @State private var addedRemotely = false
-  /// Whether we presented our own code (QR or fingerprint) before scanning. If so
-  /// the other person has already added us, so once we add them the exchange is
-  /// complete — we don't flip back to our QR (we were the second to scan).
   @State private var didShowMyCode = false
   @State private var addedContactID: Data?
   @State private var canOfferMessageRequest = false
@@ -35,8 +26,6 @@ struct AddContactView: View {
     self.init(initialCode: "", onOpenMessageRequest: onOpenMessageRequest)
   }
 
-  /// Opened from a tapped contact link: prefill the code and open the panel it
-  /// belongs to, so the user only has to confirm.
   init(initialCode: String) {
     self.init(initialCode: initialCode) { _ in }
   }
@@ -47,9 +36,6 @@ struct AddContactView: View {
     self.onOpenMessageRequest = onOpenMessageRequest
   }
 
-  /// Nothing more to do on the scanner: either the in-person exchange is mutual
-  /// (we showed our code first, then added theirs), or we added a remote contact
-  /// and the rest of the exchange happens over their channel, not the camera.
   private var isComplete: Bool { addedName != nil && (didShowMyCode || addedRemotely) }
 
   var body: some View {
@@ -57,7 +43,7 @@ struct AddContactView: View {
       content
         .navigationTitle("Add Contact")
         .navigationBarTitleDisplayMode(.inline)
-        .maxBrightness(while: showingMyQR)  // full brightness while showing our QR
+        .maxBrightness(while: showingMyQR)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(addedName == nil ? "Cancel" : "Done") { dismiss() }
@@ -203,8 +189,7 @@ struct AddContactView: View {
       code: $pasted,
       myShareURL: session.myCard?.shareURL,
       onAdd: {
-        // Shared codes arrive over an out-of-band channel, so the safety
-        // number wasn't compared face to face — mark the contact unverified.
+        // A shared code was not compared face to face, so the contact stays unverified.
         handle(pasted, verifiedInPerson: false)
       },
       onShowFingerprint: {
@@ -253,11 +238,6 @@ extension AddContactView {
     {
       error = nil
       pasted = ""
-      // Mutual exchange: if we scanned them in person and hadn't already shown our
-      // code, flip to our own QR so they can scan us back without leaving this
-      // screen. If we *had* shown it first, they've already added us, so this
-      // completes the exchange (see `isComplete`). A remote contact can't scan
-      // anything, so we keep the link panel open for them to share back instead.
       withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
         addedName = name
         addedContactID = card.bundle.identityKey

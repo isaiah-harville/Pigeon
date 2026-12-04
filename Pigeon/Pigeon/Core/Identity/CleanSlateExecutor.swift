@@ -1,5 +1,3 @@
-//  Orders irreversible local-data deletion before trust-root rotation.
-
 import CryptoKit
 import Darwin
 import Foundation

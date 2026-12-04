@@ -1,6 +1,3 @@
-//  Shows this device's identity as a QR code for a peer to scan in person.
-//  Tap your name to edit it (the QR regenerates); tap the fingerprint to copy.
-
 import SwiftUI
 
 struct IdentityQRView: View {
@@ -15,10 +12,10 @@ struct IdentityQRView: View {
   var body: some View {
     content
       .navigationTitle("My Identity")
-      .maxBrightness()  // full brightness so the QR scans reliably
+      .maxBrightness()
       .onAppear { regenerateQR() }
       .onChange(of: session.myName) { regenerateQR() }
-      .onChange(of: session.relayURLs) { regenerateQR() }  // advertised relays changed
+      .onChange(of: session.relayURLs) { regenerateQR() }
       .overlay(alignment: .bottom) { copiedToast }
       .alert("Your Name", isPresented: $showRename) {
         TextField("Name", text: $editedName)

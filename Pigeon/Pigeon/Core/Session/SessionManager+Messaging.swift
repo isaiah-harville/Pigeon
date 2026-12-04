@@ -19,8 +19,6 @@ extension SessionManager {
     return consumePairwiseMessage(envelope.payload, requestID: requestID)
   }
 
-  /// Records a screenshot in the visible conversation and mirrors the event to
-  /// that peer through the core-owned authenticated pairwise session.
   func reportScreenshotTaken() {
     guard let contactID = activeChatID,
       let contact = contacts.first(where: { $0.id == contactID })

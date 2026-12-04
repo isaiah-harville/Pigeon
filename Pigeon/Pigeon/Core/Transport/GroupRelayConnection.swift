@@ -104,11 +104,6 @@ final class GroupRelayConnection {
     return effect
   }
 
-  /// Runs `confirmation` once per required authorization, outside any access
-  /// to `authorization`. The callback commits a core command, and the session
-  /// layer then reconfigures this same connection (`requireConfirmation()`).
-  /// Holding a mutating access across that re-entry is a fatal exclusivity
-  /// violation, so the state is read, released, and only then updated.
   func confirmAuthorizationIfRequired(_ confirmation: () -> Bool) -> Bool {
     guard authorization.needsConfirmation else { return true }
     guard confirmation() else { return false }

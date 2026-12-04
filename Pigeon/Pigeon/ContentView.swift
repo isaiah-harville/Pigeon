@@ -1,14 +1,9 @@
-//  Top-level router: unlock gate, name onboarding, then the chats home. The
-//  in-app message banner is layered above whatever is showing.
-
 import SwiftUI
 
 struct ContentView: View {
   @Environment(SessionManager.self) private var session
   @AppStorage("pigeon.appearance") private var appearanceValue = AppAppearance.system.rawValue
 
-  /// A contact link tapped elsewhere on the device, owned by the scene so it
-  /// survives a launch that hasn't loaded identity yet.
   @Binding var pendingContactCode: String?
   @Binding var pendingGroupInviteCode: String?
   @State private var showContactImport = false
@@ -37,8 +32,8 @@ struct ContentView: View {
       .onChange(of: session.isUnlocked) { presentGroupInviteIfReady() }
       .onChange(of: session.myName) { presentGroupInviteIfReady() }
       .sheet(isPresented: $showContactImport, onDismiss: clearPendingContactCode) {
-        // Keyed on the code so a second link arriving while the sheet is open
-        // rebuilds the view; `initialCode` is only read when it's constructed.
+        // SwiftUI reads `initialCode` only at construction, so the id forces a rebuild
+        // when another link arrives while the sheet is open.
         AddContactView(initialCode: pendingContactCode ?? "")
           .id(pendingContactCode)
       }
@@ -98,9 +93,6 @@ struct ContentView: View {
     AppAppearance(rawValue: appearanceValue) ?? .system
   }
 
-  /// Holds a queued contact link until there's somewhere sensible to show it:
-  /// after the unlock gate, and after the user has named themselves (otherwise
-  /// the sheet lands on top of onboarding).
   private func presentContactImportIfReady() {
     guard pendingContactCode != nil, session.isUnlocked, !session.myName.isEmpty else { return }
     showContactImport = true

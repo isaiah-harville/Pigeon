@@ -43,9 +43,6 @@ extension RelayTransport {
     }
   }
 
-  /// Parses the anonymous hello response and identifies which side is too old.
-  /// Marketing versions are display-only; compatibility is determined solely
-  /// by the independently versioned relay protocol range.
   nonisolated static func relayInfo(from message: [String: Any]) -> RelayInfo? {
     guard JSONSerialization.isValidJSONObject(message),
       let data = try? JSONSerialization.data(withJSONObject: message),
@@ -127,32 +124,25 @@ extension RelayTransport {
     configured.filter { !incompatible.contains($0) }
   }
 
-  /// Drops incompatibility only when an endpoint is no longer wanted. A manual
-  /// retry keeps known-incompatible relays excluded until a compatible hello
-  /// succeeds and `markCompatible` clears them.
   static func retainedIncompatibleRelays(current: Set<URL>, wanted: [URL]) -> Set<URL> {
     current.intersection(wanted)
   }
 
-  /// Where to deposit ciphertext for a recipient: the relays they advertise.
   static func deliveryTargets(advertised: [URL]) -> [URL] {
     deliveryTargets(preferred: nil, advertised: advertised)
   }
 
-  /// Orders an advertised preferred relay first, with the rest as fallbacks.
   static func deliveryTargets(preferred: URL?, advertised: [URL]) -> [URL] {
     guard let preferred, advertised.contains(preferred) else { return advertised }
     return [preferred] + advertised.filter { $0 != preferred }
   }
 
-  /// The de-duplicated union of our receiving relays and contact deposit relays.
   static func wantedConnections(myRelays: [URL], contactRelays: [URL]) -> [URL] {
     var wanted: [URL] = []
     for url in myRelays + contactRelays where !wanted.contains(url) { wanted.append(url) }
     return wanted
   }
 
-  /// A classified inbound server frame. Malformed and unknown frames are ignored.
   enum InboundFrame: Equatable {
     case envelope(Envelope)
     case published(requestID: String)
@@ -185,9 +175,8 @@ extension RelayTransport {
     }
   }
 
-  /// Sends a WebSocket ping and waits for the pong, treating no reply within a
-  /// few seconds as a dead connection. `sendPing` has no built-in pong timeout,
-  /// so the ping races a bounded sleep to detect half-open sockets.
+  /// `sendPing` has no pong timeout, so the ping races a bounded sleep to detect
+  /// half-open sockets.
   nonisolated static func isAlive(_ socket: URLSessionWebSocketTask) async -> Bool {
     await withTaskGroup(of: Bool.self) { group in
       group.addTask {

@@ -1,14 +1,7 @@
-//  Runs the mesh over several transports at once (e.g. BLE + relay). It fans
-//  every outbound broadcast to all of them and merges their inbound messages,
-//  so `MeshService` stays a single-`Transport` consumer and the mesh's dedup
-//  layer absorbs the same message arriving over more than one path.
-
 import Foundation
 
 @MainActor
 final class CompositeTransport: Transport {
-  /// The first transport is treated as primary for the headline `status`
-  /// (BLE — the always-available local link).
   private let transports: [any Transport]
   private var isEnabled = true
 
@@ -28,8 +21,6 @@ final class CompositeTransport: Transport {
     broadcast(message, to: recipient, over: TransportKind.all)
   }
 
-  /// Fans the send out to every child, passing the channel filter down so each
-  /// transport decides whether it should carry this message.
   func broadcast(_ message: Data, to recipient: Data?, over channels: Set<TransportKind>) {
     guard isEnabled else { return }
     for transport in transports {
@@ -54,8 +45,6 @@ final class CompositeTransport: Transport {
 
   var status: TransportStatus { transports.first?.status ?? .idle }
 
-  /// Connected *peers* — relays aren't peers and report 0, so this stays the
-  /// count of directly-connected devices.
   var connectedPeerCount: Int {
     transports.reduce(0) { $0 + $1.connectedPeerCount }
   }

@@ -7,10 +7,6 @@ struct ContactPrekeyBundles {
 }
 
 extension SessionManager {
-  /// Verifies and stores a scanned contact bundle, then begins establishing a
-  /// session. A contact that already exists keeps its request state, which
-  /// mirrors the core relationship; scanning an incoming requester in person
-  /// accepts their request.
   @discardableResult
   func addContact(
     _ bundle: PigeonIdentityBundle, name: String, relayURLs: [URL],
@@ -53,8 +49,6 @@ extension SessionManager {
     into contact: inout Contact, admission: ContactAdmission
   ) {
     guard let existing = contacts.first(where: { $0.id == contact.id }) else { return }
-    // The core keeps an existing relationship when the contact is registered
-    // again, so the app copy must keep it too or sends are refused.
     contact.requestState = existing.requestState
     contact.verifiedInPerson = existing.verifiedInPerson || admission.verifiedInPerson
     contact.introductionSent = existing.introductionSent

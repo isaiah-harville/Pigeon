@@ -1,13 +1,8 @@
-//  Camera-based QR scanning for in-person contact exchange.
-
 import AVFoundation
 import SwiftUI
 import UIKit
 
-/// A live camera view that reports decoded QR strings.
 struct QRScanner: UIViewControllerRepresentable {
-  /// Called with each decoded QR payload. Returns once the view appears; the
-  /// parent typically dismisses on the first successful scan.
   let onScan: (String) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(onScan: onScan) }
@@ -42,7 +37,6 @@ struct QRScanner: UIViewControllerRepresentable {
   }
 }
 
-/// Hosts the capture session and preview layer.
 final class ScannerViewController: UIViewController {
   weak var coordinator: QRScanner.Coordinator?
   private let session = AVCaptureSession()

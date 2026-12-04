@@ -1,5 +1,3 @@
-//  Synced emoji reactions for chat messages.
-
 import Foundation
 import PigeonFFI
 
@@ -16,7 +14,6 @@ extension SessionManager {
     setReaction(emoji, messageID: messageID, contactID: contact.id, fromMe: false)
   }
 
-  /// Fire-and-forget: a reaction is a one-shot authenticated application event.
   private func sendReaction(_ emoji: String?, messageID: UUID, to contact: Contact) {
     guard let current = contacts.first(where: { $0.id == contact.id }),
       current.requestState == .none,

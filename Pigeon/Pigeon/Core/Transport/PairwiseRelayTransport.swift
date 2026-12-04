@@ -15,11 +15,8 @@ struct PairwiseRelayEffect: Equatable {
   }
 }
 
-/// Core-owned pairwise effects for one relay. Up to `window` deposits are in
-/// flight at once, each correlated by its core item id echoed back as the
-/// relay's `request_id`. A deposit the relay refuses is parked with its own
-/// backoff instead of holding up everything queued behind it. Nothing leaves
-/// the queue until the core durably acknowledges the relay's receipt.
+/// Nothing leaves the queue until the core durably acknowledges the relay's
+/// receipt.
 struct PairwiseRelayDeliveryQueue {
   static let window = 16
   static let maximumRefusalBackoff: Duration = .seconds(300)
@@ -36,10 +33,8 @@ struct PairwiseRelayDeliveryQueue {
 
   var isEmpty: Bool { queued.isEmpty && parked.isEmpty && inFlight.isEmpty }
 
-  /// The send time of the oldest deposit still waiting for a receipt.
   var oldestInFlight: ContinuousClock.Instant? { inFlight.map(\.sentAt).min() }
 
-  /// When the earliest parked deposit becomes eligible again.
   var nextParkedRetry: ContinuousClock.Instant? { parked.map(\.retryAt).min() }
 
   mutating func reconcile(_ desired: [PairwiseRelayEffect]) {
@@ -54,8 +49,6 @@ struct PairwiseRelayDeliveryQueue {
     queued.append(contentsOf: desired.filter { !known.contains($0.id) })
   }
 
-  /// The next deposit to send, if the in-flight window has room. Parked
-  /// deposits whose backoff has elapsed go ahead of fresh ones.
   mutating func next(now: ContinuousClock.Instant) -> PairwiseRelayEffect? {
     guard inFlight.count < Self.window else { return nil }
     let effect: PairwiseRelayEffect
@@ -70,9 +63,8 @@ struct PairwiseRelayDeliveryQueue {
     return effect
   }
 
-  /// Confirms the deposit a `published` receipt names. A receipt without a
-  /// request id is accepted only while exactly one deposit is in flight, so it
-  /// can never be attributed to the wrong item.
+  /// A receipt without a request id is accepted only while exactly one deposit
+  /// is in flight, so it can never confirm the wrong item.
   mutating func confirm(
     requestID: String?, _ acknowledge: (String) -> Bool
   ) -> Bool {
@@ -93,8 +85,6 @@ struct PairwiseRelayDeliveryQueue {
     return true
   }
 
-  /// Parks a deposit the relay refused. Each further refusal doubles its
-  /// backoff up to `maximumRefusalBackoff`. Returns false for an unknown id.
   mutating func refuse(requestID: String, now: ContinuousClock.Instant) -> Bool {
     guard let index = inFlight.firstIndex(where: { $0.effect.requestID == requestID }) else {
       return false
@@ -108,20 +98,12 @@ struct PairwiseRelayDeliveryQueue {
     return true
   }
 
-  /// Returns unconfirmed deposits to the front of the queue, in send order,
-  /// after the connection that carried them is lost.
   mutating func retryInFlight() {
     queued.insert(contentsOf: inFlight.map(\.effect), at: 0)
     inFlight.removeAll()
   }
 }
 
-/// Publishes core-owned pairwise ciphertext and retains each effect until the
-/// relay confirms durable storage. Connections are publish-only. Deposits are
-/// written to the socket in queue order and pipelined up to the queue's
-/// window; each `published` or `error` reply is matched to its item by the
-/// echoed request id. A watchdog reconnects when a receipt is overdue or the
-/// socket stops answering pings.
 @MainActor
 final class PairwiseRelayTransport {
   var onEffectDelivered: ((String) -> Bool)?
@@ -136,8 +118,6 @@ final class PairwiseRelayTransport {
     var socket: URLSessionWebSocketTask?
     var supervisor: Task<Void, Never>?
     var watchdog: Task<Void, Never>?
-    /// The last queued socket write; each new write waits for it so frames
-    /// leave in queue order.
     var writes: Task<Void, Never>?
     var ready = false
     var lastPing = ContinuousClock.now
@@ -206,7 +186,6 @@ extension PairwiseRelayTransport {
         id: item.id, recipient: item.destination, payload: item.payload))
   }
 
-  /// A receipt this late means the relay or the path to it is stuck.
   static let receiptTimeout: Duration = .seconds(20)
   static let watchdogInterval: Duration = .seconds(5)
   static let pingInterval: Duration = .seconds(30)
@@ -251,8 +230,6 @@ extension PairwiseRelayTransport {
     connection.socket?.cancel(with: .goingAway, reason: nil)
   }
 
-  /// Reconnects a connection whose oldest receipt is overdue, keeps an idle
-  /// socket honest with a ping, and releases parked deposits that are due.
   private func inspect(_ connection: Connection) {
     guard connection.ready, let socket = connection.socket else { return }
     let now = ContinuousClock.now
@@ -292,8 +269,6 @@ extension PairwiseRelayTransport {
         }
         sendNext(connection)
       case .refused(let requestID):
-        // A refusal naming one deposit parks that deposit; anything else
-        // means the connection itself is unusable.
         guard let requestID, connection.queue.refuse(requestID: requestID, now: .now) else {
           throw RelayError.protocolError
         }

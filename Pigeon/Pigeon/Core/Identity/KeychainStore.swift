@@ -1,18 +1,13 @@
-//  Thin wrapper around the iOS/macOS Keychain for storing raw secret bytes.
-//  Used to persist the device's long-term identity private key.
-
 import Foundation
 import Security
 
-/// Errors surfaced by `KeychainStore`.
 enum KeychainError: Error, Equatable {
   case unexpectedStatus(OSStatus)
   case dataConversionFailed
 }
 
-/// How readable a stored secret is relative to the device lock state. Both
-/// options are `ThisDeviceOnly` — never synced to iCloud, never restored onto a
-/// different device — and differ only in the lock-state window:
+/// How readable a stored secret is relative to the device lock state. Both cases are
+/// `ThisDeviceOnly`: never synced to iCloud or restored onto another device.
 enum KeychainAccessibility: Equatable {
   /// Readable only while the device is unlocked (strictest). Blocks access from
   /// a locked background launch.
@@ -30,23 +25,14 @@ enum KeychainAccessibility: Equatable {
   }
 }
 
-/// A persistent slot for one secret, abstracting the Keychain so identity code
-/// can be unit-tested against an in-memory double. `KeychainStore` is the only
-/// production implementation; it must never be backed by anything that leaves
-/// the device (see the type's note on `…ThisDeviceOnly`).
+/// Production implementations must never be backed by storage that leaves the device.
 protocol KeyStore {
-  /// Returns the stored bytes, or `nil` if nothing is stored.
   func get() throws -> Data?
-  /// Stores `data`, replacing any existing value, with the given accessibility.
   func set(_ data: Data, accessibility: KeychainAccessibility) throws
-  /// Rewrites the stored item under a new accessibility class (no-op if empty).
   func setAccessibility(_ accessibility: KeychainAccessibility) throws
-  /// Removes the stored item if present.
   func delete() throws
 }
 
-/// Injectable boundary around Security.framework. Keeping status-code handling
-/// in `KeychainStore` lets tests prove replacements never delete the old item.
 protocol KeychainClient {
   func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?)
   func add(_ attributes: [String: Any]) -> OSStatus
@@ -74,15 +60,12 @@ private struct SystemKeychainClient: KeychainClient {
   }
 }
 
-/// Stores small secrets (key material) in the Keychain as generic passwords.
-///
 /// Items are always `…ThisDeviceOnly`: they never leave the device, are not
 /// included in backups, and never sync to iCloud. The caller chooses the
 /// lock-state accessibility (`KeychainAccessibility`) per write. Identity keys
 /// are the root of the app's security, so they must not migrate to new devices.
 struct KeychainStore: KeyStore {
 
-  /// The keychain service namespace for all Pigeon items.
   static let service = "com.isaiah-harville.Pigeon.keys"
 
   let account: String
@@ -106,8 +89,6 @@ struct KeychainStore: KeyStore {
     ]
   }
 
-  /// Stores `data` with the given accessibility, replacing any existing value
-  /// for this account.
   func set(_ data: Data, accessibility: KeychainAccessibility) throws {
     let replacement: [String: Any] = [
       kSecValueData as String: data,
@@ -139,7 +120,6 @@ struct KeychainStore: KeyStore {
     }
   }
 
-  /// Returns the stored bytes, or `nil` if no item exists.
   func get() throws -> Data? {
     var query = baseQuery
     query[kSecReturnData as String] = true
@@ -160,7 +140,6 @@ struct KeychainStore: KeyStore {
     }
   }
 
-  /// Removes the stored item if present. Used for identity reset / wipe.
   func delete() throws {
     let status = client.delete(baseQuery)
     guard status == errSecSuccess || status == errSecItemNotFound else {

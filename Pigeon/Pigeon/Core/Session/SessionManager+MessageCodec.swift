@@ -1,5 +1,3 @@
-//  Encrypted application-message payloads.
-
 import Foundation
 
 extension SessionManager {
@@ -7,24 +5,17 @@ extension SessionManager {
     mine ? "You reported a screenshot" : "\(contactName) reported a screenshot"
   }
 
-  /// On-wire form of an app message, carried *inside* the Double Ratchet
-  /// ciphertext (so the ratchet authenticates these bytes end-to-end; JSON key
-  /// ordering is therefore not security-relevant). Encoded as JSON for forward
-  /// extensibility — new optional fields can be added without breaking older
-  /// peers' decoding.
-  ///
-  /// NOTE: this replaced the earlier positional `UUID‖text` form and is not
-  /// wire-compatible with it; peers must run a build new enough to speak JSON.
+  /// Carried inside the Olm ciphertext, which authenticates these bytes end to
+  /// end, so JSON key ordering is not security-relevant. New optional fields can
+  /// be added without breaking older peers' decoding.
   private struct AppMessagePayload: Codable {
     let id: UUID
     let text: String
     let replySnippet: String?
     let event: ChatSystemEvent?
-    // Optional preserves decoding of app messages sent before relay recommendations.
+    // Optional so payloads from peers that omit this field still decode.
     // swiftlint:disable:next discouraged_optional_collection
     let relayRecommendationURLs: [String]?
-    /// The sender's send time, so a message delayed in store-and-forward shows
-    /// when it was actually sent rather than when it happened to arrive.
     let sentAt: Date?
   }
 
@@ -33,8 +24,6 @@ extension SessionManager {
   /// so a hostile snippet can't bloat storage or distort layout.
   private static let maxReplySnippet = 80
 
-  /// Returns `nil` rather than empty `Data` if encoding fails, so a malformed
-  /// payload is never silently encrypted and sent as an empty message.
   static func encodeMessage(_ message: ChatMessage) -> Data? {
     let payload = AppMessagePayload(
       id: message.id, text: message.text, replySnippet: message.replySnippet,

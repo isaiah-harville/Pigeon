@@ -1,5 +1,3 @@
-//  Derives a human-comparable verification string for a pair of identities.
-
 import CryptoKit
 import Foundation
 
@@ -30,18 +28,15 @@ enum SafetyNumber {
   /// contacts must re-compare in person.
   private static let context = Data("Pigeon.SafetyNumber.v1".utf8)
 
-  /// Computes the safety number for the local and remote identities.
   static func compute(local: IdentityPublicKey, remote: IdentityPublicKey) -> String {
     let localBytes = local.rawRepresentation
     let remoteBytes = remote.rawRepresentation
 
-    // Sort so the result is independent of argument order.
     let (first, second) = lexicographicallyOrdered(localBytes, remoteBytes)
 
     let digestA = iteratedDigest(of: first)
     let digestB = iteratedDigest(of: second)
 
-    // 30 digits from each side -> 60 total, grouped into 5-digit chunks.
     let digits = encodeDigits(digestA, count: 30) + encodeDigits(digestB, count: 30)
     return group(digits, by: 5)
   }
@@ -66,8 +61,6 @@ enum SafetyNumber {
     return current
   }
 
-  /// Turns digest bytes into a fixed-length decimal string by reading
-  /// 5-byte chunks as big-endian integers mod 100000 (5 digits each).
   private static func encodeDigits(_ digest: Data, count: Int) -> String {
     var out = ""
     var index = digest.startIndex

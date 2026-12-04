@@ -1,9 +1,3 @@
-//  The app-state persistence slice of the session coordinator. Pairwise and MLS
-//  cryptographic state lives exclusively in pigeon-core's checkpoint store.
-//
-//  The legacy crypto companion is read only as a one-time migration source. The
-//  first successful 1.4 save atomically persists promoted contacts and clears it.
-
 import CryptoKit
 import Foundation
 import PigeonFFI
@@ -13,27 +7,20 @@ enum SessionPersistenceError: Error {
   case invalidCryptoState
 }
 
-/// Reads and writes the coordinator's durable state through `EncryptedStore`,
-/// with a compatibility reader for pre-1.4 pairwise state.
 @MainActor
-// Contact and crypto codecs intentionally remain colocated with their store boundary.
 final class SessionPersistence {
 
-  /// The bulk store (contacts + conversations), set at unlock. `nil` (and every
-  /// save a no-op) until `attach` runs.
   private var store: EncryptedStore?
-  /// The pre-1.4 crypto store, retained only until its opaque account/session
-  /// bytes have been imported into pigeon-core and a replacement save succeeds.
+  /// The legacy crypto store, kept until its opaque account and session bytes
+  /// are imported into pigeon-core and a replacement save succeeds.
   private var cryptoStore: EncryptedStore?
   /// Durable intent for a full two-file generation. It exists only while a
   /// recoverable full-state commit still needs to be applied or cleaned up.
   private var transactionStore: EncryptedStore?
 
-  /// Suffix for the crypto companion blob (appended to the bulk store's name).
   private static let cryptoSuffix = ".crypto"
   private static let transactionSuffix = ".transaction"
 
-  /// Everything restored from disk at unlock, ready for the coordinator to apply.
   struct Loaded {
     var contacts: [Contact]
     var conversations: [Data: [ChatMessage]]
@@ -46,7 +33,6 @@ final class SessionPersistence {
     var legacyPairwiseMigration: PigeonLegacyPairwiseMigration?
   }
 
-  /// The live state the coordinator hands over to be sealed at rest.
   struct Snapshot {
     var contacts: [Contact]
     var conversations: [Data: [ChatMessage]]
@@ -58,8 +44,8 @@ final class SessionPersistence {
     var myName: String
   }
 
-  /// Attaches the stores and decodes app state. Pre-1.4 crypto fields are returned
-  /// as one opaque migration payload; Swift never decodes or advances them.
+  /// Legacy crypto fields are returned as one opaque migration payload; Swift
+  /// never decodes or advances them.
   func attach(_ store: EncryptedStore) throws -> Loaded {
     let cryptoStore = store.companion(suffix: Self.cryptoSuffix)
     let transactionStore = store.companion(suffix: Self.transactionSuffix)
@@ -103,8 +89,6 @@ final class SessionPersistence {
     return state
   }
 
-  // MARK: - Codec
-
   private static func encodeContact(_ contact: Contact) -> PersistedContact {
     PersistedContact(
       name: contact.displayName, bundle: contact.bundle.encoded,
@@ -120,16 +104,12 @@ final class SessionPersistence {
   }
 
   private static func decodeContacts(_ persisted: [PersistedContact]) throws -> [Contact] {
-    // Each contact validates the identity plus two independently signed prekey bundles.
     // swiftlint:disable:next closure_body_length
     try persisted.map { persisted in
-      // Decoding a PigeonIdentityBundle verifies its binding signature; an
-      // invalid one yields nil and the contact is dropped.
+      // Decoding a PigeonIdentityBundle verifies its binding signature.
       guard let bundle = try? PigeonIdentityBundle(decoding: persisted.bundle) else {
         throw SessionPersistenceError.unreadableStore
       }
-      // Honour a stored prekey bundle only if it verifies and is bound to this
-      // identity (the same guard the QR scanner applies).
       let prekeyBundle: PigeonPrekeyBundle?
       if let encoded = persisted.prekeyBundle {
         guard let decoded = try? PigeonPrekeyBundle(decoding: encoded),
@@ -201,9 +181,6 @@ final class SessionPersistence {
 }
 
 extension SessionPersistence {
-  /// Completes a pending Clean Slate before a service graph exists. Store
-  /// deletion does not require the old DEK; the random key is never used to
-  /// decrypt and exists only because `EncryptedStore` owns its location.
   static func wipeDefaultStoreFamily() -> Bool {
     let store = EncryptedStore(key: SymmetricKey(size: .bits256))
     let cryptoStore = store.companion(suffix: Self.cryptoSuffix)
@@ -216,8 +193,6 @@ extension SessionPersistence {
       coreStore: coreStore)
   }
 
-  /// Irreversibly removes bulk history, cryptographic state, and any pending
-  /// transaction journal. Every deletion is attempted even if another fails.
   @discardableResult
   func wipeAll() -> Bool {
     guard let store, let cryptoStore, let transactionStore else { return false }

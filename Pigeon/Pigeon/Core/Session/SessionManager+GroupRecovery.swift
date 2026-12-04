@@ -11,8 +11,6 @@ extension SessionManager {
     case coordinatorMismatch
   }
 
-  /// Starts an authenticated coordinator/relay recovery. Quorum collection,
-  /// MLS state changes, and capability rotation remain transactional in core.
   @discardableResult
   func recoverGroup(
     _ group: PigeonGroupState,
@@ -50,8 +48,6 @@ extension SessionManager {
             replacementCoordinatorPublicKey: coordinatorKey))))
   }
 
-  /// Moves a healthy group between endpoints operated by the same coordinator.
-  /// A different coordinator key requires the quorum-based recovery flow.
   @discardableResult
   func changeGroupRelay(
     _ group: PigeonGroupState,

@@ -1,8 +1,7 @@
 import Foundation
 
-/// Resolves the Ed25519 key used to authenticate this relay's MLS coordinator
-/// receipts. Discovery is anonymous and protocol-versioned; the resolved key is
-/// bound into the group policy by `pigeon-core` at creation time.
+/// Discovery is anonymous. `pigeon-core` binds the resolved key into the group
+/// policy at creation, so later coordinator receipts must match it.
 enum GroupRelayCoordinatorKey {
   static func resolve(for relayURL: URL) async throws -> Data {
     guard let endpoint = GroupRelayTransport.endpoint(for: relayURL) else {
