@@ -12,6 +12,9 @@
 
 mod contacts;
 mod events;
+mod group_relay;
+#[cfg(feature = "harness")]
+mod harness;
 mod model;
 mod receive;
 mod send;

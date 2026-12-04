@@ -1,0 +1,315 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! One group relay connection's sessions: connect, register if a
+//! registration is queued, authenticate, then serve [`Connection`] requests
+//! until the socket fails, and reconnect with backoff.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+
+use futures_util::{SinkExt, StreamExt};
+use pigeon_core::wire_proto as proto;
+use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::time::timeout;
+
+use super::admission;
+use super::connection::{Connection, Resync, Step};
+use super::plan::{Effect, EffectAction};
+use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
+use super::{Reconciled, Shared};
+use crate::client::Disposition;
+use crate::relay::{
+    back_off, heartbeat, host, open, ping, Socket, Update, HANDSHAKE_TIMEOUT, INITIAL_BACKOFF,
+};
+
+/// Why a session ended without failing.
+enum End {
+    /// The reconcile loop dropped this connection.
+    Closed,
+    /// A registration must run before authentication: start over now.
+    Handshake,
+}
+
+/// Runs sessions for `connection` until the reconcile loop drops it.
+pub(super) async fn supervise(
+    mut connection: Connection,
+    mut reconciles: UnboundedReceiver<Reconciled>,
+    shared: Shared,
+) {
+    let mut backoff = INITIAL_BACKOFF;
+    loop {
+        while let Ok(reconciled) = reconciles.try_recv() {
+            connection.sync(reconciled.target, reconciled.effects);
+        }
+        let mut authenticated = false;
+        let ended = serve(
+            &mut connection,
+            &mut reconciles,
+            &shared,
+            &mut authenticated,
+        )
+        .await;
+        connection.disconnected();
+        match ended {
+            Ok(End::Closed) => return,
+            Ok(End::Handshake) => continue,
+            Err(error) => {
+                shared.status(format!(
+                    "group relay {} offline: {error}",
+                    host(&connection.target.relay_url)
+                ));
+                if authenticated {
+                    backoff = INITIAL_BACKOFF;
+                }
+                back_off(&mut backoff).await;
+            }
+        }
+    }
+}
+
+async fn serve(
+    connection: &mut Connection,
+    reconciles: &mut UnboundedReceiver<Reconciled>,
+    shared: &Shared,
+    authenticated: &mut bool,
+) -> Result<End, String> {
+    let mut socket = open(
+        &connection.target.endpoint,
+        &shared.tls,
+        wire::MAX_FRAME_BYTES,
+    )
+    .await?;
+    send(&mut socket, &ClientFrame::hello()).await?;
+    match handshake_frame(&mut socket).await? {
+        ServerFrame::Compatible {
+            protocol_version: PROTOCOL_VERSION,
+            ..
+        } => {}
+        ServerFrame::Compatible {
+            protocol_version, ..
+        }
+        | ServerFrame::Incompatible {
+            protocol_version, ..
+        } => {
+            return Err(format!(
+                "group relay speaks protocol {protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
+            ))
+        }
+        other => return Err(unexpected("compatible", &other)),
+    }
+    let registration = connection.take_registration();
+    if let Some(effect) = &registration {
+        register(&mut socket, connection, effect, shared).await?;
+    }
+    authenticate(&mut socket, connection, shared).await?;
+    connection.connected();
+    *authenticated = true;
+    if let Some(effect) = registration {
+        delivered(shared, &effect)?;
+        connection.registered();
+    }
+
+    let mut heartbeat = heartbeat();
+    let mut last_seen = Instant::now();
+    loop {
+        if let Some(operation) = connection.next() {
+            send(&mut socket, &operation.frame()).await?;
+        }
+        tokio::select! {
+            _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
+            reconciled = reconciles.recv() => {
+                let Some(reconciled) = reconciled else { return Ok(End::Closed) };
+                if connection.sync(reconciled.target, reconciled.effects) == Resync::Handshake {
+                    return Ok(End::Handshake);
+                }
+            }
+            frame = socket.next() => {
+                let frame = frame.ok_or("connection closed")?.map_err(|e| e.to_string())?;
+                last_seen = Instant::now();
+                if let Some(frame) = wire::parse(&frame)? {
+                    handle(connection, frame, shared)?;
+                }
+            }
+        }
+    }
+}
+
+fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> Result<(), String> {
+    match connection
+        .on_frame(frame)
+        .map_err(|unexpected| unexpected.0)?
+    {
+        Step::Nothing => Ok(()),
+        Step::Apply(entries) => {
+            let last = entries.last().map(|entry| entry.sequence);
+            let coordination_id = connection.target.coordination_id;
+            for entry in entries {
+                let disposition = shared.client.lock().unwrap().apply_group_entry(
+                    &coordination_id,
+                    entry.sequence,
+                    entry.ciphertext,
+                );
+                if disposition == Disposition::Retry {
+                    shared.core_changed();
+                    return Err(
+                        "the core could not apply a group message; fetching it again".into(),
+                    );
+                }
+            }
+            connection.applied(last);
+            if last.is_some() {
+                let _ = shared.updates.send(Update::EventsReady);
+                shared.core_changed();
+            }
+            Ok(())
+        }
+        Step::Delivered(effect) => delivered(shared, &effect).inspect_err(|_| {
+            connection.restore(effect.clone());
+        }),
+    }
+}
+
+/// Acknowledges an item the relay stored.
+fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> {
+    shared
+        .client
+        .lock()
+        .unwrap()
+        .group_item_delivered(&effect.id)
+        .map_err(|error| format!("the core did not record a delivered group item: {error}"))?;
+    shared.core_changed();
+    Ok(())
+}
+
+async fn register(
+    socket: &mut Socket,
+    connection: &Connection,
+    effect: &Effect,
+    shared: &Shared,
+) -> Result<(), String> {
+    let EffectAction::Register(registration) = &effect.action else {
+        unreachable!("take_registration returns registrations only");
+    };
+    send(socket, &ClientFrame::register(registration, None)).await?;
+    match handshake_frame(socket).await? {
+        ServerFrame::Registered => Ok(()),
+        ServerFrame::RegistrationChallenge { nonce, difficulty } => {
+            let solution = solve(registration, nonce, difficulty).await?;
+            send(socket, &ClientFrame::register(registration, Some(solution))).await?;
+            match handshake_frame(socket).await? {
+                ServerFrame::Registered => Ok(()),
+                other => Err(refused("registered", &other, connection, shared)),
+            }
+        }
+        other => Err(refused("registered", &other, connection, shared)),
+    }
+}
+
+/// Finds the admission work off the async threads, and stops it when the
+/// session is dropped.
+async fn solve(
+    registration: &proto::GroupRelayRegistration,
+    nonce: [u8; 32],
+    difficulty: u8,
+) -> Result<[u8; 8], String> {
+    struct CancelOnDrop(Arc<AtomicBool>);
+    impl Drop for CancelOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let transcript = admission::transcript(registration)
+        .map_err(|_| "the core's group registration has malformed ids or keys".to_string())?;
+    let cancel = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let flag = cancel.0.clone();
+    tokio::task::spawn_blocking(move || admission::solve(&transcript, &nonce, difficulty, &flag))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|_| "admission work was cancelled".to_string())
+}
+
+async fn authenticate(
+    socket: &mut Socket,
+    connection: &mut Connection,
+    shared: &Shared,
+) -> Result<(), String> {
+    let target = &connection.target;
+    send(
+        socket,
+        &ClientFrame::authenticate(&target.coordination_id, &target.capability_id),
+    )
+    .await?;
+    let nonce = match handshake_frame(socket).await? {
+        ServerFrame::Challenge { nonce } => nonce,
+        other => return Err(refused("challenge", &other, connection, shared)),
+    };
+    let signature = shared
+        .client
+        .lock()
+        .unwrap()
+        .sign_group_relay_challenge(target.group_id, nonce)
+        .map_err(|error| format!("cannot sign the group relay challenge: {error}"))?;
+    send(socket, &ClientFrame::auth(signature.as_bytes())).await?;
+    match handshake_frame(socket).await? {
+        ServerFrame::Ok => {}
+        other => return Err(unexpected("ok", &other)),
+    }
+    if connection.needs_confirmation() {
+        shared
+            .client
+            .lock()
+            .unwrap()
+            .confirm_group_relay_authorization(target.group_id, target.capability_id)
+            .map_err(|error| {
+                format!("the core did not confirm the group relay capability: {error}")
+            })?;
+        connection.confirmed();
+        shared.core_changed();
+    }
+    Ok(())
+}
+
+/// Describes a refused handshake step, and reports a full relay.
+fn refused(wanted: &str, frame: &ServerFrame, connection: &Connection, shared: &Shared) -> String {
+    if matches!(frame, ServerFrame::Error { message } if message == "capacity") {
+        shared.status(format!(
+            "group relay {} is at capacity; it will be tried again",
+            host(&connection.target.relay_url)
+        ));
+    }
+    unexpected(wanted, frame)
+}
+
+fn unexpected(wanted: &str, frame: &ServerFrame) -> String {
+    match frame {
+        ServerFrame::Error { message } => format!("expected {wanted}, group relay said {message}"),
+        other => format!("expected {wanted}, group relay sent {}", other.kind()),
+    }
+}
+
+async fn send(socket: &mut Socket, frame: &ClientFrame) -> Result<(), String> {
+    socket
+        .send(frame.to_message())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The next handshake frame within the handshake deadline. A `wake` is
+/// skipped: the first fetch after authentication reads everything anyway.
+async fn handshake_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
+    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let frame = timeout(remaining, socket.next())
+            .await
+            .map_err(|_| "group relay did not answer".to_string())?
+            .ok_or("connection closed")?
+            .map_err(|e| e.to_string())?;
+        match wire::parse(&frame)? {
+            Some(ServerFrame::Wake) | None => {}
+            Some(frame) => return Ok(frame),
+        }
+    }
+}

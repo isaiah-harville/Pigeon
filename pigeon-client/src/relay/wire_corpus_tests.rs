@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! The client side of the golden mailbox frames in `proto/relay/mailbox-v5/`,
-//! which the relay and the app test against too.
+//! The client side of the golden relay frames in `proto/relay/mailbox-v5/`
+//! and `proto/relay/group-v9/`, which the relay and the app test against too.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -16,12 +16,17 @@ use super::wire::{parse, ClientFrame, ServerFrame};
 const REQUEST_ID: &str = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
 const ENVELOPE_ID: &str = "0123456789abcdef0123456789abcdef";
 
-fn corpus_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../proto/relay/mailbox-v5")
+const MAILBOX: &str = "mailbox-v5";
+const GROUP: &str = "group-v9";
+
+fn corpus_dir(protocol: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../proto/relay")
+        .join(protocol)
 }
 
-fn corpus(name: &str) -> String {
-    let path = corpus_dir().join(format!("{name}.json"));
+fn corpus(protocol: &str, name: &str) -> String {
+    let path = corpus_dir(protocol).join(format!("{name}.json"));
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
@@ -89,50 +94,220 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
 
 #[test]
 fn the_client_covers_every_mailbox_frame_but_invites_and_push() {
-    let corpus: BTreeSet<String> = std::fs::read_dir(corpus_dir())
+    let covered = client_frames()
+        .into_iter()
+        .map(|(name, _)| name)
+        .chain(server_frames().into_iter().map(|(name, _)| name));
+    assert_eq!(
+        uncovered(MAILBOX, covered),
+        [
+            "client-invite_publish",
+            "client-invite_subscribe",
+            "client-register_push",
+            "client-unregister_push",
+        ]
+    );
+}
+
+#[test]
+fn mailbox_client_frames_serialize_to_the_corpus() {
+    for (name, frame) in client_frames() {
+        let Message::Text(text) = frame.to_message() else {
+            unreachable!()
+        };
+        let sent: Value = serde_json::from_str(&text).unwrap();
+        let expected: Value = serde_json::from_str(&corpus(MAILBOX, name)).unwrap();
+        assert_eq!(sent, expected, "{name}");
+    }
+}
+
+#[test]
+fn corpus_mailbox_server_frames_parse_to_their_frames() {
+    for (name, expected) in server_frames() {
+        let parsed = parse(&Message::Text(corpus(MAILBOX, name)));
+        assert_eq!(parsed, Ok(Some(expected)), "{name}");
+    }
+}
+
+/// Every file in `protocol`'s corpus that `covered` does not name.
+fn uncovered<'a>(protocol: &str, covered: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let corpus: BTreeSet<String> = std::fs::read_dir(corpus_dir(protocol))
         .unwrap()
         .map(|entry| {
             let path = entry.unwrap().path();
             path.file_stem().unwrap().to_str().unwrap().to_owned()
         })
         .collect();
-    let covered: BTreeSet<String> = client_frames()
-        .into_iter()
-        .map(|(name, _)| name)
-        .chain(server_frames().into_iter().map(|(name, _)| name))
-        .map(String::from)
-        .collect();
-    let not_sent = [
-        "client-invite_publish",
-        "client-invite_subscribe",
-        "client-register_push",
-        "client-unregister_push",
-    ];
-    assert_eq!(
-        corpus
-            .difference(&covered)
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        not_sent
-    );
+    let covered: BTreeSet<String> = covered.map(String::from).collect();
+    corpus.difference(&covered).cloned().collect()
 }
 
-#[test]
-fn client_frames_serialize_to_the_corpus() {
-    for (name, frame) in client_frames() {
-        let Message::Text(text) = frame.to_message() else {
-            unreachable!()
-        };
-        let sent: Value = serde_json::from_str(&text).unwrap();
-        let expected: Value = serde_json::from_str(&corpus(name)).unwrap();
-        assert_eq!(sent, expected, "{name}");
+mod group {
+    use pigeon_core::wire_proto as proto;
+    use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
+    use serde_json::Value;
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::{corpus, uncovered, GROUP};
+    use crate::group_relay::plan::{Control, EffectAction};
+    use crate::group_relay::wire::{parse, ClientFrame, Entry, ServerFrame};
+
+    fn capabilities() -> Vec<proto::GroupRelayCapability> {
+        vec![proto::GroupRelayCapability {
+            public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
+            can_append: true,
+            can_read: true,
+            can_control: true,
+            capability_id: vec![0x06; 32],
+        }]
     }
-}
 
-#[test]
-fn corpus_server_frames_parse_to_their_frames() {
-    for (name, expected) in server_frames() {
-        let parsed = parse(&Message::Text(corpus(name)));
-        assert_eq!(parsed, Ok(Some(expected)), "{name}");
+    fn registration() -> proto::GroupRelayRegistration {
+        proto::GroupRelayRegistration {
+            version: 2,
+            coordination_id: (0..32).collect(),
+            capabilities: capabilities(),
+            signature: vec![0x08; SIGNATURE_BYTES],
+            authorization_generation: 3,
+            permanent_controller_public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
+        }
+    }
+
+    /// Each frame built the way the session builds it.
+    fn client_frames() -> Vec<(&'static str, ClientFrame)> {
+        let coordination_id: [u8; 32] = std::array::from_fn(|index| index as u8);
+        vec![
+            ("client-hello", ClientFrame::hello()),
+            (
+                "client-register",
+                EffectAction::Register(registration()).frame(),
+            ),
+            (
+                "client-register-admitted",
+                ClientFrame::register(&registration(), Some([0x05; 8])),
+            ),
+            (
+                "client-authenticate",
+                ClientFrame::authenticate(&coordination_id, &[0x06; 32]),
+            ),
+            ("client-auth", ClientFrame::auth(&[0x08; SIGNATURE_BYTES])),
+            ("client-append", EffectAction::Append(vec![1, 2, 3]).frame()),
+            ("client-fetch", ClientFrame::Fetch { after_cursor: 41 }),
+            ("client-advance", ClientFrame::Advance { sequence: 42 }),
+            (
+                "client-replace_capabilities",
+                EffectAction::Control(Control::Replace {
+                    expected_generation: 3,
+                    new_generation: 4,
+                    permanent_controller_public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
+                    capabilities: capabilities(),
+                })
+                .frame(),
+            ),
+            (
+                "client-revoke_group",
+                EffectAction::Control(Control::Revoke {
+                    expected_generation: 4,
+                })
+                .frame(),
+            ),
+        ]
+    }
+
+    fn server_frames() -> Vec<(&'static str, ServerFrame)> {
+        let relay_version = Some("1.2.3".to_owned());
+        vec![
+            (
+                "server-compatible",
+                ServerFrame::Compatible {
+                    protocol_version: 9,
+                    relay_version: relay_version.clone(),
+                },
+            ),
+            (
+                "server-incompatible",
+                ServerFrame::Incompatible {
+                    protocol_version: 9,
+                    relay_version,
+                },
+            ),
+            (
+                "server-challenge",
+                ServerFrame::Challenge { nonce: [0x09; 32] },
+            ),
+            (
+                "server-registration_challenge",
+                ServerFrame::RegistrationChallenge {
+                    nonce: [0x0a; 32],
+                    difficulty: 18,
+                },
+            ),
+            ("server-registered", ServerFrame::Registered),
+            ("server-appended", ServerFrame::Appended { sequence: 42 }),
+            (
+                "server-entries",
+                ServerFrame::Entries {
+                    entries: vec![Entry {
+                        sequence: 42,
+                        ciphertext: vec![1, 2, 3],
+                        timestamp: 1_700_000_000,
+                    }],
+                },
+            ),
+            ("server-wake", ServerFrame::Wake),
+            ("server-ok", ServerFrame::Ok),
+            (
+                "server-error",
+                ServerFrame::Error {
+                    message: "unauthorized".into(),
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_client_covers_every_group_frame_but_the_coordinator_welcome_drops_and_push() {
+        let covered = client_frames()
+            .into_iter()
+            .map(|(name, _)| name)
+            .chain(server_frames().into_iter().map(|(name, _)| name));
+        assert_eq!(
+            uncovered(GROUP, covered),
+            [
+                "client-coordinator_fetch",
+                "client-coordinator_key",
+                "client-coordinator_submit",
+                "client-deposit_welcome",
+                "client-fetch_welcome",
+                "client-register_push",
+                "client-unregister_push",
+                "server-coordinator_candidates",
+                "server-coordinator_key",
+                "server-coordinator_receipt",
+                "server-welcome_deposited",
+                "server-welcome_drop",
+                "server-welcome_missing",
+            ]
+        );
+    }
+
+    #[test]
+    fn group_client_frames_serialize_to_the_corpus() {
+        for (name, frame) in client_frames() {
+            let Message::Text(text) = frame.to_message() else {
+                unreachable!()
+            };
+            let sent: Value = serde_json::from_str(&text).unwrap();
+            let expected: Value = serde_json::from_str(&corpus(GROUP, name)).unwrap();
+            assert_eq!(sent, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn corpus_group_server_frames_parse_to_their_frames() {
+        for (name, expected) in server_frames() {
+            let parsed = parse(&Message::Text(corpus(GROUP, name)));
+            assert_eq!(parsed, Ok(Some(expected)), "{name}");
+        }
     }
 }

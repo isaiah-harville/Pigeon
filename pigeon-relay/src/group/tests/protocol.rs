@@ -6,6 +6,7 @@ use base64::Engine;
 
 use super::*;
 use crate::group::protocol::{GROUP_CHALLENGE_DOMAIN, GROUP_REGISTRATION_DOMAIN};
+use crate::signing::{PublicKey, PUBLIC_KEY_BYTES};
 
 #[test]
 fn admission_work_is_bound_to_challenge_and_registration() {
@@ -266,4 +267,34 @@ fn group_wake_and_error_frames_disclose_no_group_metadata() {
         .unwrap(),
         r#"{"type":"error","message":"group operation rejected"}"#
     );
+}
+
+/// The fixed vector `pigeon-client`'s admission solver is tested against
+/// (`pigeon-client/src/group_relay/tests/admission.rs`): the corpus
+/// registration, challenge `0a` repeated, 18 bits, answer `0x98a8`.
+#[test]
+fn the_client_admission_vector_passes_the_relay_verifier() {
+    let key = PublicKey::from_bytes(&[0x07; PUBLIC_KEY_BYTES]).unwrap();
+    let coordination_id: [u8; 32] = std::array::from_fn(|index| index as u8);
+    let capabilities = [CapabilityRegistration {
+        capability_id: [0x06; 32],
+        public_key: key,
+        can_append: true,
+        can_read: true,
+        can_control: true,
+    }];
+    let transcript = registration_transcript(coordination_id, 3, key, &capabilities);
+    let answer = 0x98a8_u64.to_be_bytes();
+    assert!(verify_admission_solution(
+        &[0x0a; 32],
+        &transcript,
+        &answer,
+        18
+    ));
+    assert!(!verify_admission_solution(
+        &[0x0a; 32],
+        &transcript,
+        &(0x98a7_u64).to_be_bytes(),
+        18
+    ));
 }

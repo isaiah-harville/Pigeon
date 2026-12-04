@@ -289,13 +289,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-8a. Group relay connection
 
-- [ ] Depends on: C-5, C-6
-- [ ] Edits: a port of `GroupRelayTransport`, `GroupRelayConnection`, `GroupRelayProtocol`, `GroupRelayDecoding`, `GroupRegistrationAdmission`, and `GroupRelaySocket` to Rust: hello (protocol 9), register with admission work, authenticate and auth (capability challenge signed by the core), append, fetch, advance only after durable core consumption, wake, replace capabilities, revoke; reconcile connections from each snapshot, including a replacement registration on a new coordination id
-- [ ] Builds: group traffic between clients over the group relay
-- [ ] Result: the client can carry every group outbound kind except the coordinator and Welcome drops
-- [ ] Unit: the admission solver matches the relay's verifier on fixed vectors; the cursor advances only after the core applied; reconnect resumes from the cursor; a group with no pending work closes its connection
-- [ ] Live: harness scenario with three peers whose group is created through the core directly (the API comes in C-9): each sends one message. Pass: every peer receives the other two exactly once. Then restart the relay. Pass: a message sent while it was down arrives after restart.
-- [ ] Perf: admission solve time at the relay's default 18 bits, release build, median of 20. Fails above 1 s. Group message latency over the relay with three peers; baseline is C-4's 1:1 reply latency; fails above 3x.
+- [x] Depends on: C-5, C-6
+- [x] Edits: a port of `GroupRelayTransport`, `GroupRelayConnection`, `GroupRelayProtocol`, `GroupRelayDecoding`, `GroupRegistrationAdmission`, and `GroupRelaySocket` to Rust: hello (protocol 9), register with admission work, authenticate and auth (capability challenge signed by the core), append, fetch, advance only after durable core consumption, wake, replace capabilities, revoke; reconcile connections from each snapshot, including a replacement registration on a new coordination id. As built: `group_relay/plan.rs` (which connections, as a pure function of the snapshot), `connection.rs` (one connection's queue and in-flight request, no I/O), `session.rs` (the socket), `admission.rs`, `wire.rs`; the hub starts and kicks them. Also needed: `CliIdentity` makes and seals each group's capability and recovery keys on first use, as the app's `CoreIdentityProvider` does (it refused them before, so no group could form); a `GroupMessage` event, so a host sees group texts; a `harness` feature giving `pigeon-e2e` raw core access to create groups until C-9. Group items the relay stored are acknowledged to the core at once, as the app does, with no `Sent` event; C-9 decides whether hosts see one. Every Swift reconcile rule, where it lives in Rust, and the deliberate divergences are listed in the PR.
+- [x] Builds: group traffic between clients over the group relay
+- [x] Result: the client can carry every group outbound kind except the coordinator and Welcome drops
+- [x] Unit: the admission solver matches the relay's verifier on fixed vectors (`the_solver_finds_the_relay_verified_answer_for_each_fixed_vector`, vectors from a separate Python port of the verifier; the relay's `the_client_admission_vector_passes_the_relay_verifier` checks the 18-bit one); the cursor advances only after the core applied (`the_cursor_advances_only_after_the_core_applied_every_entry`); reconnect resumes from the cursor (`a_reconnect_resends_the_request_in_flight_and_then_fetches_from_the_relay_cursor`); a group with no pending work closes its connection (`a_connection_with_no_active_group_and_no_pending_work_closes`). 13 plan, 12 connection, 4 wire, and 5 admission tests in all, plus the group half of the frame corpus.
+- [x] Live: harness scenario with three peers whose group is created through the core directly (the API comes in C-9): each sends one message. Pass: every peer receives the other two exactly once. Then restart the relay. Pass: a message sent while it was down arrives after restart. `three_peers_each_receive_the_other_two_group_messages_exactly_once` and `a_group_message_sent_while_the_relay_is_down_arrives_after_it_restarts`; the harness carries the Welcome drop until C-8c.
+- [x] Perf: admission solve time at the relay's default 18 bits, release build, median of 20. Fails above 1 s. Group message latency over the relay with three peers; baseline is C-4's 1:1 reply latency; fails above 3x. Admission: median 18.8 ms, slowest 100 ms (Apple M5 Pro, `admission_at_the_relays_default_18_bits_takes_under_a_second_at_the_median`). Latency, debug, loopback: the scenario measures both in the same run, seven rounds each, and fails if the group median is over 3x the 1:1 median: group 511 ms, 1:1 439 ms. Both are above C-4's 1:1 numbers because each host acknowledges every event with a sealed checkpoint write of a larger core state, on a loaded machine.
 
 ## C-8b. Coordinator
 
@@ -432,7 +432,9 @@ Recorded 2026-12-04.
 - The 369 ms and 196 ms prototype latencies are unexplained, and they come
   from debug builds on loopback.
 - Porting the Swift group relay reconcile rules to Rust without losing an edge
-  case. The C-8a scenarios are the check.
+  case. C-8a lists each rule and its Rust home; the replacement registration
+  on a new coordination id has unit tests only, since no scenario moves a
+  group yet.
 - UniFFI async with a tokio runtime inside an iOS app process: memory, and
   behavior under background suspension. Not on this plan's path; C-13 tests
   only on the macOS host.

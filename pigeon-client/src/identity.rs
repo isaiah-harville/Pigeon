@@ -5,12 +5,14 @@
 //!
 //! The ML-DSA-65 root key is Pigeon's identity: its digest is the member id,
 //! it signs the MLS leaf key, and it signs relay mailbox challenges. A second
-//! ML-DSA-65 key signs MLS messages in 1:1 chats. Both live only inside the
-//! passphrase-sealed vault and are handed to `pigeon-core` through the same
+//! ML-DSA-65 key signs MLS messages in 1:1 chats, and each group gets its own
+//! relay capability and recovery keys, made on first use. All of them live
+//! only inside the passphrase-sealed vault and are handed to `pigeon-core` through the same
 //! `SecureIdentity` boundary the iOS Keychain implements, so core never sees
 //! a seed.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use pigeon_core::{
     IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
@@ -29,6 +31,9 @@ const CHECKPOINT_LABEL: &str = "checkpoint";
 pub struct CliIdentity {
     key: Arc<SigningKeypair>,
     mls: Arc<SigningKeypair>,
+    vault: Arc<Vault>,
+    /// Group-scoped keys loaded or made so far, by vault label.
+    scoped: Arc<Mutex<HashMap<String, Arc<SigningKeypair>>>>,
 }
 
 impl std::fmt::Debug for CliIdentity {
@@ -41,27 +46,54 @@ impl std::fmt::Debug for CliIdentity {
 
 impl CliIdentity {
     /// Generates a fresh identity and seals it. Never overwrites an existing one.
-    pub fn create(vault: &Vault) -> Result<Self, VaultError> {
+    pub fn create(vault: &Arc<Vault>) -> Result<Self, VaultError> {
         if vault.load(IDENTITY_LABEL)?.is_some() {
             return Err(VaultError::AlreadyExists);
         }
         let root = fresh_key(vault, IDENTITY_LABEL)?;
         let mls = fresh_key(vault, MLS_IDENTITY_LABEL)?;
-        Ok(Self {
-            key: Arc::new(root),
-            mls: Arc::new(mls),
-        })
+        Ok(Self::assemble(root, mls, vault))
     }
 
     /// Unseals the identity; this is also the vault's passphrase check.
-    pub fn load(vault: &Vault) -> Result<Self, VaultError> {
+    pub fn load(vault: &Arc<Vault>) -> Result<Self, VaultError> {
         let root = stored_key(vault, IDENTITY_LABEL)?.ok_or(VaultError::NotInitialized)?;
         let mls = stored_key(vault, MLS_IDENTITY_LABEL)?
             .ok_or(VaultError::Corrupt("the MLS signing key is missing"))?;
-        Ok(Self {
+        Ok(Self::assemble(root, mls, vault))
+    }
+
+    fn assemble(root: SigningKeypair, mls: SigningKeypair, vault: &Arc<Vault>) -> Self {
+        Self {
             key: Arc::new(root),
             mls: Arc::new(mls),
-        })
+            vault: vault.clone(),
+            scoped: Arc::default(),
+        }
+    }
+
+    /// A group's capability or recovery key: the sealed one, or a new one
+    /// sealed before it is first used. Matches the app's per-group Keychain
+    /// keys in `CoreIdentityProvider`.
+    fn scoped_key(&self, purpose: IdentityPurpose) -> Result<Arc<SigningKeypair>, IdentityError> {
+        let (group_id, suffix) = match purpose {
+            IdentityPurpose::GroupCapability(group_id) => (group_id, "capability"),
+            IdentityPurpose::GroupRecovery(group_id) => (group_id, "recovery"),
+            _ => return Err(IdentityError::Unavailable),
+        };
+        let label = format!("identity.group.{}.{suffix}.mldsa65", hex::encode(group_id));
+        let mut scoped = self.scoped.lock().unwrap();
+        if let Some(key) = scoped.get(&label) {
+            return Ok(key.clone());
+        }
+        let key = match stored_key(&self.vault, &label) {
+            Ok(Some(key)) => key,
+            Ok(None) => fresh_key(&self.vault, &label).map_err(|_| IdentityError::Unavailable)?,
+            Err(_) => return Err(IdentityError::Unavailable),
+        };
+        let key = Arc::new(key);
+        scoped.insert(label, key.clone());
+        Ok(key)
     }
 
     pub fn public(&self) -> SigningPublicKey {
@@ -96,10 +128,9 @@ fn stored_key(vault: &Vault, label: &str) -> Result<Option<SigningKeypair>, Vaul
     Ok(Some(SigningKeypair::from_seed(&seed)))
 }
 
-/// The root key serves the root and relay purposes and the MLS key the MLS
-/// purpose, matching the iOS `CoreIdentityProvider`. Group-scoped keys are not
-/// provisioned: the terminal client does direct messaging only, so group
-/// operations fail closed.
+/// The root key serves the root and relay purposes, the MLS key the MLS
+/// purpose, and each group its own capability and recovery keys, matching the
+/// iOS `CoreIdentityProvider`.
 impl SecureIdentity for CliIdentity {
     fn ensure_public_key(
         &self,
@@ -108,7 +139,7 @@ impl SecureIdentity for CliIdentity {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(self.public()),
             IdentityPurpose::Mls => Ok(self.mls.public_key()),
-            _ => Err(IdentityError::Unavailable),
+            scoped => Ok(self.scoped_key(scoped)?.public_key()),
         }
     }
 
@@ -116,7 +147,7 @@ impl SecureIdentity for CliIdentity {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(CliIdentity::sign(self, message)),
             IdentityPurpose::Mls => Ok(self.mls.sign(message)),
-            _ => Err(IdentityError::Unavailable),
+            scoped => Ok(self.scoped_key(scoped)?.sign(message)),
         }
     }
 }
@@ -196,7 +227,7 @@ mod tests {
             )
         };
         let created = {
-            let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
+            let vault = Arc::new(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
             let identity = CliIdentity::create(&vault).unwrap();
             assert!(matches!(
                 CliIdentity::create(&vault),
@@ -205,8 +236,37 @@ mod tests {
             keys(&identity)
         };
         assert_ne!(created.0, created.1, "the MLS key is not the root key");
-        let vault = Vault::open(dir.path(), "pw").unwrap();
+        let vault = Arc::new(Vault::open(dir.path(), "pw").unwrap());
         assert_eq!(keys(&CliIdentity::load(&vault).unwrap()), created);
+    }
+
+    #[test]
+    fn each_group_gets_its_own_capability_and_recovery_keys_that_survive_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let purposes = [
+            IdentityPurpose::GroupCapability([1; 32]),
+            IdentityPurpose::GroupRecovery([1; 32]),
+            IdentityPurpose::GroupCapability([2; 32]),
+        ];
+        let made: Vec<_> = {
+            let vault = Arc::new(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
+            let identity = CliIdentity::create(&vault).unwrap();
+            purposes
+                .iter()
+                .map(|purpose| identity.ensure_public_key(purpose.clone()).unwrap())
+                .collect()
+        };
+        let root =
+            |identity: &CliIdentity| identity.ensure_public_key(IdentityPurpose::Root).unwrap();
+        let vault = Arc::new(Vault::open(dir.path(), "pw").unwrap());
+        let identity = CliIdentity::load(&vault).unwrap();
+        assert!(!made.contains(&root(&identity)));
+        assert!(made[0] != made[1] && made[0] != made[2] && made[1] != made[2]);
+        for (purpose, key) in purposes.iter().zip(&made) {
+            assert_eq!(identity.ensure_public_key(purpose.clone()).unwrap(), *key);
+            let signature = SecureIdentity::sign(&identity, purpose.clone(), b"challenge").unwrap();
+            assert!(key.verify(b"challenge", &signature).is_ok());
+        }
     }
 
     #[test]

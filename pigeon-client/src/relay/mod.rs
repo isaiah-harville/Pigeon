@@ -32,6 +32,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::Connector;
 
 use crate::client::{Client, ClientError, Deposit, Disposition, Received};
+use crate::group_relay::GroupRelays;
 use crate::tls;
 
 pub mod wire;
@@ -40,12 +41,12 @@ mod wire_corpus_tests;
 
 use wire::{ClientFrame, ServerFrame, PROTOCOL_VERSION};
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
 const RESEND_AFTER: Duration = Duration::from_secs(30);
-const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
-const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
+pub(crate) const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
+pub(crate) const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 /// What the hub reports to its host.
@@ -58,7 +59,7 @@ pub enum Update {
     Status(String),
 }
 
-type Socket =
+pub(crate) type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[derive(Clone)]
@@ -70,6 +71,7 @@ pub struct Hub {
     publishers: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Deposit>>>>,
     online: Arc<Mutex<HashSet<String>>>,
     tls: Arc<ClientConfig>,
+    groups: GroupRelays,
 }
 
 impl Hub {
@@ -79,20 +81,30 @@ impl Hub {
         updates: mpsc::UnboundedSender<Update>,
         tls: Arc<ClientConfig>,
     ) -> Self {
+        let outbox_changed = Arc::new(Notify::new());
+        let groups = GroupRelays::new(
+            client.clone(),
+            updates.clone(),
+            tls.clone(),
+            outbox_changed.clone(),
+        );
         Self {
             client,
             updates,
             tls,
-            outbox_changed: Arc::new(Notify::new()),
+            outbox_changed,
             in_flight: Arc::default(),
             publishers: Arc::default(),
             online: Arc::default(),
+            groups,
         }
     }
 
-    /// Starts receiving on our own relays and draining the outbox.
+    /// Starts receiving on our own relays and on each group's relay, and
+    /// draining the outbox.
     pub fn start(&self, receive: bool) {
         if receive {
+            self.groups.start();
             let relays = self.client.lock().unwrap().relays().to_vec();
             for url in relays {
                 let hub = self.clone();
@@ -103,9 +115,11 @@ impl Hub {
         tokio::spawn(async move { hub.run_outbox().await });
     }
 
-    /// Wakes the outbox after a local command produced new deposits.
+    /// Wakes the outbox and the group relay connections after a local
+    /// command changed what the core wants delivered.
     pub fn kick(&self) {
         self.outbox_changed.notify_one();
+        self.groups.kick();
     }
 
     pub fn online_relays(&self) -> Vec<String> {
@@ -324,19 +338,19 @@ fn in_flight_key(deposit: &Deposit) -> (String, String) {
     (deposit.item_id.clone(), deposit.relay_url.clone())
 }
 
-async fn back_off(delay: &mut Duration) {
+pub(crate) async fn back_off(delay: &mut Duration) {
     sleep(*delay).await;
     *delay = (*delay * 2).min(MAX_BACKOFF);
 }
 
-fn heartbeat() -> Interval {
+pub(crate) fn heartbeat() -> Interval {
     let mut heartbeat = interval(PING_EVERY);
     heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
     heartbeat
 }
 
 /// Pings the relay, or gives up on a connection that has gone quiet.
-async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), String> {
+pub(crate) async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), String> {
     if last_seen.elapsed() > IDLE_LIMIT {
         return Err("relay stopped responding".into());
     }
@@ -369,23 +383,7 @@ async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
 /// Opens a socket that refuses frames larger than any the relay sends, and
 /// negotiates the mailbox protocol.
 async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<Socket, String> {
-    let config = WebSocketConfig {
-        max_message_size: Some(wire::MAX_FRAME_BYTES),
-        max_frame_size: Some(wire::MAX_FRAME_BYTES),
-        ..WebSocketConfig::default()
-    };
-    let (mut socket, _) = timeout(
-        HANDSHAKE_TIMEOUT,
-        tokio_tungstenite::connect_async_tls_with_config(
-            url,
-            Some(config),
-            false,
-            Some(Connector::Rustls(tls.clone())),
-        ),
-    )
-    .await
-    .map_err(|_| "connection timed out".to_string())?
-    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
+    let mut socket = open(url, tls, wire::MAX_FRAME_BYTES).await?;
     send(&mut socket, &ClientFrame::hello()).await?;
     match next_frame(&mut socket).await? {
         ServerFrame::Compatible {
@@ -399,6 +397,32 @@ async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<Socket, String> {
         )),
         other => Err(unexpected("compatible", other)),
     }
+}
+
+/// Opens a TLS WebSocket that refuses frames over `max_frame_bytes`.
+pub(crate) async fn open(
+    url: &str,
+    tls: &Arc<ClientConfig>,
+    max_frame_bytes: usize,
+) -> Result<Socket, String> {
+    let config = WebSocketConfig {
+        max_message_size: Some(max_frame_bytes),
+        max_frame_size: Some(max_frame_bytes),
+        ..WebSocketConfig::default()
+    };
+    let (socket, _) = timeout(
+        HANDSHAKE_TIMEOUT,
+        tokio_tungstenite::connect_async_tls_with_config(
+            url,
+            Some(config),
+            false,
+            Some(Connector::Rustls(tls.clone())),
+        ),
+    )
+    .await
+    .map_err(|_| "connection timed out".to_string())?
+    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
+    Ok(socket)
 }
 
 async fn send(socket: &mut Socket, frame: &ClientFrame<'_>) -> Result<(), String> {

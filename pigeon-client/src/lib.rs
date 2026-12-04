@@ -10,6 +10,7 @@ pub mod card;
 pub mod client;
 pub mod directory;
 pub mod event;
+pub mod group_relay;
 pub mod identity;
 pub mod relay;
 pub mod route;

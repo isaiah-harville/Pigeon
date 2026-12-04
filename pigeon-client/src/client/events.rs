@@ -4,7 +4,7 @@
 //! The event stream: core events and relay receipts become host [`Event`]s,
 //! and the core forgets each one only after the host acknowledges it.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
 use sha2::{Digest, Sha256};
 
 use super::{derived_uuid, Client, ClientError, Contact, Relationship};
@@ -102,7 +102,7 @@ impl Client {
         Ok(())
     }
 
-    fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
+    pub(super) fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
         self.execute_proto(
             format!("ack-outbound:{item_id}"),
             proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
@@ -140,8 +140,12 @@ impl Client {
     /// the event is returned, so the host never sees a contact the directory
     /// could lose. Reading the same event again changes nothing more.
     fn read(&mut self, event: proto::AppEvent) -> Result<Reading, ClientError> {
-        let Some(proto::app_event::Body::DirectApplicationReceived(received)) = event.body else {
-            return Ok(Reading::NOTHING);
+        let received = match event.body {
+            Some(proto::app_event::Body::DirectApplicationReceived(received)) => received,
+            Some(proto::app_event::Body::GroupMessageReceived(received)) => {
+                return Ok(group_message(received))
+            }
+            _ => return Ok(Reading::NOTHING),
         };
         let Ok(sender) = MemberId::from_bytes(&received.sender_member_id) else {
             return Ok(Reading::NOTHING);
@@ -253,6 +257,22 @@ impl Client {
         self.directory.contacts.push(contact.clone());
         self.save()?;
         Ok(Some(contact))
+    }
+}
+
+/// A group text, or nothing when its sender's key does not parse.
+fn group_message(received: proto::GroupMessageReceived) -> Reading {
+    let Ok(sender) = SigningPublicKey::from_bytes(&received.sender_identity) else {
+        return Reading::NOTHING;
+    };
+    Reading {
+        body: Some(EventBody::GroupMessage {
+            group_id: hex::encode(&received.group_id),
+            from: hex::encode(MemberId::of(&sender).as_bytes()),
+            message_id: received.message_id,
+            text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
+        }),
+        receipt: None,
     }
 }
 

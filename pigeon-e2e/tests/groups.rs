@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Group messages over a real group relay: registration with admission
+//! work, capability authentication, appends, fetches, and a relay restart.
+
+use std::time::{Duration, Instant};
+
+use pigeon_e2e::group::{self, copies, is_text, Group};
+use pigeon_e2e::scenario::{is_delivered, is_message, pair};
+use pigeon_e2e::{Peer, World};
+
+/// Long enough for a duplicate to arrive after the first copy, if one were
+/// coming: a wake and a fetch on loopback take milliseconds.
+const DUPLICATE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Alice and Bob, and Alice and Carol, are paired; Alice creates a group of
+/// the three on the world's relay and everyone has joined.
+fn birds(world: &World) -> ([Peer; 3], Group) {
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer("Bob");
+    let mut carol = world.peer("Carol");
+    pair(&mut alice, &mut bob);
+    alice.add(&carol.card(), true);
+    carol.add(&alice.card(), true);
+    carol.go_online();
+    alice.send("Carol", "first");
+    carol.expect("Alice's first message", |b| is_message(b, "Alice", "first"));
+    alice.expect("Carol's receipt", |b| is_delivered(b, "Carol"));
+    let started = Instant::now();
+    let group = group::create(&mut alice, &mut [&mut bob, &mut carol], &world.relay_url());
+    eprintln!("group formed in {:?}", started.elapsed());
+    ([alice, bob, carol], group)
+}
+
+/// Each peer sends `text` with its name, and every other peer receives each
+/// one. Returns how long the last arrival took.
+fn everyone_sends(peers: &mut [Peer; 3], group: Group, text: &str) -> Duration {
+    let ids: Vec<String> = peers.iter().map(Peer::member_id).collect();
+    let texts: Vec<String> = ["alice", "bob", "carol"]
+        .iter()
+        .map(|name| format!("{text} from {name}"))
+        .collect();
+    let started = Instant::now();
+    for (peer, text) in peers.iter().zip(&texts) {
+        group::send(peer, group, text);
+    }
+    for (index, peer) in peers.iter_mut().enumerate() {
+        for other in (0..3).filter(|other| *other != index) {
+            let (from, text) = (&ids[other], &texts[other]);
+            peer.expect(text, |b| is_text(b, from, text));
+        }
+    }
+    let elapsed = started.elapsed();
+    std::thread::sleep(DUPLICATE_WINDOW);
+    // The core reports a peer's own text once, when it is sent, and the
+    // relay's copy of it is absorbed; each other text arrives once.
+    for (index, peer) in peers.iter_mut().enumerate() {
+        for (id, text) in ids.iter().zip(&texts) {
+            let recorded = copies(peer, id, text);
+            assert_eq!(
+                recorded, 1,
+                "peer {index} recorded {recorded} copies of {text:?}"
+            );
+        }
+    }
+    elapsed
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn three_peers_each_receive_the_other_two_group_messages_exactly_once() {
+    let world = World::start();
+    let (mut peers, group) = birds(&world);
+    let latency = everyone_sends(&mut peers, group, "hello");
+    eprintln!("latency: a group message from each of three peers to the other two: {latency:?}");
+    let latency = everyone_sends(&mut peers, group, "again");
+    eprintln!("latency: a second round on open connections: {latency:?}");
+
+    // One message at a time, Alice to the group as Bob sees it, against a
+    // 1:1 reply from Alice to Bob over the same relay in the same run.
+    let [alice, bob, carol] = &mut peers;
+    let alice_id = alice.member_id();
+    let mut group_latency = Vec::new();
+    let mut reply_latency = Vec::new();
+    for round in 0..LATENCY_ROUNDS {
+        carol.forget_events();
+        let text = format!("timed {round}");
+        let started = Instant::now();
+        group::send(alice, group, &text);
+        bob.expect(&text, |b| is_text(b, &alice_id, &text));
+        group_latency.push(started.elapsed());
+        let text = format!("1:1 timed {round}");
+        let started = Instant::now();
+        alice.send("Bob", &text);
+        bob.expect(&text, |b| is_message(b, "Alice", &text));
+        reply_latency.push(started.elapsed());
+    }
+    let (group_median, reply_median) = (median(group_latency), median(reply_latency));
+    eprintln!(
+        "latency: median of {LATENCY_ROUNDS}, one group message {group_median:?}, one 1:1 message {reply_median:?}"
+    );
+    assert!(
+        group_median <= reply_median * 3,
+        "a group message took {group_median:?}, over three times a 1:1 message ({reply_median:?})"
+    );
+}
+
+const LATENCY_ROUNDS: usize = 7;
+
+fn median(mut samples: Vec<Duration>) -> Duration {
+    samples.sort();
+    samples[samples.len() / 2]
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_group_message_sent_while_the_relay_is_down_arrives_after_it_restarts() {
+    let mut world = World::start();
+    let (mut peers, group) = birds(&world);
+    everyone_sends(&mut peers, group, "before");
+
+    world.relay.kill();
+    group::send(&peers[0], group, "while down");
+    let restarted = Instant::now();
+    world.relay.resume();
+    let alice = peers[0].member_id();
+    for peer in &mut peers[1..] {
+        peer.expect("the message sent while the relay was down", |b| {
+            is_text(b, &alice, "while down")
+        });
+    }
+    eprintln!(
+        "relay restart to the group message arriving everywhere: {:?}",
+        restarted.elapsed()
+    );
+    std::thread::sleep(DUPLICATE_WINDOW);
+    for peer in &mut peers[1..] {
+        assert_eq!(copies(peer, &alice, "while down"), 1);
+    }
+    everyone_sends(&mut peers, group, "after");
+}
