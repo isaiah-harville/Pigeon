@@ -54,32 +54,18 @@ concurrently):
 > a downgrade from the local mesh. They trade some connection metadata for reach;
 > message confidentiality and authenticity remain end-to-end.
 
-## Repository Layout
+## Repository layout
 
-- `Pigeon/` - SwiftUI app and Xcode project.
-- `Pigeon/Pigeon/Core/Identity/` - long-term device identity, Keychain storage,
-  public key fingerprints, and safety-number derivation.
-- `pigeon-core/` - Rust pairwise messaging core (Olm via the audited `vodozemac`
-  crate): the identity binding, prekeys, session establishment, and the
-  `pigeon.wire.v1` protobuf wire format. The cross-platform messaging core.
-- `pigeon-ffi/` - UniFFI bridge crate over `pigeon-core` and `pigeon-mesh`;
-  `build-xcframework.sh` builds the Apple XCFramework and generates the Swift
-  bindings the app links.
-- `pigeon-mesh/` - standalone Rust crate for fragmentation, mesh packets,
-  deduplication, TTL, and session envelopes; carries opaque ciphertext only.
-- `Pigeon/PigeonFFI/` - Swift package (module `PigeonFFI`) wrapping that
-  XCFramework (a `binaryTarget` plus a thin Swift facade); this is what the iOS
-  app links for messaging crypto and
-  mesh.
-- `pigeon-relay/` - Rust zero-knowledge relay server.
-- `pigeon-cli/` - terminal client (`pigeon` binary) linking `pigeon-core` and
-  `pigeon-mesh` directly.
-- `Pigeon/PigeonNotificationService/` - notification service extension that
-  moves still-encrypted relay messages onto the phone while it is locked;
-  `Pigeon/Shared/` holds the code it shares with the app.
-- `docs/` - MkDocs source for design, security, roadmap, and API docs.
+- `Pigeon/`: the SwiftUI app, its notification service extension, and the
+  `PigeonFFI` Swift package.
+- `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core and mesh crates.
+- `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
+- `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
+- `docs/`: the MkDocs source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 
-## Common Commands
+[AGENTS.md](AGENTS.md#repository-map-where-things-live) has the detailed map.
+
+## Common commands
 
 ```sh
 cargo test --manifest-path pigeon-core/Cargo.toml
@@ -98,12 +84,13 @@ uv run --group docs mkdocs build --strict
 See [CONTRIBUTING.md](CONTRIBUTING.md) for review expectations, local tooling,
 and the project policy for LLM/agent-assisted work.
 
-## Security Status
+## Security status
 
-This code is not audited and must not be treated as production-secure yet. The
-crypto package delegates primitive operations to CryptoKit, but protocol
-composition, transport metadata, replay handling, persistence, and UI safety
-flows still need careful review.
+This code is not audited and must not be treated as production-secure yet.
+Pairwise encryption uses Olm through the audited `vodozemac` crate, and group
+encryption uses OpenMLS. Pigeon's identity binding, wire formats, transports,
+persistence, and UI safety flows are project code that still needs independent
+review.
 
 See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 

@@ -4,9 +4,10 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.2.0   | :white_check_mark: |
-| < 1.2.0 | :x:                |
+| 1.5.x   | :white_check_mark: |
+| < 1.5   | :x:                |
 
 ## Reporting a Vulnerability
 
-For any vulnerabilities please reach out directly to support@pigeonwire.app.
+Report vulnerabilities privately to support@pigeonwire.app. Don't open a public
+issue for one.
