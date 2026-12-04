@@ -72,6 +72,10 @@ nonisolated enum MailboxProtocol {
   static func unregisterPushFrame(token: String) -> [String: Any] {
     ["type": "unregister_push", "token": token]
   }
+
+  /// The `detail` of the relay's `ok` answer to every authenticated
+  /// `unregister_push`; it confirms the removal.
+  static let pushUnregisteredDetail = "push unregistered"
 }
 
 /// A relay's mailbox challenge nonce: exactly 32 bytes, like pigeon-core's

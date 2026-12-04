@@ -649,6 +649,14 @@ count. The push only wakes the app; it then drains the mailbox and decrypts on
 unlock through the unchanged locked-receive pipeline. **No message content ever
 traverses Apple.**
 
+Turning push off, or a new token from APNs, unregisters the old token from each
+of the client's own relays. The app keeps each removal on the device until that
+relay answers it with `ok` (`push unregistered`), so an opt-out or rotation made
+while a relay is unreachable reaches it on the next authenticated connection,
+even after a relaunch. A clean slate cannot do this for the old mailbox, whose
+key is gone; a relay that was offline then keeps the old token until APNs
+reports it invalid.
+
 The cost is **metadata, not confidentiality**. This centralizes the *wake signal*:
 the official gateway learns `device token ↔ "this mailbox has mail at time T"`, and
 Apple sees push-delivery metadata — more than the blind relay alone. Pushes are

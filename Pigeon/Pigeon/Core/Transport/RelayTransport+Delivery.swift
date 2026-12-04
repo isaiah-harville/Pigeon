@@ -70,29 +70,62 @@ extension RelayTransport {
 extension RelayTransport {
 
   /// Awaits each write directly so teardown cannot cancel a queued unregister
-  /// frame. Offline relays must expire stale registrations server-side.
+  /// frame. The old mailbox cannot authenticate after a clean slate, so
+  /// removals still pending for it are dropped and offline relays must expire
+  /// stale registrations server-side.
   func unregisterPushForCleanSlate() async {
-    guard let token = pushToken else { return }
-    pushToken = nil
+    let token = pushToken
+    pushRegistrations = PushRegistrations()
+    pushStore.save(pushRegistrations)
+    guard let token else { return }
     for connection in connections.values where connection.authenticate && connection.ready {
       guard let socket = connection.socket,
         let data = try? JSONSerialization.data(
           withJSONObject: MailboxProtocol.unregisterPushFrame(token: token)),
         let text = String(bytes: data, encoding: .utf8)
       else { continue }
+      connection.unansweredPushRemovals.append(token)
       try? await socket.send(.string(text))
     }
   }
 
+  /// A token that stops being current stays pending at each own relay until
+  /// that relay answers its `unregister_push`, across reconnects and relaunch.
   func setPushToken(_ token: String?) {
     let old = pushToken
     guard old != token else { return }
-    pushToken = token
+    pushRegistrations.replace(current: token, relays: myRelays)
+    pushStore.save(pushRegistrations)
     for connection in connections.values where connection.authenticate && connection.ready {
       guard let socket = connection.socket else { continue }
-      if let old { send(socket, MailboxProtocol.unregisterPushFrame(token: old)) }
+      if let old { requestPushRemoval(of: old, over: connection, socket: socket) }
       if let token { send(socket, MailboxProtocol.registerPushFrame(token: token)) }
     }
+  }
+
+  func syncPushRegistration(
+    over connection: Connection, socket: URLSessionWebSocketTask, relay: URL
+  ) {
+    for token in pushRegistrations.removals(pendingAt: relay) {
+      requestPushRemoval(of: token, over: connection, socket: socket)
+    }
+    if let token = pushToken {
+      send(socket, MailboxProtocol.registerPushFrame(token: token))
+    }
+  }
+
+  func confirmPushRemoval(over connection: Connection, relay: URL) {
+    guard !connection.unansweredPushRemovals.isEmpty else { return }
+    let token = connection.unansweredPushRemovals.removeFirst()
+    pushRegistrations.confirmRemoval(of: token, at: relay)
+    pushStore.save(pushRegistrations)
+  }
+
+  private func requestPushRemoval(
+    of token: String, over connection: Connection, socket: URLSessionWebSocketTask
+  ) {
+    connection.unansweredPushRemovals.append(token)
+    send(socket, MailboxProtocol.unregisterPushFrame(token: token))
   }
 }
 

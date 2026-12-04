@@ -44,6 +44,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 
 ### Fixed
 
+- Turning off push wake-ups, or a new APNs token, now removes the old token from every one of your relays, even one that was offline at the time. The app keeps the removal across relaunches and retries on each connection until the relay confirms it.
 - In the `pigeon` terminal client, `✓` appears only once the relay has stored a message. Before, a message was marked `✓` as soon as it was queued, even with no relay reachable.
 - Group invites reach relays whose address uses capital letters (`WSS://`) or carries a query (`wss://relay.example/?v=1`). Group messages already used such relays, but invites to them were dropped, so join requests never arrived. Group relays from peers must now use TLS: a group's `ws://` or `http://` relay is ignored instead of carrying group traffic in plaintext.
 - The app and its notification service extension answer a relay's mailbox challenge only when the nonce is exactly 32 bytes, as the terminal client and relay already require. Any other nonce closes the connection and nothing is signed.

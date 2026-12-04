@@ -159,6 +159,8 @@ extension RelayTransport {
     case "published":
       guard let requestID = message["request_id"] as? String else { return .ignored }
       return .published(requestID: requestID)
+    case "ok" where message["detail"] as? String == MailboxProtocol.pushUnregisteredDetail:
+      return .pushUnregistered
     default:
       return .ignored
     }
