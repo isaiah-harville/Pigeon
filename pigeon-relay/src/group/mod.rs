@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Capability-authorized storage and delivery of opaque group ciphertext.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

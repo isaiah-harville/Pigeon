@@ -9,9 +9,6 @@ impl Store {
         }
     }
 
-    /// Restores every group from `journal` and writes through all later
-    /// mutations. Expiry and cursor garbage collection are re-applied, since the
-    /// journal applies them lazily.
     pub fn durable(
         config: Config,
         mut journal: GroupJournal,

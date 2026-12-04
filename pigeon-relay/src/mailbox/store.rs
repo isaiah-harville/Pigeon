@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Bounded storage for identity-addressed opaque ciphertext: an in-memory
-//! query path written through to a SQLite journal.
-
 use std::collections::{HashMap, VecDeque};
 
 use tokio::sync::mpsc;
@@ -36,11 +33,8 @@ pub struct Subscriber {
 
 #[derive(Default)]
 pub struct Mailbox {
-    /// Read-only outside this module so `bytes` stays exact; mutate through
-    /// `push`, `pop_front`, and `retain`.
     pub queue: VecDeque<StoredEnvelope>,
     pub subscribers: Vec<Subscriber>,
-    /// Sum of queued ciphertext lengths, kept in step with `queue`.
     bytes: usize,
 }
 
@@ -60,7 +54,6 @@ impl Mailbox {
         Some(envelope)
     }
 
-    /// Keeps envelopes matching `keep`; returns the bytes released.
     fn retain(&mut self, mut keep: impl FnMut(&StoredEnvelope) -> bool) -> usize {
         let before = self.bytes;
         let mut kept = 0;
@@ -86,7 +79,6 @@ pub enum Deposit {
 pub struct Store {
     mailboxes: HashMap<String, Mailbox>,
     total_bytes: usize,
-    /// Write-through persistence. `None` only in unit tests of the bounds.
     journal: Option<MailboxJournal>,
 }
 
@@ -134,8 +126,6 @@ impl Store {
         Deposit::Stored
     }
 
-    /// Applies the queue and byte bounds; returns the (mailbox, id) of every
-    /// envelope dropped to make room.
     fn insert(
         &mut self,
         mailbox: &str,
@@ -182,9 +172,6 @@ impl Store {
         Some((address, old.id))
     }
 
-    /// Rebuilds memory from the journal after a restart, re-applying today's
-    /// bounds. Returns the largest envelope id seen, so new ids never collide
-    /// with persisted ones.
     pub fn restore(
         journal: MailboxJournal,
         records: Vec<MailboxEnvelopeRecord>,

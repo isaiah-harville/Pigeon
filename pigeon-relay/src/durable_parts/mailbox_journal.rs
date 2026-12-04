@@ -1,5 +1,3 @@
-// MARK: - Pairwise mailboxes
-
 pub const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
 const MAILBOX_SCHEMA_VERSION: i64 = 1;
 
@@ -43,8 +41,6 @@ impl MailboxJournal {
         Ok(Self { connection })
     }
 
-    /// Every envelope at or after `cutoff`, in deposit order. Expired rows are
-    /// deleted on the way in.
     pub fn load(&self, cutoff: u64) -> Result<Vec<MailboxEnvelopeRecord>, DurableError> {
         self.expire(cutoff)?;
         let mut statement = self.connection.prepare(
@@ -63,8 +59,6 @@ impl MailboxJournal {
         Ok(records)
     }
 
-    /// Stores one envelope and removes whatever the in-memory bounds evicted
-    /// to make room for it, atomically.
     pub fn deposit(
         &mut self,
         record: &MailboxEnvelopeRecord,

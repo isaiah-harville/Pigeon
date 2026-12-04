@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! The mailbox WebSocket loop: parses client frames, runs the
-//! subscribe→challenge→auth ownership handshake, and dispatches to the mailbox
-//! operations in [`crate::mailbox`]. A single writer task owns the outbound side
-//! so the socket is never written from two places.
-
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -87,12 +82,9 @@ pub async fn ws_handler(
 async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAddr) {
     let conn_id = state.message_ids.fetch_add(1, Ordering::Relaxed);
     let (mut ws_tx, mut ws_rx) = socket.split();
-    // Bounded: a client that stops draining loses its subscription rather than
-    // making the relay buffer for it (see SUBSCRIBER_CHANNEL_CAPACITY).
+    // Bounded so the relay never buffers for a client that stops draining.
     let (tx, mut rx) = mpsc::channel::<ServerMsg>(SUBSCRIBER_CHANNEL_CAPACITY);
 
-    // Single writer task: everything outbound (live envelopes + replies) flows
-    // through `tx` so we never write to the socket from two places.
     let writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
             let Ok(text) = serde_json::to_string(&msg) else {
@@ -104,8 +96,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
         }
     });
 
-    // Per-connection auth state.
-    let mut pending_challenge: Option<(String, Vec<u8>, bool)> = None; // (mailbox, nonce, invite)
+    let mut pending_challenge: Option<(String, Vec<u8>, bool)> = None;
     let mut authed_mailbox: Option<String> = None;
     let mut authed_invite = false;
     let mut negotiated = false;
@@ -127,7 +118,7 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
         let text = match msg {
             Message::Text(t) => t,
             Message::Close(_) => break,
-            _ => continue, // ignore binary/ping/pong
+            _ => continue,
         };
 
         let Ok(cmsg) = serde_json::from_str::<ClientMsg>(&text) else {
@@ -261,11 +252,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                     continue;
                 };
                 if verify_ownership(&mailbox, &nonce, &signature) {
-                    // Register before flushing so a publish racing this auth is
-                    // delivered live rather than missed (at-least-once; clients
-                    // dedup at the mesh layer). Re-authenticating to a different
-                    // mailbox drops the previous registration, which the
-                    // disconnect path (last mailbox only) would otherwise strand.
                     if is_invite {
                         let address: [u8; 32] = hex::decode(&mailbox).unwrap().try_into().unwrap();
                         if !state.invite.subscribe(address, conn_id, tx.clone()) {
@@ -302,8 +288,6 @@ async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAdd
                         let _ = tx.try_send(ServerMsg::Ok {
                             detail: "authenticated".into(),
                         });
-                        // Off the read loop, so acks keep flowing while a
-                        // large backlog drains under channel backpressure.
                         let service = state.service.clone();
                         let backlog_mailbox = mailbox.clone();
                         let backlog_tx = tx.clone();

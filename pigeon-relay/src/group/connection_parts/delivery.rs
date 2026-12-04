@@ -302,7 +302,6 @@ mod tests {
         assert!(removed_rx.try_recv().is_err());
         assert!(matches!(retained_rx.try_recv(), Ok(GroupServerMsg::Wake)));
         assert_eq!(subscribers.len(), 1);
-        // Message appends and coordinator submissions both use this wake path.
         wake_authorized_subscribers(&store, &mut subscribers);
         assert!(removed_rx.try_recv().is_err());
         assert!(matches!(retained_rx.try_recv(), Ok(GroupServerMsg::Wake)));
