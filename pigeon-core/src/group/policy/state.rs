@@ -177,16 +177,15 @@ impl PigeonGroupPolicy {
         let removed_members = difference(&self.members, &candidate.members);
         let added_admins = difference(&candidate.admins, &self.admins);
         let removed_admins = difference(&self.admins, &candidate.admins);
-        let action = if added_members.len() == 1 && removed_members.is_empty() {
-            let member_keys = candidate
-                .member_keys
-                .iter()
-                .find(|keys| keys.member_identity() == added_members[0])
-                .cloned()
-                .ok_or(PolicyError::UnexpectedTransition)?;
+        let action = if !added_members.is_empty() && removed_members.is_empty() {
             GroupAction::Add {
                 actor,
-                member_keys: Box::new(member_keys),
+                member_keys: candidate
+                    .member_keys
+                    .iter()
+                    .filter(|keys| added_members.contains(&keys.member_identity()))
+                    .cloned()
+                    .collect(),
             }
         } else if removed_members.len() == 1 && added_members.is_empty() {
             GroupAction::Remove {
@@ -267,7 +266,7 @@ impl PigeonGroupPolicy {
         Ok(PolicyEvent {
             kind: PolicyEventKind::RelayChanged,
             actor,
-            subject: None,
+            subjects: Vec::new(),
             revision: candidate.revision,
         })
     }
@@ -323,17 +322,13 @@ impl PigeonGroupPolicy {
     }
 
     pub fn member_capability_key(&self, identity: SigningPublicKey) -> Option<SigningPublicKey> {
-        self.member_keys
-            .binary_search_by_key(&identity, GroupMemberKeys::member_identity)
-            .ok()
-            .map(|index| self.member_keys[index].capability_public_key())
+        self.keys_of(&identity)
+            .map(GroupMemberKeys::capability_public_key)
     }
 
     pub fn member_recovery_key(&self, identity: SigningPublicKey) -> Option<SigningPublicKey> {
-        self.member_keys
-            .binary_search_by_key(&identity, GroupMemberKeys::member_identity)
-            .ok()
-            .map(|index| self.member_keys[index].recovery_public_key())
+        self.keys_of(&identity)
+            .map(GroupMemberKeys::recovery_public_key)
     }
 
     pub fn policy_hash(&self) -> [u8; 32] {

@@ -287,28 +287,30 @@ fn validate_membership_proposals(
     let removals: Vec<_> = staged.remove_proposals().collect();
     match event.kind {
         crate::group::PolicyEventKind::MemberAdded => {
-            let subject = event.subject.ok_or(Error::InvalidSignature)?;
-            if adds.len() != 1 || !removals.is_empty() {
-                return Err(Error::InvalidSignature);
-            }
-            let added = MemberId::from_credential(
-                adds[0]
-                    .add_proposal()
-                    .key_package()
-                    .leaf_node()
-                    .credential(),
-            )?;
-            if added != MemberId::of(&subject) {
+            let mut added = adds
+                .iter()
+                .map(|add| {
+                    MemberId::from_credential(
+                        add.add_proposal().key_package().leaf_node().credential(),
+                    )
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            added.sort_unstable();
+            let mut expected: Vec<_> = event.subjects.iter().map(MemberId::of).collect();
+            expected.sort_unstable();
+            if !removals.is_empty() || added != expected {
                 return Err(Error::InvalidSignature);
             }
         }
         crate::group::PolicyEventKind::MemberRemoved
         | crate::group::PolicyEventKind::MemberLeft => {
-            let subject = event.subject.ok_or(Error::InvalidSignature)?;
+            let [subject] = event.subjects.as_slice() else {
+                return Err(Error::InvalidSignature);
+            };
             if !adds.is_empty()
                 || removals.len() != 1
                 || indexed_member(group, policy, removals[0].remove_proposal().removed())?
-                    != subject
+                    != *subject
             {
                 return Err(Error::InvalidSignature);
             }

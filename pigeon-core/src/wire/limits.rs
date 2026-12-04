@@ -44,8 +44,8 @@ pub const MAX_PAST_EPOCHS: usize = 8;
 pub const MAX_FUTURE_EPOCH_BUFFER_BYTES: usize = 2 * MAX_MLS_OBJECT_BYTES;
 pub const MAX_PROPOSAL_CANDIDATES: usize = 256;
 pub const MAX_PENDING_OUTBOUND_ENTRIES: usize = 1024;
-/// Creating a group queues one Welcome per invitee, and a Welcome grows by
-/// about 20 KB per member, so one creation transaction welcomes about 24
-/// invitees. Creation adds the batch that fits and the creator adds the rest
-/// one commit at a time.
+/// Bounds the effects the host has not acknowledged. A commit that adds
+/// members keeps its one Welcome once and queues a copy per member, each in
+/// that member's chat, as acknowledgements free this budget. A batch is
+/// sized so its commit and one Welcome copy fit what is free.
 pub const MAX_PENDING_EFFECT_BYTES: usize = 16 * 1024 * 1024;

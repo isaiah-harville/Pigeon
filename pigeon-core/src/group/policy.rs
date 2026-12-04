@@ -4,7 +4,7 @@ use super::GroupId;
 use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
 const PROTOCOL_VERSION: u32 = 2;
-const POLICY_VERSION: u32 = 3;
+const POLICY_VERSION: u32 = 4;
 const MIN_GROUP_MEMBERS: usize = 1;
 
 mod context;
@@ -12,13 +12,6 @@ mod state;
 mod transitions;
 
 pub use transitions::validate_transition;
-
-pub(crate) enum RelayCapabilityDelta {
-    Grant,
-    Revoke,
-    PromoteAdmin,
-    DemoteAdmin,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PigeonGroupPolicy {

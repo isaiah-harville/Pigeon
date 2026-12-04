@@ -62,6 +62,22 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
     }
 }
 
+/// Records the KeyPackages a commit consumed, so their join material is not
+/// accepted again, keeping only the most recent entries.
+pub(super) fn consume_key_packages(
+    candidate: &mut proto::ClientCheckpoint,
+    hashes: impl IntoIterator<Item = [u8; 32]>,
+) {
+    candidate
+        .consumed_key_package_hashes
+        .extend(hashes.into_iter().map(|hash| hash.to_vec()));
+    let overflow = candidate
+        .consumed_key_package_hashes
+        .len()
+        .saturating_sub(MAX_PENDING_OUTBOUND_ENTRIES);
+    candidate.consumed_key_package_hashes.drain(..overflow);
+}
+
 pub(super) fn find_stored_group(
     candidate: &proto::ClientCheckpoint,
     group_id: &[u8],
@@ -186,6 +202,19 @@ pub(super) fn decode_checkpoint(
                 || pending.message_id.len() != 16
         })
         || state.pending_group_leaves.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_welcomes.len() > MAX_PENDING_OUTBOUND_ENTRIES
+        || state.pending_group_welcomes.iter().any(|kept| {
+            kept.group_id.len() != 32
+                || kept.welcome.is_empty()
+                || kept.welcome.len() > MAX_MLS_OBJECT_BYTES
+                || kept.copies.is_empty()
+                || kept.copies.len() >= MAX_GROUP_MEMBERS
+                || kept.copies.iter().any(|copy| {
+                    copy.item_id.is_empty()
+                        || copy.item_id.len() > MAX_STABLE_ID_BYTES
+                        || copy.destination.len() != IDENTITY_KEY_BYTES
+                })
+        })
         || state.pending_group_invitations.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_invitations.iter().any(|invitation| {
             invitation.group_id.len() != 32

@@ -4,9 +4,11 @@ pub type Actor = SigningPublicKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupAction {
+    /// Adds every listed member in one policy revision. The whole batch is
+    /// accepted or refused.
     Add {
         actor: Actor,
-        member_keys: Box<GroupMemberKeys>,
+        member_keys: Vec<GroupMemberKeys>,
     },
     Remove {
         actor: Actor,
@@ -58,6 +60,8 @@ pub enum PolicyEventKind {
 pub struct PolicyEvent {
     pub kind: PolicyEventKind,
     pub actor: Actor,
-    pub subject: Option<SigningPublicKey>,
+    /// The members a membership or admin change names, sorted. Several only
+    /// for `MemberAdded`.
+    pub subjects: Vec<SigningPublicKey>,
     pub revision: u64,
 }

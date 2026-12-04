@@ -18,16 +18,31 @@ message PendingGroupCreation {
   bytes coordination_id = 10;
 }
 
-// Invitees of a created group whose Welcomes did not fit the creation
-// transaction's effect budget. The creator adds them one commit at a time.
+// Invitees of a created group that did not fit the creation commit. The
+// creator adds them in batches, one commit per batch.
 message PendingGroupInvitation {
   bytes group_id = 1;
   // In the order they are added. Each join material was verified when it
   // arrived for the group's creation.
   repeated PendingGroupInvitee invitees = 2;
-  // Outbound items of the previous batch. The next invitee is added only
-  // after the host has acknowledged every one of them.
+  // Outbound items of the previous batch, its Welcome copies included. The
+  // next batch is staged only after the host has acknowledged every one.
   repeated string unreleased_item_ids = 3;
+}
+
+// A Welcome whose commit has landed, kept once until a copy is queued for
+// each member the commit added. Each transaction queues the copies that fit
+// the pending effect budget.
+message PendingGroupWelcome {
+  bytes group_id = 1;
+  string relay_url = 2;
+  bytes welcome = 3;
+  repeated PendingWelcomeCopy copies = 4;
+}
+
+message PendingWelcomeCopy {
+  string item_id = 1;
+  bytes destination = 2;
 }
 
 message PendingGroupInvitee {

@@ -1,8 +1,9 @@
-//! Creating a group whose Welcomes do not fit one transaction's effect budget.
+//! Creating a group in batches: one commit and one Welcome per batch, as
+//! many invitees per batch as the pending effect budget allows.
 //!
-//! Only the 3-invitee test runs by default. The others build groups past the
-//! budget, which takes minutes in debug, so `scripts/check.sh` runs them once
-//! in release:
+//! Only the 3-invitee test runs by default. The others build large groups or
+//! fill the effect budget, which takes minutes in debug, so
+//! `scripts/check.sh` runs them once in release:
 //! `cargo test --release -p pigeon-core --test group_batched_creation --
 //! --ignored --nocapture`.
 
@@ -15,13 +16,21 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 #[test]
-#[ignore = "152 s in debug, 2 s in release; scripts/check.sh runs it in release"]
-fn creating_a_group_of_forty_adds_every_invitee_and_delivers_every_welcome() {
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn relaunching_while_welcome_copies_are_queued_sends_each_copy_once() {
     let mut flock = Flock::create(40);
+    flock.deliver_until(|flock| {
+        checkpoint(&flock.owner)
+            .pending_group_welcomes
+            .first()
+            .is_some_and(|kept| kept.copies.len() < 40)
+    });
 
+    flock.relaunch();
     flock.deliver_all();
 
     flock.assert_everyone_joined();
+    assert_eq!(flock.sequence, 1);
 }
 
 #[test]
@@ -36,63 +45,86 @@ fn small_groups_add_every_invitee_in_the_creation_commit() {
 
 #[test]
 #[ignore = "builds a 128-member group; scripts/check.sh runs it in release"]
-fn creating_a_full_group_adds_every_invitee_and_delivers_every_welcome() {
+fn creating_a_full_group_adds_every_invitee_in_one_commit() {
     let started = std::time::Instant::now();
     let mut flock = Flock::create(MAX_GROUP_MEMBERS - 1);
     let contacts_and_command = started.elapsed();
-    let first_batch = MAX_GROUP_MEMBERS - 1 - flock.deliver_until_pending_invitees();
 
     flock.deliver_all();
 
     flock.assert_everyone_joined();
+    assert_eq!(flock.sequence, 1);
     println!(
-        "128-member creation: first batch {first_batch} invitees; contacts and CreateGroup \
-         {contacts_and_command:?}; total {:?}; {} owner outbound bytes; {} coordinator commits",
+        "128-member creation: contacts and CreateGroup {contacts_and_command:?}; total {:?}; \
+         {} owner outbound bytes; largest owner effect {} bytes; {} coordinator commits",
         started.elapsed(),
         flock.owner_outbound_bytes,
+        flock.largest_owner_effect,
         flock.sequence
     );
 }
 
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
-fn a_relaunched_creator_resumes_adding_invitees_without_repeating_any() {
-    let mut flock = Flock::create(OVER_BUDGET);
+fn a_backlog_splits_creation_into_batches_that_each_add_several_invitees() {
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
     let pending = flock.deliver_until_pending_invitees();
+
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    let first_batch = OVER_BUDGET - pending;
+    assert!(first_batch > 1, "{first_batch}");
+    assert!(
+        (flock.sequence as usize) < 1 + pending,
+        "{}",
+        flock.sequence
+    );
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn a_relaunched_creator_adds_every_remaining_invitee_in_one_batch() {
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
+    flock.deliver_until_pending_invitees();
 
     flock.relaunch();
     flock.deliver_all();
 
     flock.assert_everyone_joined();
-    assert_eq!(flock.sequence as usize, 1 + pending);
+    assert_eq!(flock.sequence, 2);
 }
 
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
-fn relaunching_between_follow_up_adds_repeats_no_add_and_no_welcome() {
-    let mut flock = Flock::create(OVER_BUDGET);
-    let pending = flock.deliver_until_pending_invitees();
-
+fn relaunching_at_every_stage_of_a_batch_repeats_no_add_and_no_welcome() {
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
+    flock.deliver_until(|flock| {
+        snapshot(&flock.owner).pending_outbound.iter().any(|item| {
+            item.item_id.starts_with("owner-receives") && item.item_id.contains(":welcome:")
+        })
+    });
+    flock.relaunch();
     flock.deliver_until(|flock| checkpoint(&flock.owner).pending_group_mutations.len() == 1);
     flock.relaunch();
     flock.deliver_until(|flock| {
-        snapshot(&flock.owner)
-            .pending_outbound
-            .iter()
-            .any(|item| item.item_id.ends_with(":welcome"))
+        snapshot(&flock.owner).pending_outbound.iter().any(|item| {
+            item.item_id.starts_with("owner-sequenced") && item.item_id.contains(":welcome:")
+        })
     });
     assert!(checkpoint(&flock.owner).pending_group_mutations.is_empty());
     flock.relaunch();
     flock.deliver_all();
 
     flock.assert_everyone_joined();
-    assert_eq!(flock.sequence as usize, 1 + pending);
+    assert_eq!(flock.sequence, 2);
+    assert!(checkpoint(&flock.owner).pending_group_welcomes.is_empty());
 }
 
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
 fn an_invitee_that_cannot_be_added_is_dropped_with_an_event() {
-    let mut flock = Flock::create(OVER_BUDGET);
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
     flock.deliver_until_pending_invitees();
     let mut state = checkpoint(&flock.owner);
     let rejected = state.pending_group_invitations[0].invitees[0]
@@ -112,6 +144,7 @@ fn an_invitee_that_cannot_be_added_is_dropped_with_an_event() {
     assert_eq!(flock.not_added.len(), 1);
     assert_eq!(flock.not_added[0].invitee_identity, rejected);
     assert!(!flock.not_added[0].reason.is_empty());
+    assert_eq!(flock.sequence, 2);
     let group = flock.owner_group();
     assert_eq!(group.member_identities.len(), OVER_BUDGET);
     assert!(group.pending_invitee_identities.is_empty());
@@ -124,7 +157,7 @@ fn an_invitee_that_cannot_be_added_is_dropped_with_an_event() {
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
 fn removing_a_pending_invitee_stops_its_addition() {
-    let mut flock = Flock::create(OVER_BUDGET);
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
     flock.deliver_until_pending_invitees();
     let removed = OVER_BUDGET - 1;
     let group_id = flock.group_id();
@@ -144,7 +177,7 @@ fn removing_a_pending_invitee_stops_its_addition() {
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
 fn dissolving_the_group_stops_adding_pending_invitees() {
-    let mut flock = Flock::create(OVER_BUDGET);
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
     let pending = flock.deliver_until_pending_invitees();
     let group_id = flock.group_id();
 

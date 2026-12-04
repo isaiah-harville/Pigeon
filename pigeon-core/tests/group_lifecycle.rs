@@ -24,15 +24,7 @@ fn add_member(
     );
     let add = admin
         .group
-        .stage_candidate(
-            &admin.identity,
-            &mut admin.storage,
-            GroupAction::Add {
-                actor: admin.identity.root_public(),
-                member_keys: Box::new(material.member_keys()),
-            },
-            Some(material),
-        )
+        .stage_add_members(&admin.identity, &mut admin.storage, vec![material])
         .unwrap();
     let welcome = add.welcome().expect("an add commit must carry a Welcome");
     assert_eq!(admin.merge(add.commit()).kind, PolicyEventKind::MemberAdded);
@@ -72,7 +64,6 @@ fn three_members_join_and_merge_an_owner_rename() {
             actor: bob.identity.root_public(),
             name: "Mallards".into(),
         },
-        None,
     );
     assert!(unauthorized.is_err());
 
@@ -199,7 +190,7 @@ fn ordinary_member_leave_requires_their_signed_proposal_and_another_committer() 
         .unwrap();
     assert_eq!(event.kind, PolicyEventKind::MemberLeft);
     assert_eq!(event.actor, dave_root);
-    assert_eq!(event.subject, Some(dave_root));
+    assert_eq!(event.subjects, vec![dave_root]);
     assert_eq!(
         carol
             .group
@@ -261,7 +252,6 @@ fn owner_settings_and_dissolution_are_canonical_mls_epochs() {
                     actor,
                     name: "Too Late".into(),
                 },
-                None,
             )
             .is_err()
     );
@@ -354,16 +344,77 @@ fn owner_can_create_group_before_any_invitees_join() {
     assert!(welcome.is_empty());
     let material = join_material(&joiner, &owner, group_id, [52; 32], &mut joiner_storage);
     let addition = group
-        .stage_candidate(
-            &owner,
-            &mut storage,
-            GroupAction::Add {
-                actor: owner.root_public(),
-                member_keys: Box::new(material.member_keys()),
-            },
-            Some(material),
-        )
+        .stage_add_members(&owner, &mut storage, vec![material])
         .unwrap();
     assert_eq!(addition.next_policy().members().len(), 2);
     assert!(!addition.welcome().unwrap().is_empty());
+}
+
+#[test]
+fn one_commit_adds_several_members_who_join_from_one_welcome() {
+    let group_id = GroupId::from_bytes([61; 32]);
+    let coordination_id = [62; 32];
+    let (mut alice, [mut bob]) = engine_group(1, [2], group_id, coordination_id, "Flock");
+    let joiners = [
+        TestIdentity::new(3),
+        TestIdentity::new(4),
+        TestIdentity::new(5),
+    ];
+    let mut storages: Vec<_> = joiners
+        .iter()
+        .map(|_| TransactionalOpenMlsStorage::new())
+        .collect();
+    let materials = joiners
+        .iter()
+        .zip(&mut storages)
+        .map(|(joiner, storage)| {
+            join_material(joiner, &alice.identity, group_id, coordination_id, storage)
+        })
+        .collect();
+
+    let add = alice
+        .group
+        .stage_add_members(&alice.identity, &mut alice.storage, materials)
+        .unwrap();
+    let event = bob.merge(add.commit());
+    alice.merge(add.commit());
+
+    let mut added: Vec<_> = joiners.iter().map(TestIdentity::root_public).collect();
+    added.sort_unstable();
+    assert_eq!(event.kind, PolicyEventKind::MemberAdded);
+    assert_eq!(event.subjects, added);
+    assert_eq!(bob.group.policy(), alice.group.policy());
+    for (joiner, storage) in joiners.iter().zip(&mut storages) {
+        let joined = GroupEngine::join_welcome(joiner, storage, add.welcome().unwrap()).unwrap();
+        assert_eq!(joined.policy(), alice.group.policy());
+        assert_eq!(joined.epoch(), alice.group.epoch());
+    }
+}
+
+#[test]
+fn an_add_action_without_join_material_is_refused() {
+    let group_id = GroupId::from_bytes([63; 32]);
+    let (mut alice, [_bob]) = engine_group(1, [2], group_id, [64; 32], "Flock");
+    let keys = join_material(
+        &TestIdentity::new(3),
+        &alice.identity,
+        group_id,
+        [64; 32],
+        &mut TransactionalOpenMlsStorage::new(),
+    )
+    .member_keys();
+
+    assert!(
+        alice
+            .group
+            .stage_candidate(
+                &alice.identity,
+                &mut alice.storage,
+                GroupAction::Add {
+                    actor: alice.identity.root_public(),
+                    member_keys: vec![keys],
+                },
+            )
+            .is_err()
+    );
 }

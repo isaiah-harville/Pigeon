@@ -342,9 +342,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 next_policy: pending.next_policy().encode(),
                 event_kind: proto::GroupPolicyChangeKind::RelayChanged as i32,
                 actor_identity: pending.event().actor.to_vec(),
-                subject_identity: Vec::new(),
+                subject_identities: Vec::new(),
                 welcome: Vec::new(),
-                welcome_destination: Vec::new(),
+                welcome_destinations: Vec::new(),
                 coordinator_candidate: mutation.encode(),
             });
         output.outbound.push(OutboundItem {
