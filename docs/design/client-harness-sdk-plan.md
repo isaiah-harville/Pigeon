@@ -237,13 +237,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-3. Name missing post-quantum TLS on a handshake EOF
 
-- [ ] Depends on: C-4
-- [ ] Edits: `tls::no_post_quantum_group` also matches an EOF during the handshake, phrased as likely (`relay X closed the TLS handshake; it probably does not offer X25519MLKEM768`)
-- [ ] Builds: the right hint for the failure observed in the prototype
-- [ ] Result: a user pointed at a classical-only proxy sees the post-quantum hint, not `tls handshake eof`
-- [ ] Unit: an EOF error maps to the hint; connection refused and an expired certificate do not
-- [ ] Live: harness scenario `classical_only_proxy_is_refused_with_a_post_quantum_hint` against `tls_proxy.py` limited to P-256, and, where Docker is available, Caddy 2.10 with `curves x25519`. Pass: the status contains `X25519MLKEM768`. Record whether Caddy sends an alert or an EOF.
-- [ ] Perf: n/a
+- [ ] Depends on: C-4. Landed before it: the change is one matcher in `tls.rs` and needs no harness to prove. The harness scenario below moves to C-4.
+- [x] Edits: `tls::no_post_quantum_group` also matches an EOF during the handshake, phrased as likely (`relay X closed the TLS handshake; it probably does not offer post-quantum TLS (X25519MLKEM768)`). It matches only tokio-rustls's `tls handshake eof`, so an end of stream after the handshake keeps its own error. Troubleshooting entry and changelog line.
+- [x] Builds: the right hint for the failure observed in the prototype
+- [x] Result: a user pointed at a classical-only proxy sees the post-quantum hint, not `tls handshake eof`
+- [x] Unit: an EOF during the handshake maps to the hint; an end of stream after it, connection refused, and an expired certificate do not
+- [ ] Live: by hand, not yet a harness scenario. `pigeon listen` against `tls_proxy.py` (OpenSSL 3.5.6) pinned to P-256, then to X25519: before, `IO error: tls handshake eof` for both; after, the hint for both. Not run: Caddy 2.10 with `curves x25519` (no local image), so whether Caddy sends an alert or an EOF is still unrecorded. C-4 adds `classical_only_proxy_is_refused_with_a_post_quantum_hint`.
+- [x] Perf: n/a
 
 ## C-4. The `pigeon-e2e` harness
 
