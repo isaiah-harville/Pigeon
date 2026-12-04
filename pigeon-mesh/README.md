@@ -18,16 +18,20 @@ packet ids.
 
 ## The three layers
 
-Each is a deterministic, fixed-width wire format.
+The wire formats are deterministic and fixed-width.
 
 - **`packet`** — the `MeshPacket` envelope (`version ‖ ttl ‖ packetID ‖
   payload`), a `SeenCache` for duplicate suppression, and `MeshRouter`, which
   makes the flood-routing decision: deliver locally, relay onward, or both.
   TTL bounds how far a packet travels; the seen-cache stops it circling.
 - **`fragment`** — `Fragmenter` splits a logical message into pieces that fit a
-  small BLE MTU; `Reassembler` puts them back together, tolerating reordering
-  and duplication and bounded against memory exhaustion (caps on message size
-  and concurrent in-flight messages).
+  small BLE MTU and refuses a message over the mesh limit, which then has to
+  travel by relay.
+- **`reassembly`** — `Reassembler` puts fragments from every link back
+  together, tolerating reordering and duplication. It caps message size,
+  incomplete messages per link and in total, and buffered bytes, and drops an
+  incomplete message after 30 s without a fragment.
+- **`limits`** — those numbers, in one place. The app reads them over the FFI.
 - **`envelope`** — the identity-addressed `SessionEnvelope`
   (`sender ‖ recipient ‖ type ‖ payload`), routed *inside* a packet's payload,
   so a relaying device can forward for a pair it has no session with.

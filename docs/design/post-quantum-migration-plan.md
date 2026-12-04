@@ -166,13 +166,37 @@ drops from 1,024 × 5.73 MiB ≈ 5.73 GiB to 1,024 × 525 KiB + 256 MiB ≈ 781 
 
 ## PQ-7. Mesh budget for PQ sizes
 
-- [ ] Depends on: PQ-2
-- [ ] Edits: reassembler limits in `fragment.rs`; fragment budget in `PeerTransport.swift`
-- [ ] Builds: a 22 KB commit and an 11 KB KeyPackage travel the mesh within TTL and reassembly limits
-- [ ] Result: group setup works over BLE alone
-- [ ] Unit: fragment and reassemble 3.4 KB, 11 KB, 22 KB at a 182 B MTU; a lost fragment expires cleanly
-- [ ] Live: two devices in airplane mode with Bluetooth exchange a message and form a group
-- [ ] Perf: time to deliver a 3.4 KB message over one BLE hop; baseline 166 B message on trunk; fails above 1.5 s
+- [x] Depends on: PQ-2
+- [x] Edits: the limits live in `pigeon-mesh/src/limits.rs`; `pigeon-mesh/src/reassembly.rs` holds one source-aware `Reassembler` (it replaces the app's `ReassemblyPool`); the FFI exports `mesh_limits()`, and `PeerTransport` reads the fragment header size from it instead of a Swift copy
+- [x] Builds: the measured PQ-2 objects (a 49.5 KB commit and a 23.5 KB KeyPackage, not the 22 KB and 11 KB this item assumed) travel the mesh within the size, count, and idle-time limits. Checked in unit tests, not on devices.
+- [ ] Result: group setup works over BLE alone. Not met: the mesh limits admit small-group setup, but the app does not send group traffic over the mesh at all (`SessionManager.handleInbound` drops `.groupMls`), so groups still need a relay.
+- [x] Unit: `pigeon-mesh/tests/pq_object_budget.rs` fragments and reassembles every mesh-capable object below at a 182 B value length and refuses the two relay-only ones at the sender; `reassembly.rs` tests that a lost fragment expires after 30 s and frees its bytes, that concurrent near-limit messages from 20 sources stay within 4 MiB, and that the per-source and total counts hold
+- [ ] Live: two devices in airplane mode with Bluetooth exchange a message and form a group. Not run: no BLE hardware here, and see Result.
+- [ ] Perf: time to deliver a 3.4 KB message over one BLE hop; baseline 166 B message on trunk; fails above 1.5 s. Not measured. Guess: a 5.5 KB message is 24 fragments at a 244 B value length, about 0.7 s at 30 ms per fragment (1.0 s at 182 B); the 166 B baseline is 2 fragments, about 0.06 s.
+
+Fragment counts and reassembly heap, from `cargo test --release -p pigeon-mesh --test pq_object_budget -- --ignored --nocapture` on an Apple M5 Pro. "Mesh B" is the core object plus 84 B of mesh framing (18 B packet header, 66 B session envelope). A fragment carries the value length minus its 7 B header, capped at the app's 503 B ceiling. Counts are exact. Heap is peak bytes allocated while decoding and reassembling at 182 B, counted by a global allocator in the test (malloc rounding not included). It is deterministic: two runs gave identical numbers. It is about 2.27x the message: the stored fragment payloads, about 48 B of map and `Vec` overhead per fragment, and the assembled copy. Seconds are a **guess**, not a measurement: one write-with-response per 30 ms iOS connection interval, one hop, no retries. Notifications (peripheral to central) need no response and may be faster.
+
+| Object | Mesh B | 182 B: fragments / s | 244 B: fragments / s | 512 B: fragments / s | Heap at 182 B |
+| --- | --- | --- | --- | --- | --- |
+| Application message, 21 B text | 5,588 | 32 / 1.0 | 24 / 0.7 | 12 / 0.4 | 13,692 |
+| KeyPackage | 23,617 | 135 / 4.0 | 100 / 3.0 | 47 / 1.4 | 56,086 |
+| 2-member Welcome | 46,455 | 266 / 8.0 | 197 / 5.9 | 93 / 2.8 | 110,210 |
+| 2-member add commit | 49,613 | 284 / 8.5 | 210 / 6.3 | 99 / 3.0 | 116,526 |
+| 32-member add commit | 92,944 | 532 / 16.0 | 393 / 11.8 | 185 / 5.5 | 220,084 |
+| 128-member policy commit | 186,327 | 1,065 / 31.9 | 787 / 23.6 | 371 / 11.1 | 440,642 |
+| 12-member Welcome | 248,103 | 1,418 / 42.5 | 1,047 / 31.4 | 494 / 14.8 | 564,194 |
+| 13-member Welcome | 268,395 | 1,534 / 46.0 | 1,133 / 34.0 | 534 / 16.0 | refused |
+| 128-member Welcome | 2,601,977 | 14,869 / 446.1 | 10,979 / 329.4 | 5,173 / 155.2 | refused |
+
+Welcome and add-commit sizes by group size, measured once on suite `0x0051` with a throwaway test over `GroupEngine::create` and `stage_candidate(Add)` (not committed; sizes are deterministic). A creation Welcome grows by 20,292 B per member: 2 members 45,099; 4: 85,683; 8: 166,851; 12: 248,019; 13: 268,311; 16: 329,189; 32: 653,861. Adding one member to a group of 2, 8, 16, or 32 gives a commit of 51,924, 61,536, 72,374, or 92,860 B.
+
+Decisions (all in `pigeon-mesh/src/limits.rs`, read by the app through `mesh_limits()`):
+
+- **Largest mesh message: 256 KiB**, unchanged. It admits every commit measured, the largest being a 128-member policy commit (186 KB), so a member reachable only over BLE can follow any group's commits. It admits a Welcome for up to 12 members. A Welcome for 13 or more, including the 128-member one (2.6 MB, about 5.5 minutes per hop at the guessed rate), is refused by the `Fragmenter` with `MessageTooLarge` (FFI `MeshError.TooLarge`) before any airtime is spent; the relay carries it.
+- **Incomplete messages: 8 per source, 128 in total.** A sender writes one message's fragments back to back, so a live link has one in flight. The count cap also bounds empty-payload partials, which the byte cap cannot.
+- **Buffered fragment payload: 4 MiB in total**, unchanged: one full-size message from each of 16 links. The oldest incomplete message is evicted first. At the measured overhead this is about 5.6 MB of heap at worst (inferred).
+- **Idle expiry: 30 s** without a fragment drops an incomplete message and frees its bytes. A live link either delivers within one connection interval or hits its supervision timeout (at most 6 s on iOS) and disconnects, which already drops that link's partials. The app's 5 s sweep calls `expire()`, and every ingest expires first.
+- The per-fragment floor (150 B) and ceiling (503 B) stay in `BluetoothConstants`: they are CoreBluetooth facts, not mesh rules.
 
 ## PQ-8. CLI
 
