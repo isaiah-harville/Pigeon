@@ -143,8 +143,8 @@ relay and mesh addressing stay 32 bytes. A subscriber proves ownership with an
 `auth` frame carrying the full public key and an ML-DSA-65 signature over the
 relay's nonce; the relay checks the key hashes to the address before verifying
 (`pigeon-relay/src/mailbox/mod.rs`, `verify_ownership`). Every client must adopt
-the same rule: the CLI's `mailbox_address` (plain SHA-256 today) and its `auth`
-frame (PQ-8); the app's `RelayTransport`, `PairwiseRelayProtocol`,
+the same rule: the CLI's `auth` frame (done in PQ-8, through core's
+`mailbox_address`); the app's `RelayTransport`, `PairwiseRelayProtocol`,
 `GroupInviteRelayProtocol`, `SharedMailboxConfig`, and the extension's
 `MailboxDrainer` (PQ-6). `pigeon-core` exposes invite inbox keys but computes no
 address, so one shared helper there would keep the FFI and CLI from drifting.
@@ -218,13 +218,13 @@ Decisions (all in `pigeon-mesh/src/limits.rs`, read by the app through `mesh_lim
 
 ## PQ-8. CLI
 
-- [ ] Depends on: PQ-3, PQ-4
-- [ ] Edits: ML-DSA identity seed; rustls `aws-lc-rs` provider with `prefer-post-quantum`; sealed-file format v2 that refuses v1
-- [ ] Builds: the CLI offers `X25519MLKEM768` in its TLS handshake and talks to the PQ relay and the PQ app
-- [ ] Result: `pigeon` interoperates with the app on the new protocol
-- [ ] Unit: seal v2 round-trip; v1 file refused with a re-init message
-- [ ] Live: drive the CLI with **control-cli** against a local relay; packet capture shows the `X25519MLKEM768` group in ClientHello
-- [ ] Perf: n/a
+- [x] Depends on: PQ-3, PQ-4
+- [x] Edits: ML-DSA identity seed (PQ-1); rustls `aws-lc-rs` provider offering only `X25519MLKEM768`, with a named error when a relay cannot negotiate it; vault format 2 (header version, sealed-file magic `PGV2`, associated-data prefix `pigeon-cli.vault.v2:`) that refuses format 1; relay mailbox protocol 5 (PQ-5c's challenge domain) with typed frames (`pigeon-cli/src/relay/wire.rs`) and a 257 KiB inbound frame limit, the relay's mailbox frame limit
+- [ ] Builds: the CLI offers `X25519MLKEM768` in its TLS handshake and talks to the PQ relay and the PQ app. TLS and relay done; the app side waits for PQ-6.
+- [ ] Result: `pigeon` interoperates with the app on the new protocol. CLI to CLI works over a local relay; CLI to app waits for PQ-6.
+- [x] Unit: seal v2 round-trip; format 1 header refused with a re-init message; a `PGV1` sealed file does not open; client frames match the relay's JSON; malformed relay frames (short nonce, oversized ciphertext, bad ids) refused; relay error text stripped of control characters; `X25519MLKEM768` is the provider's only group; a handshake-failure alert is reported as missing post-quantum TLS
+- [x] Live: two vaults against a local `pigeon-relay`: init, card, `add --mutual`, send and listen both ways, `✓✓` in both histories; bad relay URL refused; relay down gives 1, 2, 4, 8, 16 s backoff and a queued message that goes out when the relay returns; format 1 vault refused. ClientHello captured with OpenSSL 3.6.3 `s_server -trace`: `supported_groups` and `key_share` carry only `X25519MLKEM768`; a server offering it negotiates it; a server offering only `X25519` fails with "no suitable key share" and the CLI reports `relay localhost:18444 does not offer post-quantum TLS (X25519MLKEM768)`.
+- [x] Perf: n/a. Size cost of aws-lc-rs: release `pigeon` binary 7.92 MB with `ring` to 9.42 MB (+1.49 MB), Apple M5 Pro, `cargo build --release --locked -p pigeon-cli`, both builds in fresh target directories. aws-lc-sys builds without CMake (checked with CMake off `PATH`); it needs a C compiler.
 
 ## PQ-9. Bans, docs, cleanup
 

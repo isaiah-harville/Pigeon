@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Relay transport for the terminal client, speaking the same mailbox
-//! protocol as the iOS app (`pigeon-relay/src/mailbox/protocol.rs`).
+//! protocol as the iOS app (see [`wire`]).
 //!
 //! * **Receiving:** one authenticated subscription per relay we advertise.
-//!   The relay challenges us to sign its nonce, under the mailbox challenge
-//!   domain, with the identity key that *is* the mailbox address. An envelope
-//!   is acked only after the engine has durably applied it (or found it
-//!   permanently unusable).
+//!   The mailbox address is a digest of the ML-DSA-65 root key; the relay
+//!   challenges us to present that key and sign its nonce under the mailbox
+//!   challenge domain. An envelope is acked only after the engine has durably
+//!   applied it (or found it permanently unusable).
 //! * **Sending:** one publish-only connection per recipient relay. Deposits
 //!   carry the core outbound item id as `request_id`, so each `published`
 //!   receipt retires exactly one item; anything unconfirmed is re-sent after a
@@ -24,15 +24,18 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 
 use crate::engine::{Deposit, Disposition, Engine, Notice};
+use crate::tls;
 
-const MIN_PROTOCOL: u32 = 2;
-const MAX_PROTOCOL: u32 = 3;
+mod wire;
+
+use wire::{ClientFrame, ServerFrame, PROTOCOL_VERSION};
+
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
@@ -131,24 +134,23 @@ impl Hub {
     async fn serve_mailbox(&self, url: &str) -> Result<(), String> {
         let mut socket = connect(url).await?;
         let mailbox = self.engine.lock().unwrap().mailbox_address();
-        send(
-            &mut socket,
-            json!({"type": "subscribe", "mailbox": hex::encode(mailbox)}),
-        )
-        .await?;
-        let challenge = expect(&mut socket, "challenge").await?;
-        let nonce: [u8; 32] = challenge["nonce"]
-            .as_str()
-            .and_then(|value| B64.decode(value).ok())
-            .and_then(|nonce| nonce.try_into().ok())
-            .ok_or("relay sent a malformed challenge")?;
-        let signature = self.engine.lock().unwrap().sign_relay_challenge(&nonce);
-        send(
-            &mut socket,
-            json!({"type": "auth", "signature": B64.encode(signature.as_bytes())}),
-        )
-        .await?;
-        expect(&mut socket, "ok").await?;
+        send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
+        let nonce = match next_frame(&mut socket).await? {
+            ServerFrame::Challenge { nonce } => nonce,
+            other => return Err(unexpected("challenge", other)),
+        };
+        let auth = {
+            let engine = self.engine.lock().unwrap();
+            ClientFrame::auth(
+                &engine.public_identity(),
+                &engine.sign_relay_challenge(&nonce),
+            )
+        };
+        send(&mut socket, &auth).await?;
+        match next_frame(&mut socket).await? {
+            ServerFrame::Ok {} => {}
+            other => return Err(unexpected("ok", other)),
+        }
         self.online.lock().unwrap().insert(url.to_owned());
         self.status(format!("receiving on {}", host(url)));
 
@@ -158,20 +160,17 @@ impl Hub {
             tokio::select! {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 frame = socket.next() => {
-                    let Some(value) = received(frame, &mut last_seen)? else { continue };
-                    if value["type"] == "envelope" {
-                        self.consume(&mut socket, &value).await?;
+                    if let Some(ServerFrame::Envelope { id, ciphertext }) =
+                        received(frame, &mut last_seen)?
+                    {
+                        self.consume(&mut socket, &id, &ciphertext).await?;
                     }
                 }
             }
         }
     }
 
-    async fn consume(&self, socket: &mut Socket, value: &Value) -> Result<(), String> {
-        let (Some(id), Some(ciphertext)) = (value["id"].as_str(), value["ciphertext"].as_str())
-        else {
-            return Ok(());
-        };
+    async fn consume(&self, socket: &mut Socket, id: &str, ciphertext: &str) -> Result<(), String> {
         let (disposition, notices) = match B64.decode(ciphertext) {
             Ok(frame) => self.engine.lock().unwrap().receive(&frame),
             Err(_) => (Disposition::Consumed, Vec::new()),
@@ -181,7 +180,7 @@ impl Hub {
         }
         // Delete the relay copy only once the engine has made it durable.
         if disposition == Disposition::Consumed {
-            send(socket, json!({"type": "ack", "id": id})).await?;
+            send(socket, &ClientFrame::Ack { id }).await?;
         }
         self.kick(); // receipts and acknowledgements to send back
         Ok(())
@@ -275,11 +274,8 @@ impl Hub {
                     held.push(deposit);
                 }
                 frame = socket.next() => {
-                    let Some(value) = received(frame, &mut last_seen)? else { continue };
-                    let request_id = value["request_id"].as_str().map(str::to_owned);
-                    match value["type"].as_str() {
-                        Some("published") => {
-                            let Some(id) = request_id else { continue };
+                    match received(frame, &mut last_seen)? {
+                        Some(ServerFrame::Published { request_id: Some(id) }) => {
                             held.retain(|deposit| deposit.item_id != id);
                             let confirmed = self.engine.lock().unwrap().deposit_confirmed(&id);
                             self.in_flight.lock().unwrap().remove(&id);
@@ -288,8 +284,7 @@ impl Hub {
                             }
                             self.kick();
                         }
-                        Some("error") => {
-                            let message = value["message"].as_str().unwrap_or("error").to_owned();
+                        Some(ServerFrame::Error { message, request_id }) => {
                             self.status(format!("{} refused a message: {message}", host(url)));
                             // Leave it in flight; it is retried after RESEND_AFTER
                             // without blocking anything queued behind it.
@@ -330,76 +325,69 @@ async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), String> {
 fn received(
     frame: Option<Result<Message, WsError>>,
     last_seen: &mut Instant,
-) -> Result<Option<Value>, String> {
+) -> Result<Option<ServerFrame>, String> {
     let frame = frame
         .ok_or("connection closed")?
         .map_err(|e| e.to_string())?;
     *last_seen = Instant::now();
-    Ok(parse(&frame))
+    wire::parse(&frame)
 }
 
 async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
-    send(
-        socket,
-        json!({
-            "type": "publish",
-            "recipient": hex::encode(deposit.recipient),
-            "ciphertext": deposit.frame,
-            "request_id": deposit.item_id,
-        }),
-    )
-    .await
+    let frame = ClientFrame::Publish {
+        recipient: hex::encode(deposit.recipient),
+        ciphertext: &deposit.frame,
+        request_id: &deposit.item_id,
+    };
+    send(socket, &frame).await
 }
 
-/// Opens a socket and negotiates the mailbox protocol range.
+/// Opens a socket that refuses frames larger than any the relay sends, and
+/// negotiates the mailbox protocol.
 async fn connect(url: &str) -> Result<Socket, String> {
-    let (mut socket, _) = timeout(HANDSHAKE_TIMEOUT, tokio_tungstenite::connect_async(url))
-        .await
-        .map_err(|_| "connection timed out".to_string())?
-        .map_err(|e| e.to_string())?;
-    send(
-        &mut socket,
-        json!({
-            "type": "hello",
-            "min_protocol_version": MIN_PROTOCOL,
-            "max_protocol_version": MAX_PROTOCOL,
-        }),
+    let config = WebSocketConfig {
+        max_message_size: Some(wire::MAX_FRAME_BYTES),
+        max_frame_size: Some(wire::MAX_FRAME_BYTES),
+        ..WebSocketConfig::default()
+    };
+    let (mut socket, _) = timeout(
+        HANDSHAKE_TIMEOUT,
+        tokio_tungstenite::connect_async_with_config(url, Some(config), false),
     )
-    .await?;
-    let reply = next_json(&mut socket).await?;
-    match reply["type"].as_str() {
-        Some("compatible") => Ok(socket),
-        Some("incompatible") => Err(format!(
-            "relay speaks protocol {}–{}, this client {MIN_PROTOCOL}–{MAX_PROTOCOL}",
-            reply["min_protocol_version"], reply["max_protocol_version"]
+    .await
+    .map_err(|_| "connection timed out".to_string())?
+    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
+    send(&mut socket, &ClientFrame::hello()).await?;
+    match next_frame(&mut socket).await? {
+        ServerFrame::Compatible {
+            protocol_version: PROTOCOL_VERSION,
+        } => Ok(socket),
+        ServerFrame::Incompatible {
+            min_protocol_version,
+            max_protocol_version,
+        } => Err(format!(
+            "relay speaks protocol {min_protocol_version}–{max_protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
         )),
-        _ => Err("relay handshake failed".into()),
+        other => Err(unexpected("compatible", other)),
     }
 }
 
-async fn send(socket: &mut Socket, value: Value) -> Result<(), String> {
+async fn send(socket: &mut Socket, frame: &ClientFrame<'_>) -> Result<(), String> {
     socket
-        .send(Message::Text(value.to_string()))
+        .send(frame.to_message())
         .await
         .map_err(|e| e.to_string())
 }
 
-async fn expect(socket: &mut Socket, kind: &str) -> Result<Value, String> {
-    let value = next_json(socket).await?;
-    if value["type"] == kind {
-        Ok(value)
-    } else {
-        Err(format!(
-            "expected {kind}, relay said {}",
-            value["message"]
-                .as_str()
-                .unwrap_or(value["type"].as_str().unwrap_or("?"))
-        ))
+fn unexpected(wanted: &str, frame: ServerFrame) -> String {
+    match frame {
+        ServerFrame::Error { message, .. } => format!("expected {wanted}, relay said {message}"),
+        other => format!("expected {wanted}, relay sent {}", other.kind()),
     }
 }
 
-/// Reads the next JSON frame within the handshake deadline.
-async fn next_json(socket: &mut Socket) -> Result<Value, String> {
+/// Reads the next relay frame within the handshake deadline.
+async fn next_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
     let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -408,17 +396,9 @@ async fn next_json(socket: &mut Socket) -> Result<Value, String> {
             .map_err(|_| "relay did not answer".to_string())?
             .ok_or("connection closed")?
             .map_err(|e| e.to_string())?;
-        if let Some(value) = parse(&frame) {
-            return Ok(value);
+        if let Some(frame) = wire::parse(&frame)? {
+            return Ok(frame);
         }
-    }
-}
-
-fn parse(frame: &Message) -> Option<Value> {
-    match frame {
-        Message::Text(text) => serde_json::from_str(text).ok(),
-        Message::Binary(bytes) => serde_json::from_slice(bytes).ok(),
-        _ => None,
     }
 }
 

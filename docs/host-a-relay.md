@@ -170,6 +170,14 @@ pressure rather than evicting everyone else's mail.
 Clients require `wss://`, so the proxy must upgrade WebSocket connections and
 serve a valid certificate. Point it at `http://127.0.0.1:8080`.
 
+The proxy must also negotiate the post-quantum TLS key exchange
+`X25519MLKEM768` (TLS 1.3). Pigeon clients offer no other group, so a proxy
+without it fails every handshake, and the terminal client reports
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`. Caddy 2.10 or
+newer, or any server built with Go 1.24 or newer, negotiates it by default.
+nginx needs OpenSSL 3.5 or newer and the group named in its configuration, as
+below.
+
 ### Caddy
 
 Caddy gets you a certificate automatically and proxies WebSockets:
@@ -191,6 +199,10 @@ server {
 
     ssl_certificate     /etc/letsencrypt/live/relay.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/relay.example.com/privkey.pem;
+
+    # Post-quantum key exchange; requires nginx linked against OpenSSL 3.5+.
+    ssl_protocols  TLSv1.3;
+    ssl_ecdh_curve X25519MLKEM768;
 
     location / {
         proxy_pass http://127.0.0.1:8080;
@@ -216,6 +228,13 @@ From anywhere:
 
 ```sh
 curl https://relay.example.com/healthz   # -> ok
+```
+
+Check the post-quantum key exchange with OpenSSL 3.5 or newer. The handshake
+must succeed and report `Negotiated TLS1.3 group: X25519MLKEM768`:
+
+```sh
+openssl s_client -groups X25519MLKEM768 -connect relay.example.com:443 </dev/null 2>&1 | grep -i 'group'
 ```
 
 Then check the WebSocket endpoint upgrades (`websocat` or any WS client):
