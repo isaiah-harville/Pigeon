@@ -64,7 +64,13 @@ impl PigeonGroupPolicy {
         let member_keys = context
             .member_ids
             .iter()
-            .map(|id| leaf(id).map(|binding| binding.member_keys(group_id, owner)))
+            .map(|id| {
+                leaf(id).and_then(|binding| {
+                    binding
+                        .member_keys(group_id, owner)
+                        .ok_or(PolicyError::InvalidRoster)
+                })
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let roots = |ids: &[Vec<u8>]| {
             ids.iter()

@@ -3,7 +3,7 @@
 
 //! `pigeon`: an end-to-end-encrypted Pigeon client for any terminal.
 //!
-//! It shares `pigeon-core` (Olm via vodozemac) and the relay mailbox protocol
+//! It shares `pigeon-core` (1:1 chats as two-member MLS groups) and the relay mailbox protocol
 //! with the iOS app, so a terminal and a phone can message each other. It does
 //! direct messages over relays; the Bluetooth mesh and MLS groups stay on the
 //! phone for now.
@@ -143,7 +143,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Add { card, mutual } => {
             let contact = engine.lock().unwrap().add_contact(&card, mutual)?;
-            println!("Added {} ({}).", contact.name, short(&contact.identity));
+            println!("Added {} ({}).", contact.name, short(&contact.member_id));
             if contact.relays.is_empty() {
                 println!(
                     "Their card advertises no verified relay, so they can't be reached from here."
@@ -172,14 +172,14 @@ async fn run(cli: Cli) -> Result<()> {
             println!(
                 "Safety number with {}:\n\n  {}\n",
                 contact.name,
-                guard.safety_number(&contact)
+                guard.safety_number(&contact)?
             );
             println!(
                 "It must match the number on {}'s screen exactly.",
                 contact.name
             );
             if verified {
-                guard.mark_verified(&contact.identity)?;
+                guard.mark_verified(&contact.member_id)?;
                 println!("Marked {} as verified.", contact.name);
             }
         }
@@ -196,7 +196,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::History { contact } => {
             let guard = engine.lock().unwrap();
             let contact = guard.resolve(&contact)?;
-            for entry in guard.history(&contact.identity) {
+            for entry in guard.history(&contact.member_id) {
                 println!("{}", format_entry(&contact, entry));
             }
         }

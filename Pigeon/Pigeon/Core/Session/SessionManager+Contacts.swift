@@ -1,41 +1,28 @@
 import Foundation
 import PigeonFFI
 
-struct ContactPrekeyBundles {
-  let chat: PigeonPrekeyBundle?
-  let control: PigeonPrekeyBundle?
-}
-
 extension SessionManager {
   @discardableResult
-  func addContact(
-    _ bundle: PigeonIdentityBundle, name: String, relayURLs: [URL],
-    prekeys: ContactPrekeyBundles,
-    admission: ContactAdmission
-  ) -> Bool {
-    guard bundle.identityKey != myID else {
+  func addContact(_ card: ContactCard, admission: ContactAdmission) -> Bool {
+    guard card.memberID != myMemberID else {
       note(.ownIdentityScanned)
       return false
     }
-    let chatPrekeys = prekeys.chat.flatMap { $0.identityKey == bundle.identityKey ? $0 : nil }
-    let controlPrekeys = prekeys.control.flatMap { candidate in
-      candidate.identityKey == bundle.identityKey ? candidate : nil
-    }
-    let sanitized = DisplayName.sanitize(name)
+    let sanitized = DisplayName.sanitize(card.name)
     let displayName = sanitized.isEmpty ? "Unnamed" : sanitized
     var contact = Contact(
-      bundle: bundle, displayName: displayName, relayURLs: relayURLs,
-      prekeyBundle: chatPrekeys, pairwiseControlPrekeyBundle: controlPrekeys,
+      card: card.card, displayName: displayName, relayURLs: card.relayURLs,
       verifiedInPerson: admission.verifiedInPerson,
       requestState: admission.requestState)
     mergeExistingContactState(into: &contact, admission: admission)
     do {
-      try registerPairwiseContactIfAvailable(contact)
+      try registerPairwiseContact(contact)
+      try acceptCoreRequestOnDeliberateAdd(&contact)
     } catch {
       return false
     }
     replaceOrAppendContact(contact)
-    activeConversationIDs.insert(bundle.identityKey)
+    activeConversationIDs.insert(contact.id)
     guard persist() else { return false }
     if admission == .verifiedInPerson, contact.requestState == .incoming {
       acceptMessageRequest(from: contact)
@@ -43,6 +30,19 @@ extension SessionManager {
     refreshRelay()
     note(.contactAdded)
     return true
+  }
+
+  /// A KeyPackage from someone not yet in the app makes them an incoming
+  /// request in the core: they already hold this device's card. Adding their
+  /// card is the user's consent, so the chat opens as a contact.
+  private func acceptCoreRequestOnDeliberateAdd(_ contact: inout Contact) throws {
+    guard contact.requestState != .incoming,
+      let state = try coreClient?.stateSnapshot().pairwiseContacts
+        .first(where: { $0.memberID == contact.id }),
+      state.relationship == .incomingRequest
+    else { return }
+    try setCorePairwiseRelationship(.contact, for: contact.id)
+    contact.requestState = .none
   }
 
   private func mergeExistingContactState(
@@ -54,6 +54,7 @@ extension SessionManager {
     contact.introductionSent = existing.introductionSent
     contact.introductionReceived = existing.introductionReceived
     contact.requestCreatedAt = existing.requestCreatedAt
+    contact.rootIdentity = existing.rootIdentity
     contact.preferredRelayURL = existing.preferredRelayURL.flatMap { url in
       contact.relayURLs.contains(url) ? url : nil
     }

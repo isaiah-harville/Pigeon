@@ -61,7 +61,7 @@ fn oversized_direct_message_is_rejected_before_crypto_state_changes() {
         command_id: "direct-1".into(),
         body: Some(wire_proto::client_command::Body::SendDirectApplication(
             wire_proto::SendDirectApplication {
-                recipient_identity: vec![7; pigeon_core::SIGNING_PUBLIC_KEY_BYTES],
+                recipient_member_id: vec![7; 48],
                 application: Some(wire_proto::DirectApplication {
                     application_id: "message-1".into(),
                     body: Some(wire_proto::direct_application::Body::Message(

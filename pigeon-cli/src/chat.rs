@@ -108,9 +108,9 @@ fn handle_line(
             println!("  Accepted {}.", contact.name);
             if current
                 .as_ref()
-                .is_some_and(|c| c.identity == contact.identity)
+                .is_some_and(|c| c.member_id == contact.member_id)
             {
-                *current = Some(engine.lock().unwrap().resolve(&contact.identity)?);
+                *current = Some(engine.lock().unwrap().resolve(&contact.member_id)?);
             }
         }
         "safety" => {
@@ -122,20 +122,20 @@ fn handle_line(
             println!(
                 "  Safety number with {}: {}",
                 contact.name,
-                guard.safety_number(&contact)
+                guard.safety_number(&contact)?
             );
             println!("  If it matches their screen, run /verify {}", contact.name);
         }
         "verify" => {
             let mut guard = engine.lock().unwrap();
             let contact = guard.resolve(rest)?;
-            guard.mark_verified(&contact.identity)?;
+            guard.mark_verified(&contact.member_id)?;
             println!("  Marked {} as verified.", contact.name);
         }
         "rename" => {
             let contact = current.clone().ok_or("open a chat first")?;
-            engine.lock().unwrap().rename(&contact.identity, rest)?;
-            *current = Some(engine.lock().unwrap().resolve(&contact.identity)?);
+            engine.lock().unwrap().rename(&contact.member_id, rest)?;
+            *current = Some(engine.lock().unwrap().resolve(&contact.member_id)?);
         }
         "history" => {
             if let Some(contact) = current.as_ref() {
@@ -164,10 +164,10 @@ fn handle_line(
 fn open_chat(engine: &Arc<Mutex<Engine>>, contact: &Contact) {
     let guard = engine.lock().unwrap();
     let current = guard
-        .resolve(&contact.identity)
+        .resolve(&contact.member_id)
         .unwrap_or_else(|_| contact.clone());
     println!("── {} {}", current.name, badge(&current));
-    let history = guard.history(&current.identity);
+    let history = guard.history(&current.member_id);
     for entry in &history[history.len().saturating_sub(20)..] {
         println!("{}", format_entry(&current, entry));
     }

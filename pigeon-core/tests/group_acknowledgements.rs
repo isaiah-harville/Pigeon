@@ -40,7 +40,8 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
         .into_iter()
         .find(|item| {
             item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == TestIdentity::new(12).root_public()
+                && item.destination
+                    == pigeon_core::mailbox_address(&TestIdentity::new(12).root_public())
         })
         .unwrap();
     let group_id = created_group_id(&created);

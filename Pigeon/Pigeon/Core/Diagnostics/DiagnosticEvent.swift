@@ -12,6 +12,7 @@ enum DiagnosticEvent: CaseIterable {
   case ownIdentityScanned
   case contactAdded
   case messageQueued
+  case legacyContactsDropped
 
   var message: String {
     switch self {
@@ -23,12 +24,13 @@ enum DiagnosticEvent: CaseIterable {
     case .ownIdentityScanned: "Own identity code rejected"
     case .contactAdded: "Contact added"
     case .messageQueued: "Message queued until connected"
+    case .legacyContactsDropped: "Contacts from an older Pigeon must share their card again"
     }
   }
 
   var isReleaseVisible: Bool {
     switch self {
-    case .missingPrekey, .backgroundSettingFailed, .persistenceFailed:
+    case .missingPrekey, .backgroundSettingFailed, .persistenceFailed, .legacyContactsDropped:
       true
     default:
       false

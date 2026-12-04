@@ -12,14 +12,10 @@ final class ContactsBookTests: XCTestCase {
   }
 
   private func establish(_ a: SessionManager, _ b: SessionManager) throws {
-    let (aBundle, aPrekey) = try contactCard(a)
-    let (bBundle, bPrekey) = try contactCard(b)
-    b.addContact(
-      aBundle, name: "A", relayURLs: [], prekeys: aPrekey, admission: .verifiedInPerson)
-    a.addContact(
-      bBundle, name: "B", relayURLs: [], prekeys: bPrekey, admission: .verifiedInPerson)
-    XCTAssertTrue(a.canUseCorePairwise(with: contact(a, b.myID)))
-    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.myID)))
+    b.addContact(try contactCard(a), admission: .verifiedInPerson)
+    a.addContact(try contactCard(b), admission: .verifiedInPerson)
+    XCTAssertTrue(a.canUseCorePairwise(with: contact(a, b.memberID)))
+    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.memberID)))
   }
 
   func testDeleteConversationKeepsContactAndSession() throws {
@@ -32,21 +28,21 @@ final class ContactsBookTests: XCTestCase {
     let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookB.store", bus: bus)
     try establish(a, b)
 
-    a.send("hi there", to: contact(a, b.myID))
-    XCTAssertTrue(b.messages(with: contact(b, a.myID)).contains { $0.text == "hi there" })
-    XCTAssertTrue(b.chatContacts.contains { $0.id == a.myID })
+    a.send("hi there", to: contact(a, b.memberID))
+    XCTAssertTrue(b.messages(with: contact(b, a.memberID)).contains { $0.text == "hi there" })
+    XCTAssertTrue(b.chatContacts.contains { $0.id == a.memberID })
 
-    b.deleteConversation(with: contact(b, a.myID))
+    b.deleteConversation(with: contact(b, a.memberID))
 
-    XCTAssertTrue(b.contacts.contains { $0.id == a.myID }, "contact stays in the book")
-    XCTAssertFalse(b.chatContacts.contains { $0.id == a.myID }, "chat leaves the home list")
-    XCTAssertTrue(b.messages(with: contact(b, a.myID)).isEmpty, "history is cleared")
-    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.myID)))
+    XCTAssertTrue(b.contacts.contains { $0.id == a.memberID }, "contact stays in the book")
+    XCTAssertFalse(b.chatContacts.contains { $0.id == a.memberID }, "chat leaves the home list")
+    XCTAssertTrue(b.messages(with: contact(b, a.memberID)).isEmpty, "history is cleared")
+    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.memberID)))
 
-    b.startConversation(with: contact(b, a.myID))
-    XCTAssertTrue(b.chatContacts.contains { $0.id == a.myID })
-    b.send("back again", to: contact(b, a.myID))
-    XCTAssertTrue(a.messages(with: contact(a, b.myID)).contains { $0.text == "back again" })
+    b.startConversation(with: contact(b, a.memberID))
+    XCTAssertTrue(b.chatContacts.contains { $0.id == a.memberID })
+    b.send("back again", to: contact(b, a.memberID))
+    XCTAssertTrue(a.messages(with: contact(a, b.memberID)).contains { $0.text == "back again" })
   }
 
   func testDeletedConversationStaysDeletedAfterRelaunch() throws {
@@ -59,8 +55,8 @@ final class ContactsBookTests: XCTestCase {
     let a = try launchSession(seed: seedA, key: keyA, file: "cbookRA.store", bus: bus)
     let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookRB.store", bus: bus)
     try establish(a, b)
-    b.send("yo", to: contact(b, a.myID))
-    let bID = b.myID
+    b.send("yo", to: contact(b, a.memberID))
+    let bID = b.memberID
 
     a.deleteConversation(with: contact(a, bID))
     XCTAssertFalse(a.chatContacts.contains { $0.id == bID })
@@ -80,14 +76,14 @@ final class ContactsBookTests: XCTestCase {
     let a = try launchSession(seed: randomSeed(), key: keyA, file: "cbookXA.store", bus: bus)
     let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookXB.store", bus: bus)
     try establish(a, b)
-    let aID = a.myID
+    let aID = a.memberID
 
     b.removeContact(contact(b, aID))
 
     XCTAssertFalse(b.contacts.contains { $0.id == aID }, "contact is gone from the book")
     XCTAssertFalse(b.chatContacts.contains { $0.id == aID })
     XCTAssertFalse(
-      try XCTUnwrap(b.coreClient).stateSnapshot().pairwiseContacts.contains { $0.identity == aID })
+      try XCTUnwrap(b.coreClient).stateSnapshot().pairwiseContacts.contains { $0.memberID == aID })
   }
 
   func testRemoteContactLinksEstablishAndPersistWithoutRescan() throws {
@@ -107,29 +103,21 @@ final class ContactsBookTests: XCTestCase {
     let bCard = try XCTUnwrap(
       b.myCard?.shareURL.flatMap { ContactCard(scanned: $0.absoluteString) })
 
-    b.addContact(
-      aCard.bundle, name: aCard.name, relayURLs: aCard.relayURLs,
-      prekeys: ContactPrekeyBundles(
-        chat: aCard.prekeyBundle, control: aCard.pairwiseControlPrekeyBundle),
-      admission: .unverified)
-    a.addContact(
-      bCard.bundle, name: bCard.name, relayURLs: bCard.relayURLs,
-      prekeys: ContactPrekeyBundles(
-        chat: bCard.prekeyBundle, control: bCard.pairwiseControlPrekeyBundle),
-      admission: .unverified)
+    b.addContact(aCard, admission: .unverified)
+    a.addContact(bCard, admission: .unverified)
 
-    XCTAssertTrue(a.canUseCorePairwise(with: contact(a, b.myID)))
-    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.myID)))
-    XCTAssertFalse(contact(a, b.myID).verifiedInPerson)
-    XCTAssertFalse(contact(b, a.myID).verifiedInPerson)
+    XCTAssertTrue(a.canUseCorePairwise(with: contact(a, b.memberID)))
+    XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.memberID)))
+    XCTAssertFalse(contact(a, b.memberID).verifiedInPerson)
+    XCTAssertFalse(contact(b, a.memberID).verifiedInPerson)
 
-    a.send("hello from afar", to: contact(a, b.myID))
+    a.send("hello from afar", to: contact(a, b.memberID))
     XCTAssertTrue(
-      b.messages(with: contact(b, a.myID)).contains { $0.text == "hello from afar" })
+      b.messages(with: contact(b, a.memberID)).contains { $0.text == "hello from afar" })
 
     let relaunched = try launchSession(
       seed: seedA, key: keyA, file: "cbookLinkA.store", bus: bus)
-    XCTAssertTrue(relaunched.canUseCorePairwise(with: contact(relaunched, b.myID)))
-    XCTAssertFalse(contact(relaunched, b.myID).verifiedInPerson)
+    XCTAssertTrue(relaunched.canUseCorePairwise(with: contact(relaunched, b.memberID)))
+    XCTAssertFalse(contact(relaunched, b.memberID).verifiedInPerson)
   }
 }

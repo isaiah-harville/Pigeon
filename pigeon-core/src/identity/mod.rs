@@ -1,20 +1,18 @@
 //! Pigeon's cryptographic identity boundary.
 //!
-//! Root identity and every protocol derived from it live here. Pairwise Olm
-//! details remain private so bindings and applications can only use the stable,
-//! identity-aware core API.
+//! Root identity and every protocol derived from it live here: the MLS leaf
+//! binding, contact cards, safety numbers, and group invites.
 
 mod boundary;
+mod contact;
 mod group;
 mod mls;
 mod mls_leaf;
-mod pairwise;
-mod root;
 mod signing;
-#[cfg(test)]
-pub(crate) mod test_identity;
 
 pub use boundary::{IdentityError, IdentityPurpose, SecureIdentity};
+pub(crate) use contact::is_relay_url;
+pub use contact::{CONTACT_CARD_VERSION, ContactCard, mailbox_address, safety_number};
 pub use group::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReply, GroupInviteReplyInbox,
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
@@ -25,13 +23,8 @@ pub(crate) use mls::{
     pigeon_extension_types, require_ciphersuite,
 };
 pub use mls::{KeyPackagePool, MlsIdentityBinding, ReservedKeyPackage};
-pub(crate) use mls_leaf::MemberId;
+pub use mls_leaf::MemberId;
 pub(crate) use mls_leaf::MlsLeafBinding;
-pub use pairwise::{
-    Account, Initiation, PrekeyBundle, Session, decode_olm_message, encode_olm_message,
-};
-pub(crate) use pairwise::{PlatformAccount, PlatformSession};
-pub use root::{IdentityBundle, IdentityKeypair};
 pub use signing::{
     SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, Signature, SigningKeypair,
     SigningPublicKey,

@@ -1,7 +1,7 @@
 mod common;
 
 use common::fixtures::{
-    create_anchored_group, create_group, create_group_with_dave, group_clients, pairwise_prekey,
+    create_anchored_group, create_group, create_group_with_dave, group_clients,
     receive_pairwise_control, register_pairwise_peers,
 };
 use common::{
@@ -193,7 +193,10 @@ fn membership_changes_release_relay_controls_and_welcome_only_after_canonical_me
     assert_eq!(invited.outbound.len(), 1);
     let request = decode_outbound(&invited.outbound[0]);
     assert_eq!(request.kind, wire_proto::OutboundKind::Pairwise as i32);
-    assert_eq!(request.destination, dave_identity);
+    assert_eq!(
+        request.destination,
+        pigeon_core::mailbox_address(&dave_identity)
+    );
 
     let response = receive_pairwise_control(&mut dave, "dave-material", &invited.outbound[0]);
     let staged = receive_pairwise_control(&mut owner, "apply-dave-material", &response.outbound[0]);
@@ -232,7 +235,7 @@ fn membership_changes_release_relay_controls_and_welcome_only_after_canonical_me
         .into_iter()
         .find(|item| {
             item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == dave_identity
+                && item.destination == pigeon_core::mailbox_address(&dave_identity)
         })
         .unwrap();
     let joined = dave
@@ -267,18 +270,13 @@ fn ordinary_member_leave_is_committed_by_an_online_admin() {
     let mut dave = group.dave;
     clear_pending_effects(&mut owner, "clear-owner-fixture-effects");
     clear_pending_effects(&mut dave, "clear-dave-fixture-effects");
-    owner
-        .execute(ClientCommand::ensure_pairwise_account("owner-pairwise-account").unwrap())
-        .unwrap();
-    dave.execute(ClientCommand::ensure_pairwise_account("dave-pairwise-account").unwrap())
-        .unwrap();
-    let owner_prekey = pairwise_prekey(&owner);
-    let dave_prekey = pairwise_prekey(&dave);
+    let owner_card = owner.contact_card("Owner", Vec::new()).unwrap();
+    let dave_card = dave.contact_card("Dave", Vec::new()).unwrap();
     owner
         .execute(
             ClientCommand::register_pairwise_contact(
                 "owner-registers-dave",
-                dave_prekey,
+                dave_card,
                 "https://dave-relay.example",
             )
             .unwrap(),
@@ -287,7 +285,7 @@ fn ordinary_member_leave_is_committed_by_an_online_admin() {
     dave.execute(
         ClientCommand::register_pairwise_contact(
             "dave-registers-owner",
-            owner_prekey,
+            owner_card,
             "https://owner-relay.example",
         )
         .unwrap(),
@@ -301,7 +299,10 @@ fn ordinary_member_leave_is_committed_by_an_online_admin() {
     assert_eq!(proposed.outbound.len(), 1);
     let proposal = decode_outbound(&proposed.outbound[0]);
     assert_eq!(proposal.kind, wire_proto::OutboundKind::Pairwise as i32);
-    assert_eq!(proposal.destination, TestIdentity::new(1).root_public());
+    assert_eq!(
+        proposal.destination,
+        pigeon_core::mailbox_address(&TestIdentity::new(1).root_public())
+    );
     assert!(snapshot(&dave).groups[0].local_leave_pending);
 
     let staged = owner

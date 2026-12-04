@@ -137,11 +137,9 @@ final class DeliveryStatusTests: XCTestCase {
     let a = try launchSession(seed: randomSeed(), key: keyA, file: "dsA.store", bus: bus)
     let b = try launchSession(seed: randomSeed(), key: keyB, file: "dsB.store", bus: bus)
 
-    let (aBundle, aPrekey) = try contactCard(a)
-    let (bBundle, bPrekey) = try contactCard(b)
-    b.addContact(aBundle, name: "A", relayURLs: [], prekeys: aPrekey, admission: .verifiedInPerson)
-    a.addContact(bBundle, name: "B", relayURLs: [], prekeys: bPrekey, admission: .verifiedInPerson)
-    let peer = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
+    b.addContact(try contactCard(a), admission: .verifiedInPerson)
+    a.addContact(try contactCard(b), admission: .verifiedInPerson)
+    let peer = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
 
     a.send("hello", to: peer)
 

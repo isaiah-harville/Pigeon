@@ -1,42 +1,18 @@
 import Foundation
 
-public struct PigeonLegacyPairwiseMigration: Equatable, Sendable {
-  public let accountState: Data
-  public let fallbackKey: Data
-  public let sessions: [PigeonLegacyPairwiseSession]
-
-  public init(
-    accountState: Data, fallbackKey: Data,
-    sessions: [PigeonLegacyPairwiseSession]
-  ) {
-    self.accountState = accountState
-    self.fallbackKey = fallbackKey
-    self.sessions = sessions
-  }
-}
-
-public struct PigeonLegacyPairwiseSession: Equatable, Sendable {
-  public let remoteIdentity: Data
-  public let state: Data
-
-  public init(remoteIdentity: Data, state: Data) {
-    self.remoteIdentity = remoteIdentity
-    self.state = state
-  }
-}
-
-/// Public contact material accepted by the core. The prekey bundle is verified
-/// and retained as opaque bytes; Swift never receives an Olm account or ratchet.
+/// A contact's encoded version 4 card. Until the chat exists, the core sends a
+/// KeyPackage to the card's mailbox and queues what is sent to the contact. An
+/// empty `relayURL` uses the card's first relay.
 public struct PigeonRegisterPairwiseContact: Equatable, Sendable {
-  public let prekeyBundle: Data
+  public let contactCard: Data
   public let relayURL: String
   public let relationship: PigeonPairwiseRelationship
 
   public init(
-    prekeyBundle: Data, relayURL: String,
+    contactCard: Data, relayURL: String,
     relationship: PigeonPairwiseRelationship = .contact
   ) {
-    self.prekeyBundle = prekeyBundle
+    self.contactCard = contactCard
     self.relayURL = relayURL
     self.relationship = relationship
   }
@@ -50,34 +26,40 @@ public enum PigeonPairwiseRelationship: Equatable, Sendable {
 }
 
 public struct PigeonPairwiseContactState: Equatable, Sendable {
+  /// The contact's ML-DSA-65 root key, empty until the chat exists.
   public let identity: Data
+  public let memberID: Data
   public let relationship: PigeonPairwiseRelationship
   public let introductionReceived: Bool
   public let introductionSent: Bool
+  /// True once the two-member MLS group exists on this side.
+  public let established: Bool
 
   public init(
-    identity: Data, relationship: PigeonPairwiseRelationship,
-    introductionReceived: Bool, introductionSent: Bool
+    identity: Data, memberID: Data, relationship: PigeonPairwiseRelationship,
+    introductionReceived: Bool, introductionSent: Bool, established: Bool
   ) {
     self.identity = identity
+    self.memberID = memberID
     self.relationship = relationship
     self.introductionReceived = introductionReceived
     self.introductionSent = introductionSent
+    self.established = established
   }
 }
 
 public struct PigeonSetPairwiseRelationship: Equatable, Sendable {
-  public let identity: Data
+  public let memberID: Data
   public let relationship: PigeonPairwiseRelationship
 
-  public init(identity: Data, relationship: PigeonPairwiseRelationship) {
-    self.identity = identity
+  public init(memberID: Data, relationship: PigeonPairwiseRelationship) {
+    self.memberID = memberID
     self.relationship = relationship
   }
 }
 
-/// A typed control payload that the core encrypts over its durable pairwise
-/// session before returning an opaque outbound envelope.
+/// A typed group control for a contact whose chat exists, named by root key.
+/// The core encrypts it in the chat before returning an opaque outbound envelope.
 public struct PigeonSendPairwiseControl: Equatable, Sendable {
   public let recipientIdentity: Data
   public let contentKind: PigeonCoreOutboundKind
@@ -94,10 +76,24 @@ public struct PigeonSendPairwiseControl: Equatable, Sendable {
   }
 }
 
+extension PigeonCoreOutboundItem {
+  /// True for a KeyPackage or Welcome: the objects that open a 1:1 chat. The
+  /// core marks them for the relay, so a local-only chat must carry them itself.
+  public var opensPairwiseChat: Bool {
+    guard kind == .pairwise,
+      let envelope = try? Pigeon_Wire_V1_PairwiseEnvelope(serializedBytes: payload)
+    else { return false }
+    switch envelope.body {
+    case .keyPackage, .welcome: return true
+    case .message, nil: return false
+    }
+  }
+}
+
 extension PigeonRegisterPairwiseContact {
   func proto() throws -> Pigeon_Wire_V1_RegisterPairwiseContact {
     var body = Pigeon_Wire_V1_RegisterPairwiseContact()
-    body.prekeyBundle = prekeyBundle
+    body.contactCard = contactCard
     body.relayURL = relayURL
     body.relationship = try relationship.proto()
     return body
@@ -107,7 +103,7 @@ extension PigeonRegisterPairwiseContact {
 extension PigeonSetPairwiseRelationship {
   func proto() throws -> Pigeon_Wire_V1_SetPairwiseRelationship {
     var body = Pigeon_Wire_V1_SetPairwiseRelationship()
-    body.identity = identity
+    body.memberID = memberID
     body.relationship = try relationship.proto()
     return body
   }

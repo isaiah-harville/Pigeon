@@ -1,19 +1,19 @@
 use super::PigeonClient;
 use super::checkpoint::{decode_checkpoint, encode_checkpoint};
-use super::snapshot::{is_rejected_invite_envelope, is_rejected_sequenced_input, pairwise_account};
+use super::snapshot::{is_rejected_invite_envelope, is_rejected_sequenced_input};
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
 use crate::group::{PigeonGroupPolicy, relay_capability_id};
-use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity};
 use crate::storage::StateStore;
-use crate::wire::{PROTOCOL_VERSION, proto};
+use crate::wire::{CHECKPOINT_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn new(store: S, identity: I) -> Result<Self, Error> {
         let state = match store.load()? {
             Some(checkpoint) => decode_checkpoint(checkpoint)?,
             None => proto::ClientCheckpoint {
-                version: PROTOCOL_VERSION,
+                version: CHECKPOINT_VERSION,
                 ..Default::default()
             },
         };
@@ -253,22 +253,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     &mut output,
                 )?;
             }
-            proto::client_command::Body::EnsurePairwiseAccount(_) => {
-                if candidate.pairwise_account_state.is_empty()
-                    && candidate.pairwise_fallback_key.is_empty()
-                {
-                    let account = PlatformAccount::new();
-                    candidate.pairwise_account_state = account.export_state()?;
-                    candidate.pairwise_fallback_key = account.export_fallback_key().to_vec();
-                } else {
-                    pairwise_account(&candidate)?;
-                }
-            }
-            proto::client_command::Body::MigrateLegacyPairwiseState(migration) => {
-                self.stage_migrate_legacy_pairwise_state(migration, &mut candidate)?;
-            }
             proto::client_command::Body::RegisterPairwiseContact(register) => {
-                self.stage_register_pairwise_contact(register, &mut candidate)?;
+                let items = self.stage_register_pairwise_contact(register, &mut candidate)?;
+                output.outbound.extend(
+                    items
+                        .into_iter()
+                        .map(|inner| crate::client::OutboundItem { inner }),
+                );
             }
             proto::client_command::Body::SetPairwiseRelationship(set) => {
                 self.stage_set_pairwise_relationship(set, &mut candidate)?;
@@ -277,10 +268,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_remove_pairwise_contact(remove, &mut candidate)?;
             }
             proto::client_command::Body::SendDirectApplication(send) => {
-                let item = self.stage_send_direct_application(send, &mut candidate)?;
-                output
-                    .outbound
-                    .push(crate::client::OutboundItem { inner: item });
+                let items = self.stage_send_direct_application(send, &mut candidate)?;
+                output.outbound.extend(
+                    items
+                        .into_iter()
+                        .map(|inner| crate::client::OutboundItem { inner }),
+                );
             }
             proto::client_command::Body::SendPairwiseControl(send) => {
                 self.stage_send_pairwise_control(

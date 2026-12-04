@@ -224,23 +224,26 @@ struct AddContactView: View {
 
 extension AddContactView {
   private func handle(_ code: String, verifiedInPerson: Bool) {
-    guard let card = ContactCard(scanned: code) else {
-      error = "That isn't a valid Pigeon contact code."
+    let card: ContactCard
+    do {
+      card = try ContactCard(parsing: code)
+    } catch .legacy {
+      error = "This contact code is from an older Pigeon. Ask them to share their card again."
+      return
+    } catch {
+      self.error = "That isn't a valid Pigeon contact code."
       return
     }
     let name = card.name.isEmpty ? "Unnamed" : card.name
-    let wasAlreadyKnown = session.contacts.contains { $0.id == card.bundle.identityKey }
+    let wasAlreadyKnown = session.contacts.contains { $0.id == card.memberID }
     if session.addContact(
-      card.bundle, name: name, relayURLs: card.relayURLs,
-      prekeys: ContactPrekeyBundles(
-        chat: card.prekeyBundle, control: card.pairwiseControlPrekeyBundle),
-      admission: verifiedInPerson ? .verifiedInPerson : .outgoingRequest)
+      card, admission: verifiedInPerson ? .verifiedInPerson : .outgoingRequest)
     {
       error = nil
       pasted = ""
       withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
         addedName = name
-        addedContactID = card.bundle.identityKey
+        addedContactID = card.memberID
         canOfferMessageRequest = verifiedInPerson && !wasAlreadyKnown
         addedRemotely = !verifiedInPerson
         showingMyFingerprint = false

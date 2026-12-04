@@ -6,8 +6,8 @@ import XCTest
 final class PairwiseInboundFailureTests: XCTestCase {
   func testMessagesThatCanNeverDecryptAreReleasedFromTheRelay() {
     let permanent: [PigeonError] = [
-      .InvalidKey, .InvalidSignature, .MalformedBundle, .NotAPreKeyMessage,
-      .SessionCreation, .Decryption, .ResourceLimit, .UnsupportedVersion,
+      .InvalidKey, .InvalidSignature, .MalformedBundle, .Decryption, .ResourceLimit,
+      .UnsupportedVersion, .LegacyContactCard,
     ]
     for error in permanent {
       XCTAssertEqual(
@@ -17,7 +17,7 @@ final class PairwiseInboundFailureTests: XCTestCase {
 
   func testFailuresOfThisDeviceKeepTheRelayCopyForRetry() {
     let transient: [PigeonError] = [
-      .Entropy, .Encryption, .Serialization, .Persistence, .Identity, .GroupPolicy, .Mls,
+      .Entropy, .Serialization, .Persistence, .Identity, .GroupPolicy, .Mls,
     ]
     for error in transient {
       XCTAssertEqual(

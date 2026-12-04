@@ -179,22 +179,25 @@ extension SessionManager {
     }
   }
 
+  /// This device's version 4 card. A card holds at most four relays and a
+  /// 64-byte name, so both are trimmed to fit.
   var myCard: ContactCard? {
-    guard coreClient != nil,
-      let corePrekeyBytes = pairwisePrekeyBundleBytes
-        ?? (try? coreClient?.stateSnapshot().pairwisePrekeyBundle),
-      let prekeyBundle = try? PigeonPrekeyBundle(decoding: corePrekeyBytes)
-    else { return nil }
-    let relayURLs = self.relayURLs
-    let payload = ContactCard.relayPayload(relayURLs)
-    guard let signature = try? identity.sign(payload) else { return nil }
-    return ContactCard(
-      name: myName,
-      bundle: prekeyBundle.identityBundle,
-      relayURLs: relayURLs,
-      relaySignature: signature,
-      prekeyBundle: prekeyBundle,
-      pairwiseControlPrekeyBundle: prekeyBundle)
+    guard let root = try? identity.postQuantumPublicKey() else { return nil }
+    var name = myName
+    while name.utf8.count > 64 { name.removeLast() }
+    let card = try? PigeonContactCard(
+      rootPublicKey: root, name: name,
+      relayURLs: relayURLs.prefix(4).map(\.absoluteString))
+    return card.map(ContactCard.init(card:))
+  }
+
+  var myMemberID: Data? {
+    (try? identity.postQuantumPublicKey()).flatMap { try? memberId(rootPublicKey: $0) }
+  }
+
+  /// The relay mailbox chat envelopes for this device are addressed to.
+  var myMailboxAddress: Data? {
+    (try? identity.postQuantumPublicKey()).flatMap { try? mailboxAddress(publicKey: $0) }
   }
 
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
@@ -212,7 +215,7 @@ extension SessionManager {
 
   func groupMemberName(_ identity: Data) -> String {
     if identity == myID { return "You" }
-    return contacts.first { $0.id == identity }?.displayName
+    return contacts.first { $0.rootIdentity == identity || $0.id == identity }?.displayName
       ?? "Member \(identity.prefix(3).hexEncoded)"
   }
 
@@ -359,9 +362,9 @@ extension SessionManager {
   }
 
   func safetyNumber(with contact: Contact) -> String {
-    guard let remote = try? IdentityPublicKey(rawRepresentation: contact.bundle.identityKey) else {
-      return "—"
-    }
-    return SafetyNumber.compute(local: identity.publicKey, remote: remote)
+    guard let myMemberID,
+      let number = try? SafetyNumber.compute(localMemberID: myMemberID, remoteMemberID: contact.id)
+    else { return "—" }
+    return number
   }
 }

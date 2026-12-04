@@ -1,6 +1,6 @@
 # 0001. A fresh pairwise session from a peer replaces a confirmed one
 
-- Status: Accepted
+- Status: Superseded by 0004
 - Date: 2026-11-09
 
 ## Context

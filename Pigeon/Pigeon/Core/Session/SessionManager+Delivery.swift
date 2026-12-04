@@ -12,11 +12,7 @@ extension SessionManager {
     activeConversationIDs = loaded.activeConversationIDs
     blockedContacts = loaded.blockedContacts
     myName = loaded.myName
-    if loaded.legacyPairwiseMigration != nil {
-      for index in contacts.indices where contacts[index].pairwiseControlPrekeyBundle == nil {
-        contacts[index].pairwiseControlPrekeyBundle = contacts[index].prekeyBundle
-      }
-    }
+    if loaded.droppedLegacyContactCount > 0 { note(.legacyContactsDropped) }
     markUnlockedAfterRestore()
     isPersistenceHealthy = true
     lockedInbox.reset()
@@ -50,8 +46,9 @@ extension SessionManager {
   func sendPending(to contact: Contact) {
     guard canUseCorePairwise(with: contact) else { return }
     if let snapshot = try? coreClient?.stateSnapshot() {
+      let mailboxAddress = contact.mailboxAddress
       let contactItemIDs = snapshot.pendingOutbound
-        .filter { $0.kind == .pairwise && $0.destination == contact.id }
+        .filter { $0.kind == .pairwise && $0.destination == mailboxAddress }
         .map(\.id)
       meshedPairwiseOutboundIDs.subtract(contactItemIDs)
       fanOutPairwiseMesh(snapshot: snapshot)

@@ -69,7 +69,6 @@ final class SessionManager {
   var groupRelayCapacityLimited: Set<Data> = []
   var groupConversations: [Data: GroupConversation] = [:]
   var coreSnapshotGeneration: UInt64 = 0
-  var pairwisePrekeyBundleBytes: Data?
   var meshedPairwiseOutboundIDs: Set<String> = []
   @ObservationIgnored var groupAcknowledgementFlushes: [Data: Task<Void, Never>] = [:]
 
@@ -133,7 +132,7 @@ final class SessionManager {
       mesh.setConnectivityEnabled(false)
       groupInviteRelay.disconnect()
     }
-    let loaded = try loadCore(store, allowMutations: !resumeMove)
+    let loaded = try loadCore(store)
     let coreClient = loaded.client
     let coreSnapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(coreSnapshot)
@@ -211,7 +210,7 @@ final class SessionManager {
 }
 
 extension SessionManager {
-  private func loadCore(_ store: EncryptedStore, allowMutations: Bool) throws -> (
+  private func loadCore(_ store: EncryptedStore) throws -> (
     state: SessionPersistence.Loaded, client: PigeonCoreClient
   ) {
     let loaded = try persistence.attach(store)
@@ -228,11 +227,13 @@ extension SessionManager {
     }
     let coreClient = try PigeonCoreClient(
       identity: coreIdentityProvider, store: coreCheckpointStore)
-    if allowMutations {
-      try migrateLegacyPairwiseStateIfNeeded(loaded.legacyPairwiseMigration, into: coreClient)
+    if existingCheckpoint == nil {
+      // The first unlock writes the core checkpoint, so a store that cannot
+      // persist fails here, before the session unlocks, and an identity move
+      // always has a checkpoint to carry.
       _ = try coreClient.execute(
         PigeonCoreCommand(
-          id: "ensure-pairwise-account-v1", body: .ensurePairwiseAccount))
+          id: "create-checkpoint-v1", body: .acknowledgeEffects(PigeonAcknowledgeEffects())))
     }
     self.coreIdentityProvider = coreIdentityProvider
     self.coreCheckpointStore = coreCheckpointStore

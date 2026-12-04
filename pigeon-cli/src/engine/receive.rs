@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, Error as CoreError};
+use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 use sha2::{Digest, Sha256};
 
@@ -69,16 +69,11 @@ impl Engine {
         }
         self.save()?;
         for (contact, message_id) in acknowledgements {
-            self.send_application(
-                &contact,
-                proto::DirectApplication {
-                    application_id: new_uuid(),
-                    body: Some(proto::direct_application::Body::Acknowledgement(
-                        proto::DirectAcknowledgement { message_id },
-                    )),
-                },
-                Vec::new(),
-            )?;
+            self.execute(ClientCommand::send_direct_acknowledgement(
+                new_uuid(),
+                contact.member()?,
+                message_id,
+            )?)?;
         }
         let digest = Sha256::digest(event_ids.join("\n").as_bytes());
         self.execute_proto(
@@ -97,22 +92,21 @@ impl Engine {
         received: proto::DirectApplicationReceived,
         notices: &mut Vec<Notice>,
     ) -> Result<Option<(Contact, String)>, EngineError> {
-        let Ok(sender) = pigeon_core::SigningPublicKey::from_bytes(&received.sender_identity)
-        else {
+        let Ok(sender) = MemberId::from_bytes(&received.sender_member_id) else {
             return Ok(None);
         };
-        let contact = match self.find_by_identity(sender.as_slice()).cloned() {
+        let contact = match self.find_by_member(&sender).cloned() {
             Some(contact) => contact,
             None => {
-                // Core already verified the card and admitted the request.
+                // Core already checked the card's member id against the sender.
                 let Ok(card) = card::verify(&received.sender_contact_card) else {
                     return Ok(None);
                 };
-                if card.identity != sender {
+                if card.member_id != sender {
                     return Ok(None);
                 }
                 let contact = Contact {
-                    identity: hex::encode(sender),
+                    member_id: hex::encode(sender.as_bytes()),
                     name: card.name,
                     relays: card.relay_urls,
                     relationship: Relationship::IncomingRequest,
@@ -130,7 +124,7 @@ impl Engine {
         match application.body {
             Some(Body::Message(message)) => {
                 if self
-                    .history(&contact.identity)
+                    .history(&contact.member_id)
                     .iter()
                     .any(|entry| entry.id == id)
                 {
@@ -138,7 +132,7 @@ impl Engine {
                 }
                 let text = card::sanitize_message(&message.text);
                 self.push_history(
-                    &contact.identity,
+                    &contact.member_id,
                     HistoryEntry::message(id.clone(), false, text.clone(), now_ms(), None),
                 );
                 notices.push(if contact.relationship == Relationship::IncomingRequest {
@@ -158,7 +152,7 @@ impl Engine {
                 if let Some(entry) = self
                     .app
                     .history
-                    .get_mut(&contact.identity)
+                    .get_mut(&contact.member_id)
                     .and_then(|history| history.iter_mut().find(|entry| entry.id == ack.message_id))
                 {
                     if entry.delivery != Some(Delivery::Delivered) {
@@ -171,7 +165,7 @@ impl Engine {
                 Ok(None)
             }
             Some(Body::ContactAcceptance(_)) => {
-                if let Some(stored) = self.contact_mut(&contact.identity) {
+                if let Some(stored) = self.contact_mut(&contact.member_id) {
                     if stored.relationship == Relationship::OutgoingRequest {
                         stored.relationship = Relationship::Contact;
                         notices.push(Notice::Accepted {
@@ -179,7 +173,7 @@ impl Engine {
                         });
                     }
                 }
-                self.push_system(&contact.identity, &id, "accepted your message request");
+                self.push_system(&contact.member_id, &id, "accepted your message request");
                 Ok(Some((contact, id)))
             }
             Some(Body::Reaction(reaction)) => {
@@ -214,7 +208,7 @@ impl Engine {
     }
 
     fn announce(&mut self, contact: &Contact, id: &str, text: String, notices: &mut Vec<Notice>) {
-        self.push_system(&contact.identity, id, &text);
+        self.push_system(&contact.member_id, id, &text);
         notices.push(Notice::System {
             from: contact.name.clone(),
             text,
@@ -231,10 +225,10 @@ fn is_permanent(error: &CoreError) -> bool {
         CoreError::InvalidKey
             | CoreError::InvalidSignature
             | CoreError::MalformedBundle
-            | CoreError::NotAPreKeyMessage
-            | CoreError::SessionCreation(_)
-            | CoreError::Decryption(_)
+            | CoreError::Decryption
+            | CoreError::LegacyContactCard
             | CoreError::ResourceLimit(_)
             | CoreError::UnsupportedVersion { .. }
+            | CoreError::UnsupportedCiphersuite(_)
     )
 }

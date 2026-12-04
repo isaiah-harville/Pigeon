@@ -1,4 +1,3 @@
-import CryptoKit
 import PigeonFFI
 import XCTest
 
@@ -6,60 +5,46 @@ import XCTest
 
 @MainActor
 final class ContactCardTests: XCTestCase {
-  private var nextIdentitySeed: UInt8 = 100
-
-  private func makeIdentity() throws -> (
-    idKey: Curve25519.Signing.PrivateKey, bundle: PigeonIdentityBundle
-  ) {
-    let peer = try makeCorePeer(seedByte: nextIdentitySeed)
-    nextIdentitySeed &+= 1
-    let idKey = peer.identity.signingKey
-    let bundle = peer.bundle
-    XCTAssertEqual(idKey.publicKey.rawRepresentation, bundle.identityKey)
-    return (idKey, bundle)
+  private func card(
+    seed: UInt8 = 100, name: String = "Alice", relays: [String] = []
+  ) throws -> ContactCard {
+    let peer = try makeCorePeer(seedByte: seed, relayURLs: relays)
+    let encoded = try encodeContactCard(
+      rootPublicKey: peer.identity.rootPublicKey, name: name, relayUrls: relays)
+    return try ContactCard(bytes: encoded)
   }
 
   func testMinimalCardRoundTrip() throws {
-    let (_, bundle) = try makeIdentity()
-    let card = ContactCard(
-      name: "Alice", bundle: bundle, relayURLs: [], relaySignature: Data(), prekeyBundle: nil)
-    let decoded = ContactCard(scanned: card.encoded())
-    XCTAssertEqual(decoded?.name, "Alice")
-    XCTAssertEqual(decoded?.bundle, bundle)
-    XCTAssertEqual(decoded?.relayURLs, [])
-  }
-
-  func testCorePairwiseControlPrekeyRoundTripsIndependently() throws {
-    let peer = try makeCorePeer(seedByte: 17)
-    let card = ContactCard(
-      name: "Alice", bundle: peer.bundle, relayURLs: [], relaySignature: Data(),
-      prekeyBundle: nil, pairwiseControlPrekeyBundle: peer.prekey)
+    let card = try card()
 
     let decoded = try XCTUnwrap(ContactCard(scanned: card.encoded()))
 
-    XCTAssertNil(decoded.prekeyBundle)
-    XCTAssertEqual(decoded.pairwiseControlPrekeyBundle, peer.prekey)
+    XCTAssertEqual(decoded, card)
+    XCTAssertEqual(decoded.name, "Alice")
+    XCTAssertEqual(decoded.relayURLs, [])
+    XCTAssertEqual(decoded.memberID.count, 48)
+    XCTAssertEqual(decoded.mailboxAddress.count, 32)
   }
 
-  func testSignedRelayURLsAreHonoured() throws {
-    let (idKey, bundle) = try makeIdentity()
-    let urls = [URL(string: "wss://a.example/ws")!, URL(string: "wss://b.example/ws")!]
-    let signature = try idKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: signature, prekeyBundle: nil)
+  func testCardNamesItsOwnerByMemberID() throws {
+    let peer = try makeCorePeer(seedByte: 17)
 
-    let decoded = ContactCard(scanned: card.encoded())
+    XCTAssertEqual(peer.card.memberID, try memberId(rootPublicKey: peer.identity.rootPublicKey))
+    XCTAssertEqual(
+      peer.card.mailboxAddress, try mailboxAddress(publicKey: peer.identity.rootPublicKey))
+  }
+
+  func testWebSocketRelayURLsAreHonoured() throws {
+    let urls = ["wss://a.example/ws", "wss://b.example/ws"]
+
+    let decoded = ContactCard(scanned: try card(name: "Bob", relays: urls).encoded())
+
     XCTAssertEqual(decoded?.name, "Bob")
-    XCTAssertEqual(decoded?.relayURLs, urls)
+    XCTAssertEqual(decoded?.relayURLs.map(\.absoluteString), urls)
   }
 
   func testSharedContactLinkRoundTrip() throws {
-    let (idKey, bundle) = try makeIdentity()
-    let urls = [URL(string: "wss://remote.example/ws")!]
-    let signature = try idKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Remote Alice", bundle: bundle, relayURLs: urls,
-      relaySignature: signature, prekeyBundle: nil)
+    let card = try card(name: "Remote Alice", relays: ["wss://remote.example/ws"])
 
     let shareURL = try XCTUnwrap(card.shareURL)
     let decoded = ContactCard(scanned: shareURL.absoluteString)
@@ -69,21 +54,14 @@ final class ContactCardTests: XCTestCase {
     XCTAssertEqual(shareURL.path, "/contact")
     XCTAssertNil(shareURL.query)
     XCTAssertTrue(shareURL.fragment?.hasPrefix("card=") == true)
-    XCTAssertEqual(decoded?.name, "Remote Alice")
-    XCTAssertEqual(decoded?.bundle, bundle)
-    XCTAssertEqual(decoded?.relayURLs, urls)
+    XCTAssertEqual(decoded, card)
   }
 
   /// The link travels through channels we don't control, so its payload must stay
   /// inside the base64url alphabet: a `+` would be form-decoded to a space by some
   /// intermediary and the card would arrive corrupt.
   func testSharedContactLinkPayloadIsURLSafe() throws {
-    let (idKey, bundle) = try makeIdentity()
-    let urls = [URL(string: "wss://remote.example/ws")!]
-    let signature = try idKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Remote Alice", bundle: bundle, relayURLs: urls,
-      relaySignature: signature, prekeyBundle: nil)
+    let card = try card(name: "Remote Alice", relays: ["wss://remote.example/ws"])
 
     let shareURL = try XCTUnwrap(card.shareURL)
     let fragment = try XCTUnwrap(URLComponents(string: shareURL.absoluteString)?.fragment)
@@ -104,52 +82,25 @@ final class ContactCardTests: XCTestCase {
     XCTAssertNil(ContactCard(scanned: "https://pigeonwire.app/not-contact?card=anything"))
   }
 
-  func testUnsignedRelayURLsAreDropped() throws {
-    let (_, bundle) = try makeIdentity()
-    let urls = [URL(string: "wss://a.example/ws")!]
-    let card = ContactCard(
-      name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: Data(), prekeyBundle: nil)
-
-    let decoded = ContactCard(scanned: card.encoded())
-    XCTAssertEqual(decoded?.relayURLs, [])
-  }
-
-  func testRelayURLsSignedByAnotherIdentityAreDropped() throws {
-    let (_, bundle) = try makeIdentity()
-    let (attackerKey, _) = try makeIdentity()
-    let urls = [URL(string: "wss://evil.example/ws")!]
-    let forged = try attackerKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: forged, prekeyBundle: nil)
-
-    let decoded = ContactCard(scanned: card.encoded())
-    XCTAssertEqual(decoded?.relayURLs, [])
-  }
-
-  func testSignedNonWebSocketRelayURLIsDropped() throws {
-    let (idKey, bundle) = try makeIdentity()
-    let urls = [URL(string: "https://relay.example/private")!]
-    let signature = try idKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: signature, prekeyBundle: nil)
+  func testNonWebSocketRelayURLIsNotUsed() throws {
+    let card = try card(name: "Bob", relays: ["https://relay.example/private"])
 
     XCTAssertEqual(ContactCard(scanned: card.encoded())?.relayURLs, [])
   }
 
-  func testOversizedSignedRelayListIsDropped() throws {
-    let (idKey, bundle) = try makeIdentity()
-    let urls = try (0...ContactCard.maximumRelayCount).map { index in
-      try XCTUnwrap(URL(string: "wss://relay\(index).example/ws"))
+  func testAnOlmEraCardAsksForANewCard() {
+    let olmEra = Data([0x08, 0x03]).base64EncodedString()
+
+    XCTAssertThrowsError(try ContactCard(parsing: olmEra)) {
+      XCTAssertEqual($0 as? ContactCardError, .legacy)
     }
-    let signature = try idKey.signature(for: ContactCard.relayPayload(urls))
-    let card = ContactCard(
-      name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: signature, prekeyBundle: nil)
-
-    XCTAssertEqual(ContactCard(scanned: card.encoded())?.relayURLs, [])
   }
 
   func testGarbageIsNotACard() {
     XCTAssertNil(ContactCard(scanned: "not base64 @@@"))
     XCTAssertNil(ContactCard(scanned: Data([1, 2, 3]).base64EncodedString()))
+    XCTAssertThrowsError(try ContactCard(parsing: "not base64 @@@")) {
+      XCTAssertEqual($0 as? ContactCardError, .invalid)
+    }
   }
 }

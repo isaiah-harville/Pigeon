@@ -69,8 +69,6 @@ extension PigeonCoreCommand {
 
   private func encodePairwiseBody(into command: inout Pigeon_Wire_V1_ClientCommand) throws -> Bool {
     switch body {
-    case .ensurePairwiseAccount:
-      command.ensurePairwiseAccount = Pigeon_Wire_V1_EnsurePairwiseAccount()
     case .registerPairwiseContact(let value):
       command.registerPairwiseContact = try value.proto()
     case .sendPairwiseControl(let value):
@@ -79,32 +77,14 @@ extension PigeonCoreCommand {
       command.sendDirectApplication = try value.proto()
     case .setPairwiseRelationship(let value):
       command.setPairwiseRelationship = try value.proto()
-    case .removePairwiseContact(let identity):
+    case .removePairwiseContact(let memberID):
       var body = Pigeon_Wire_V1_RemovePairwiseContact()
-      body.identity = identity
+      body.memberID = memberID
       command.removePairwiseContact = body
-    case .migrateLegacyPairwiseState(let value):
-      command.migrateLegacyPairwiseState = value.proto()
     default:
       return false
     }
     return true
-  }
-}
-
-extension PigeonLegacyPairwiseMigration {
-  func proto() -> Pigeon_Wire_V1_MigrateLegacyPairwiseState {
-    var migration = Pigeon_Wire_V1_MigrateLegacyPairwiseState()
-    migration.formatVersion = 1
-    migration.accountState = accountState
-    migration.fallbackKey = fallbackKey
-    migration.sessions = sessions.map { session in
-      var encoded = Pigeon_Wire_V1_LegacyPairwiseSession()
-      encoded.remoteIdentity = session.remoteIdentity
-      encoded.state = session.state
-      return encoded
-    }
-    return migration
   }
 }
 

@@ -35,7 +35,8 @@ device; there is nothing to register with a central Pigeon service.
   detect impersonation / man-in-the-middle.
 - **Forward secrecy** (a compromised key does not expose past messages) and
   **post-compromise security** (the channel heals after a compromise) at the
-  conversation layer.
+  conversation layer. A group heals as commits update its members' leaves. A 1:1 chat does not
+  commit after it opens, so it heals only when it is replaced (§5.3).
 - **Transport flexibility without weakening trust.** Local and relay transports
   carry the same end-to-end-protected bytes. Relays are blind ciphertext
   mailboxes and are never trusted for confidentiality, authentication, or
@@ -56,7 +57,7 @@ device; there is nothing to register with a central Pigeon service.
 ## 3. Architecture Overview
 
 > **Visual walkthrough.** For an illustrated, plain-language version of the flows
-> below — identity exchange, the handshake, the ratchet, and each transport —
+> below — identity exchange, opening a chat, message keys, and each transport —
 > see [How Pigeon Works](HOW_IT_WORKS.md). Its accessible SVG flow diagrams show
 > what each party's keys do and what a relay can and cannot see.
 
@@ -76,16 +77,16 @@ device; there is nothing to register with a central Pigeon service.
 │   moves opaque ciphertext only · runs concurrently│
 ├──────────────────────────────────────────────┤
 │ pigeon-core (Rust, via PigeonFFI XCFramework)    │
-│   Olm session establishment + Double Ratchet     │
-│   (vodozemac) · identity binding on top           │
+│   MLS suite 0x0051 (OpenMLS) for 1:1 and group   │
+│   chats · root binding in every leaf             │
 ├──────────────────────────────────────────────┤
 │ Identity (app)  Ed25519 key in Keychain,         │
 │                 fingerprint, safety number       │
 └──────────────────────────────────────────────┘
 ```
 
-End-to-end encryption is performed by the two conversation endpoints (the Olm
-sessions in `pigeon-core`). The mesh layer relays opaque ciphertext;
+End-to-end encryption is performed by the conversation endpoints (the MLS
+groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
 **relays learn routing/metadata but never plaintext.**
 
 ---
@@ -115,7 +116,7 @@ sessions in `pigeon-core`). The mesh layer relays opaque ciphertext;
   acking the relay. Spooled entries are the relay's opaque ciphertext; their
   only new at-rest exposure is the sender/recipient identity keys in the
   session-envelope header, which the relay already sees. The extension never
-  decrypts or touches Olm state; the app drains the spool through the live
+  decrypts or touches core or MLS state; the app drains the spool through the live
   inbound path after the vault is unlocked and deletes an entry only once the
   core has durably consumed it. Plaintext and history stay behind the
   biometric-gated vault regardless of this setting. Locked startup is
@@ -131,12 +132,18 @@ sessions in `pigeon-core`). The mesh layer relays opaque ciphertext;
 - The public key's **SHA-256 fingerprint** is the device's address/handle.
 - Public identities are exchanged **in person via QR code** or remotely as a
   `https://pigeonwire.app/contact` link containing the same public ContactCard. A remotely
-  imported card is explicitly marked **not verified in person**. From a pair of
-  public keys we derive a **60-digit safety number** (order-independent, 5200
-  rounds of domain-separated iterated hashing under the versioned context
-  `Pigeon.SafetyNumber.v1`) that users compare over a trusted channel to detect
-  MITM. Bumping that context version changes every safety number, so contacts
-  must re-compare in person.
+  imported card is explicitly marked **not verified in person**. The card is
+  version 4: the owner's 48-byte **member id** (SHA-384 of
+  `"pigeon.mls.member-id.v1"` and the ML-DSA-65 root key), their 32-byte relay
+  mailbox address, a name of up to 64 bytes, and up to four relay URLs, at most
+  600 bytes. It is unsigned (§5.7). A version 1 to 3 card is refused with
+  `Error::LegacyContactCard`.
+- From the two member ids the core derives a **60-digit safety number**. Each
+  side's 30 digits come from its member id, iterated 5,200 times through
+  SHA-512 under `pigeon.safety-number.v2`, and the halves are ordered by member
+  id, so both phones show the same number. Users compare it over a trusted
+  channel to detect MITM. Bumping that context version changes every safety
+  number, so contacts must re-compare in person.
 - **Identity reset** generates a fresh key, irreversibly invalidating all
   existing trust relationships. This is, and must remain, user-visible.
 - A reinstall that loses the app container but retains the Keychain identity
@@ -159,77 +166,97 @@ sessions in `pigeon-core`). The mesh layer relays opaque ciphertext;
   transaction or link resubscription; a corrupt record blocks restore. The
   record is removed before the old session may resume after cancellation.
 
-> **Identity ↔ Olm-key binding:** Olm authenticates a session by its
-> **Curve25519** identity key, while Pigeon's *identity* is **Ed25519**. These are
-> bound via `IdentityBundle` — the Curve25519 identity key is signed by the
-> Ed25519 identity, and the signed bundle is carried by the QR/contact-link
-> payload. At establishment, the session's reported peer identity is checked
-> against the imported bundle, so comparing safety numbers authenticates the
-> encrypted channel. (Still in scope for the overall audit.) See
+> **Identity ↔ chat binding:** a 1:1 chat is a two-member MLS group. Each side
+> accepts the other's MLS leaf only if the leaf's root key hashes to the member
+> id it holds for that contact. The safety number is derived from those member
+> ids, so comparing it authenticates the encrypted chat (§5.2). (Still in scope
+> for the overall audit.) See
 > [Audit Readiness](SECURITY_REVIEW.md#audit-readiness-pre-audit-notes).
 
 ---
 
 ## 5. Cryptographic Design
 
-The pairwise messaging protocol is **Olm**, provided by the audited
-[`vodozemac`](https://github.com/matrix-org/vodozemac) Rust crate and reached
-from the app through the `pigeon-core` / `PigeonFFI` XCFramework. Pigeon does
-**not** implement the ratchet, session establishment, or any primitive
-algorithm; it adds exactly one piece of protocol trust on top of Olm — the
-identity binding — and otherwise drives Olm's account/session API. App-side
-identity signing and at-rest storage use Apple **CryptoKit**.
+Every chat, 1:1 or group, is an **MLS 1.0 (RFC 9420)** group run by OpenMLS
+inside `pigeon-core` on suite `0x0051`
+(`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`). A 1:1 chat is a group of exactly
+two members. Pigeon does **not** implement the key schedule, the ratchet, or
+any primitive. It adds the root binding in each leaf (§5.2) and the rules for
+opening and replacing a 1:1 chat (§5.7). App-side at-rest storage uses Apple
+**CryptoKit**. The decision and its alternatives are in
+[ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
 
 ### 5.1 Primitives
-Olm's cipher suite, as implemented by `vodozemac`:
-- **X25519 (Curve25519)** ECDH for session establishment and the Double Ratchet's
-  DH steps.
-- **HKDF-SHA256** for root/chain key derivation.
-- **HMAC-SHA256** for chain-key advancement and message authentication.
-- **AES-256-CBC** for message encryption (Encrypt-then-MAC with HMAC-SHA256).
+Suite `0x0051`, as used by OpenMLS:
+- **ML-KEM-768** (FIPS 203) for HPKE: Welcome secrets, commit path secrets, and
+  invite mailboxes.
+- **ML-DSA-65** (FIPS 204) for KeyPackage, leaf, commit, and root signatures.
+- **HKDF-SHA384** for the MLS key schedule and HPKE.
+- **AES-256-GCM** for message encryption.
+
+Pigeon's own hashes:
+- **SHA-384** for the member id (§5.2).
+- **SHA-256** for relay mailbox addresses (§6.1).
+- **SHA-512** for the safety number (§4).
 
 App-side, via CryptoKit:
-- **Ed25519** signatures for the identity binding and relay-challenge auth.
+- **Ed25519** signatures for relay-challenge auth.
 - **AES-256-GCM** for at-rest storage (`SecretBox`).
-- **SHA-256 / SHA-512** for fingerprints and safety-number derivation.
+- **SHA-256** for fingerprints.
 
-### 5.2 Identity binding (`pigeon-core` `identity.rs`)
-Olm authenticates sessions by **Curve25519** keys, but does not by itself tie a
-peer's Curve25519 identity key to a stable, human-verifiable identity. Pigeon's
-root of trust is a long-term **Ed25519** identity key (the safety-number root).
-That identity key **signs Olm's Curve25519 identity key**, producing the
-`IdentityBundle` carried in the QR card. Verifying a peer's safety number
-therefore authenticates the whole channel. The Ed25519 identity is independent of
-the Olm account, so re-pickling or rotating Olm keys never churns safety numbers.
+### 5.2 Identity binding
+A contact is named by its **member id**: SHA-384 of `"pigeon.mls.member-id.v1"`
+and the member's 1,952-byte ML-DSA-65 root key, 48 bytes. Each MLS leaf carries
+extension `0xf002`, which holds the root key and the root's signature over the
+leaf signature key. In a 1:1 chat the extension also names the member id of the
+one peer the leaf was issued for, and the issuer's clock in milliseconds. The
+leaf signs the extension.
 
-### 5.3 Sessions & the Double Ratchet (Olm)
-- Each device owns one Olm **account** (its Curve25519 identity key, a pool of
-  one-time keys, and a fallback key). Each conversation is one Olm **session**.
-- The session provides **forward secrecy**, **post-compromise security**, and
-  **out-of-order / skipped-message** tolerance — all from vodozemac's Double
-  Ratchet, essential over a lossy BLE mesh.
-- `pigeon-core`'s `Session` wraps the Olm session only to enforce the identity
-  binding at establishment and to report the peer's verified Ed25519 key for the
-  safety-number check; after that, encrypt/decrypt are straight Olm.
+A client accepts a peer's leaf only if its root key hashes to the member id the
+client holds for that contact, and only if the leaf names this client as its
+peer. The safety number is derived from the two member ids (§4), so comparing it
+authenticates the chat. Group leaves use the same binding; see
+[ADR 0003](adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
+
+### 5.3 1:1 chats
+- A 1:1 chat is one OpenMLS group with two leaves. The card owner creates it
+  with one Add commit and sends the other side the Welcome. Neither side
+  commits after that, so the chat stays in its first epoch.
+- Each message key comes from the MLS secret tree and is deleted after use, so
+  a later compromise does not expose earlier messages. A receiver keeps keys for
+  up to 64 earlier messages per sender, for out-of-order delivery over mesh and
+  relay, and refuses a message more than 1,000 ahead. A message whose key was
+  already used fails to decrypt, so a replayed message is refused.
+- **No post-compromise healing inside a chat.** The chat never commits after
+  it is created, so an attacker who copies a device's chat state can read later
+  messages in that chat until the chat is replaced (§5.7).
+- The sender of a chat message is inside the encryption. The envelope names only
+  the group id in the clear.
 
 ### 5.4 Wire format
-All bundles and messages use the shared **`pigeon.wire.v1`** Protocol Buffer
-schemas under `proto/pigeon/wire/v1/`, encoded identically by the
-Rust core and the Swift app. An Olm message crosses the wire as
-`pigeon.wire.v1.OlmMessage` (its type tag + ciphertext); first contact crosses as
-`pigeon.wire.v1.Initiation` (the initiator's identity bundle + the first Olm
-pre-key message).
+All cards, envelopes, and payloads use the shared **`pigeon.wire.v1`** Protocol
+Buffer schemas under `proto/pigeon/wire/v1/`, encoded identically by the Rust
+core and the Swift app. A 1:1 chat crosses the wire as
+`pigeon.wire.v1.PairwiseEnvelope`, which carries one of:
+- a `PairwiseKeyPackage`: a TLS-encoded KeyPackage and the sender's relay URLs,
+  which are unauthenticated routing hints;
+- a Welcome, as a TLS-encoded `MLSMessage`;
+- a chat message, as a TLS-encoded `MLSMessage` holding a `PrivateMessage`.
 
-### 5.5 Why Olm/vodozemac
-- **Audited ratchet and primitives.** `vodozemac` is a focused, audited Rust
-  implementation of Olm/Megolm, so the ratchet and session establishment are not
-  Pigeon's own code to get right. This does **not** remove the need for an
-  external audit of Pigeon's *use* of it (§Audit Readiness).
+The plaintext of a chat message is `PairwisePayload`. On the first message of a
+message request it also carries the sender's card. Measured sizes: card 132 B,
+KeyPackage envelope 16,400 B, Welcome 28,501 B, first message 3,572 B, and a
+later message 3,450 B.
+
+### 5.5 Why MLS for 1:1 chats
+- **One protocol, post-quantum.** Every asymmetric primitive Pigeon controls is
+  post-quantum ([ADR 0002](adr/0002-post-quantum-only-asymmetric-cryptography.md)).
+  Running 1:1 chats on the same MLS suite as groups means one protocol, one
+  binding, and one set of checks to review.
 - **Cross-platform core.** A Rust core can back future non-Apple clients without
   re-implementing the protocol per platform.
-- **Async-first.** Olm establishes from published prekeys without an interactive
-  round trip — a natural fit for a mesh/relay network where peers are often
-  offline (§5.7).
+- **Cost.** First contact needs the card owner online once, for one round trip
+  (§5.7), and a message is about 3.4 KB.
 - **License:** the reusable messaging-core, mesh, and relay packages should
   remain open and copyleft, not source-visible-but-closable.
   **`pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, and `pigeon-relay` are
@@ -242,71 +269,76 @@ pre-key message).
 
 ### 5.6 Constant-time comparisons & key handling
 
-Secret comparisons happen inside vetted code. Olm tag verification and the
-ratchet live in `vodozemac`; Ed25519 signature checks (the identity binding and
-prekey signatures) run in `ed25519-dalek` (Rust core) and CryptoKit (app). The
-one authentication decision Pigeon makes in its own code — that a session's
-reported peer identity equals the verified contact's identity key — is a
-comparison of **public** Ed25519 keys, so it is defense-in-depth rather than a
+Secret comparisons happen inside vetted code. AEAD tag checks and the key
+schedule live in OpenMLS and its RustCrypto provider. ML-DSA-65 verification
+runs in the `ml-dsa` crate (Rust core) and CryptoKit (app). The one
+authentication decision Pigeon makes in its own code is that a leaf's root key
+hashes to the expected member id and that the leaf names this client. Both are
+**public** values, so the check is defense in depth rather than a
 confidentiality-critical secret comparison.
 
-Secret key material (the Olm account, session state, message and chain keys) is
-owned and zeroized by `vodozemac`. Pigeon's own secret handling is limited to the
-32-byte Ed25519 identity seed (Keychain) and the sealed Olm account pickle
-(vault); it does not keep ratchet state in long-lived app buffers.
+MLS secret state (epoch secrets, message keys, and KeyPackage private keys)
+lives in the OpenMLS storage inside the sealed core checkpoint. OpenMLS deletes
+a KeyPackage's private key when its Welcome is joined, and the core deletes a
+chat's group and keys when the chat is replaced or the contact removed. Pigeon's
+own secret handling is limited to the root identity seed (Keychain) and the
+sealed core checkpoint (vault).
 
-### 5.7 Async first contact — Olm prekeys
+### 5.7 First contact — KeyPackage and Welcome
 
-Olm is **async-first**: a sender can open a session and send a first message to a
-peer who is offline, using prekeys the recipient published ahead of time (in its
-QR card, or via mesh/relay). There is no interactive handshake to complete; the
-normal Double Ratchet (§5.3) takes over once the peer replies.
+Alice scans Bob's card. The card cannot carry a KeyPackage or the 1,952-byte root
+key, so the chat takes one round trip:
 
-**Reuse of existing trust.** No new root of trust is introduced. The recipient's
-identity bundle (§5.2) is reused verbatim, and every published prekey is signed
-by the same Ed25519 identity, so verifying a peer's safety number authenticates
-first contact too. The recipient publishes:
-- a **signed fallback prekey** — a long-lived Curve25519 prekey, signed by the
-  identity key, always available; and
-- a pool of **one-time prekeys (OPKs)** — likewise signed, each consumed once.
+1. Alice's core issues a KeyPackage whose leaf names Bob's member id as its only
+   peer. It sends the KeyPackage to Bob's mailbox address over the relay or the
+   mesh, with her relay URLs. Anything Alice writes before the Welcome waits in
+   her checkpoint.
+2. Bob's core checks that the leaf names him, creates the two-member group, and
+   replies with the Welcome to Alice's mailbox.
+3. If Alice is not Bob's contact, she becomes an incoming message request. At
+   most 50 requests are held. Bob's device still answers with the Welcome. Her
+   first message must carry her card inside the encryption, and Bob's core
+   checks that the card names the authenticated sender.
+4. Alice accepts the Welcome only for her outstanding KeyPackage, only if Bob's
+   leaf root key hashes to the member id she scanned, and only if his leaf names
+   her as peer. Her queued messages then go out.
 
-`pigeon-core` verifies the identity binding *and* the prekey signature before any
-session is opened, so a relay or mesh forwarder cannot substitute a key.
+If both sides send a KeyPackage and neither has a chat, the side with the lower
+member id creates the chat. The other side waits for its Welcome.
 
-**Establishment.** The initiator runs Olm's outbound session against the
-recipient's identity + prekey and encrypts the first plaintext into an Olm
-**pre-key message**, sent as a `pigeon.wire.v1.Initiation` (its identity bundle +
-that pre-key message). Until the recipient replies, every later message is also
-a pre-key message for the same session. The recipient opens the inbound session
-from whichever of these arrives first, so a lost or reordered first message does
-not strand the chat. When the identity bundle is absent, the Curve25519 key comes
-from the sender's signed control prekey (registered, or from a verified contact
-card), and Olm rejects a pre-key message sent from any other key.
+**Attacker model.**
+- **The relay learns who starts a chat with whom.** A KeyPackage holds the
+  sender's root key and travels with the sender's relay URLs, both in the clear,
+  to the recipient's mailbox address. A relay or mesh forwarder can link that
+  root key to that mailbox. Welcomes and chat messages name only a group id.
+- **The card is unsigned.** A signature would be 3,309 bytes and checkable only
+  with the root key, which the card cannot hold. The member id is the
+  commitment. Changing a card's mailbox address or relay URLs only stops the
+  chat from opening, because Alice accepts only a Welcome whose creator hashes to
+  the scanned member id. Changing the member id makes it a different person's
+  card, the same as handing Alice someone else's card, and the safety number
+  shows it.
+- **A stranger learns that a device is online.** Bob's device answers any
+  KeyPackage that names him with a 28 KB Welcome, up to the 50-request cap.
 
-**Tradeoffs (deliberate, inherent to Olm).**
-- **Replay.** A one-time prekey makes first contact single-use: once consumed the
-  recipient cannot re-derive the same inbound session, so a replayed initiation
-  fails. When the OPK pool is exhausted Olm falls back to the **fallback key**,
-  which Olm deliberately permits reusing. `pigeon-core` therefore routes each
-  pre-key message to the stored session whose Olm session id it carries; there
-  a replay fails as a spent message key and never opens a second session. A
-  pre-key message that matches no session is handled by whether the peer has
-  a confirmed session (one that has received a message). Without one, at most
-  two sessions exist per peer (our own plus the peer's crossing first message).
-  With one, the peer lost its side (it removed and re-added us, or lost its
-  state), so the new session replaces the old ones. The core records the id of
-  every session it drops, on replacement or contact removal, and refuses any
-  pre-key message carrying one, so a replay cannot bring an old session back.
-  See [ADR 0001](adr/0001-fresh-pairwise-session-replaces-a-confirmed-one.md).
-  Pigeon replenishes OPKs and rotates the fallback key when next online.
-- **Exhaustion / availability.** Olm uses the fallback key rather than refusing
-  first contact when OPKs run out — availability chosen over denying delivery.
-- **Weaker forward secrecy at rest until the first reply.** Until the recipient
-  replies and the ratchet performs its first DH step, secrecy rests on the
-  long-lived fallback key (or the consumed OPK). This is inherent to async setup
-  and is why fallback rotation + OPK consumption matter.
-- **No forward secrecy for the prekey-publication metadata** itself; prekeys are
-  public by construction.
+**Replay and replacement.**
+- Each contact records the newest issue time seen from the peer, from their
+  KeyPackage or their leaf in the chat. A KeyPackage opens or replaces a chat
+  only if its issue time is strictly newer. On replacement, the old group and
+  its keys are deleted.
+- Removing a contact keeps that issue time in a list of the last 1,024 removed
+  peers. A replayed KeyPackage therefore never replaces a live chat and never
+  reopens a chat removed within the last 1,024 removals.
+- A Welcome is accepted only for this client's outstanding KeyPackage, whose
+  private key OpenMLS deletes on joining. A replayed Welcome is refused, and so
+  is a crossing KeyPackage that arrives after its Welcome.
+- Removing and re-adding a contact on either side, or losing local state, sends
+  a fresh KeyPackage, and the other side replaces the chat on its own. Messages
+  sent on the old chat in the meantime are lost.
+- **Clock caveat.** Replacement needs the peer's clock to move forward. If a
+  device's clock moves back, a re-add from that device is refused until its
+  clock passes the recorded time. That costs availability, not confidentiality
+  or authenticity.
 
 ### 5.8 Group chats — MLS
 
@@ -356,8 +388,8 @@ commits. Coordinator receipts are ML-DSA-65-signed and bound into the group poli
 The coordinator is untrusted for confidentiality and authorization: clients
 validate receipts, MLS commits, and policy transitions. A malicious coordinator
 can delay, drop, replay, or withhold progress, but should not be able to forge a
-valid transition or decrypt content. Pairwise Olm control messages carry join
-requests, join material, and welcomes before a new member can authenticate to
+valid transition or decrypt content. Control messages inside the members' 1:1
+chats carry join requests, join material, and welcomes before a new member can authenticate to
 the group mailbox. They also carry a member's signed leave proposal to current
 admins, allowing any online admin to commit the leave without owner availability.
 The core rejects signed addressed controls received outside their
@@ -419,12 +451,10 @@ once.
 - **Mesh:** packet format with TTL, duplicate-suppression (seen-cache), and
   **store-and-forward** relaying so messages hop toward out-of-range peers.
   Relays handle ciphertext only.
-- **Session establishment is async-first:** Olm establishes a session from the
-  recipient's published prekeys (signed prekey + a one-time prekey carried in the
-  QR card/contact link or shared over mesh/relay), so the first encrypted message
-  can be sent without the recipient being online. There is no interactive handshake. The
-  prekey path has its own replay/exhaustion considerations, handled inside Olm's
-  one-time-key accounting (see §5.7).
+- **Opening a 1:1 chat takes one round trip.** The sender's KeyPackage and the
+  card owner's Welcome can each travel over mesh or relay. Messages written
+  before the Welcome arrives wait in the sender's checkpoint, so the card owner
+  must be online once before the first message is delivered (see §5.7).
 
 ### 6.1 Relay transport (remote delivery) — on by default, user-controllable
 
@@ -451,15 +481,12 @@ Pigeon keeps the trust cost minimal:
   sender deposits only on *that recipient's* relays. Independent relays, chosen
   per user, like email or Nostr relays — no single central party, no
   server-to-server protocol.
-- **Relay URLs in the card are signed delivery hints.** The identity bundle signs
-  the identity ↔ Olm Curve25519 binding; the relay URL list is signed separately
-  by the same Ed25519 identity key so cards remain parseable and `pigeon-core`
-  stays identity-agnostic about transport. A scanner only honors relay URLs if
-  that URL signature verifies. A wrong or malicious relay can observe that
-  ciphertext for a key exists, or drop it (a DoS), but it cannot read content or
-  affect trust, which live in the signed bundle and the ratchet. Reading a
-  mailbox still requires proving ownership of its key (a signed challenge), so a
-  relay cannot hand your mailbox to anyone else.
+- **Relay URLs are unauthenticated delivery hints.** The card's relay list is
+  unsigned (§5.7), and so is the list that travels with a KeyPackage. A wrong
+  or malicious relay can observe that ciphertext for a mailbox exists, or drop
+  it (a DoS), but it cannot read content or affect trust, which rest on the
+  member id and MLS. Reading a mailbox still requires proving ownership of its
+  key (a signed challenge), so a relay cannot hand your mailbox to anyone else.
 - **Mailbox addresses are key digests.** A pairwise or invite mailbox address is
   `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
   relay and mesh addressing keep their size while keys grow to 1,952 bytes. To
@@ -495,10 +522,12 @@ Pigeon keeps the trust cost minimal:
   The retained state grows over time, so it needs a disk budget.
 - **Invite inboxes hide who is joining.** A group invite link names a
   pseudonymous inbox key, not an admin's identity. The joiner encrypts its
-  request from a throwaway Olm account, with its root-signed intent inside the
-  ciphertext, so the relay sees neither party's root identity. The relay stores
-  the request durably until an admin acknowledges it and cannot approve a join.
-  Invite inboxes never register push tokens, so the relay cannot link a public
+  request with HPKE (ML-KEM-768, HKDF-SHA384, AES-256-GCM) to the inbox's
+  ML-KEM-768 key, with its root-signed intent inside the ciphertext, so the
+  relay sees neither party's root identity. Join material and the admin's reply
+  are sealed the same way, each under its own HPKE info string, with the ticket
+  digest as associated data. The relay stores the request durably until an
+  admin acknowledges it and cannot approve a join. Invite inboxes never register push tokens, so the relay cannot link a public
   invite address to a device. Revocation and use limits are enforced by the
   issuing admin's app. A malicious current admin can already add anyone, so a
   link adds no protection against one; current members still verify every MLS
@@ -516,8 +545,8 @@ Pigeon keeps the trust cost minimal:
 > A relay is **untrusted infrastructure**. Compromising or operating one yields
 > metadata and the ability to drop/delay/replay ciphertext (a denial-of-service
 > and traffic-analysis position), but **never plaintext, impersonation, or a
-> trusted session** — those are gated by the identity ↔ Olm Curve25519 binding
-> and the Olm message authentication, which the relay cannot forge.
+> trusted session** — those are gated by the member-id check on each MLS leaf
+> and by MLS message authentication, which the relay cannot forge.
 
 #### Push wake-up (APNs) — official relay only, on by default
 

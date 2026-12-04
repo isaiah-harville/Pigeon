@@ -48,50 +48,6 @@ final class PigeonMLDSAInteropTests: XCTestCase {
     }
   }
 
-  private func identityBundle(
-    key: MLDSA65.PrivateKey, signedDomain: String = "Pigeon.IdentityBinding.v1"
-  ) throws -> Pigeon_Wire_V1_IdentityBundle {
-    let curveKey = Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation
-    var bundle = Pigeon_Wire_V1_IdentityBundle()
-    bundle.identityKey = key.publicKey.rawRepresentation
-    bundle.curveIdentityKey = curveKey
-    bundle.bindingSignature = try key.signature(for: Data(signedDomain.utf8) + curveKey)
-    return bundle
-  }
-
-  func testRustVerifiesACryptoKitSignature() throws {
-    let key = try MLDSA65.PrivateKey()
-    let bundle = try identityBundle(key: key)
-
-    let parsed = try parseIdentityBundle(encoded: try bundle.serializedData())
-
-    XCTAssertEqual(parsed.identityKey, key.publicKey.rawRepresentation)
-    XCTAssertEqual(parsed.identityKey.count, pigeonSigningPublicKeyBytes)
-    XCTAssertEqual(bundle.bindingSignature.count, pigeonSignatureBytes)
-  }
-
-  func testRustRejectsACryptoKitSignatureFromAnotherDomainOrKey() throws {
-    let key = try MLDSA65.PrivateKey()
-    let wrongDomain = try identityBundle(key: key, signedDomain: "Pigeon.Prekey.v1")
-    XCTAssertThrowsError(try parseIdentityBundle(encoded: try wrongDomain.serializedData())) {
-      XCTAssertEqual($0 as? PigeonError, .InvalidSignature)
-    }
-
-    var wrongKey = try identityBundle(key: key)
-    wrongKey.identityKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
-    XCTAssertThrowsError(try parseIdentityBundle(encoded: try wrongKey.serializedData())) {
-      XCTAssertEqual($0 as? PigeonError, .InvalidSignature)
-    }
-
-    var classicalKey = try identityBundle(key: key)
-    classicalKey.identityKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
-    XCTAssertThrowsError(try parseIdentityBundle(encoded: try classicalKey.serializedData()))
-
-    var truncated = try identityBundle(key: key)
-    truncated.bindingSignature.removeLast()
-    XCTAssertThrowsError(try parseIdentityBundle(encoded: try truncated.serializedData()))
-  }
-
   func testCryptoKitVerifiesARustSignature() throws {
     let client = try PigeonCoreClient(identity: Identity(), store: Store())
     _ = try client.execute(

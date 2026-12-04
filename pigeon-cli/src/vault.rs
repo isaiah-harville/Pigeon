@@ -4,8 +4,8 @@
 //! Passphrase-sealed local storage for the terminal client.
 //!
 //! A terminal machine has no Keychain or Secure Enclave, so every secret the
-//! client keeps (the ML-DSA-65 identity seed, the core checkpoint that holds the
-//! Olm ratchets, and the message history) is sealed with XChaCha20-Poly1305
+//! client keeps (the ML-DSA-65 identity seeds, the core checkpoint that holds the
+//! MLS chat state, and the message history) is sealed with XChaCha20-Poly1305
 //! under a 32-byte key stretched from the user's passphrase with Argon2id. Only
 //! the KDF parameters and salt are stored in the clear.
 //!

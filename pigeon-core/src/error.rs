@@ -1,7 +1,5 @@
 use core::fmt;
 
-use vodozemac::olm::{DecryptionError, EncryptionError, SessionCreationError};
-
 use crate::group::PolicyError;
 use crate::identity::IdentityError;
 use crate::storage::StorageError;
@@ -12,19 +10,17 @@ use crate::storage::StorageError;
 /// hard stop.
 #[derive(Debug)]
 pub enum Error {
-    /// A key (Ed25519 identity or Curve25519) was not a valid point/length.
+    /// A key was the wrong length or not a valid encoding, or names no
+    /// known contact or group.
     InvalidKey,
-    /// An identity-binding or prekey signature did not verify under the
-    /// advertised identity key.
+    /// A signature or binding did not verify, or an authenticated object was
+    /// refused (a replay, the wrong peer, or a state transition not allowed).
     InvalidSignature,
-    /// A bundle's byte encoding was the wrong length or otherwise malformed.
+    /// An encoding was the wrong length or otherwise malformed.
     MalformedBundle,
-    /// Inbound establishment was handed an Olm message that was not a pre-key
-    /// message (only a pre-key message can start a session).
-    NotAPreKeyMessage,
-    /// The OS entropy source failed while generating the identity key.
+    /// The OS entropy source failed while generating key material.
     Entropy,
-    /// Persisted pairwise state could not be serialized or decoded.
+    /// Persisted state could not be serialized or decoded.
     Serialization,
     /// An input exceeded a named, pre-cryptographic resource limit.
     ResourceLimit(&'static str),
@@ -43,12 +39,12 @@ pub enum Error {
     GroupPolicy(PolicyError),
     /// OpenMLS rejected an operation or persisted group state.
     Mls(&'static str),
-    /// Olm could not create the session (e.g. a stale/consumed one-time key).
-    SessionCreation(SessionCreationError),
-    /// Olm encryption failed.
-    Encryption(EncryptionError),
-    /// Olm decryption/authentication failed (tampering, wrong key, or replay).
-    Decryption(DecryptionError),
+    /// A sealed invite payload or chat message did not open: wrong key,
+    /// wrong context, a replay, or a tampered ciphertext.
+    Decryption,
+    /// A contact card from before post-quantum Pigeon (versions 1 to 3). The
+    /// contact has to share a new card.
+    LegacyContactCard,
 }
 
 impl fmt::Display for Error {
@@ -57,9 +53,8 @@ impl fmt::Display for Error {
             Error::InvalidKey => write!(f, "invalid key"),
             Error::InvalidSignature => write!(f, "signature did not verify"),
             Error::MalformedBundle => write!(f, "malformed bundle encoding"),
-            Error::NotAPreKeyMessage => write!(f, "expected an Olm pre-key message"),
             Error::Entropy => write!(f, "OS entropy source failed"),
-            Error::Serialization => write!(f, "pairwise state serialization failed"),
+            Error::Serialization => write!(f, "state serialization failed"),
             Error::ResourceLimit(name) => write!(f, "resource limit exceeded: {name}"),
             Error::FutureEpochBufferFull => write!(f, "future group epoch buffer is full"),
             Error::UnsupportedVersion { kind, version } => {
@@ -73,9 +68,11 @@ impl fmt::Display for Error {
             Error::Identity(error) => write!(f, "secure identity failed: {error}"),
             Error::GroupPolicy(error) => write!(f, "{error}"),
             Error::Mls(operation) => write!(f, "MLS operation failed: {operation}"),
-            Error::SessionCreation(e) => write!(f, "session creation failed: {e}"),
-            Error::Encryption(e) => write!(f, "encryption failed: {e}"),
-            Error::Decryption(e) => write!(f, "decryption failed: {e}"),
+            Error::Decryption => write!(f, "ciphertext did not authenticate"),
+            Error::LegacyContactCard => write!(
+                f,
+                "this contact card is from an older Pigeon; ask the contact to share their card again"
+            ),
         }
     }
 }
@@ -83,9 +80,6 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Error::SessionCreation(e) => Some(e),
-            Error::Encryption(e) => Some(e),
-            Error::Decryption(e) => Some(e),
             Error::Persistence(error) => Some(error),
             Error::Identity(error) => Some(error),
             Error::GroupPolicy(error) => Some(error),
@@ -109,23 +103,5 @@ impl From<IdentityError> for Error {
 impl From<PolicyError> for Error {
     fn from(error: PolicyError) -> Self {
         Self::GroupPolicy(error)
-    }
-}
-
-impl From<SessionCreationError> for Error {
-    fn from(e: SessionCreationError) -> Self {
-        Error::SessionCreation(e)
-    }
-}
-
-impl From<EncryptionError> for Error {
-    fn from(e: EncryptionError) -> Self {
-        Error::Encryption(e)
-    }
-}
-
-impl From<DecryptionError> for Error {
-    fn from(e: DecryptionError) -> Self {
-        Error::Decryption(e)
     }
 }

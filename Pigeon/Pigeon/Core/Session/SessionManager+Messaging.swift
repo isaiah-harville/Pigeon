@@ -6,7 +6,9 @@ extension SessionManager {
   func handleInbound(_ data: Data, channel: TransportChannel) -> TransportMessageDisposition {
     guard let envelope = try? SessionEnvelope(decoding: data) else { return .consumed }
     if envelope.type == .groupMls { return .consumed }
-    guard envelope.recipient == myID else { return .consumed }
+    guard envelope.recipient == myID || envelope.recipient == myMailboxAddress else {
+      return .consumed
+    }
     guard isUnlocked else {
       bufferWhileLocked(data, channel: channel)
       return .retryAfterRestart
