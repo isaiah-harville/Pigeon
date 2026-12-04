@@ -1,0 +1,183 @@
+mod common;
+
+use common::fixtures::{create_anchored_group, create_group_with_dave};
+use common::{
+    apply_candidate, coordinator_candidate, coordinator_submission, event, receipt_hash,
+    sequence_submission, snapshot,
+};
+use pigeon_core::{ClientCommand, GroupMutationCandidate, wire_proto};
+
+#[test]
+fn snapshot_exposes_durable_coordinator_cursor() {
+    let anchored = create_anchored_group();
+    let snapshot = snapshot(&anchored.owner);
+
+    assert_eq!(snapshot.groups.len(), 1);
+    assert_eq!(snapshot.groups[0].coordinator_sequence, 1);
+}
+
+#[test]
+fn invalid_coordinator_entry_is_consumed_before_a_later_valid_commit() {
+    let anchored = create_anchored_group();
+    let mut owner = anchored.owner;
+    let staged = owner
+        .execute(
+            ClientCommand::rename_group("stage-valid-rename", anchored.group_id, "Swifts").unwrap(),
+        )
+        .unwrap();
+    let valid_submission = coordinator_submission(&staged);
+    let mut invalid_submission = valid_submission.clone();
+    invalid_submission.candidate = vec![0xff, 0x00, 0x01];
+    let invalid = coordinator_candidate(
+        &invalid_submission,
+        2,
+        anchored.receipt_head,
+        anchored.coordination_id,
+    );
+    let invalid_receipt_head = receipt_hash(&invalid);
+
+    let rejected = apply_candidate(&mut owner, "consume-invalid", invalid);
+    assert_eq!(rejected.events.len(), 1);
+    assert!(matches!(
+        event(&rejected, 0).body,
+        Some(wire_proto::app_event::Body::GroupSecurityWarning(_))
+    ));
+    let after_invalid = snapshot(&owner);
+    assert_eq!(after_invalid.groups[0].coordinator_sequence, 2);
+    assert_eq!(after_invalid.groups[0].name, "Friends");
+
+    let valid = coordinator_candidate(
+        &valid_submission,
+        3,
+        invalid_receipt_head,
+        anchored.coordination_id,
+    );
+    apply_candidate(&mut owner, "merge-valid-after-invalid", valid);
+    let merged = snapshot(&owner);
+    assert_eq!(merged.groups[0].coordinator_sequence, 3);
+    assert_eq!(merged.groups[0].name, "Swifts");
+}
+
+#[test]
+fn coordinator_equivocation_is_durably_frozen_and_reported() {
+    let anchored = create_anchored_group();
+    let mut client = anchored.owner;
+    let fork_submission = wire_proto::GroupCoordinatorSubmission {
+        version: 1,
+        claimed_base_epoch: 0,
+        candidate: GroupMutationCandidate::new(Vec::new(), b"conflicting commit".to_vec())
+            .unwrap()
+            .encode(),
+    };
+    let fork = coordinator_candidate(&fork_submission, 1, [0; 32], anchored.coordination_id);
+    let generation = client.checkpoint_generation();
+
+    let frozen = apply_candidate(&mut client, "observe-fork", fork);
+
+    assert_eq!(frozen.checkpoint_generation, generation + 1);
+    assert_eq!(frozen.events.len(), 1);
+    assert!(frozen.outbound.is_empty());
+    let wire_proto::app_event::Body::GroupSecurityWarning(warning) =
+        event(&frozen, 0).body.unwrap()
+    else {
+        panic!("expected coordinator security warning");
+    };
+    assert_eq!(warning.code, 1);
+    assert_eq!(warning.epoch, 1);
+
+    assert!(
+        client
+            .execute(
+                ClientCommand::apply_group_coordinator_candidate(
+                    "candidate-after-fork",
+                    anchored.initial_candidate,
+                )
+                .unwrap(),
+            )
+            .is_err()
+    );
+    assert_eq!(client.checkpoint_generation(), generation + 1);
+}
+
+#[test]
+fn non_admin_policy_event_waits_for_replacement_relay_authentication() {
+    let group = create_group_with_dave();
+    let mut owner = group.owner;
+    let mut dave = group.dave;
+
+    let staged = owner
+        .execute(ClientCommand::rename_group("rename", group.group_id, "Renamed").unwrap())
+        .unwrap();
+    let canonical = sequence_submission(&staged, 3, group.receipt_head, group.coordination_id);
+
+    apply_candidate(&mut owner, "owner-merges-rename", canonical.clone());
+    let observed = apply_candidate(&mut dave, "dave-observes-rename", canonical);
+    assert!(observed.events.is_empty());
+    assert!(observed.outbound.is_empty());
+
+    let capability_id: [u8; 32] = snapshot(&dave).groups[0]
+        .capability_id
+        .as_slice()
+        .try_into()
+        .unwrap();
+    assert!(
+        dave.execute(
+            ClientCommand::confirm_group_relay_authorization(
+                "reject-wrong-relay-generation",
+                group.group_id,
+                [9; 32],
+            )
+            .unwrap(),
+        )
+        .is_err()
+    );
+    let confirmed = dave
+        .execute(
+            ClientCommand::confirm_group_relay_authorization(
+                "confirm-renamed-relay-generation",
+                group.group_id,
+                capability_id,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(confirmed.events.len(), 1);
+    let wire_proto::app_event::Body::GroupPolicyChanged(change) =
+        event(&confirmed, 0).body.unwrap()
+    else {
+        panic!("expected policy event after relay authentication");
+    };
+    assert_eq!(
+        change.kind,
+        wire_proto::GroupPolicyChangeKind::NameChanged as i32
+    );
+    assert_eq!(change.name, "Renamed");
+}
+
+#[test]
+fn relay_challenge_signature_is_bound_to_the_authenticated_group_capability() {
+    let anchored = create_anchored_group();
+    let nonce = [42_u8; 32];
+
+    let signature = anchored
+        .owner
+        .sign_group_relay_challenge(anchored.group_id, nonce)
+        .unwrap();
+
+    let snapshot = snapshot(&anchored.owner);
+    let group = &snapshot.groups[0];
+    let capability_key: [u8; 32] = group.capability_public_key.as_slice().try_into().unwrap();
+    let capability_id: [u8; 32] = group.capability_id.as_slice().try_into().unwrap();
+    let mut transcript = b"pigeon.relay.group.challenge.v2".to_vec();
+    transcript.extend_from_slice(&anchored.coordination_id);
+    transcript.extend_from_slice(&capability_id);
+    transcript.extend_from_slice(&nonce);
+
+    ed25519_dalek::VerifyingKey::from_bytes(&capability_key)
+        .unwrap()
+        .verify_strict(
+            &transcript,
+            &ed25519_dalek::Signature::from_bytes(&signature),
+        )
+        .unwrap();
+}

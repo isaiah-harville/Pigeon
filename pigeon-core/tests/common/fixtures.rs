@@ -254,7 +254,7 @@ pub struct ThreeMemberGroup {
     pub bob_store: TestStore,
 }
 
-/// Peers 21, 22, and 23 in one group, sequenced by coordinator 61, with both Welcomes applied.
+/// Peers 21, 22, and 23 in one group bound to coordinator 61, with both Welcomes applied.
 pub fn three_member_group() -> ThreeMemberGroup {
     let CreatedGroup {
         owner,

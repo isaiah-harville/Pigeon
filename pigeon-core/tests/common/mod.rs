@@ -297,7 +297,6 @@ pub fn coordinator_candidate_signed(
     .encode_to_vec()
 }
 
-/// Sequences the coordinator submission in `output` as entry `sequence` after `prior_receipt_hash`.
 pub fn sequence_submission(
     output: &ClientOutput,
     sequence: u64,
