@@ -55,6 +55,8 @@ The transports run at the same time and carry the same ciphertext:
 ## Common commands
 
 ```sh
+scripts/check.sh         # fmt, clippy, Rust tests, file length
+scripts/check.sh --all   # plus XCFramework, Swift FFI tests, iOS build (macOS)
 cargo test --manifest-path pigeon-core/Cargo.toml
 cargo test --manifest-path pigeon-mesh/Cargo.toml
 cargo test --manifest-path pigeon-ffi/Cargo.toml

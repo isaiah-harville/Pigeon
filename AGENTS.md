@@ -184,8 +184,16 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 
 ## Testing And Verification
 
-Run the narrowest useful command first, then broaden when the change touches
-shared behavior:
+`scripts/check.sh` is the check command. Run it before reporting work done:
+
+```sh
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length
+scripts/check.sh --all   # also the XCFramework, Swift FFI tests, and iOS device build (macOS)
+```
+
+Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
+`pigeon-ffi`, `proto/`, or the app. While iterating, these narrower commands
+are optional:
 
 ```sh
 cargo test --manifest-path pigeon-core/Cargo.toml      # Rust messaging core

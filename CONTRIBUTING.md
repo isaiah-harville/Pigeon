@@ -23,23 +23,23 @@ For package-specific work, also read the package README and CONTRIBUTING file.
 
 ## Local checks
 
-Run the narrowest checks that match your change:
+`scripts/check.sh` runs `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, and
+the 500-line file-length check. On macOS, `--all` also rebuilds the
+XCFramework, runs the Swift FFI tests, and builds the app for a generic iOS
+device:
 
 ```sh
-cargo test --workspace
-bash pigeon-ffi/build-xcframework.sh   # regenerate bindings + XCFramework
-swift test --package-path Pigeon/PigeonFFI
-xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
-uv run --group docs mkdocs build --strict
+scripts/check.sh
+scripts/check.sh --all
 ```
 
-Formatting and linting:
+Docs and Swift style have their own commands:
 
 ```sh
+uv run --group docs mkdocs build --strict
 swiftlint lint --strict
 swift-format lint --recursive --parallel Pigeon
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 ## Security expectations

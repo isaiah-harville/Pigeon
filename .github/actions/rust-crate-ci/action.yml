@@ -1,5 +1,5 @@
 name: Rust workspace package CI
-description: Install Rust, cache the workspace, then run fmt, clippy, tests, and optional docs for one package.
+description: Install the pinned Rust toolchain, cache the workspace, then run fmt, clippy, tests, and optional docs for one package.
 
 inputs:
   package:
@@ -13,9 +13,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: dtolnay/rust-toolchain@stable
-      with:
-        components: clippy, rustfmt
+    - name: Install the pinned toolchain
+      shell: bash
+      run: rustup toolchain install
 
     - uses: Swatinem/rust-cache@v2
       with:
@@ -27,13 +27,13 @@ runs:
 
     - name: Clippy
       shell: bash
-      run: cargo clippy -p "${{ inputs.package }}" --all-targets -- -D warnings
+      run: cargo clippy -p "${{ inputs.package }}" --all-targets --locked -- -D warnings
 
     - name: Test
       shell: bash
-      run: cargo test -p "${{ inputs.package }}"
+      run: cargo test -p "${{ inputs.package }}" --locked
 
     - name: Docs
       if: inputs.docs == 'true'
       shell: bash
-      run: cargo doc -p "${{ inputs.package }}" --no-deps --document-private-items
+      run: cargo doc -p "${{ inputs.package }}" --locked --no-deps --document-private-items

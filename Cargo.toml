@@ -8,6 +8,26 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+rust-version = "1.89"
+
+[workspace.dependencies]
+base64 = "0.22"
+ed25519-dalek = "2"
+futures-util = "0.3"
+getrandom = "0.2"
+hex = "0.4"
+prost = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+tokio = "1"
+zeroize = { version = "1", features = ["zeroize_derive"] }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
 [profile.release]
 # Keep release artifacts small when building from the repository workspace. The
 # relay image also builds this workspace with the root Cargo.lock.

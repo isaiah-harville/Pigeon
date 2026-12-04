@@ -26,5 +26,8 @@ pigeon-mesh = { version = "=0.2.0", path = "../pigeon-mesh" }
 uniffi = { version = "0.31", features = ["cli"] }
 
 [dev-dependencies]
-ed25519-dalek = "2"
-prost = "0.14"
+ed25519-dalek.workspace = true
+prost.workspace = true
+
+[lints]
+workspace = true
