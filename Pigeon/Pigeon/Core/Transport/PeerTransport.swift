@@ -40,7 +40,7 @@ final class PeerTransport: NSObject, Transport {
   private var fragmenter = Fragmenter()
   var reassembly = ReassemblyPool()
   private var sweepTimer: Timer?
-  private var pendingNotifications: [Data] = []
+  private var pendingNotifications: [(bytes: Data, centrals: [CBCentral])] = []
   var didAddService = false
 
   override convenience init() {
@@ -94,21 +94,36 @@ final class PeerTransport: NSObject, Transport {
         message, maxPayloadPerFragment: fragmentPayloadBudget())
     else { return }
 
+    let writes = peripherals.compactMap { id, peripheral -> (CBPeripheral, CBCharacteristic)? in
+      guard peripheral.state == .connected, let characteristic = inboundCharacteristics[id]
+      else { return nil }
+      return (peripheral, characteristic)
+    }
+    let notified = Set(
+      Self.notificationTargets(
+        subscribed: subscribedCentrals.map(\.identifier),
+        reachedByWrite: Set(writes.map(\.0.identifier))))
+    let centrals = subscribedCentrals.filter { notified.contains($0.identifier) }
+
     for fragment in fragments {
       let bytes = fragment.encoded()
-
-      for (id, peripheral) in peripherals where peripheral.state == .connected {
-        if let characteristic = inboundCharacteristics[id] {
-          peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
-        }
+      for (peripheral, characteristic) in writes {
+        peripheral.writeValue(bytes, for: characteristic, type: .withResponse)
       }
-
       // `updateValue` fails when the transmit queue is full, so notifications
       // are queued and resent from `peripheralManagerIsReady`.
-      if outboundCharacteristic != nil, !subscribedCentrals.isEmpty {
-        enqueueNotification(bytes)
+      if outboundCharacteristic != nil, !centrals.isEmpty {
+        enqueueNotification(bytes, to: centrals)
       }
     }
+  }
+
+  /// Every Pigeon device is both central and peripheral, so two devices in
+  /// range usually connect both ways: the peer is a peripheral we write to and
+  /// a central subscribed to our notifications. Write-with-response is
+  /// acknowledged, so a peer reachable by write gets no notification copy.
+  static func notificationTargets(subscribed: [UUID], reachedByWrite: Set<UUID>) -> [UUID] {
+    subscribed.filter { !reachedByWrite.contains($0) }
   }
 
   func refreshConnections() {
@@ -175,15 +190,21 @@ final class PeerTransport: NSObject, Transport {
     connectedPeerCount = peripherals.values.filter { $0.state == .connected }.count
   }
 
-  private func enqueueNotification(_ bytes: Data) {
-    pendingNotifications.append(bytes)
+  private func enqueueNotification(_ bytes: Data, to centrals: [CBCentral]) {
+    pendingNotifications.append((bytes, centrals))
     flushNotifications()
   }
 
   func flushNotifications() {
     guard let characteristic = outboundCharacteristic else { return }
     while let next = pendingNotifications.first {
-      if peripheralManager.updateValue(next, for: characteristic, onSubscribedCentrals: nil) {
+      let centrals = next.centrals.filter { central in
+        subscribedCentrals.contains { $0.identifier == central.identifier }
+      }
+      if centrals.isEmpty
+        || peripheralManager.updateValue(
+          next.bytes, for: characteristic, onSubscribedCentrals: centrals)
+      {
         pendingNotifications.removeFirst()
       } else {
         break
