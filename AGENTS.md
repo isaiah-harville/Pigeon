@@ -265,7 +265,9 @@ property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
 `pigeon-e2e` scenarios (pairing, 1:1 both ways, requests, delivery receipts,
-redelivery after a crash, a relay restart, and the classical-only TLS hint).
+redelivery after a crash, a relay restart with deposits in flight, peers on
+different relays, a card with two relays while one is down, a user moving
+relays, and the classical-only TLS hint).
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's
