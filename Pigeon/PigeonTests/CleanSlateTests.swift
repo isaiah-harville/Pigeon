@@ -122,7 +122,8 @@ final class CleanSlateTests: XCTestCase {
 
   func testSessionCleanSlateStopsTransportWipesStateAndRotatesIdentity() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 7, count: 32))
-    let identity = try IdentityManager(store: keyStore)
+    let identity = try IdentityManager(
+      store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.myID
@@ -145,7 +146,8 @@ final class CleanSlateTests: XCTestCase {
 
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
-    let identity = try IdentityManager(store: keyStore)
+    let identity = try IdentityManager(
+      store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 9, count: 32)))
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.myID

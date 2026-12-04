@@ -193,7 +193,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
         },
         remove: { try FileManager.default.removeItem(at: $0) }))
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: Data(repeating: 29, count: 32)))
+      store: InMemoryKeyStore(seed: Data(repeating: 29, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 29, count: 32)))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))
@@ -243,7 +244,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
         write: { _, _, _ in throw InjectedFailure.write },
         remove: { try FileManager.default.removeItem(at: $0) }))
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: Data(repeating: 30, count: 32)))
+      store: InMemoryKeyStore(seed: Data(repeating: 30, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 30, count: 32)))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))
@@ -291,7 +293,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func makeFixture() throws -> (manager: SessionManager, store: EncryptedStore) {
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
+      store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))

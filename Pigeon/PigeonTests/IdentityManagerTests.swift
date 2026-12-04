@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 import XCTest
@@ -139,29 +140,78 @@ final class IdentityManagerTests: XCTestCase {
 
   func testPreviouslyInitializedInstallDoesNotSilentlyGenerateMissingIdentity() {
     let keyStore = MemoryIdentityKeyStore(data: nil)
+    let postQuantumStore = MemoryIdentityKeyStore(data: nil)
     let initialization = MemoryIdentityInitializationStore(wasInitialized: true)
 
     XCTAssertThrowsError(
-      try IdentityManager(store: keyStore, initializationStore: initialization)
+      try IdentityManager(
+        store: keyStore, postQuantumStore: postQuantumStore,
+        initializationStore: initialization)
     ) { error in
       XCTAssertEqual(error as? IdentityManagerError, .missingStoredIdentity)
     }
     XCTAssertNil(keyStore.data)
+    XCTAssertNil(postQuantumStore.data)
   }
 
   func testExistingOnlyLoadNeverCreatesMissingIdentity() {
     let keyStore = MemoryIdentityKeyStore(data: nil)
+    let postQuantumStore = MemoryIdentityKeyStore(data: nil)
     let initialization = MemoryIdentityInitializationStore(wasInitialized: false)
 
     XCTAssertThrowsError(
       try IdentityManager(
-        store: keyStore, initializationStore: initialization,
-        creationPolicy: .existingOnly)
+        store: keyStore, postQuantumStore: postQuantumStore,
+        initializationStore: initialization, creationPolicy: .existingOnly)
     ) { error in
       XCTAssertEqual(error as? IdentityManagerError, .missingStoredIdentity)
     }
     XCTAssertNil(keyStore.data)
     XCTAssertEqual(keyStore.setCount, 0)
+    XCTAssertEqual(postQuantumStore.setCount, 0)
     XCTAssertFalse(initialization.wasInitialized)
+  }
+
+  func testFirstLaunchCreatesSeparateClassicalAndPostQuantumRoots() throws {
+    let keyStore = MemoryIdentityKeyStore(data: nil)
+    let postQuantumStore = MemoryIdentityKeyStore(data: nil)
+
+    let identity = try IdentityManager(
+      store: keyStore, postQuantumStore: postQuantumStore,
+      initializationStore: MemoryIdentityInitializationStore(wasInitialized: false))
+
+    let classicalSeed = try XCTUnwrap(keyStore.data)
+    let postQuantumSeed = try XCTUnwrap(postQuantumStore.data)
+    XCTAssertEqual(postQuantumSeed.count, 32)
+    XCTAssertNotEqual(postQuantumSeed, classicalSeed)
+    let publicKey = try identity.postQuantumPublicKey()
+    XCTAssertEqual(publicKey.count, 1952)
+
+    let reloaded = try IdentityManager(store: keyStore, postQuantumStore: postQuantumStore)
+    XCTAssertEqual(try reloaded.postQuantumPublicKey(), publicKey)
+    let message = Data("pigeon.test.v1".utf8)
+    let signature = try reloaded.postQuantumSign(message)
+    XCTAssertEqual(signature.count, 3309)
+    XCTAssertTrue(
+      try MLDSA65.PublicKey(rawRepresentation: publicKey)
+        .isValidSignature(signature, for: message))
+  }
+
+  func testExistingClassicalIdentityNeverGetsAnImplicitPostQuantumRoot() throws {
+    let classicalSeed = Data(repeating: 3, count: 32)
+    let keyStore = MemoryIdentityKeyStore(data: classicalSeed)
+    let postQuantumStore = MemoryIdentityKeyStore(data: nil)
+
+    let identity = try IdentityManager(store: keyStore, postQuantumStore: postQuantumStore)
+
+    XCTAssertEqual(identity.identitySeed, classicalSeed)
+    XCTAssertEqual(keyStore.data, classicalSeed)
+    XCTAssertEqual(keyStore.setCount, 0)
+    XCTAssertNil(postQuantumStore.data)
+    XCTAssertEqual(postQuantumStore.setCount, 0)
+    XCTAssertThrowsError(try identity.postQuantumPublicKey()) { error in
+      XCTAssertEqual(error as? IdentityManagerError, .missingPostQuantumIdentity)
+    }
+    XCTAssertThrowsError(try identity.postQuantumSign(Data([1])))
   }
 }
