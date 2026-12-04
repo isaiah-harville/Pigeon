@@ -17,7 +17,6 @@ final class LocalWiFiTransport: NSObject, Transport {
   let kind: TransportKind? = .localWiFi
   private(set) var status: TransportStatus = .idle
   private(set) var connectedPeerCount = 0
-  private(set) var log: [String] = []
   private var isEnabled: Bool { connectivityGate.isEnabled }
 
   var onMessage: ((_ message: Data, _ peerID: String) -> TransportMessageDisposition)?
@@ -50,7 +49,6 @@ final class LocalWiFiTransport: NSObject, Transport {
       advertiser.startAdvertisingPeer()
       browser.startBrowsingForPeers()
       status = .scanning
-      note(.wifiReady)
     }
   }
 
@@ -64,12 +62,7 @@ final class LocalWiFiTransport: NSObject, Transport {
     guard isEnabled else { return }
     let peers = session.connectedPeers
     guard !peers.isEmpty else { return }
-    do {
-      try session.send(message, toPeers: peers, with: .reliable)
-      note(.transportBroadcast)
-    } catch {
-      note(.wifiSendFailed)
-    }
+    try? session.send(message, toPeers: peers, with: .reliable)
   }
 
   func refreshConnections() {
@@ -78,7 +71,6 @@ final class LocalWiFiTransport: NSObject, Transport {
     browser.startBrowsingForPeers()
     advertiser.startAdvertisingPeer()
     status = .scanning
-    note(.transportRefresh)
   }
 
   func setEnabled(_ enabled: Bool) {
@@ -101,13 +93,8 @@ final class LocalWiFiTransport: NSObject, Transport {
     myName < peerName
   }
 
-  private func note(_ event: DiagnosticEvent) {
-    DiagnosticLog.record(event, in: &log, limit: 200)
-  }
-
   private func deliver(_ data: Data, from name: String) {
     guard isEnabled else { return }
-    note(.transportReceived)
     _ = onMessage?(data, "wifi:\(name)")
   }
 
@@ -115,10 +102,7 @@ final class LocalWiFiTransport: NSObject, Transport {
     guard isEnabled else { return }
     connectedPeerCount = connectedCount
     if connected {
-      note(.peerConnected)
       onConnectivity?()
-    } else {
-      note(.peerDisconnected)
     }
   }
 }

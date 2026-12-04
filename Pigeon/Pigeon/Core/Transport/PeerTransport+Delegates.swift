@@ -34,7 +34,6 @@ extension PeerTransport: CBCentralManagerDelegate {
       }
     }
     updateConnectedCount()
-    note(.transportRestored)
   }
 
   func centralManager(
@@ -48,7 +47,6 @@ extension PeerTransport: CBCentralManagerDelegate {
     }
     // CoreBluetooth cancels a connect to a peripheral nobody retains.
     peripherals[peripheral.identifier] = peripheral
-    note(.peerDiscovered)
     manager.connect(peripheral, options: nil)
   }
 
@@ -60,7 +58,6 @@ extension PeerTransport: CBCentralManagerDelegate {
     peripheral.delegate = self
     peripheral.discoverServices([BluetoothConstants.service])
     updateConnectedCount()
-    note(.peerConnected)
   }
 
   func centralManager(
@@ -70,7 +67,6 @@ extension PeerTransport: CBCentralManagerDelegate {
     inboundCharacteristics[peripheral.identifier] = nil
     reassembly.drop(peripheral.identifier)
     updateConnectedCount()
-    note(.peerDisconnected)
     guard isEnabled else { return }
     // A CoreBluetooth connect never times out, so it completes when the peer returns.
     manager.connect(peripheral, options: nil)
@@ -81,7 +77,6 @@ extension PeerTransport: CBCentralManagerDelegate {
     _ manager: CBCentralManager, didFailToConnect peripheral: CBPeripheral,
     error _: Error?
   ) {
-    note(.peerConnectionFailed)
     guard isEnabled else { return }
     manager.connect(peripheral, options: nil)
   }
@@ -106,11 +101,9 @@ extension PeerTransport: CBPeripheralDelegate {
       switch characteristic.uuid {
       case BluetoothConstants.inbound:
         inboundCharacteristics[peripheral.identifier] = characteristic
-        note(.writeChannelReady)
         onConnectivity?()
       case BluetoothConstants.outbound:
         peripheral.setNotifyValue(true, for: characteristic)
-        note(.peerSubscribed)
       default:
         break
       }
@@ -123,7 +116,6 @@ extension PeerTransport: CBPeripheralDelegate {
   ) {
     guard isEnabled else { return }
     guard let data = characteristic.value else { return }
-    note(.transportReceived)
     receive(data, from: peripheral.identifier)
   }
 }
@@ -176,7 +168,6 @@ extension PeerTransport: CBPeripheralManagerDelegate {
         }
         didAddService = true
       }
-      note(.transportRestored)
     }
   }
 
@@ -191,7 +182,6 @@ extension PeerTransport: CBPeripheralManagerDelegate {
       CBAdvertisementDataServiceUUIDsKey: [BluetoothConstants.service],
       CBAdvertisementDataLocalNameKey: "Pigeon",
     ])
-    note(.transportAdvertising)
   }
 
   func peripheralManager(_ manager: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
@@ -201,7 +191,6 @@ extension PeerTransport: CBPeripheralManagerDelegate {
     }
     for request in requests {
       if let value = request.value {
-        note(.transportReceived)
         receive(value, from: request.central.identifier)
       }
     }
@@ -222,7 +211,6 @@ extension PeerTransport: CBPeripheralManagerDelegate {
     if !subscribedCentrals.contains(where: { $0.identifier == central.identifier }) {
       subscribedCentrals.append(central)
     }
-    note(.peerSubscribed)
     onConnectivity?()
   }
 
