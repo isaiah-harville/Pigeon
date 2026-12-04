@@ -232,7 +232,13 @@ fn invite_mailbox_challenge_signer_uses_only_active_stored_keys() {
     let signature = admin
         .sign_group_invite_mailbox_challenge(ticket.inbox_address().as_slice(), &nonce)
         .unwrap();
-    ticket.inbox_address().verify(&nonce, &signature).unwrap();
+    ticket
+        .inbox_address()
+        .verify(
+            &pigeon_core::mailbox_challenge_transcript(&nonce),
+            &signature,
+        )
+        .unwrap();
     execute(
         &mut admin,
         "revoke",

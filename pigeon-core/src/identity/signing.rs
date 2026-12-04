@@ -173,6 +173,11 @@ impl SigningKeypair {
             .expect("the empty context is within ML-DSA's 255-byte limit");
         Signature(signature.encode().into())
     }
+
+    /// Answers a relay mailbox challenge; see [`super::mailbox_challenge_transcript`].
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8; 32]) -> Signature {
+        self.sign(&super::mailbox_challenge_transcript(nonce))
+    }
 }
 
 #[cfg(test)]

@@ -20,6 +20,7 @@ pub const CONTACT_CARD_VERSION: u32 = 4;
 const MAX_CARD_NAME_BYTES: usize = 64;
 const MAX_CARD_RELAY_URLS: usize = 4;
 const MAILBOX_ADDRESS_DOMAIN: &[u8] = b"pigeon/mailbox-address/v1";
+const MAILBOX_CHALLENGE_DOMAIN: &[u8] = b"pigeon/mailbox-challenge/v1";
 const SAFETY_NUMBER_DOMAIN: &[u8] = b"pigeon.safety-number.v2";
 const SAFETY_NUMBER_ITERATIONS: usize = 5200;
 const SAFETY_NUMBER_DIGITS_PER_SIDE: usize = 30;
@@ -31,6 +32,14 @@ pub fn mailbox_address(key: &SigningPublicKey) -> [u8; 32] {
     hash.update(MAILBOX_ADDRESS_DOMAIN);
     hash.update(key.as_bytes());
     hash.finalize().into()
+}
+
+/// What a mailbox key signs to answer a relay's subscription challenge: the
+/// domain string, then the relay's 32-byte nonce. The domain keeps a signature
+/// over relay-chosen bytes from passing as any other Pigeon signature. The
+/// mailbox address is left out because the key already fixes it.
+pub fn mailbox_challenge_transcript(nonce: &[u8; 32]) -> Vec<u8> {
+    [MAILBOX_CHALLENGE_DOMAIN, nonce].concat()
 }
 
 /// A parsed contact card. Every field is a hint until the owner's root key

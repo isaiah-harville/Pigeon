@@ -83,6 +83,10 @@ impl CliIdentity {
     pub fn sign(&self, message: &[u8]) -> Signature {
         self.key.sign(message)
     }
+
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8; 32]) -> Signature {
+        self.key.sign_mailbox_challenge(nonce)
+    }
 }
 
 fn fresh_key(vault: &Vault, label: &str) -> Result<SigningKeypair, VaultError> {

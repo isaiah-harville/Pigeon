@@ -113,9 +113,9 @@ impl Engine {
         pigeon_core::mailbox_address(&self.public_identity())
     }
 
-    /// Signs a relay mailbox challenge with the root identity key.
-    pub fn sign_relay_challenge(&self, nonce: &[u8]) -> Signature {
-        self.identity.sign(nonce)
+    /// Answers a relay mailbox challenge with the root identity key.
+    pub fn sign_relay_challenge(&self, nonce: &[u8; 32]) -> Signature {
+        self.identity.sign_mailbox_challenge(nonce)
     }
 
     pub fn name(&self) -> &str {

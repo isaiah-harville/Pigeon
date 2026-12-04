@@ -5,7 +5,8 @@ use pigeon_core::{
     CoordinatorReceipt, Error, GroupId, GroupInviteInbox, GroupInviteMode, GroupJoinRequest,
     GroupMemberKeys, IdentityError, IdentityPurpose, MemoryStateStore, PigeonClient,
     SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, SealedCheckpoint, SecureIdentity, Signature,
-    SigningKeypair, SigningPublicKey, coordinator_receipt_transcript, wire_proto,
+    SigningKeypair, SigningPublicKey, coordinator_receipt_transcript, mailbox_challenge_transcript,
+    wire_proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -98,12 +99,53 @@ fn invite_mailbox_challenge_is_signed_by_the_ticket_address() {
         1_800_000_000_000,
     )
     .unwrap();
+    let address = ticket.inbox_address();
     let signature = inbox.sign_mailbox_challenge(&[9; 32]).unwrap();
-    ticket.inbox_address().verify(&[9; 32], &signature).unwrap();
+    address
+        .verify(&mailbox_challenge_transcript(&[9; 32]), &signature)
+        .unwrap();
     assert!(matches!(
-        ticket.inbox_address().verify(&[8; 32], &signature),
+        address.verify(&mailbox_challenge_transcript(&[8; 32]), &signature),
         Err(Error::InvalidSignature)
     ));
+    assert!(matches!(
+        address.verify(&[9; 32], &signature),
+        Err(Error::InvalidSignature)
+    ));
+    assert!(inbox.sign_mailbox_challenge(&[9; 31]).is_err());
+}
+
+#[test]
+fn mailbox_challenge_transcript_is_the_domain_then_the_nonce() {
+    let nonce = [9_u8; 32];
+    let mut expected = b"pigeon/mailbox-challenge/v1".to_vec();
+    expected.extend_from_slice(&nonce);
+    assert_eq!(mailbox_challenge_transcript(&nonce), expected);
+}
+
+#[test]
+fn mailbox_challenge_signature_does_not_verify_as_a_raw_or_foreign_domain_nonce() {
+    let key = SigningKeypair::from_seed(&[61; 32]);
+    let nonce = [9_u8; 32];
+    let signature = key.sign_mailbox_challenge(&nonce);
+    key.public_key()
+        .verify(&mailbox_challenge_transcript(&nonce), &signature)
+        .unwrap();
+    assert!(key.public_key().verify(&nonce, &signature).is_err());
+
+    let raw = key.sign(&nonce);
+    assert!(
+        key.public_key()
+            .verify(&mailbox_challenge_transcript(&nonce), &raw)
+            .is_err()
+    );
+    let mut foreign = b"pigeon/mailbox-address/v1".to_vec();
+    foreign.extend_from_slice(&nonce);
+    assert!(
+        key.public_key()
+            .verify(&mailbox_challenge_transcript(&nonce), &key.sign(&foreign))
+            .is_err()
+    );
 }
 
 fn join_request_wire() -> wire_proto::GroupJoinRequest {

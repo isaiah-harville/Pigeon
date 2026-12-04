@@ -197,7 +197,10 @@ fn invite_mailbox_challenge_uses_the_checkpointed_ephemeral_key() {
         .sign_group_invite_mailbox_challenge(address.to_vec(), nonce.to_vec())
         .unwrap();
     address
-        .verify(&nonce, &Signature::from_bytes(&signature).unwrap())
+        .verify(
+            &pigeon_core::mailbox_challenge_transcript(&nonce),
+            &Signature::from_bytes(&signature).unwrap(),
+        )
         .unwrap();
 
     let restored = FfiClient::new(Arc::new(TestIdentity::new()), store).unwrap();

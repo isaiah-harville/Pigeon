@@ -42,7 +42,7 @@ pub use identity::{
     GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys, IdentityError, IdentityPurpose,
     KeyPackagePool, MemberId, MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES,
     SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair,
-    SigningPublicKey, mailbox_address, safety_number,
+    SigningPublicKey, mailbox_address, mailbox_challenge_transcript, safety_number,
 };
 pub use storage::{
     MemoryStateStore, SealedCheckpoint, StateStore, StorageError, TransactionalOpenMlsStorage,

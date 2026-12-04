@@ -202,10 +202,8 @@ impl GroupInviteReplyInbox {
     }
 
     pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<Signature, Error> {
-        if nonce.len() != 32 {
-            return Err(Error::MalformedBundle);
-        }
-        Ok(self.mailbox_signing_key.sign(nonce))
+        let nonce = nonce.try_into().map_err(|_| Error::MalformedBundle)?;
+        Ok(self.mailbox_signing_key.sign_mailbox_challenge(nonce))
     }
 
     pub fn open_reply(

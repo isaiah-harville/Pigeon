@@ -12,7 +12,9 @@ mod signing;
 
 pub use boundary::{IdentityError, IdentityPurpose, SecureIdentity};
 pub(crate) use contact::is_relay_url;
-pub use contact::{CONTACT_CARD_VERSION, ContactCard, mailbox_address, safety_number};
+pub use contact::{
+    CONTACT_CARD_VERSION, ContactCard, mailbox_address, mailbox_challenge_transcript, safety_number,
+};
 pub use group::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReply, GroupInviteReplyInbox,
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
