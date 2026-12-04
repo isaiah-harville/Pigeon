@@ -74,6 +74,37 @@ const GROUP_SCHEMA: &str = "
     ) WITHOUT ROWID;
 ";
 
+/// In-place upgrades for databases created by earlier relays, applied in order.
+/// Each entry upgrades `user_version` from its first element to the next one.
+/// Deployed databases depend on every step, so none is ever removed.
+const GROUP_UPGRADES: &[(i64, &str)] = &[
+    (
+        1,
+        "ALTER TABLE groups ADD COLUMN registered_at INTEGER NOT NULL DEFAULT 0;
+         UPDATE groups SET registered_at = unixepoch();",
+    ),
+    // Rows from schema version 2 may already have signed coordinator
+    // receipts, so they default to active until an operator reclaims them.
+    (
+        2,
+        "ALTER TABLE groups ADD COLUMN coordinator_active INTEGER NOT NULL DEFAULT 1;",
+    ),
+    (
+        3,
+        "CREATE TABLE retired_groups (
+            coordination_id BLOB PRIMARY KEY NOT NULL,
+            permanent_controller_public_key BLOB NOT NULL,
+            terminal INTEGER NOT NULL
+        ) WITHOUT ROWID;",
+    ),
+    (
+        4,
+        "ALTER TABLE groups ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0;
+         ALTER TABLE groups ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0;
+         UPDATE groups SET last_activity_at = unixepoch();",
+    ),
+];
+
 const COORDINATOR_SCHEMA: &str = "
     CREATE TABLE metadata (
         key TEXT PRIMARY KEY NOT NULL,

@@ -1,53 +1,15 @@
 impl GroupJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
-        Self::with_connection(open(&dir.join(GROUP_DATABASE))?)
-    }
-
-    fn with_connection(mut connection: Connection) -> Result<Self, DurableError> {
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 1 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN registered_at INTEGER NOT NULL DEFAULT 0;
-                 UPDATE groups SET registered_at = unixepoch();",
-            )?;
-            transaction.pragma_update(None, "user_version", 2)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 2 {
-            let transaction = connection.transaction()?;
-            // Rows from schema version 2 may already have signed coordinator
-            // receipts, so they default to active until an operator reclaims them.
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN coordinator_active INTEGER NOT NULL DEFAULT 1;",
-            )?;
-            transaction.pragma_update(None, "user_version", 3)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 3 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "CREATE TABLE retired_groups (
-                    coordination_id BLOB PRIMARY KEY NOT NULL,
-                    permanent_controller_public_key BLOB NOT NULL,
-                    terminal INTEGER NOT NULL
-                ) WITHOUT ROWID;",
-            )?;
-            transaction.pragma_update(None, "user_version", 4)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version == 4 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(
-                "ALTER TABLE groups ADD COLUMN last_activity_at INTEGER NOT NULL DEFAULT 0;
-                 ALTER TABLE groups ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0;
-                 UPDATE groups SET last_activity_at = unixepoch();",
-            )?;
-            transaction.pragma_update(None, "user_version", 5)?;
-            transaction.commit()?;
+        let mut connection = open(&dir.join(GROUP_DATABASE))?;
+        for (from_version, upgrade) in GROUP_UPGRADES {
+            let version: i64 =
+                connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+            if version == *from_version {
+                let transaction = connection.transaction()?;
+                transaction.execute_batch(upgrade)?;
+                transaction.pragma_update(None, "user_version", from_version + 1)?;
+                transaction.commit()?;
+            }
         }
         migrate(&mut connection, GROUP_SCHEMA, GROUP_SCHEMA_VERSION)?;
         Ok(Self { connection })

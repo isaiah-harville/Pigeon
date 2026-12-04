@@ -60,7 +60,7 @@ pub fn prepare_data_dir(dir: &Path) -> Result<(), DurableError> {
     Ok(())
 }
 
-fn open(path: &Path) -> Result<Connection, DurableError> {
+pub(crate) fn open(path: &Path) -> Result<Connection, DurableError> {
     let connection = Connection::open(path)?;
     // WAL with FULL synchronization: a commit is on stable storage before the
     // relay replies, so an acknowledged append or signed receipt survives power
@@ -71,7 +71,11 @@ fn open(path: &Path) -> Result<Connection, DurableError> {
     Ok(connection)
 }
 
-fn migrate(connection: &mut Connection, schema: &str, version: i64) -> Result<(), DurableError> {
+pub(crate) fn migrate(
+    connection: &mut Connection,
+    schema: &str,
+    version: i64,
+) -> Result<(), DurableError> {
     let current: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if current == version {
         return Ok(());

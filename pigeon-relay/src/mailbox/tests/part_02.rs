@@ -5,7 +5,7 @@ async fn flush_queue_replays_everything_stored() {
     publish(&st, &ptx, addr(1), "b25l".into());
     publish(&st, &ptx, addr(1), "dHdv".into());
     let (ftx, mut frx) = channel();
-    flush_queue(&st, &addr(1), &ftx).await;
+    st.mailbox.flush_queue(&addr(1), &ftx).await;
     let mut count = 0;
     while let Ok(ServerMsg::Envelope { .. }) = frx.try_recv() {
         count += 1;
@@ -32,7 +32,7 @@ async fn flush_queue_delivers_a_backlog_larger_than_the_channel() {
         ids
     };
     let flush = async move {
-        flush_queue(&st, &addr(1), &ftx).await;
+        st.mailbox.flush_queue(&addr(1), &ftx).await;
     };
     let ((), ids) = tokio::join!(flush, reader);
     assert_eq!(ids.len(), backlog);
@@ -49,7 +49,7 @@ async fn flush_queue_stops_when_the_reader_disconnects() {
     drop(frx);
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        flush_queue(&st, &addr(1), &ftx),
+        st.mailbox.flush_queue(&addr(1), &ftx),
     )
     .await
     .expect("flush must not hang on a closed reader");
@@ -65,9 +65,9 @@ fn ack_deletes_only_the_named_envelope() {
         ServerMsg::Published { id, .. } => id,
         _ => panic!("expected a Published reply"),
     };
-    ack(&st, &addr(1), &id);
+    st.mailbox.ack(&addr(1), &id);
     assert_eq!(queue_len(&st, &addr(1)), 1);
-    ack(&st, &addr(1), "deadbeef");
+    st.mailbox.ack(&addr(1), "deadbeef");
     assert_eq!(queue_len(&st, &addr(1)), 1);
 }
 
@@ -86,7 +86,7 @@ fn expire_drops_old_envelopes_and_reclaims_empty_mailboxes() {
     let st = state(3600, 100);
     let (tx, _rx) = channel();
     publish(&st, &tx, addr(1), "b25l".into());
-    expire_mailboxes(&st, crate::clock::now() + 1);
+    st.mailbox.expire(crate::clock::now() + 1);
     assert_eq!(mailbox_count(&st), 0);
     assert_eq!(total_bytes(&st), 0);
 }
@@ -115,7 +115,7 @@ fn publish_prunes_dead_subscribers() {
     let st = state(3600, 100);
     let (ptx, _prx) = channel();
     let (stx, srx) = channel();
-    register_subscriber(&st, &addr(1), 1, stx);
+    st.mailbox.register_subscriber(&addr(1), 1, stx);
     drop(srx);
     publish(&st, &ptx, addr(1), "b25l".into());
     assert_eq!(subscriber_count(&st, &addr(1)), 0);
@@ -125,7 +125,7 @@ fn publish_prunes_dead_subscribers() {
 fn register_push_requires_authentication() {
     let st = state(3600, 100);
     let (tx, mut rx) = channel();
-    register_push(&st, &tx, None, "aabbccdd".into());
+    register_push(&st.push, &tx, None, false, "aabbccdd".into());
     assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
 }
 
@@ -133,7 +133,7 @@ fn register_push_requires_authentication() {
 fn register_push_rejected_when_no_gateway() {
     let st = state(3600, 100);
     let (tx, mut rx) = channel();
-    register_push(&st, &tx, Some(&addr(1)), "aabbccdd".into());
+    register_push(&st.push, &tx, Some(&addr(1)), false, "aabbccdd".into());
     match rx.try_recv().unwrap() {
         ServerMsg::Error { message, .. } => assert_eq!(message, "push not supported"),
         other => panic!("expected an Error reply, got {other:?}"),
@@ -144,7 +144,7 @@ fn register_push_rejected_when_no_gateway() {
 fn invite_mailbox_cannot_register_a_device_token() {
     let st = state(3600, 100);
     let (tx, mut rx) = channel();
-    mailbox_register_push(&st.push, &tx, Some(&addr(1)), true, "aabbccdd".into());
+    register_push(&st.push, &tx, Some(&addr(1)), true, "aabbccdd".into());
     match rx.try_recv().unwrap() {
         ServerMsg::Error { message, .. } => assert_eq!(message, "invite push not supported"),
         other => panic!("expected an Error reply, got {other:?}"),
@@ -158,21 +158,11 @@ fn pairwise_mailbox_limits_concurrent_backlog_readers() {
     let (first, _first_rx) = channel();
     let (second, _second_rx) = channel();
     let (third, _third_rx) = channel();
-    assert!(mailbox_register_subscriber(&st.mailbox, &address, 1, first));
-    assert!(mailbox_register_subscriber(
-        &st.mailbox,
-        &address,
-        2,
-        second
-    ));
-    assert!(!mailbox_register_subscriber(
-        &st.mailbox,
-        &address,
-        3,
-        third.clone()
-    ));
-    mailbox_remove_subscriber(&st.mailbox, &address, 1);
-    assert!(mailbox_register_subscriber(&st.mailbox, &address, 3, third));
+    assert!(st.mailbox.register_subscriber(&address, 1, first));
+    assert!(st.mailbox.register_subscriber(&address, 2, second));
+    assert!(!st.mailbox.register_subscriber(&address, 3, third.clone()));
+    st.mailbox.remove_subscriber(&address, 1);
+    assert!(st.mailbox.register_subscriber(&address, 3, third));
 }
 
 #[test]
@@ -180,9 +170,9 @@ fn remove_subscriber_removes_by_conn_id() {
     let st = state(3600, 100);
     let (s1, _r1) = channel();
     let (s2, _r2) = channel();
-    register_subscriber(&st, &addr(1), 1, s1);
-    register_subscriber(&st, &addr(1), 2, s2);
-    remove_subscriber(&st, &addr(1), 1);
+    st.mailbox.register_subscriber(&addr(1), 1, s1);
+    st.mailbox.register_subscriber(&addr(1), 2, s2);
+    st.mailbox.remove_subscriber(&addr(1), 1);
     assert_eq!(subscriber_count(&st, &addr(1)), 1);
 }
 
@@ -190,8 +180,8 @@ fn remove_subscriber_removes_by_conn_id() {
 fn switching_mailbox_drops_the_previous_subscription() {
     let st = state(3600, 100);
     let (tx, _rx) = channel();
-    switch_subscription(&st, None, &addr(1), 7, tx.clone());
-    switch_subscription(&st, Some(&addr(1)), &addr(2), 7, tx);
+    st.mailbox.switch_subscription(None, &addr(1), 7, tx.clone());
+    st.mailbox.switch_subscription(Some(&addr(1)), &addr(2), 7, tx);
     assert_eq!(subscriber_count(&st, &addr(1)), 0);
     assert_eq!(subscriber_count(&st, &addr(2)), 1);
 }
@@ -200,8 +190,8 @@ fn switching_mailbox_drops_the_previous_subscription() {
 fn re_authenticating_the_same_mailbox_keeps_one_subscription() {
     let st = state(3600, 100);
     let (tx, _rx) = channel();
-    switch_subscription(&st, None, &addr(1), 7, tx.clone());
-    switch_subscription(&st, Some(&addr(1)), &addr(1), 7, tx);
+    st.mailbox.switch_subscription(None, &addr(1), 7, tx.clone());
+    st.mailbox.switch_subscription(Some(&addr(1)), &addr(1), 7, tx);
     assert_eq!(subscriber_count(&st, &addr(1)), 1);
 }
 
@@ -246,10 +236,10 @@ fn byte_accounting_tracks_deposits_acks_and_expiry() {
     assert_eq!(total_bytes(&st), 12);
 
     let first = state_first_id(&st, &addr(1));
-    ack(&st, &addr(1), &first);
+    st.mailbox.ack(&addr(1), &first);
     assert_eq!(total_bytes(&st), 8);
 
-    expire_mailboxes(&st, crate::clock::now() + 1);
+    st.mailbox.expire(crate::clock::now() + 1);
     assert_eq!(total_bytes(&st), 0);
 }
 
@@ -258,7 +248,7 @@ fn a_backed_up_subscriber_is_kept_but_never_buffered_past_the_bound() {
     let st = state(3600, usize::MAX);
     let (publisher, _pub_rx) = channel();
     let (sub, mut sub_rx) = channel();
-    register_subscriber(&st, &addr(1), 1, sub);
+    st.mailbox.register_subscriber(&addr(1), 1, sub);
 
     let burst = SUBSCRIBER_CHANNEL_CAPACITY + 10;
     for _ in 0..burst {
@@ -286,7 +276,7 @@ fn a_disconnected_subscriber_is_dropped() {
     let st = state(3600, usize::MAX);
     let (publisher, _pub_rx) = channel();
     let (sub, sub_rx) = channel();
-    register_subscriber(&st, &addr(1), 1, sub);
+    st.mailbox.register_subscriber(&addr(1), 1, sub);
     drop(sub_rx);
 
     publish(&st, &publisher, addr(1), "b25l".into());
@@ -346,17 +336,17 @@ async fn published_envelopes_survive_a_restart_until_acked() {
     let (st, first_id) = durable_state(dir.path(), now);
     assert!(first_id > u64::from_str_radix(&stored_id, 16).unwrap());
     let (ftx, mut frx) = channel();
-    flush_queue(&st, &addr(1), &ftx).await;
+    st.mailbox.flush_queue(&addr(1), &ftx).await;
     let Ok(ServerMsg::Envelope { id, ciphertext, .. }) = frx.try_recv() else {
         panic!("stored envelope was lost across the restart")
     };
     assert_eq!((id.as_str(), ciphertext.as_str()), (stored_id.as_str(), "b25l"));
 
-    ack(&st, &addr(1), &stored_id);
+    st.mailbox.ack(&addr(1), &stored_id);
     drop(st);
     let (st, _) = durable_state(dir.path(), now);
     let (ftx, mut frx) = channel();
-    flush_queue(&st, &addr(1), &ftx).await;
+    st.mailbox.flush_queue(&addr(1), &ftx).await;
     assert!(frx.try_recv().is_err(), "an acked envelope came back after restart");
 }
 
@@ -371,6 +361,6 @@ async fn expired_envelopes_are_not_restored() {
     }
     let (st, _) = durable_state(dir.path(), now + 7200);
     let (ftx, mut frx) = channel();
-    flush_queue(&st, &addr(1), &ftx).await;
+    st.mailbox.flush_queue(&addr(1), &ftx).await;
     assert!(frx.try_recv().is_err());
 }

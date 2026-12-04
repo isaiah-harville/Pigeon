@@ -10,6 +10,7 @@ use crate::durable::{fail_stop, MailboxEnvelopeRecord, MailboxJournal};
 
 pub const PUBKEY_LEN: usize = 32;
 pub const MAX_CIPHERTEXT_LEN: usize = 256 * 1024;
+const MAX_SUBSCRIBERS_PER_MAILBOX: usize = 2;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -29,6 +30,13 @@ pub struct StoredEnvelope {
 pub struct Subscriber {
     pub conn_id: u64,
     pub tx: mpsc::Sender<ServerMsg>,
+}
+
+/// Drops closed readers and this connection's earlier subscription, then says
+/// whether one more reader fits. Shared by pairwise and invite mailboxes.
+pub fn has_room_for(subscribers: &mut Vec<Subscriber>, conn_id: u64) -> bool {
+    subscribers.retain(|s| s.conn_id != conn_id && !s.tx.is_closed());
+    subscribers.len() < MAX_SUBSCRIBERS_PER_MAILBOX
 }
 
 #[derive(Default)]
@@ -241,6 +249,10 @@ impl Store {
     }
 }
 
+pub fn parse_address(value: &str) -> Option<[u8; PUBKEY_LEN]> {
+    hex::decode(value).ok()?.try_into().ok()
+}
+
 pub fn is_valid_address(value: &str) -> bool {
-    matches!(hex::decode(value), Ok(bytes) if bytes.len() == PUBKEY_LEN)
+    parse_address(value).is_some()
 }

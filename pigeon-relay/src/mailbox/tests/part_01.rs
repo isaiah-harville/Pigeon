@@ -11,12 +11,7 @@ use super::protocol::{
     gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
-use crate::mailbox::{
-    ack as mailbox_ack, flush_queue as mailbox_flush_queue, publish as mailbox_publish,
-    register_push as mailbox_register_push, register_subscriber as mailbox_register_subscriber,
-    remove_subscriber as mailbox_remove_subscriber,
-    switch_subscription as mailbox_switch_subscription, verify_ownership, Service,
-};
+use crate::mailbox::{register_push, verify_ownership, Service};
 use crate::push::PushRegistry;
 use crate::{
     app::SUBSCRIBER_CHANNEL_CAPACITY,
@@ -61,8 +56,7 @@ fn bounded_state(
 }
 
 fn publish(state: &TestState, tx: &mpsc::Sender<ServerMsg>, recipient: String, ciphertext: String) {
-    mailbox_publish(
-        &state.mailbox,
+    state.mailbox.publish(
         &state.message_ids,
         &state.push,
         tx,
@@ -70,50 +64,6 @@ fn publish(state: &TestState, tx: &mpsc::Sender<ServerMsg>, recipient: String, c
         ciphertext,
         None,
     );
-}
-
-fn register_push(
-    state: &TestState,
-    tx: &mpsc::Sender<ServerMsg>,
-    mailbox: Option<&str>,
-    token: String,
-) {
-    mailbox_register_push(&state.push, tx, mailbox, false, token);
-}
-
-fn register_subscriber(
-    state: &TestState,
-    mailbox: &str,
-    connection_id: u64,
-    tx: mpsc::Sender<ServerMsg>,
-) {
-    mailbox_register_subscriber(&state.mailbox, mailbox, connection_id, tx);
-}
-
-fn switch_subscription(
-    state: &TestState,
-    previous: Option<&str>,
-    mailbox: &str,
-    connection_id: u64,
-    tx: mpsc::Sender<ServerMsg>,
-) {
-    mailbox_switch_subscription(&state.mailbox, previous, mailbox, connection_id, tx);
-}
-
-async fn flush_queue(state: &TestState, mailbox: &str, tx: &mpsc::Sender<ServerMsg>) {
-    mailbox_flush_queue(&state.mailbox, mailbox, tx).await;
-}
-
-fn ack(state: &TestState, mailbox: &str, id: &str) {
-    mailbox_ack(&state.mailbox, mailbox, id);
-}
-
-fn remove_subscriber(state: &TestState, mailbox: &str, connection_id: u64) {
-    mailbox_remove_subscriber(&state.mailbox, mailbox, connection_id);
-}
-
-fn expire_mailboxes(state: &TestState, cutoff: u64) {
-    state.mailbox.expire(cutoff);
 }
 
 fn channel() -> (mpsc::Sender<ServerMsg>, mpsc::Receiver<ServerMsg>) {
@@ -161,8 +111,7 @@ fn hello_and_compatible_frames_use_the_documented_json_shape() {
 fn publish_receipt_echoes_request_id_after_storage() {
     let state = state(60, 10);
     let (tx, mut rx) = mpsc::channel(4);
-    mailbox_publish(
-        &state.mailbox,
+    state.mailbox.publish(
         &state.message_ids,
         &state.push,
         &tx,
@@ -179,8 +128,7 @@ fn publish_receipt_echoes_request_id_after_storage() {
 fn publish_error_echoes_valid_request_id_without_storing() {
     let state = state(60, 10);
     let (tx, mut rx) = mpsc::channel(4);
-    mailbox_publish(
-        &state.mailbox,
+    state.mailbox.publish(
         &state.message_ids,
         &state.push,
         &tx,
@@ -191,8 +139,7 @@ fn publish_error_echoes_valid_request_id_without_storing() {
     assert!(
         matches!(rx.try_recv().unwrap(), ServerMsg::Error { request_id: Some(value), .. } if value == "request-43")
     );
-    mailbox_publish(
-        &state.mailbox,
+    state.mailbox.publish(
         &state.message_ids,
         &state.push,
         &tx,
@@ -354,7 +301,7 @@ fn publish_fans_out_live_and_still_queues() {
     let st = state(3600, 100);
     let (ptx, _prx) = channel();
     let (stx, mut srx) = channel();
-    register_subscriber(&st, &addr(1), 7, stx);
+    st.mailbox.register_subscriber(&addr(1), 7, stx);
     publish(&st, &ptx, addr(1), "Y2lwaGVy".into());
     assert!(matches!(
         srx.try_recv().unwrap(),

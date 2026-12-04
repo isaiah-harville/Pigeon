@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 
+use crate::config::{ApnsConfig, ApnsKey};
+
 /// APNs tokens are 64 hex chars or somewhat longer. This cap sits well above
 /// any real token while bounding memory against junk registrations.
 const MAX_TOKEN_LEN: usize = 200;
@@ -208,39 +210,12 @@ pub struct ApnsGateway {
 }
 
 impl ApnsGateway {
-    /// A partial configuration logs the names of the missing variables. Key
-    /// material and other values are never logged.
-    pub fn from_env() -> Option<Self> {
-        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-        let team_id = var("PIGEON_APNS_TEAM_ID");
-        let key_id = var("PIGEON_APNS_KEY_ID");
-        let topic = var("PIGEON_APNS_TOPIC");
-        let key_pem = var("PIGEON_APNS_KEY_PEM");
-        let key_path = var("PIGEON_APNS_KEY_PATH");
-        let missing = missing_apns_settings(
-            team_id.is_some(),
-            key_id.is_some(),
-            topic.is_some(),
-            key_pem.is_some() || key_path.is_some(),
-        );
-        if !missing.is_empty() {
-            if missing.len() < 4 {
-                eprintln!(
-                    "pigeon-relay: push gateway incomplete; missing {}",
-                    missing.join(", ")
-                );
-            }
-            return None;
-        }
-        let (team_id, key_id, topic) = (team_id?, key_id?, topic?);
-        let host = var("PIGEON_APNS_HOST").unwrap_or_else(|| "api.push.apple.com".into());
-
-        let pem = match (key_pem, key_path) {
-            (Some(inline), _) => inline.into_bytes(),
-            (None, Some(path)) => std::fs::read(path)
+    pub fn new(config: ApnsConfig) -> Option<Self> {
+        let pem = match config.key {
+            ApnsKey::Pem(inline) => inline.into_bytes(),
+            ApnsKey::Path(path) => std::fs::read(path)
                 .map_err(|_| eprintln!("pigeon-relay: cannot read APNS key"))
                 .ok()?,
-            (None, None) => return None,
         };
         let encoding_key = EncodingKey::from_ec_pem(&pem)
             .map_err(|_| eprintln!("pigeon-relay: APNS key is not a valid EC .p8"))
@@ -252,10 +227,10 @@ impl ApnsGateway {
 
         Some(Self {
             client,
-            team_id,
-            key_id,
-            topic,
-            host,
+            team_id: config.team_id,
+            key_id: config.key_id,
+            topic: config.topic,
+            host: config.host,
             encoding_key,
             jwt: Mutex::new(None),
         })
@@ -305,39 +280,12 @@ impl ApnsGateway {
     }
 }
 
-fn missing_apns_settings(team_id: bool, key_id: bool, topic: bool, key: bool) -> Vec<&'static str> {
-    [
-        (team_id, "PIGEON_APNS_TEAM_ID"),
-        (key_id, "PIGEON_APNS_KEY_ID"),
-        (topic, "PIGEON_APNS_TOPIC"),
-        (key, "PIGEON_APNS_KEY_PEM or PIGEON_APNS_KEY_PATH"),
-    ]
-    .into_iter()
-    .filter(|(present, _)| !present)
-    .map(|(_, name)| name)
-    .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn registry() -> PushRegistry {
         PushRegistry::new(None, Duration::from_secs(30))
-    }
-
-    #[test]
-    fn missing_apns_settings_names_only_absent_variables() {
-        assert!(missing_apns_settings(true, true, true, true).is_empty());
-        assert_eq!(missing_apns_settings(false, false, false, false).len(), 4);
-        assert_eq!(
-            missing_apns_settings(true, true, true, false),
-            ["PIGEON_APNS_KEY_PEM or PIGEON_APNS_KEY_PATH"]
-        );
-        assert_eq!(
-            missing_apns_settings(true, false, true, true),
-            ["PIGEON_APNS_KEY_ID"]
-        );
     }
 
     #[test]

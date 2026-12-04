@@ -11,9 +11,16 @@ use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
 use crate::mailbox::store::Config as MailboxConfig;
 
+mod apns;
+
+use self::apns::apns_config;
+pub use self::apns::{ApnsConfig, ApnsKey};
+
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
 // One MiB of opaque bytes expands below the client's two MiB JSON frame limit.
 const MAX_FETCHED_ITEM_BYTES: usize = 1024 * 1024;
+const WITHIN_ONE_MIB: &str = "must not exceed one MiB";
+const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 
 #[derive(Clone)]
 pub struct RelayConfig {
@@ -25,6 +32,7 @@ pub struct RelayConfig {
     pub group_admission_difficulty: u8,
     pub invite: InviteConfig,
     pub coordinator: CoordinatorConfig,
+    pub apns: Option<ApnsConfig>,
     pub apns_min_interval: Duration,
     pub coordinator_signing_seed: Option<[u8; 32]>,
     pub state_dir: PathBuf,
@@ -41,6 +49,7 @@ impl fmt::Debug for RelayConfig {
             .field("group", &self.group)
             .field("invite", &self.invite)
             .field("coordinator", &self.coordinator)
+            .field("apns_configured", &self.apns.is_some())
             .field("apns_min_interval", &self.apns_min_interval)
             .field("state_dir", &self.state_dir)
             .field(
@@ -79,13 +88,6 @@ impl fmt::Display for ConfigError {
 }
 
 impl std::error::Error for ConfigError {}
-
-fn validate_fetched_item_limit(variable: &'static str, value: usize) -> Result<(), ConfigError> {
-    if value > MAX_FETCHED_ITEM_BYTES {
-        return Err(ConfigError::new(variable, "must not exceed one MiB"));
-    }
-    Ok(())
-}
 
 impl RelayConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
@@ -140,12 +142,12 @@ impl RelayConfig {
         };
         let group_admission_difficulty =
             parse_u64(&mut lookup, "PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS", 18)?;
-        if group_admission_difficulty > 28 {
-            return Err(ConfigError::new(
-                "PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS",
-                "must be at most 28",
-            ));
-        }
+        at_most(
+            "PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS",
+            group_admission_difficulty,
+            28,
+            "must be at most 28",
+        )?;
         let group_admission_difficulty = group_admission_difficulty as u8;
         let invite = InviteConfig {
             ttl_secs: parse_u64(&mut lookup, "PIGEON_INVITE_TTL_SECS", 7 * 24 * 3600)?,
@@ -163,39 +165,47 @@ impl RelayConfig {
                 120,
             )?,
         };
-        if invite.ttl_secs > 365 * 24 * 3600 {
-            return Err(ConfigError::new(
-                "PIGEON_INVITE_TTL_SECS",
-                "must be at most one year",
-            ));
-        }
-        if invite.max_entry_bytes > 256 * 1024 {
-            return Err(ConfigError::new(
-                "PIGEON_INVITE_MAX_ENTRY_BYTES",
-                "must be at most 256 KiB",
-            ));
-        }
-        validate_not_larger(
+        at_most(
+            "PIGEON_INVITE_TTL_SECS",
+            invite.ttl_secs,
+            365 * 24 * 3600,
+            "must be at most one year",
+        )?;
+        at_most(
+            "PIGEON_INVITE_MAX_ENTRY_BYTES",
+            invite.max_entry_bytes,
+            256 * 1024,
+            "must be at most 256 KiB",
+        )?;
+        at_most(
             "PIGEON_INVITE_MAX_ENTRY_BYTES",
             invite.max_entry_bytes,
             invite.max_total_bytes,
+            WITHIN_TOTAL,
         )?;
-        if invite.max_entries_per_mailbox > 128 {
-            return Err(ConfigError::new(
-                "PIGEON_INVITE_MAX_ENTRIES",
-                "must be at most 128",
-            ));
-        }
-        validate_fetched_item_limit("PIGEON_GROUP_MAX_ENTRY_BYTES", group.max_entry_bytes)?;
-        validate_not_larger(
+        at_most(
+            "PIGEON_INVITE_MAX_ENTRIES",
+            invite.max_entries_per_mailbox,
+            128,
+            "must be at most 128",
+        )?;
+        at_most(
+            "PIGEON_GROUP_MAX_ENTRY_BYTES",
+            group.max_entry_bytes,
+            MAX_FETCHED_ITEM_BYTES,
+            WITHIN_ONE_MIB,
+        )?;
+        at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
             group.max_entry_bytes,
             group.max_total_bytes,
+            WITHIN_TOTAL,
         )?;
-        validate_not_larger(
+        at_most(
             "PIGEON_GROUP_MAX_FETCH_BYTES",
             group.max_fetch_batch_bytes,
             group.max_total_bytes,
+            WITHIN_TOTAL,
         )?;
 
         let coordinator = CoordinatorConfig {
@@ -232,26 +242,32 @@ impl RelayConfig {
             )?,
             ttl_secs: parse_u64(&mut lookup, "PIGEON_COORDINATOR_TTL_SECS", DEFAULT_TTL_SECS)?,
         };
-        validate_fetched_item_limit(
+        at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
             coordinator.max_candidate_bytes,
+            MAX_FETCHED_ITEM_BYTES,
+            WITHIN_ONE_MIB,
         )?;
-        validate_not_larger(
+        at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
             coordinator.max_candidate_bytes,
             coordinator.max_total_bytes,
+            WITHIN_TOTAL,
         )?;
-        validate_not_larger(
+        at_most(
             "PIGEON_COORDINATOR_MAX_FETCH_BYTES",
             coordinator.max_fetch_batch_bytes,
             coordinator.max_total_bytes,
+            WITHIN_TOTAL,
         )?;
-        validate_not_larger(
+        at_most(
             "PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH",
             coordinator.max_candidates_per_capability_per_epoch,
             coordinator.max_candidates_per_epoch,
+            WITHIN_TOTAL,
         )?;
 
+        let apns = apns_config(&mut lookup);
         let apns_min_interval =
             Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
         let coordinator_signing_seed = parse_seed(
@@ -277,6 +293,7 @@ impl RelayConfig {
             group_admission_difficulty,
             invite,
             coordinator,
+            apns,
             apns_min_interval,
             coordinator_signing_seed,
             state_dir,
@@ -325,16 +342,14 @@ fn parse_seed(
     Ok(Some(seed))
 }
 
-fn validate_not_larger(
+fn at_most<T: PartialOrd>(
     variable: &'static str,
-    value: usize,
-    total: usize,
+    value: T,
+    limit: T,
+    reason: &'static str,
 ) -> Result<(), ConfigError> {
-    if value > total {
-        return Err(ConfigError::new(
-            variable,
-            "must not exceed its total-byte limit",
-        ));
+    if value > limit {
+        return Err(ConfigError::new(variable, reason));
     }
     Ok(())
 }
