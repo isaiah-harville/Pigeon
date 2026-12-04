@@ -8,8 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_MIN_VERSION: u32 = 4;
-pub const PROTOCOL_MAX_VERSION: u32 = 4;
+pub const PROTOCOL_MIN_VERSION: u32 = 5;
+pub const PROTOCOL_MAX_VERSION: u32 = 5;
 pub const RELAY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn select_protocol(client_min: u32, client_max: u32) -> Option<u32> {
@@ -90,8 +90,8 @@ pub enum ClientMsg {
     /// Authenticate and read a durable invite inbox.
     InviteSubscribe { mailbox: String },
     /// Prove ownership of the just-subscribed mailbox: the ML-DSA-65 public key
-    /// whose address it is (hex) and its signature over the challenge nonce
-    /// (base64).
+    /// whose address it is (hex) and its signature over
+    /// `"pigeon/mailbox-challenge/v1" || nonce` (base64).
     Auth {
         public_key: String,
         signature: String,

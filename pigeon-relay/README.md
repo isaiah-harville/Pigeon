@@ -111,8 +111,8 @@ Health: `GET /healthz` → `ok`.
 Every WebSocket must negotiate the relay protocol before any mailbox operation:
 
 ```json
-{ "type": "hello", "min_protocol_version": 4, "max_protocol_version": 4 }
-← { "type": "compatible", "protocol_version": 4 }
+{ "type": "hello", "min_protocol_version": 5, "max_protocol_version": 5 }
+← { "type": "compatible", "protocol_version": 5 }
 ```
 
 The relay selects the highest overlapping version. A disjoint range receives an
@@ -121,10 +121,12 @@ connection cannot publish, subscribe, authenticate, or acknowledge messages.
 
 A mailbox address is 32 bytes, written as hex:
 `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`. Ownership is
-proved by presenting the full public key with an ML-DSA-65 signature over the
-challenge nonce; the relay checks that the key hashes to the address before it
-checks the signature. Protocol version 4 is the only version: Ed25519-era
-clients (versions 2 and 3) receive `incompatible`.
+proved by presenting the full public key with an ML-DSA-65 signature over
+`"pigeon/mailbox-challenge/v1" || nonce`, where `nonce` is the 32 bytes of the
+`challenge` frame; the relay checks that the key hashes to the address before
+it checks the signature. Protocol version 5 is the only version: Ed25519-era
+clients (versions 2 and 3) and clients that sign the raw nonce (version 4)
+receive `incompatible`.
 
 Shareable invite inboxes use the same addresses. An anonymous sender
 uses `invite_publish` with a pseudonymous mailbox address as `recipient`, opaque

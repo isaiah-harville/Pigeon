@@ -58,7 +58,7 @@ struct Subscription {
 
 struct PendingChallenge {
     subscription: Subscription,
-    nonce: Vec<u8>,
+    nonce: [u8; 32],
 }
 
 pub async fn ws_handler(
@@ -151,10 +151,10 @@ async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr
                     send_error(&tx, "invalid mailbox", None);
                     continue;
                 };
-                let mut nonce = vec![0u8; 32];
+                let mut nonce = [0u8; 32];
                 rand::thread_rng().fill_bytes(&mut nonce);
                 let _ = tx.try_send(ServerMsg::Challenge {
-                    nonce: B64.encode(&nonce),
+                    nonce: B64.encode(nonce),
                 });
                 pending_challenge = Some(PendingChallenge {
                     subscription: Subscription {

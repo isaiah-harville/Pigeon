@@ -11,7 +11,7 @@ fn protocol_negotiation_selects_the_highest_overlap() {
     );
     assert_eq!(
         select_protocol(PROTOCOL_MIN_VERSION, PROTOCOL_MIN_VERSION),
-        Some(4)
+        Some(5)
     );
 }
 
@@ -20,6 +20,11 @@ fn protocol_negotiation_rejects_disjoint_and_invalid_ranges() {
     assert_eq!(select_protocol(1, 1), None);
     assert_eq!(select_protocol(1, 0), None);
     assert_eq!(select_protocol(2, 3), None, "Ed25519 clients are refused");
+    assert_eq!(
+        select_protocol(4, 4),
+        None,
+        "raw-nonce challenge clients are refused"
+    );
 }
 
 #[test]
@@ -82,13 +87,13 @@ fn mailbox_operations_are_rejected_until_protocol_negotiation_succeeds() {
 fn compatible_hello_unlocks_mailbox_operations() {
     let mut negotiated = false;
     let hello: ClientMsg = serde_json::from_str(
-        r#"{"type":"hello","min_protocol_version":4,"max_protocol_version":4}"#,
+        r#"{"type":"hello","min_protocol_version":5,"max_protocol_version":5}"#,
     )
     .unwrap();
     assert!(matches!(
         gate_protocol_message(hello, &mut negotiated),
         ProtocolGate::Reply(ServerMsg::Compatible {
-            protocol_version: 4,
+            protocol_version: 5,
             ..
         })
     ));
@@ -142,7 +147,7 @@ fn mailbox_address_is_the_domain_separated_key_digest() {
 fn verify_ownership_accepts_the_address_owner_signature() {
     let owner = owner(7);
     let nonce = [9_u8; 32];
-    let signature = encode_signature(&owner.key.sign(&nonce));
+    let signature = encode_signature(&owner.key.sign(&challenge_transcript(&nonce)));
     assert!(verify_ownership(
         &owner.address,
         &owner.key_hex,
@@ -177,7 +182,7 @@ fn verify_ownership_refuses_a_key_that_does_not_hash_to_the_address() {
 
 fn owner_with_signature(seed: u8) -> (Owner, String) {
     let owner = owner(seed);
-    let signature = encode_signature(&owner.key.sign(&[9; 32]));
+    let signature = encode_signature(&owner.key.sign(&challenge_transcript(&[9; 32])));
     (owner, signature)
 }
 
@@ -185,7 +190,7 @@ fn owner_with_signature(seed: u8) -> (Owner, String) {
 fn verify_ownership_refuses_wrong_domain_truncated_and_classical_inputs() {
     let owner = owner(7);
     let nonce = [9_u8; 32];
-    let valid = encode_signature(&owner.key.sign(&nonce));
+    let valid = encode_signature(&owner.key.sign(&challenge_transcript(&nonce)));
     let mut prefixed = b"pigeon.relay.group.challenge.v2".to_vec();
     prefixed.extend_from_slice(&nonce);
     let wrong_domain = encode_signature(&owner.key.sign(&prefixed));
@@ -194,6 +199,14 @@ fn verify_ownership_refuses_wrong_domain_truncated_and_classical_inputs() {
         &owner.key_hex,
         &nonce,
         &wrong_domain
+    ));
+    let mut next_version = b"pigeon/mailbox-challenge/v2".to_vec();
+    next_version.extend_from_slice(&nonce);
+    assert!(!verify_ownership(
+        &owner.address,
+        &owner.key_hex,
+        &nonce,
+        &encode_signature(&owner.key.sign(&next_version))
     ));
     assert!(!verify_ownership(
         &owner.address,
@@ -230,15 +243,44 @@ fn verify_ownership_refuses_wrong_domain_truncated_and_classical_inputs() {
 }
 
 #[test]
-fn pigeon_core_invite_mailbox_key_proves_ownership() {
+fn verify_ownership_refuses_a_signature_over_the_raw_nonce() {
+    let owner = owner(7);
+    let nonce = [9_u8; 32];
+    assert!(!verify_ownership(
+        &owner.address,
+        &owner.key_hex,
+        &nonce,
+        &encode_signature(&owner.key.sign(&nonce))
+    ));
+}
+
+#[test]
+fn relay_challenge_transcript_matches_pigeon_core_byte_for_byte() {
+    for nonce in [[0_u8; 32], [9; 32], [0xFF; 32]] {
+        assert_eq!(
+            challenge_transcript(&nonce),
+            pigeon_core::mailbox_challenge_transcript(&nonce)
+        );
+    }
+    assert!(challenge_transcript(&[9; 32]).starts_with(b"pigeon/mailbox-challenge/v1"));
+}
+
+#[test]
+fn pigeon_core_mailbox_challenge_signature_proves_ownership() {
     let keypair = pigeon_core::SigningKeypair::from_seed(&[44; 32]);
     let key = crate::signing::PublicKey::from_bytes(keypair.public_key().as_slice()).unwrap();
     let nonce = [9_u8; 32];
-    let signature = B64.encode(keypair.sign(&nonce).as_bytes());
+    let signature = B64.encode(keypair.sign_mailbox_challenge(&nonce).as_bytes());
     assert!(verify_ownership(
         &mailbox_address(&key),
         &hex::encode(key.as_bytes()),
         &nonce,
+        &signature
+    ));
+    assert!(!verify_ownership(
+        &mailbox_address(&key),
+        &hex::encode(key.as_bytes()),
+        &[8; 32],
         &signature
     ));
 }

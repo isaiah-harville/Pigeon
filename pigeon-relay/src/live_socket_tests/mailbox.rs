@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use super::{config, start, Socket};
 use crate::app;
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;
-use crate::mailbox::mailbox_address;
 use crate::mailbox::protocol::{PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION};
+use crate::mailbox::{challenge_transcript, mailbox_address};
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
 
@@ -25,11 +25,15 @@ impl Socket {
         self.send(json!({"type":kind,"mailbox":mailbox}));
         let challenge = self.receive();
         assert_eq!(challenge["type"], "challenge");
-        let nonce = B64.decode(challenge["nonce"].as_str().unwrap()).unwrap();
+        let nonce: [u8; 32] = B64
+            .decode(challenge["nonce"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
         self.send(json!({
             "type":"auth",
             "public_key":hex::encode(key.public_key().as_bytes()),
-            "signature":encode_signature(&key.sign(&nonce)),
+            "signature":encode_signature(&key.sign(&challenge_transcript(&nonce))),
         }));
         self.receive()
     }

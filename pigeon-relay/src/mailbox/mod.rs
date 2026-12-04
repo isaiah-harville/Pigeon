@@ -233,12 +233,20 @@ pub fn mailbox_address(public_key: &PublicKey) -> [u8; ADDRESS_BYTES] {
     hash.finalize().into()
 }
 
+pub const MAILBOX_CHALLENGE_DOMAIN: &[u8] = b"pigeon/mailbox-challenge/v1";
+
+/// What the mailbox key signs: the domain string, then the relay's nonce. It
+/// must equal pigeon-core's `mailbox_challenge_transcript` byte for byte.
+pub fn challenge_transcript(nonce: &[u8; 32]) -> Vec<u8> {
+    [MAILBOX_CHALLENGE_DOMAIN, nonce].concat()
+}
+
 /// Ownership of `address`: the presented key must hash to the address, and
-/// only then is its signature over the relay's challenge nonce checked.
+/// only then is its signature over the challenge transcript checked.
 pub fn verify_ownership(
     address: &[u8; ADDRESS_BYTES],
     public_key_hex: &str,
-    nonce: &[u8],
+    nonce: &[u8; 32],
     signature_b64: &str,
 ) -> bool {
     let Some(public_key) = PublicKey::from_hex(public_key_hex) else {
@@ -248,5 +256,5 @@ pub fn verify_ownership(
         return false;
     }
     Signature::from_base64(signature_b64)
-        .is_some_and(|signature| public_key.verify(nonce, &signature))
+        .is_some_and(|signature| public_key.verify(&challenge_transcript(nonce), &signature))
 }
