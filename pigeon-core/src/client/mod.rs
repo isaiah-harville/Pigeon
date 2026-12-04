@@ -1,5 +1,3 @@
-//! High-level, transactional application client.
-
 mod command;
 mod event;
 mod transaction;

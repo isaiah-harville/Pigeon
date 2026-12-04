@@ -17,7 +17,6 @@ fn later_message_establishes_the_session_when_the_initiation_is_lost() {
         received_text(&mut bob, "bob-gets-second", second),
         "alice-second"
     );
-    // The delayed first message decrypts on the session the second one opened.
     assert_eq!(
         received_text(&mut bob, "bob-gets-first", lost),
         "alice-first"
@@ -41,7 +40,6 @@ fn message_request_after_a_rejected_first_message_reaches_the_recipient() {
     bob.execute(ClientCommand::ensure_pairwise_account("bob-account").unwrap())
         .unwrap();
     let bob_id = TestIdentity::new(2).public();
-    // Alice scanned Bob in person, but Bob never scanned Alice back.
     alice
         .execute(
             ClientCommand::register_pairwise_contact("alice-scans-bob", prekey(&bob), "").unwrap(),
@@ -93,7 +91,6 @@ fn replayed_prekey_message_does_not_open_a_second_session() {
 fn request_to_a_peer_who_already_added_us_opens_the_chat() {
     let (mut alice, mut bob) = mutual_contacts();
     let (alice_id, bob_id) = (TestIdentity::new(1).public(), TestIdentity::new(2).public());
-    // Alice added Bob from his shared card; Bob scanned Alice in person.
     alice
         .execute(
             ClientCommand::set_pairwise_relationship(
@@ -110,7 +107,6 @@ fn request_to_a_peer_who_already_added_us_opens_the_chat() {
         "hello"
     );
 
-    // Bob's reply is his acceptance.
     let reply = send_text(&mut bob, "bob-reply", alice_id);
     assert_eq!(
         received_text(&mut alice, "alice-gets-reply", reply),
@@ -149,8 +145,6 @@ fn malformed_contact_card_from_a_stranger_is_a_malformed_message() {
         .unwrap();
     let request = send_request(&mut carol, 3, TestIdentity::new(2).public());
     let mut envelope = wire_proto::PairwiseEnvelope::decode(request.as_slice()).unwrap();
-    // Not a decodable card. The app drops a malformed message for good, while
-    // `Serialization` means local state is bad and keeps the copy for a retry.
     envelope.sender_contact_card = vec![0xff];
     let before = bob.snapshot().unwrap().encode();
 
@@ -163,8 +157,6 @@ fn malformed_contact_card_from_a_stranger_is_a_malformed_message() {
     assert_eq!(bob.snapshot().unwrap().encode(), before);
 }
 
-/// Alice and Bob exchange one message each, so both hold a confirmed session.
-/// Returns Alice's first envelope, which opened Bob's session.
 fn confirmed_pair() -> (
     PigeonClient<MemoryStateStore, TestIdentity>,
     PigeonClient<MemoryStateStore, TestIdentity>,
@@ -196,7 +188,6 @@ fn remove_and_re_add(
 fn peer_who_removed_and_re_added_us_reopens_the_chat() {
     let (mut alice, mut bob, _) = confirmed_pair();
     let (alice_id, bob_id) = (TestIdentity::new(1).public(), TestIdentity::new(2).public());
-    // Alice forgets her session with Bob; Bob still holds a confirmed one.
     remove_and_re_add(&mut alice, &bob, bob_id);
 
     let fresh = send_text(&mut alice, "alice-after-re-add", bob_id);

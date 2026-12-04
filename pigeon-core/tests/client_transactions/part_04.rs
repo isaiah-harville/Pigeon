@@ -75,7 +75,6 @@ fn inbound_pairwise_control_is_decrypted_and_dispatched_inside_one_transaction()
         envelope.body,
         Some(wire_proto::pairwise_envelope::Body::Message(_))
     ));
-    // Direct messages can arrive before earlier group controls on the same ratchet.
     let received = alice
         .execute(
             ClientCommand::apply_pairwise_control("direct-in", direct.payload.clone()).unwrap(),

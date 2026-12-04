@@ -1,9 +1,8 @@
 //! The long-term Ed25519 identity and the binding that ties it to an Olm
 //! Curve25519 identity key.
 //!
-//! This mirrors the Swift `IdentityBundle`: an Ed25519 identity key signs the
-//! Curve25519 key the transport authenticates, so verifying the identity (via
-//! the in-person safety-number comparison) also authenticates the channel.
+//! Verifying the Ed25519 identity through the in-person safety-number
+//! comparison also authenticates the Curve25519 key the transport uses.
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use vodozemac::Curve25519PublicKey;
@@ -11,8 +10,7 @@ use zeroize::Zeroize;
 
 use crate::error::Error;
 
-/// Domain-separation prefix for the identity binding signature. Every KDF/sig
-/// context in Pigeon is explicitly separated (see AGENTS.md security invariants).
+/// Domain-separation prefix for the identity binding signature.
 const BINDING_CONTEXT: &[u8] = b"Pigeon.IdentityBinding.v1";
 /// Domain-separation prefix for prekey signatures. The signed message also
 /// covers the one-time flag so an attacker cannot downgrade a one-time prekey
@@ -32,8 +30,6 @@ pub(crate) fn prekey_message(one_time: bool, key: &[u8; 32]) -> Vec<u8> {
     message
 }
 
-/// Verifies a prekey signature under an Ed25519 identity key. Shared by
-/// [`crate::PrekeyBundle::verify`].
 pub(crate) fn verify_prekey_signature(
     identity_key: &[u8; 32],
     one_time: bool,
