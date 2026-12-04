@@ -297,6 +297,8 @@ extension PairwiseRelayTransport {
   }
 
   private func receive(over socket: URLSessionWebSocketTask) async throws -> [String: Any] {
-    try RelaySocket.object(from: await RelaySocket.receive(over: socket), maximumBytes: .max)
+    try RelaySocket.object(
+      from: await RelaySocket.receive(over: socket),
+      maximumBytes: MailboxProtocol.maximumFrameBytes)
   }
 }

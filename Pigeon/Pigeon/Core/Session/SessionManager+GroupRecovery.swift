@@ -28,9 +28,9 @@ extension SessionManager {
     else { throw GroupRecoveryError.invalidRelay }
 
     let coordinatorKey = try await resolveGroupCoordinatorKey(replacementRelayURL)
-    guard coordinatorKey.count == 32,
-      (try? Curve25519.Signing.PublicKey(rawRepresentation: coordinatorKey)) != nil
-    else { throw GroupRecoveryError.invalidCoordinatorKey }
+    guard GroupRelayCoordinatorKey.isValid(coordinatorKey) else {
+      throw GroupRecoveryError.invalidCoordinatorKey
+    }
 
     var coordinationID: Data
     repeat {

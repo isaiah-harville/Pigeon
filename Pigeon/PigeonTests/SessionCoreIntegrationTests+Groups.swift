@@ -14,7 +14,7 @@ extension SessionCoreIntegrationTests {
     let peers = try [33, 34].map { seed -> Contact in
       try fixture.manager.establishChat(with: try makeCorePeer(seedByte: UInt8(seed)))
     }
-    let coordinatorKey = fixture.manager.myID
+    let coordinatorKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
     fixture.manager.resolveGroupCoordinatorKey = { requestedRelay in
       XCTAssertEqual(requestedRelay, relay)
       return coordinatorKey

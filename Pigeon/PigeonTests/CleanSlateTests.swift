@@ -126,7 +126,7 @@ final class CleanSlateTests: XCTestCase {
       store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 7, count: 32)))
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
-    let oldIdentity = manager.myID
+    let oldIdentity = manager.identity.publicKey
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-manager-\(UUID().uuidString).store")
     let key = SymmetricKey(size: .bits256)
@@ -139,7 +139,7 @@ final class CleanSlateTests: XCTestCase {
       identitySeed: Data(repeating: 8, count: 32), replaceVault: {})
 
     XCTAssertEqual(transport.enabledValues, [false])
-    XCTAssertNotEqual(manager.myID, oldIdentity)
+    XCTAssertNotEqual(manager.identity.publicKey, oldIdentity)
     XCTAssertNil(try store.load(PersistedState.self))
     XCTAssertNil(try store.companion(suffix: ".crypto").load(PersistedCrypto.self))
   }
@@ -150,7 +150,7 @@ final class CleanSlateTests: XCTestCase {
       store: keyStore, postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 9, count: 32)))
     let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
-    let oldIdentity = manager.myID
+    let oldIdentity = manager.identity.publicKey
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-failure-\(UUID().uuidString).store")
     var failRemoval = false
@@ -177,7 +177,7 @@ final class CleanSlateTests: XCTestCase {
     }
 
     XCTAssertEqual(transport.enabledValues, [false])
-    XCTAssertEqual(manager.myID, oldIdentity)
+    XCTAssertEqual(manager.identity.publicKey, oldIdentity)
   }
 
   func testRecoveryIntentPersistsUntilFinished() throws {

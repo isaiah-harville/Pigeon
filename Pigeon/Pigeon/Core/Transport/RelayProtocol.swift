@@ -9,8 +9,8 @@ enum RelayError: Error {
 
 extension RelayTransport {
 
-  nonisolated static let minimumProtocolVersion = 2
-  nonisolated static let maximumProtocolVersion = 2
+  nonisolated static let minimumProtocolVersion = MailboxProtocol.version
+  nonisolated static let maximumProtocolVersion = MailboxProtocol.version
 
   struct RelayInfo: Equatable, Sendable {
     enum Compatibility: Equatable, Sendable {

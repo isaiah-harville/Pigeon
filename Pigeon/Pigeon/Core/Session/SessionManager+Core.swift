@@ -31,7 +31,7 @@ extension SessionManager {
   ) async throws -> PigeonCoreOutput {
     guard Self.isValidGroupName(name) else { throw GroupCreationError.invalidName }
     guard memberIDs.count < Self.maximumGroupMembers,
-      !memberIDs.contains(myID)
+      myMemberID.map(memberIDs.contains) != true
     else { throw GroupCreationError.invalidRoster }
     guard let scheme = relayURL.scheme?.lowercased(),
       scheme == "https" || scheme == "wss",
@@ -49,9 +49,9 @@ extension SessionManager {
     else { throw GroupCreationError.unreachableMember }
 
     let coordinatorKey = try await resolveGroupCoordinatorKey(relayURL)
-    guard coordinatorKey.count == 32,
-      (try? Curve25519.Signing.PublicKey(rawRepresentation: coordinatorKey)) != nil
-    else { throw GroupCreationError.invalidCoordinatorKey }
+    guard GroupRelayCoordinatorKey.isValid(coordinatorKey) else {
+      throw GroupCreationError.invalidCoordinatorKey
+    }
     return try executeCore(
       PigeonCoreCommand(
         id: "create-group:\(UUID().uuidString.lowercased())",
@@ -124,7 +124,7 @@ extension SessionManager {
   }
 
   func makePairwiseRelay() -> PairwiseRelayTransport {
-    let transport = PairwiseRelayTransport(sender: myID)
+    let transport = PairwiseRelayTransport(sender: myMailboxAddress ?? Data())
     transport.onEffectDelivered = { [weak self] itemID in
       self?.acknowledgeCoreOutbound(itemID) ?? false
     }

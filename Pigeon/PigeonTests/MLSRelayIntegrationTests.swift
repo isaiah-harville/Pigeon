@@ -21,7 +21,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
   func testGroupRelayAuthorizationConfirmsForANewGroup() throws {
     let owner = try launch(seed: 74)
     defer { wipeStoreFamily(owner.store) }
-    let coordinator = Curve25519.Signing.PrivateKey()
+    let coordinator = try MLDSA65.PrivateKey()
     try owner.manager.executeCore(
       PigeonCoreCommand(
         id: "create-solo-relay-group",
@@ -62,10 +62,11 @@ final class MLSRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(carol.store)
     }
     let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
-    let coordinator = Curve25519.Signing.PrivateKey()
+    let coordinator = try MLDSA65.PrivateKey()
     for peer in [bob.manager, carol.manager] {
       try addContact(peer, to: owner.manager, relayURL: relayURL)
       try addContact(owner.manager, to: peer, relayURL: relayURL)
+      try settle(owner.manager, peer)
     }
 
     let created = try owner.manager.executeCore(
@@ -80,22 +81,23 @@ final class MLSRelayIntegrationTests: XCTestCase {
     for peer in [bob.manager, carol.manager] {
       let request = try XCTUnwrap(
         created.outbound.first {
-          $0.kind == .pairwise && $0.destination == peer.myID
+          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
         })
       try peer.executeCore(
         PigeonCoreCommand(
-          id: "join-request-\(peer.myID.hexEncoded)",
+          id: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")",
           body: .applyInbound(
             PigeonApplyInbound(
               kind: .pairwise, payload: request.payload,
-              requestID: "join-request-\(peer.myID.hexEncoded)"))))
+              requestID: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")"))))
       let material = try XCTUnwrap(
         try peer.coreClient?.stateSnapshot().pendingOutbound.first {
-          $0.kind == .pairwise && $0.destination == owner.manager.myID
+          $0.kind == .pairwise && $0.destination == owner.manager.myMailboxAddress
         })
       XCTAssertEqual(
         owner.manager.consumePairwiseMessage(
-          material.payload, requestID: "join-material-\(peer.myID.hexEncoded)"), .consumed)
+          material.payload, requestID: "join-material-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
+        .consumed)
     }
 
     let ownerSnapshot = try XCTUnwrap(owner.manager.coreClient).stateSnapshot()
@@ -115,19 +117,20 @@ final class MLSRelayIntegrationTests: XCTestCase {
     for peer in [bob.manager, carol.manager] {
       let welcome = try XCTUnwrap(
         welcomed.pendingOutbound.first {
-          $0.kind == .pairwise && $0.destination == peer.myID
+          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
             && $0.id
               != created.outbound.first {
-                $0.kind == .pairwise && $0.destination == peer.myID
+                $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
               }?.id
         })
       XCTAssertEqual(
         peer.consumePairwiseMessage(
-          welcome.payload, requestID: "welcome-\(peer.myID.hexEncoded)"), .consumed)
+          welcome.payload, requestID: "welcome-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
+        .consumed)
       XCTAssertTrue(
         peer.consumeCoordinatorCandidate(
           receipt, candidate: submission.candidate,
-          requestID: "initial-coordinator-\(peer.myID.hexEncoded)"))
+          requestID: "initial-coordinator-\(peer.myMailboxAddress?.hexEncoded ?? "")"))
     }
 
     let group = try XCTUnwrap(owner.manager.groups.first)
@@ -189,8 +192,31 @@ final class MLSRelayIntegrationTests: XCTestCase {
     XCTAssertTrue(manager.addContact(card, admission: .verifiedInPerson))
   }
 
+  /// Carries pairwise envelopes both ways until neither side has any left, so
+  /// the two-member chat the group invitation travels over exists.
+  private func settle(_ first: SessionManager, _ second: SessionManager) throws {
+    for _ in 0..<8 {
+      var delivered = 0
+      for (sender, recipient) in [(first, second), (second, first)] {
+        let mailbox = try XCTUnwrap(recipient.myMailboxAddress)
+        let items = try XCTUnwrap(sender.coreClient).stateSnapshot().pendingOutbound.filter {
+          $0.kind == .pairwise && $0.destination == mailbox
+        }
+        for item in items {
+          let requestID = "settle-\(Data(SHA256.hash(data: item.payload)).hexEncoded)"
+          XCTAssertEqual(
+            recipient.consumePairwiseMessage(item.payload, requestID: requestID), .consumed)
+          XCTAssertTrue(sender.acknowledgeCoreOutbound(item.id))
+        }
+        delivered += items.count
+      }
+      if delivered == 0 { return }
+    }
+    XCTFail("envelopes kept flowing")
+  }
+
   private func signedReceipt(
-    for submission: PigeonGroupCoordinatorSubmission, key: Curve25519.Signing.PrivateKey
+    for submission: PigeonGroupCoordinatorSubmission, key: MLDSA65.PrivateKey
   ) throws -> PigeonCoordinatorReceipt {
     let entryHash = Data(SHA256.hash(data: submission.candidate))
     var transcript = Data("pigeon.relay.coordinator.receipt.v1".utf8)

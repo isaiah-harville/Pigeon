@@ -7,6 +7,8 @@ import XCTest
 
 final class GroupRelayProtocolTests: XCTestCase {
   private let coordinationID = Data((0..<32).map(UInt8.init))
+  private let capabilityKey = Data(repeating: 7, count: pigeonSigningPublicKeyBytes)
+  private let controllerKey = Data(repeating: 4, count: pigeonSigningPublicKeyBytes)
 
   func testGroupEndpointUsesTheSelectedRelayHost() {
     XCTAssertEqual(
@@ -18,21 +20,21 @@ final class GroupRelayProtocolTests: XCTestCase {
     XCTAssertNil(GroupRelayTransport.endpoint(for: URL(string: "file:///tmp/relay")))
   }
 
-  func testClientFramesMatchRelayVersionSevenWireFormat() throws {
+  func testClientFramesMatchRelayVersionEightWireFormat() throws {
     XCTAssertEqual(
       try object(GroupRelayProtocol.hello()),
-      ["type": "hello", "min_protocol_version": 7, "max_protocol_version": 7])
+      ["type": "hello", "min_protocol_version": 8, "max_protocol_version": 8])
 
     let registration = PigeonGroupRelayRegistration(
       coordinationID: coordinationID,
       capabilities: [
         PigeonGroupRelayCapability(
           capabilityID: Data(repeating: 6, count: 32),
-          publicKey: Data(repeating: 7, count: 32), canAppend: true,
+          publicKey: capabilityKey, canAppend: true,
           canRead: true, canControl: true)
       ],
-      signature: Data(repeating: 8, count: 64), authorizationGeneration: 3,
-      permanentControllerPublicKey: Data(repeating: 7, count: 32))
+      signature: Data(repeating: 8, count: pigeonSignatureBytes), authorizationGeneration: 3,
+      permanentControllerPublicKey: capabilityKey)
     let register = try object(GroupRelayProtocol.register(registration))
     XCTAssertEqual(register["type"] as? String, "register")
     XCTAssertEqual(register["coordination_id"] as? String, coordinationID.hexEncoded)
@@ -88,18 +90,18 @@ final class GroupRelayProtocolTests: XCTestCase {
               capabilities: [
                 PigeonGroupRelayCapability(
                   capabilityID: Data(repeating: 10, count: 32),
-                  publicKey: Data(repeating: 4, count: 32), canAppend: true,
+                  publicKey: controllerKey, canAppend: true,
                   canRead: true, canControl: true)
               ], expectedGeneration: 4, newGeneration: 5,
-              permanentControllerPublicKey: Data(repeating: 4, count: 32))))),
+              permanentControllerPublicKey: controllerKey)))),
       [
         "type": "replace_capabilities", "expected_generation": 4,
         "new_generation": 5,
-        "permanent_controller_public_key": Data(repeating: 4, count: 32).hexEncoded,
+        "permanent_controller_public_key": controllerKey.hexEncoded,
         "capabilities": [
           [
             "capability_id": Data(repeating: 10, count: 32).hexEncoded,
-            "public_key": Data(repeating: 4, count: 32).hexEncoded,
+            "public_key": controllerKey.hexEncoded,
             "can_append": true, "can_read": true, "can_control": true,
           ]
         ],
@@ -111,7 +113,7 @@ final class GroupRelayProtocolTests: XCTestCase {
             PigeonGroupRelayControl(
               coordinationID: coordinationID, kind: .revokeAll, publicKey: Data(),
               capabilities: [], expectedGeneration: 5, newGeneration: 6,
-              permanentControllerPublicKey: Data(repeating: 4, count: 32))))),
+              permanentControllerPublicKey: controllerKey)))),
       ["type": "revoke_group", "expected_generation": 5])
     XCTAssertEqual(
       try object(
@@ -154,9 +156,33 @@ final class GroupRelayProtocolTests: XCTestCase {
     XCTAssertEqual(
       GroupRelayProtocol.classify([
         "type": "coordinator_key",
-        "public_key": Data(repeating: 9, count: 32).hexEncoded,
+        "public_key": Data(repeating: 9, count: pigeonSigningPublicKeyBytes).hexEncoded,
       ]),
-      .coordinatorKey(Data(repeating: 9, count: 32)))
+      .coordinatorKey(Data(repeating: 9, count: pigeonSigningPublicKeyBytes)))
+    XCTAssertEqual(
+      GroupRelayProtocol.classify([
+        "type": "coordinator_key", "public_key": Data(repeating: 9, count: 32).hexEncoded,
+      ]),
+      .ignored,
+      "an Ed25519-size coordinator key is not a coordinator key")
+  }
+
+  @MainActor
+  func testGroupSocketAcceptsTheRelaysLargestFrame() throws {
+    XCTAssertEqual(GroupRelayProtocol.maximumFrameBytes, 6_007_468)
+    let item = Data(repeating: 1, count: 4 * 1024 * 1024)
+    let frame = try JSONSerialization.data(withJSONObject: [
+      "type": "entries",
+      "entries": [["sequence": 1, "ciphertext": item.base64EncodedString(), "timestamp": 1]],
+    ])
+    XCTAssertGreaterThan(frame.count, 2 * 1024 * 1024)
+    guard case .entries(let entries) = try GroupRelaySocket.decode(frame) else {
+      return XCTFail("Expected entries")
+    }
+    XCTAssertEqual(entries.first?.ciphertext, item)
+    XCTAssertThrowsError(
+      try GroupRelaySocket.decode(
+        Data(repeating: 0x20, count: GroupRelayProtocol.maximumFrameBytes + 1)))
   }
 
   func testCoordinatorCandidatesDecodeAllAuthenticatedReceiptFields() {
@@ -166,7 +192,7 @@ final class GroupRelayProtocolTests: XCTestCase {
       "prior_receipt_hash": Data(repeating: 3, count: 32).hexEncoded,
       "claimed_base_epoch": 1,
       "entry_hash": Data(repeating: 4, count: 32).hexEncoded,
-      "signature": Data(repeating: 5, count: 64).base64EncodedString(),
+      "signature": Data(repeating: 5, count: pigeonSignatureBytes).base64EncodedString(),
     ]
 
     XCTAssertEqual(
@@ -180,9 +206,18 @@ final class GroupRelayProtocolTests: XCTestCase {
             coordinationID: coordinationID, sequence: 2,
             priorReceiptHash: Data(repeating: 3, count: 32), claimedBaseEpoch: 1,
             entryHash: Data(repeating: 4, count: 32),
-            signature: Data(repeating: 5, count: 64)),
+            signature: Data(repeating: 5, count: pigeonSignatureBytes)),
           candidate: Data([1, 2]), timestamp: 9)
       ]))
+    var classical = receipt
+    classical["signature"] = Data(repeating: 5, count: 64).base64EncodedString()
+    XCTAssertEqual(
+      GroupRelayProtocol.classify([
+        "type": "coordinator_candidates",
+        "candidates": [["receipt": classical, "candidate": "AQI=", "timestamp": 9]],
+      ]),
+      .ignored,
+      "an Ed25519-size receipt signature is refused")
   }
 
   func testReplacementConnectionConfirmsAuthorizationOnceItBecomesCanonical() {
@@ -233,11 +268,9 @@ final class GroupRelayProtocolTests: XCTestCase {
       .ignored)
     XCTAssertThrowsError(
       try GroupRelaySocket.decode(Data("{\"type\":\"entries\",\"entries\":{}}".utf8)))
+    let padding = String(repeating: "x", count: GroupRelayProtocol.maximumFrameBytes)
     XCTAssertThrowsError(
-      try GroupRelaySocket.decode(
-        Data(
-          "{\"type\":\"wake\",\"padding\":\"\(String(repeating: "x", count: 2 * 1024 * 1024))\"}"
-            .utf8)))
+      try GroupRelaySocket.decode(Data("{\"type\":\"wake\",\"padding\":\"\(padding)\"}".utf8)))
   }
 
   func testConnectionDrainsAnotherMessagePageAfterDurableAdvance() {

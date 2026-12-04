@@ -3,8 +3,11 @@ import Foundation
 /// Core owns the private inbox keys, ciphertext, and durable outbound queue.
 @MainActor
 final class GroupInviteRelayTransport {
+  /// `inbox` is the inbox's ML-DSA-65 public key, which pigeon-core names the
+  /// inbox by; `address` is its 32-byte relay mailbox address.
   struct Subscription: Hashable {
     let relayURL: URL
+    let inbox: Data
     let address: Data
   }
 
@@ -15,8 +18,8 @@ final class GroupInviteRelayTransport {
     let ciphertext: Data
   }
 
-  typealias ChallengeSigner = (_ address: Data, _ nonce: Data) throws -> Data
-  typealias EnvelopeConsumer = (_ address: Data, _ ciphertext: Data, _ requestID: String) -> Bool
+  typealias ChallengeSigner = (_ inbox: Data, _ nonce: Data) throws -> Data
+  typealias EnvelopeConsumer = (_ inbox: Data, _ ciphertext: Data, _ requestID: String) -> Bool
 
   var onEnvelope: EnvelopeConsumer?
   var onEffectDelivered: ((_ id: String) -> Bool)?
@@ -121,8 +124,9 @@ final class GroupInviteRelayTransport {
     guard case .challenge(let nonce) = try await receive(over: socket, timeout: 15) else {
       throw RelayError.handshake
     }
-    let signature = try signer(key.address, nonce)
-    try await RelaySocket.send(GroupInviteRelayProtocol.auth(signature), over: socket)
+    let signature = try signer(key.inbox, nonce)
+    try await RelaySocket.send(
+      GroupInviteRelayProtocol.auth(publicKey: key.inbox, signature: signature), over: socket)
     guard case .ok = try await receive(over: socket, timeout: 15) else {
       throw RelayError.handshake
     }
@@ -148,7 +152,7 @@ final class GroupInviteRelayTransport {
     let requestID = "invite-\(key.address.hexEncoded)-\(id)"
     connection.processingEnvelope = true
     defer { connection.processingEnvelope = false }
-    guard onEnvelope?(key.address, ciphertext, requestID) == true else {
+    guard onEnvelope?(key.inbox, ciphertext, requestID) == true else {
       throw RelayError.protocolError
     }
     try await RelaySocket.send(GroupInviteRelayProtocol.ack(id), over: socket)

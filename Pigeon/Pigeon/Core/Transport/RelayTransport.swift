@@ -1,8 +1,8 @@
 //  Deposits go only to the relays the recipient advertises. A contact with no
 //  advertised relays is unreachable over the internet, because the recipient
 //  never reads our relays. Address-less flood packets never go over a relay.
-//  Receiving proves mailbox ownership by signing a relay challenge, so a relay
-//  learns public keys, never content.
+//  Receiving proves mailbox ownership with the ML-DSA-65 root key whose hash is
+//  the mailbox address, so a relay learns that public key, never content.
 
 import Foundation
 import Network
@@ -33,10 +33,9 @@ final class RelayTransport: Transport {
   var onMessage: ((_ message: Data, _ peerID: String) -> TransportMessageDisposition)?
   var onConnectivity: (() -> Void)?
 
-  private let mailboxHex: String
-  /// The transport never holds key material; signing stays with the
-  /// Keychain-backed identity.
-  private let sign: (Data) -> Data?
+  /// The mailbox this device reads. `nil` when there is no ML-DSA-65 root, so
+  /// own relays are never authenticated.
+  private let mailbox: MailboxOwner?
   var recipients: () -> [Data] = { [] }
   var relaysForRecipient: (Data) -> [URL] = { _ in [] }
   var preferredRelayForRecipient: (Data) -> URL? = { _ in nil }
@@ -72,14 +71,17 @@ final class RelayTransport: Transport {
     init(authenticate: Bool) { self.authenticate = authenticate }
   }
 
-  convenience init(mailboxHex: String, sign: @escaping (Data) -> Data?) {
-    self.init(mailboxHex: mailboxHex, enabled: true, sign: sign)
+  /// The transport never holds key material; `sign` stays with the
+  /// Keychain-backed identity.
+  struct MailboxOwner {
+    let address: Data
+    let publicKey: Data
+    let sign: (Data) -> Data?
   }
 
-  init(mailboxHex: String, enabled: Bool, sign: @escaping (Data) -> Data?) {
-    self.mailboxHex = mailboxHex
+  init(mailbox: MailboxOwner?, enabled: Bool) {
+    self.mailbox = mailbox
     isEnabled = enabled
-    self.sign = sign
     startPathMonitor()
   }
 
@@ -239,14 +241,15 @@ extension RelayTransport {
   }
 
   private func authenticate(_ socket: URLSessionWebSocketTask) async throws {
-    send(socket, ["type": "subscribe", "mailbox": mailboxHex])
+    guard let mailbox else { throw RelayError.handshake }
+    send(socket, ["type": "subscribe", "mailbox": mailbox.address.hexEncoded])
     let challenge = try await receive(socket)
     guard challenge["type"] as? String == "challenge",
       let nonceB64 = challenge["nonce"] as? String,
       let nonce = Data(base64Encoded: nonceB64),
-      let signature = sign(nonce)
+      let signature = mailbox.sign(MailboxProtocol.challengeTranscript(nonce: nonce))
     else { throw RelayError.handshake }
-    send(socket, ["type": "auth", "signature": signature.base64EncodedString()])
+    send(socket, MailboxProtocol.authFrame(publicKey: mailbox.publicKey, signature: signature))
     let result = try await receive(socket)
     guard result["type"] as? String == "ok" else { throw RelayError.handshake }
     if let token = pushToken {
@@ -291,7 +294,9 @@ extension RelayTransport {
   }
 
   private func receive(_ socket: URLSessionWebSocketTask) async throws -> [String: Any] {
-    try RelaySocket.object(from: await RelaySocket.receive(over: socket), maximumBytes: .max)
+    try RelaySocket.object(
+      from: await RelaySocket.receive(over: socket),
+      maximumBytes: MailboxProtocol.maximumFrameBytes)
   }
 
   private func refreshLinkState() {

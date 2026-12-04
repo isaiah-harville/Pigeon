@@ -1,10 +1,10 @@
 //  The few non-secret facts the notification service extension needs to drain
-//  the mailbox while the app is not running: our mailbox address (the public
-//  identity key), the relays we receive on, and whether the user allows
-//  background delivery. The app mirrors them into the app-group defaults
-//  whenever they change. Private keys are never stored here; the extension
-//  reads the identity seed from the shared Keychain access group, under the
-//  accessibility class the user's Background Delivery choice already set.
+//  the mailbox while the app is not running: our 32-byte mailbox address (the
+//  SHA-256 of the ML-DSA-65 root key), the relays we receive on, and whether the
+//  user allows background delivery. The app mirrors them into the app-group
+//  defaults whenever they change. Private keys are never stored here; the
+//  extension reads the root seed from the shared Keychain access group, under
+//  the accessibility class the user's Background Delivery choice already set.
 
 import Foundation
 
@@ -12,7 +12,9 @@ nonisolated enum SharedMailboxConfig {
   static let appGroup = "group.com.isaiah-harville.Pigeon"
 
   static let keychainService = "com.isaiah-harville.Pigeon.keys"
-  static let identityAccount = "identity.ed25519.private"
+  /// The 32-byte ML-DSA-65 root seed. The app writes it; the extension reads it
+  /// to sign the relay challenge.
+  static let rootSeedAccount = "identity.root.mldsa65.seed"
   /// Info.plist key carrying `$(AppIdentifierPrefix)com.isaiah-harville.Pigeon`,
   /// the app's default Keychain access group, which both targets share.
   static let keychainAccessGroupInfoKey = "PigeonKeychainAccessGroup"

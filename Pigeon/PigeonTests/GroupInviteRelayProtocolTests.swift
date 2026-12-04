@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 
 @testable import Pigeon
@@ -19,6 +20,25 @@ final class GroupInviteRelayProtocolTests: XCTestCase {
     XCTAssertEqual(object["ciphertext"] as? String, outbound.ciphertext.base64EncodedString())
     XCTAssertNil(object["sender"])
     XCTAssertNil(object["push_token"])
+  }
+
+  func testHandshakeUsesMailboxProtocolFourAndProvesOwnershipWithTheInboxKey() throws {
+    XCTAssertEqual(
+      try object(GroupInviteRelayProtocol.hello()),
+      ["type": "hello", "min_protocol_version": 4, "max_protocol_version": 4])
+    let inbox = try MLDSA65.PrivateKey()
+    let nonce = Data(repeating: 7, count: 32)
+    let signature = try inbox.signature(for: MailboxProtocol.challengeTranscript(nonce: nonce))
+    let auth = try object(
+      GroupInviteRelayProtocol.auth(
+        publicKey: inbox.publicKey.rawRepresentation, signature: signature))
+    XCTAssertEqual(auth["type"] as? String, "auth")
+    XCTAssertEqual(auth["public_key"] as? String, inbox.publicKey.rawRepresentation.hexEncoded)
+    XCTAssertEqual(auth["signature"] as? String, signature.base64EncodedString())
+    XCTAssertThrowsError(
+      try GroupInviteRelayProtocol.auth(
+        publicKey: Data(repeating: 1, count: 32), signature: Data(repeating: 2, count: 64)),
+      "Ed25519-size keys and signatures are refused")
   }
 
   func testRejectsOversizeInboundAndNonTLSInviteEndpoints() throws {
@@ -49,5 +69,9 @@ final class GroupInviteRelayProtocolTests: XCTestCase {
     XCTAssertEqual(
       GroupInviteRelayTransport.pendingAfterReceipt(
         [next], confirmedID: first.id), [next])
+  }
+
+  private func object(_ data: Data) throws -> NSDictionary {
+    try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? NSDictionary)
   }
 }

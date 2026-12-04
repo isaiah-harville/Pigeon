@@ -1,8 +1,8 @@
 //  Moves pending relay envelopes into the device spool while the app is not
 //  running. For each receiving relay: negotiate the mailbox protocol, prove
-//  ownership by signing the relay's challenge with the identity key (the
-//  mailbox address), then for every envelope delivered: spool it durably,
-//  and only then ack it so the relay deletes its copy.
+//  ownership by signing the relay's challenge with the ML-DSA-65 root key
+//  (whose hash is the mailbox address), then for every envelope delivered:
+//  spool it durably, and only then ack it so the relay deletes its copy.
 //
 //  It never decrypts, never advances a ratchet, and never registers push
 //  tokens. Any failure simply leaves envelopes on the relay for the app.
@@ -12,13 +12,11 @@ import Foundation
 import Security
 
 nonisolated struct MailboxDrainer: Sendable {
-  private static let minimumProtocolVersion = 2
-  private static let maximumProtocolVersion = 2
   private static let quietPeriod: Duration = .milliseconds(1_500)
 
   let spool: MailboxSpool
   let config: SharedMailboxConfig.Snapshot
-  let signingKey: Curve25519.Signing.PrivateKey
+  let signingKey: MLDSA65.PrivateKey
 
   func drain(until deadline: ContinuousClock.Instant) async -> Int {
     await withTaskGroup(of: Int.self) { group in
@@ -37,8 +35,8 @@ nonisolated struct MailboxDrainer: Sendable {
     try await send(
       [
         "type": "hello",
-        "min_protocol_version": Self.minimumProtocolVersion,
-        "max_protocol_version": Self.maximumProtocolVersion,
+        "min_protocol_version": MailboxProtocol.version,
+        "max_protocol_version": MailboxProtocol.version,
       ], over: socket)
     guard try await receive(from: socket, until: deadline)?["type"] as? String == "compatible"
     else { return 0 }
@@ -49,8 +47,12 @@ nonisolated struct MailboxDrainer: Sendable {
       let nonceText = challenge["nonce"] as? String,
       let nonce = Data(base64Encoded: nonceText)
     else { return 0 }
-    let signature = try signingKey.signature(for: nonce)
-    try await send(["type": "auth", "signature": signature.base64EncodedString()], over: socket)
+    let signature = try signingKey.signature(
+      for: MailboxProtocol.challengeTranscript(nonce: nonce))
+    try await send(
+      MailboxProtocol.authFrame(
+        publicKey: signingKey.publicKey.rawRepresentation, signature: signature),
+      over: socket)
     guard try await receive(from: socket, until: deadline)?["type"] as? String == "ok" else {
       return 0
     }
@@ -98,6 +100,7 @@ nonisolated struct MailboxDrainer: Sendable {
         case .data(let bytes): data = bytes
         @unknown default: return nil
         }
+        guard data.count <= MailboxProtocol.maximumFrameBytes else { return nil }
         return try JSONSerialization.jsonObject(with: data) as? [String: Any]
       }
       group.addTask {
@@ -113,14 +116,14 @@ nonisolated struct MailboxDrainer: Sendable {
 }
 
 nonisolated enum SharedIdentityKey {
-  /// Reads the root identity seed from the shared Keychain group. Fails while
+  /// Reads the ML-DSA-65 root seed from the shared Keychain group. Fails while
   /// the device is locked if the user turned Background Delivery off, since
   /// the seed is then stored `whenUnlocked`.
-  static func load() -> Curve25519.Signing.PrivateKey? {
+  static func load() -> MLDSA65.PrivateKey? {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: SharedMailboxConfig.keychainService,
-      kSecAttrAccount as String: SharedMailboxConfig.identityAccount,
+      kSecAttrAccount as String: SharedMailboxConfig.rootSeedAccount,
       kSecReturnData as String: true,
       kSecMatchLimit as String: kSecMatchLimitOne,
     ]
@@ -134,6 +137,6 @@ nonisolated enum SharedIdentityKey {
     guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
       let seed = result as? Data, seed.count == 32
     else { return nil }
-    return try? Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+    return try? MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
   }
 }

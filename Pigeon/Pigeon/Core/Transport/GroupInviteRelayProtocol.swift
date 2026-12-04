@@ -1,8 +1,9 @@
 import Foundation
+import PigeonFFI
 
 enum GroupInviteRelayProtocol {
-  static let version = 3
-  static let maximumFrameBytes = 2 * 1024 * 1024
+  static let version = MailboxProtocol.version
+  static let maximumFrameBytes = MailboxProtocol.maximumFrameBytes
 
   enum Frame: Equatable {
     case compatible
@@ -35,9 +36,11 @@ enum GroupInviteRelayProtocol {
     return try encode(["type": "invite_subscribe", "mailbox": address.hexEncoded])
   }
 
-  static func auth(_ signature: Data) throws -> Data {
-    guard signature.count == 64 else { throw RelayError.protocolError }
-    return try encode(["type": "auth", "signature": signature.base64EncodedString()])
+  static func auth(publicKey: Data, signature: Data) throws -> Data {
+    guard publicKey.count == pigeonSigningPublicKeyBytes,
+      signature.count == pigeonSignatureBytes
+    else { throw RelayError.protocolError }
+    return try encode(MailboxProtocol.authFrame(publicKey: publicKey, signature: signature))
   }
 
   static func ack(_ id: String) throws -> Data {

@@ -4,8 +4,8 @@ import SwiftProtobuf
 /// pigeon-core's `PROTOCOL_VERSION`.
 let pigeonCoreProtocolVersion: UInt32 = 2
 /// ML-DSA-65 public key and signature sizes (FIPS 204).
-let pigeonSigningPublicKeyBytes = 1952
-let pigeonSignatureBytes = 3309
+public let pigeonSigningPublicKeyBytes = 1952
+public let pigeonSignatureBytes = 3309
 
 public enum PigeonCoreWireError: Error, Equatable, Sendable {
   case invalidCommandBody
