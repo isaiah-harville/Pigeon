@@ -38,7 +38,7 @@ private struct UserDefaultsIdentityInitializationStore: IdentityInitializationSt
 @Observable
 final class IdentityManager {
 
-  private static let identityAccount = "identity.ed25519.private"
+  private static let identityAccount = SharedMailboxConfig.identityAccount
   private static let initializedKey = "pigeon.identity.initialized"
 
   static var hasContainerEvidence: Bool {

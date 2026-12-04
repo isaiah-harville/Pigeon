@@ -9,7 +9,7 @@ struct MessageRequestsView: View {
         MessageRequestDetailView(contactID: contact.id)
       } label: {
         HStack(spacing: 12) {
-          ContactAvatar(name: contact.displayName, seed: contact.id, size: 44)
+          Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 44)
           VStack(alignment: .leading, spacing: 3) {
             Text(contact.displayName).font(.headline)
             Text("Unverified sender").font(.caption).foregroundStyle(.orange)
@@ -54,7 +54,7 @@ private struct MessageRequestDetailView: View {
   private func profileSection(_ contact: Contact) -> some View {
     Section {
       HStack(spacing: 14) {
-        ContactAvatar(name: contact.displayName, seed: contact.id, size: 54)
+        Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 54)
         VStack(alignment: .leading, spacing: 4) {
           Text(contact.displayName).font(.title3.weight(.semibold))
           Label(

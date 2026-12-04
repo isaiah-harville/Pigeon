@@ -229,12 +229,7 @@ extension ChatView {
         MessageBubbleContent(message: message)
       }
     }
-    .padding(.horizontal, 13)
-    .padding(.vertical, 9)
-    .background(
-      message.mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary),
-      in: BubbleShape(mine: message.mine)
-    )
+    .messageBubble(mine: message.mine)
     .opacity(message.delivery == .sending ? 0.6 : 1)
     .contextMenu {
       MessageContextMenu(

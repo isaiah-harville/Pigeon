@@ -155,7 +155,7 @@ extension GroupRelayTransport {
     let socket = session.webSocketTask(with: url)
     connection.socket = socket
     socket.resume()
-    try await GroupRelaySocket.send(GroupRelayProtocol.hello(), over: socket)
+    try await RelaySocket.send(GroupRelayProtocol.hello(), over: socket)
     guard case .compatible(let version, _) = try await GroupRelaySocket.receive(over: socket),
       version == GroupRelayProtocol.version
     else { throw RelayError.incompatible }
@@ -185,7 +185,7 @@ extension GroupRelayTransport {
   private func register(
     _ effect: GroupRelayEffect, for connection: Connection, over socket: URLSessionWebSocketTask
   ) async throws {
-    try await GroupRelaySocket.send(GroupRelayProtocol.action(effect.action), over: socket)
+    try await RelaySocket.send(GroupRelayProtocol.action(effect.action), over: socket)
     let response = try await GroupRelaySocket.receive(over: socket)
     switch response {
     case .registered:
@@ -204,7 +204,7 @@ extension GroupRelayTransport {
       } onCancel: {
         solver.cancel()
       }
-      try await GroupRelaySocket.send(
+      try await RelaySocket.send(
         GroupRelayProtocol.register(value, admissionSolution: solution), over: socket)
       let completed = try await GroupRelaySocket.receive(over: socket)
       guard case .registered = completed else {
@@ -223,7 +223,7 @@ extension GroupRelayTransport {
     _ connection: Connection,
     over socket: URLSessionWebSocketTask
   ) async throws {
-    try await GroupRelaySocket.send(
+    try await RelaySocket.send(
       GroupRelayProtocol.authenticate(
         coordinationID: connection.group.coordinationID,
         capabilityID: connection.group.capabilityID),
@@ -236,7 +236,7 @@ extension GroupRelayTransport {
       throw RelayError.handshake
     }
     let signature = try signer(connection.group.groupID, nonce)
-    try await GroupRelaySocket.send(GroupRelayProtocol.auth(signature: signature), over: socket)
+    try await RelaySocket.send(GroupRelayProtocol.auth(signature: signature), over: socket)
     guard case .ok = try await GroupRelaySocket.receive(over: socket) else {
       throw RelayError.handshake
     }
@@ -397,7 +397,7 @@ extension GroupRelayTransport {
       do {
         guard let self, let connection else { return }
         let data = try self.data(for: operation, connection: connection)
-        try await GroupRelaySocket.send(data, over: socket)
+        try await RelaySocket.send(data, over: socket)
       } catch {
         connection?.socket?.cancel(with: .internalServerError, reason: nil)
       }

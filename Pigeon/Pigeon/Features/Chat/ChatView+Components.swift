@@ -267,6 +267,16 @@ struct BubbleShape: Shape {
   }
 }
 
+extension View {
+  func messageBubble(mine: Bool) -> some View {
+    padding(.horizontal, 13)
+      .padding(.vertical, 9)
+      .background(
+        mine ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.fill.tertiary),
+        in: BubbleShape(mine: mine))
+  }
+}
+
 struct SafetyNumberSheet: View {
   let number: String
   let name: String

@@ -11,7 +11,7 @@ extension SessionManager {
   static func coreCommandID(_ prefix: String, _ key: String) -> String {
     let id = "\(prefix):\(key)"
     guard id.utf8.count > maximumCoreCommandIDBytes else { return id }
-    let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+    let digest = Data(SHA256.hash(data: Data(key.utf8))).hexEncoded
     return "\(prefix):sha256-\(digest)"
   }
 
@@ -141,9 +141,7 @@ extension SessionManager {
     guard let prekey = contact.pairwiseControlPrekeyBundle else { return }
     let relayURL = (contact.preferredRelayURL ?? contact.relayURLs.first)?.absoluteString ?? ""
     let transcript = contact.id + prekey.encoded + Data(relayURL.utf8)
-    let commandID = SHA256.hash(data: transcript)
-      .map { String(format: "%02x", $0) }
-      .joined()
+    let commandID = Data(SHA256.hash(data: transcript)).hexEncoded
     try executeCore(
       PigeonCoreCommand(
         id: "register-pairwise-contact:\(commandID)",
@@ -347,9 +345,7 @@ extension SessionManager {
   private func acknowledgeCoreEvents(_ eventIDs: [String]) throws -> PigeonCoreSnapshot {
     guard !isIdentityMoveFrozen, let coreClient else { throw PlatformError.Unavailable }
     let encodedIDs = try JSONEncoder().encode(eventIDs)
-    let digest = SHA256.hash(data: encodedIDs)
-      .map { String(format: "%02x", $0) }
-      .joined()
+    let digest = Data(SHA256.hash(data: encodedIDs)).hexEncoded
     _ = try coreClient.execute(
       PigeonCoreCommand(
         id: "ack-events:\(digest)",

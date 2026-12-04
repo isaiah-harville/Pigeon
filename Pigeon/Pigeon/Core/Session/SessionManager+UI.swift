@@ -210,6 +210,12 @@ extension SessionManager {
 
   var myFingerprint: String { identity.publicKey.fingerprint }
 
+  func groupMemberName(_ identity: Data) -> String {
+    if identity == myID { return "You" }
+    return contacts.first { $0.id == identity }?.displayName
+      ?? "Member \(identity.prefix(3).hexEncoded)"
+  }
+
   func setMyName(_ name: String) {
     myName = DisplayName.sanitize(name)
     persist()

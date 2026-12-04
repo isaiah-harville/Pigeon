@@ -297,20 +297,7 @@ extension RelayTransport {
   }
 
   private func receive(_ socket: URLSessionWebSocketTask) async throws -> [String: Any] {
-    switch try await socket.receive() {
-    case .string(let text):
-      guard let data = text.data(using: .utf8),
-        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-      else { throw RelayError.protocolError }
-      return object
-    case .data(let data):
-      guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        throw RelayError.protocolError
-      }
-      return object
-    @unknown default:
-      throw RelayError.protocolError
-    }
+    try RelaySocket.object(from: await RelaySocket.receive(over: socket), maximumBytes: .max)
   }
 
   private func refreshLinkState() {
@@ -321,8 +308,7 @@ extension RelayTransport {
       return
     }
     onlineRelayHosts = myRelays.compactMap { connections[$0]?.ready == true ? host($0) : nil }
-    readyRelayURLs = Set(
-      connections.filter { $0.value.ready && $0.value.socket != nil }.map(\.key))
+    readyRelayURLs = Set(connections.keys.filter(canDeposit))
     if myRelays.isEmpty {
       linkState = .disabled
     } else if !onlineRelayHosts.isEmpty {
@@ -332,6 +318,11 @@ extension RelayTransport {
     } else {
       linkState = .connecting
     }
+  }
+
+  func canDeposit(to url: URL) -> Bool {
+    guard let connection = connections[url] else { return false }
+    return connection.ready && connection.socket != nil
   }
 
   private func host(_ url: URL) -> String { url.host ?? url.absoluteString }
@@ -348,9 +339,5 @@ extension RelayTransport {
 
   func note(_ event: DiagnosticEvent) {
     DiagnosticLog.record(event, in: &log, limit: 100)
-  }
-
-  static func hex(_ data: Data) -> String {
-    data.map { String(format: "%02x", $0) }.joined()
   }
 }

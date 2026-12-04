@@ -134,7 +134,7 @@ extension GroupSettingsView {
   private func groupHeader(_ group: PigeonGroupState) -> some View {
     Section {
       HStack(spacing: 16) {
-        GroupAvatar(seed: group.groupID, size: 64)
+        Avatar(mark: .group, seed: group.groupID, size: 64)
         VStack(alignment: .leading, spacing: 3) {
           Text(group.name).font(.title3.weight(.semibold))
           Text("\(group.memberIdentities.count) members · MLS epoch \(group.epoch)")
@@ -248,9 +248,9 @@ extension GroupSettingsView {
     let owner = identity == group.ownerIdentity
     let admin = group.adminIdentities.contains(identity)
     HStack(spacing: 12) {
-      ContactAvatar(name: displayName(identity), seed: identity, size: 40)
+      Avatar(mark: .initials(session.groupMemberName(identity)), seed: identity, size: 40)
       VStack(alignment: .leading, spacing: 2) {
-        Text(displayName(identity))
+        Text(session.groupMemberName(identity))
         if owner {
           Text("Owner").font(.caption).foregroundStyle(.secondary)
         } else if admin {
@@ -279,12 +279,6 @@ extension GroupSettingsView {
     } label: {
       Image(systemName: "ellipsis.circle")
     }
-  }
-
-  private func displayName(_ identity: Data) -> String {
-    if identity == session.myID { return "You" }
-    return session.contacts.first { $0.id == identity }?.displayName
-      ?? "Member \(identity.prefix(3).map { String(format: "%02x", $0) }.joined())"
   }
 
   private func isOwner(_ group: PigeonGroupState) -> Bool { group.ownerIdentity == session.myID }

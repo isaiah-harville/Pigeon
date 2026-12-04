@@ -93,8 +93,7 @@ final class SessionManager {
       self.relay = nil
     } else {
       let connectivityEnabled = ConnectivitySettings.isEnabled
-      let mailboxHex = identity.publicKey.rawRepresentation
-        .map { String(format: "%02x", $0) }.joined()
+      let mailboxHex = identity.publicKey.rawRepresentation.hexEncoded
       let relay = RelayTransport(
         mailboxHex: mailboxHex, enabled: connectivityEnabled
       ) { [identity] nonce in try? identity.sign(nonce) }
