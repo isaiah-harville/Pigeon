@@ -8,7 +8,6 @@ extension PigeonCoreOutboundKind {
     case .groupMessage: self = .groupMessage
     case .groupCoordinator: self = .groupCoordinator
     case .groupJoinRequest: self = .groupJoinRequest
-    case .mesh: self = .mesh
     case .groupJoinMaterial: self = .groupJoinMaterial
     case .groupWelcome: self = .groupWelcome
     case .groupRelayRegistration: self = .groupRelayRegistration
@@ -30,7 +29,6 @@ extension PigeonCoreOutboundKind {
     case .groupMessage: return .groupMessage
     case .groupCoordinator: return .groupCoordinator
     case .groupJoinRequest: return .groupJoinRequest
-    case .mesh: return .mesh
     case .groupJoinMaterial: return .groupJoinMaterial
     case .groupWelcome: return .groupWelcome
     case .groupRelayRegistration: return .groupRelayRegistration
