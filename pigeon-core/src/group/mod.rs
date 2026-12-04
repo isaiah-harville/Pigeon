@@ -1,5 +1,3 @@
-//! Authenticated Pigeon policy layered on top of MLS protocol validity.
-
 mod action;
 mod buffer;
 mod candidate;

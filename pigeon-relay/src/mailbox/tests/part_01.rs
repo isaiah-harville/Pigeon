@@ -1,7 +1,3 @@
-// Tests for the blind-mailbox invariants, exercised without a socket.
-// Declared beside the mailbox service so it can reach the
-// crate-private mailbox operations.
-
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,7 +33,6 @@ fn state(ttl_secs: u64, max_queue: usize) -> TestState {
     bounded_state(ttl_secs, max_queue, usize::MAX, usize::MAX)
 }
 
-/// A relay with explicit capacity ceilings, for the bounds tests.
 fn bounded_state(
     ttl_secs: u64,
     max_queue: usize,
@@ -52,7 +47,6 @@ fn bounded_state(
             max_total_bytes,
         }),
         message_ids: AtomicU64::new(1),
-        // No gateway: deposits never attempt a push in these tests.
         push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
     }
 }
@@ -273,7 +267,6 @@ fn compatible_hello_unlocks_mailbox_operations() {
     ));
 }
 
-/// A syntactically valid 32-byte mailbox address (64 hex chars).
 fn addr(byte: u8) -> String {
     hex::encode([byte; PUBKEY_LEN])
 }
@@ -309,9 +302,9 @@ fn subscriber_count(state: &TestState, mailbox: &str) -> usize {
 #[test]
 fn valid_address_requires_exactly_32_bytes() {
     assert!(is_valid_address(&addr(0xAB)));
-    assert!(!is_valid_address("dead")); // too short
-    assert!(!is_valid_address(&"ab".repeat(33))); // 33 bytes
-    assert!(!is_valid_address(&"zz".repeat(32))); // not hex
+    assert!(!is_valid_address("dead"));
+    assert!(!is_valid_address(&"ab".repeat(33)));
+    assert!(!is_valid_address(&"zz".repeat(32)));
 }
 
 #[test]
@@ -344,7 +337,7 @@ fn publish_is_addressed_to_one_mailbox() {
         ServerMsg::Published { .. }
     ));
     assert_eq!(queue_len(&st, &addr(1)), 1);
-    assert_eq!(queue_len(&st, &addr(2)), 0); // never lands in another mailbox
+    assert_eq!(queue_len(&st, &addr(2)), 0);
 }
 
 #[test]
@@ -358,5 +351,5 @@ fn publish_fans_out_live_and_still_queues() {
         srx.try_recv().unwrap(),
         ServerMsg::Envelope { .. }
     ));
-    assert_eq!(queue_len(&st, &addr(1)), 1); // retained until acked
+    assert_eq!(queue_len(&st, &addr(1)), 1);
 }

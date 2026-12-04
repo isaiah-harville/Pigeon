@@ -15,10 +15,8 @@ extension SessionManager {
     contacts.count { $0.requestState == .incoming && !$0.introductionReceived }
   }
 
-  /// Converts a freshly scanned, one-sided contact into the existing
-  /// one-introduction request flow. In-person verification is directional: the
-  /// scanner has authenticated this contact, but the recipient has not yet
-  /// authenticated the scanner.
+  /// In-person verification is directional: the scanner has authenticated this
+  /// contact, but the recipient has not yet authenticated the scanner.
   @discardableResult
   func beginMessageRequest(to contactID: Data) -> Bool {
     guard let index = contacts.firstIndex(where: { $0.id == contactID }),
@@ -78,8 +76,6 @@ extension SessionManager {
     contacts.removeAll { idSet.contains($0.id) }
   }
 
-  /// Sends an authenticated relay recommendation inside an accepted chat. The
-  /// receiver still probes and explicitly adds it; this never changes settings.
   func shareRelay(_ url: URL, with contact: Contact) {
     guard let current = contacts.first(where: { $0.id == contact.id }),
       current.requestState == .none,

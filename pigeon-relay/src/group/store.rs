@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Isolated, bounded storage for opaque group application ciphertexts.
-
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::durable::{

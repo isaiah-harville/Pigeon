@@ -1,11 +1,3 @@
-//
-//  SafetyNumberTests.swift
-//  PigeonTests
-//
-//  The in-person verification string: order-independent, deterministic, and the
-//  expected human-readable shape.
-//
-
 import CryptoKit
 import XCTest
 
@@ -57,7 +49,6 @@ final class SafetyNumberTests: XCTestCase {
     XCTAssertEqual(actual, expected)
   }
 
-  /// The spec, reimplemented independently of the production code.
   private func reference(_ key: Data) -> Data {
     let context = Data("Pigeon.SafetyNumber.v1".utf8)
     var current = context + key
@@ -67,7 +58,6 @@ final class SafetyNumberTests: XCTestCase {
     return current
   }
 
-  /// 30 decimal digits: six 5-byte big-endian chunks, each mod 100000.
   private func digits(_ digest: Data) -> String {
     stride(from: 0, to: 30, by: 5)
       .map { offset in

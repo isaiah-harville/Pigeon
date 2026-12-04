@@ -1,8 +1,3 @@
-//
-//  ConnectivitySettingsTests.swift
-//  PigeonTests
-//
-
 import Foundation
 import XCTest
 

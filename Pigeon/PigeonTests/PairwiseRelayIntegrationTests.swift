@@ -88,7 +88,6 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     bob.send("Reply", to: aliceOnBob)
     try deliverPending(from: bob, to: alice, over: aliceTransport)
 
-    // Alice forgets Bob while Bob keeps his confirmed session with her.
     alice.removeContact(bobOnAlice)
     let bobAgain = try addInPerson(bob, to: alice)
     alice.send("Back again", to: bobAgain)
@@ -135,7 +134,6 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       bob.messages(with: aliceOnBob).filter { !$0.system }.map(\.text),
       ["While you were locked"])
 
-    // The same envelope arriving live as well, or spooled twice, is absorbed.
     for frame in frames {
       XCTAssertEqual(bobTransport.deliver(frame), .consumed)
       try spool.store(frame)

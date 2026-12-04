@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Pigeon
 
-// Message requests between peers where one side also scanned the other in
-// person. Shares the two-device helpers in MessageRequestTests.swift.
 // swiftlint:disable identifier_name
 extension MessageRequestTests {
   func testScanningAnIncomingRequesterInPersonAcceptsTheRequest() throws {

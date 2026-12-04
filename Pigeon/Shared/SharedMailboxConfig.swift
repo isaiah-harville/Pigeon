@@ -1,7 +1,3 @@
-//
-//  SharedMailboxConfig.swift
-//  Pigeon (shared with PigeonNotificationService)
-//
 //  The few non-secret facts the notification service extension needs to drain
 //  the mailbox while the app is not running: our mailbox address (the public
 //  identity key), the relays we receive on, and whether the user allows
@@ -9,14 +5,12 @@
 //  whenever they change. Private keys are never stored here; the extension
 //  reads the identity seed from the shared Keychain access group, under the
 //  accessibility class the user's Background Delivery choice already set.
-//
 
 import Foundation
 
 nonisolated enum SharedMailboxConfig {
   static let appGroup = "group.com.isaiah-harville.Pigeon"
 
-  /// Keychain coordinates of the root identity seed (see `IdentityManager`).
   static let keychainService = "com.isaiah-harville.Pigeon.keys"
   static let identityAccount = "identity.ed25519.private"
   /// Info.plist key carrying `$(AppIdentifierPrefix)com.isaiah-harville.Pigeon`,

@@ -98,8 +98,6 @@ fn received_text(
     message.text
 }
 
-/// Re-encodes an envelope with a trailing unknown field: identical protocol
-/// content under a different envelope hash, as a replay past the hash window.
 fn rehashed(mut envelope: Vec<u8>) -> Vec<u8> {
     envelope.extend_from_slice(&[0x78, 0x01]);
     envelope
@@ -110,7 +108,6 @@ fn crossing_initiations_between_contacts_converge() {
     let (mut alice, mut bob) = mutual_contacts();
     let (alice_id, bob_id) = (TestIdentity::new(1).public(), TestIdentity::new(2).public());
 
-    // Both open a session before either sees the other's initiation.
     let alice_first = send_text(&mut alice, "alice-first", bob_id);
     let alice_queued = send_text(&mut alice, "alice-queued", bob_id);
     let bob_first = send_text(&mut bob, "bob-first", alice_id);
@@ -123,7 +120,6 @@ fn crossing_initiations_between_contacts_converge() {
         received_text(&mut alice, "alice-gets-first", bob_first),
         "bob-first"
     );
-    // Ciphertext queued on Alice's original session still decrypts.
     assert_eq!(
         received_text(&mut bob, "bob-gets-queued", alice_queued),
         "alice-queued"
@@ -153,7 +149,6 @@ fn initiation_is_rejected_once_a_session_is_confirmed() {
     let replay = bob.execute(
         ClientCommand::apply_pairwise_control("bob-gets-replay", rehashed(initiation)).unwrap(),
     );
-    // The replay routes to the session it opened, where its key is spent.
     assert!(matches!(replay, Err(Error::Decryption(_))));
     assert_eq!(pairwise_session_count(&bob), 1);
 }

@@ -1,11 +1,3 @@
-//
-//  CompositeTransportTests.swift
-//  PigeonTests
-//
-//  The channel filter that lets the session force a message onto a specific
-//  link (relay-only when a chat is switched off Bluetooth).
-//
-
 import Foundation
 import XCTest
 
@@ -14,8 +6,6 @@ import XCTest
 @MainActor
 final class CompositeTransportTests: XCTestCase {
 
-  /// A single-link transport that records what it was asked to broadcast. It
-  /// relies on the default `broadcast(_:to:over:)` filter from the protocol.
   private final class FakeTransport: Transport {
     let kind: TransportKind?
     var status: TransportStatus = .idle
@@ -88,9 +78,6 @@ final class CompositeTransportTests: XCTestCase {
     XCTAssertEqual(relay.refreshCount, 1)
   }
 
-  /// Event-driven delivery: a child link coming up must surface to the
-  /// composite's consumer, so the session layer can flush pending work without
-  /// polling. Either link firing should reach the single handler.
   func testConnectivityFromAnyLinkReachesConsumer() {
     let ble = FakeTransport(kind: .bluetooth)
     let relay = FakeTransport(kind: .relay)

@@ -1,10 +1,3 @@
-//
-//  DisplayNameTests.swift
-//  PigeonTests
-//
-//  Hygiene for names that arrive in an attacker-controlled contact card.
-//
-
 import XCTest
 
 @testable import Pigeon
@@ -23,8 +16,6 @@ final class DisplayNameTests: XCTestCase {
     XCTAssertEqual(DisplayName.sanitize("Ada\nLovelace\r\nMk II"), "Ada Lovelace Mk II")
   }
 
-  /// A right-to-left override can make one identity render as another; it must
-  /// never survive into a list row or a notification.
   func testStripsBidirectionalOverrides() {
     let spoofed = "Ada\u{202E}ecilA"
     let sanitized = DisplayName.sanitize(spoofed)

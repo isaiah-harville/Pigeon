@@ -1,8 +1,3 @@
-//
-//  DiagnosticEventTests.swift
-//  PigeonTests
-//
-
 import XCTest
 
 @testable import Pigeon

@@ -1,8 +1,3 @@
-//
-//  PairwiseInboundFailureTests.swift
-//  PigeonTests
-//
-
 import PigeonFFI
 import XCTest
 

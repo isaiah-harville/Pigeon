@@ -1,35 +1,20 @@
-//
-//  RelayPinger.swift
-//  Pigeon
-//
-//  Measures round-trip latency to relay endpoints for the settings UI, so users
-//  can pick the closest one. It opens a throwaway WebSocket to each relay and
-//  negotiates protocol metadata; it sends no mailbox identifier and never authenticates, so
-//  the relay learns nothing it wouldn't from any anonymous connection. Polling
-//  runs only while the relay settings screen is open.
-//
-
 import Foundation
 
 @MainActor
 @Observable
 final class RelayPinger {
 
-  /// Latest measurement for each relay endpoint.
   enum Ping: Equatable {
     case measuring
     case available(milliseconds: Int, info: RelayTransport.RelayInfo)
     case unreachable
   }
 
-  /// How often to re-measure while the screen is open.
   private static let pollInterval: TimeInterval = 20
 
   private(set) var pings: [URL: Ping] = [:]
   private var task: Task<Void, Never>?
 
-  /// (Re)starts polling `urls`. A first round runs immediately; later rounds run
-  /// every `pollInterval` seconds. Calling again replaces the previous schedule.
   func start(urls: [URL]) {
     stop()
     guard !urls.isEmpty else { return }
@@ -74,8 +59,8 @@ final class RelayPinger {
     }
   }
 
-  /// Opens an anonymous WebSocket, negotiates the public protocol metadata, and
-  /// measures the complete fresh-connection round trip. No mailbox is supplied.
+  /// Sends no mailbox identifier and never authenticates, so the relay learns
+  /// nothing beyond an anonymous connection.
   nonisolated static func probe(_ url: URL) async -> Ping {
     let config = URLSessionConfiguration.ephemeral
     config.timeoutIntervalForRequest = 6

@@ -50,7 +50,6 @@ pub fn fail_stop(error: DurableError) -> ! {
     std::process::abort()
 }
 
-/// Creates the data directory, readable only by the relay's user.
 pub fn prepare_data_dir(dir: &Path) -> Result<(), DurableError> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -102,8 +101,6 @@ fn fixed<const N: usize>(bytes: Vec<u8>, what: &'static str) -> Result<[u8; N], 
     bytes.try_into().map_err(|_| DurableError::Corrupt(what))
 }
 
-// MARK: - Group mailboxes
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapabilityRecord {
     pub capability_id: [u8; 32],
@@ -135,8 +132,6 @@ pub struct GroupRecord {
     pub entries: Vec<EntryRecord>,
 }
 
-/// A group's authorization state after a mutation. Entries are written
-/// separately by [`GroupJournal::append_entry`].
 pub struct GroupAuthorization<'a> {
     pub permanent_controller_public_key: [u8; 32],
     pub authorization_generation: u64,
@@ -146,7 +141,6 @@ pub struct GroupAuthorization<'a> {
     pub last_activity_at: u64,
     pub coordinator_active: bool,
     pub capabilities: &'a [CapabilityRecord],
-    /// Entries below this sequence were dropped from memory.
     pub first_live_sequence: u64,
 }
 

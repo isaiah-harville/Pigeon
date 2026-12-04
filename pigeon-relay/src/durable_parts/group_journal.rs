@@ -17,8 +17,8 @@ impl GroupJournal {
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if version == 2 {
             let transaction = connection.transaction()?;
-            // Legacy registrations may already have signed coordinator
-            // receipts. Preserve them until an operator deliberately reclaims.
+            // Rows from schema version 2 may already have signed coordinator
+            // receipts, so they default to active until an operator reclaims them.
             transaction.execute_batch(
                 "ALTER TABLE groups ADD COLUMN coordinator_active INTEGER NOT NULL DEFAULT 1;",
             )?;
@@ -283,9 +283,6 @@ impl GroupJournal {
             .transpose()
     }
 
-    /// Writes a group's complete authorization state and drops entries memory
-    /// no longer holds. Used for registration, capability replacement,
-    /// revocation, and cursor advances.
     pub fn sync_authorization(
         &mut self,
         coordination_id: &[u8; 32],
@@ -377,8 +374,6 @@ impl GroupJournal {
         Ok(())
     }
 
-    /// Mirrors [`crate::group::store::Store::expire_at`]: drops expired
-    /// entries and dissolved groups whose draining period has ended.
     pub fn expire(&mut self, cutoff: u64) -> Result<(), DurableError> {
         let transaction = self.connection.transaction()?;
         transaction.execute(
@@ -446,8 +441,6 @@ pub fn reclaim_empty_group(dir: &Path, coordination_id: &[u8; 32]) -> Result<boo
     Ok(removed != 0)
 }
 
-// MARK: - Coordinator
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CandidateRecord {
     pub sequence: u64,
@@ -460,7 +453,6 @@ pub struct CandidateRecord {
     pub submitter_capability_id: [u8; 32],
 }
 
-/// A newly signed receipt and its candidate, borrowed for one durable write.
 pub struct CandidateWrite<'a> {
     pub sequence: u64,
     pub prior_receipt_hash: [u8; 32],

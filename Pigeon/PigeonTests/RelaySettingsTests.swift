@@ -1,11 +1,3 @@
-//
-//  RelaySettingsTests.swift
-//  PigeonTests
-//
-//  The relay list model: the recommended relay is always present, only enabled
-//  relays are advertised/used, and endpoint validation.
-//
-
 import CryptoKit
 import XCTest
 
@@ -14,7 +6,6 @@ import XCTest
 @MainActor
 final class RelaySettingsTests: XCTestCase {
 
-  // RelaySettings reads/writes UserDefaults.standard; clear our keys around each test.
   private let keys = ["pigeon.relay.urls", "pigeon.relay.disabled"]
 
   override func setUp() {
@@ -37,7 +28,6 @@ final class RelaySettingsTests: XCTestCase {
   func testRecommendedRelayReappearsEvenIfNotStored() {
     let custom = URL(string: "wss://custom.example/ws")!
     RelaySettings.setEntries([RelayEntry(url: custom, enabled: true)])
-    // The recommended relay is injected back even though we only stored a custom one.
     XCTAssertTrue(RelaySettings.entries().contains { $0.url == RelaySettings.recommendedURL })
   }
 
@@ -47,7 +37,7 @@ final class RelaySettingsTests: XCTestCase {
       RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
       RelayEntry(url: custom, enabled: true),
     ])
-    XCTAssertEqual(RelaySettings.urls(), [custom])  // disabled recommended is excluded
+    XCTAssertEqual(RelaySettings.urls(), [custom])
   }
 
   func testDisablingEverythingAdvertisesNothing() {

@@ -1,11 +1,3 @@
-//
-//  OnboardingNameView.swift
-//  Pigeon
-//
-//  First-run step (after unlock): choose the display name shared in your QR
-//  card so contacts who scan you are auto-named.
-//
-
 import SwiftUI
 
 struct OnboardingNameView: View {

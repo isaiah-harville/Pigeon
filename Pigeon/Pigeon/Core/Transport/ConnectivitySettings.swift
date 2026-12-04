@@ -1,10 +1,3 @@
-//
-//  ConnectivitySettings.swift
-//  Pigeon
-//
-//  Persists the Faraday switch that disables every network transport.
-//
-
 import Foundation
 
 enum ConnectivitySettings {

@@ -1,10 +1,3 @@
-//
-//  ChatComposer.swift
-//  Pigeon
-//
-//  Message composer and staged reply preview for ChatView.
-//
-
 import SwiftUI
 
 struct ChatComposer: View {
@@ -48,7 +41,6 @@ struct ChatComposer: View {
     }
   }
 
-  /// The draft without surrounding whitespace; a blank draft cannot be sent.
   private var trimmedDraft: String {
     draft.trimmingCharacters(in: .whitespacesAndNewlines)
   }

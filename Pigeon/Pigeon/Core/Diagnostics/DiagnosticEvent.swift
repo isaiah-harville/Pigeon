@@ -1,8 +1,3 @@
-//
-//  DiagnosticEvent.swift
-//  Pigeon
-//
-
 import Foundation
 
 /// Closed, identifier-free events allowed in the in-app diagnostic buffer.

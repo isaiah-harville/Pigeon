@@ -1,20 +1,6 @@
-//
-//  DisplayName.swift
-//  Pigeon
-//
-//  Sanitizes the human-readable names that reach the UI.
-//
-//  A contact's name arrives inside a scanned or pasted card, which is attacker-
-//  controlled: the identity binding proves who the key belongs to, never that
-//  the name attached to it is reasonable. An unclamped name is rendered in the
-//  chats list, the contacts book, alerts, and notifications, so a hostile card
-//  could otherwise use length or Unicode direction overrides to distort or spoof
-//  what those surfaces read as — the classic "Alice\u{202E}…" trick that makes
-//  one identity display as another.
-//
-//  Our own name gets the same treatment: it travels in our card and lands on
-//  someone else's screen, so it deserves the same hygiene at the source.
-//
+// A contact name arrives in an attacker-controlled card: the identity binding proves
+// who owns the key, not that the name is reasonable. Unclamped length, line breaks,
+// or bidi overrides ("Alice\u{202E}…") could make one identity display as another.
 
 import Foundation
 
@@ -24,10 +10,6 @@ enum DisplayName {
   /// single card can push into a list row or a notification.
   static let maxLength = 64
 
-  /// Strips characters that let text lie about its own shape — line breaks, and
-  /// the Unicode bidirectional overrides/isolates — collapses runs of
-  /// whitespace, trims, and clamps the length. Returns an empty string if
-  /// nothing legible survives; callers substitute their own placeholder.
   static func sanitize(_ raw: String) -> String {
     let stripped = raw.unicodeScalars
       .filter { !isDisallowed($0) }
@@ -36,11 +18,6 @@ enum DisplayName {
     return String(collapsed.prefix(maxLength))
   }
 
-  /// Drops the formatting scalars (bidi overrides and isolates, zero-width
-  /// joiners) and the non-whitespace control characters. Whitespace controls —
-  /// newline, tab, carriage return — are deliberately *kept* here so they
-  /// survive as separators for the collapse step: a name spanning two lines
-  /// should read "Ada Lovelace", not "AdaLovelace".
   private static func isDisallowed(_ scalar: Unicode.Scalar) -> Bool {
     if scalar.properties.generalCategory == .format { return true }
     return scalar.properties.generalCategory == .control && !scalar.properties.isWhitespace

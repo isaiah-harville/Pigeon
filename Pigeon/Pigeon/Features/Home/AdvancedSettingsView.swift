@@ -1,10 +1,3 @@
-//
-//  AdvancedSettingsView.swift
-//  Pigeon
-//
-//  Security and recovery controls that most people should not need day to day.
-//
-
 import SwiftUI
 
 struct AdvancedSettingsView: View {

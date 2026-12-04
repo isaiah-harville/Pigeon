@@ -302,8 +302,6 @@ impl Store {
         self.groups.contains_key(coordination_id)
     }
 
-    /// Pins authorization before a coordinator receipt can be signed. A
-    /// candidate rejected later may leave a harmless pinned registration.
     pub fn mark_coordinator_activity(&mut self, coordination_id: &[u8; GROUP_ID_BYTES]) {
         if let Some(group) = self.groups.get_mut(coordination_id) {
             if !group.coordinator_active {

@@ -68,8 +68,6 @@ enum GroupRelayProtocol {
         "candidate": value.candidate.base64EncodedString(),
       ])
     case .coordinatorFetch:
-      // A group epoch is not a coordinator receipt sequence. The transport
-      // supplies the durable sequence from its current group snapshot.
       throw RelayError.protocolError
     }
   }

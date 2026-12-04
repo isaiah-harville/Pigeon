@@ -1,10 +1,3 @@
-//
-//  ChatView.swift
-//  Pigeon
-//
-//  An end-to-end-encrypted conversation with one verified contact.
-//
-
 import PigeonFFI
 import SwiftUI
 
@@ -56,8 +49,6 @@ struct ChatView: View {
   }
 
   private var messagesScroll: some View {
-    // One read of the conversation per render: day breaks and the latest
-    // outgoing message are derived in a single pass, not per bubble.
     let messages = session.messages(with: contact)
     let lastOutgoingID = messages.last { $0.mine && !$0.system }?.id
     let dayStarts = Self.dayStarts(in: messages)
@@ -80,8 +71,6 @@ struct ChatView: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .onChange(of: messages.count) {
-        // Follow new messages only when already at the bottom or when the
-        // new message is our own; never pull someone out of older history.
         guard isAtBottom || messages.last?.mine == true else { return }
         withAnimation { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
       }
@@ -89,7 +78,6 @@ struct ChatView: View {
     }
   }
 
-  /// IDs of messages that begin a new calendar day.
   private static func dayStarts(in messages: [ChatMessage]) -> Set<UUID> {
     var starts: Set<UUID> = []
     var previous: Date?
@@ -225,9 +213,6 @@ extension ChatView {
     .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
   }
 
-  /// Show the Sent → Delivered line under the latest outbound message (matching
-  /// iMessage), plus under any not-delivered one so a stuck message stays
-  /// actionable.
   private func showsStatus(_ message: ChatMessage, lastOutgoingID: UUID?) -> Bool {
     message.mine && (message.delivery?.needsAttention == true || message.id == lastOutgoingID)
   }

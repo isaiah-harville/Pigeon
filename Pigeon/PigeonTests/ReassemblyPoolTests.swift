@@ -1,10 +1,3 @@
-//
-//  ReassemblyPoolTests.swift
-//  PigeonTests
-//
-//  The bound on how many BLE sources we track reassembly state for.
-//
-
 import PigeonFFI
 import XCTest
 
@@ -35,12 +28,11 @@ final class ReassemblyPoolTests: XCTestCase {
     let kept = UUID()
     _ = pool.reassembler(for: oldest)
     _ = pool.reassembler(for: kept)
-    // Fill to the bound, touching `kept` so `oldest` is the stale one.
     for _ in 0..<(ReassemblyPool.maxSources - 2) {
       _ = pool.reassembler(for: UUID())
     }
     _ = pool.reassembler(for: kept)
-    _ = pool.reassembler(for: UUID())  // one over the bound
+    _ = pool.reassembler(for: UUID())
 
     XCTAssertFalse(pool.tracks(oldest))
     XCTAssertTrue(pool.tracks(kept))

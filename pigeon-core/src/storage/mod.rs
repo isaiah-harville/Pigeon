@@ -1,5 +1,3 @@
-//! Atomic checkpoint storage boundary.
-
 mod memory;
 mod openmls;
 

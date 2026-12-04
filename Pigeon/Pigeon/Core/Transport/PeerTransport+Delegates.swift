@@ -2,8 +2,6 @@ import CoreBluetooth
 import Foundation
 import PigeonFFI
 
-// MARK: - CBCentralManagerDelegate
-
 extension PeerTransport: CBCentralManagerDelegate {
   func centralManagerDidUpdateState(_ manager: CBCentralManager) {
     guard isEnabled else {
@@ -26,12 +24,11 @@ extension PeerTransport: CBCentralManagerDelegate {
       for peripheral in restored { manager.cancelPeripheralConnection(peripheral) }
       return
     }
-    // Reattach to peripherals iOS restored after relaunching us in the background.
     for peripheral in restored {
       peripheral.delegate = self
       peripherals[peripheral.identifier] = peripheral
       if peripheral.state == .connected {
-        peripheral.discoverServices([BluetoothConstants.service])  // refresh characteristics
+        peripheral.discoverServices([BluetoothConstants.service])
       } else {
         manager.connect(peripheral, options: nil)
       }
@@ -46,11 +43,11 @@ extension PeerTransport: CBCentralManagerDelegate {
   ) {
     guard isEnabled else { return }
     if let existing = peripherals[peripheral.identifier] {
-      // Known peer that dropped (e.g. its app restarted): reconnect.
       if existing.state != .connected { manager.connect(existing, options: nil) }
       return
     }
-    peripherals[peripheral.identifier] = peripheral  // retain before connecting
+    // CoreBluetooth cancels a connect to a peripheral nobody retains.
+    peripherals[peripheral.identifier] = peripheral
     note(.peerDiscovered)
     manager.connect(peripheral, options: nil)
   }
@@ -75,8 +72,7 @@ extension PeerTransport: CBCentralManagerDelegate {
     updateConnectedCount()
     note(.peerDisconnected)
     guard isEnabled else { return }
-    // Keep the peripheral retained and issue a pending connect: CoreBluetooth
-    // reconnects automatically when the peer returns (e.g. after an app restart).
+    // A CoreBluetooth connect never times out, so it completes when the peer returns.
     manager.connect(peripheral, options: nil)
     startScanningIfReady()
   }
@@ -87,11 +83,9 @@ extension PeerTransport: CBCentralManagerDelegate {
   ) {
     note(.peerConnectionFailed)
     guard isEnabled else { return }
-    manager.connect(peripheral, options: nil)  // stay pending until available
+    manager.connect(peripheral, options: nil)
   }
 }
-
-// MARK: - CBPeripheralDelegate (central-side: talking to a remote peripheral)
 
 extension PeerTransport: CBPeripheralDelegate {
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices _: Error?) {
@@ -113,9 +107,9 @@ extension PeerTransport: CBPeripheralDelegate {
       case BluetoothConstants.inbound:
         inboundCharacteristics[peripheral.identifier] = characteristic
         note(.writeChannelReady)
-        onConnectivity?()  // can write to this peer now — flush pending work
+        onConnectivity?()
       case BluetoothConstants.outbound:
-        peripheral.setNotifyValue(true, for: characteristic)  // receive peer → us
+        peripheral.setNotifyValue(true, for: characteristic)
         note(.peerSubscribed)
       default:
         break
@@ -133,8 +127,6 @@ extension PeerTransport: CBPeripheralDelegate {
     receive(data, from: peripheral.identifier)
   }
 }
-
-// MARK: - CBPeripheralManagerDelegate (peripheral-side: serving remote centrals)
 
 extension PeerTransport: CBPeripheralManagerDelegate {
   func peripheralManagerDidUpdateState(_ manager: CBPeripheralManager) {
@@ -167,8 +159,6 @@ extension PeerTransport: CBPeripheralManagerDelegate {
     peripheralManager.add(service)
   }
 
-  // MARK: State restoration (relaunched in the background on a BLE event)
-
   func peripheralManager(
     _ manager: CBPeripheralManager,
     willRestoreState dict: [String: Any]
@@ -178,14 +168,13 @@ extension PeerTransport: CBPeripheralManagerDelegate {
       manager.removeAllServices()
       return
     }
-    // Recover our advertised service so we can keep notifying restored centrals.
     if let services = dict[CBPeripheralManagerRestoredStateServicesKey] as? [CBMutableService] {
       for service in services where service.uuid == BluetoothConstants.service {
         for characteristic in service.characteristics ?? []
         where characteristic.uuid == BluetoothConstants.outbound {
           outboundCharacteristic = characteristic as? CBMutableCharacteristic
         }
-        didAddService = true  // already added by the restored session
+        didAddService = true
       }
       note(.transportRestored)
     }
@@ -234,7 +223,7 @@ extension PeerTransport: CBPeripheralManagerDelegate {
       subscribedCentrals.append(central)
     }
     note(.peerSubscribed)
-    onConnectivity?()  // can notify this central now — flush pending work
+    onConnectivity?()
   }
 
   func peripheralManager(

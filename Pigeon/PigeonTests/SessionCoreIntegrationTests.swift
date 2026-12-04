@@ -269,7 +269,6 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
     let disposition = fixture.manager.handleInbound(envelope.encoded(), channel: .bluetooth)
 
-    // It can never decode, so the relay copy is released rather than redelivered.
     XCTAssertEqual(disposition, .consumed)
     XCTAssertEqual(try fixture.manager.coreClient?.checkpointGeneration(), initialGeneration)
   }

@@ -78,7 +78,6 @@ impl CoordinatorJournal {
         Ok(logs)
     }
 
-    /// Persists a newly signed receipt together with the log head it advanced.
     pub fn record_candidate(
         &mut self,
         coordination_id: &[u8; 32],

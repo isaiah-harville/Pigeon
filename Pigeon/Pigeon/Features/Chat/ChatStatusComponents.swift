@@ -1,16 +1,5 @@
-//
-//  ChatStatusComponents.swift
-//  Pigeon
-//
-//  The chat header and link-picker chrome: encryption/verification state, the
-//  live chosen-link status, and the relay/Bluetooth pickers. Split out of
-//  ChatView+Components to keep each file focused (and within the lint limits).
-//
-
 import SwiftUI
 
-/// The chat header's encryption and live chosen-link state. Contact trust is
-/// shown beside the navigation title so it stays visually attached to the name.
 struct ChatStatusBanner: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
@@ -39,10 +28,6 @@ struct ChatStatusBanner: View {
 
 }
 
-/// The chat's chosen link and whether it can carry a message *right now*, shown
-/// live in the header so users can tell at a glance if they're reachable over
-/// the transport this chat uses — relay or Bluetooth. Reads observable
-/// transport state, so the trailing dot and text refresh as links come and go.
 struct ConnectionSummary: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
@@ -74,10 +59,6 @@ struct ConnectionSummary: View {
   }
 }
 
-/// A thin pill above the composer to pick the chat's link. Relay is the default
-/// (we encourage relays); Local is the opt-in second option, which floods both
-/// nearby radios — Bluetooth mesh and same-network Wi-Fi — at once. Tap a segment
-/// or swipe to switch; the choice is mirrored to the peer.
 struct TransportPill: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
@@ -124,8 +105,6 @@ struct TransportPill: View {
   }
 }
 
-/// Lets the user pin a conversation to one of the contact's advertised relays,
-/// or leave it automatic; hidden when the contact advertises none.
 struct RelayPicker: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact

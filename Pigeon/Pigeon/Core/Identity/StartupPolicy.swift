@@ -1,8 +1,3 @@
-//
-//  StartupPolicy.swift
-//  Pigeon
-//
-
 import Foundation
 
 enum StartupMode: Equatable {
@@ -18,8 +13,6 @@ enum InstallationState: Equatable {
   case missingIdentity
 }
 
-/// Pure startup policy for deciding whether a launch may read the identity and
-/// start transports before the presence-gated vault is available.
 enum StartupPolicy {
 
   static func installationState(

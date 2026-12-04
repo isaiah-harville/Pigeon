@@ -18,8 +18,6 @@ final class MLSRelayIntegrationTests: XCTestCase {
     }
   }
 
-  /// Authenticating to the group relay ends with this confirmation; while it
-  /// failed, every new group stayed on "Registering with relay" forever.
   func testGroupRelayAuthorizationConfirmsForANewGroup() throws {
     let owner = try launch(seed: 74)
     defer { wipe(owner.store) }

@@ -5,7 +5,6 @@ import Foundation
   import UIKit
 #endif
 
-/// Starts services only after the installation and any interrupted move are resolved.
 @MainActor
 enum StartupBootstrap {
   static func loadServices() -> StartupResult {

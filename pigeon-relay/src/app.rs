@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Application composition for the relay's independent ciphertext services.
-
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,7 +83,6 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Periodically reclaims expired ciphertext independently in each service.
 pub async fn expiry_loop(state: AppState) {
     let mut ticker = tokio::time::interval(Duration::from_secs(60));
     loop {
@@ -109,8 +106,6 @@ fn coordinator_signer(seed: Option<[u8; 32]>) -> ed25519_dalek::SigningKey {
 
     #[cfg(debug_assertions)]
     {
-        // Development-only ephemeral key. Release deployments pin a stable
-        // seed so clients never observe an unexplained coordinator reset.
         use rand::RngCore;
 
         let mut seed = [0_u8; 32];

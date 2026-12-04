@@ -1,14 +1,3 @@
-//
-//  ContactsBookTests.swift
-//  PigeonTests
-//
-//  Coordinator-level tests for the contacts-book / conversation split:
-//  deleting a conversation must clear its history and drop it from the home (chats)
-//  list while keeping the contact and its live Olm session — so re-opening the chat
-//  continues with no re-handshake and no re-scan. Reuses the in-process bus harness
-//  from SessionRelaunchDeliveryTests.
-//
-
 import CryptoKit
 import PigeonFFI
 import XCTest
@@ -17,8 +6,6 @@ import XCTest
 
 @MainActor
 final class ContactsBookTests: XCTestCase {
-
-  // MARK: - Harness
 
   private func launch(seed: Data, key: SymmetricKey, storeFile: String, bus: TestBus) throws
     -> SessionManager
@@ -57,7 +44,6 @@ final class ContactsBookTests: XCTestCase {
     manager.contacts.first { $0.id == id }!
   }
 
-  /// Registers both contacts with their core-owned pairwise state.
   private func establish(_ a: SessionManager, _ b: SessionManager) throws {
     let (aBundle, aPrekey) = try card(a)
     let (bBundle, bPrekey) = try card(b)
@@ -69,11 +55,6 @@ final class ContactsBookTests: XCTestCase {
     XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.myID)))
   }
 
-  // MARK: - Tests
-
-  /// Deleting a conversation clears its history and drops it from the chats list,
-  /// but keeps the contact in the book and its session live — and re-opening the
-  /// chat then sending works with no re-handshake.
   func testDeleteConversationKeepsContactAndSession() throws {
     let bus = TestBus()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
@@ -84,12 +65,10 @@ final class ContactsBookTests: XCTestCase {
     let b = try launch(seed: newSeed(), key: keyB, storeFile: "cbookB.store", bus: bus)
     try establish(a, b)
 
-    // A sends; B receives, so B has a real conversation on its chats list.
     a.send("hi there", to: contact(a, b.myID))
     XCTAssertTrue(b.messages(with: contact(b, a.myID)).contains { $0.text == "hi there" })
     XCTAssertTrue(b.chatContacts.contains { $0.id == a.myID })
 
-    // B deletes the conversation.
     b.deleteConversation(with: contact(b, a.myID))
 
     XCTAssertTrue(b.contacts.contains { $0.id == a.myID }, "contact stays in the book")
@@ -97,15 +76,12 @@ final class ContactsBookTests: XCTestCase {
     XCTAssertTrue(b.messages(with: contact(b, a.myID)).isEmpty, "history is cleared")
     XCTAssertTrue(b.canUseCorePairwise(with: contact(b, a.myID)))
 
-    // Re-open from the book and send: no re-handshake, A receives it.
     b.startConversation(with: contact(b, a.myID))
     XCTAssertTrue(b.chatContacts.contains { $0.id == a.myID })
     b.send("back again", to: contact(b, a.myID))
     XCTAssertTrue(a.messages(with: contact(a, b.myID)).contains { $0.text == "back again" })
   }
 
-  /// A deleted conversation stays deleted across relaunch (the active-conversation
-  /// set persists), while the contact remains in the book.
   func testDeletedConversationStaysDeletedAfterRelaunch() throws {
     let bus = TestBus()
     let seedA = newSeed()
@@ -122,15 +98,12 @@ final class ContactsBookTests: XCTestCase {
     a.deleteConversation(with: contact(a, bID))
     XCTAssertFalse(a.chatContacts.contains { $0.id == bID })
 
-    // Relaunch A from its persisted store.
     let relaunched = try launch(seed: seedA, key: keyA, storeFile: "cbookRA.store", bus: bus)
     XCTAssertTrue(relaunched.contacts.contains { $0.id == bID }, "contact persists")
     XCTAssertFalse(
       relaunched.chatContacts.contains { $0.id == bID }, "deletion persists across relaunch")
   }
 
-  /// `removeContact` fully forgets a contact: it leaves the book and its session
-  /// is reset (the deliberate re-scan path), unlike `deleteConversation`.
   func testRemoveContactForgetsEverything() throws {
     let bus = TestBus()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
@@ -150,8 +123,6 @@ final class ContactsBookTests: XCTestCase {
       try XCTUnwrap(b.coreClient).stateSnapshot().pairwiseContacts.contains { $0.identity == aID })
   }
 
-  /// Two people can exchange contact links remotely, establish over the same
-  /// async-first path as QR cards, and keep the contact/session across relaunch.
   func testRemoteContactLinksEstablishAndPersistWithoutRescan() throws {
     let bus = TestBus()
     let seedA = newSeed()

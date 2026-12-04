@@ -1,12 +1,7 @@
-//
-//  NotificationService.swift
-//  PigeonNotificationService
-//
 //  Runs on every relay wake-up push (`mutable-content`). It drains the
 //  still-encrypted mailbox into the device spool so the relay can release its
 //  copy while the phone is locked, then shows the relay's fixed, content-free
 //  alert unchanged. Decryption happens only in the app, after unlock.
-//
 
 import Foundation
 import UserNotifications

@@ -1,16 +1,3 @@
-//
-//  RelaySettingsView.swift
-//  Pigeon
-//
-//  Configure the internet relays. The recommended relay is always present and on
-//  by default; tap any relay to enable/disable it, or swipe to delete (the
-//  recommended one can be disabled but not removed). Direct-message relay
-//  connections stop when all receiving relays are disabled; existing groups use
-//  their selected group relay independently. Each
-//  relay shows its measured ping and the list sorts fastest-first. See
-//  SECURITY_MODEL §6.1 for the metadata trade-off.
-//
-
 import SwiftUI
 
 struct RelaySettingsView: View {
@@ -47,8 +34,6 @@ struct RelaySettingsView: View {
     .animation(.default, value: sortedEntries)
   }
 
-  /// Relays are federated and anyone can run one, so the settings screen points
-  /// at the setup guide rather than treating hosting as an expert-only thing.
   private var hostingSection: some View {
     Section {
       Button {
@@ -120,7 +105,6 @@ struct RelaySettingsView: View {
     }
   }
 
-  /// Relays sorted fastest-first; unknown/unreachable sink to the bottom.
   private var sortedEntries: [RelayEntry] {
     entries.sorted { pingRank($0.url) < pingRank($1.url) }
   }
@@ -197,8 +181,6 @@ struct RelaySettingsView: View {
   }
 
 }
-
-// MARK: - Relay version status
 
 extension RelaySettingsView {
 
@@ -277,8 +259,6 @@ extension RelaySettingsView {
     }
   }
 }
-
-// MARK: - Mutations & status
 
 extension RelaySettingsView {
 

@@ -1,10 +1,3 @@
-//
-//  PigeonApp.swift
-//  Pigeon
-//
-//  Offline-capable, end-to-end-encrypted mesh messaging.
-//
-
 import CryptoKit
 import SwiftUI
 
@@ -18,15 +11,12 @@ struct PigeonApp: App {
   @Environment(\.scenePhase) private var scenePhase
 
   #if os(iOS)
-    // Receives the APNs device token (push wake-ups are enabled by default) and forwards it to
-    // `RemoteNotificationManager`; SwiftUI has no hook for these UIKit callbacks.
+    // SwiftUI has no hook for UIKit's APNs device-token callbacks.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   #endif
 
-  /// The device identity loads once at launch and is shared via the
-  /// environment. It can fail on a background relaunch while the device is still
-  /// locked (the identity keys aren't readable yet) — that's recoverable, not
-  /// fatal, so we defer and retry rather than crash.
+  /// Startup fails on a background relaunch while the device is locked, because the
+  /// identity keys are unreadable. It retries on unlock instead of crashing.
   @State private var services: AppServices?
   @State private var startupError: String?
   @State private var requiresReinstallRecovery = false
@@ -35,10 +25,6 @@ struct PigeonApp: App {
   @State private var moveDisplayName = ""
   @State private var vault = Vault()
 
-  /// A contact link tapped elsewhere on the device, held here rather than in
-  /// `ContentView` because a link can arrive while identity is still loading and
-  /// `ContentView` isn't in the hierarchy yet. `ContentView` presents it once the
-  /// app is unlocked and past onboarding.
   @State private var pendingContactCode: String?
   @State private var pendingGroupInviteCode: String?
 
@@ -104,9 +90,6 @@ struct PigeonApp: App {
     }
   }
 
-  /// Holds a tapped contact link for `ContentView` to present. Only a real
-  /// contact card is kept; anything else on our scheme isn't ours to act on.
-  /// Adding still needs an explicit confirmation in the sheet.
   private func queueContactImport(_ url: URL) {
     let code = url.absoluteString
     if ContactCard(scanned: code) != nil {
@@ -116,7 +99,6 @@ struct PigeonApp: App {
     }
   }
 
-  /// Builds the services once, if we don't already have them. Idempotent.
   private func retryStartupIfNeeded() {
     guard services == nil else { return }
     let startup = StartupBootstrap.loadServices()
@@ -189,9 +171,6 @@ struct PigeonApp: App {
     guard services != nil else { throw CleanSlateError.serviceRestartFailed }
   }
 
-  /// Authenticates again, retires the live service graph, wipes every sealed
-  /// state file, rotates the identity, and starts fresh services under the new
-  /// relay mailbox. The local display name and non-secret preferences remain.
   private func performCleanSlate() async throws {
     guard let current = services, vault.key != nil else {
       throw CleanSlateError.wipeFailed
@@ -242,9 +221,6 @@ struct PigeonApp: App {
 }
 
 #if os(iOS)
-  /// Bridges UIKit's remote-notification registration callbacks (which SwiftUI
-  /// doesn't surface) to `RemoteNotificationManager`. Only used when the user
-  /// opts into push wake-ups.
   final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(
       _: UIApplication,
@@ -262,8 +238,6 @@ struct PigeonApp: App {
   }
 #endif
 
-/// Shown when identity can't load yet (device still locked after a background
-/// relaunch). Resolves automatically once the device unlocks.
 private struct StartupRecoveryView: View {
   let message: String?
   let reinstallRecovery: Bool

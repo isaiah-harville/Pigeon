@@ -1,22 +1,5 @@
-//
-//  Transport.swift
-//  Pigeon
-//
-//  The link-layer abstraction the mesh runs over. BLE (`PeerTransport`) is the
-//  only implementation today, but `MeshService` depends on this protocol rather
-//  than CoreBluetooth so future transports (Multipeer, LoRa, data mules, relays)
-//  can drop in without touching mesh, session, or crypto code.
-//
-//  A transport is a "dumb pipe": it moves opaque byte messages between nearby
-//  peers and knows nothing about encryption, mesh envelopes, or identity.
-//  Everything it carries is already ciphertext by the time it gets here.
-//
-
 import Foundation
 
-/// Small synchronized gate for transport delegates that execute off the main
-/// actor. It prevents a stale callback from observing an earlier enabled value
-/// after Faraday mode has begun tearing the link down.
 nonisolated final class TransportGate: @unchecked Sendable {
   private let lock = NSLock()
   private var enabled: Bool
@@ -33,9 +16,6 @@ nonisolated final class TransportGate: @unchecked Sendable {
     lock.withLock { self.enabled = enabled }
   }
 
-  /// Runs a delegate action while holding the same lock used by disable. If the
-  /// action starts first, disabling waits for it and then tears its resources
-  /// down; if disabling starts first, the action is rejected.
   @discardableResult
   func performIfEnabled(_ action: () -> Void) -> Bool {
     lock.withLock {
@@ -46,9 +26,6 @@ nonisolated final class TransportGate: @unchecked Sendable {
   }
 }
 
-/// Link state surfaced to the UI. The vocabulary is intentionally small and
-/// shared across transports; a transport maps its own state onto the nearest
-/// case (e.g. a radio that is off reports `.poweredOff`).
 enum TransportStatus: String {
   case idle = "Idle"
   case unauthorized = "Bluetooth not authorized"
@@ -56,19 +33,13 @@ enum TransportStatus: String {
   case scanning = "Scanning for peers…"
 }
 
-/// Which link a message travelled over, surfaced to the UI so users can see
-/// whether a message went by local Bluetooth or over an internet relay (and
-/// which relay). This is *locally observed* — derived from which transport
-/// delivered the bytes — never read from the wire, so it adds no unauthenticated
-/// routing metadata and keeps the relay zero-knowledge.
+/// The link a message arrived over. It comes from which transport delivered the
+/// bytes, never from the wire, so it adds no unauthenticated routing metadata.
 enum TransportChannel: Codable, Equatable, Hashable {
   case bluetooth
   case localWiFi
   case relay(host: String)
 
-  /// Classifies the opaque, transport-scoped sender id from `onMessage`. The
-  /// relay tags its deliveries `"relay:<host>"` and local Wi-Fi `"wifi:<name>"`;
-  /// BLE reports a raw peer UUID, so anything else is Bluetooth.
   init(peerID: String) {
     let relayPrefix = "relay:"
     let wifiPrefix = "wifi:"
@@ -82,37 +53,28 @@ enum TransportChannel: Codable, Equatable, Hashable {
   }
 }
 
-/// Identifies which kind of link a concrete transport is, so callers can
-/// restrict a send to a subset of links (e.g. force a message over the relay
-/// when the user switches an in-range chat to the internet).
 enum TransportKind: CaseIterable {
   case bluetooth
   case localWiFi
   case relay
 
-  /// Every link — the unrestricted set, used as the "send everywhere" default.
   static var all: Set<TransportKind> { Set(allCases) }
 
-  /// The local (no-internet) links: Bluetooth mesh and same-network Wi-Fi. A chat
-  /// in local mode floods both, and the mesh dedup absorbs the overlap.
   static var local: Set<TransportKind> { [.bluetooth, .localWiFi] }
 }
 
-/// A peer-to-peer byte pipe. Implementations handle their own discovery,
-/// connection management, and fragmentation; callers see only whole messages.
-///
-/// Main-actor isolated: the mesh and UI observe transport state on the main
-/// actor, and existing implementations deliver their callbacks there.
+/// A peer-to-peer byte pipe. It carries opaque ciphertext and knows nothing about
+/// encryption, mesh envelopes, or identity. Implementations handle their own
+/// discovery, connection management, and fragmentation; callers see only whole
+/// messages.
 @MainActor
 protocol Transport: AnyObject {
 
   /// The link this transport drives, or `nil` for an aggregate (e.g.
   /// `CompositeTransport`) that owns several. Used to honor a channel filter.
   var kind: TransportKind? { get }
-  /// Human-readable link state for the UI.
   var status: TransportStatus { get }
 
-  /// Number of peers currently connected.
   var connectedPeerCount: Int { get }
 
   /// Recent activity, newest last — diagnostic only.
@@ -165,9 +127,6 @@ enum TransportMessageDisposition: Equatable {
 extension Transport {
   var kind: TransportKind? { nil }
 
-  /// Default filtering for a single-link transport: send when the filter
-  /// includes this transport's kind, otherwise stay silent. `CompositeTransport`
-  /// overrides this to fan the filter out to its children.
   func broadcast(_ message: Data, to recipient: Data?, over channels: Set<TransportKind>) {
     if let kind, !channels.contains(kind) { return }
     broadcast(message, to: recipient)

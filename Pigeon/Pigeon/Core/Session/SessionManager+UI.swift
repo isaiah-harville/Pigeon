@@ -1,8 +1,3 @@
-//
-//  SessionManager+UI.swift
-//  Pigeon
-//
-
 import Foundation
 import PigeonFFI
 
@@ -43,7 +38,6 @@ extension SessionManager {
 
   var blockedContactIDs: Set<Data> { Set(blockedContacts.map(\.id)) }
 
-  /// Persists and applies the full relay list (endpoints + enabled flags).
   func setRelayEntries(_ entries: [RelayEntry]) {
     RelaySettings.setEntries(entries)
     let configured = RelaySettings.urls()
@@ -53,17 +47,13 @@ extension SessionManager {
     publishSpoolConfiguration()
   }
 
-  // MARK: - UI passthroughs
-
   var status: TransportStatus { mesh.status }
   var connectedPeerCount: Int { mesh.connectedPeerCount }
   var meshLog: [String] { mesh.log }
 
-  /// Relay (internet) link state for the UI; `.disabled` when none configured.
   var relayLinkState: RelayTransport.LinkState { relay?.linkState ?? .disabled }
   var relayUnconfirmedDepositCount: Int { relay?.unconfirmedDepositCount ?? 0 }
 
-  /// Hosts of our own relays we can currently receive on, for the chat header.
   var relayHosts: [String] { relay?.onlineRelayHosts ?? [] }
   var incompatibleRelayURLs: Set<URL> { relay?.incompatibleRelayURLs ?? [] }
 
@@ -75,8 +65,6 @@ extension SessionManager {
     contacts.first { $0.id == id && $0.requestState != .incoming }
   }
 
-  /// Master network switch. Disabling tears down Bluetooth, local Wi-Fi, and
-  /// relay links while preserving queued ciphertext and local state.
   var connectivityEnabled: Bool { ConnectivitySettings.isEnabled }
 
   func setConnectivityEnabled(_ enabled: Bool) {
@@ -93,9 +81,6 @@ extension SessionManager {
     publishSpoolConfiguration()
   }
 
-  /// Stops every live link, deletes the complete encrypted store family, then
-  /// replaces the long-term identity. The caller must immediately replace this
-  /// manager because its relay mailbox and Olm account belong to the old key.
   func prepareCleanSlate(
     identitySeed: Data,
     replaceVault: () throws -> Void
@@ -128,10 +113,6 @@ extension SessionManager {
     }
   }
 
-  /// Pull-to-refresh recovery for the chats screen: restart link discovery /
-  /// relay sockets, then immediately drive handshakes and pending sends. The
-  /// reconnect itself fires a connectivity event, but we also flush directly so
-  /// the refresh acts even when no link state actually changed.
   func refreshChats() async {
     note(.refreshingChats)
     mesh.refreshConnections()
@@ -140,39 +121,21 @@ extension SessionManager {
     flushOnConnectivity()
   }
 
-  /// Whether a relay is configured at all, so the UI can offer the relay option.
   var hasRelay: Bool { !relayURLs.isEmpty }
 
-  /// Whether `contact`'s chat sends over Bluetooth. Relay is the default for
-  /// every chat (we encourage relays); Bluetooth is the opt-in second option.
-  /// A chat falls back to Bluetooth when no relay is configured at all.
   func usesBluetooth(_ contact: Contact) -> Bool {
     bluetoothChatIDs.contains(contact.id) || !hasRelay
   }
 
-  /// The links an outbound app message to `contact` is dispatched over: just the
-  /// chat's chosen link (relay by default, Bluetooth when opted in or when no
-  /// relay is configured).
   func chatChannels(for contact: Contact) -> Set<TransportKind> {
     usesBluetooth(contact) ? TransportKind.local : [.relay]
   }
 
-  /// Live reachability of the link this chat is set to use, so the header can
-  /// show whether a message can go out *right now* over the chosen transport
-  /// (not just whether a session was ever established). A Bluetooth chat is
-  /// reachable when a peer is connected; a relay chat when we hold a ready
-  /// connection to one of the *contact's* advertised relays (the mailbox we'd
-  /// deposit to) — not merely when one of our own relays is online, which says
-  /// nothing about whether the recipient can be reached. Reads observable
-  /// transport state, so it refreshes as links come and go.
   func chosenLinkReachable(for contact: Contact) -> Bool {
     if usesBluetooth(contact) { return connectedPeerCount > 0 }
     return relay?.canReach(recipientRelays: advertisedRelays(for: contact)) ?? false
   }
 
-  /// The relay host this chat will use: its chosen relay if set, otherwise
-  /// the first online relay, otherwise the first configured one. For the switch
-  /// notice and the long-press message detail.
   func relayHost(for contactID: Data) -> String? {
     if let preferred = contacts.first(where: { $0.id == contactID })?.preferredRelayURL?.host {
       return preferred
@@ -180,21 +143,15 @@ extension SessionManager {
     return relayHosts.first ?? RelaySettings.urls().first?.host
   }
 
-  /// The link to record on an outbound message, shown in its long-press detail.
   func outboundChannel(for contact: Contact) -> TransportChannel? {
     if usesBluetooth(contact) { return .bluetooth }
     return relayHost(for: contact.id).map { .relay(host: $0) }
   }
 
-  /// The full configured relay list (endpoints + enabled flags) for the settings UI.
   var relayEntries: [RelayEntry] { RelaySettings.entries() }
 
-  /// Whether APNs push wake-ups are enabled (on by default; the user can opt out).
   var pushEnabled: Bool { RelaySettings.pushEnabled }
 
-  /// Opts into or out of push wake-ups: persists the choice and starts or stops
-  /// APNs registration. Opting out clears the device token from our relays (the
-  /// relay setter sees a nil token); opting in registers it once a token arrives.
   func setPushEnabled(_ enabled: Bool) {
     RelaySettings.pushEnabled = enabled
     #if os(iOS)
@@ -207,14 +164,12 @@ extension SessionManager {
   }
 
   /// Whether Pigeon may cold relaunch and authenticate to relays while the
-  /// device is locked. On by default; backed by the identity key's Keychain
-  /// accessibility. An already-running unlocked session follows the normal
-  /// durable locked-delivery path regardless of this relaunch preference.
+  /// device is locked, backed by the identity key's Keychain accessibility. A
+  /// session already running when the screen locks delivers either way.
   var backgroundDeliveryEnabled: Bool { BackgroundDelivery.isEnabled }
 
-  /// Applies a new background-delivery preference: rewrites the identity keys'
-  /// keychain accessibility (must be unlocked) and persists the choice. Returns
-  /// `false` and leaves the preference unchanged if the keychain update fails.
+  /// Rewriting the identity keys' Keychain accessibility requires the device to
+  /// be unlocked.
   @discardableResult
   func setBackgroundDeliveryEnabled(_ enabled: Bool) -> Bool {
     let accessibility: KeychainAccessibility = enabled ? .afterFirstUnlock : .whenUnlocked
@@ -229,10 +184,6 @@ extension SessionManager {
     }
   }
 
-  /// Our shareable card (identity bundle + display name + the relays we can be
-  /// reached at) for the QR, so scanners learn where to deposit for us. The
-  /// identity bundle and signed prekey come from the transactional Rust core,
-  /// so the app never needs direct access to pairwise account state.
   var myCard: ContactCard? {
     guard coreClient != nil,
       let corePrekeyBytes = pairwisePrekeyBundleBytes
@@ -251,16 +202,11 @@ extension SessionManager {
       pairwiseControlPrekeyBundle: prekeyBundle)
   }
 
-  /// Whether `contact` was verified in person (QR scanned face to face) rather
-  /// than added from a pasted code. Reads live state so the UI updates when the
-  /// user marks the contact verified (§5.7 trust UX).
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
     contacts.first { $0.id == contact.id }?.verifiedInPerson ?? contact.verifiedInPerson
   }
 
-  /// Records that the user compared the safety number out of band and trusts
-  /// this contact, clearing the "not verified in person" cue. Deliberate and
-  /// user-initiated — we never flip trust silently.
+  /// Call only from a deliberate user action; trust never changes silently.
   func markVerifiedInPerson(_ contact: Contact) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     contacts[index].verifiedInPerson = true
@@ -269,21 +215,17 @@ extension SessionManager {
 
   var myFingerprint: String { identity.publicKey.fingerprint }
 
-  /// Sets the local user's own display name (shared in their QR card).
   func setMyName(_ name: String) {
     myName = DisplayName.sanitize(name)
     persist()
   }
 
-  /// Renames a contact locally (does not affect their card).
   func renameContact(_ contact: Contact, to name: String) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     contacts[index].displayName = DisplayName.sanitize(name)
     persist()
   }
 
-  /// The relay preferred for this conversation (`nil` = automatic), and the
-  /// contact's advertised relays the picker chooses from.
   func preferredRelay(for contact: Contact) -> URL? {
     contacts.first { $0.id == contact.id }?.preferredRelayURL
   }
@@ -292,8 +234,6 @@ extension SessionManager {
     contacts.first { $0.id == contact.id }?.relayURLs ?? []
   }
 
-  /// Pins this conversation to a chosen relay (or `nil` for automatic) and
-  /// reconnects so a connection to the chosen relay is open.
   func setPreferredRelay(_ url: URL?, for contact: Contact) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     contacts[index].preferredRelayURL = url
@@ -301,14 +241,7 @@ extension SessionManager {
     refreshRelay()
   }
 
-  /// Manually re-drives delivery to `contact`: (re)establish if needed and
-  /// resend every unacked message now, for when the user doesn't want to wait
-  /// for the next connectivity event. Same work `flushOnConnectivity` does
-  /// per link-up, scoped to one chat and triggered from the pending-message
-  /// retry affordance.
   func retryDelivery(to contact: Contact) {
-    // A resend on a retired (`.expired`) message revives it to `.sending` and
-    // re-arms its confidence deadline, so manual retry drives it again.
     for messageID in conversationStore.reviveExpired(contactID: contact.id) {
       armDeliveryDeadline(messageID: messageID, contactID: contact.id)
     }
@@ -317,16 +250,10 @@ extension SessionManager {
     persist()
   }
 
-  // MARK: - Contacts book vs. conversations
-
-  /// Incoming requests appear only after their one permitted introduction has
-  /// arrived; the authenticated session/card may be staged earlier off-screen.
   var incomingMessageRequests: [Contact] {
     contacts.filter { $0.requestState == .incoming && $0.introductionReceived }
   }
 
-  /// Request senders get one ordinary introductory message. Recipients cannot
-  /// reply until accepting; normal contacts are unrestricted.
   func canSendMessage(to contact: Contact) -> Bool {
     guard !isIdentityMoveFrozen else { return false }
     guard let current = contacts.first(where: { $0.id == contact.id }) else { return false }
@@ -337,8 +264,6 @@ extension SessionManager {
     }
   }
 
-  /// Promotes a request into the normal address book and sends a durable,
-  /// acknowledged event so the requester can lift its one-message limit.
   func acceptMessageRequest(from contact: Contact) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }),
       contacts[index].requestState == .incoming
@@ -369,8 +294,6 @@ extension SessionManager {
     contacts[index].requestState = .none
   }
 
-  /// Removes all relationship/session state and installs a durable reject
-  /// tombstone checked before future unknown-sender establishment work.
   func blockContact(_ contact: Contact) {
     if !blockedContactIDs.contains(contact.id) {
       blockedContacts.append(BlockedContact(id: contact.id, displayName: contact.displayName))
@@ -391,9 +314,6 @@ extension SessionManager {
     persist()
   }
 
-  /// The contacts with an open conversation, for the home (chats) list — sorted
-  /// most-recent first, with chats that have no message yet (just started or
-  /// freshly added) floated to the top. The full book is `contacts`.
   var chatContacts: [Contact] {
     contacts
       .filter { $0.requestState != .incoming && activeConversationIDs.contains($0.id) }
@@ -404,32 +324,22 @@ extension SessionManager {
       }
   }
 
-  /// Whether `contact` currently has an open conversation (shows on the home list).
   func hasConversation(_ contact: Contact) -> Bool {
     activeConversationIDs.contains(contact.id)
   }
 
-  /// Opens (or re-opens) the conversation with `contact` so it shows on the home
-  /// list, without touching its history. Used when starting a chat from the book.
   func startConversation(with contact: Contact) {
     guard !activeConversationIDs.contains(contact.id) else { return }
     activeConversationIDs.insert(contact.id)
     persist()
   }
 
-  /// Deletes the conversation with `contact`: clears its message history (memory +
-  /// disk mirror) and removes it from the home list. The contact stays in the
-  /// book and its core-owned pairwise relationship is untouched. Per-chat
-  /// transport/ephemeral preferences
-  /// belong to the contact's session, so they are deliberately left intact.
   func deleteConversation(with contact: Contact) {
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     persist()
   }
 
-  /// Fully forgets a contact and its core-owned pairwise relationship. Reaching
-  /// this contact again requires re-scanning their QR.
   func removeContact(_ contact: Contact) {
     removeCorePairwiseContact(contact.id)
     conversationStore.clear(contactID: contact.id)
@@ -439,17 +349,14 @@ extension SessionManager {
     refreshRelay()
   }
 
-  /// Conversation history with `contact`.
   func messages(with contact: Contact) -> [ChatMessage] {
     conversationStore.messages(for: contact.id)
   }
 
-  /// The most recent non-system message with `contact`, for list previews.
   func lastMessage(with contact: Contact) -> ChatMessage? {
     conversationStore.lastNonSystem(for: contact.id)
   }
 
-  /// The safety number to compare in person with `contact`.
   func safetyNumber(with contact: Contact) -> String {
     guard let remote = try? IdentityPublicKey(rawRepresentation: contact.bundle.identityKey) else {
       return "—"

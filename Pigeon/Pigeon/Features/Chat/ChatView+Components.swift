@@ -1,10 +1,3 @@
-//
-//  ChatView+Components.swift
-//  Pigeon
-//
-//  Supporting views and shapes for ChatView.
-//
-
 import SwiftUI
 
 enum ChatInteraction {
@@ -17,7 +10,6 @@ enum ChatInteraction {
   }
 }
 
-/// Centered timeline chrome for day separators and low-importance system events.
 struct ChatTimelineMarker: View {
   let text: String
   var systemImage: String?
@@ -50,8 +42,6 @@ enum ChatTimelineIcon {
   }
 }
 
-/// A message's timestamp under its bubble. The link it travelled over is kept
-/// off the bubble and surfaced on long-press instead (see `MessageDetailMenu`).
 struct MessageFooter: View {
   let message: ChatMessage
 
@@ -68,10 +58,6 @@ struct MessageFooter: View {
   }
 }
 
-/// The delivery-confidence line under one of our own bubbles: an honest
-/// Sent → Delivered progression (we only ever claim what we can prove), and a
-/// tap-to-resend affordance when a message couldn't be dispatched. Auto-retry
-/// keeps running regardless; this just lets an anxious sender act immediately.
 struct MessageStatusLabel: View {
   let status: DeliveryStatus
   let onResend: () -> Void
@@ -175,8 +161,6 @@ struct MessageContextMenu: View {
   let message: ChatMessage
   let onReact: (String) -> Void
   let onReply: () -> Void
-  /// Present only for a still-pending message of our own, so the user can force
-  /// a resend now instead of waiting for the next connectivity event.
   var onRetry: (() -> Void)?
 
   private let quickReactions = ["👍", "❤️", "😂"]
@@ -224,14 +208,8 @@ extension ChatMessage {
     return text.count > 72 ? String(text.prefix(72)) + "..." : text
   }
 
-  /// The time to show on the bubble: the original send time when known, so a
-  /// store-and-forward-delayed message reads as when it was sent.
   var displayDate: Date { sentAt ?? date }
 
-  /// How long an incoming message waited between being sent and arriving here,
-  /// or `nil` when it arrived promptly (or is our own message). Drives the
-  /// "received at" hint so a delayed message doesn't look brand new. Threshold:
-  /// more than three minutes late.
   var deliveryDelay: TimeInterval? {
     guard !mine, let sentAt else { return nil }
     let delay = date.timeIntervalSince(sentAt)
@@ -239,9 +217,6 @@ extension ChatMessage {
   }
 }
 
-/// Long-press detail for a message: the link it travelled over plus the full
-/// timestamp. The link is the genuinely-observed arrival transport for received
-/// messages, and the link it was last sent over for sent ones.
 struct MessageDetailMenu: View {
   let message: ChatMessage
 
@@ -275,8 +250,6 @@ struct MessageDetailMenu: View {
   }
 }
 
-/// A chat bubble with a softened tail corner on the sender's side, the way
-/// modern messengers shape them.
 struct BubbleShape: Shape {
   let mine: Bool
 
@@ -294,12 +267,9 @@ struct BubbleShape: Shape {
   }
 }
 
-/// Shows the safety number two people compare in person to confirm no MITM.
 struct SafetyNumberSheet: View {
   let number: String
   let name: String
-  /// When the contact isn't yet verified in person, an optional action to mark
-  /// them verified after the user has compared the numbers out of band.
   var isVerified: Bool = true
   var onVerify: (() -> Void)?
   @Environment(\.dismiss) private var dismiss

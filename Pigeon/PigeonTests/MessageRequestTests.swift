@@ -4,7 +4,6 @@ import XCTest
 
 @testable import Pigeon
 
-// Short peer names keep two-party protocol tests readable.
 // swiftlint:disable type_body_length identifier_name
 @MainActor
 final class MessageRequestTests: XCTestCase {

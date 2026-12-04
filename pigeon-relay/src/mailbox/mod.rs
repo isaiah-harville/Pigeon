@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Identity-addressed mailbox operations: deposit, queued/live delivery, acknowledgement, push-token
-//! registration, ownership verification, and expiry. The sibling connection
-//! loop supplies shared message IDs and the optional push registry explicitly.
-
 pub(crate) mod connection;
 pub(crate) mod protocol;
 pub(crate) mod store;
@@ -36,7 +32,6 @@ pub struct Service {
 }
 
 impl Service {
-    /// Memory-only mailboxes, for unit tests of the bounds.
     #[cfg(test)]
     pub fn new(config: Config) -> Self {
         Self {
@@ -45,8 +40,6 @@ impl Service {
         }
     }
 
-    /// Mailboxes restored from (and written through to) `journal`. Returns the
-    /// service and the first envelope id that cannot collide with a stored one.
     pub fn durable(
         config: Config,
         journal: MailboxJournal,
@@ -68,7 +61,6 @@ impl Service {
     }
 }
 
-/// Raw length of an Ed25519 signature, in bytes.
 const SIG_LEN: usize = 64;
 const MAX_SUBSCRIBERS_PER_MAILBOX: usize = 2;
 
@@ -128,17 +120,9 @@ pub fn publish(
         });
         return;
     }
-    // Fan out to any live, authenticated readers, distinguishing the two ways a
-    // send can fail:
-    //
-    //   Full   — the reader is behind. Skip this live delivery (it stays queued,
-    //            and an unacked envelope is never lost) but *keep* the
-    //            subscription: dropping it would silently stop every future live
-    //            delivery to a client whose socket is still perfectly healthy,
-    //            with nothing to tell it to reconnect.
-    //   Closed — the connection is gone. Drop it.
-    //
-    // Either way the relay never buffers past the channel bound.
+    // A full channel skips this live send but keeps the subscription: the
+    // envelope stays queued and the socket may still be healthy. Only a closed
+    // channel drops it. The relay never buffers past the channel bound.
     store.subscribers_mut(&recipient).retain(|s| {
         !matches!(
             s.tx.try_send(live.clone()),
@@ -147,17 +131,11 @@ pub fn publish(
     });
     drop(store);
 
-    // Wake any suspended/terminated device registered for this mailbox. No-op
-    // unless push is configured and the coalescing window has elapsed; runs off
-    // the connection task so it never blocks the deposit.
     push::notify_deposit(push_registry.clone(), recipient);
 
     let _ = tx.try_send(ServerMsg::Published { id, request_id });
 }
 
-/// Binds an APNs device token to the connection's authenticated mailbox. Rejects
-/// unauthenticated connections (so only the mailbox's key holder can attach a
-/// token), invite inboxes, and relays that have no push gateway configured.
 pub fn register_push(
     push_registry: &PushRegistry,
     tx: &mpsc::Sender<ServerMsg>,
@@ -205,13 +183,6 @@ pub fn register_push(
     });
 }
 
-/// Moves a connection's subscription from `previous` (if it had authenticated
-/// to a different mailbox) to `mailbox`. Without dropping the old registration,
-/// a connection that re-authenticates leaves a subscriber entry behind on the
-/// mailbox it no longer serves: the disconnect path only unregisters the last
-/// mailbox, so the stale entry lingers until some later deposit happens to
-/// notice its channel is dead — and until then that mailbox keeps being treated
-/// as having a live reader.
 pub fn switch_subscription(
     service: &Service,
     previous: Option<&str>,
@@ -246,14 +217,8 @@ pub fn register_subscriber(
     true
 }
 
-/// Replays every envelope stored for `mailbox` to a freshly authenticated
-/// reader, waiting for channel capacity instead of dropping on a full channel.
-///
-/// A device that was locked or offline can hold far more envelopes than the
-/// subscriber channel's bound; replaying with `try_send` silently skipped
-/// everything past the bound until some later reconnect. The queue is
-/// snapshotted under the lock and sent after releasing it, so a slow reader
-/// never holds up other mailboxes. Stops early once the reader disconnects.
+/// Waits for channel capacity rather than dropping, so a device back from being
+/// locked or offline receives a backlog larger than the channel bound.
 pub async fn flush_queue(service: &Service, mailbox: &str, tx: &mpsc::Sender<ServerMsg>) {
     let backlog: Vec<ServerMsg> = {
         let store = service.store.lock().unwrap();
@@ -288,9 +253,6 @@ pub fn remove_subscriber(service: &Service, mailbox: &str, conn_id: u64) {
         .remove_subscriber(mailbox, conn_id);
 }
 
-/// Verifies that whoever sent `signature` holds the private key for `mailbox`,
-/// by checking an Ed25519 signature over the challenge `nonce`. The relay only
-/// ever learns public keys (which are the addresses anyway).
 pub fn verify_ownership(mailbox_hex: &str, nonce: &[u8], signature_b64: &str) -> bool {
     let Ok(pk_bytes) = hex::decode(mailbox_hex) else {
         return false;

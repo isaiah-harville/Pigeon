@@ -130,7 +130,6 @@ impl Fragmenter {
         let id = self.next_message_id;
         self.next_message_id = self.next_message_id.wrapping_add(1);
 
-        // Even an empty message is one (empty) fragment, so it is delivered.
         let chunk_count = message.len().div_ceil(max_payload_per_fragment).max(1);
         if chunk_count > u16::MAX as usize {
             return Err(FragmentationError::TooManyFragments);
@@ -152,12 +151,11 @@ impl Fragmenter {
     }
 }
 
-/// In-flight state for one incomplete message.
 struct Pending {
     count: u16,
     fragments: HashMap<u16, Vec<u8>>,
     byte_count: usize,
-    sequence: u64, // for oldest-first eviction
+    sequence: u64,
 }
 
 /// Reassembles fragments into whole messages, tolerating reordering and
@@ -199,7 +197,6 @@ impl Reassembler {
             return Err(FragmentationError::InconsistentFragment);
         }
 
-        // Single-fragment fast path: nothing to buffer.
         if fragment.count == 1 {
             return self.ingest_single_fragment(fragment).map(Some);
         }
@@ -223,7 +220,6 @@ impl Reassembler {
         {
             entry.byte_count += fragment.payload.len();
             if entry.byte_count > self.max_message_bytes {
-                // Entry already removed from `pending`; drop it on the floor.
                 return Err(FragmentationError::MessageTooLarge);
             }
             slot.insert(fragment.payload);
@@ -266,7 +262,6 @@ impl Reassembler {
         Ok(fragment.payload)
     }
 
-    /// Drops the oldest incomplete message(s) once too many accumulate.
     fn evict_if_needed(&mut self) {
         while self.pending.len() > self.max_concurrent_messages
             || self.pending_bytes() > self.max_buffered_bytes
@@ -288,7 +283,6 @@ impl Reassembler {
 mod tests {
     use super::*;
 
-    /// Deterministic pseudo-random bytes, so tests don't flake.
     fn pseudo_data(count: usize, seed: u64) -> Vec<u8> {
         let mut state = seed.wrapping_add(0x9E3779B97F4A7C15);
         (0..count)
@@ -329,7 +323,7 @@ mod tests {
 
     #[test]
     fn decode_rejects_index_beyond_count() {
-        let bytes = vec![VERSION, 0x00, 0x01, 0x00, 0x05, 0x00, 0x03]; // index 5, count 3
+        let bytes = vec![VERSION, 0x00, 0x01, 0x00, 0x05, 0x00, 0x03];
         assert_eq!(
             Fragment::decode(&bytes),
             Err(FragmentationError::InconsistentFragment)
@@ -364,7 +358,7 @@ mod tests {
         let mut reassembler = Reassembler::default();
         let message = pseudo_data(1000, 3);
         let frags = fragmenter.fragment(&message, 180).unwrap();
-        assert_eq!(frags.len(), 6); // ceil(1000/180)
+        assert_eq!(frags.len(), 6);
         let mut result = None;
         for fragment in frags {
             result = reassembler.ingest(fragment).unwrap();
@@ -378,7 +372,7 @@ mod tests {
         let mut reassembler = Reassembler::default();
         let message = pseudo_data(900, 4);
         let mut frags = fragmenter.fragment(&message, 100).unwrap();
-        frags.reverse(); // a simple deterministic reordering
+        frags.reverse();
         let mut result = None;
         for fragment in frags {
             if let Some(done) = reassembler.ingest(fragment).unwrap() {
@@ -395,7 +389,6 @@ mod tests {
         let message = pseudo_data(500, 5);
         let frags = fragmenter.fragment(&message, 100).unwrap();
         let mut result = None;
-        // Deliver every fragment twice; completion should fire once and be correct.
         for fragment in frags.iter().chain(frags.iter()) {
             if let Some(done) = reassembler.ingest(fragment.clone()).unwrap() {
                 result = Some(done);
@@ -416,7 +409,6 @@ mod tests {
     fn oversize_message_rejected() {
         let mut reassembler = Reassembler::new(200, 64);
         let id = 7;
-        // Two fragments of 150 bytes each = 300 > 200.
         let _ = reassembler.ingest(Fragment::new(id, 0, 2, pseudo_data(150, 8)));
         assert_eq!(
             reassembler.ingest(Fragment::new(id, 1, 2, pseudo_data(150, 9))),
@@ -427,7 +419,6 @@ mod tests {
     #[test]
     fn concurrent_pending_bounded() {
         let mut reassembler = Reassembler::new(256 * 1024, 4);
-        // Open 10 distinct incomplete messages; only the cap should remain.
         for id in 0..10u16 {
             let _ = reassembler.ingest(Fragment::new(id, 0, 2, vec![0x01]));
         }
@@ -444,7 +435,6 @@ mod tests {
         }
         assert!(reassembler.pending_bytes() <= 4 * 1024 * 1024);
         assert!(reassembler.pending_count() < 24);
-        // The newest fragment is retained and can still complete.
         assert_eq!(
             reassembler
                 .ingest(Fragment::new(23, 1, 2, vec![0xCD]))
@@ -457,9 +447,7 @@ mod tests {
     #[test]
     fn reused_message_id_resets_state() {
         let mut reassembler = Reassembler::default();
-        // First message id=1 starts (count 3), only one fragment arrives.
         let _ = reassembler.ingest(Fragment::new(1, 0, 3, vec![0xAA]));
-        // id=1 reused with a different count: treated as a new message.
         let first = reassembler
             .ingest(Fragment::new(1, 0, 2, vec![0xBB]))
             .unwrap();

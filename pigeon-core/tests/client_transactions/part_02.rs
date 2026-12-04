@@ -266,7 +266,6 @@ fn endorsement_arriving_after_recovery_was_cancelled_is_consumed() {
         .find(|item| item.kind == wire_proto::OutboundKind::GroupMessage as i32)
         .unwrap();
 
-    // A canonical rename lands first and cancels the pending recovery.
     let rename = owner
         .execute(
             ClientCommand::rename_group("rename-before-endorsement", group.group_id, "Birds Two")
@@ -304,7 +303,6 @@ fn endorsement_arriving_after_recovery_was_cancelled_is_consumed() {
             != wire_proto::OutboundKind::GroupRelayRegistration as i32
     }));
 
-    // The group is not wedged: a fresh recovery can still begin.
     owner
         .execute(
             ClientCommand::begin_group_recovery(

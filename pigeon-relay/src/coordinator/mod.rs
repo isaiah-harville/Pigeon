@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Ordering and signed receipts for opaque MLS handshake candidates.
-
 use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;

@@ -6,10 +6,8 @@ extension SessionManager {
   /// `pigeon-core` rejects command ids longer than this many bytes.
   static let maximumCoreCommandIDBytes = 128
 
-  /// A stable core command id `prefix:key`. When that would exceed the core's
-  /// limit, the key is replaced by its SHA-256 so the id stays deterministic
-  /// (and the command idempotent) for the same key. Ids that already fit are
-  /// unchanged.
+  /// An over-long key is replaced by its SHA-256 so the id stays deterministic
+  /// and the command idempotent for the same key.
   static func coreCommandID(_ prefix: String, _ key: String) -> String {
     let id = "\(prefix):\(key)"
     guard id.utf8.count > maximumCoreCommandIDBytes else { return id }
@@ -204,8 +202,6 @@ extension SessionManager {
     return transport
   }
 
-  /// Atomically replaces the host projection with a snapshot from the durable
-  /// core. A stale asynchronous result cannot roll the UI back.
   func applyCoreSnapshot(_ snapshot: PigeonCoreSnapshot) {
     guard snapshot.checkpointGeneration >= coreSnapshotGeneration else { return }
     groups = snapshot.groups
@@ -242,8 +238,6 @@ extension SessionManager {
     coreSnapshotGeneration = snapshot.checkpointGeneration
   }
 
-  /// Runs one idempotent core command and refreshes every host projection from
-  /// the checkpoint that the core persisted before returning its effects.
   @discardableResult
   func executeCore(_ command: PigeonCoreCommand) throws -> PigeonCoreOutput {
     guard !isIdentityMoveFrozen else { throw PlatformError.Unavailable }
@@ -254,8 +248,6 @@ extension SessionManager {
       throw PlatformError.InvalidOutput
     }
     applyCoreSnapshot(snapshot)
-    // Absorbing events changes the checkpoint only when there were events;
-    // otherwise the snapshot just taken is still current.
     let refreshed = try absorbCoreEvents(snapshot.pendingEvents) ?? snapshot
     groupRelay.reconfigure(snapshot: refreshed)
     reconfigureGroupInviteRelay(snapshot: refreshed)
@@ -266,10 +258,8 @@ extension SessionManager {
     return output
   }
 
-  /// Reduces replayable core events into encrypted app history, saves that
-  /// history, and only then removes the events from the core checkpoint.
-  /// Returns the snapshot taken after that removal, or `nil` when there were
-  /// no events and the core state is unchanged.
+  /// Saves the reduced app history before removing the events from the core
+  /// checkpoint, so a failed save leaves the events to replay.
   @discardableResult
   func absorbCoreEvents(_ events: [PigeonCoreEvent]) throws -> PigeonCoreSnapshot? {
     guard !events.isEmpty else { return nil }

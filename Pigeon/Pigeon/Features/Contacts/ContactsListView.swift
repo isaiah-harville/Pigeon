@@ -1,29 +1,15 @@
-//
-//  ContactsListView.swift
-//  Pigeon
-//
-//  The contacts book: every verified contact, separate from the chats list.
-//  Tapping a contact opens (or re-opens) its conversation; the chats list only
-//  shows contacts with an open conversation, so a deleted chat can be restarted
-//  from here without re-scanning. Swiping fully forgets a contact (requires a
-//  re-scan to reach again).
-//
-
 import SwiftUI
 
 struct ContactsListView: View {
   @Environment(SessionManager.self) private var session
   @Environment(\.dismiss) private var dismiss
 
-  /// Called when a contact is opened, so the presenter can dismiss this sheet and
-  /// push the chat in the real (home) navigation stack rather than inside here.
   let onOpenChat: (Data) -> Void
 
   @State private var showAddContact = false
   @State private var contactToRemove: Contact?
   @State private var pendingAddedChatID: Data?
 
-  /// All contacts, sorted by display name (case-insensitive).
   private var contacts: [Contact] {
     session.contacts.filter { $0.requestState != .incoming }.sorted { lhs, rhs in
       lhs.displayName.localizedCaseInsensitiveCompare(rhs.displayName) == .orderedAscending
@@ -137,7 +123,6 @@ struct ContactsListView: View {
     }
   }
 
-  /// Drives the remove-confirmation alert off the optional `contactToRemove`.
   private var removeAlertBinding: Binding<Bool> {
     Binding(
       get: { contactToRemove != nil },
@@ -145,8 +130,6 @@ struct ContactsListView: View {
   }
 }
 
-/// One contacts-book row: avatar, name, and whether the safety number was
-/// exchanged in person.
 private struct ContactBookRow: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact

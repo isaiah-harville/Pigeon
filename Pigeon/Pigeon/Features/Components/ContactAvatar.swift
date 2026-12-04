@@ -1,17 +1,7 @@
-//
-//  ContactAvatar.swift
-//  Pigeon
-//
-//  A circular monogram avatar. The gradient is derived deterministically from
-//  the contact's identity bytes, so every peer gets a stable, distinct color
-//  without storing any extra state.
-//
-
 import SwiftUI
 
 struct ContactAvatar: View {
   let name: String
-  /// Identity bytes used to pick a stable color. Not displayed.
   let seed: Data
   var size: CGFloat = 52
 

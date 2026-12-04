@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Append-only ordering for opaque MLS handshake candidates.
-
 use std::collections::{HashMap, VecDeque};
 
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
@@ -90,7 +88,6 @@ pub struct Store {
     signer: SigningKey,
     logs: HashMap<[u8; 32], CoordinatorLog>,
     total_bytes: usize,
-    /// Write-through durable copy; `None` keeps the store memory-only.
     journal: Option<CoordinatorJournal>,
 }
 
@@ -105,8 +102,6 @@ impl Store {
         }
     }
 
-    /// Restores every receipt log from `journal` and writes through each newly
-    /// signed receipt. The journal is bound to this signer's public key.
     pub fn durable(
         config: Config,
         signer: SigningKey,

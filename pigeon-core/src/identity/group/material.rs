@@ -225,7 +225,6 @@ impl GroupJoinMaterial {
         self.key_package.clone()
     }
 
-    /// Returns the signed public-key binding carried with this join material.
     pub fn member_keys(&self) -> GroupMemberKeys {
         self.member_keys.clone()
     }

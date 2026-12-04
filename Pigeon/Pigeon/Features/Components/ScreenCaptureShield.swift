@@ -1,10 +1,4 @@
-//
-//  ScreenCaptureShield.swift
-//  Pigeon
-//
-//  Hides sensitive UI during recording and external capture using supported
-//  UIKit capture-state APIs. Still screenshots are reported only after capture.
-//
+// UIKit cannot block still screenshots; it reports them only after capture.
 
 import SwiftUI
 
@@ -12,7 +6,7 @@ import SwiftUI
   import UIKit
 
   struct ScreenCaptureShield: ViewModifier {
-    // Wait for the attached scene's capture state before showing sensitive content.
+    // Fail closed until the scene reports its capture state.
     @State private var isCaptured = true
 
     func body(content: Content) -> some View {

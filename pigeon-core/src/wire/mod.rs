@@ -1,5 +1,3 @@
-//! Versioned protobuf boundary and validation.
-
 mod limits;
 
 use prost::Message;

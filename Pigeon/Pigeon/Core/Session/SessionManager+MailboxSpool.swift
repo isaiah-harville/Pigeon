@@ -1,11 +1,3 @@
-//
-//  SessionManager+MailboxSpool.swift
-//  Pigeon
-//
-//  Drains envelopes the notification service extension moved from the relay
-//  into the device spool while the app was not running (see `MailboxSpool`).
-//
-
 import Foundation
 
 extension SessionManager {
@@ -31,8 +23,6 @@ extension SessionManager {
     return consumed
   }
 
-  /// Mirrors what the extension needs to drain our mailbox. Called whenever
-  /// our receiving relays, connectivity, or Background Delivery change.
   func publishSpoolConfiguration() {
     let receiving = (relay?.isEnabled ?? false) ? RelaySettings.urls() : []
     SharedMailboxConfig.publish(

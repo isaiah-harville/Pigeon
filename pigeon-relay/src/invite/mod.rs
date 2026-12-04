@@ -1,5 +1,3 @@
-//! Durable, bounded ciphertext inboxes for shareable group invites.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

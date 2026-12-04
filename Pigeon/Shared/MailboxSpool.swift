@@ -1,7 +1,3 @@
-//
-//  MailboxSpool.swift
-//  Pigeon (shared with PigeonNotificationService)
-//
 //  A durable, device-local spool for relay envelopes collected while the app
 //  is not running — typically by the notification service extension while the
 //  phone is locked.
@@ -19,7 +15,6 @@
 //  write them. That is no new exposure: the bytes are end-to-end ciphertext
 //  the relay already held, and confidentiality still rests on the sealed Olm
 //  state behind the presence-gated vault key.
-//
 
 import CryptoKit
 import Foundation
@@ -76,7 +71,6 @@ nonisolated struct MailboxSpool: Sendable {
     guard existing.count < Self.maximumEntries, bytes + data.count <= Self.maximumBytes else {
       throw SpoolError.full
     }
-    // Millisecond prefix keeps drain order close to arrival order.
     let stamp = String(format: "%015llu", UInt64(max(0, date.timeIntervalSince1970 * 1_000)))
     let target = directory.appendingPathComponent("\(stamp)-\(digest).\(Self.fileExtension)")
     let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")

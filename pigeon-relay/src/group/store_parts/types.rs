@@ -163,6 +163,5 @@ pub struct Store {
     groups: HashMap<[u8; GROUP_ID_BYTES], StoredGroup>,
     total_bytes: usize,
     retired_controllers: HashMap<[u8; GROUP_ID_BYTES], ([u8; CAPABILITY_KEY_BYTES], bool)>,
-    /// Write-through durable copy; `None` keeps the store memory-only.
     journal: Option<GroupJournal>,
 }

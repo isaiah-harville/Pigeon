@@ -1,10 +1,3 @@
-//
-//  RemoteContactExchangeView.swift
-//  Pigeon
-//
-//  Exchange signed public ContactCards with someone who is not nearby.
-//
-
 import SwiftUI
 
 struct RemoteContactExchangeView: View {

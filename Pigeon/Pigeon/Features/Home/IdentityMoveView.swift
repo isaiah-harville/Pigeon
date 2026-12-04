@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Displayed only while both phones are unlocked and physically nearby.
 struct IdentityMoveView: View {
   let mode: IdentityMoveCoordinator.Mode
   let sourceSession: SessionManager?

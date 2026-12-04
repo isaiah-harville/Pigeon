@@ -64,7 +64,6 @@ extension GroupChatView {
       .scrollDismissesKeyboard(.interactively)
       .onAppear { scrollToLatest(proxy) }
       .onChange(of: entries.count) {
-        // Follow new entries only from the bottom or for our own sends.
         guard isAtBottom || entries.last?.mine == true else { return }
         scrollToLatest(proxy, animated: true)
       }

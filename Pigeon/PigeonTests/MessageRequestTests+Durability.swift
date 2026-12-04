@@ -4,8 +4,6 @@ import XCTest
 
 @testable import Pigeon
 
-// Blocking and relaunch durability for message requests. Shares the two-device
-// helpers in MessageRequestTests.swift.
 // swiftlint:disable identifier_name
 extension MessageRequestTests {
   func testBlockedIdentityCannotCreateAnotherRequestAndCanBeUnblocked() throws {

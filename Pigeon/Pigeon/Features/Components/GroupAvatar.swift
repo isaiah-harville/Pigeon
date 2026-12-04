@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A stable group avatar using the same identity-derived color treatment as
-/// contacts and Pigeon's bird silhouette instead of personal initials.
 struct GroupAvatar: View {
   let seed: Data
   var size: CGFloat = 52

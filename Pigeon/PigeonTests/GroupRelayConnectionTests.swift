@@ -6,9 +6,6 @@ import XCTest
 
 @MainActor
 final class GroupRelayConnectionTests: XCTestCase {
-  /// The confirmation callback commits a core command, after which the
-  /// session layer reconfigures this same connection. That re-entry used to
-  /// happen inside a mutating access to `authorization` and trapped.
   func testAuthorizationConfirmationSurvivesReentrantReconfigure() {
     let connection = GroupRelayConnection(group: group(coordinatorSequence: 0))
     var confirmations = 0

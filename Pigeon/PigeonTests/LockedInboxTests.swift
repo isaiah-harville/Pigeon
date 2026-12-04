@@ -1,11 +1,3 @@
-//
-//  LockedInboxTests.swift
-//  PigeonTests
-//
-//  The locked-receipt buffer: coalesced notification, ordered drain, and the
-//  flood bound that keeps a deposit storm from exhausting memory while locked.
-//
-
 import Foundation
 import XCTest
 
@@ -39,12 +31,10 @@ final class LockedInboxTests: XCTestCase {
 
   func testFloodIsBoundedToTheMostRecentEntries() {
     var inbox = LockedInbox()
-    // Deposit well past the bound; the oldest must be dropped, newest kept.
     for index in 0..<600 { _ = inbox.buffer(Data([UInt8(index % 256)]), channel: .bluetooth) }
 
     let drained = inbox.drain()
     XCTAssertEqual(drained.count, 256, "buffer is capped at the flood bound")
-    // The final deposit (index 599 -> 599 % 256 = 87) must survive as the last entry.
     XCTAssertEqual(drained.last?.data, Data([87]))
   }
 }

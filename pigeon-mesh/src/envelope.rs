@@ -1,9 +1,9 @@
 //! Identity-addressed envelope carried inside a mesh packet's payload.
 //!
 //! The mesh itself is broadcast/flood: a packet reaches many devices. This
-//! envelope says who a message is from and for, and whether it is a handshake
-//! or an application message, so the right device routes it to the right
-//! session. It carries opaque bytes; it performs no cryptography.
+//! envelope says who a message is from and for, and what kind of payload it
+//! carries, so the right device routes it to the right session. It carries
+//! opaque bytes; it performs no cryptography.
 
 /// Protocol version byte at the head of every envelope.
 pub const VERSION: u8 = 1;
@@ -31,21 +31,11 @@ impl std::error::Error for EnvelopeError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum EnvelopeType {
-    /// A handshake message establishing a session.
     Handshake = 1,
-    /// An application message (ratchet ciphertext) for an established session.
     Message = 2,
-    /// A request asking the peer (the initiator) to (re)start a handshake —
-    /// used to recover when one side has lost its session (e.g. after restart).
     RehandshakeRequest = 3,
-    /// A delivery acknowledgement: the (encrypted) id of a received message,
-    /// so the sender knows it landed and can stop retrying.
     Ack = 4,
-    /// An (encrypted) control/state-sync message, e.g. toggling ephemeral mode.
     Control = 5,
-    /// An X3DH async first-contact initiation header (cleartext prekey/identity
-    /// metadata) sent by the initiator ahead of the first `message`, so a peer
-    /// who was offline can reconstruct the session.
     X3dhInit = 6,
     /// Opaque pairwise ciphertext produced and consumed by `pigeon-core`.
     /// Hosts may route it but never inspect or advance its ratchet.
@@ -78,7 +68,7 @@ impl EnvelopeType {
 }
 
 /// An identity-addressed envelope. `sender`/`recipient` are 32-byte identity
-/// public keys; `payload` is handshake bytes or ratchet ciphertext.
+/// public keys; `payload` is opaque ciphertext.
 ///
 /// Wire layout (66-byte header): `version(1) ‖ type(1) ‖ sender(32) ‖
 /// recipient(32) ‖ payload`.
@@ -220,7 +210,7 @@ mod tests {
     fn decode_rejects_bad_type() {
         let mut bytes =
             SessionEnvelope::new(EnvelopeType::Message, id(1), id(2), Vec::new()).encode();
-        bytes[1] = 0xFF; // not a valid EnvelopeType
+        bytes[1] = 0xFF;
         assert_eq!(
             SessionEnvelope::decode(&bytes),
             Err(EnvelopeError::MalformedEnvelope)

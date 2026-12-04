@@ -1,7 +1,3 @@
-//
-//  MailboxDrainer.swift
-//  PigeonNotificationService
-//
 //  Moves pending relay envelopes into the device spool while the app is not
 //  running. For each receiving relay: negotiate the mailbox protocol, prove
 //  ownership by signing the relay's challenge with the identity key (the
@@ -10,24 +6,20 @@
 //
 //  It never decrypts, never advances a ratchet, and never registers push
 //  tokens. Any failure simply leaves envelopes on the relay for the app.
-//
 
 import CryptoKit
 import Foundation
 import Security
 
 nonisolated struct MailboxDrainer: Sendable {
-  /// Relay frames the extension understands; anything else is ignored.
   private static let minimumProtocolVersion = 2
   private static let maximumProtocolVersion = 2
-  /// Stop once the relay has been quiet this long after the backlog flush.
   private static let quietPeriod: Duration = .milliseconds(1_500)
 
   let spool: MailboxSpool
   let config: SharedMailboxConfig.Snapshot
   let signingKey: Curve25519.Signing.PrivateKey
 
-  /// Returns how many envelopes moved into the spool.
   func drain(until deadline: ContinuousClock.Instant) async -> Int {
     await withTaskGroup(of: Int.self) { group in
       for relay in config.relayURLs {
