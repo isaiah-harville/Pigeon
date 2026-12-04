@@ -151,12 +151,16 @@ impl Client {
         };
         use proto::direct_application::Body;
         Ok(match application.body {
-            Some(Body::Message(message)) => owed(Some(EventBody::Message {
-                from,
-                message_id: id.clone(),
-                text: card::sanitize_message(&message.text),
-                request: contact.relationship == Relationship::IncomingRequest,
-            })),
+            Some(Body::Message(message)) => {
+                // The core takes a message from the peer as acceptance.
+                self.promote_outgoing_request(&contact)?;
+                owed(Some(EventBody::Message {
+                    from,
+                    message_id: id.clone(),
+                    text: card::sanitize_message(&message.text),
+                    request: contact.relationship == Relationship::IncomingRequest,
+                }))
+            }
             Some(Body::Acknowledgement(ack)) => Reading {
                 body: Some(EventBody::Delivered {
                     to: from,
@@ -165,12 +169,7 @@ impl Client {
                 receipt: None,
             },
             Some(Body::ContactAcceptance(_)) => {
-                if contact.relationship == Relationship::OutgoingRequest {
-                    if let Some(stored) = self.directory.find_mut(&contact.member_id) {
-                        stored.relationship = Relationship::Contact;
-                    }
-                    self.save()?;
-                }
+                self.promote_outgoing_request(&contact)?;
                 owed(Some(EventBody::Accepted {
                     by: from,
                     acceptance_id: id.clone(),
@@ -201,6 +200,18 @@ impl Client {
             Some(Body::EphemeralState(_)) | Some(Body::TransportState(_)) => owed(None),
             None => Reading::NOTHING,
         })
+    }
+
+    /// Makes an outgoing request a contact, as the core does when the peer
+    /// accepts or replies.
+    fn promote_outgoing_request(&mut self, contact: &Contact) -> Result<(), ClientError> {
+        if contact.relationship != Relationship::OutgoingRequest {
+            return Ok(());
+        }
+        if let Some(stored) = self.directory.find_mut(&contact.member_id) {
+            stored.relationship = Relationship::Contact;
+        }
+        self.save()
     }
 
     /// The directory entry for a sender, adding a first-time sender from the
