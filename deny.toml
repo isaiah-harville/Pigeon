@@ -4,7 +4,17 @@
 # unsoundness advisories anywhere in the graph.
 unmaintained = "workspace"
 unsound = "all"
-ignore = []
+ignore = [
+    # crypto-bigint 0.5 comes only through p256/p384/k256 in openmls_rust_crypto
+    # and hpke-rs. Pigeon runs only MLS suite 0x0051 (ML-KEM-768, ML-DSA-65), so
+    # no elliptic-curve code runs. The fix needs crypto-bigint 0.7, which the
+    # p256 0.13 line cannot take; drop this when OpenMLS moves off it.
+    { id = "RUSTSEC-2026-0387", reason = "elliptic-curve code is compiled in but never runs under suite 0x0051" },
+    # curve25519-dalek 4.1.3 comes only through ed25519-dalek in
+    # openmls_rust_crypto. The affected AVX-512 backend is built only on a
+    # nightly compiler; rust-toolchain.toml pins stable.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is nightly-only and the toolchain is pinned to stable" },
+]
 
 [licenses]
 confidence-threshold = 0.93
