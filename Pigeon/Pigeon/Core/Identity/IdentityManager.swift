@@ -65,12 +65,18 @@ final class IdentityManager {
     try deleteClassicalRoot(store: KeychainStore(account: classicalRootAccount))
   }
 
-  /// Writes `seed` as the root and reads it back.
+  /// Writes `seed` as the root and reads it back. Every path that replaces the
+  /// root (Clean Slate, a moved identity) goes through here.
   @discardableResult
   static func installRoot(seed: Data, store: any KeyStore) throws -> MLDSA65.PrivateKey {
     guard seed.count == 32,
       let key = try? MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
     else { throw IdentityManagerError.invalidSeed }
+    // Spooled envelopes are addressed to the root being replaced, so the new
+    // one can never decrypt them. The extension acked each to its relay only
+    // after spooling it, so the relay holds no copy and these are dropped on
+    // purpose.
+    try MailboxSpool.shared?.removeAll()
     try store.set(seed, accessibility: BackgroundDelivery.accessibility)
     guard try store.get() == seed else { throw IdentityManagerError.missingStoredIdentity }
     return key
