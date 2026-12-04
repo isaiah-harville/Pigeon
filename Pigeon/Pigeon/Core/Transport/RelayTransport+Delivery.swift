@@ -77,7 +77,7 @@ extension RelayTransport {
     for connection in connections.values where connection.authenticate && connection.ready {
       guard let socket = connection.socket,
         let data = try? JSONSerialization.data(
-          withJSONObject: ["type": "unregister_push", "token": token]),
+          withJSONObject: MailboxProtocol.unregisterPushFrame(token: token)),
         let text = String(bytes: data, encoding: .utf8)
       else { continue }
       try? await socket.send(.string(text))
@@ -90,8 +90,8 @@ extension RelayTransport {
     pushToken = token
     for connection in connections.values where connection.authenticate && connection.ready {
       guard let socket = connection.socket else { continue }
-      if let old { send(socket, ["type": "unregister_push", "token": old]) }
-      if let token { send(socket, ["type": "register_push", "token": token]) }
+      if let old { send(socket, MailboxProtocol.unregisterPushFrame(token: old)) }
+      if let token { send(socket, MailboxProtocol.registerPushFrame(token: token)) }
     }
   }
 }
@@ -124,17 +124,12 @@ extension RelayTransport {
       chosen = ready
     }
 
-    let ciphertext = deposit.message.base64EncodedString()
-    let recipientHex = deposit.recipient.hexEncoded
+    let frame = MailboxProtocol.publishFrame(
+      recipient: deposit.recipient, ciphertext: deposit.message, requestID: deposit.requestID)
     var published = false
     for url in chosen {
       guard let socket = connections[url]?.socket else { continue }
-      send(
-        socket,
-        [
-          "type": "publish", "recipient": recipientHex,
-          "ciphertext": ciphertext, "request_id": deposit.requestID,
-        ])
+      send(socket, frame)
       published = true
     }
     return published

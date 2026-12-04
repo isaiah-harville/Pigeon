@@ -232,7 +232,7 @@ extension RelayTransport {
       onMessage?(envelope.ciphertext, "relay:\(host(url))") ?? .retryAfterRestart
     // Delete only after the session layer confirms both message and ratchet are durable.
     if Self.shouldAcknowledge(disposition) {
-      send(socket, ["type": "ack", "id": envelope.id])
+      send(socket, MailboxProtocol.ackFrame(id: envelope.id))
     }
   }
 
@@ -242,7 +242,7 @@ extension RelayTransport {
 
   private func authenticate(_ socket: URLSessionWebSocketTask) async throws {
     guard let mailbox else { throw RelayError.handshake }
-    send(socket, ["type": "subscribe", "mailbox": mailbox.address.hexEncoded])
+    send(socket, MailboxProtocol.subscribeFrame(mailboxHex: mailbox.address.hexEncoded))
     let challenge = try await receive(socket)
     guard
       let auth = MailboxProtocol.answer(
@@ -252,7 +252,7 @@ extension RelayTransport {
     let result = try await receive(socket)
     guard result["type"] as? String == "ok" else { throw RelayError.handshake }
     if let token = pushToken {
-      send(socket, ["type": "register_push", "token": token])
+      send(socket, MailboxProtocol.registerPushFrame(token: token))
     }
   }
 
@@ -275,13 +275,7 @@ extension RelayTransport {
   }
 
   private func negotiateProtocol(with socket: URLSessionWebSocketTask) async throws {
-    send(
-      socket,
-      [
-        "type": "hello",
-        "min_protocol_version": Self.minimumProtocolVersion,
-        "max_protocol_version": Self.maximumProtocolVersion,
-      ])
+    send(socket, MailboxProtocol.helloFrame())
     let result = try await receive(socket)
     guard result["type"] as? String == "compatible",
       let selected = result["protocol_version"] as? Int,

@@ -15,10 +15,7 @@ enum GroupInviteRelayProtocol {
   }
 
   static func hello() throws -> Data {
-    try encode([
-      "type": "hello", "min_protocol_version": version,
-      "max_protocol_version": version,
-    ])
+    try encode(MailboxProtocol.helloFrame())
   }
 
   static func publish(_ effect: GroupInviteRelayTransport.Outbound) throws -> Data {
@@ -45,7 +42,7 @@ enum GroupInviteRelayProtocol {
 
   static func ack(_ id: String) throws -> Data {
     guard isEnvelopeID(id) else { throw RelayError.protocolError }
-    return try encode(["type": "ack", "id": id])
+    return try encode(MailboxProtocol.ackFrame(id: id))
   }
 
   static func decode(_ data: Data) throws -> Frame {

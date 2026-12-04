@@ -35,12 +35,42 @@ nonisolated enum MailboxProtocol {
     return authFrame(publicKey: publicKey, signature: signature)
   }
 
+  static func helloFrame() -> [String: Any] {
+    ["type": "hello", "min_protocol_version": version, "max_protocol_version": version]
+  }
+
+  static func subscribeFrame(mailboxHex: String) -> [String: Any] {
+    ["type": "subscribe", "mailbox": mailboxHex]
+  }
+
   static func authFrame(publicKey: Data, signature: Data) -> [String: Any] {
     [
       "type": "auth",
       "public_key": publicKey.hexEncoded,
       "signature": signature.base64EncodedString(),
     ]
+  }
+
+  static func publishFrame(recipient: Data, ciphertext: Data, requestID: String?) -> [String: Any] {
+    var frame: [String: Any] = [
+      "type": "publish",
+      "recipient": recipient.hexEncoded,
+      "ciphertext": ciphertext.base64EncodedString(),
+    ]
+    if let requestID { frame["request_id"] = requestID }
+    return frame
+  }
+
+  static func ackFrame(id: String) -> [String: Any] {
+    ["type": "ack", "id": id]
+  }
+
+  static func registerPushFrame(token: String) -> [String: Any] {
+    ["type": "register_push", "token": token]
+  }
+
+  static func unregisterPushFrame(token: String) -> [String: Any] {
+    ["type": "unregister_push", "token": token]
   }
 }
 
