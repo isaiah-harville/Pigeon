@@ -37,7 +37,7 @@ scripts/check.sh --all
 Docs and Swift style have their own commands:
 
 ```sh
-uv run --group docs mkdocs build --strict
+uv run --group docs zensical build --strict
 swiftlint lint --strict
 swift-format lint --recursive --parallel Pigeon
 ```
@@ -70,18 +70,25 @@ Write comments to explain the *why* of the code in front of you, not its history
 Build the docs locally with:
 
 ```sh
-uv run --group docs mkdocs build --strict
+uv run --group docs zensical build --strict
 ```
 
-Bring up the curated MkDocs site locally with:
+Preview the site locally with:
 
 ```sh
-uv run --group docs mkdocs serve
+uv run --group docs zensical serve
 ```
 
-The published documentation is built from MkDocs, then Swift DocC and rustdoc
-are generated under `public/api/`, and the combined output is deployed to GitHub
-Pages.
+The published documentation is built with Zensical from `zensical.toml`, then
+rustdoc for `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` is generated under
+`public/api/`, and the combined output is deployed to GitHub Pages.
+`scripts/serve-docs.sh` builds the same combined site and serves it locally.
+
+Each crate's pages live in its own `docs/` folder and reach the site through a
+symlink under `docs/` (for example `docs/pigeon-core`). Zensical only follows
+those symlinks for folders listed in `watch` in `zensical.toml`, and it skips
+the rest without a warning, so a new crate folder needs both the symlink and the
+`watch` entry.
 
 ## LLM and agent-assisted work
 

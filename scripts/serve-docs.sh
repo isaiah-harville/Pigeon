@@ -11,8 +11,8 @@ DOCC_HOSTING_BASE_PATH="${DOCC_HOSTING_BASE_PATH:-api}"
 
 cd "$ROOT"
 
-echo "Building MkDocs..."
-uv run --group docs mkdocs build --strict
+echo "Building Zensical site..."
+uv run --group docs zensical build --strict
 
 echo "Building pigeon-core rustdoc..."
 rm -rf "$CORE_DOC_TARGET" "$PUBLIC_DIR/api/pigeon-core"

@@ -17,19 +17,17 @@ on:
       - "Pigeon/README.md"
       - "Pigeon/CONTRIBUTING.md"
       - "Pigeon/docs/**"
-      - "Pigeon/mkdocs.yml"
       - "pigeon-mesh/README.md"
       - "pigeon-mesh/CONTRIBUTING.md"
       - "pigeon-mesh/docs/**"
-      - "pigeon-mesh/mkdocs.yml"
       - "pigeon-relay/README.md"
       - "pigeon-relay/CONTRIBUTING.md"
       - "pigeon-relay/docs/**"
-      - "pigeon-relay/mkdocs.yml"
       - "pigeon-core/src/**"
+      - "pigeon-core/docs/**"
       - "CONTRIBUTING.md"
       - "README.md"
-      - "mkdocs.yml"
+      - "zensical.toml"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/docs.yml"
@@ -49,19 +47,17 @@ on:
       - "Pigeon/README.md"
       - "Pigeon/CONTRIBUTING.md"
       - "Pigeon/docs/**"
-      - "Pigeon/mkdocs.yml"
       - "pigeon-mesh/README.md"
       - "pigeon-mesh/CONTRIBUTING.md"
       - "pigeon-mesh/docs/**"
-      - "pigeon-mesh/mkdocs.yml"
       - "pigeon-relay/README.md"
       - "pigeon-relay/CONTRIBUTING.md"
       - "pigeon-relay/docs/**"
-      - "pigeon-relay/mkdocs.yml"
       - "pigeon-core/src/**"
+      - "pigeon-core/docs/**"
       - "CONTRIBUTING.md"
       - "README.md"
-      - "mkdocs.yml"
+      - "zensical.toml"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/docs.yml"
@@ -96,7 +92,7 @@ jobs:
         run: uv sync --locked --group docs
 
       - name: Build docs
-        run: uv run --group docs mkdocs build --strict
+        run: uv run --group docs zensical build --strict
 
   build:
     name: Build Docs
@@ -123,7 +119,7 @@ jobs:
         run: uv sync --locked --group docs
 
       - name: Build docs
-        run: uv run --group docs mkdocs build --strict
+        run: uv run --group docs zensical build --strict
 
       - name: Build pigeon-mesh API docs
         run: |
