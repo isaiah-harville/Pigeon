@@ -1,5 +1,6 @@
 mod memory;
 mod openmls;
+mod openmls_codec;
 
 use core::fmt;
 

@@ -77,8 +77,8 @@ fn openmls_breakdown(checkpoint: &[u8]) -> BTreeMap<String, usize> {
     let read_u32 = |bytes: &[u8], at: usize| {
         u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
     };
-    let count = read_u32(checkpoint, 0);
-    let mut at = 4;
+    let count = read_u32(checkpoint, 1);
+    let mut at = 5;
     for _ in 0..count {
         let key_length = read_u32(checkpoint, at);
         let key = &checkpoint[at + 4..at + 4 + key_length];
