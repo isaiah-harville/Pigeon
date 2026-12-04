@@ -132,7 +132,7 @@ protection classes, `LockedInbox` and the locked-device rules, background
 a later decision. It needs evidence that a tokio runtime behind UniFFI behaves
 under iOS background suspension.
 
-**Licensing (operator decision, not decided here).** `pigeon-core`,
+**Licensing (decided: MPL-2.0 for the SDK path; see Operator decisions).** `pigeon-core`,
 `pigeon-mesh`, and `pigeon-relay` are `AGPL-3.0-only`. `pigeon-client` links
 `pigeon-core`. A closed app such as Inner Swings that embeds the SDK and offers
 it to users over a network takes on AGPL obligations for the combined work,
@@ -173,7 +173,7 @@ C-7 (independent, from main) ─────────────────
 | C-1 | Extract `pigeon-client` from `pigeon-cli` (pure move) | C-0 | `pigeon-client/**` (new), `pigeon-cli/src/**`, `Cargo.toml`, `Cargo.lock`, `.github/workflows/rust.yml`, `AGENTS.md`, `LICENSING.md` |
 | C-2 | Extra relay root certificates; CLI `--relay-ca` | C-1 | `pigeon-client/src/{tls,relay}`, `pigeon-cli/src/main.rs`, `docs/terminal-client.md`, `docs/host-a-relay.md` |
 | C-3 | Name missing PQ TLS when the handshake ends in EOF | C-4 | `pigeon-client/src/tls.rs`, `pigeon-e2e/tests/tls.rs` |
-| C-4 | `pigeon-e2e` harness, 1:1 scenarios, CI job | C-2 | `pigeon-e2e/**` (new), `scripts/e2e.sh`, `.github/workflows/e2e.yml`, `Cargo.toml`, `Cargo.lock`, `AGENTS.md`, `CONTRIBUTING.md` |
+| C-4 | `pigeon-e2e` harness, 1:1 scenarios, release-gate CI job | C-2 | `pigeon-e2e/**` (new), `scripts/e2e.sh`, `.github/workflows/e2e.yml`, `Cargo.toml`, `Cargo.lock`, `AGENTS.md`, `CONTRIBUTING.md` |
 | C-5 | Acked event stream; history moves to the CLI | C-4 | `pigeon-client/src/{client,event,directory}`, `pigeon-cli/src/{history.rs,chat.rs,main.rs}`, `pigeon-e2e/tests/` |
 | C-6 | Pure routing table for every outbound kind | C-4 | `pigeon-client/src/route/**`, `pigeon-client/src/client/send.rs` |
 | C-7 | Golden relay frame corpus, checked by relay, Rust client, Swift | C-0 | `proto/relay/**` (new), `pigeon-relay/src/{mailbox,group}/tests/`, `pigeon-cli/src/relay/wire.rs` or `pigeon-client/src/relay/wire.rs`, `Pigeon/PigeonTests/*RelayProtocolTests.swift`, `Pigeon/PigeonTests/GroupWelcomeDropProtocolTests.swift` |
@@ -323,7 +323,7 @@ to five weeks of agent work plus review, with C-8 the long pole.
 - [ ] Result: a host creates a group and its members chat
 - [ ] Unit: invalid name and roster errors; an invitee that cannot be added produces `GroupInviteeNotAdded`
 - [ ] Live: (1) three peers form a group and chat. Pass: every message arrives exactly once at each other peer. (2) Thirteen peers, created by one owner. Pass: all 13 are members, and no Welcome travelled in a 1:1 chat (relay drop count is 1). (3) The owner restarts mid-batch. Pass: no member is added twice.
-- [ ] Perf: 13-member formation time over the relay against the in-process `thirteen_members_join_without_a_welcome_in_any_chat`, measured on the same machine in this PR first. Fails above 3x. A nightly 128-member run against the 73.0 s in-process baseline fails above 219 s.
+- [ ] Perf: 13-member formation time over the relay against the in-process `thirteen_members_join_without_a_welcome_in_any_chat`, measured on the same machine in this PR first. Fails above 3x. A release-workflow 128-member run against the 73.0 s in-process baseline fails above 219 s.
 
 ## C-10. Invite links
 
@@ -401,23 +401,27 @@ hold pre-cutover state.
 
 ## Operator decisions
 
-1. Accept, change, or reject ADR 0006 (Proposed).
-2. The license for embedding in closed apps: keep AGPL, relicense core, mesh,
-   and client (MPL-2.0 or Apache-2.0, with every contributor's consent), or
-   dual-license. Blocks C-15 only.
-3. Whether the CLI ships `--relay-ca` (C-2) or the option stays library-only.
-   The harness needs only the library option. CLI interop tests then drive the
-   `pigeon` binary only if the flag ships.
-4. Trust policy for directory-vouched contacts (C-14): may they message without
-   a request, and must the host show the level?
-5. Which "relay cutover" matters. This plan reads it as a user changing relays
-   (C-12) and skips the post-quantum database cutover, with the reason given
-   under C-12.
-6. How often the E2E suite runs. Proposed: every PR that touches a Rust crate,
-   with the 128-member run nightly.
-7. Whether the app's relay transport moves to the client after C-16. That is a
-   separate decision, which needs evidence on tokio under iOS background
-   suspension.
+Recorded 2026-12-04.
+
+1. ADR 0006 is accepted. Build starts with C-1.
+2. License: relicense the SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`,
+   the new `pigeon-client`, and `proto/`) to MPL-2.0. `pigeon-relay` and
+   `pigeon-cli` stay `AGPL-3.0-only`. The relicense lands as its own PR with an
+   ADR that amends AGENTS.md's licensing policy, after the maintainer confirms
+   ownership of every contribution (including commits made from a work
+   address). Blocks C-15 only.
+3. Open, lead's default: the CLI ships `--relay-ca`, so self-hosters with a
+   private CA can use it and the harness can drive the `pigeon` binary.
+4. Directory-vouched contacts message directly, without a request; the API and
+   every host UI always show the trust level ("vouched by <host>" versus
+   "verified in person"), and safety numbers stay available (C-14).
+5. Open, lead's default: "relay cutover" means a user changing relays (C-12).
+6. The E2E suite runs in the release workflows (the workflows that publish the
+   relay image, the app, and versioned crates), not on every PR. It stays one
+   local command (`scripts/e2e.sh`) for development. C-4's CI job is a release
+   gate, not a PR check.
+7. Open: whether the app's relay transport moves to the client after C-16.
+   Decided later, on evidence about tokio under iOS background suspension.
 
 ## Unproven
 
