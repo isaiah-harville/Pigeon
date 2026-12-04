@@ -68,9 +68,9 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 - [x] Depends on: PQ-0
 - [x] Edits: replace `ed25519-dalek` with `ml-dsa` (pinned exact) in `pigeon-core`; one `SigningPublicKey` type for every purpose; protobuf key/signature fields become length-checked bytes (1,952 B key, 3,309 B signature)
 - [x] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error. The MLS credential key moved with suite `0x0051` in PQ-2.
-- [ ] Result: the core cannot construct or accept an Ed25519 key. Holds for every key except Olm's (PQ-3).
+- [x] Result: the core cannot construct or accept an Ed25519 key. Olm went with PQ-3.
 - [ ] Unit: sign/verify per purpose; wrong-purpose signature rejected; truncated key and signature rejected; old checkpoint refused; NIST ACVP ML-DSA-65 vectors pass. Done except the ACVP vectors; a CryptoKit-to-Rust test in both directions covers interop meanwhile.
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency, not even for tests (PQ-2 removed the MLS test signer); it remains through `openmls_rust_crypto` and `vodozemac` (PQ-3).
+- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency, not even for tests (PQ-2 removed the MLS test signer); it remains only through `openmls_rust_crypto`.
 - [ ] Perf: sign + verify time per message; baseline Ed25519 on trunk first; fails above 1 ms on an iPhone 15-class device. Measured on an Apple M5 Pro Mac only (Rust release, `pigeon_core::SigningKeypair`, 2,520 B message, N = 1,000, median of three runs): ML-DSA-65 sign + verify 185 µs (sign 126 µs, verify 57 µs); Ed25519 sign + verify 36 µs. Not yet measured on an iPhone.
 
 ## PQ-2. Groups on suite `0x0051`
@@ -105,23 +105,27 @@ One creation transaction fits 24 invitees' Welcomes at the group sizes it builds
 
 ## PQ-3. 1:1 chats as two-member MLS groups
 
-- [ ] Depends on: PQ-2
-- [ ] Edits: delete `identity/pairwise/` and `vodozemac`; pairwise transactions open a two-member group from the contact's KeyPackage; prekey bundles become published KeyPackages (one last-resort KeyPackage plus one-time ones)
-- [ ] Builds: first contact, reply, glare (both sides start at once), remove-and-re-add, and lost-state recovery, each with defined behavior; ADR 0001's replay concern is restated for KeyPackage reuse
-- [ ] Result: Alice and Bob exchange messages with no Olm code in the binary
-- [ ] Unit: each scenario above as a behavioral test in `pigeon-core/tests/`; a replayed Welcome is refused; message ordering and duplicate handling unchanged
-- [ ] Live: `cargo tree -i vodozemac` finds nothing; CLI-to-CLI exchange over a local relay (after PQ-8) round-trips
-- [ ] Perf: time to first message (KeyPackage fetch + Welcome) over the relay; baseline Olm on trunk; fails above 2x
+Design: [ADR 0004](../adr/0004-one-to-one-chats-are-two-member-mls-groups.md), which supersedes ADR 0001. There is no KeyPackage directory: whoever scans a card sends a KeyPackage, and the card owner's core answers with the Welcome.
+
+- [x] Depends on: PQ-2
+- [x] Edits: delete `identity/pairwise/` and `vodozemac`; pairwise transactions open a two-member group from the contact's KeyPackage. Instead of published prekeys, the adder sends one fresh KeyPackage per attempt (no last-resort KeyPackage). The invite mailboxes, which also used Olm, seal with ML-KEM-768 HPKE.
+- [x] Builds: first contact, reply, glare (both sides start at once), remove-and-re-add, and lost-state recovery, each with defined behavior; ADR 0001's replay concern is restated for KeyPackages and Welcomes (signed millisecond issue time per peer; Welcome only for the outstanding KeyPackage)
+- [x] Result: Alice and Bob exchange messages with no Olm code in the binary
+- [x] Unit: each scenario above as a behavioral test in `pigeon-core/tests/pairwise_chats.rs` and `pairwise_recovery.rs`; a replayed KeyPackage and a replayed Welcome are refused; a Welcome from anyone but the scanned member id is refused (`pairwise/mod.rs` unit test); message ordering (64-message out-of-order window) and duplicate handling covered
+- [ ] Live: `cargo tree -i vodozemac` finds nothing (done). CLI-to-CLI exchange over a local relay waits for PQ-8.
+- [ ] Perf: time to first message over the relay; baseline Olm on trunk; fails above 2x. Fails at core level: measured in process only (release, Apple M5 Pro, 21 runs, median), MLS 6.8 ms (6.2 to 8.9) from adding the contact to the recipient reading the first message, against Olm 2.4 ms (2.2 to 3.5) on `main` for the same request. MLS signs about ten ML-DSA-65 objects on this path (KeyPackage, leaf, binding, commit, GroupInfo, message) at about 0.13 ms each, against one Ed25519 path for Olm. Over a relay the extra Welcome round trip, which needs the recipient online, will dominate; that is not measured. Sizes: card 132 B (Olm card 721 B), KeyPackage envelope 16,400 B, Welcome 28,501 B, first message 3,572 B, steady 21-byte text 3,450 B (Olm first message 1,206 B). Rerun: `cargo test --release -p pigeon-core --test pairwise_sizes -- --ignored --nocapture`.
 
 ## PQ-4. Contact card v2 and safety number
 
-- [ ] Depends on: PQ-1
-- [ ] Edits: card QR carries version, SHA-384 of the full bundle, display name, and relay hints; full bundle fetched over relay or mesh and checked against the commitment; safety number derived from SHA-384 of each root key with explicit domain separation
-- [ ] Builds: a bundle that does not match the scanned commitment is refused and shown as a failed verification, never silently accepted
-- [ ] Result: a v2 card fits a level-M QR with room to spare
-- [ ] Unit: commitment mismatch refused; v1 card refused with a "re-pair" message; safety number is symmetric and changes when either key changes
-- [ ] Live: scan a v2 QR on a device and verify the contact end to end
-- [ ] Perf: QR payload bytes; fails above 600 B
+PQ-3 did the core side: the card names its owner by member id (the SHA-384 commitment), and the owner's root key arrives in the KeyPackage or Welcome and is checked against it there, so there is no separate bundle fetch. What is left is the app and CLI scan and display flow.
+
+- [x] Depends on: PQ-1
+- [x] Edits: card QR carries version (4), member id, mailbox address, display name, and relay hints (`pigeon-core/src/identity/contact.rs`); safety number derived from the two member ids under `pigeon.safety-number.v2`
+- [x] Builds: a root key that does not hash to the scanned member id is refused by the core (KeyPackage and Welcome checks); the app surfaces it as a failed chat, not a silent accept
+- [x] Result: a v2 card fits a level-M QR with room to spare (132 B with one relay; capped at 600 B)
+- [x] Unit: wrong member id refused; v1 to v3 card refused with `Error::LegacyContactCard` ("ask the contact to share their card again"); safety number is symmetric and changes when either key changes
+- [ ] Live: scan a v2 QR on a device and verify the contact end to end (PQ-6 app flow)
+- [x] Perf: QR payload bytes; fails above 600 B. 132 B for name "Alice Example" and one relay URL (`a_card_fits_a_qr_code_and_the_safety_number_is_shared`).
 
 ## PQ-5. Relay verifies ML-DSA-65
 
@@ -157,7 +161,7 @@ drops from 1,024 × 5.73 MiB ≈ 5.73 GiB to 1,024 × 525 KiB + 256 MiB ≈ 781 
 ## PQ-6. FFI, Swift facade, app, extension
 
 - [ ] Depends on: PQ-3, PQ-4, PQ-5
-- [ ] Edits: UniFFI surface drops Olm types; `CoreIdentityProvider` and `MailboxDrainer` hold CryptoKit `MLDSA65` keys from 32-byte seeds in the same `ThisDeviceOnly` Keychain slots; `IdentityMoveChannel` uses `MLKEM768`; `IdentityKey` and the coordinator-key checks take ML-DSA-65 keys; QR scan flow fetches the bundle
+- [ ] Edits: (UniFFI Olm types dropped in PQ-3) `CoreIdentityProvider` and `MailboxDrainer` hold CryptoKit `MLDSA65` keys from 32-byte seeds in the same `ThisDeviceOnly` Keychain slots; `IdentityMoveChannel` uses `MLKEM768`; `IdentityKey` and the coordinator-key checks take ML-DSA-65 keys; QR scan and show flow for the v4 card (no bundle fetch: the root key arrives in the chat)
 - [ ] Builds: on first launch after upgrade the app finds a classical identity, shows a full-screen notice that contacts must be re-verified, and creates the PQ identity only after the user confirms (never silently)
 - [ ] Result: no `Curve25519` or `P256` protocol keys remain in app sources
 - [ ] Unit: Swift test that a CryptoKit `MLDSA65` signature verifies in Rust and the reverse; Keychain seed round-trip; the upgrade notice blocks until confirmed
@@ -211,7 +215,7 @@ Decisions (all in `pigeon-mesh/src/limits.rs`, read by the app through `mesh_lim
 ## PQ-9. Bans, docs, cleanup
 
 - [ ] Depends on: all
-- [ ] Edits: `deny.toml` bans `ed25519-dalek`, `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256` as direct dependencies; `SECURITY_MODEL.md`, `HOW_IT_WORKS.md`, `host-a-relay.md` (proxy PQ TLS config), `terminal-client.md`, `CHANGELOG.md`; drop the vodozemac section of `AGENTS.md`
+- [ ] Edits: `deny.toml` bans `ed25519-dalek`, `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256` as direct dependencies; `SECURITY_MODEL.md`, `HOW_IT_WORKS.md`, `host-a-relay.md` (proxy PQ TLS config), `terminal-client.md`, `CHANGELOG.md` (the vodozemac section of `AGENTS.md` went with PQ-3)
 - [ ] Builds: CI fails if a classical asymmetric crate comes back
 - [ ] Result: docs describe the PQ protocol and the two exceptions
 - [ ] Unit: `cargo deny check` green; adding `ed25519-dalek` to a scratch branch fails it

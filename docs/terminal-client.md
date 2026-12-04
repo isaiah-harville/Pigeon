@@ -2,7 +2,7 @@
 
 `pigeon` is Pigeon for the terminal. It sends and receives end-to-end-encrypted
 direct messages over Pigeon relays and talks to the iPhone app as an equal: the
-same messaging core (`pigeon-core`, Olm through the audited `vodozemac` crate),
+same messaging core (`pigeon-core`, MLS through OpenMLS),
 the same contact links, the same safety numbers, and the same relay protocol.
 
 It runs on macOS, Linux, and Windows.
@@ -64,8 +64,9 @@ This prints your contact link, a `https://pigeonwire.app/contact#card=…` URL.
 Send it to the person you want to talk to, by any channel. On an iPhone, opening
 the link adds you in Pigeon; they can also paste it under **Contacts → Add
 Contact → Enter Contact Code**. The link carries
-only public information: your name, your public identity and pre-keys, and the
-relays you receive on, signed by your identity key. `pigeon card --raw` prints
+only public information: your name, your member id (a hash of your public
+identity key), your mailbox address, and the relays you receive on. It is not
+signed; the safety number is how you check it. `pigeon card --raw` prints
 the bare payload the app encodes in its QR code.
 
 ## Add a contact
@@ -99,7 +100,7 @@ pigeon accept bob        # accept the request from Bob
 ```
 
 Wherever a command takes a contact, you can give the start of their name
-(`bo` for Bob) or at least six characters of their identity key, as long as
+(`bo` for Bob) or at least six hex characters of their member id, as long as
 only one contact matches.
 
 ## Chat
@@ -196,8 +197,8 @@ PIGEON_HOME=~/.pigeon-work pigeon
 
 The directory is created owner-only (`0700`, files `0600`). It holds:
 
-- your identity seed, the messaging core's checkpoint (the Olm account and every
-  session's ratchet state), and your contacts and message history, each sealed
+- your identity seed, the messaging core's checkpoint (the MLS state of every
+  chat), and your contacts and message history, each sealed
   with XChaCha20-Poly1305 under a key derived from your passphrase with Argon2id
   (64 MiB, 3 passes), with the file's purpose bound as associated data;
 - a lock file that stops two `pigeon` processes from opening the same vault.

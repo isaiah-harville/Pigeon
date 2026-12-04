@@ -76,8 +76,8 @@ and the project policy for LLM/agent-assisted work.
 ## Security status
 
 This code is not audited and must not be treated as production-secure yet.
-Pairwise encryption uses Olm through the audited `vodozemac` crate, and group
-encryption uses OpenMLS. Pigeon's identity binding, wire formats, transports,
+1:1 and group chats both use MLS through OpenMLS, on the post-quantum suite
+`0x0051`. Pigeon's identity binding, wire formats, transports,
 persistence, and UI safety flows are project code that still needs independent
 review.
 

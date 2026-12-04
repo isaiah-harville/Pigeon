@@ -6,6 +6,7 @@ never edited; a new record supersedes them. Earlier decisions live in
 
 | ADR | Title | Status |
 | --- | --- | --- |
-| [0001](0001-fresh-pairwise-session-replaces-a-confirmed-one.md) | A fresh pairwise session from a peer replaces a confirmed one | Accepted |
+| [0001](0001-fresh-pairwise-session-replaces-a-confirmed-one.md) | A fresh pairwise session from a peer replaces a confirmed one | Superseded by [0004](0004-one-to-one-chats-are-two-member-mls-groups.md) |
 | [0002](0002-post-quantum-only-asymmetric-cryptography.md) | Every asymmetric primitive is post-quantum only | Accepted |
 | [0003](0003-mls-members-named-by-digest-with-keys-in-the-leaf.md) | MLS members are named by digest, with their keys in the leaf | Accepted |
+| [0004](0004-one-to-one-chats-are-two-member-mls-groups.md) | 1:1 chats are two-member MLS groups opened by a KeyPackage | Accepted |

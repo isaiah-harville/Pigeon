@@ -28,9 +28,9 @@ The repo has the **app** (`Pigeon/`), a five-crate Rust workspace
 bindings and XCFramework. The Xcode project uses file-system-synchronized
 groups (auto-include).
 
-The pairwise messaging core is `pigeon-core`, built on Olm through the audited
-`vodozemac` crate—not a clean-room Noise XX + X3DH + Double Ratchet
-implementation. The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
+The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
+on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
+[ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
 under `proto/pigeon/wire/v1/`. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
@@ -38,10 +38,10 @@ deleted; do not reintroduce it.
 - `Pigeon/` contains the SwiftUI app and Xcode project (`Pigeon/Pigeon.xcodeproj`,
   scheme `Pigeon`). Source lives under `Pigeon/Pigeon/`, split into `Core/`
   (model/logic) and `Features/` (SwiftUI views).
-- `pigeon-core/` is a Rust workspace crate (`AGPL-3.0-only`) — the pairwise
-  messaging core built on Olm/`vodozemac`. It keeps Pigeon's identity binding (a
-  long-term Ed25519 key signs Olm's Curve25519 identity key) on top of Olm's
-  session establishment + Double Ratchet.
+- `pigeon-core/` is a Rust workspace crate (`AGPL-3.0-only`) — the messaging
+  core. It runs 1:1 and group chats as OpenMLS groups and adds Pigeon's root
+  binding to each leaf: the ML-DSA-65 root key, whose SHA-384 member id names
+  the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
 - `pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
   builds the Apple static libs, generates the Swift bindings + protobuf, and
@@ -50,8 +50,7 @@ deleted; do not reintroduce it.
   commit them.
 - `Pigeon/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
-  `PigeonIdentityBundle`, `PigeonPrekeyBundle`, contact-card codec) over the
-  generated bindings.
+  contact-card codec) over the generated bindings.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`AGPL-3.0-only`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
@@ -68,21 +67,6 @@ deleted; do not reintroduce it.
 - `Pigeon/PigeonNotificationService/` is the notification service extension that
   spools relay ciphertext while the phone is locked; `Pigeon/Shared/` holds the
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
-
-
-## vodozemac 0.10 API facts (save future spelunking)
-
-- `SessionConfig::version_2()` does **not** exist — use `SessionConfig::default()` (both sides).
-- `Session::encrypt` returns `Result<OlmMessage, EncryptionError>`; `decrypt(&OlmMessage)`.
-- `Curve25519PublicKey::from_bytes([u8;32])` is **infallible**.
-- `fallback_key()` / `one_time_keys()` return only **unpublished** keys (empty after
-  `mark_keys_as_published()` and after a pickle round-trip) — that's why `Account` stores
-  the fallback public bytes itself and `import()` takes them.
-- ed25519-dalek 2.x: `SigningKey::from_bytes(&[u8;32])`, `verify_strict`. Used `getrandom`
-  (not `rand`) for the seed to dodge the rand_core version skew.
-- Olm message wire encoding lives in `pigeon-core/src/wire.rs`
-  (`encode_olm_message`/`decode_olm_message`, `Initiation::encode/decode`); the
-  FFI just calls `.encode()`/`.decode()` — no hand-rolled bytes in the FFI.
 
 
 ### Repository map (where things live)
@@ -110,9 +94,10 @@ App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`), `Home/`
 `Contacts/` (`AddContactView` = scan/paste flow, `IdentityQRView` = show my QR,
 `QRScanner`, `QRCode`), `Components/`.
 
-`pigeon-core/src/`: `identity/` owns root identity, MLS identity, and the private
-`identity/pairwise/` Olm implementation; `client/` owns commands, events, and
-transactions; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
+`pigeon-core/src/`: `identity/` owns root identity, MLS identity, and the
+contact card and safety number (`identity/contact.rs`); `pairwise/` opens and
+joins two-member MLS groups; `client/` owns commands, events, and transactions,
+with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `proto/pigeon/wire/v1/`. Behavioral tests live
 under `pigeon-core/tests/`.
@@ -163,8 +148,8 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
     must be writable/readable with the device locked. This is why the encrypted
     store uses `completeFileProtectionUntilFirstUserAuthentication` rather than
     `complete`: a `complete` file cannot be written while locked, so saves failed
-    silently, losing received messages and leaving the sealed Olm pickle behind
-    the live ratchet (index reuse after relaunch). Confidentiality still comes
+    silently, losing received messages and leaving the sealed MLS state behind
+    the live state (key reuse after relaunch). Confidentiality still comes
     from sealing the blob under the presence-gated DEK, not from the file class.
   - *Cold background relaunch while locked.* The DEK is unreachable, so the app
     cannot decrypt or persist: buffer in memory (`LockedInbox`), fire a
@@ -173,10 +158,10 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   - *Push while the app is not running.* The notification service extension
     spools ciphertext (fsynced) and only then acks the relay; the app drains the
     spool after unlock (`drainMailboxSpool`). The extension must never decrypt,
-    touch core/Olm state, or ack anything it has not durably spooled.
+    touch core or MLS state, or ack anything it has not durably spooled.
 - Never let a persistence failure pass silently. A save that does not land means
-  the sealed state is behind the live state; for the crypto blob that is a stale
-  ratchet pickle, which is a correctness *and* security problem.
+  the sealed state is behind the live state; for the crypto blob that is stale
+  MLS state, which is a correctness *and* security problem.
 - For security-affecting code, add or update tests before considering the work
   complete.
 
