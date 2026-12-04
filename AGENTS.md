@@ -33,7 +33,10 @@ The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
 on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
 [ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
-under `proto/pigeon/wire/v1/`. The old Swift `PigeonCrypto` package has been
+under `proto/pigeon/wire/v1/`. The golden relay frames (mailbox protocol 5,
+group relay protocol 9) live under `proto/relay/`; the relay, `pigeon-client`,
+and `PigeonTests` all test against them, so change a frame in all three at
+once. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
 - `Pigeon/` contains the SwiftUI app and Xcode project (`Pigeon/Pigeon.xcodeproj`,

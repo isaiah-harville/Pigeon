@@ -20,21 +20,13 @@ enum PairwiseRelayProtocol {
     // from flooding this addressed delivery onto nearby links.
     let packet = MeshPacket(
       packetId: MeshPacket.randomID(), ttl: 1, payload: envelope.encoded())
-    var frame: [String: Any] = [
-      "type": "publish",
-      "recipient": recipient.hexEncoded,
-      "ciphertext": packet.encoded().base64EncodedString(),
-    ]
-    if let requestID { frame["request_id"] = requestID }
-    return try encode(frame)
+    return try encode(
+      MailboxProtocol.publishFrame(
+        recipient: recipient, ciphertext: packet.encoded(), requestID: requestID))
   }
 
   static func hello() throws -> Data {
-    try encode([
-      "type": "hello",
-      "min_protocol_version": RelayTransport.minimumProtocolVersion,
-      "max_protocol_version": RelayTransport.maximumProtocolVersion,
-    ])
+    try encode(MailboxProtocol.helloFrame())
   }
 
   static func classify(_ object: [String: Any]) -> ServerFrame {

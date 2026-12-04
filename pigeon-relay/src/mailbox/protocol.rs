@@ -62,7 +62,7 @@ pub fn gate_protocol_message(message: ClientMsg, negotiated: &mut bool) -> Proto
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMsg {
     /// Mandatory first frame: the relay protocol range the client understands,

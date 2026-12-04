@@ -84,12 +84,7 @@ extension RelayTransport {
   }
 
   nonisolated static func helloMessage() throws -> URLSessionWebSocketTask.Message {
-    let object: [String: Any] = [
-      "type": "hello",
-      "min_protocol_version": minimumProtocolVersion,
-      "max_protocol_version": maximumProtocolVersion,
-    ]
-    let data = try JSONSerialization.data(withJSONObject: object)
+    let data = try JSONSerialization.data(withJSONObject: MailboxProtocol.helloFrame())
     guard let text = String(data: data, encoding: .utf8) else {
       throw RelayError.protocolError
     }

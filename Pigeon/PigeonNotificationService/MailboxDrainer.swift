@@ -32,16 +32,11 @@ nonisolated struct MailboxDrainer: Sendable {
     socket.resume()
     defer { socket.cancel(with: .goingAway, reason: nil) }
 
-    try await send(
-      [
-        "type": "hello",
-        "min_protocol_version": MailboxProtocol.version,
-        "max_protocol_version": MailboxProtocol.version,
-      ], over: socket)
+    try await send(MailboxProtocol.helloFrame(), over: socket)
     guard try await receive(from: socket, until: deadline)?["type"] as? String == "compatible"
     else { return 0 }
 
-    try await send(["type": "subscribe", "mailbox": config.mailboxHex], over: socket)
+    try await send(MailboxProtocol.subscribeFrame(mailboxHex: config.mailboxHex), over: socket)
     guard let challenge = try await receive(from: socket, until: deadline),
       let auth = try MailboxProtocol.answer(
         challenge: challenge, publicKey: signingKey.publicKey.rawRepresentation,
@@ -68,7 +63,7 @@ nonisolated struct MailboxDrainer: Sendable {
         // the relay rather than ack something the device does not hold.
         break
       }
-      try await send(["type": "ack", "id": id], over: socket)
+      try await send(MailboxProtocol.ackFrame(id: id), over: socket)
       spooled += 1
     }
     return spooled

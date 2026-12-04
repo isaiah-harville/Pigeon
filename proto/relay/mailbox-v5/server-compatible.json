@@ -1,0 +1,7 @@
+{
+  "max_protocol_version": 5,
+  "min_protocol_version": 5,
+  "protocol_version": 5,
+  "relay_version": "1.2.3",
+  "type": "compatible"
+}
