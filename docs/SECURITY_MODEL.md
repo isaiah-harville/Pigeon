@@ -311,10 +311,17 @@ card), and Olm rejects a pre-key message sent from any other key.
 ### 5.8 Group chats — MLS
 
 Group chats use **MLS 1.0 (RFC 9420)** through OpenMLS 0.9 in `pigeon-core`, with
-the `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` ciphersuite. MLS credentials
-are bound to Pigeon's long-term Ed25519 root identity with a domain-separated
-signature. The OpenMLS signer delegates back to the platform identity boundary;
-private identity and MLS state do not cross into Swift or `pigeon-ffi`.
+ciphersuite `0x0051` (`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`); a KeyPackage,
+Welcome, or group on any other suite is refused. Each member's MLS leaf
+signature key is a separate ML-DSA-65 key. The leaf's credential is the member
+id, SHA-384 of `"pigeon.mls.member-id.v1"` and the member's root key; the leaf
+extension `0xf002` carries the root key, the root's domain-separated signature
+over the leaf signature key, and the member's group capability and recovery
+keys. The group context names members by id, and every client rebuilds and
+checks the full policy against the tree it holds. See
+[ADR 0003](adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md). The
+OpenMLS signer delegates back to the platform identity boundary; private
+identity and MLS state do not cross into Swift or `pigeon-ffi`.
 
 The core persists the OpenMLS storage checkpoint, authenticated group policy,
 pending mutation, replay ledgers, application events, and outbound effects as one

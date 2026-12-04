@@ -67,21 +67,41 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 
 - [x] Depends on: PQ-0
 - [x] Edits: replace `ed25519-dalek` with `ml-dsa` (pinned exact) in `pigeon-core`; one `SigningPublicKey` type for every purpose; protobuf key/signature fields become length-checked bytes (1,952 B key, 3,309 B signature)
-- [ ] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error. Done except the MLS credential key, which moves with suite `0x0051` in PQ-2.
-- [ ] Result: the core cannot construct or accept an Ed25519 key. Holds for every key except the MLS credential key (PQ-2).
+- [x] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error. The MLS credential key moved with suite `0x0051` in PQ-2.
+- [ ] Result: the core cannot construct or accept an Ed25519 key. Holds for every key except Olm's (PQ-3).
 - [ ] Unit: sign/verify per purpose; wrong-purpose signature rejected; truncated key and signature rejected; old checkpoint refused; NIST ACVP ML-DSA-65 vectors pass. Done except the ACVP vectors; a CryptoKit-to-Rust test in both directions covers interop meanwhile.
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency; it remains through `openmls_rust_crypto`, `vodozemac` (PQ-3), and the MLS test signer (PQ-2).
+- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency, not even for tests (PQ-2 removed the MLS test signer); it remains through `openmls_rust_crypto` and `vodozemac` (PQ-3).
 - [ ] Perf: sign + verify time per message; baseline Ed25519 on trunk first; fails above 1 ms on an iPhone 15-class device. Measured on an Apple M5 Pro Mac only (Rust release, `pigeon_core::SigningKeypair`, 2,520 B message, N = 1,000, median of three runs): ML-DSA-65 sign + verify 185 µs (sign 126 µs, verify 57 µs); Ed25519 sign + verify 36 µs. Not yet measured on an iPhone.
 
 ## PQ-2. Groups on suite `0x0051`
 
-- [ ] Depends on: PQ-1
-- [ ] Edits: enable `draft-ietf-mls-pq-ciphersuites` on the three OpenMLS crates; suite constant at `identity/mls.rs:19`; `MAX_MLS_OBJECT_BYTES` sized for 22 KB commits
-- [ ] Builds: every group is created and joined on `0x0051`; a KeyPackage or Welcome on any other suite is refused
-- [ ] Result: group create, add, remove, update, and message round-trip on the PQ suite
-- [ ] Unit: existing group tests pass on the new suite; a `0x0001` KeyPackage is rejected with a named error
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` and `pigeon-relay` group socket tests green
-- [ ] Perf: bytes per message, KeyPackage, Welcome, commit (prototype baseline: 3,411 / 11,012 / 19,034 / 22,192 B); fails if any exceeds the prototype by 10%
+- [x] Depends on: PQ-1
+- [x] Edits: `draft-ietf-mls-pq-ciphersuites` on `openmls_traits`, `openmls_rust_crypto`, and the `openmls_basic_credential` dev-dependency, pins exact. Not on `openmls` itself: its weak sqlite-storage feature edge conflicts with the relay's `rusqlite` in lock resolution, and Pigeon sets leaf capabilities to `0x0051` explicitly. One suite constant in `identity/mls.rs`. The MLS key is ML-DSA-65 (`IdentityPurpose::Mls`; app Keychain account `identity.mls.mldsa65.seed`, the Ed25519 seed left unread). `MAX_MLS_OBJECT_BYTES` stays 4 MiB, 1.6x the largest measured object.
+- [x] Builds: every group is created and joined on `0x0051`; a KeyPackage, Welcome, or stored group on any other suite is refused with `Error::UnsupportedCiphersuite`
+- [x] Result: group create, add, remove, update, and message round-trip on the PQ suite
+- [x] Unit: existing group tests pass on the new suite; a `0x0001` KeyPackage and a `0x0001` Welcome are refused by name (`tests/mls_ciphersuite.rs`); a 128-member size budget runs in `scripts/check.sh`
+- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green. The relay group socket tests still run against the classical relay until PQ-5.
+- [ ] Perf: bytes per message, KeyPackage, Welcome, commit (prototype baseline: 3,411 / 11,012 / 19,034 / 22,192 B); fails if any exceeds the prototype by 10%. Fails: measured 5,504 / 23,533 / 46,371 / 49,529 B. The prototype was bare OpenMLS; Pigeon adds about 12.5 KB per leaf (root key, binding and member-keys signatures, capability and recovery keys) and the sender's root key in each message.
+
+Sizes, measured with `cargo test --release -p pigeon-core --test group_sizes -- --ignored --nocapture` on an Apple M5 Pro. Sizes are deterministic (ML-KEM and ML-DSA encodings are fixed length), so one run each. "Base" is `feat/pq-migration` before PQ-2 (suite `0x0001`, ML-DSA-65 policy keys). "Steady" is after 9 more commits, when OpenMLS holds its full 8 past epochs.
+
+| Object | Base | `0x0051`, no reduction | PQ-2 |
+| --- | --- | --- | --- |
+| KeyPackage (TLS) | 5,574 | 18,207 | 23,533 |
+| 2-member Welcome | 43,640 | 65,683 | 46,371 |
+| 2-member add commit | 43,542 | 68,841 | 49,529 |
+| Application message, 21 B text | 2,259 | 5,504 | 5,504 |
+| 128-member policy (stored) | 1,686,095 | 1,686,095 | 1,181,011 |
+| 128-member Welcome | 2,401,900 | 3,597,705 | 2,601,893 |
+| 128-member policy commit | 1,702,470 | 1,858,459 | 186,243 |
+| 128-member owner OpenMLS checkpoint, fresh | 20,602,048 | 24,378,526 | 2,547,157 |
+| 128-member owner OpenMLS checkpoint, steady | 82,422,956 | 104,443,323 | 6,071,121 |
+| 128-member owner client checkpoint, fresh | | | 3,732,189 |
+| 128-member owner client checkpoint, steady | | | 7,256,161 |
+
+The reduction is [ADR 0003](../adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md). Floors: a 128-member Welcome cannot go below about 1.65 MB without dropping the root binding (MLS alone is about 6.4 KB per leaf, Pigeon's binding 5.3 KB more). With 8 retained past epochs OpenMLS keeps about 3.3 MB of past member keys, so a steady-state checkpoint stays above about 5.3 MB. The budget test holds the fresh client checkpoint to 5 MB and the steady one to 8 MB.
+
+One creation command fits 26 members: each invitee's Welcome is queued separately against the 16 MiB pending-effect limit (measured: 26 succeed, 28 fail with `ResourceLimit("pending core effect bytes")`). Larger groups add members after creation. The group maximum stays 128.
 
 ## PQ-3. 1:1 chats as two-member MLS groups
 
