@@ -159,7 +159,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
     XCTAssertEqual(
       mapped.events.map(\.id),
       [
-        "created", "message", "reaction", "policy", "delivery", "warning",
+        "created", "message", "reaction", "policy", "delivery", "warning", "not-added",
       ])
     assertEventBodies(mapped.events)
     XCTAssertEqual(mapped.outbound.map(\.kind), [.unknown(73)])
