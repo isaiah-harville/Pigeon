@@ -13,7 +13,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testAttachStoreBuildsTransactionalCoreBeforeUnlockCompletes() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
 
     try fixture.manager.attachStore(fixture.store)
 
@@ -28,7 +28,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testShareCardUsesOneCoreOwnedPairwiseIdentity() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
 
     let card = try XCTUnwrap(fixture.manager.myCard)
@@ -39,7 +39,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testForegroundDuringIdentityMoveDoesNotPoisonSession() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     fixture.manager.isIdentityMoveFrozen = true
 
@@ -53,7 +53,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testPreparedMoveRelaunchKeepsCheckpointFrozenUntilCancellation() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let journalURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-move-test-\(UUID().uuidString).source")
     let journal = IdentityMoveSourceJournal(url: journalURL)
@@ -70,7 +70,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
     let restored = SessionManager(
       identity: fixture.manager.identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
     restored.makeSourceMoveJournal = { journal }
     try restored.attachStore(fixture.store)
     restored.setAppActive(true)
@@ -90,7 +90,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testUnreadablePreparedMoveRecordBlocksSessionRestore() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-move-corrupt-\(UUID().uuidString).source")
     defer { try? FileManager.default.removeItem(at: url) }
@@ -103,7 +103,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testCoreSnapshotAtomicallyReplacesGroupProjectionAndRejectsRollback() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let current = groupState(name: "Birds", revision: 2)
 
     fixture.manager.applyCoreSnapshot(
@@ -119,7 +119,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testExecutingCoreCommandRefreshesDurableSnapshot() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let initialGeneration = fixture.manager.coreSnapshotGeneration
 
@@ -134,7 +134,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testInvalidGroupRelayMessageIsDurablyClassifiedOnce() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let initialGeneration = fixture.manager.coreSnapshotGeneration
 
@@ -150,7 +150,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testCoreEventIsAcknowledgedOnlyAfterGroupHistoryPersists() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let initialGeneration = fixture.manager.coreSnapshotGeneration
     let groupID = Data(repeating: 41, count: 32)
@@ -173,7 +173,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
     let restored = SessionManager(
       identity: fixture.manager.identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
     try restored.attachStore(fixture.store)
     XCTAssertEqual(restored.groupConversations[groupID]?.messages.count, 1)
   }
@@ -196,8 +196,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
       store: InMemoryKeyStore(seed: Data(repeating: 29, count: 32)))
     let manager = SessionManager(
       identity: identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
-    defer { wipe(store) }
+      mesh: MeshService(transport: NoopTransport()))
+    defer { wipeStoreFamily(store) }
     try manager.attachStore(store)
     let initialGeneration = try manager.coreClient?.checkpointGeneration()
     let event = PigeonCoreEvent(
@@ -219,7 +219,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testCorruptCoreCheckpointKeepsSessionLocked() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let coreStore = fixture.store.companion(suffix: CoreCheckpointStore.companionSuffix)
     XCTAssertTrue(
       coreStore.save(
@@ -246,8 +246,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
       store: InMemoryKeyStore(seed: Data(repeating: 30, count: 32)))
     let manager = SessionManager(
       identity: identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
-    defer { wipe(store) }
+      mesh: MeshService(transport: NoopTransport()))
+    defer { wipeStoreFamily(store) }
 
     XCTAssertThrowsError(try manager.attachStore(store))
     XCTAssertFalse(manager.isUnlocked)
@@ -256,7 +256,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testMalformedCorePairwiseEnvelopeIsDroppedWithoutAdvancingState() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let initialGeneration = try fixture.manager.coreClient?.checkpointGeneration()
     let peer = try makeCorePeer(seedByte: 31)
@@ -275,7 +275,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
 
   func testGroupCiphertextFromBluetoothIsIgnored() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let generation = try fixture.manager.coreClient?.checkpointGeneration()
     let envelope = SessionEnvelope(
@@ -292,7 +292,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
       store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
       identity: identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-session-core-\(UUID().uuidString).store")
     return (manager, EncryptedStore(key: SymmetricKey(size: .bits256), url: url))
@@ -314,19 +314,12 @@ final class SessionCoreIntegrationTests: XCTestCase {
       capabilityID: Data(repeating: 8, count: 32),
       coordinatorPublicKey: Data(repeating: 7, count: 32))
   }
-
-  func wipe(_ store: EncryptedStore) {
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-  }
 }
 
 extension SessionCoreIntegrationTests {
   func testDirectAcknowledgementEventUpdatesDurableDeliveryBeforeCoreAck() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 61)
     let contact = Contact(bundle: peer.bundle, displayName: "Peer")
@@ -352,22 +345,10 @@ extension SessionCoreIntegrationTests {
       .delivered)
     let restored = SessionManager(
       identity: fixture.manager.identity,
-      mesh: MeshService(transport: SessionCoreNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
     try restored.attachStore(fixture.store)
     XCTAssertEqual(
       restored.conversationStore.delivery(messageID: message.id, contactID: contactID),
       .delivered)
   }
-}
-
-@MainActor
-private final class SessionCoreNoopTransport: Transport {
-  let kind: TransportKind? = .relay
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var log: [String] = []
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-
-  func broadcast(_: Data, to _: Data?) {}
 }

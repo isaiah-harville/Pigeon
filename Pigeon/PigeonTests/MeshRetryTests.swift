@@ -6,20 +6,6 @@ import XCTest
 
 @MainActor
 final class MeshRetryTests: XCTestCase {
-  private final class RecordingTransport: Transport {
-    var status: TransportStatus = .idle
-    var connectedPeerCount = 0
-    var log: [String] = []
-    var onMessage: ((Data, String) -> TransportMessageDisposition)?
-    var onConnectivity: (() -> Void)?
-    var forwarded: [Data] = []
-
-    func broadcast(_ message: Data, to _: Data?) { forwarded.append(message) }
-    func receive(_ packet: MeshPacket) -> TransportMessageDisposition {
-      onMessage?(packet.encoded(), "peer") ?? .retryAfterRestart
-    }
-  }
-
   func testLockedAndFailedSaveDeliveriesRemainRetryableUntilDurableConsumption() {
     let transport = RecordingTransport()
     let mesh = MeshService(transport: transport)
@@ -32,13 +18,13 @@ final class MeshRetryTests: XCTestCase {
       return isLocked || !canPersist ? .retryAfterRestart : .consumed
     }
 
-    XCTAssertEqual(transport.receive(packet), .retryAfterRestart)
+    XCTAssertEqual(transport.deliver(packet.encoded()), .retryAfterRestart)
     isLocked = false
-    XCTAssertEqual(transport.receive(packet), .retryAfterRestart)
+    XCTAssertEqual(transport.deliver(packet.encoded()), .retryAfterRestart)
     canPersist = true
-    XCTAssertEqual(transport.receive(packet), .consumed)
-    XCTAssertEqual(transport.receive(packet), .consumed)
+    XCTAssertEqual(transport.deliver(packet.encoded()), .consumed)
+    XCTAssertEqual(transport.deliver(packet.encoded()), .consumed)
     XCTAssertEqual(attempts, 3)
-    XCTAssertEqual(transport.forwarded.count, 1)
+    XCTAssertEqual(transport.sent.count, 1)
   }
 }

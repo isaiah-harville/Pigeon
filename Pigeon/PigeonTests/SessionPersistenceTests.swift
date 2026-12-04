@@ -96,7 +96,7 @@ final class SessionPersistenceTests: XCTestCase {
       },
       remove: { try FileManager.default.removeItem(at: $0) })
     let faultingStore = EncryptedStore(key: key, url: url, io: io)
-    defer { wipe(EncryptedStore(key: key, url: url)) }
+    defer { wipeStoreFamily(EncryptedStore(key: key, url: url)) }
     let persistence = SessionPersistence()
     _ = try persistence.attach(faultingStore)
     XCTAssertTrue(persistence.save(snapshot(name: "before")))
@@ -117,18 +117,5 @@ final class SessionPersistenceTests: XCTestCase {
     SessionPersistence.Snapshot(
       contacts: [], conversations: [:], ephemeralContactIDs: [],
       bluetoothChatIDs: [], myName: name)
-  }
-
-  private func freshStore() -> EncryptedStore {
-    let store = EncryptedStore(key: SymmetricKey(size: .bits256))
-    wipe(store)
-    return store
-  }
-
-  private func wipe(_ store: EncryptedStore) {
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
   }
 }

@@ -7,7 +7,7 @@ import XCTest
 extension SessionCoreIntegrationTests {
   func testPersistedDirectSystemEventStagesEndToEndAcknowledgement() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 62)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))

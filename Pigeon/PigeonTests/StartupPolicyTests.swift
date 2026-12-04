@@ -91,28 +91,10 @@ final class StartupPolicyTests: XCTestCase {
 
     let key = SymmetricKey(size: .bits256)
     let store = EncryptedStore(key: key, fileName: "startup-locked-inbox.store")
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-    defer {
-      store.wipe()
-      store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-    }
+    wipeStoreFamily(store)
+    defer { wipeStoreFamily(store) }
     try manager.attachStore(store)
 
     XCTAssertTrue(manager.lockedInbox.isEmpty)
   }
-}
-
-@MainActor
-private final class NoopTransport: Transport {
-  let kind: TransportKind? = .relay
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var log: [String] = []
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-
-  func broadcast(_: Data, to _: Data?) {}
 }
