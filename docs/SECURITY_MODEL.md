@@ -448,8 +448,10 @@ chats carry join requests, join material, and Welcome locator notices before a n
 the group mailbox. They also carry a member's signed leave proposal to current
 admins, allowing any online admin to commit the leave without owner availability.
 The core rejects signed addressed controls received outside their
-authenticated pairwise wrapper and withholds pending controls until a
-pairwise contact can carry them. Normal group messages are encrypted once
+authenticated pairwise wrapper. It refuses a command that would address a
+control to someone with no 1:1 chat, sends a leave proposal only to the
+admins the leaver has a chat with, and issues join material only to the
+contact that signed the request. Normal group messages are encrypted once
 with MLS, not fanned out.
 
 Clients persist a coordinator receipt sequence independently from the group

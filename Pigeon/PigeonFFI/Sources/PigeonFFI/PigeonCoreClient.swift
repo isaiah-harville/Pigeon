@@ -126,7 +126,6 @@ public enum PigeonCoreOutboundKind: Equatable, Sendable {
   case groupMessage
   case groupCoordinator
   case groupJoinRequest
-  case mesh
   case groupJoinMaterial
   case groupWelcome
   case groupRelayRegistration

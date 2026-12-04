@@ -21,8 +21,7 @@ fn expected(kind: Kind) -> &'static str {
         Kind::GroupJoinRequest
         | Kind::GroupJoinMaterial
         | Kind::GroupWelcome
-        | Kind::GroupLeaveProposal
-        | Kind::Mesh => "no transport",
+        | Kind::GroupLeaveProposal => "no transport",
     }
 }
 
@@ -56,13 +55,12 @@ fn outcome(result: Result<Action, Unroutable>) -> &'static str {
     }
 }
 
-const KINDS: [Kind; 16] = [
+const KINDS: [Kind; 15] = [
     Kind::Unspecified,
     Kind::Pairwise,
     Kind::GroupMessage,
     Kind::GroupCoordinator,
     Kind::GroupJoinRequest,
-    Kind::Mesh,
     Kind::GroupJoinMaterial,
     Kind::GroupWelcome,
     Kind::GroupRelayRegistration,
@@ -93,7 +91,7 @@ fn every_outbound_kind_has_a_route() {
 
 #[test]
 fn unknown_and_reserved_kind_values_are_unroutable() {
-    for raw in [11, 12, 13, 19, 99, -1] {
+    for raw in [5, 11, 12, 13, 19, 99, -1] {
         let mut unknown = item(Kind::Pairwise, &ID, chat_message());
         unknown.kind = raw;
         assert_eq!(route(&unknown), Err(Unroutable::Kind(raw)));
@@ -107,7 +105,6 @@ fn identity_addressed_group_controls_have_no_raw_transport() {
         Kind::GroupJoinMaterial,
         Kind::GroupWelcome,
         Kind::GroupLeaveProposal,
-        Kind::Mesh,
     ] {
         assert_eq!(
             route(&item(kind, &key(), vec![1])),

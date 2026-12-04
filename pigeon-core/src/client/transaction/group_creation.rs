@@ -6,6 +6,7 @@ use super::checkpoint::stored_group;
 use super::execution::pending_effect_bytes;
 use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
 use super::group_welcome::{keep_group_welcome, take_fetched_welcome};
+use super::pairwise::is_contact;
 
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -38,6 +39,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .map(|identity| SigningPublicKey::from_bytes(identity))
             .collect::<Result<Vec<_>, _>>()?;
+        if !members.iter().all(|member| is_contact(candidate, *member)) {
+            return Err(Error::InvalidKey);
+        }
         PigeonGroupPolicy::validate_draft(owner, members, &create.name, &create.relay_url)?;
         let request = GroupJoinRequest::create(
             &self.identity,
@@ -90,14 +94,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
+    /// Issues join material for a request the contact `sender` signed itself.
+    /// A forwarded request names someone else, who has no chat to receive
+    /// the material.
     pub(super) fn stage_apply_group_join_request(
         &self,
         command_id: &str,
+        sender: &[u8],
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let request = GroupJoinRequest::decode(&inbound.payload)?;
+        if request.requester_identity().as_slice() != sender {
+            return Err(Error::InvalidSignature);
+        }
         let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
             TransactionalOpenMlsStorage::new()
         } else {

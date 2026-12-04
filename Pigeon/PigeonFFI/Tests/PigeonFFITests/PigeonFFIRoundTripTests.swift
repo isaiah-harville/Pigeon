@@ -58,10 +58,6 @@ final class PigeonFFIRoundTripTests: XCTestCase {
   private func createGroupCommand() -> Pigeon_Wire_V1_ClientCommand {
     var create = Pigeon_Wire_V1_CreateGroup()
     create.name = "Birds"
-    create.memberIdentities = [
-      try! MLDSA65.PrivateKey().publicKey.rawRepresentation,
-      try! MLDSA65.PrivateKey().publicKey.rawRepresentation,
-    ]
     create.relayURL = "https://relay.example"
     create.coordinatorPublicKey = try! MLDSA65.PrivateKey().publicKey.rawRepresentation
 
@@ -79,7 +75,7 @@ final class PigeonFFIRoundTripTests: XCTestCase {
     let output = try client.execute(createGroupCommand())
 
     XCTAssertEqual(output.checkpointGeneration, 1)
-    XCTAssertTrue(output.outbound.isEmpty)
+    XCTAssertEqual(output.outbound.count, 1)
     XCTAssertEqual(store.load()?.generation, 1)
   }
 

@@ -38,7 +38,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
     }
   }
 
-  func testPublicFacadeWithholdsAddressedControlsUntilPairwiseContact() throws {
+  func testPublicFacadeRefusesAGroupWithMembersWhoAreNotContacts() throws {
     let client = try PigeonCoreClient(identity: Identity(), store: Store())
     let command = PigeonCoreCommand(
       id: "public-create",
@@ -53,13 +53,11 @@ final class PigeonCoreFacadeTests: XCTestCase {
           meshEnabled: false,
           coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation)))
 
-    let output = try client.execute(command)
-
-    XCTAssertEqual(output.checkpointGeneration, 1)
-    XCTAssertEqual(output.events, [])
-    XCTAssertTrue(output.outbound.isEmpty)
+    XCTAssertThrowsError(try client.execute(command)) { error in
+      XCTAssertEqual(error as? PigeonError, .InvalidKey)
+    }
     let snapshot = try client.stateSnapshot()
-    XCTAssertEqual(snapshot.checkpointGeneration, 1)
+    XCTAssertEqual(snapshot.checkpointGeneration, 0)
     XCTAssertTrue(snapshot.pendingOutbound.isEmpty)
   }
 

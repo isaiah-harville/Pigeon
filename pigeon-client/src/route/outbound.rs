@@ -67,8 +67,7 @@ pub fn route(item: &proto::OutboundItem) -> Result<Action, Unroutable> {
         Kind::GroupJoinRequest
         | Kind::GroupJoinMaterial
         | Kind::GroupWelcome
-        | Kind::GroupLeaveProposal
-        | Kind::Mesh => Err(Unroutable::NoTransport(kind)),
+        | Kind::GroupLeaveProposal => Err(Unroutable::NoTransport(kind)),
     }
 }
 

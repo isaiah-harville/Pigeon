@@ -115,7 +115,8 @@ impl PairwiseLinks {
 pub enum Unroutable {
     /// `OUTBOUND_KIND_UNSPECIFIED` or a value this client does not know.
     Kind(i32),
-    /// A kind the core can emit but no transport delivers as a raw item.
+    /// A group control addressed to a root key. The core sends it only
+    /// inside a 1:1 chat, as a pairwise item, so a host never gets it raw.
     NoTransport(proto::OutboundKind),
     /// The destination is not the length this kind addresses.
     Destination {
