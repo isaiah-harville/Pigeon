@@ -2,6 +2,7 @@
 name = "pigeon-core"
 version = "0.2.3"
 edition = "2024"
+rust-version.workspace = true
 description = "Pigeon's pairwise end-to-end-encrypted messaging core (Olm via vodozemac), with an Ed25519 identity binding over Olm's Curve25519 identity key."
 license = "AGPL-3.0-only"
 repository = "https://github.com/isaiah-harville/Pigeon"
@@ -13,20 +14,20 @@ publish = false
 [dependencies]
 # Olm Account/Session: audited Double Ratchet + async-first prekey establishment.
 vodozemac = "0.10"
-prost = "0.14"
-serde_json = "1"
-sha2 = "0.10"
+prost.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 unicode-normalization = { version = "=0.1.25", default-features = false, features = ["std"] }
 unicode-general-category = "=1.1.0"
 # The identity<->static binding: an Ed25519 identity key signs Olm's Curve25519
 # identity key. This is the one piece of protocol trust we keep; everything
 # below it (ratchet, session setup, message format) is vodozemac's.
-ed25519-dalek = "2"
+ed25519-dalek.workspace = true
 # Defence-in-depth wiping of any key bytes we hold outside vodozemac.
-zeroize = { version = "1", features = ["zeroize_derive"] }
+zeroize.workspace = true
 # OS entropy for the Ed25519 identity seed (avoids the rand_core version skew
 # between the `rand` crate and ed25519-dalek 2.x).
-getrandom = "0.2"
+getrandom.workspace = true
 # RFC 9420 group messaging. Keep the complete crate family exact so a routine
 # dependency resolution cannot silently change Pigeon's cryptographic protocol
 # implementation. Draft, debug, and test-only OpenMLS features stay disabled.
@@ -41,3 +42,6 @@ protoc-bin-vendored = "3"
 
 [dev-dependencies]
 openmls_basic_credential = { version = "=0.6.0", default-features = false }
+
+[lints]
+workspace = true

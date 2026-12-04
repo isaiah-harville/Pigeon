@@ -2,6 +2,7 @@
 name = "pigeon-mesh"
 version = "0.2.0"
 edition = "2021"
+rust-version.workspace = true
 description = "Pigeon's transport-agnostic mesh layer: packet framing + dedup/TTL flood routing, BLE-sized fragmentation/reassembly, and the identity-addressed session envelope. Carries opaque ciphertext; performs no cryptography."
 license = "AGPL-3.0-only"
 repository = "https://github.com/isaiah-harville/Pigeon"
@@ -13,4 +14,7 @@ categories = ["network-programming"]
 # Only dependency: OS entropy for fresh 16-byte packet ids (uniqueness, not
 # secrecy). Matches the entropy source pigeon-core uses, and keeps the mesh
 # layer free of any crypto/protocol dependency so it ports cleanly per platform.
-getrandom = "0.2"
+getrandom.workspace = true
+
+[lints]
+workspace = true
