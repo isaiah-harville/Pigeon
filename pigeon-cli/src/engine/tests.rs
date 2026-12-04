@@ -168,3 +168,39 @@ fn state_survives_reopen_and_wrong_passphrase_is_refused() {
     assert_eq!(alice.history(&bob_contact.member_id)[0].text, "persisted");
     assert_eq!(alice.pending_deposits().unwrap().len(), pending);
 }
+
+#[test]
+fn a_message_shows_sent_only_after_the_relay_stores_it() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = engine(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = engine(b_dir.path(), "Bob", "wss://b.relay.example/ws");
+    let bob_contact = alice
+        .add_contact(&card::qr_payload(&bob.card().unwrap()), true)
+        .unwrap();
+    bob.add_contact(&card::qr_payload(&alice.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+
+    let id = alice.send_text(&bob_contact, "queued").unwrap();
+    let delivery = |alice: &Engine| {
+        alice
+            .history(&bob_contact.member_id)
+            .iter()
+            .find(|entry| entry.id == id)
+            .unwrap()
+            .delivery
+    };
+    assert_eq!(delivery(&alice), None, "a queued message is not sent");
+
+    let deposits = alice.pending_deposits().unwrap();
+    assert_eq!(deposits.len(), 1);
+    alice.deposit_confirmed(&deposits[0].item_id).unwrap();
+    assert_eq!(delivery(&alice), Some(Delivery::Sent));
+    drop(alice);
+    let alice = Engine::open(Vault::open(a_dir.path(), "pw").unwrap()).unwrap();
+    assert_eq!(
+        delivery(&alice),
+        Some(Delivery::Sent),
+        "the receipt is sealed"
+    );
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- In the `pigeon` terminal client, `✓` appears only once the relay has stored a message. Before, a message was marked `✓` as soon as it was queued, even with no relay reachable.
+
 ## [1.5.2] - 2026-11-26 (beta)
 
 ### Added
