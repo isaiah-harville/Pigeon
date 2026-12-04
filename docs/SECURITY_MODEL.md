@@ -154,7 +154,7 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   erased (contacts, chats, history, groups, display name), what is kept (relay
   list, app settings), and that contacts must add each other again and
   recompare safety numbers. Only an explicit confirmation and device-owner
-  authentication run the reset, which also deletes the Ed25519 seeds. Old keys
+  authentication (skipped on a device with no passcode) run the reset, which also deletes the Ed25519 seeds. Old keys
   are never reinterpreted as new ones.
 - A reinstall that loses the app container but retains the Keychain identity
   stops at a recovery screen. Starting fresh requires device-owner
