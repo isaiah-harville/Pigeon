@@ -16,8 +16,11 @@ pub const IDENTITY_KEY_BYTES: usize = crate::identity::SIGNING_PUBLIC_KEY_BYTES;
 pub const GROUP_ID_BYTES: usize = 32;
 pub const MAX_CLIENT_COMMAND_BYTES: usize = MAX_MLS_OBJECT_BYTES + 256 * 1024;
 pub const MAX_CLIENT_CHECKPOINT_BYTES: usize = 64 * 1024 * 1024;
-/// A 128-member group's policy inlines each member's ML-DSA-65 keys and
-/// binding signature, so its Welcome and commits reach about 2.4 MB.
+/// The largest MLS object is the Welcome into a 128-member group on suite
+/// `0x0051`, measured at 2,601,893 bytes: its ratchet tree carries about
+/// 20 KB per leaf (ML-KEM-768 and ML-DSA-65 keys, the leaf signature, and the
+/// root binding and group keys). This limit leaves 1.6x headroom. A
+/// 128-member policy commit is about 186 KB.
 pub const MAX_MLS_OBJECT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_GROUP_APPLICATION_BYTES: usize = 64 * 1024;
 /// Encoded group application content, which must still fit one MLS object.
@@ -35,4 +38,7 @@ pub const MAX_PAST_EPOCHS: usize = 8;
 pub const MAX_FUTURE_EPOCH_BUFFER_BYTES: usize = 2 * MAX_MLS_OBJECT_BYTES;
 pub const MAX_PROPOSAL_CANDIDATES: usize = 256;
 pub const MAX_PENDING_OUTBOUND_ENTRIES: usize = 1024;
+/// Creating a group queues one Welcome per invitee, and a Welcome grows by
+/// about 20 KB per member, so one creation command fits 26 members (measured:
+/// 26 succeed, 28 exceed this limit). Larger groups add members afterwards.
 pub const MAX_PENDING_EFFECT_BYTES: usize = 16 * 1024 * 1024;

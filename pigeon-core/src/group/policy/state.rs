@@ -9,7 +9,7 @@ use super::{MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPoli
 use crate::group::{
     CoordinatorBinding, GroupAction, GroupId, PolicyEvent, PolicyEventKind, RecoveryCertificate,
 };
-use crate::identity::{GroupMemberKeys, SigningPublicKey};
+use crate::identity::{GroupMemberKeys, Signature, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 impl PigeonGroupPolicy {
@@ -100,20 +100,25 @@ impl PigeonGroupPolicy {
             PolicyError::Malformed,
             PolicyError::Malformed,
         )?;
+        let group_id = GroupId::from_bytes(fixed(&encoded.group_id, PolicyError::Malformed)?);
+        let owner = SigningPublicKey::from_bytes(&encoded.owner_identity)
+            .map_err(|_| PolicyError::Malformed)?;
+        let member_keys = encoded
+            .members
+            .iter()
+            .map(|member| policy_member_keys(group_id, owner, member))
+            .collect::<Result<Vec<_>, _>>()?;
         let policy = Self {
             protocol_version: encoded.protocol_version,
             policy_version: encoded.policy_version,
-            group_id: GroupId::from_bytes(fixed(&encoded.group_id, PolicyError::Malformed)?),
-            owner: SigningPublicKey::from_bytes(&encoded.owner_identity)
-                .map_err(|_| PolicyError::Malformed)?,
+            group_id,
+            owner,
             admins: identities(encoded.admin_identities)?,
-            members: identities(encoded.member_identities)?,
-            member_keys: encoded
-                .member_keys
-                .into_iter()
-                .map(GroupMemberKeys::from_proto)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| PolicyError::Malformed)?,
+            members: member_keys
+                .iter()
+                .map(GroupMemberKeys::member_identity)
+                .collect(),
+            member_keys,
             name: encoded.name,
             relay_url: encoded.relay_url,
             coordination_id: fixed(&encoded.coordination_id, PolicyError::Malformed)?,
@@ -344,4 +349,21 @@ impl PigeonGroupPolicy {
         }
         hasher.finalize().into()
     }
+}
+
+fn policy_member_keys(
+    group_id: GroupId,
+    owner: SigningPublicKey,
+    member: &proto::PolicyMember,
+) -> Result<GroupMemberKeys, PolicyError> {
+    let key =
+        |bytes: &[u8]| SigningPublicKey::from_bytes(bytes).map_err(|_| PolicyError::Malformed);
+    Ok(GroupMemberKeys::from_parts(
+        group_id,
+        owner,
+        key(&member.member_identity)?,
+        key(&member.capability_public_key)?,
+        key(&member.recovery_public_key)?,
+        Signature::from_bytes(&member.binding_signature).map_err(|_| PolicyError::Malformed)?,
+    ))
 }

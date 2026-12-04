@@ -31,6 +31,8 @@ step() {
 step cargo fmt --all --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
+step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
+  a_full_group_stays_within_its_size_budget
 step sh scripts/check-file-length.sh
 
 if [[ "$all" == true ]]; then

@@ -9,7 +9,7 @@ use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
 const MEMBER_KEYS_VERSION: u32 = 2;
-const JOIN_MATERIAL_VERSION: u32 = 1;
+const JOIN_MATERIAL_VERSION: u32 = 2;
 const MEMBER_KEYS_DOMAIN: &[u8] = b"pigeon.identity.group-member-keys.v2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +93,28 @@ impl GroupMemberKeys {
         self.recovery_public_key
     }
 
+    pub(crate) fn from_parts(
+        group_id: GroupId,
+        intended_creator: SigningPublicKey,
+        member_identity: SigningPublicKey,
+        capability_public_key: SigningPublicKey,
+        recovery_public_key: SigningPublicKey,
+        binding_signature: Signature,
+    ) -> Self {
+        Self {
+            group_id,
+            intended_creator,
+            member_identity,
+            capability_public_key,
+            recovery_public_key,
+            binding_signature,
+        }
+    }
+
+    pub(crate) fn binding_signature(&self) -> Signature {
+        self.binding_signature
+    }
+
     pub(crate) fn to_proto(&self) -> proto::GroupMemberKeys {
         proto::GroupMemberKeys {
             version: MEMBER_KEYS_VERSION,
@@ -152,11 +174,17 @@ impl GroupJoinMaterial {
         coordination_id: [u8; 32],
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
+        let member_keys = GroupMemberKeys::issue(identity, intended_creator, group_id)?;
         Ok(Self {
             group_id,
             coordination_id,
-            key_package: ReservedKeyPackage::issue(identity, intended_consumer, storage)?,
-            member_keys: GroupMemberKeys::issue(identity, intended_creator, group_id)?,
+            key_package: ReservedKeyPackage::issue(
+                identity,
+                intended_consumer,
+                &member_keys,
+                storage,
+            )?,
+            member_keys,
         })
     }
 
@@ -184,9 +212,11 @@ impl GroupJoinMaterial {
         if self.group_id != group_id || self.coordination_id != coordination_id {
             return Err(Error::InvalidSignature);
         }
-        self.key_package.verify_for(intended_consumer)?;
+        let leaf = self.key_package.leaf_binding_for(intended_consumer)?;
         self.member_keys.verify(intended_creator, group_id)?;
-        if self.key_package.issuer() != self.member_keys.member_identity {
+        if self.key_package.issuer() != self.member_keys.member_identity
+            || leaf.member_keys(group_id, intended_creator) != self.member_keys
+        {
             return Err(Error::InvalidSignature);
         }
         Ok(())

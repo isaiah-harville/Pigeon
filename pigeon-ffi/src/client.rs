@@ -62,9 +62,9 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for PlatformError {
 }
 
 /// Platform-backed public-key lookup and signing. Private key material never
-/// crosses into Rust or out through this interface. `Mls` keys are Ed25519
-/// (32-byte key, 64-byte signature); every other purpose is ML-DSA-65 (1,952-byte
-/// key, 3,309-byte signature, empty context).
+/// crosses into Rust or out through this interface. Every purpose is ML-DSA-65
+/// (1,952-byte key, 3,309-byte signature, empty context); `Mls` is the MLS
+/// leaf signature key and must be a different key from `Root`.
 #[uniffi::export(with_foreign)]
 pub trait PlatformIdentity: Send + Sync + Debug {
     fn ensure_public_key(&self, purpose: IdentityPurposeRequest) -> Result<Vec<u8>, PlatformError>;
@@ -106,22 +106,6 @@ impl SecureIdentity for ForeignIdentity {
             .sign(purpose_request(purpose), message.to_vec())
             .map_err(|_| IdentityError::SigningFailed)?;
         Signature::from_bytes(&signature).map_err(|_| IdentityError::SigningFailed)
-    }
-
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
-        self.platform
-            .ensure_public_key(mls_request())
-            .map_err(|_| IdentityError::Unavailable)?
-            .try_into()
-            .map_err(|_| IdentityError::Unavailable)
-    }
-
-    fn sign_mls(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        self.platform
-            .sign(mls_request(), message.to_vec())
-            .map_err(|_| IdentityError::SigningFailed)?
-            .try_into()
-            .map_err(|_| IdentityError::SigningFailed)
     }
 }
 
@@ -227,17 +211,11 @@ impl FfiClient {
     }
 }
 
-fn mls_request() -> IdentityPurposeRequest {
-    IdentityPurposeRequest {
-        kind: IdentityPurposeKind::Mls,
-        group_id: Vec::new(),
-    }
-}
-
 fn purpose_request(purpose: IdentityPurpose) -> IdentityPurposeRequest {
     let (kind, group_id) = match purpose {
         IdentityPurpose::Root => (IdentityPurposeKind::Root, Vec::new()),
         IdentityPurpose::Relay => (IdentityPurposeKind::Relay, Vec::new()),
+        IdentityPurpose::Mls => (IdentityPurposeKind::Mls, Vec::new()),
         IdentityPurpose::GroupCapability(group_id) => {
             (IdentityPurposeKind::GroupCapability, group_id.to_vec())
         }

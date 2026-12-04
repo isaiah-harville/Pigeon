@@ -4,13 +4,13 @@ use core::fmt;
 
 use super::signing::{Signature, SigningPublicKey};
 
-/// The ML-DSA-65 keys a platform holds. The MLS signature key is not one of
-/// them: OpenMLS ties it to the ciphersuite, so it has its own methods on
-/// [`SecureIdentity`].
+/// The ML-DSA-65 keys a platform holds. `Mls` is the MLS leaf signature key
+/// for ciphersuite `0x0051`; it is never the root key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdentityPurpose {
     Root,
     Relay,
+    Mls,
     GroupCapability([u8; 32]),
     GroupRecovery([u8; 32]),
 }
@@ -38,7 +38,4 @@ pub trait SecureIdentity: Send + Sync {
         purpose: IdentityPurpose,
     ) -> Result<SigningPublicKey, IdentityError>;
     fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError>;
-    /// The Ed25519 MLS signature key for ciphersuite `0x0001`.
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError>;
-    fn sign_mls(&self, message: &[u8]) -> Result<[u8; 64], IdentityError>;
 }

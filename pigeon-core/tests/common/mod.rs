@@ -4,7 +4,6 @@ pub mod fixtures;
 
 use std::sync::{Arc, Mutex};
 
-use ed25519_dalek::Signer;
 use pigeon_core::{
     ClientCommand, ClientOutput, CoordinatorBinding, CoordinatorReceipt, GroupCreationConfig,
     GroupEngine, GroupId, GroupJoinMaterial, IdentityError, IdentityPurpose, PendingMutation,
@@ -17,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 pub struct TestIdentity {
     pub root: SigningKeypair,
-    pub mls: ed25519_dalek::SigningKey,
+    pub mls: SigningKeypair,
     pub capability: SigningKeypair,
     pub recovery: SigningKeypair,
 }
@@ -26,7 +25,7 @@ impl TestIdentity {
     pub fn new(byte: u8) -> Self {
         Self {
             root: SigningKeypair::from_seed(&[byte; 32]),
-            mls: ed25519_dalek::SigningKey::from_bytes(&[byte.wrapping_add(64); 32]),
+            mls: SigningKeypair::from_seed(&[byte.wrapping_add(64); 32]),
             capability: SigningKeypair::from_seed(&[byte.wrapping_add(96); 32]),
             recovery: SigningKeypair::from_seed(&[byte.wrapping_add(128); 32]),
         }
@@ -43,6 +42,7 @@ impl TestIdentity {
     fn key(&self, purpose: IdentityPurpose) -> Result<&SigningKeypair, IdentityError> {
         match purpose {
             IdentityPurpose::Root => Ok(&self.root),
+            IdentityPurpose::Mls => Ok(&self.mls),
             IdentityPurpose::GroupCapability(_) => Ok(&self.capability),
             IdentityPurpose::GroupRecovery(_) => Ok(&self.recovery),
             IdentityPurpose::Relay => Err(IdentityError::Unavailable),
@@ -61,14 +61,15 @@ impl SecureIdentity for TestIdentity {
     fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
         Ok(self.key(purpose)?.sign(message))
     }
+}
 
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
-        Ok(self.mls.verifying_key().to_bytes())
-    }
-
-    fn sign_mls(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        Ok(self.mls.sign(message).to_bytes())
-    }
+/// `member`'s keys for a group `creator` is forming.
+pub fn member_keys(
+    member: &TestIdentity,
+    creator: SigningPublicKey,
+    group_id: GroupId,
+) -> pigeon_core::GroupMemberKeys {
+    pigeon_core::GroupMemberKeys::issue(member, creator, group_id).unwrap()
 }
 
 /// A deterministic ML-DSA-65 public key standing in for an unrelated party.

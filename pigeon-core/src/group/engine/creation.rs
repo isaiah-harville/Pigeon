@@ -2,9 +2,9 @@ use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
-use super::mutation::{
-    action_actor, binding_from_credential, load_group, member_index, policy_capabilities,
-    policy_extensions, policy_from_extensions, verify_group_policy, verify_staged_roster,
+use super::mutation::{action_actor, load_group};
+use super::roster::{
+    group_policy, member_index, policy_extensions, require_own_leaf, verify_group_policy,
 };
 use super::{GroupCreationConfig, GroupEngine};
 use crate::Error;
@@ -13,8 +13,8 @@ use crate::group::{
     PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
 use crate::identity::{
-    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MlsIdentityBinding, PlatformMlsSigner,
-    SecureIdentity,
+    CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MemberId, MlsIdentityBinding, MlsLeafBinding,
+    PlatformMlsSigner, SecureIdentity, leaf_capabilities, require_ciphersuite,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
@@ -103,10 +103,7 @@ impl GroupEngine {
         let provider = storage.provider();
         let signer = PlatformMlsSigner(identity);
         let mut group = load_group(provider, self.group_id)?;
-        let credential = group.credential().map_err(|_| Error::InvalidKey)?;
-        if binding_from_credential(credential)?.root_public_key() != sender {
-            return Err(Error::InvalidSignature);
-        }
+        require_own_leaf(&group, sender)?;
         let ciphertext = group
             .create_message(provider, &signer, &plaintext)
             .map_err(|_| Error::Mls("encrypt group application"))?
@@ -144,7 +141,7 @@ impl GroupEngine {
         let processed = group
             .process_message(provider, protocol_message)
             .map_err(|_| Error::Mls("decrypt group application"))?;
-        let sender = binding_from_credential(processed.credential())?.root_public_key();
+        let sender = MemberId::from_credential(processed.credential())?;
         let ProcessedMessageContent::ApplicationMessage(application) = processed.into_content()
         else {
             return Err(Error::Mls("group input was not an application message"));
@@ -169,8 +166,9 @@ impl GroupEngine {
         materials: Vec<GroupJoinMaterial>,
     ) -> Result<(Self, Vec<u8>, Vec<u8>), Error> {
         let owner = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        let owner_keys = GroupMemberKeys::issue(identity, owner, config.group_id)?;
         let mut member_keys = Vec::with_capacity(materials.len() + 1);
-        member_keys.push(GroupMemberKeys::issue(identity, owner, config.group_id)?);
+        member_keys.push(owner_keys.clone());
         let mut key_packages = Vec::with_capacity(materials.len());
         for material in materials {
             material.verify_for_requester(
@@ -193,6 +191,7 @@ impl GroupEngine {
             config.mesh_enabled,
         )?;
         let binding = MlsIdentityBinding::create(identity)?;
+        let owner_leaf = MlsLeafBinding::new(&binding, &owner_keys)?.extensions()?;
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = MlsGroup::builder()
@@ -202,7 +201,9 @@ impl GroupEngine {
             .ciphersuite(CIPHERSUITE)
             .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .use_ratchet_tree_extension(true)
-            .with_capabilities(policy_capabilities())
+            .with_capabilities(leaf_capabilities())
+            .with_leaf_node_extensions(owner_leaf)
+            .map_err(|_| Error::Mls("set owner leaf binding"))?
             .with_group_context_extensions(policy_extensions(&policy)?)
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build(provider, &signer, binding.credential_with_key())
@@ -270,31 +271,22 @@ impl GroupEngine {
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
             return Err(Error::Serialization);
         };
+        require_ciphersuite(welcome.ciphersuite())?;
         let join_config = MlsGroupJoinConfig::builder()
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build();
         let staged =
             StagedWelcome::new_from_welcome(storage.provider(), &join_config, welcome, None)
                 .map_err(|_| Error::Mls("stage Welcome"))?;
-        let policy = policy_from_extensions(staged.group_context().extensions())?;
-        verify_staged_roster(&staged, &policy)?;
-        let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
-        let own_binding = binding_from_credential(
-            staged
-                .own_leaf_node()
-                .ok_or(Error::Mls("missing own MLS leaf"))?
-                .credential(),
-        )?;
-        if own_binding.root_public_key() != local_root {
-            return Err(Error::InvalidSignature);
-        }
-        let mls_group_id = staged.group_context().group_id().as_slice();
-        if mls_group_id != policy.group_id().as_bytes() {
-            return Err(Error::InvalidSignature);
-        }
         let group = staged
             .into_group(storage.provider())
             .map_err(|_| Error::Mls("join Welcome"))?;
+        let policy = group_policy(&group)?;
+        let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        require_own_leaf(&group, local_root)?;
+        if group.group_id().as_slice() != policy.group_id().as_bytes() {
+            return Err(Error::InvalidSignature);
+        }
         Ok(Self {
             group_id: policy.group_id(),
             policy,

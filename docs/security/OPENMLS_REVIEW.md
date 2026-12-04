@@ -2,18 +2,25 @@
 
 ## Decision
 
-Pigeon 1.4 uses the stable OpenMLS 0.9.0 crate family for RFC 9420 group
-messaging. The selected cipher suite is
-`MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`.
+Pigeon uses the stable OpenMLS 0.9.0 crate family for RFC 9420 group
+messaging. The selected cipher suite is `0x0051`,
+`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`, from
+`draft-ietf-mls-pq-ciphersuites` ([ADR 0002](../adr/0002-post-quantum-only-asymmetric-cryptography.md)).
 
 Exact production dependencies:
 
 | Crate | Version | Default features |
 | --- | --- | --- |
 | `openmls` | 0.9.0 | disabled |
-| `openmls_rust_crypto` | 0.6.0 | disabled |
-| `openmls_traits` | 0.6.0 | disabled |
-| `openmls_basic_credential` | 0.6.0 | disabled |
+| `openmls_rust_crypto` | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
+| `openmls_traits` | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
+| `openmls_basic_credential` (tests only) | 0.6.0 | disabled; `draft-ietf-mls-pq-ciphersuites` enabled |
+
+`openmls` itself does not take `draft-ietf-mls-pq-ciphersuites`. Its weak
+`openmls_sqlite_storage?/...` feature edge pulls `rusqlite` 0.37 into Cargo's
+lock resolution, which conflicts with the relay's `rusqlite`. On `openmls` the
+feature only adds the post-quantum suites to default leaf capabilities, and
+Pigeon sets leaf capabilities explicitly to `0x0051` alone.
 | `tls_codec` | 0.5.0 | disabled; `derive`, `mls`, `serde`, and `std` enabled |
 
 OpenMLS and its RustCrypto provider require Rust 1.91.0. Pigeon's development

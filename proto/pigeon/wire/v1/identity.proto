@@ -5,7 +5,7 @@ package pigeon.wire.v1;
 // Root identity, group capability, recovery, coordinator, and mailbox keys in
 // every pigeon.wire.v1 message are ML-DSA-65 public keys (FIPS 204, 1,952
 // bytes), and their signatures are ML-DSA-65 signatures (3,309 bytes) with an
-// empty context. MLS signature keys follow the MLS ciphersuite instead.
+// empty context. MLS leaf signature keys are ML-DSA-65 too (suite 0x0051).
 message IdentityBundle {
   bytes identity_key = 1;
   bytes curve_identity_key = 2;
@@ -25,6 +25,21 @@ message MlsIdentityBinding {
   bytes root_public_key = 3;
   bytes mls_public_key = 4;
   bytes signature = 5;
+}
+
+// MLS leaf node extension 0xf002. The leaf's credential is the member id,
+// SHA-384("pigeon.mls.member-id.v1" || root_public_key). binding_signature is
+// the root key's MlsIdentityBinding signature over the leaf's signature key.
+// The other fields are the member's GroupMemberKeys for this group; the member
+// identity is root_public_key, the intended creator is the group owner, and
+// the group id is the MLS group id.
+message MlsLeafBinding {
+  uint32 version = 1;
+  bytes root_public_key = 2;
+  bytes binding_signature = 3;
+  bytes capability_public_key = 4;
+  bytes recovery_public_key = 5;
+  bytes member_keys_signature = 6;
 }
 
 message ReservedKeyPackage {

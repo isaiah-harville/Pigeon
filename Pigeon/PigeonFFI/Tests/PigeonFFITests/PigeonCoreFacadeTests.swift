@@ -7,7 +7,7 @@ import XCTest
 final class PigeonCoreFacadeTests: XCTestCase {
   private final class Identity: PlatformIdentity, @unchecked Sendable {
     private let key = try! MLDSA65.PrivateKey()
-    private let mls = Curve25519.Signing.PrivateKey()
+    private let mls = try! MLDSA65.PrivateKey()
 
     func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
       if purpose.kind == .mls { return mls.publicKey.rawRepresentation }

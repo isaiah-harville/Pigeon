@@ -2261,7 +2261,6 @@ dependencies = [
 name = "pigeon-core"
 version = "0.2.3"
 dependencies = [
- "ed25519-dalek",
  "getrandom 0.2.17",
  "ml-dsa",
  "openmls",
@@ -2284,7 +2283,6 @@ dependencies = [
 name = "pigeon-ffi"
 version = "0.2.0"
 dependencies = [
- "ed25519-dalek",
  "pigeon-core",
  "pigeon-mesh",
  "prost",

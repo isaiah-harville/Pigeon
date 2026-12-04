@@ -55,6 +55,7 @@ final class CoreIdentityProviderTests: XCTestCase {
 
   func testScopedKeyCleanupSelectsOnlyCorePurposeKeys() {
     XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount("identity.mls.ed25519.private"))
+    XCTAssertTrue(CoreIdentityProvider.isScopedIdentityAccount("identity.mls.mldsa65.seed"))
     XCTAssertTrue(
       CoreIdentityProvider.isScopedIdentityAccount(
         "identity.group.abcdef.capability.ed25519.private"))
@@ -101,7 +102,8 @@ final class CoreIdentityProviderTests: XCTestCase {
     XCTAssertEqual(rootKey, try root.postQuantumPublicKey())
     XCTAssertEqual(rootKey.count, 1952)
     XCTAssertEqual(relayKey, rootKey)
-    XCTAssertEqual(mlsKey.count, 32)
+    XCTAssertEqual(mlsKey.count, 1952)
+    XCTAssertNotEqual(mlsKey, rootKey)
     XCTAssertEqual(capabilityA.count, 1952)
     XCTAssertEqual(recoveryA.count, 1952)
     XCTAssertNotEqual(capabilityA, capabilityB)
@@ -128,7 +130,7 @@ final class CoreIdentityProviderTests: XCTestCase {
     _ = try provider.ensurePublicKey(purpose: request(.groupRecovery, group: 2))
 
     XCTAssertEqual(
-      factory.store(account: "identity.mls.ed25519.private")?.accessibility,
+      factory.store(account: "identity.mls.mldsa65.seed")?.accessibility,
       .whenUnlocked)
     let group = String(repeating: "02", count: 32)
     XCTAssertEqual(
@@ -200,7 +202,29 @@ final class CoreIdentityProviderTests: XCTestCase {
       XCTAssertThrowsError(try provider.sign(purpose: request(kind), message: Data([1])))
     }
     XCTAssertEqual(root.identitySeed, classicalSeed)
-    XCTAssertEqual(try provider.ensurePublicKey(purpose: request(.mls)).count, 32)
+    XCTAssertEqual(try provider.ensurePublicKey(purpose: request(.mls)).count, 1952)
+  }
+
+  func testLegacyEd25519MLSSeedIsLeftInPlaceAndNotReadAsMLDSA() throws {
+    let root = try IdentityManager(
+      store: InMemoryKeyStore(seed: Data(repeating: 14, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 15, count: 32)))
+    let factory = MemoryScopedKeyStoreFactory()
+    let legacySeed = Curve25519.Signing.PrivateKey().rawRepresentation
+    let legacy = factory.makeStore(account: "identity.mls.ed25519.private")
+    try legacy.set(legacySeed, accessibility: .whenUnlocked)
+    let provider = CoreIdentityProvider(rootIdentity: root, storeFactory: factory)
+
+    let key = try provider.ensurePublicKey(purpose: request(.mls))
+    let message = Data("pigeon.test.mls".utf8)
+    let signature = try provider.sign(purpose: request(.mls), message: message)
+
+    XCTAssertEqual(key.count, 1952)
+    XCTAssertTrue(
+      try MLDSA65.PublicKey(rawRepresentation: key).isValidSignature(signature, for: message))
+    XCTAssertEqual(try legacy.get(), legacySeed)
+    let stored = try XCTUnwrap(factory.store(account: "identity.mls.mldsa65.seed")?.data)
+    XCTAssertNotEqual(stored, legacySeed)
   }
 
   func testLegacyEd25519GroupSeedIsLeftInPlaceAndNotReadAsMLDSA() throws {

@@ -1,7 +1,7 @@
 //  Platform-backed identity implementation for pigeon-core. Private keys stay
 //  in ThisDeviceOnly Keychain slots and only public-key/sign operations cross
-//  the FFI boundary. Root, relay, group capability, and group recovery keys
-//  are ML-DSA-65; the MLS key stays Ed25519 for ciphersuite 0x0001.
+//  the FFI boundary. Root, relay, MLS (ciphersuite 0x0051), group capability,
+//  and group recovery keys are all ML-DSA-65.
 
 import CryptoKit
 import Foundation
@@ -19,10 +19,13 @@ private struct KeychainIdentityKeyStoreFactory: IdentityKeyStoreFactory {
 }
 
 final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
-  private static let mlsAccount = "identity.mls.ed25519.private"
+  private static let mlsAccount = "identity.mls.mldsa65.seed"
+  /// The Ed25519 MLS seed from ciphersuite 0x0001. Never read; it is still a
+  /// scoped account so a reset or identity move handles it like the others.
+  private static let legacyMLSAccount = "identity.mls.ed25519.private"
 
   static func isScopedIdentityAccount(_ account: String) -> Bool {
-    account == mlsAccount
+    account == mlsAccount || account == legacyMLSAccount
       || (account.hasPrefix("identity.group.")
         && (account.hasSuffix(".capability.ed25519.private")
           || account.hasSuffix(".recovery.ed25519.private")
@@ -73,7 +76,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
   private let rootIdentity: IdentityManager
   private let storeFactory: any IdentityKeyStoreFactory
   private let lock = NSLock()
-  private var mlsKey: Curve25519.Signing.PrivateKey?
+  private var mlsKey: MLDSA65.PrivateKey?
   private var groupKeys: [String: MLDSA65.PrivateKey] = [:]
 
   convenience init(rootIdentity: IdentityManager) {
@@ -105,7 +108,13 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
       return try rootOperation { try rootIdentity.postQuantumSign(message) }
     case .mls:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
-      return try mlsSigningKey().signature(for: message)
+      do {
+        return try mlsSigningKey().signature(for: message)
+      } catch let error as PlatformError {
+        throw error
+      } catch {
+        throw PlatformError.SigningFailed
+      }
     case .groupCapability, .groupRecovery:
       let key = try groupKey(for: purpose)
       do {
@@ -124,7 +133,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     lock.withLock {
       if mlsKey == nil {
         mlsKey = storedSeed(account: Self.mlsAccount).flatMap { seed in
-          try? Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+          try? MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
         }
       }
       for groupID in groupIDs where groupID.count == 32 {
@@ -156,15 +165,15 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     }
   }
 
-  private func mlsSigningKey() throws -> Curve25519.Signing.PrivateKey {
+  private func mlsSigningKey() throws -> MLDSA65.PrivateKey {
     try lock.withLock {
       if let mlsKey { return mlsKey }
       let key = try loadOrGenerate(
         account: Self.mlsAccount,
-        decode: { try Curve25519.Signing.PrivateKey(rawRepresentation: $0) },
+        decode: { try MLDSA65.PrivateKey(seedRepresentation: $0, publicKey: nil) },
         generate: {
-          let key = Curve25519.Signing.PrivateKey()
-          return (key, key.rawRepresentation)
+          let key = try MLDSA65.PrivateKey()
+          return (key, key.seedRepresentation)
         })
       mlsKey = key
       return key
@@ -189,9 +198,9 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     }
   }
 
-  /// Reads the 32-byte seed in `account`, or creates and stores one. Ed25519
-  /// and ML-DSA-65 seeds are both 32 bytes, so each account name fixes its
-  /// algorithm and one is never read as the other.
+  /// Reads the 32-byte ML-DSA-65 seed in `account`, or creates and stores one.
+  /// Legacy Ed25519 seeds are also 32 bytes, so each account name fixes its
+  /// algorithm and a legacy account is never read here.
   private func loadOrGenerate<Key>(
     account: String,
     decode: (Data) throws -> Key,

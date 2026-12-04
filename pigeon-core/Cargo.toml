@@ -3,7 +3,7 @@ name = "pigeon-core"
 version = "0.2.3"
 edition = "2024"
 rust-version.workspace = true
-description = "Pigeon's end-to-end-encrypted messaging core (Olm via vodozemac, MLS for groups), with an ML-DSA-65 identity binding over Olm's Curve25519 identity key."
+description = "Pigeon's end-to-end-encrypted messaging core (Olm via vodozemac, MLS suite 0x0051 for groups), with an ML-DSA-65 identity binding over Olm's Curve25519 identity key."
 license = "AGPL-3.0-only"
 repository = "https://github.com/isaiah-harville/Pigeon"
 readme = "README.md"
@@ -28,10 +28,11 @@ zeroize.workspace = true
 getrandom.workspace = true
 # RFC 9420 group messaging. Keep the complete crate family exact so a routine
 # dependency resolution cannot silently change Pigeon's cryptographic protocol
-# implementation. Draft, debug, and test-only OpenMLS features stay disabled.
+# implementation. The only draft feature enabled is the post-quantum
+# ciphersuites (ADR 0002); debug and test-only OpenMLS features stay disabled.
 openmls = { version = "=0.9.0", default-features = false }
-openmls_rust_crypto = { version = "=0.6.0", default-features = false }
-openmls_traits = { version = "=0.6.0", default-features = false }
+openmls_rust_crypto = { version = "=0.6.0", default-features = false, features = ["draft-ietf-mls-pq-ciphersuites"] }
+openmls_traits = { version = "=0.6.0", default-features = false, features = ["draft-ietf-mls-pq-ciphersuites"] }
 tls_codec = { version = "=0.5.0", default-features = false, features = ["derive", "mls", "serde", "std"] }
 
 [build-dependencies]
@@ -39,9 +40,7 @@ prost-build = "0.14"
 protoc-bin-vendored = "3"
 
 [dev-dependencies]
-openmls_basic_credential = { version = "=0.6.0", default-features = false }
-# Test signer for the MLS ciphersuite 0x0001 key only; it leaves with that suite.
-ed25519-dalek.workspace = true
+openmls_basic_credential = { version = "=0.6.0", default-features = false, features = ["draft-ietf-mls-pq-ciphersuites"] }
 
 [lints]
 workspace = true

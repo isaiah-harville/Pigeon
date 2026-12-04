@@ -32,6 +32,9 @@ pub enum Error {
     FutureEpochBufferFull,
     /// A versioned cross-language object is not supported by this core.
     UnsupportedVersion { kind: &'static str, version: u32 },
+    /// An MLS KeyPackage, Welcome, or group is on a ciphersuite other than
+    /// `0x0051`.
+    UnsupportedCiphersuite(u16),
     /// Durable checkpoint replacement failed.
     Persistence(StorageError),
     /// The platform secure-identity operation failed.
@@ -62,6 +65,10 @@ impl fmt::Display for Error {
             Error::UnsupportedVersion { kind, version } => {
                 write!(f, "unsupported {kind} version {version}")
             }
+            Error::UnsupportedCiphersuite(suite) => write!(
+                f,
+                "MLS ciphersuite 0x{suite:04x} is not supported; Pigeon groups use 0x0051"
+            ),
             Error::Persistence(error) => write!(f, "checkpoint persistence failed: {error}"),
             Error::Identity(error) => write!(f, "secure identity failed: {error}"),
             Error::GroupPolicy(error) => write!(f, "{error}"),

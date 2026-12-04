@@ -103,14 +103,6 @@ impl SecureIdentity for CliIdentity {
             _ => Err(IdentityError::Unavailable),
         }
     }
-
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
-        Err(IdentityError::Unavailable)
-    }
-
-    fn sign_mls(&self, _message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        Err(IdentityError::Unavailable)
-    }
 }
 
 /// Seals the core checkpoint (Olm account, sessions, pending effects) in the

@@ -298,9 +298,9 @@ fn deterministic_policy_vectors_are_stable() {
     assert_eq!(
         hashes,
         [
-            "f1965dbbc55fe652505cde2afdec350509cc3c54b70abb342e5cc3670ab6713e",
-            "5f39e9a756b49e4cd4cd1991de3b237f707dd8d76782e15c0374c7dbf581c073",
-            "c255a041ede5595c73379dd40d0813e2b29b4e0c4057f0f87d8a6e3f0e2ec39c",
+            "b5707d0e31820fb65271494022aaa6da75263915332c850ab8974e41348f6ea8",
+            "e2a3cf016006ffefbd715a3ff69898b40988bcf99bed56672954bf3edb44107a",
+            "493ed06ff087915f215130c2fdc13178e7e38bca489b294c422d7e61012e0a6a",
         ]
     );
 }

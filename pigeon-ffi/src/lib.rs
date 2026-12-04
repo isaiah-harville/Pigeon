@@ -76,7 +76,9 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::Serialization => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
             CoreError::FutureEpochBufferFull => PigeonError::ResourceLimit,
-            CoreError::UnsupportedVersion { .. } => PigeonError::UnsupportedVersion,
+            CoreError::UnsupportedVersion { .. } | CoreError::UnsupportedCiphersuite(_) => {
+                PigeonError::UnsupportedVersion
+            }
             CoreError::Persistence(_) => PigeonError::Persistence,
             CoreError::Identity(_) => PigeonError::Identity,
             CoreError::SessionCreation(_) => PigeonError::SessionCreation,

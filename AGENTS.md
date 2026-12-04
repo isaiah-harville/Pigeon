@@ -189,6 +189,10 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 - Preserve Swift 6 concurrency assumptions. Add `Sendable` only when the type
   really is safe to move across isolation boundaries.
 - Keep wire encodings deterministic and documented.
+- `pigeon-core/src/storage/openmls_codec.rs` is deliberately hand-rolled: it
+  stores OpenMLS's JSON values compactly, and no maintained crate does that
+  with length independent of the secret bytes. See
+  [ADR 0003](docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
 - Avoid broad refactors while changing cryptographic or identity code.
 - Use `rg` for search and read nearby code before editing.
 

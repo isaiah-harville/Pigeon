@@ -3,15 +3,16 @@ use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
 use super::GroupEngine;
+use super::roster::{
+    credential_member, indexed_member, insert_leaf, leaf_bindings, policy_extensions,
+    policy_from_context, require_own_leaf, verify_group_policy,
+};
 use crate::Error;
 use crate::group::{
     GroupAction, GroupId, GroupMutationCandidate, PendingMutation, PigeonGroupPolicy, PolicyEvent,
     RecoveryCertificate,
 };
-use crate::identity::{
-    MlsIdentityBinding, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, SecureIdentity,
-    SigningPublicKey,
-};
+use crate::identity::{MemberId, PlatformMlsSigner, SecureIdentity, SigningPublicKey};
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
 
@@ -67,11 +68,7 @@ impl GroupEngine {
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        let own_binding =
-            binding_from_credential(group.credential().map_err(|_| Error::InvalidKey)?)?;
-        if own_binding.root_public_key() != actor {
-            return Err(Error::InvalidSignature);
-        }
+        require_own_leaf(&group, actor)?;
         let own_index = group.own_leaf_index();
         let (proposal, _) = group
             .propose_remove_member(provider, &signer, own_index)
@@ -105,7 +102,7 @@ impl GroupEngine {
         if group.has_pending_proposals() {
             return Err(Error::Mls("unrelated proposal already pending"));
         }
-        if queue_self_remove(&mut group, provider, proposal)? != departing {
+        if queue_self_remove(&mut group, provider, proposal, &self.policy)? != departing {
             return Err(Error::InvalidSignature);
         }
         let (candidate, event) = self.policy.apply(&action)?;
@@ -200,7 +197,7 @@ impl GroupEngine {
                 .clear_pending_proposals(provider.storage())
                 .map_err(|_| Error::Mls("clear non-canonical proposals"))?;
             for proposal in candidate.proposals() {
-                queue_self_remove(&mut group, provider, proposal)?;
+                queue_self_remove(&mut group, provider, proposal, &self.policy)?;
             }
         }
 
@@ -212,14 +209,20 @@ impl GroupEngine {
         let processed = group
             .process_message(provider, protocol_message)
             .map_err(|_| Error::Mls("authenticate canonical commit"))?;
-        let actor = binding_from_credential(processed.credential())?.root_public_key();
+        let actor = credential_member(&self.policy, processed.credential())?;
         let ProcessedMessageContent::StagedCommitMessage(staged) = processed.into_content() else {
             return Err(Error::Mls("canonical message was not a commit"));
         };
-        let candidate = policy_from_extensions(staged.group_context().extensions())?;
+        let mut bindings = leaf_bindings(&group)?;
+        for add in staged.add_proposals() {
+            insert_leaf(&mut bindings, add.add_proposal().key_package().leaf_node())?;
+        }
+        let candidate = policy_from_context(staged.group_context().extensions(), &bindings)?;
         let event = if let Some((certificate, _)) = recovery {
             self.policy.recover(&candidate, actor, certificate)?
-        } else if let Some(departing) = authenticated_self_remove(&group, &staged, actor)? {
+        } else if let Some(departing) =
+            authenticated_self_remove(&group, &self.policy, &staged, actor)?
+        {
             self.policy.authenticate_action(
                 &candidate,
                 &GroupAction::Leave {
@@ -230,7 +233,7 @@ impl GroupEngine {
         } else {
             self.policy.authenticate_candidate(&candidate, actor)?
         };
-        validate_membership_proposals(&group, &staged, &event)?;
+        validate_membership_proposals(&group, &self.policy, &staged, &event)?;
         group
             .merge_staged_commit(provider, *staged)
             .map_err(|_| Error::Mls("merge remote canonical commit"))?;
@@ -253,108 +256,9 @@ impl GroupEngine {
     }
 }
 
-pub(super) fn policy_capabilities() -> Capabilities {
-    Capabilities::builder()
-        .extensions(vec![ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)])
-        .credentials(vec![CredentialType::Basic])
-        .build()
-}
-
-pub(super) fn policy_extensions(
-    policy: &PigeonGroupPolicy,
-) -> Result<Extensions<GroupContext>, Error> {
-    Extensions::try_from(vec![
-        Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
-            &[ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)],
-            &[],
-            &[CredentialType::Basic],
-        )),
-        Extension::Unknown(POLICY_EXTENSION_TYPE_ID, UnknownExtension(policy.encode())),
-    ])
-    .map_err(|_| Error::Serialization)
-}
-
-pub(super) fn policy_from_extensions(
-    extensions: &Extensions<GroupContext>,
-) -> Result<PigeonGroupPolicy, Error> {
-    let extension = extensions
-        .unknown(POLICY_EXTENSION_TYPE_ID)
-        .ok_or(Error::InvalidSignature)?;
-    PigeonGroupPolicy::decode(&extension.0).map_err(Error::from)
-}
-
-pub(super) fn binding_from_credential(
-    credential: &Credential,
-) -> Result<MlsIdentityBinding, Error> {
-    if credential.credential_type() != CredentialType::Basic {
-        return Err(Error::InvalidKey);
-    }
-    MlsIdentityBinding::decode_credential(credential.serialized_content())
-}
-
-pub(super) fn verify_staged_roster(
-    staged: &StagedWelcome,
-    policy: &PigeonGroupPolicy,
-) -> Result<(), Error> {
-    let mut roots = staged
-        .members()
-        .map(|member| {
-            binding_from_credential(&member.credential).map(|binding| binding.root_public_key())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    roots.sort_unstable();
-    if roots != policy.members() {
-        return Err(Error::InvalidSignature);
-    }
-    Ok(())
-}
-
-pub(super) fn verify_group_policy(
-    group: &MlsGroup,
-    policy: &PigeonGroupPolicy,
-) -> Result<(), Error> {
-    if policy_from_extensions(group.extensions())? != *policy {
-        return Err(Error::InvalidSignature);
-    }
-    let mut roots = group
-        .members()
-        .map(|member| {
-            binding_from_credential(&member.credential).map(|binding| binding.root_public_key())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    roots.sort_unstable();
-    if roots != policy.members() {
-        return Err(Error::InvalidSignature);
-    }
-    Ok(())
-}
-
-pub(super) fn member_index(
-    group: &MlsGroup,
-    identity: SigningPublicKey,
-) -> Result<LeafNodeIndex, Error> {
-    group
-        .members()
-        .find_map(|member| {
-            binding_from_credential(&member.credential)
-                .ok()
-                .filter(|binding| binding.root_public_key() == identity)
-                .map(|_| member.index)
-        })
-        .ok_or(Error::InvalidKey)
-}
-
-fn member_identity(group: &MlsGroup, index: LeafNodeIndex) -> Result<SigningPublicKey, Error> {
-    group
-        .members()
-        .find(|member| member.index == index)
-        .ok_or(Error::InvalidKey)
-        .and_then(|member| binding_from_credential(&member.credential))
-        .map(|binding| binding.root_public_key())
-}
-
 fn authenticated_self_remove(
     group: &MlsGroup,
+    policy: &PigeonGroupPolicy,
     staged: &StagedCommit,
     committer: SigningPublicKey,
 ) -> Result<Option<SigningPublicKey>, Error> {
@@ -365,16 +269,17 @@ fn authenticated_self_remove(
     if removals.next().is_some() {
         return Err(Error::InvalidSignature);
     }
-    let removed = member_identity(group, removal.remove_proposal().removed())?;
+    let removed = indexed_member(group, policy, removal.remove_proposal().removed())?;
     let Sender::Member(sender_index) = removal.sender() else {
         return Ok(None);
     };
-    let proposer = member_identity(group, *sender_index)?;
+    let proposer = indexed_member(group, policy, *sender_index)?;
     Ok((proposer == removed && proposer != committer).then_some(removed))
 }
 
 fn validate_membership_proposals(
     group: &MlsGroup,
+    policy: &PigeonGroupPolicy,
     staged: &StagedCommit,
     event: &PolicyEvent,
 ) -> Result<(), Error> {
@@ -386,14 +291,14 @@ fn validate_membership_proposals(
             if adds.len() != 1 || !removals.is_empty() {
                 return Err(Error::InvalidSignature);
             }
-            let binding = binding_from_credential(
+            let added = MemberId::from_credential(
                 adds[0]
                     .add_proposal()
                     .key_package()
                     .leaf_node()
                     .credential(),
             )?;
-            if binding.root_public_key() != subject {
+            if added != MemberId::of(&subject) {
                 return Err(Error::InvalidSignature);
             }
         }
@@ -402,7 +307,8 @@ fn validate_membership_proposals(
             let subject = event.subject.ok_or(Error::InvalidSignature)?;
             if !adds.is_empty()
                 || removals.len() != 1
-                || member_identity(group, removals[0].remove_proposal().removed())? != subject
+                || indexed_member(group, policy, removals[0].remove_proposal().removed())?
+                    != subject
             {
                 return Err(Error::InvalidSignature);
             }
@@ -417,6 +323,7 @@ fn queue_self_remove(
     group: &mut MlsGroup,
     provider: &impl OpenMlsProvider,
     proposal: &[u8],
+    policy: &PigeonGroupPolicy,
 ) -> Result<SigningPublicKey, Error> {
     let message =
         MlsMessageIn::tls_deserialize_exact(proposal).map_err(|_| Error::Serialization)?;
@@ -426,14 +333,14 @@ fn queue_self_remove(
     let processed = group
         .process_message(provider, protocol_message)
         .map_err(|_| Error::Mls("authenticate self-remove proposal"))?;
-    let proposer = binding_from_credential(processed.credential())?.root_public_key();
+    let proposer = credential_member(policy, processed.credential())?;
     let ProcessedMessageContent::ProposalMessage(queued) = processed.into_content() else {
         return Err(Error::Mls("leave input was not a proposal"));
     };
     let Proposal::Remove(remove) = queued.proposal() else {
         return Err(Error::Mls("leave input was not a remove proposal"));
     };
-    if remove.removed() != member_index(group, proposer)?
+    if remove.removed() != super::roster::member_index(group, proposer)?
         || !matches!(queued.sender(), Sender::Member(index) if *index == remove.removed())
     {
         return Err(Error::InvalidSignature);

@@ -27,12 +27,4 @@ impl SecureIdentity for RootOnlyIdentity {
         assert_eq!(purpose, IdentityPurpose::Root);
         Ok(self.0.sign(message))
     }
-
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
-        Err(IdentityError::Unavailable)
-    }
-
-    fn sign_mls(&self, _message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        Err(IdentityError::Unavailable)
-    }
 }
