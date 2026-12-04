@@ -331,7 +331,13 @@ history before acknowledging them to the core. This ordering prevents a crash
 from reusing an MLS state or losing the sender's local message projection.
 
 Membership is mutable and capped at 128. An owner can create a group alone and
-add members later. The immutable
+add members later. When the Welcomes for every invitee do not fit the
+16 MiB pending-effect budget of one transaction, the creation commit adds the
+largest batch that fits, and the owner's core adds each remaining invitee with
+its own policy-checked commit once the host has acknowledged the previous
+Welcome. The remaining invitees and their already verified join material are
+kept in the owner's sealed checkpoint and shown in the group snapshot. The
+immutable
 owner identity is always an admin and cannot be removed or demoted. Authenticated
 policy commits enforce admin membership changes, owner-only name/relay/mesh
 changes, member leave, and owner dissolve. Dissolution is terminal: after the

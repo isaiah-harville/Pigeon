@@ -139,6 +139,10 @@ extension GroupSettingsView {
           Text(group.name).font(.title3.weight(.semibold))
           Text("\(group.memberIdentities.count) members · MLS epoch \(group.epoch)")
             .font(.footnote).foregroundStyle(.secondary)
+          if !group.pendingInviteeIdentities.isEmpty {
+            Text("Adding \(group.pendingInviteeIdentities.count) more…")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
         }
       }
     }

@@ -1,6 +1,7 @@
 mod checkpoint;
 mod execution;
 mod group_creation;
+mod group_invitation;
 mod group_invite;
 mod group_messaging;
 mod group_policy;

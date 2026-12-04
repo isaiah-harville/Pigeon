@@ -455,6 +455,7 @@ extension PigeonCoreFacadeTests {
     group.capabilityID = Data([10])
     group.coordinatorPublicKey = Data([9])
     group.coordinatorSequence = 11
+    group.pendingInviteeIdentities = [Data([12])]
     var snapshot = Pigeon_Wire_V1_ClientSnapshot()
     snapshot.checkpointGeneration = 10
     snapshot.groups = [group]
@@ -473,7 +474,8 @@ extension PigeonCoreFacadeTests {
             relayURL: "https://relay.example", coordinationID: Data([5]),
             meshEnabled: true, epoch: 6, policyRevision: 7, dissolved: false,
             capabilityPublicKey: Data([8]), capabilityID: Data([10]),
-            coordinatorPublicKey: Data([9]), coordinatorSequence: 11)
+            coordinatorPublicKey: Data([9]), coordinatorSequence: 11,
+            pendingInviteeIdentities: [Data([12])])
         ]))
   }
 }

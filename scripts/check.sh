@@ -33,6 +33,8 @@ step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
+step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored \
+  creating_a_full_group_adds_every_invitee_and_delivers_every_welcome
 step sh scripts/check-file-length.sh
 
 if [[ "$all" == true ]]; then

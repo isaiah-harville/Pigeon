@@ -48,6 +48,7 @@ extension PigeonGroupState {
       capabilityID: proto.capabilityID,
       coordinatorPublicKey: proto.coordinatorPublicKey,
       coordinatorSequence: proto.coordinatorSequence,
-      localLeavePending: proto.localLeavePending)
+      localLeavePending: proto.localLeavePending,
+      pendingInviteeIdentities: proto.pendingInviteeIdentities)
   }
 }

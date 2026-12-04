@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+// Creator-side checkpoint state for adding members to a group: invitations
+// waiting for join material and invitees waiting for their own commit.
+
+message PendingGroupCreation {
+  string command_id = 1;
+  string name = 2;
+  repeated bytes member_identities = 3;
+  string relay_url = 4;
+  bool mesh_enabled = 5;
+  repeated bytes join_materials = 6;
+  repeated string join_request_ids = 7;
+  bytes coordinator_public_key = 8;
+  bytes group_id = 9;
+  bytes coordination_id = 10;
+}
+
+// Invitees of a created group whose Welcomes did not fit the creation
+// transaction's effect budget. The creator adds them one commit at a time.
+message PendingGroupInvitation {
+  bytes group_id = 1;
+  // In the order they are added. Each join material was verified when it
+  // arrived for the group's creation.
+  repeated PendingGroupInvitee invitees = 2;
+  // Outbound items of the previous batch. The next invitee is added only
+  // after the host has acknowledged every one of them.
+  repeated string unreleased_item_ids = 3;
+}
+
+message PendingGroupInvitee {
+  bytes identity = 1;
+  bytes join_material = 2;
+}
+
+message PendingGroupAddition {
+  string request_id = 1;
+  bytes group_id = 2;
+  bytes member_identity = 3;
+}
