@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Group relay connections (protocol 9 on `/group/ws`), ported from the app's
+//! `GroupRelayTransport`. Every cryptographic step stays in `pigeon-core`.
+//!
+//! * **Which connections:** after every core change, [`plan::plan`] decides
+//!   from the snapshot which connections should exist and what each delivers.
+//!   A group gets one connection per coordination id while it is active or has
+//!   pending relay items. A registration for a new coordination id signed over
+//!   one of this device's capability keys opens the connection that moves the
+//!   group there.
+//! * **One session:** hello; a queued registration first, with proof-of-work
+//!   admission when the relay asks ([`admission`]); then the capability
+//!   challenge, signed by the core; then one request at a time.
+//! * **Delivery:** an item is acknowledged to the core only after the relay
+//!   stored it. Entries are applied to the core one by one, and the relay
+//!   cursor advances past them only after all of them were applied, so a crash
+//!   or failure fetches them again from the relay's cursor.
+//!
+//! Coordinator and Welcome drop items keep a group's connection open but are
+//! not sent here yet.
+
+mod admission;
+mod connection;
+pub(crate) mod plan;
+mod session;
+#[cfg(test)]
+mod tests;
+pub mod wire;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use rustls::ClientConfig;
+use tokio::sync::{mpsc, Notify};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
+use crate::client::Client;
+use crate::relay::{Update, OUTBOX_SWEEP};
+use connection::Connection;
+use plan::{Effect, Target};
+
+/// What a reconcile sends a running connection: the group's target when the
+/// connection was kept, and every effect the core holds for it.
+struct Reconciled {
+    target: Option<Target>,
+    effects: Vec<Effect>,
+}
+
+struct Handle {
+    target: Target,
+    syncs: mpsc::UnboundedSender<Reconciled>,
+    task: JoinHandle<()>,
+}
+
+/// What a connection's session needs from outside it.
+#[derive(Clone)]
+struct Shared {
+    client: Arc<Mutex<Client>>,
+    updates: mpsc::UnboundedSender<Update>,
+    tls: Arc<ClientConfig>,
+    /// Wakes the reconcile loop after a session changed the core.
+    changed: Arc<Notify>,
+    /// Wakes the 1:1 outbox, which may have new items after a group change.
+    outbox: Arc<Notify>,
+}
+
+impl Shared {
+    fn core_changed(&self) {
+        self.changed.notify_one();
+        self.outbox.notify_one();
+    }
+
+    fn status(&self, message: String) {
+        let _ = self.updates.send(Update::Status(message));
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct GroupRelays {
+    shared: Shared,
+    connections: Arc<Mutex<HashMap<[u8; 32], Handle>>>,
+}
+
+impl GroupRelays {
+    pub(crate) fn new(
+        client: Arc<Mutex<Client>>,
+        updates: mpsc::UnboundedSender<Update>,
+        tls: Arc<ClientConfig>,
+        outbox: Arc<Notify>,
+    ) -> Self {
+        Self {
+            shared: Shared {
+                client,
+                updates,
+                tls,
+                changed: Arc::new(Notify::new()),
+                outbox,
+            },
+            connections: Arc::default(),
+        }
+    }
+
+    /// Starts reconciling connections with the core, now and after every
+    /// [`GroupRelays::kick`].
+    pub(crate) fn start(&self) {
+        let relays = self.clone();
+        tokio::spawn(async move {
+            loop {
+                relays.reconcile();
+                let _ = timeout(OUTBOX_SWEEP, relays.shared.changed.notified()).await;
+            }
+        });
+    }
+
+    pub(crate) fn kick(&self) {
+        self.shared.changed.notify_one();
+    }
+
+    fn reconcile(&self) {
+        let view = match self.shared.client.lock().unwrap().group_relay_view() {
+            Ok(view) => view,
+            Err(error) => {
+                self.shared
+                    .status(format!("group relays unavailable: {error}"));
+                return;
+            }
+        };
+        let mut connections = self.connections.lock().unwrap();
+        let open: HashMap<_, _> = connections
+            .iter()
+            .map(|(id, handle)| (*id, handle.target.clone()))
+            .collect();
+        let plan = plan::plan(&view, &open);
+        for id in &plan.close {
+            if let Some(handle) = connections.remove(id) {
+                handle.task.abort();
+            }
+        }
+        let mut kept = HashMap::new();
+        for target in plan.keep {
+            if let Some(handle) = connections.get_mut(&target.coordination_id) {
+                handle.target = target.clone();
+            }
+            kept.insert(target.coordination_id, target);
+        }
+        for opening in plan.open {
+            let (syncs, receiver) = mpsc::unbounded_channel();
+            let id = opening.target.coordination_id;
+            let connection =
+                Connection::new(opening.target.clone(), opening.confirms_authorization);
+            let task = tokio::spawn(session::supervise(
+                connection,
+                receiver,
+                self.shared.clone(),
+            ));
+            connections.insert(
+                id,
+                Handle {
+                    target: opening.target,
+                    syncs,
+                    task,
+                },
+            );
+        }
+        for (id, effects) in plan.effects {
+            if let Some(handle) = connections.get(&id) {
+                let _ = handle.syncs.send(Reconciled {
+                    target: kept.remove(&id),
+                    effects,
+                });
+            }
+        }
+    }
+}

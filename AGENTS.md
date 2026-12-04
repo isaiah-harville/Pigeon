@@ -137,8 +137,9 @@ and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, and the acked event stream over
 `pigeon-core`), `event.rs` (the events a host receives), `directory.rs` (the
 sealed contact directory), `route/` (the pure routing table), `relay/` (the
-relay hub and typed mailbox frames), `tls.rs` (the post-quantum rustls
-provider). Behavioral tests live in each module.
+relay hub and typed mailbox frames), `group_relay/` (group relay protocol 9
+connections: which to open, admission work, and one session's state), `tls.rs`
+(the post-quantum rustls provider). Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `history.rs` (message history: records each
@@ -147,7 +148,8 @@ event, seals, then acks), `connect.rs` (starting the hub, flushing the outbox).
 `pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
-(take an envelope without acking it, or find a mailbox empty). Scenarios live in `pigeon-e2e/tests/`.
+(take an envelope without acking it, or find a mailbox empty), `group.rs` (a group
+created through the core, with the harness carrying the Welcome drop). Scenarios live in `pigeon-e2e/tests/`.
 
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
@@ -275,7 +277,8 @@ property or a model to make it pass.
 `pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, delivery receipts,
 redelivery after a crash, a relay restart with deposits in flight, peers on
 different relays, a card with two relays while one is down, a user moving
-relays, and the classical-only TLS hint).
+relays, the classical-only TLS hint, three peers messaging in a group over
+the group relay, and a group message sent while the relay is down).
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's

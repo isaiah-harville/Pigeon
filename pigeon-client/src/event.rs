@@ -48,6 +48,14 @@ pub enum EventBody {
         by: ContactRef,
         acceptance_id: String,
     },
+    /// A text in a group. `from` is the sender's member id, hex. Group
+    /// membership has no names yet, so a host shows the id or its own label.
+    GroupMessage {
+        group_id: String,
+        from: String,
+        message_id: String,
+        text: String,
+    },
     /// A reaction, a screenshot notice, or a shared relay, as one line of text.
     Activity {
         from: ContactRef,

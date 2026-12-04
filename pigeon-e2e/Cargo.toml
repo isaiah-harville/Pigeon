@@ -9,7 +9,11 @@ repository = "https://github.com/isaiah-harville/Pigeon"
 publish = false
 
 [dependencies]
-pigeon-client = { version = "=0.1.1", path = "../pigeon-client" }
+pigeon-client = { version = "=0.1.1", path = "../pigeon-client", features = ["harness"] }
+# Group creation runs through the core directly until the client has a
+# groups API.
+pigeon-core = { version = "=0.2.4", path = "../pigeon-core" }
+prost.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 futures-util.workspace = true

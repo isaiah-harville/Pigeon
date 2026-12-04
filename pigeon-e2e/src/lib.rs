@@ -9,6 +9,7 @@
 //! relay and uv. `scripts/e2e.sh` builds the relay and runs them.
 
 mod ca;
+pub mod group;
 mod peer;
 mod probe;
 mod process;

@@ -148,6 +148,8 @@ impl History {
                 from,
                 HistoryEntry::system(activity_id.clone(), false, text.clone()),
             ),
+            // The terminal client has no group chats.
+            EventBody::GroupMessage { .. } => false,
         }
     }
 
