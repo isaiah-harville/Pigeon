@@ -339,13 +339,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-11. Message requests and blocking
 
-- [ ] Depends on: C-5
-- [ ] Edits: `accept_request`, `decline_request`, `block`, `unblock`, request events
-- [ ] Builds: the core's request, block, and unblock commands as API
-- [ ] Result: a host can let users block strangers and keep them blocked
-- [ ] Unit: a blocked member's KeyPackage opens no chat; unblock followed by a fresh KeyPackage opens one; the 50-request cap reports a clear error
-- [ ] Live: harness scenario: Mallory sends a request; Bob blocks; Mallory sends again. Pass: Bob gets no event, and Mallory's relay copy is consumed, not kept. Then Bob unblocks and adds Mallory. Pass: they chat.
-- [ ] Perf: n/a
+- [x] Depends on: C-5
+- [x] Edits: `accept_request`, `decline_request`, `block`, `unblock`, request events. As built, in `pigeon-client/src/client/contacts.rs`: `requests()` lists waiting requests and `blocked()` lists blocked members by name, from a `blocked` list in the sealed directory (the core's checkpoint holds only member ids and is the enforcement). The request event is the existing `Message { request: true }`; no second event was added. Blocking or declining settles the member's unacknowledged events, so none reaches the host later, and a late `ack` of one is a no-op. Adding a blocked member's card unblocks them, as the core does. `receive` returns `Received { Applied, Unusable, Refused(ClientError) }`, so the core's cap on waiting requests comes back as `ClientError::RequestsFull`; the hub consumes the frame and reports the error as a status line. Also needed, each its own `fix(client)` commit: registration used a command id derived from the card, so re-adding a card after a block or decline replayed an applied command and registered nothing; and a reply to an outgoing request left the directory saying "request" while the core said "contact", so the requester could not answer. No CLI commands (the plan names none).
+- [x] Builds: the core's request, block, and unblock commands as API
+- [x] Result: a host can let users block strangers and keep them blocked
+- [x] Unit: `a_blocked_members_key_package_opens_no_chat_and_other_delivery_continues` (Mallory blocks and re-adds Bob to send a fresh KeyPackage: consumed, no event, no Welcome, no core contact; Carol's request still arrives; the block survives reopen), `unblock_followed_by_a_fresh_key_package_opens_a_chat`, `adding_a_blocked_members_card_unblocks_them_and_the_chat_opens` (both directions), `the_request_cap_refuses_a_stranger_with_a_typed_error_until_one_is_declined` (the 51st KeyPackage is `Refused(RequestsFull)` and consumed; after a decline the next is admitted), `a_declined_request_is_forgotten_with_its_unacknowledged_events`, `blocking_drops_the_members_unacknowledged_events_and_their_later_frames`, `an_incoming_request_is_listed_until_it_is_accepted`. The two fixes failed these before: `Core(InvalidKey)` on the re-added card, `Core(InvalidSignature)` on the reply.
+- [x] Live: `pigeon-e2e/tests/requests.rs`. Mallory's second request needs a fresh KeyPackage (one introduction per request), so she blocks and re-adds Bob, as the app test `testBlockedIdentityCannotReopenAChatOrStallOtherDelivery` does. Pass: Bob records nothing more from Mallory, Carol's later request arrives, and a probe on Bob's mailbox after he goes offline finds it empty within 2 s, so Mallory's copy was consumed. Mutation check: with `block` sending a plain remove, the scenario fails (`left: 2, right: 1`). Unblock: Bob adds Mallory's card; they message both ways with receipts and equal safety numbers. Decline: forgotten, not blocked, mailbox empty. `scripts/e2e.sh` passed three runs in a row (60, 27, and 27 s, 14 scenarios). Not covered: unblocking by card after the blocked member re-added while blocked leaves the chat unopened when the member's id is the higher one (4 of 6 trial rounds); the fix is in the core's KeyPackage crossing rule, issue #219.
+- [x] Perf: n/a. The cap unit test takes about 40 s in a debug build: Bob opens 50 MLS chats.
 
 ## C-12. Relay restart, multiple relays, relay change
 
