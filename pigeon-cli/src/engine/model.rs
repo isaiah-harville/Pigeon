@@ -94,6 +94,36 @@ pub struct HistoryEntry {
     pub system: bool,
 }
 
+impl HistoryEntry {
+    pub(super) fn message(
+        id: String,
+        mine: bool,
+        text: String,
+        at_ms: i64,
+        delivery: Option<Delivery>,
+    ) -> Self {
+        Self {
+            id,
+            mine,
+            text,
+            at_ms,
+            delivery,
+            system: false,
+        }
+    }
+
+    pub(super) fn system(id: String, mine: bool, text: String) -> Self {
+        Self {
+            id,
+            mine,
+            text,
+            at_ms: super::now_ms(),
+            delivery: None,
+            system: true,
+        }
+    }
+}
+
 /// Something the user should see, produced while absorbing core events.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {

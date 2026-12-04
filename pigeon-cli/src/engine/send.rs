@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
 use pigeon_core::wire_proto as proto;
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{
-    base64_encode, new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry,
-    Relationship,
+    new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry, Relationship,
 };
 use crate::card;
 
@@ -64,14 +65,7 @@ impl Engine {
         )?;
         self.record(
             &current.identity,
-            HistoryEntry {
-                id: id.clone(),
-                mine: true,
-                text: text.to_owned(),
-                at_ms: now,
-                delivery: Some(Delivery::Sent),
-                system: false,
-            },
+            HistoryEntry::message(id.clone(), true, text.to_owned(), now, Some(Delivery::Sent)),
         )?;
         Ok(id)
     }
@@ -107,14 +101,7 @@ impl Engine {
         )?;
         self.record(
             &contact.identity,
-            HistoryEntry {
-                id,
-                mine: true,
-                text: "accepted the message request".into(),
-                at_ms: now_ms(),
-                delivery: None,
-                system: true,
-            },
+            HistoryEntry::system(id, true, "accepted the message request".into()),
         )
     }
 
@@ -167,7 +154,7 @@ impl Engine {
                     item_id: item.item_id,
                     relay_url: item.relay_url,
                     recipient: item.destination.try_into().unwrap(),
-                    frame: base64_encode(&packet.encode()),
+                    frame: B64.encode(packet.encode()),
                 }
             })
             .collect())
