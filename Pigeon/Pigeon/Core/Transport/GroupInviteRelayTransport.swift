@@ -124,7 +124,7 @@ final class GroupInviteRelayTransport {
     guard case .challenge(let nonce) = try await receive(over: socket, timeout: 15) else {
       throw RelayError.handshake
     }
-    let signature = try signer(key.inbox, nonce)
+    let signature = try signer(key.inbox, nonce.bytes)
     try await RelaySocket.send(
       GroupInviteRelayProtocol.auth(publicKey: key.inbox, signature: signature), over: socket)
     guard case .ok = try await receive(over: socket, timeout: 15) else {

@@ -18,8 +18,21 @@ nonisolated enum MailboxProtocol {
 
   /// The bytes an owner signs to answer the relay's challenge: pigeon-core's
   /// `mailbox_challenge_transcript`, which the relay verifies.
-  static func challengeTranscript(nonce: Data) -> Data {
-    challengeDomain + nonce
+  static func challengeTranscript(nonce: MailboxChallengeNonce) -> Data {
+    challengeDomain + nonce.bytes
+  }
+
+  /// The `auth` frame answering a relay's `challenge` frame, or `nil` without
+  /// calling `sign` when the frame is not a challenge with a 32-byte nonce.
+  static func answer(
+    challenge frame: [String: Any], publicKey: Data, sign: (Data) throws -> Data?
+  ) rethrows -> [String: Any]? {
+    guard frame["type"] as? String == "challenge",
+      let text = frame["nonce"] as? String,
+      let nonce = MailboxChallengeNonce(base64: text),
+      let signature = try sign(challengeTranscript(nonce: nonce))
+    else { return nil }
+    return authFrame(publicKey: publicKey, signature: signature)
   }
 
   static func authFrame(publicKey: Data, signature: Data) -> [String: Any] {
@@ -28,5 +41,23 @@ nonisolated enum MailboxProtocol {
       "public_key": publicKey.hexEncoded,
       "signature": signature.base64EncodedString(),
     ]
+  }
+}
+
+/// A relay's mailbox challenge nonce: exactly 32 bytes, like pigeon-core's
+/// `[u8; 32]`, so a relay cannot choose the length of what the owner signs.
+nonisolated struct MailboxChallengeNonce: Equatable, Sendable {
+  static let byteCount = 32
+
+  let bytes: Data
+
+  init?(_ bytes: Data) {
+    guard bytes.count == Self.byteCount else { return nil }
+    self.bytes = bytes
+  }
+
+  init?(base64 text: String) {
+    guard let bytes = Data(base64Encoded: text) else { return nil }
+    self.init(bytes)
   }
 }
