@@ -206,6 +206,59 @@ fn a_message_shows_sent_only_after_the_relay_stores_it() {
 }
 
 #[test]
+fn a_message_goes_to_every_relay_on_the_card_and_either_receipt_retires_it() {
+    use base64::Engine as _;
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = engine(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = engine(b_dir.path(), "Bob", "wss://one.relay.example/ws");
+    bob.set_relays(vec![
+        "wss://one.relay.example/ws".into(),
+        "wss://two.relay.example/ws".into(),
+    ])
+    .unwrap();
+    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
+        .unwrap();
+    let bob_contact = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+
+    let id = alice.send_text(&bob_contact, "to both").unwrap();
+    let deposits = alice.pending_deposits().unwrap();
+    let relays: Vec<_> = deposits.iter().map(|d| d.relay_url.as_str()).collect();
+    assert_eq!(
+        relays,
+        ["wss://one.relay.example/ws", "wss://two.relay.example/ws"]
+    );
+    assert!(deposits.iter().all(|d| d.item_id == id));
+
+    let mut notices = Vec::new();
+    for deposit in &deposits {
+        let frame = base64::engine::general_purpose::STANDARD
+            .decode(&deposit.frame)
+            .unwrap();
+        let (disposition, mut received) = bob.receive(&frame);
+        assert_eq!(
+            disposition,
+            Disposition::Consumed,
+            "each relay's copy is acked"
+        );
+        notices.append(&mut received);
+    }
+    assert_eq!(
+        notices,
+        vec![Notice::Message {
+            from: "Alice".into(),
+            text: "to both".into()
+        }]
+    );
+
+    alice.deposit_confirmed(&id).unwrap();
+    assert!(alice.pending_deposits().unwrap().is_empty());
+    alice.deposit_confirmed(&id).unwrap();
+}
+
+#[test]
 fn a_newer_card_moves_delivery_to_its_relays_and_keeps_trust() {
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut alice = engine(a_dir.path(), "Alice", "wss://a.relay.example/ws");
