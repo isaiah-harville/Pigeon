@@ -113,6 +113,16 @@ final class SessionPersistenceTests: XCTestCase {
         .load(PersistedStateTransaction.self))
   }
 
+  func testStoredContactWithoutVerificationKeyDecodesAsUnverified() throws {
+    let stored = Data(#"{"name":"Early peer","bundle":"AAEC"}"#.utf8)
+
+    let contact = try JSONDecoder().decode(PersistedContact.self, from: stored)
+
+    XCTAssertEqual(contact.name, "Early peer")
+    XCTAssertFalse(contact.verifiedInPerson)
+    XCTAssertEqual(contact.relayURLs, [])
+  }
+
   private func snapshot(name: String) -> SessionPersistence.Snapshot {
     SessionPersistence.Snapshot(
       contacts: [], conversations: [:], ephemeralContactIDs: [],

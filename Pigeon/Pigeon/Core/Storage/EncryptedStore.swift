@@ -11,16 +11,41 @@ enum EncryptedStoreError: Error {
 struct PersistedContact: Codable {
   var name: String
   var bundle: Data
-  var relayURLs: [String] = []
+  var relayURLs: [String]
   var preferredRelayURL: String?
   var prekeyBundle: Data?
   var pairwiseControlPrekeyBundle: Data?
-  /// Defaults to true so contacts stored without this field read as verified.
-  var verifiedInPerson: Bool = true
+  var verifiedInPerson: Bool
   var requestState: ContactRequestState?
   var introductionSent: Int?
   var introductionReceived: Int?
   var requestCreatedAt: TimeInterval?
+}
+
+extension PersistedContact {
+  private enum CodingKeys: String, CodingKey {
+    case name, bundle, relayURLs, preferredRelayURL, prekeyBundle, pairwiseControlPrekeyBundle
+    case verifiedInPerson, requestState, introductionSent, introductionReceived, requestCreatedAt
+  }
+
+  /// Stores written before in-person verification was recorded lack
+  /// `verifiedInPerson`; those contacts read as unverified so trust fails closed.
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    name = try values.decode(String.self, forKey: .name)
+    bundle = try values.decode(Data.self, forKey: .bundle)
+    relayURLs = try values.decodeIfPresent([String].self, forKey: .relayURLs) ?? []
+    preferredRelayURL = try values.decodeIfPresent(String.self, forKey: .preferredRelayURL)
+    prekeyBundle = try values.decodeIfPresent(Data.self, forKey: .prekeyBundle)
+    pairwiseControlPrekeyBundle =
+      try values.decodeIfPresent(Data.self, forKey: .pairwiseControlPrekeyBundle)
+    verifiedInPerson =
+      try values.decodeIfPresent(Bool.self, forKey: .verifiedInPerson) ?? false
+    requestState = try values.decodeIfPresent(ContactRequestState.self, forKey: .requestState)
+    introductionSent = try values.decodeIfPresent(Int.self, forKey: .introductionSent)
+    introductionReceived = try values.decodeIfPresent(Int.self, forKey: .introductionReceived)
+    requestCreatedAt = try values.decodeIfPresent(TimeInterval.self, forKey: .requestCreatedAt)
+  }
 }
 
 struct PersistedBlockedContact: Codable {

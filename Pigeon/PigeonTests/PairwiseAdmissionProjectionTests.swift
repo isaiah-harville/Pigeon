@@ -13,7 +13,7 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))
     let bundle = try makeCorePeer(seedByte: 24).bundle
-    manager.contacts = [Contact(bundle: bundle, displayName: "Peer")]
+    manager.contacts = [Contact(bundle: bundle, displayName: "Peer", verifiedInPerson: true)]
 
     manager.applyCoreSnapshot(
       snapshot(
