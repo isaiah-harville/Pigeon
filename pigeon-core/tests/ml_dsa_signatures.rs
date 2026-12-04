@@ -32,14 +32,6 @@ impl SecureIdentity for CrossedPurposeIdentity {
             other => self.0.sign(other, message),
         }
     }
-
-    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
-        self.0.ensure_mls_public_key()
-    }
-
-    fn sign_mls(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
-        self.0.sign_mls(message)
-    }
 }
 
 fn receipt(signer: &SigningKeypair, transcript_domain_swap: bool) -> (CoordinatorReceipt, Vec<u8>) {

@@ -14,23 +14,34 @@ use crate::wire::{MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 const BINDING_DOMAIN: &[u8] = b"pigeon.identity.mls.v1";
 const RESERVATION_DOMAIN: &[u8] = b"pigeon.mls.key-package.consumer.v1";
 const BINDING_VERSION: u32 = 1;
-const CIPHERSUITE_ID: u16 = 0x0001;
-pub(crate) const CIPHERSUITE: Ciphersuite =
-    Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The only MLS ciphersuite Pigeon creates, joins, or accepts: `0x0051`,
+/// ML-KEM-768, AES-256-GCM, SHA-384, ML-DSA-65 (ADR 0002).
+pub(crate) const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65;
+const CIPHERSUITE_ID: u16 = CIPHERSUITE as u16;
 pub(crate) const POLICY_EXTENSION_TYPE_ID: u16 = 0xf001;
+
+/// Leaf capabilities for every Pigeon KeyPackage and group: suite `0x0051`
+/// only, the policy extension, and basic credentials.
+pub(crate) fn leaf_capabilities() -> Capabilities {
+    Capabilities::builder()
+        .ciphersuites(vec![CIPHERSUITE])
+        .extensions(vec![ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)])
+        .credentials(vec![CredentialType::Basic])
+        .build()
+}
 
 pub(crate) struct PlatformMlsSigner<'a, I: SecureIdentity>(pub(crate) &'a I);
 
 impl<I: SecureIdentity> OpenMlsSigner for PlatformMlsSigner<'_, I> {
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
         self.0
-            .sign_mls(payload)
+            .sign(IdentityPurpose::Mls, payload)
             .map(|signature| signature.to_vec())
             .map_err(|_| SignerError::SigningError)
     }
 
     fn signature_scheme(&self) -> SignatureScheme {
-        SignatureScheme::ED25519
+        SignatureScheme::MLDSA65
     }
 }
 
@@ -39,14 +50,14 @@ pub struct MlsIdentityBinding {
     version: u32,
     ciphersuite: u16,
     root_public_key: SigningPublicKey,
-    mls_public_key: [u8; 32],
+    mls_public_key: SigningPublicKey,
     signature: Signature,
 }
 
 impl MlsIdentityBinding {
     pub fn create(identity: &impl SecureIdentity) -> Result<Self, Error> {
         let root_public_key = identity.ensure_public_key(IdentityPurpose::Root)?;
-        let mls_public_key = identity.ensure_mls_public_key()?;
+        let mls_public_key = identity.ensure_public_key(IdentityPurpose::Mls)?;
         let message = binding_message(root_public_key, mls_public_key);
         let signature = identity.sign(IdentityPurpose::Root, &message)?;
         Ok(Self {
@@ -75,7 +86,7 @@ impl MlsIdentityBinding {
         self.root_public_key
     }
 
-    pub fn mls_public_key(&self) -> [u8; 32] {
+    pub fn mls_public_key(&self) -> SigningPublicKey {
         self.mls_public_key
     }
 
@@ -89,7 +100,7 @@ impl MlsIdentityBinding {
     pub(crate) fn decode_credential(bytes: &[u8]) -> Result<Self, Error> {
         const ROOT_START: usize = 4 + 2;
         const MLS_START: usize = ROOT_START + SIGNING_PUBLIC_KEY_BYTES;
-        const SIGNATURE_START: usize = MLS_START + 32;
+        const SIGNATURE_START: usize = MLS_START + SIGNING_PUBLIC_KEY_BYTES;
         const ENCODED_BYTES: usize = SIGNATURE_START + SIGNATURE_BYTES;
         if bytes.len() != ENCODED_BYTES {
             return Err(Error::InvalidKey);
@@ -101,9 +112,7 @@ impl MlsIdentityBinding {
             version,
             ciphersuite,
             root_public_key: SigningPublicKey::from_bytes(&bytes[ROOT_START..MLS_START])?,
-            mls_public_key: bytes[MLS_START..SIGNATURE_START]
-                .try_into()
-                .map_err(|_| Error::InvalidKey)?,
+            mls_public_key: SigningPublicKey::from_bytes(&bytes[MLS_START..SIGNATURE_START])?,
             signature: Signature::from_bytes(&bytes[SIGNATURE_START..])?,
         };
         binding.verify()?;
@@ -111,12 +120,11 @@ impl MlsIdentityBinding {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut output =
-            Vec::with_capacity(4 + 2 + SIGNING_PUBLIC_KEY_BYTES + 32 + SIGNATURE_BYTES);
+        let mut output = Vec::with_capacity(4 + 2 + 2 * SIGNING_PUBLIC_KEY_BYTES + SIGNATURE_BYTES);
         output.extend_from_slice(&self.version.to_be_bytes());
         output.extend_from_slice(&self.ciphersuite.to_be_bytes());
         output.extend_from_slice(self.root_public_key.as_bytes());
-        output.extend_from_slice(&self.mls_public_key);
+        output.extend_from_slice(self.mls_public_key.as_bytes());
         output.extend_from_slice(self.signature.as_bytes());
         output
     }
@@ -136,7 +144,7 @@ impl MlsIdentityBinding {
             version: binding.version,
             ciphersuite: u16::try_from(binding.ciphersuite).map_err(|_| Error::InvalidKey)?,
             root_public_key: SigningPublicKey::from_bytes(&binding.root_public_key)?,
-            mls_public_key: fixed(&binding.mls_public_key, Error::InvalidKey)?,
+            mls_public_key: SigningPublicKey::from_bytes(&binding.mls_public_key)?,
             signature: Signature::from_bytes(&binding.signature)?,
         })
     }
@@ -161,12 +169,7 @@ impl ReservedKeyPackage {
         let signer = PlatformMlsSigner(identity);
         let credential = binding.credential_with_key();
         let key_package = KeyPackage::builder()
-            .leaf_node_capabilities(
-                Capabilities::builder()
-                    .extensions(vec![ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)])
-                    .credentials(vec![CredentialType::Basic])
-                    .build(),
-            )
+            .leaf_node_capabilities(leaf_capabilities())
             .build(CIPHERSUITE, storage.provider(), &signer, credential)
             .map_err(|_| Error::InvalidKey)?;
         let tls_bytes = key_package
@@ -204,7 +207,7 @@ impl ReservedKeyPackage {
             .map_err(|_| Error::Serialization)?;
         let credential = key_package.unverified_credential();
         if credential.credential.serialized_content() != self.binding.encode()
-            || credential.signature_key.as_slice() != self.binding.mls_public_key
+            || credential.signature_key.as_slice() != self.binding.mls_public_key.as_slice()
         {
             return Err(Error::InvalidSignature);
         }
@@ -310,12 +313,12 @@ impl KeyPackagePool {
     }
 }
 
-fn binding_message(root: SigningPublicKey, mls: [u8; 32]) -> Vec<u8> {
+fn binding_message(root: SigningPublicKey, mls: SigningPublicKey) -> Vec<u8> {
     let mut message = BINDING_DOMAIN.to_vec();
     message.extend_from_slice(&BINDING_VERSION.to_be_bytes());
     message.extend_from_slice(&CIPHERSUITE_ID.to_be_bytes());
     message.extend_from_slice(root.as_bytes());
-    message.extend_from_slice(&mls);
+    message.extend_from_slice(mls.as_bytes());
     message
 }
 

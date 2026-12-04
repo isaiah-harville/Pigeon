@@ -253,13 +253,6 @@ impl GroupEngine {
     }
 }
 
-pub(super) fn policy_capabilities() -> Capabilities {
-    Capabilities::builder()
-        .extensions(vec![ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID)])
-        .credentials(vec![CredentialType::Basic])
-        .build()
-}
-
 pub(super) fn policy_extensions(
     policy: &PigeonGroupPolicy,
 ) -> Result<Extensions<GroupContext>, Error> {

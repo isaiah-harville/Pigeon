@@ -3,8 +3,8 @@ use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
 use super::mutation::{
-    action_actor, binding_from_credential, load_group, member_index, policy_capabilities,
-    policy_extensions, policy_from_extensions, verify_group_policy, verify_staged_roster,
+    action_actor, binding_from_credential, load_group, member_index, policy_extensions,
+    policy_from_extensions, verify_group_policy, verify_staged_roster,
 };
 use super::{GroupCreationConfig, GroupEngine};
 use crate::Error;
@@ -14,7 +14,7 @@ use crate::group::{
 };
 use crate::identity::{
     CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MlsIdentityBinding, PlatformMlsSigner,
-    SecureIdentity,
+    SecureIdentity, leaf_capabilities,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
@@ -202,7 +202,7 @@ impl GroupEngine {
             .ciphersuite(CIPHERSUITE)
             .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
             .use_ratchet_tree_extension(true)
-            .with_capabilities(policy_capabilities())
+            .with_capabilities(leaf_capabilities())
             .with_group_context_extensions(policy_extensions(&policy)?)
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build(provider, &signer, binding.credential_with_key())

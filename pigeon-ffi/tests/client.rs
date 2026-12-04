@@ -1,6 +1,5 @@
 use std::sync::{Arc, Mutex};
 
-use ed25519_dalek::Signer;
 use pigeon_core::{
     wire_proto, ClientCommand, GroupInviteTicket, Signature, SigningKeypair, SigningPublicKey,
 };
@@ -12,7 +11,7 @@ use prost::Message;
 
 struct TestIdentity {
     root: SigningKeypair,
-    mls: ed25519_dalek::SigningKey,
+    mls: SigningKeypair,
     capability: SigningKeypair,
     recovery: SigningKeypair,
 }
@@ -27,7 +26,7 @@ impl TestIdentity {
     fn new() -> Self {
         Self {
             root: SigningKeypair::from_seed(&[1; 32]),
-            mls: ed25519_dalek::SigningKey::from_bytes(&[2; 32]),
+            mls: SigningKeypair::from_seed(&[2; 32]),
             capability: SigningKeypair::from_seed(&[3; 32]),
             recovery: SigningKeypair::from_seed(&[4; 32]),
         }
@@ -38,16 +37,13 @@ impl TestIdentity {
             IdentityPurposeKind::Root | IdentityPurposeKind::Relay => &self.root,
             IdentityPurposeKind::GroupCapability => &self.capability,
             IdentityPurposeKind::GroupRecovery => &self.recovery,
-            IdentityPurposeKind::Mls => unreachable!("the MLS key is Ed25519"),
+            IdentityPurposeKind::Mls => &self.mls,
         }
     }
 }
 
 impl PlatformIdentity for TestIdentity {
     fn ensure_public_key(&self, purpose: IdentityPurposeRequest) -> Result<Vec<u8>, PlatformError> {
-        if purpose.kind == IdentityPurposeKind::Mls {
-            return Ok(self.mls.verifying_key().to_bytes().to_vec());
-        }
         Ok(self.key(&purpose).public_key().to_vec())
     }
 
@@ -56,9 +52,6 @@ impl PlatformIdentity for TestIdentity {
         purpose: IdentityPurposeRequest,
         message: Vec<u8>,
     ) -> Result<Vec<u8>, PlatformError> {
-        if purpose.kind == IdentityPurposeKind::Mls {
-            return Ok(self.mls.sign(&message).to_bytes().to_vec());
-        }
         Ok(self.key(&purpose).sign(&message).to_vec())
     }
 }
