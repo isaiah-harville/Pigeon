@@ -147,6 +147,14 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   mailbox address, a name of up to 64 bytes, and up to four relay URLs, at most
   600 bytes. It is unsigned (§5.7). A version 1 to 3 card is refused with
   `Error::LegacyContactCard`.
+- An app that embeds `pigeon-client` and has its own accounts can add a
+  contact from a card its **key directory** returns for an account. That
+  contact is marked **vouched by** the directory, not verified in person: the
+  directory's operator could return their own card. A directory that later
+  returns a different key for the account adds a separate contact and a
+  `DirectoryKeyChanged` event; it never replaces the old contact. Comparing
+  safety numbers upgrades a vouched contact to verified in person
+  ([ADR 0008](adr/0008-directory-vouched-contacts-carry-their-own-trust-level.md)).
 - From the two member ids the core derives a **60-digit safety number**. Each
   side's 30 digits come from its member id, iterated 5,200 times through
   SHA-512 under `pigeon.safety-number.v2`, and the halves are ordered by member

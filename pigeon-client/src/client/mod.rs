@@ -20,6 +20,7 @@ mod receive;
 mod send;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -34,9 +35,10 @@ use sha2::{Digest, Sha256};
 
 pub use crate::route::Disposition;
 pub use model::{ClientError, Deposit, Received};
+pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
-use crate::directory::{Contact, Directory, Relationship};
+use crate::directory::{Contact, Directory, Relationship, TrustLevel};
 use crate::identity::{CliIdentity, SealedCheckpointStore};
 use crate::vault::Vault;
 
@@ -61,8 +63,7 @@ impl Client {
         let directory = Directory {
             name: card::sanitize_name(name),
             relays,
-            contacts: Vec::new(),
-            blocked: Vec::new(),
+            ..Directory::default()
         };
         let client = Self::assemble(vault, identity, directory)?;
         client.save()?;
@@ -144,8 +145,9 @@ impl Client {
     }
 
     /// Adds a contact from a card. `mutual` means both sides added each other
-    /// in person (QR swap) and can message freely; otherwise this is a
-    /// message request the other side must accept.
+    /// in person (QR swap), can message freely, and are verified in person;
+    /// otherwise this is an unverified message request the other side must
+    /// accept. Adding a known contact's card refreshes its relays only.
     pub fn add_contact(&mut self, input: &str, mutual: bool) -> Result<Contact, ClientError> {
         let verified = card::verify(&card::decode_input(input)?)?;
         if verified.member_id == self.member_id() {
@@ -169,7 +171,11 @@ impl Client {
             name: verified.name,
             relays: verified.relay_urls,
             relationship,
-            verified: mutual,
+            trust: if mutual {
+                TrustLevel::VerifiedInPerson
+            } else {
+                TrustLevel::Unverified
+            },
         };
         self.directory.contacts.push(contact.clone());
         self.save()?;
@@ -223,9 +229,11 @@ impl Client {
         self.directory.resolve(query).cloned()
     }
 
+    /// Records that the user compared the safety number with this contact,
+    /// the only way a vouched or unverified contact becomes verified in person.
     pub fn mark_verified(&mut self, member_id: &str) -> Result<(), ClientError> {
         if let Some(contact) = self.directory.find_mut(member_id) {
-            contact.verified = true;
+            contact.trust = TrustLevel::VerifiedInPerson;
         }
         self.save()
     }
