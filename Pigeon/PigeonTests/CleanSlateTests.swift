@@ -151,6 +151,27 @@ final class CleanSlateTests: XCTestCase {
     XCTAssertNil(try store.companion(suffix: ".crypto").load(PersistedCrypto.self))
   }
 
+  func testSessionCleanSlateEmptiesTheNotificationSpool() async throws {
+    let spool = try XCTUnwrap(MailboxSpool.shared, "the signed test host has the app group")
+    let identity = try IdentityManager(
+      store: CleanSlateKeyStore(seed: Data(repeating: 5, count: 32)))
+    let manager = SessionManager(
+      identity: identity, mesh: MeshService(transport: RecordingTransport()))
+    let store = EncryptedStore(
+      key: SymmetricKey(size: .bits256),
+      url: FileManager.default.temporaryDirectory
+        .appendingPathComponent("pigeon-clean-slate-spool-\(UUID().uuidString).store"))
+    defer { wipeStoreFamily(store) }
+    try manager.attachStore(store)
+    try spool.store(Data("ciphertext for the retired identity".utf8))
+    XCTAssertFalse(try spool.entries().isEmpty)
+
+    try await manager.prepareCleanSlate(
+      identitySeed: Data(repeating: 6, count: 32), replaceVault: {})
+
+    XCTAssertEqual(try spool.entries(), [])
+  }
+
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
     let identity = try IdentityManager(store: keyStore)
