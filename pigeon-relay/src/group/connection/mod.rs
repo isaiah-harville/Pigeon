@@ -5,18 +5,16 @@ use std::net::SocketAddr;
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
-use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{ConnectInfo, FromRef, State};
-use axum::http::HeaderMap;
+use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
 
 use self::session::handle_socket;
 use super::Service;
 use crate::app::AppState;
 use crate::coordinator;
-use crate::limits::MAX_GROUP_FRAME_BYTES;
+use crate::limits::{MAX_GROUP_FRAME_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
 use crate::push::PushRegistry;
-use crate::socket::SocketLimits;
+use crate::socket::{FrameLimits, SocketLimits};
 
 mod delivery;
 mod session;
@@ -44,18 +42,20 @@ impl FromRef<AppState> for ConnectionState {
     }
 }
 
+/// A group socket accepts large items only after it authenticates as a
+/// capability; before that, only what registration and the challenge need.
+const GROUP_FRAMES: FrameLimits = FrameLimits {
+    before_auth: MAX_GROUP_PRE_AUTH_FRAME_BYTES,
+    after_auth: MAX_GROUP_FRAME_BYTES,
+};
+
 pub async fn ws_handler(
-    ws: WebSocketUpgrade,
     State(state): State<ConnectionState>,
     connection: Option<ConnectInfo<SocketAddr>>,
-    headers: HeaderMap,
+    request: Request,
 ) -> impl IntoResponse {
     let sockets = state.sockets.clone();
-    sockets.upgrade(
-        ws,
-        connection,
-        &headers,
-        MAX_GROUP_FRAME_BYTES,
-        move |socket, _| handle_socket(socket, state),
-    )
+    sockets.upgrade(request, connection, GROUP_FRAMES, move |socket, _| {
+        handle_socket(socket, state)
+    })
 }

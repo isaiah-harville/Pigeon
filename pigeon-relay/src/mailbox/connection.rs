@@ -5,9 +5,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use axum::extract::ws::{WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, FromRef, State};
-use axum::http::HeaderMap;
+use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -18,10 +16,16 @@ use super::store::{parse_address, ADDRESS_BYTES};
 use super::{is_valid_request_id, register_push, send_error, verify_ownership, Service};
 use crate::app::AppState;
 use crate::invite;
+use crate::limits::MAX_MAILBOX_FRAME_BYTES;
 use crate::push::PushRegistry;
-use crate::socket::{Socket, SocketLimits};
+use crate::socket::{FrameLimits, Socket, SocketLimits, Upgraded};
 
-const MAX_MESSAGE_BYTES: usize = 512 * 1024;
+/// Publishing is anonymous, so a mailbox socket needs the same limit before
+/// and after it authenticates.
+const MAILBOX_FRAMES: FrameLimits = FrameLimits {
+    before_auth: MAX_MAILBOX_FRAME_BYTES,
+    after_auth: MAX_MAILBOX_FRAME_BYTES,
+};
 
 #[derive(Clone)]
 pub struct ConnectionState {
@@ -58,22 +62,20 @@ struct PendingChallenge {
 }
 
 pub async fn ws_handler(
-    ws: WebSocketUpgrade,
     State(state): State<ConnectionState>,
     connection: Option<ConnectInfo<SocketAddr>>,
-    headers: HeaderMap,
+    request: Request,
 ) -> impl IntoResponse {
     let sockets = state.sockets.clone();
     sockets.upgrade(
-        ws,
+        request,
         connection,
-        &headers,
-        MAX_MESSAGE_BYTES,
+        MAILBOX_FRAMES,
         move |socket, peer_ip| handle_socket(socket, state, peer_ip),
     )
 }
 
-async fn handle_socket(socket: WebSocket, state: ConnectionState, peer_ip: IpAddr) {
+async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr) {
     let conn_id = state.message_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<ServerMsg>(socket);
 

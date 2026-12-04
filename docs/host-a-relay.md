@@ -104,7 +104,7 @@ names the variable when a value is invalid.
 | `PIGEON_GROUP_LEASE_SECS` | `2592000` (30 days) | Idle time before a group leaves active capacity. Its authorization and unexpired entries stay on disk. |
 | `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading zero bits of SHA-256 proof of work required to register a new group, from 1 to 28. Benchmark on supported phones before you raise it. |
 | `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups. Inactive authorization stays on disk. |
-| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. |
+| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. At most 128. |
 | `PIGEON_GROUP_MAX_ENTRY_BYTES` | `4456448` (4.25 MiB) | Maximum opaque group entry: one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum entries kept per group. |
 | `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on group ciphertext. |
@@ -263,8 +263,14 @@ the same as a large one.
   your proxy; only that peer's `X-Real-IP` header is trusted. Without this
   setting, all proxied clients share one per-IP quota. Make the relay port
   private and have the proxy overwrite `X-Real-IP` with its observed client IP.
-- **Sizing.** Memory is capped by `MAX_TOTAL_BYTES` (512 MiB by default) plus a
-  small per-connection overhead. A small VPS handles a community.
+- **Sizing.** Stored ciphertext is capped by the `MAX_TOTAL_BYTES` settings.
+  Each connection can also hold one partly received message: up to about
+  525 KiB before it authenticates, about 261 KiB on `/ws`, and about 5.7 MiB
+  on an authenticated `/group/ws` connection. With the default 1,024
+  connections that is at most about 525 MiB from unauthenticated clients and
+  about 5.7 GiB if every connection is an authenticated group member. Lower
+  `PIGEON_RELAY_MAX_CONNECTIONS` on a small machine. A small VPS handles a
+  community.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware
   snapshot; copying only the main database files while WAL files are active can

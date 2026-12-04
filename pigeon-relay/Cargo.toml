@@ -21,6 +21,11 @@ hex.workspace = true
 ml-dsa.workspace = true
 rand = "0.8"
 sha2.workspace = true
+# The WebSocket upgrade, done by hand so a socket's inbound limit can rise
+# after authentication (see src/socket.rs). Same versions axum uses.
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 # APNs push gateway (official deployment only; runtime-gated via env). HTTP/2 to
 # APNs with an ES256 provider JWT signed by the app's `.p8` key.
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls"] }

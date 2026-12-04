@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
-use crate::limits::MAX_GROUP_ITEM_BYTES;
+use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_ITEM_BYTES};
 use crate::mailbox::store::Config as MailboxConfig;
 use crate::signing::SEED_BYTES;
 
@@ -194,6 +194,12 @@ impl RelayConfig {
             invite.max_entries_per_mailbox,
             128,
             "must be at most 128",
+        )?;
+        at_most(
+            "PIGEON_GROUP_MAX_CAPABILITIES",
+            group.max_capabilities_per_group,
+            MAX_GROUP_CAPABILITIES,
+            "must be at most 128, the largest group a client creates",
         )?;
         at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
@@ -416,6 +422,7 @@ mod tests {
     fn invite_and_socket_bounds_reject_undeliverable_or_unbounded_settings() {
         for (variable, value) in [
             ("PIGEON_RELAY_MAX_CONNECTIONS", "0"),
+            ("PIGEON_GROUP_MAX_CAPABILITIES", "129"),
             ("PIGEON_INVITE_TTL_SECS", "31536001"),
             ("PIGEON_INVITE_MAX_ENTRY_BYTES", "262145"),
         ] {

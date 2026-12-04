@@ -177,7 +177,12 @@ Group connections separately negotiate protocol version 8 and authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
 controller keys are hex ML-DSA-65 public keys; registration and coordinator
 signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
-MLS object plus its envelope), base64-encoded, so frames reach about 5.8 MiB. A canonical registration atomically replaces
+MLS object plus its envelope), base64-encoded, so frames reach about 5.8 MiB.
+A group socket accepts frames that large only after it authenticates as a
+capability. Before that its limit is about 521 KiB, enough for a `register`
+carrying 128 capability keys. Mailbox and invite sockets accept about 257 KiB,
+one largest ciphertext plus its envelope. A larger frame closes the connection.
+A canonical registration atomically replaces
 the complete capability set, which revokes removed members without exposing the
 roster's root identities. The coordinator orders opaque candidates and signs an
 append-only receipt chain; clients still validate every MLS commit and policy

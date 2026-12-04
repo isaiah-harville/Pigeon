@@ -14,7 +14,7 @@ use crate::group::protocol::{
     GROUP_PROTOCOL_VERSION,
 };
 use crate::group::store::{CapabilityRegistration, GroupRegistration};
-use crate::limits::MAX_GROUP_ITEM_BYTES;
+use crate::limits::{MAX_GROUP_ITEM_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
 
@@ -384,6 +384,24 @@ async fn coordinator_receipt_verifies_in_pigeon_core_under_the_advertised_key() 
     };
     let mut chain = pigeon_core::CoordinatorChain::new(GROUP_ID, key);
     assert_eq!(chain.accept(&core, b"commit"), Ok(true));
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn frame_over_the_pre_auth_limit_closes_an_unauthenticated_group_socket() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = app::build_state(config(&directory)).unwrap();
+    let (address, server) = start(state).await;
+
+    let mut registering = Socket::connect(address);
+    registering.send_text(&" ".repeat(MAX_GROUP_PRE_AUTH_FRAME_BYTES - 16));
+    assert_eq!(registering.receive()["message"], "malformed message");
+
+    let mut unauthenticated = Socket::connect(address);
+    let oversized =
+        json!({"type":"append","ciphertext":"A".repeat(MAX_GROUP_PRE_AUTH_FRAME_BYTES + 8 * 1024)});
+    let _ = unauthenticated.try_send_text(&oversized.to_string());
+    unauthenticated.expect_closed();
     server.abort();
 }
 

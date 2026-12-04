@@ -80,6 +80,12 @@ impl Socket {
     }
 
     pub(super) fn send_text(&mut self, text: &str) {
+        self.try_send_text(text).unwrap();
+    }
+
+    /// Sends a frame the relay may refuse mid-write, so a reset is not an
+    /// error here; `expect_closed` checks the outcome.
+    pub(super) fn try_send_text(&mut self, text: &str) -> std::io::Result<()> {
         let bytes = text.as_bytes();
         let mut frame = vec![0x81];
         match bytes.len() {
@@ -101,7 +107,26 @@ impl Socket {
                 .enumerate()
                 .map(|(index, byte)| byte ^ mask[index % 4]),
         );
-        self.0.write_all(&frame).unwrap();
+        self.0.write_all(&frame)
+    }
+
+    /// The relay dropped the connection: end of stream, a reset, or a close
+    /// frame, and no other reply.
+    pub(super) fn expect_closed(&mut self) {
+        let mut byte = [0];
+        match self.0.read(&mut byte) {
+            Ok(0) => {}
+            Ok(_) => assert_eq!(byte[0] & 0x0f, 8, "expected the relay to close"),
+            Err(error) => assert!(
+                matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::BrokenPipe
+                ),
+                "expected the relay to close, got {error}"
+            ),
+        }
     }
 
     pub(super) fn receive(&mut self) -> Value {

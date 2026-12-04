@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::{config, start, Socket};
 use crate::app;
+use crate::limits::MAX_MAILBOX_FRAME_BYTES;
 use crate::mailbox::mailbox_address;
 use crate::mailbox::protocol::{PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION};
 use crate::signing::tests::encode_signature;
@@ -98,6 +99,30 @@ async fn mailbox_and_invite_refuse_a_key_that_does_not_hash_to_the_address() {
         invite.claim("invite_subscribe", &address_of(&owner), &owner)["type"],
         "ok"
     );
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mailbox_frame_over_its_limit_closes_the_socket_before_and_after_auth() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = app::build_state(config(&directory)).unwrap();
+    let (address, server) = start(state).await;
+    let key = SigningKey::from_seed(&[9; 32]);
+    let oversized = json!({"type":"publish","recipient":address_of(&key),
+        "ciphertext":"A".repeat(MAX_MAILBOX_FRAME_BYTES + 8 * 1024)})
+    .to_string();
+
+    let mut anonymous = Socket::connect_mailbox(address);
+    let _ = anonymous.try_send_text(&oversized);
+    anonymous.expect_closed();
+
+    let mut owner = Socket::connect_mailbox(address);
+    assert_eq!(
+        owner.claim("subscribe", &address_of(&key), &key)["type"],
+        "ok"
+    );
+    let _ = owner.try_send_text(&oversized);
+    owner.expect_closed();
     server.abort();
 }
 

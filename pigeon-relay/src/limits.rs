@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Size limits for group traffic, derived from the largest MLS object a client
-//! produces so no other limit can fall below it.
+//! Size limits for relay traffic. Group limits derive from the largest MLS
+//! object a client produces; mailbox limits from the largest mailbox
+//! ciphertext. Before a socket authenticates it accepts only what the
+//! handshake needs, so an unauthenticated client cannot pin a group-sized
+//! buffer.
+
+use crate::mailbox::store::MAX_CIPHERTEXT_LEN;
+use crate::signing::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
+
+const SIGNATURE_BASE64_BYTES: usize = SIGNATURE_BYTES.div_ceil(3) * 4;
 
 /// The largest MLS object `pigeon-core` produces (`MAX_MLS_OBJECT_BYTES`). A
 /// 128-member group's Welcome and commits inline every member's ML-DSA-65 keys.
@@ -16,6 +24,33 @@ pub const MAX_GROUP_ITEM_BYTES: usize = MAX_MLS_OBJECT_BYTES + 256 * 1024;
 /// One group WebSocket frame: a base64-encoded item plus JSON field names and
 /// metadata. Applies in both directions.
 pub const MAX_GROUP_FRAME_BYTES: usize = MAX_GROUP_ITEM_BYTES.div_ceil(3) * 4 + 64 * 1024;
+
+/// One `auth` frame: a hex ML-DSA-65 public key, a base64 signature, and JSON
+/// field names.
+pub const MAX_AUTH_FRAME_BYTES: usize = 2 * PUBLIC_KEY_BYTES + SIGNATURE_BASE64_BYTES + 256;
+
+/// Capabilities in one group registration: `pigeon-core`'s `MAX_GROUP_MEMBERS`.
+pub const MAX_GROUP_CAPABILITIES: usize = 128;
+
+/// One capability in a registration: hex key, hex ID, flags, and field names.
+const CAPABILITY_WIRE_BYTES: usize = 2 * PUBLIC_KEY_BYTES + 2 * 32 + 128;
+
+/// A group socket's frame limit before it authenticates. The largest frame
+/// it needs then is a `register` for a full group, which carries every
+/// capability key; `hello`, `authenticate`, and `auth` are far smaller.
+pub const MAX_GROUP_PRE_AUTH_FRAME_BYTES: usize = MAX_GROUP_CAPABILITIES * CAPABILITY_WIRE_BYTES
+    + 2 * PUBLIC_KEY_BYTES
+    + SIGNATURE_BASE64_BYTES
+    + 1024;
+
+/// A mailbox or invite socket's frame limit, before and after it
+/// authenticates: one `publish` of the largest ciphertext plus its recipient,
+/// request ID, and field names.
+pub const MAX_MAILBOX_FRAME_BYTES: usize = MAX_CIPHERTEXT_LEN + 1024;
+
+const _: () = assert!(MAX_AUTH_FRAME_BYTES <= MAX_MAILBOX_FRAME_BYTES);
+const _: () = assert!(MAX_AUTH_FRAME_BYTES <= MAX_GROUP_PRE_AUTH_FRAME_BYTES);
+const _: () = assert!(MAX_GROUP_PRE_AUTH_FRAME_BYTES <= MAX_GROUP_FRAME_BYTES);
 
 #[cfg(test)]
 mod tests {
@@ -43,5 +78,51 @@ mod tests {
             }],
         });
         assert!(serde_json::to_vec(&frame).unwrap().len() <= MAX_GROUP_FRAME_BYTES);
+    }
+
+    fn hex_key() -> String {
+        "ab".repeat(PUBLIC_KEY_BYTES)
+    }
+
+    #[test]
+    fn full_group_registration_fits_the_pre_auth_frame() {
+        let capabilities = (0..MAX_GROUP_CAPABILITIES)
+            .map(|_| {
+                serde_json::json!({
+                    "capability_id": "00".repeat(32),
+                    "public_key": hex_key(),
+                    "can_append": false,
+                    "can_read": false,
+                    "can_control": false,
+                })
+            })
+            .collect::<Vec<_>>();
+        let frame = serde_json::json!({
+            "type": "register",
+            "coordination_id": "00".repeat(32),
+            "authorization_generation": u64::MAX,
+            "permanent_controller_public_key": hex_key(),
+            "capabilities": capabilities,
+            "signature": B64.encode([0_u8; SIGNATURE_BYTES]),
+            "admission_solution": B64.encode([0_u8; 8]),
+        });
+        assert!(serde_json::to_vec(&frame).unwrap().len() <= MAX_GROUP_PRE_AUTH_FRAME_BYTES);
+    }
+
+    #[test]
+    fn auth_and_largest_publish_fit_the_mailbox_frame() {
+        let auth = serde_json::json!({
+            "type": "auth",
+            "public_key": hex_key(),
+            "signature": B64.encode([0_u8; SIGNATURE_BYTES]),
+        });
+        assert!(serde_json::to_vec(&auth).unwrap().len() <= MAX_AUTH_FRAME_BYTES);
+        let publish = serde_json::json!({
+            "type": "invite_publish",
+            "recipient": "00".repeat(32),
+            "ciphertext": "A".repeat(MAX_CIPHERTEXT_LEN),
+            "request_id": "r".repeat(128),
+        });
+        assert!(serde_json::to_vec(&publish).unwrap().len() <= MAX_MAILBOX_FRAME_BYTES);
     }
 }
