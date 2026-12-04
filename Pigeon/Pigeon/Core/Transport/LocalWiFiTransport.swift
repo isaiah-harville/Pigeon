@@ -6,6 +6,7 @@
 
 import Foundation
 import MultipeerConnectivity
+import os
 
 @MainActor
 final class LocalWiFiTransport: NSObject, Transport {
@@ -28,6 +29,8 @@ final class LocalWiFiTransport: NSObject, Transport {
   nonisolated(unsafe) private let advertiser: MCNearbyServiceAdvertiser
   nonisolated(unsafe) private let browser: MCNearbyServiceBrowser
   nonisolated private let connectivityGate: TransportGate
+  nonisolated private let inbound = OSAllocatedUnfairLock(
+    initialState: MultipeerInboundBudget.meshBounded())
 
   override convenience init() {
     self.init(enabled: true)
@@ -122,7 +125,12 @@ extension LocalWiFiTransport: MCSessionDelegate {
 
   nonisolated func session(_: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
     let name = peerID.displayName
-    Task { @MainActor in self.deliver(data, from: name) }
+    let byteCount = data.count
+    guard inbound.withLock({ $0.admit(byteCount: byteCount, from: name) }) else { return }
+    Task { @MainActor in
+      self.inbound.withLock { $0.release(byteCount: byteCount, from: name) }
+      self.deliver(data, from: name)
+    }
   }
 
   nonisolated func session(

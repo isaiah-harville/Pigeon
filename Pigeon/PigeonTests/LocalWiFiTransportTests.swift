@@ -88,3 +88,32 @@ final class LocalWiFiTransportTests: XCTestCase {
     return sizes
   }
 }
+
+final class MultipeerInboundBudgetTests: XCTestCase {
+
+  func testABusyPeerIsRefusedWhileAnotherPeerIsStillAdmitted() {
+    var budget = MultipeerInboundBudget(maxFrameBytes: 100, maxBytesInFlightPerPeer: 250)
+    XCTAssertTrue(budget.admit(byteCount: 100, from: "a"))
+    XCTAssertTrue(budget.admit(byteCount: 100, from: "a"))
+    XCTAssertFalse(budget.admit(byteCount: 100, from: "a"))
+    XCTAssertTrue(budget.admit(byteCount: 100, from: "b"))
+
+    budget.release(byteCount: 100, from: "a")
+    XCTAssertTrue(budget.admit(byteCount: 100, from: "a"))
+  }
+
+  func testAPeerFloodingTinyFramesIsCappedByFrameCount() {
+    var budget = MultipeerInboundBudget(maxFrameBytes: 100, maxBytesInFlightPerPeer: .max)
+    for _ in 0..<MultipeerInboundBudget.maxFramesInFlightPerPeer {
+      XCTAssertTrue(budget.admit(byteCount: 1, from: "a"))
+    }
+    XCTAssertFalse(budget.admit(byteCount: 1, from: "a"))
+  }
+
+  func testTheMeshBudgetAdmitsOneFullMessageAndRefusesOneByteMore() {
+    var budget = MultipeerInboundBudget.meshBounded()
+    let max = Int(meshLimits().maxMessageBytes)
+    XCTAssertFalse(budget.admit(byteCount: max + 1, from: "a"))
+    XCTAssertTrue(budget.admit(byteCount: max, from: "a"))
+  }
+}
