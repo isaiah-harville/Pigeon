@@ -273,21 +273,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         let policy = engine.policy();
         candidate.groups.push(stored_group(&engine));
-        output.events.push(AppEvent {
-            inner: proto::AppEvent {
-                version: PROTOCOL_VERSION,
-                event_id: format!("{command_id}:created"),
-                body: Some(proto::app_event::Body::GroupCreated(proto::GroupCreated {
-                    group_id: engine.group_id().as_bytes().to_vec(),
-                    owner_identity: policy.owner().to_vec(),
-                    name: policy.name().to_owned(),
-                    relay_url: policy.relay_url().to_owned(),
-                    mesh_enabled: policy.mesh_enabled(),
-                    epoch: engine.epoch(),
-                    policy_revision: policy.revision(),
-                })),
-            },
-        });
+        output.events.push(group_created_event(
+            format!("{command_id}:created"),
+            &engine,
+        ));
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
                 item_id: format!("{command_id}:register"),
@@ -358,7 +347,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::InvalidSignature);
         }
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        let policy = engine.policy();
         candidate.groups.push(stored_group(&engine));
         for join in &mut candidate.group_invite_joins {
             let Ok(ticket) = crate::identity::GroupInviteTicket::decode(&join.ticket) else {
@@ -379,21 +367,28 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 join.progress = proto::GroupInviteProgress::Joined as i32;
             }
         }
-        output.events.push(AppEvent {
-            inner: proto::AppEvent {
-                version: PROTOCOL_VERSION,
-                event_id: format!("{command_id}:joined"),
-                body: Some(proto::app_event::Body::GroupCreated(proto::GroupCreated {
-                    group_id: engine.group_id().as_bytes().to_vec(),
-                    owner_identity: policy.owner().to_vec(),
-                    name: policy.name().to_owned(),
-                    relay_url: policy.relay_url().to_owned(),
-                    mesh_enabled: policy.mesh_enabled(),
-                    epoch: engine.epoch(),
-                    policy_revision: policy.revision(),
-                })),
-            },
-        });
+        output
+            .events
+            .push(group_created_event(format!("{command_id}:joined"), &engine));
         Ok(())
+    }
+}
+
+fn group_created_event(event_id: String, engine: &GroupEngine) -> AppEvent {
+    let policy = engine.policy();
+    AppEvent {
+        inner: proto::AppEvent {
+            version: PROTOCOL_VERSION,
+            event_id,
+            body: Some(proto::app_event::Body::GroupCreated(proto::GroupCreated {
+                group_id: engine.group_id().as_bytes().to_vec(),
+                owner_identity: policy.owner().to_vec(),
+                name: policy.name().to_owned(),
+                relay_url: policy.relay_url().to_owned(),
+                mesh_enabled: policy.mesh_enabled(),
+                epoch: engine.epoch(),
+                policy_revision: policy.revision(),
+            })),
+        },
     }
 }

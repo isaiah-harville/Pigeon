@@ -60,21 +60,7 @@ impl GroupInviteReply {
         join_request: Option<&GroupJoinRequest>,
     ) -> Result<Self, Error> {
         intent.verify(ticket)?;
-        match (status, join_request) {
-            (GroupInviteReplyStatus::Approved, Some(request)) => {
-                request.verify()?;
-                if request.group_id() != ticket.group_id()
-                    || request.coordination_id() != ticket.coordination_id()
-                    || request.relay_url() != ticket.relay_url()
-                {
-                    return Err(Error::InvalidSignature);
-                }
-            }
-            (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => {
-                return Err(Error::MalformedBundle);
-            }
-            _ => {}
-        }
+        check_join_request(status, join_request, ticket)?;
         let ticket_digest = ticket.digest();
         let request_id = intent.request_id();
         let join_request = join_request.cloned();
@@ -103,21 +89,7 @@ impl GroupInviteReply {
         if self.ticket_digest != ticket.digest() || self.request_id != expected_request_id {
             return Err(Error::InvalidSignature);
         }
-        match (self.status, self.join_request.as_ref()) {
-            (GroupInviteReplyStatus::Approved, Some(request)) => {
-                request.verify()?;
-                if request.group_id() != ticket.group_id()
-                    || request.coordination_id() != ticket.coordination_id()
-                    || request.relay_url() != ticket.relay_url()
-                {
-                    return Err(Error::InvalidSignature);
-                }
-            }
-            (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => {
-                return Err(Error::MalformedBundle);
-            }
-            _ => {}
-        }
+        check_join_request(self.status, self.join_request.as_ref(), ticket)?;
         let key =
             VerifyingKey::from_bytes(&ticket.inbox_address()).map_err(|_| Error::InvalidKey)?;
         key.verify_strict(
@@ -363,4 +335,25 @@ pub(super) fn seal_reply(
         return Err(Error::ResourceLimit("group invite reply ciphertext bytes"));
     }
     Ok(bytes)
+}
+
+fn check_join_request(
+    status: GroupInviteReplyStatus,
+    join_request: Option<&GroupJoinRequest>,
+    ticket: &GroupInviteTicket,
+) -> Result<(), Error> {
+    match (status, join_request) {
+        (GroupInviteReplyStatus::Approved, Some(request)) => {
+            request.verify()?;
+            if request.group_id() != ticket.group_id()
+                || request.coordination_id() != ticket.coordination_id()
+                || request.relay_url() != ticket.relay_url()
+            {
+                return Err(Error::InvalidSignature);
+            }
+            Ok(())
+        }
+        (GroupInviteReplyStatus::Approved, None) | (_, Some(_)) => Err(Error::MalformedBundle),
+        _ => Ok(()),
+    }
 }

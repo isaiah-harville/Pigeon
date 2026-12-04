@@ -64,6 +64,18 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
     }
 }
 
+pub(super) fn find_stored_group(
+    candidate: &proto::ClientCheckpoint,
+    group_id: &[u8],
+) -> Result<proto::StoredGroup, Error> {
+    candidate
+        .groups
+        .iter()
+        .find(|group| group.group_id == group_id)
+        .cloned()
+        .ok_or(Error::InvalidKey)
+}
+
 pub(super) fn apply_delivery_acknowledgement(
     candidate: &mut proto::ClientCheckpoint,
     group_id: GroupId,
