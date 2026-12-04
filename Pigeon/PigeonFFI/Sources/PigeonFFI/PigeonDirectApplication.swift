@@ -29,6 +29,9 @@ public struct PigeonDirectApplication: Equatable, Sendable {
     case screenshotNotice
     case contactAcceptance
     case relayRecommendation(urls: [String])
+    /// The sender's current version 4 card, sent when its relays change.
+    /// The core checks that the card names the sender.
+    case contactCardUpdate(card: Data, issuedAtMilliseconds: UInt64)
   }
 
   public let id: String

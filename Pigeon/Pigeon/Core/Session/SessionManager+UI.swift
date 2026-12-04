@@ -42,10 +42,14 @@ extension SessionManager {
   func setRelayEntries(_ entries: [RelayEntry]) {
     RelaySettings.setEntries(entries)
     let configured = RelaySettings.urls()
+    let advertised = relayURLs
     relayURLs = RelayTransport.advertisedRelays(
       configured: configured, excluding: relay?.incompatibleRelayURLs ?? [])
     relay?.reconfigure(configured)
     publishSpoolConfiguration()
+    if relayURLs != advertised {
+      announceRelayMove()
+    }
   }
 
   var status: TransportStatus { mesh.status }

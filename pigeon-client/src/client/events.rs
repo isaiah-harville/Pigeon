@@ -193,12 +193,20 @@ impl Client {
                 }))
             }
             Some(Body::Acknowledgement(ack)) => Reading {
-                body: Some(EventBody::Delivered {
-                    to: from,
-                    message_id: ack.message_id,
-                }),
+                body: (!self.card_update_delivered(&ack.message_id)?).then_some(
+                    EventBody::Delivered {
+                        to: from,
+                        message_id: ack.message_id,
+                    },
+                ),
                 receipt: None,
             },
+            Some(Body::ContactCardUpdate(update)) => {
+                match self.apply_card_update(&sender, &contact, &update)? {
+                    Some(text) => owed(Some(activity(from, &id, text))),
+                    None => Reading::NOTHING,
+                }
+            }
             Some(Body::ContactAcceptance(_)) => {
                 self.promote_outgoing_request(&contact)?;
                 owed(Some(EventBody::Accepted {

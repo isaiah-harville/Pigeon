@@ -182,13 +182,16 @@ pigeon relays                                         # where you receive
 pigeon relays wss://relay.example.com/ws              # replace the list
 ```
 
-After changing relays, run `pigeon card` and send your contacts the new link.
-They run `pigeon add` with it, which replaces your relays in their contact
-list and keeps your name and verification. Until they do, their messages go to
-the old relays, and a message stored on a relay you no longer list waits there
-until you read that relay again. To move without that gap, list the old and
-new relays together, wait until your contacts have the new card, then drop the
-old one.
+When you change relays, `pigeon` sends your new card to every contact inside
+your chat with them. Their client replaces your relays in its contact list and
+keeps your name and verification, as if they had added your card again; the
+chat shows `changed relays: ...`. Someone you have not chatted with yet, or a
+pending message request, still needs your new link from `pigeon card`.
+
+A relay you drop is still read until every contact has acknowledged the new
+card and the relay has nothing left for you, so a message a contact sent there
+before they heard of the move still arrives. Reading it stops then, or after
+30 days, the relay's default storage time, whichever comes first.
 
 You can always send to a contact, whichever relays you receive on: messages go
 to every relay *their* card lists, so one relay being down does not hold them.

@@ -392,6 +392,12 @@ pub(crate) fn validate_direct_application(
         }
         proto::direct_application::Body::ScreenshotNotice(_)
         | proto::direct_application::Body::ContactAcceptance(_) => Ok(()),
+        proto::direct_application::Body::ContactCardUpdate(update) => {
+            if update.contact_card.is_empty() {
+                return Err(Error::MalformedBundle);
+            }
+            crate::identity::ContactCard::decode(&update.contact_card).map(|_| ())
+        }
         proto::direct_application::Body::RelayRecommendation(recommendation) => {
             if recommendation.relay_urls.is_empty() {
                 return Err(Error::MalformedBundle);

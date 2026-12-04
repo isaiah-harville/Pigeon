@@ -255,6 +255,11 @@ fn admit_payload(
     {
         return Err(Error::InvalidSignature);
     }
+    if let Some(proto::direct_application::Body::ContactCardUpdate(update)) = &application.body
+        && ContactCard::decode(&update.contact_card)?.member_id() != sender
+    {
+        return Err(Error::InvalidSignature);
+    }
     match relationship {
         proto::PairwiseRelationship::IncomingRequest => {
             if !is_message || contact.introduction_received {
@@ -296,4 +301,76 @@ pub(in crate::client::transaction) fn is_addressed_group_control(kind: i32) -> b
             | proto::OutboundKind::GroupWelcome
             | proto::OutboundKind::GroupLeaveProposal)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card_naming(member: [u8; 48]) -> Vec<u8> {
+        proto::ContactCard {
+            version: 4,
+            name: "Bob".into(),
+            relay_urls: vec!["wss://new.relay.example/ws".into()],
+            member_id: member.to_vec(),
+            mailbox_address: vec![1; 32],
+        }
+        .encode_to_vec()
+    }
+
+    fn card_update(card: Vec<u8>) -> proto::PairwisePayload {
+        proto::PairwisePayload {
+            version: PAIRWISE_PAYLOAD_VERSION,
+            sender_contact_card: Vec::new(),
+            body: Some(proto::pairwise_payload::Body::DirectApplication(
+                proto::DirectApplication {
+                    application_id: "move".into(),
+                    body: Some(proto::direct_application::Body::ContactCardUpdate(
+                        proto::DirectContactCardUpdate {
+                            contact_card: card,
+                            issued_at_ms: 1,
+                        },
+                    )),
+                },
+            )),
+        }
+    }
+
+    fn contact(relationship: proto::PairwiseRelationship) -> proto::StoredPairwiseContact {
+        proto::StoredPairwiseContact {
+            relationship: relationship as i32,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_card_update_naming_the_sender_reaches_a_contact() {
+        let sender = MemberId::from_bytes(&[2; 48]).unwrap();
+        let mut stored = contact(proto::PairwiseRelationship::Contact);
+        let suppressed =
+            admit_payload(&mut stored, &card_update(card_naming([2; 48])), sender).unwrap();
+        assert!(!suppressed);
+    }
+
+    #[test]
+    fn a_card_update_naming_anyone_but_the_sender_is_refused() {
+        let sender = MemberId::from_bytes(&[2; 48]).unwrap();
+        let mut stored = contact(proto::PairwiseRelationship::Contact);
+        let refused = admit_payload(&mut stored, &card_update(card_naming([3; 48])), sender);
+        assert!(matches!(refused, Err(Error::InvalidSignature)));
+    }
+
+    #[test]
+    fn a_card_update_from_a_message_request_is_suppressed() {
+        let sender = MemberId::from_bytes(&[2; 48]).unwrap();
+        for relationship in [
+            proto::PairwiseRelationship::IncomingRequest,
+            proto::PairwiseRelationship::OutgoingRequest,
+        ] {
+            let mut stored = contact(relationship);
+            let suppressed =
+                admit_payload(&mut stored, &card_update(card_naming([2; 48])), sender).unwrap();
+            assert!(suppressed, "{relationship:?}");
+        }
+    }
 }

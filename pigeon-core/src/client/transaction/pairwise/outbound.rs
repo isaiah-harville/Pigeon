@@ -71,6 +71,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
+        if let Some(proto::direct_application::Body::ContactCardUpdate(update)) = &application.body
+            && (relationship != proto::PairwiseRelationship::Contact
+                || ContactCard::decode(&update.contact_card)?.member_id()
+                    != local_member(&self.identity)?)
+        {
+            return Err(Error::InvalidSignature);
+        }
         let item_id = application.application_id.clone();
         let payload = proto::PairwisePayload {
             version: PAIRWISE_PAYLOAD_VERSION,

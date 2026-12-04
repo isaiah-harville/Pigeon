@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Where 1:1 chat objects are delivered before the chat exists: the hints a
-//! KeyPackage carries and the mailbox a contact's card names.
+//! Where 1:1 chat objects are delivered: the hints a KeyPackage carries, the
+//! mailbox a contact's card names, and the card update a contact sends in
+//! the chat when its relays change.
 
 mod common;
 
@@ -87,4 +88,64 @@ fn before_the_chat_opens_the_snapshot_names_the_cards_mailbox() {
         state.mailbox_address,
         ContactCard::decode(&bob_card).unwrap().mailbox_address()
     );
+}
+
+fn card_update(id: &str, to: u8, card: Vec<u8>) -> ClientCommand {
+    ClientCommand::send_direct_contact_card_update(id, member(to), card, 5).unwrap()
+}
+
+#[test]
+fn a_card_update_reaches_the_contact_in_the_chat() {
+    let (mut alice, mut bob) = chatting();
+    let moved = alice
+        .contact_card("Alice", vec!["wss://new.relay.example/ws".into()])
+        .unwrap();
+    let sent = alice
+        .execute(card_update("move", 2, moved.clone()))
+        .unwrap();
+    let applied = apply(&mut bob, "bob-in", &envelopes(&sent)[0]).unwrap();
+    let event = wire_proto::AppEvent::decode(applied.events[0].encode().as_slice()).unwrap();
+    let Some(wire_proto::app_event::Body::DirectApplicationReceived(received)) = event.body else {
+        panic!("not a direct application");
+    };
+    let Some(wire_proto::direct_application::Body::ContactCardUpdate(update)) =
+        received.application.unwrap().body
+    else {
+        panic!("not a card update");
+    };
+    assert_eq!(update.contact_card, moved);
+    assert_eq!(received.sender_member_id, member(1).as_bytes());
+}
+
+#[test]
+fn a_client_sends_only_its_own_card_and_only_to_a_contact() {
+    let (mut alice, bob) = chatting();
+    let bobs_card = card(&bob, "Bob");
+    assert!(matches!(
+        alice.execute(card_update("forged", 2, bobs_card)),
+        Err(Error::InvalidSignature)
+    ));
+
+    let mut carol_side = client(1);
+    let dave = client(4);
+    register(
+        &mut carol_side,
+        "request",
+        card(&dave, "Dave"),
+        wire_proto::PairwiseRelationship::OutgoingRequest,
+    );
+    let own = card(&carol_side, "Alice");
+    assert!(matches!(
+        carol_side.execute(card_update("to-a-request", 4, own)),
+        Err(Error::InvalidSignature)
+    ));
+}
+
+#[test]
+fn a_card_update_that_is_not_a_card_is_refused() {
+    for bytes in [Vec::new(), vec![0xff; 16], vec![0; 4096]] {
+        assert!(
+            ClientCommand::send_direct_contact_card_update("bad", member(2), bytes, 5).is_err()
+        );
+    }
 }

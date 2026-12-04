@@ -47,6 +47,8 @@ extension PigeonDirectApplication {
       var recommendation = Pigeon_Wire_V1_DirectRelayRecommendation()
       recommendation.relayUrls = urls
       application.relayRecommendation = recommendation
+    case .contactCardUpdate(let card, let issuedAt):
+      application.contactCardUpdate = .init(card: card, issuedAt: issuedAt)
     }
     return application
   }
@@ -73,6 +75,8 @@ extension PigeonDirectApplication {
       body = .contactAcceptance
     case .relayRecommendation(let value):
       body = .relayRecommendation(urls: value.relayUrls)
+    case .contactCardUpdate(let value):
+      body = .contactCardUpdate(card: value.contactCard, issuedAtMilliseconds: value.issuedAtMs)
     case nil:
       throw PigeonCoreWireError.missingEventBody
     }
@@ -100,4 +104,12 @@ extension PigeonDirectTransportMode {
 
 extension String {
   var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+extension Pigeon_Wire_V1_DirectContactCardUpdate {
+  init(card: Data, issuedAt: UInt64) {
+    self.init()
+    contactCard = card
+    issuedAtMs = issuedAt
+  }
 }

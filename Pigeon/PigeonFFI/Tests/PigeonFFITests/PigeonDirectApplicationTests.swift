@@ -15,6 +15,7 @@ final class PigeonDirectApplicationTests: XCTestCase {
       .screenshotNotice,
       .contactAcceptance,
       .relayRecommendation(urls: ["https://relay.example"]),
+      .contactCardUpdate(card: Data([4, 2]), issuedAtMilliseconds: 9),
     ]
 
     for (index, body) in bodies.enumerated() {

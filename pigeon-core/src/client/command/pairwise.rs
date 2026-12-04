@@ -68,6 +68,31 @@ impl ClientCommand {
         )
     }
 
+    /// This client's current card, for a contact to deliver to its new
+    /// relays. `issued_at_ms` orders updates on the receiver.
+    pub fn send_direct_contact_card_update(
+        command_id: impl Into<String>,
+        recipient: MemberId,
+        contact_card: Vec<u8>,
+        issued_at_ms: u64,
+    ) -> Result<Self, Error> {
+        let command_id = command_id.into();
+        Self::send_direct_application(
+            command_id.clone(),
+            recipient,
+            proto::DirectApplication {
+                application_id: command_id,
+                body: Some(proto::direct_application::Body::ContactCardUpdate(
+                    proto::DirectContactCardUpdate {
+                        contact_card,
+                        issued_at_ms,
+                    },
+                )),
+            },
+            Vec::new(),
+        )
+    }
+
     /// The first message to someone who has not added this client yet. It
     /// carries this client's own card, so the recipient can see who is asking.
     pub fn send_direct_message_request(

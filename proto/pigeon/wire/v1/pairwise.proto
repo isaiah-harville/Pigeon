@@ -64,6 +64,7 @@ message DirectApplication {
     DirectScreenshotNotice screenshot_notice = 15;
     DirectContactAcceptance contact_acceptance = 16;
     DirectRelayRecommendation relay_recommendation = 17;
+    DirectContactCardUpdate contact_card_update = 18;
   }
 }
 
@@ -96,6 +97,18 @@ message DirectContactAcceptance {}
 
 message DirectRelayRecommendation {
   repeated string relay_urls = 1;
+}
+
+// The sender's current card, sent in the chat when its relays change. MLS
+// authenticates the sender, and the card's member id must be theirs. The
+// receiver keeps the contact's name, trust, and relationship and takes only
+// where to deliver.
+message DirectContactCardUpdate {
+  // A version 4 card.
+  bytes contact_card = 1;
+  // When the sender made the card (Unix milliseconds, sender's clock). A
+  // receiver ignores an update no newer than the last one it applied.
+  uint64 issued_at_ms = 2;
 }
 
 enum PairwiseRelationship {

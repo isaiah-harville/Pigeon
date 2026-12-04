@@ -20,12 +20,14 @@ struct PersistedContact: Codable {
   var introductionSent: Int?
   var introductionReceived: Int?
   var requestCreatedAt: TimeInterval?
+  var cardIssuedAt: UInt64?
 }
 
 extension PersistedContact {
   private enum CodingKeys: String, CodingKey {
     case name, contactCard, relayURLs, preferredRelayURL
     case verifiedInPerson, requestState, introductionSent, introductionReceived, requestCreatedAt
+    case cardIssuedAt
   }
 
   /// Stores written before in-person verification was recorded lack
@@ -43,6 +45,7 @@ extension PersistedContact {
     introductionSent = try values.decodeIfPresent(Int.self, forKey: .introductionSent)
     introductionReceived = try values.decodeIfPresent(Int.self, forKey: .introductionReceived)
     requestCreatedAt = try values.decodeIfPresent(TimeInterval.self, forKey: .requestCreatedAt)
+    cardIssuedAt = try values.decodeIfPresent(UInt64.self, forKey: .cardIssuedAt)
   }
 }
 

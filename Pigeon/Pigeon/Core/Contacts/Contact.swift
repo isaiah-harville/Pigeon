@@ -35,6 +35,9 @@ struct Contact: Identifiable, Equatable {
   var requestCreatedAt: Date?
   /// The contact's ML-DSA-65 root key, known once the chat exists.
   var rootIdentity: Data?
+  /// `issuedAtMilliseconds` of the newest card update applied from this
+  /// contact, so an older one that arrives later does not move them back.
+  var cardIssuedAt: UInt64 = 0
 
   var id: Data { card.memberID }
 

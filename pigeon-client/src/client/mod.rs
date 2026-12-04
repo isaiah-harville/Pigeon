@@ -17,6 +17,7 @@ mod group_relay;
 mod harness;
 mod model;
 mod receive;
+mod relays;
 mod send;
 #[cfg(test)]
 mod tests;
@@ -75,7 +76,9 @@ impl Client {
     pub fn open(vault: Arc<Vault>) -> Result<Self, ClientError> {
         let identity = CliIdentity::load(&vault)?;
         let directory = Directory::load(&vault)?;
-        Self::assemble(vault, identity, directory)
+        let mut client = Self::assemble(vault, identity, directory)?;
+        client.announce_move()?;
+        Ok(client)
     }
 
     fn assemble(
@@ -119,12 +122,6 @@ impl Client {
 
     pub fn relays(&self) -> &[String] {
         &self.directory.relays
-    }
-
-    pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), ClientError> {
-        validate_relays(&relays)?;
-        self.directory.relays = relays;
-        self.save()
     }
 
     pub fn contacts(&self) -> &[Contact] {
