@@ -225,7 +225,7 @@ scripts/verify-protocols.sh                            # ProVerif models in form
 
 `scripts/verify-protocols.sh` is separate from `scripts/check.sh` because it
 builds ProVerif from source and needs OCaml (`brew install ocaml` or
-`sudo apt-get install ocaml-nox`); CI runs it in the `Formal` workflow. Run it,
+`sudo apt-get install ocaml`); CI runs it in the `Formal` workflow. Run it,
 and follow `.claude/skills/verify-protocols/SKILL.md`, when you change
 first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
 property or a model to make it pass.

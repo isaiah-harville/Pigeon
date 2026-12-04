@@ -60,7 +60,7 @@ scripts/verify-protocols.sh
 ```
 
 It builds ProVerif 2.05 on first use (needs OCaml: `brew install ocaml` or
-`sudo apt-get install ocaml-nox`), runs every model, and then runs every broken
+`sudo apt-get install ocaml`), runs every model, and then runs every broken
 variant in `formal/mutants.tsv`. It exits non-zero on any `FAIL` line. Logs
 with full attack traces are in `target/verify-protocols/`, and each broken
 variant's model is in `target/verify-protocols/mutants/`.

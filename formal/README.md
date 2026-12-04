@@ -22,7 +22,7 @@ scripts/verify-protocols.sh --no-mutants  # skip the broken variants
 
 The first run builds ProVerif 2.05 from its source tarball, pinned by SHA-256,
 into `~/.cache/pigeon-tools`. That build needs OCaml: `brew install ocaml` on
-macOS, or `sudo apt-get install ocaml-nox` on Debian and Ubuntu. Later runs take a
+macOS, or `sudo apt-get install ocaml` on Debian and Ubuntu. Later runs take a
 few seconds. ProVerif logs, with attack traces, go to
 `target/verify-protocols/`. CI runs the same command in the `Formal` workflow.
 

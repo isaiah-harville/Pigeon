@@ -68,7 +68,7 @@ ensure_proverif() {
     return
   fi
   if ! command -v ocamlopt >/dev/null 2>&1; then
-    echo "error: ProVerif $PROVERIF_VERSION is built from source and needs OCaml. Install it with \`brew install ocaml\` (macOS) or \`sudo apt-get install ocaml-nox\` (Debian, Ubuntu), then rerun." >&2
+    echo "error: ProVerif $PROVERIF_VERSION is built from source and needs OCaml. Install it with \`brew install ocaml\` (macOS) or \`sudo apt-get install ocaml\` (Debian, Ubuntu), then rerun." >&2
     exit 1
   fi
   echo "==> Building ProVerif $PROVERIF_VERSION into $tools"
