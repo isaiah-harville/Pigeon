@@ -4,9 +4,6 @@ set -euo pipefail
 PORT="${1:-8000}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PUBLIC_DIR="$ROOT/public"
-RELAY_DOC_TARGET="${TMPDIR:-/tmp}/pigeon-relay-docs"
-CORE_DOC_TARGET="${TMPDIR:-/tmp}/pigeon-core-docs"
-MESH_DOC_TARGET="${TMPDIR:-/tmp}/pigeon-mesh-docs"
 DOCC_HOSTING_BASE_PATH="${DOCC_HOSTING_BASE_PATH:-api}"
 
 cd "$ROOT"
@@ -14,35 +11,18 @@ cd "$ROOT"
 echo "Building Zensical site..."
 uv run --group docs zensical build --strict
 
-echo "Building pigeon-core rustdoc..."
-rm -rf "$CORE_DOC_TARGET" "$PUBLIC_DIR/api/pigeon-core"
-cargo doc \
-  --manifest-path pigeon-core/Cargo.toml \
-  --no-deps \
-  --document-private-items \
-  --target-dir "$CORE_DOC_TARGET"
-mkdir -p "$PUBLIC_DIR/api/pigeon-core"
-cp -R "$CORE_DOC_TARGET/doc" "$PUBLIC_DIR/api/pigeon-core/doc"
-
-echo "Building pigeon-mesh rustdoc..."
-rm -rf "$MESH_DOC_TARGET" "$PUBLIC_DIR/api/pigeon-mesh"
-cargo doc \
-  --manifest-path pigeon-mesh/Cargo.toml \
-  --no-deps \
-  --document-private-items \
-  --target-dir "$MESH_DOC_TARGET"
-mkdir -p "$PUBLIC_DIR/api/pigeon-mesh"
-cp -R "$MESH_DOC_TARGET/doc" "$PUBLIC_DIR/api/pigeon-mesh/doc"
-
-echo "Building pigeon-relay rustdoc..."
-rm -rf "$RELAY_DOC_TARGET" "$PUBLIC_DIR/api/pigeon-relay"
-cargo doc \
-  --manifest-path pigeon-relay/Cargo.toml \
-  --no-deps \
-  --document-private-items \
-  --target-dir "$RELAY_DOC_TARGET"
-mkdir -p "$PUBLIC_DIR/api/pigeon-relay"
-cp -R "$RELAY_DOC_TARGET/doc" "$PUBLIC_DIR/api/pigeon-relay/doc"
+for crate in pigeon-core pigeon-mesh pigeon-relay; do
+  echo "Building $crate rustdoc..."
+  doc_target="${TMPDIR:-/tmp}/$crate-docs"
+  rm -rf "$doc_target" "$PUBLIC_DIR/api/$crate"
+  cargo doc \
+    --manifest-path "$crate/Cargo.toml" \
+    --no-deps \
+    --document-private-items \
+    --target-dir "$doc_target"
+  mkdir -p "$PUBLIC_DIR/api/$crate"
+  cp -R "$doc_target/doc" "$PUBLIC_DIR/api/$crate/doc"
+done
 
 cat <<EOF
 
