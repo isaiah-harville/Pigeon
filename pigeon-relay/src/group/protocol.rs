@@ -13,7 +13,7 @@ pub const GROUP_REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v
 pub const GROUP_CHALLENGE_DOMAIN: &[u8] = b"pigeon.relay.group.challenge.v2";
 pub const GROUP_ADMISSION_DOMAIN: &[u8] = b"pigeon.relay.group.admission.v1";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct CapabilityWire {
     pub capability_id: String,
     pub public_key: String,
@@ -22,7 +22,7 @@ pub struct CapabilityWire {
     pub can_control: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum GroupClientMsg {
     Hello {

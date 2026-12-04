@@ -18,6 +18,7 @@ use crate::durable::{
 use crate::signing::tests::{encode_signature, test_key};
 use crate::signing::SigningKey;
 
+mod corpus;
 mod delivery;
 mod durability;
 mod protocol;

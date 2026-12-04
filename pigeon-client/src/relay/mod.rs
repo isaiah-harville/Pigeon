@@ -33,6 +33,8 @@ use crate::engine::{Deposit, Disposition, Engine, Notice};
 use crate::tls;
 
 mod wire;
+#[cfg(test)]
+mod wire_corpus_tests;
 
 use wire::{ClientFrame, ServerFrame, PROTOCOL_VERSION};
 

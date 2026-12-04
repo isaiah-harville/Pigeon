@@ -12,6 +12,8 @@ mod app;
 mod clock;
 mod config;
 mod coordinator;
+#[cfg(test)]
+mod corpus;
 mod durable;
 mod group;
 mod invite;

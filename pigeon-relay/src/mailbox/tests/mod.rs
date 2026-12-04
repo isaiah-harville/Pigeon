@@ -25,6 +25,7 @@ use crate::{
     mailbox::store::{is_valid_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN},
 };
 
+mod corpus;
 mod delivery;
 mod durability;
 mod protocol;

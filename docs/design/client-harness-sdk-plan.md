@@ -277,13 +277,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-7. Golden relay frame corpus
 
-- [ ] Depends on: C-0
-- [ ] Edits: `proto/relay/mailbox-v5/*.json` and `proto/relay/group-v9/*.json`, one file per frame in each direction, with a README naming the protocol versions; relay tests parse each client frame and serialize each server frame to the corpus bytes; the Rust client's `wire.rs` tests do the reverse; Swift `PigeonTests` encode and decode against the same files, read from the repository path
-- [ ] Builds: one set of fixtures that all three implementations must match
-- [ ] Result: changing a frame in any one implementation fails that implementation's tests until the corpus and the others change too
-- [ ] Unit: the three test suites above. Mutation check: renaming one field in a relay frame fails relay, Rust client, and Swift tests (show the three failures in the PR, then revert).
+- [x] Depends on: C-0
+- [x] Edits: `proto/relay/mailbox-v5/*.json` and `proto/relay/group-v9/*.json`, one file per frame in each direction, with a README naming the protocol versions; relay tests parse each client frame and serialize each server frame to the corpus bytes; the Rust client's `wire.rs` tests do the reverse; Swift `PigeonTests` encode and decode against the same files, read from the repository path
+- [x] Builds: one set of fixtures that all three implementations must match
+- [x] Result: changing a frame in any one implementation fails that implementation's tests until the corpus and the others change too
+- [x] Unit: the three test suites above. Mutation check: renaming one field in a relay frame fails relay, Rust client, and Swift tests (show the three failures in the PR, then revert).
 - [ ] Live: `swift.yml`'s existing simulator job runs the Swift corpus tests in CI (CI already has simulators; the harness does not). `scripts/live-relay-test.sh` stays as the opt-in local check that the app itself talks to a real relay.
-- [ ] Perf: n/a
+- [x] Perf: n/a
 
 ## C-8a. Group relay connection
 

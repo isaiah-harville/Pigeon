@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "ciphertext": "AQID",
+      "sequence": 42,
+      "timestamp": 1700000000
+    }
+  ],
+  "type": "entries"
+}
