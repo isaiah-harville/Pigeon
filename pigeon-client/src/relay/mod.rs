@@ -4,7 +4,10 @@
 //! Relay transport for the terminal client, speaking the same mailbox
 //! protocol as the iOS app (see [`wire`]).
 //!
-//! * **Receiving:** one authenticated subscription per relay we advertise.
+//! * **Receiving:** one authenticated subscription per relay we advertise,
+//!   and per relay we dropped that may still hold mail. A dropped relay is
+//!   read until a quiet spell finds nothing there and the client says no
+//!   contact can still deposit on it ([`Client::relay_drained`]).
 //!   The mailbox address is a digest of the ML-DSA-65 root key; the relay
 //!   challenges us to present that key and sign its nonce under the mailbox
 //!   challenge domain. An envelope is acked only after the core has durably
@@ -48,6 +51,9 @@ const RESEND_AFTER: Duration = Duration::from_secs(30);
 pub(crate) const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
 pub(crate) const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
+/// How long a dropped relay must stay quiet before it is checked as empty.
+/// The relay sends a subscriber its whole backlog at once.
+const DRAIN_QUIET: Duration = Duration::from_secs(3);
 
 /// What the hub reports to its host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +111,7 @@ impl Hub {
     pub fn start(&self, receive: bool) {
         if receive {
             self.groups.start();
-            let relays = self.client.lock().unwrap().relays().to_vec();
+            let relays = self.client.lock().unwrap().reading_relays();
             for url in relays {
                 let hub = self.clone();
                 tokio::spawn(async move { hub.supervise_mailbox(url).await });
@@ -147,10 +153,20 @@ impl Hub {
         loop {
             let started = Instant::now();
             match self.serve_mailbox(&url).await {
-                Ok(()) => {}
+                Ok(Drained) => {
+                    self.online.lock().unwrap().remove(&url);
+                    self.status(format!(
+                        "stopped reading {}: nothing left there",
+                        host(&url)
+                    ));
+                    return;
+                }
                 Err(error) => self.status(format!("{} offline: {error}", host(&url))),
             }
             self.online.lock().unwrap().remove(&url);
+            if !self.client.lock().unwrap().is_reading(&url) {
+                return;
+            }
             // A connection that was healthy for a while reconnects promptly.
             if started.elapsed() > Duration::from_secs(60) {
                 backoff = INITIAL_BACKOFF;
@@ -159,7 +175,9 @@ impl Hub {
         }
     }
 
-    async fn serve_mailbox(&self, url: &str) -> Result<(), String> {
+    /// Serves one mailbox subscription until it fails, or, for a dropped
+    /// relay, until it has nothing left that anyone can still add to.
+    async fn serve_mailbox(&self, url: &str) -> Result<Drained, String> {
         let mut socket = connect(url, &self.tls).await?;
         let mailbox = self.client.lock().unwrap().mailbox_address();
         send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
@@ -184,14 +202,25 @@ impl Hub {
 
         let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
+        let mut quiet = interval(DRAIN_QUIET);
+        quiet.reset();
         loop {
             tokio::select! {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
+                _ = quiet.tick() => {
+                    let mut client = self.client.lock().unwrap();
+                    if client.is_draining(url)
+                        && client.relay_drained(url).map_err(|e| e.to_string())?
+                    {
+                        return Ok(Drained);
+                    }
+                }
                 frame = socket.next() => {
                     if let Some(ServerFrame::Envelope { id, ciphertext }) =
                         received(frame, &mut last_seen)?
                     {
                         self.consume(&mut socket, &id, &ciphertext).await?;
+                        quiet.reset();
                     }
                 }
             }
@@ -332,6 +361,9 @@ impl Hub {
         }
     }
 }
+
+/// A dropped relay that had nothing left and that no contact still uses.
+struct Drained;
 
 /// One deposit of an item on one relay.
 fn in_flight_key(deposit: &Deposit) -> (String, String) {

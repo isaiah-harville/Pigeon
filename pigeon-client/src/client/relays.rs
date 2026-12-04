@@ -100,10 +100,14 @@ impl Client {
         relays
     }
 
+    /// Whether `url` is one of [`Client::reading_relays`].
+    pub fn is_reading(&self, url: &str) -> bool {
+        self.reading_relays().iter().any(|relay| relay == url)
+    }
+
     /// Whether `url` is a dropped relay still being read.
     pub fn is_draining(&self, url: &str) -> bool {
-        !self.directory.relays.iter().any(|relay| relay == url)
-            && self.reading_relays().iter().any(|relay| relay == url)
+        !self.directory.relays.iter().any(|relay| relay == url) && self.is_reading(url)
     }
 
     /// The hub reports that a dropped relay had nothing for this mailbox.

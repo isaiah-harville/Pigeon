@@ -227,12 +227,13 @@ fn a_user_who_moves_relays_keeps_every_message_and_shows_none_twice() {
     }
 }
 
-/// What happens today when Bob drops his old relay before Alice has his new
-/// card: her message is stored on the relay he no longer reads, and it
-/// waits there until he reads that relay again.
+/// Bob drops his old relay while Alice still has his old card, and she
+/// writes to it before she hears of the move. Bob keeps reading the old
+/// relay until Alice has acknowledged his new card and it is empty, so her
+/// message arrives, and then he stops.
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
-fn a_message_sent_to_a_dropped_relay_waits_there_until_it_is_read_again() {
+fn a_message_sent_to_a_dropped_relay_is_still_delivered() {
     let world = World::start();
     let old = world.another_relay("bobs-old-relay");
     let new = world.another_relay("bobs-new-relay");
@@ -242,29 +243,64 @@ fn a_message_sent_to_a_dropped_relay_waits_there_until_it_is_read_again() {
 
     bob.go_offline();
     bob.set_relays(&[new.url()]);
-    bob.go_online();
-    let stranded = alice.send("Bob", "sent to the old relay");
+    let left_behind = alice.send("Bob", "sent to the old relay");
     alice.wait_until("the old relay stored it", |client| {
         client.pending_deposits().unwrap().is_empty()
     });
-    assert_eq!(delivery(&mut alice, &stranded), Some(Delivery::Sent));
 
-    alice.add(&bob.card(), true);
-    alice.send("Bob", "sent to the new relay");
-    bob.expect("the message on the new relay", |b| {
-        is_message(b, "Alice", "sent to the new relay")
-    });
-    assert_eq!(copies(&mut bob, "Alice", "sent to the old relay"), 0);
-    assert_eq!(delivery(&mut alice, &stranded), Some(Delivery::Sent));
-
-    bob.go_offline();
-    bob.set_relays(&[new.url(), old.url()]);
     bob.go_online();
     bob.expect("the message left on the old relay", |b| {
         is_message(b, "Alice", "sent to the old relay")
     });
-    wait_until_delivered(&mut alice, &stranded);
+    wait_until_delivered(&mut alice, &left_behind);
+    let old_host = host(&old.url()).to_owned();
+    bob.expect_status("Bob to stop reading the old relay", |status| {
+        status.starts_with(&format!("stopped reading {old_host}"))
+    });
+    assert_eq!(alice.contact("Bob").relays, vec![new.url()]);
+
+    let after = alice.send("Bob", "after the old relay was let go");
+    bob.expect("the message on the new relay", |b| {
+        is_message(b, "Alice", "after the old relay was let go")
+    });
+    wait_until_delivered(&mut alice, &after);
     assert_eq!(copies(&mut bob, "Alice", "sent to the old relay"), 1);
+}
+
+/// Bob moves to a new relay and his old one is shut down. Alice is told of
+/// the move inside their chat and follows it without scanning anything, and
+/// Bob keeps the trust level he had.
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_relay_move_is_announced_and_contacts_follow_it() {
+    let world = World::start();
+    let mut old = world.another_relay("bobs-old-relay");
+    let new = world.another_relay("bobs-new-relay");
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer_on("Bob", &[old.url()]);
+    pair(&mut alice, &mut bob);
+    let before = alice.contact("Bob");
+
+    bob.go_offline();
+    bob.set_relays(&[new.url()]);
+    bob.go_online();
+    alice.expect("Bob's move", |b| {
+        matches!(b, EventBody::Activity { from, text, .. }
+            if from.name == "Bob" && text.contains(&new.url()))
+    });
+    let after = alice.contact("Bob");
+    assert_eq!(after.relays, vec![new.url()]);
+    assert_eq!(after.member_id, before.member_id);
+    assert_eq!(after.name, before.name);
+    assert_eq!(after.relationship, before.relationship);
+    assert_eq!(after.trust, before.trust);
+
+    old.relay.kill();
+    let id = alice.send("Bob", "to the new relay");
+    bob.expect("Alice's message on the new relay", |b| {
+        is_message(b, "Alice", "to the new relay")
+    });
+    wait_until_delivered(&mut alice, &id);
 }
 
 fn is_request(body: &EventBody, from: &str, text: &str) -> bool {
