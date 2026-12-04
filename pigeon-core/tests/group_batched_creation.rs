@@ -10,27 +10,102 @@
 mod common;
 
 use common::flock::{Flock, OVER_BUDGET, invitee_identity};
-use common::{TestStore, checkpoint, snapshot};
+use common::{TestStore, checkpoint, outbound, snapshot};
 use pigeon_core::{ClientCommand, GroupId, MAX_GROUP_MEMBERS, SealedCheckpoint, wire_proto};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
 #[test]
 #[ignore = "slow in debug; scripts/check.sh runs it in release"]
-fn relaunching_while_welcome_copies_are_queued_sends_each_copy_once() {
+fn relaunching_mid_deposit_stores_one_drop_and_welcomes_each_member_once() {
     let mut flock = Flock::create(40);
-    flock.deliver_until(|flock| {
-        checkpoint(&flock.owner)
-            .pending_group_welcomes
-            .first()
-            .is_some_and(|kept| kept.copies.len() < 40)
-    });
+    let created = flock.queue.pop_front().unwrap();
+    for item in &created {
+        if item.kind == wire_proto::OutboundKind::GroupWelcomeDrop as i32 {
+            let drop = wire_proto::GroupWelcomeDrop::decode(item.payload.as_slice()).unwrap();
+            flock.drops.insert(drop.locator, drop.welcome);
+        }
+    }
 
     flock.relaunch();
     flock.deliver_all();
 
     flock.assert_everyone_joined();
     assert_eq!(flock.sequence, 1);
+    assert_eq!(
+        flock.drops.len(),
+        1,
+        "the resent deposit names the same drop"
+    );
+    assert!(checkpoint(&flock.owner).pending_group_welcomes.is_empty());
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn thirteen_members_join_without_a_welcome_in_any_chat() {
+    let mut flock = Flock::create(13);
+
+    flock.deliver_all();
+
+    flock.assert_everyone_joined();
+    assert_eq!(flock.deposits, 1);
+    assert!(
+        flock.largest_pairwise_item < 64 * 1024,
+        "{}",
+        flock.largest_pairwise_item
+    );
+}
+
+#[test]
+#[ignore = "slow in debug; scripts/check.sh runs it in release"]
+fn a_batch_that_loses_its_epoch_to_another_admins_commit_is_added_again() {
+    let mut flock = Flock::create_with_backlog(OVER_BUDGET);
+    flock.deliver_until(|flock| {
+        flock.sequence == 1 && checkpoint(&flock.owner).pending_group_mutations.is_empty()
+    });
+    let group_id = flock.group_id();
+    let rival_index = 0;
+    flock.owner_executes("owner-promotes", |id| {
+        ClientCommand::promote_group_admin(id, group_id, invitee_identity(rival_index)).unwrap()
+    });
+    flock.deliver_until(|flock| {
+        flock.sequence == 2
+            && flock.has_joined(rival_index)
+            && !checkpoint(&flock.owner).pending_group_invitations[0]
+                .in_flight
+                .is_empty()
+    });
+    assert_eq!(checkpoint(&flock.owner).pending_group_mutations.len(), 1);
+    for (index, candidate) in flock.candidates.clone().into_iter().enumerate() {
+        flock.invitees[rival_index]
+            .execute(
+                ClientCommand::apply_group_coordinator_candidate(
+                    format!("rival-catches-up-{index}"),
+                    candidate,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let renamed = flock.invitees[rival_index]
+        .execute(
+            ClientCommand::promote_group_admin("rival-promotes", group_id, invitee_identity(1))
+                .unwrap(),
+        )
+        .unwrap();
+    let rival_commit = outbound(&renamed)
+        .into_iter()
+        .find(|item| item.kind == wire_proto::OutboundKind::GroupCoordinator as i32)
+        .unwrap();
+
+    let candidate = flock.sequence(&rival_commit);
+    flock.owner_executes("owner-loses-epoch", |id| {
+        ClientCommand::apply_group_coordinator_candidate(id, candidate).unwrap()
+    });
+    flock.deliver_all();
+
+    assert!(flock.not_added.is_empty());
+    flock.assert_everyone_joined();
 }
 
 #[test]
@@ -54,12 +129,16 @@ fn creating_a_full_group_adds_every_invitee_in_one_commit() {
 
     flock.assert_everyone_joined();
     assert_eq!(flock.sequence, 1);
+    assert_eq!(flock.deposits, 1);
+    assert!(flock.largest_pairwise_item < 64 * 1024);
     println!(
         "128-member creation: contacts and CreateGroup {contacts_and_command:?}; total {:?}; \
-         {} owner outbound bytes; largest owner effect {} bytes; {} coordinator commits",
+         {} owner outbound bytes; largest owner effect {} bytes; largest chat item {} bytes; \
+         {} coordinator commits",
         started.elapsed(),
         flock.owner_outbound_bytes,
         flock.largest_owner_effect,
+        flock.largest_pairwise_item,
         flock.sequence
     );
 }

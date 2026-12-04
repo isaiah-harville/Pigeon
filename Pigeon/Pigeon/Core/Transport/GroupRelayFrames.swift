@@ -36,6 +36,9 @@ extension GroupRelayProtocol {
     case coordinatorKey(Data)
     case coordinatorReceipt(CoordinatorReceipt)
     case coordinatorCandidates([CoordinatorCandidate])
+    case welcomeDeposited(locator: Data)
+    case welcomeDrop(locator: Data, welcome: Data)
+    case welcomeMissing(locator: Data)
     case ignored
   }
 }

@@ -3,6 +3,7 @@ use pigeon_core::{
     StateStore, wire_proto,
 };
 
+use super::welcome::{deposit_welcome, join_from_notice};
 use super::{
     COORDINATOR, TestClient, TestIdentity, TestStore, apply_candidate, created_group_id,
     decode_outbound, outbound, outbound_of, receipt_hash, sequence_submission,
@@ -241,13 +242,6 @@ pub fn create_group_with_dave() -> GroupWithDave {
     let canonical = sequence_submission(&staged, 2, anchored.receipt_head, coordination_id);
     let merged = apply_candidate(&mut owner, "helper-merge-dave", canonical.clone());
     let merged = outbound(&merged);
-    let welcome = merged
-        .iter()
-        .find(|item| {
-            item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == pigeon_core::mailbox_address(&dave_identity)
-        })
-        .unwrap();
     let relay_control = merged
         .iter()
         .find(|item| item.kind == wire_proto::OutboundKind::GroupRelayControl as i32)
@@ -262,10 +256,14 @@ pub fn create_group_with_dave() -> GroupWithDave {
             .unwrap(),
         )
         .unwrap();
-    dave.execute(
-        ClientCommand::apply_pairwise_control("helper-join-dave", welcome.payload.clone()).unwrap(),
-    )
-    .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "helper-deposit-dave");
+    join_from_notice(
+        &mut dave,
+        &dave_identity,
+        "helper-join-dave",
+        &released,
+        &welcome,
+    );
     apply_candidate(
         &mut dave,
         "helper-anchor-initial",
@@ -292,7 +290,7 @@ pub struct ThreeMemberGroup {
 /// Peers 21, 22, and 23 in one group bound to coordinator 61, with both Welcomes applied.
 pub fn three_member_group() -> ThreeMemberGroup {
     let CreatedGroup {
-        owner,
+        mut owner,
         mut bob,
         mut carol,
         created,
@@ -304,23 +302,21 @@ pub fn three_member_group() -> ThreeMemberGroup {
         TestIdentity::new(61).root_public(),
         false,
     );
-    let welcome_for = |member: SigningPublicKey| {
-        outbound(&created)
-            .into_iter()
-            .find(|item| {
-                item.kind == wire_proto::OutboundKind::Pairwise as i32
-                    && item.destination == pigeon_core::mailbox_address(&member)
-            })
-            .unwrap()
-            .payload
-    };
-    let bob_welcome = welcome_for(TestIdentity::new(22).root_public());
-    let carol_welcome = welcome_for(TestIdentity::new(23).root_public());
-    bob.execute(ClientCommand::apply_pairwise_control("welcome-bob", bob_welcome).unwrap())
-        .unwrap();
-    carol
-        .execute(ClientCommand::apply_pairwise_control("welcome-carol", carol_welcome).unwrap())
-        .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "deposit-receipts");
+    join_from_notice(
+        &mut bob,
+        &TestIdentity::new(22).root_public(),
+        "welcome-bob",
+        &released,
+        &welcome,
+    );
+    join_from_notice(
+        &mut carol,
+        &TestIdentity::new(23).root_public(),
+        "welcome-carol",
+        &released,
+        &welcome,
+    );
     ThreeMemberGroup {
         owner,
         bob_store: bob.store().clone(),

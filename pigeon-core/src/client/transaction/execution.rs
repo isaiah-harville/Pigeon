@@ -1,6 +1,8 @@
 use super::PigeonClient;
 use super::checkpoint::{decode_checkpoint, encode_checkpoint};
-use super::snapshot::{is_rejected_invite_envelope, is_rejected_sequenced_input};
+use super::snapshot::{
+    is_rejected_invite_envelope, is_rejected_sequenced_input, pending_active_capability_id,
+};
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
 use crate::group::{PigeonGroupPolicy, relay_capability_id};
@@ -34,6 +36,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(ClientOutput::empty(self.state.generation));
         }
 
+        let effect_base = effect_id_base(&command.inner.command_id);
         let mut candidate = self.state.clone();
         let mut output = ClientOutput::empty(candidate.generation + 1);
         match command.inner.body.as_ref().ok_or(Error::MalformedBundle)? {
@@ -44,16 +47,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_revoke_group_invite(value, &mut candidate)?
             }
             proto::client_command::Body::StartGroupInviteJoin(value) => self
-                .stage_start_group_invite_join(
-                    &command.inner.command_id,
-                    value,
-                    &mut candidate,
-                    &mut output,
-                )?,
+                .stage_start_group_invite_join(&effect_base, value, &mut candidate, &mut output)?,
             proto::client_command::Body::ApplyGroupInviteInboxEnvelope(value) => {
                 stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
                     self.stage_apply_group_invite_inbox_envelope(
-                        &command.inner.command_id,
+                        &effect_base,
                         value,
                         candidate,
                         output,
@@ -62,19 +60,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::client_command::Body::DecideGroupInviteRequest(value) => self
                 .stage_decide_group_invite_request(
-                    &command.inner.command_id,
+                    &effect_base,
                     value,
                     &mut candidate,
                     &mut output,
                 )?,
             proto::client_command::Body::ApplyGroupInviteReply(value) => {
                 stage_invite_envelope(&mut candidate, &mut output, |candidate, output| {
-                    self.stage_apply_group_invite_reply(
-                        &command.inner.command_id,
-                        value,
-                        candidate,
-                        output,
-                    )
+                    self.stage_apply_group_invite_reply(&effect_base, value, candidate, output)
                 })?
             }
             proto::client_command::Body::RefreshGroupInvites(value) => {
@@ -83,12 +76,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
             }
             proto::client_command::Body::CreateGroup(create) => {
-                self.stage_create_group(
-                    &command.inner.command_id,
-                    create,
-                    &mut candidate,
-                    &mut output,
-                )?;
+                self.stage_create_group(&effect_base, create, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::ApplyInbound(inbound) => {
                 let inbound_kind = proto::OutboundKind::try_from(inbound.kind).ok();
@@ -96,19 +84,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     output.group_message_outcome = GroupMessageOutcome::Accepted;
                 }
                 let pristine = candidate.clone();
-                if let Err(error) = self.stage_apply_inbound(
-                    &command.inner.command_id,
-                    inbound,
-                    &mut candidate,
-                    &mut output,
-                ) {
+                if let Err(error) =
+                    self.stage_apply_inbound(&effect_base, inbound, &mut candidate, &mut output)
+                {
                     if is_rejected_sequenced_input(&error)
                         && inbound_kind == Some(proto::OutboundKind::GroupCoordinator)
                     {
                         candidate = pristine;
                         output = ClientOutput::empty(candidate.generation + 1);
                         if !self.stage_consume_rejected_group_coordinator(
-                            &command.inner.command_id,
+                            &effect_base,
                             inbound,
                             &mut candidate,
                             &mut output,
@@ -130,20 +115,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
             }
             proto::client_command::Body::SendGroupMessage(send) => {
-                self.stage_send_group_message(
-                    &command.inner.command_id,
-                    send,
-                    &mut candidate,
-                    &mut output,
-                )?;
+                self.stage_send_group_message(&effect_base, send, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::ChangeGroupPolicy(change) => {
-                self.stage_change_group_policy(
-                    &command.inner.command_id,
-                    change,
-                    &mut candidate,
-                    &mut output,
-                )?;
+                self.stage_change_group_policy(&effect_base, change, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::AcknowledgeEffects(acknowledgement) => {
                 let mut released_events = Vec::new();
@@ -186,6 +161,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .find(|stored| stored.group_id == confirmation.group_id)
                     .ok_or(Error::InvalidKey)?;
                 let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+                // An admin keeps its prior capability until its relay control
+                // lands; confirming that one releases nothing.
+                if pending_active_capability_id(&candidate, policy.group_id())
+                    == Some(confirmation.capability_id.as_slice())
+                {
+                    return Ok(ClientOutput::empty(self.state.generation));
+                }
                 let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 let capability_public_key = policy
                     .member_capability_key(local_identity)
@@ -221,12 +203,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 );
             }
             proto::client_command::Body::RecoverGroup(recovery) => {
-                self.stage_recover_group(
-                    &command.inner.command_id,
-                    recovery,
-                    &mut candidate,
-                    &mut output,
-                )?;
+                self.stage_recover_group(&effect_base, recovery, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::FlushGroupAcknowledgements(flush) => {
                 // Hosts flush on timers and at unlock; with nothing queued the
@@ -239,7 +216,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     return Ok(ClientOutput::empty(self.state.generation));
                 }
                 self.stage_flush_group_acknowledgements(
-                    &command.inner.command_id,
+                    &effect_base,
                     (!flush.group_id.is_empty()).then_some(flush.group_id.as_slice()),
                     &mut candidate,
                     &mut output,
@@ -247,7 +224,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::client_command::Body::BeginGroupRecovery(recovery) => {
                 self.stage_begin_group_recovery(
-                    &command.inner.command_id,
+                    &effect_base,
                     recovery,
                     &mut candidate,
                     &mut output,
@@ -279,12 +256,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 );
             }
             proto::client_command::Body::SendPairwiseControl(send) => {
-                self.stage_send_pairwise_control(
-                    &command.inner.command_id,
-                    send,
-                    &mut candidate,
-                    &mut output,
-                )?;
+                self.stage_send_pairwise_control(&effect_base, send, &mut candidate, &mut output)?;
             }
         }
 
@@ -294,7 +266,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             && inbound.now_ms > 0
         {
             self.stage_flush_public_group_invites(
-                &command.inner.command_id,
+                &effect_base,
                 inbound.now_ms,
                 &mut candidate,
                 &mut output,
@@ -308,7 +280,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .collect();
         for (group_id, epoch) in ready_groups {
             self.stage_replay_buffered_group_messages(
-                &command.inner.command_id,
+                &effect_base,
                 &group_id,
                 epoch,
                 &mut candidate,
@@ -316,13 +288,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             )?;
         }
 
-        self.stage_flush_full_acknowledgement_batches(
-            &command.inner.command_id,
-            &mut candidate,
-            &mut output,
-        )?;
-        self.stage_add_pending_invitees(&command.inner.command_id, &mut candidate, &mut output)?;
-        super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output);
+        self.stage_flush_full_acknowledgement_batches(&effect_base, &mut candidate, &mut output)?;
+        self.stage_add_pending_invitees(&effect_base, &mut candidate, &mut output)?;
+        super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output)?;
         self.stage_wrap_addressed_controls(&mut candidate, &mut output)?;
 
         if candidate.pending_outbound.len() + output.outbound.len()
@@ -356,6 +324,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.state = candidate;
         Ok(output)
     }
+}
+
+/// Command ids longer than this are hashed before the core derives effect ids
+/// from them, which leaves room for the suffixes it appends within the
+/// `MAX_STABLE_ID_BYTES` a host may acknowledge.
+const MAX_EFFECT_ID_BASE_BYTES: usize = 80;
+
+/// The prefix of every effect id a command derives. A command id that would
+/// push an effect id past `MAX_STABLE_ID_BYTES` maps to the first 128 bits
+/// of its SHA-256, so the same command always derives the same ids.
+fn effect_id_base(command_id: &str) -> String {
+    if command_id.len() <= MAX_EFFECT_ID_BASE_BYTES {
+        return command_id.to_owned();
+    }
+    super::pairwise::derived_item_id("sha256", command_id.as_bytes())
 }
 
 /// Encoded bytes of every effect the host has not yet acknowledged, counting

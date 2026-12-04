@@ -110,7 +110,17 @@ One policy event and one MLS commit add a whole batch of members, with one Welco
 | Owner outbound bytes | 199.6 MB | 335.5 MB |
 | Largest single owner effect | 2.46 MB (a Welcome copy) | 2.99 MB (the 127-member add commit) |
 
-Outbound bytes rise because every invitee now receives the full 128-member Welcome (2.6 MB, about 127 × 2.6 MB in all) instead of a Welcome sized to the group at its own add. Delivering the Welcome once through the group relay, with only a locator in each 1:1 chat, removes that cost; `PendingGroupWelcome` is the one object that change redirects. Rerun: `cargo test --release -p pigeon-core --test group_batched_creation -- --ignored --nocapture`. The group maximum stays 128.
+Outbound bytes rose with batching because every invitee received its own copy of the full 128-member Welcome (2.6 MB, about 127 × 2.6 MB in all) in its 1:1 chat. [ADR 0005](../adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md) removes that cost: the committing admin deposits each Welcome once on the group relay as a Welcome drop under a random 256-bit locator, and once the relay confirms the deposit sends each new member a locator notice (10.8 KB in a 1:1 chat, or sealed to an invite joiner's reply inbox). The member fetches the drop and joins only if the bytes hash to the notice. Invite joiners, who are not contacts and so had no channel for a Welcome at all, now join. A batch whose commit loses its epoch to another admin's commit goes back to the front of the queue instead of being dropped. The live invite join (`scripts/live-relay-test.sh`, `testPublicInviteJoinOverTheRelay`) also needed three admin-side fixes: effect ids derived from a long host command id passed the 128 bytes an acknowledgement accepts, so the admin's coordinator effect was never acknowledged; the core refused to confirm the relay capability an admin still holds while its capability update is in flight; and the core and relay refused a capability set of fewer than three, so an owner alone could never admit a first member. With them, an invite joiner joins and exchanges group messages both ways, and `testAGroupWhoseWelcomeOutgrowsAMailboxEntryFormsOverTheRelay` creates a 13-member group of contacts in 13 s, whose Welcome (268,311 B by the creation measurement below) cannot fit a 256 KiB mailbox entry. The large case uses contacts because a relay admits 12 invite deposits a minute from one IP, and every session in the live test shares one. The same fill measured with drops (same machine and method, two runs, 69.96 s and 70.25 s; the 13-member test ran beside it in the same process):
+
+| | batched, Welcome per chat | batched, Welcome drop |
+|---|---:|---:|
+| Coordinator commits | 1 | 1 |
+| Wall time, contacts and `CreateGroup` included | 78.5 s | 70.0 s |
+| Owner outbound bytes | 335.5 MB | 7.69 MB |
+| Largest single owner effect | 2.99 MB (the add commit) | 2.99 MB (the add commit); the drop is 2.6 MB |
+| Largest item in a 1:1 chat | 2.6 MB (a Welcome copy) | 10.8 KB (a notice) |
+
+The 7.69 MB is the add commit (2.99 MB), one drop (2.6 MB), 127 notices (1.37 MB, 10.8 KB each), and the relay registration (128 capability keys) with the remaining small effects. Rerun: `cargo test --release -p pigeon-core --test group_batched_creation -- --ignored --nocapture`. The group maximum stays 128.
 
 ## PQ-3. 1:1 chats as two-member MLS groups
 

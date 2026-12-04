@@ -183,6 +183,28 @@ fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
 }
 
 #[test]
+fn an_owner_alone_can_admit_a_first_member() {
+    let (_directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(1), 0).unwrap();
+    let replacements = (0..2)
+        .map(|index| CapabilityRegistration {
+            capability_id: [(index + 111) as u8; 32],
+            public_key: test_key((index + 1) as u8),
+            can_append: true,
+            can_read: true,
+            can_control: index == 0,
+        })
+        .collect::<Vec<_>>();
+
+    store
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+        .unwrap();
+
+    let joined = store.resolve_capability(*group.id(), [112; 32]).unwrap();
+    assert!(store.fetch(&joined, 0).unwrap().is_empty());
+}
+
+#[test]
 fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution() {
     let (_directory, mut store) = temp_store(config());
     let group = store.register_at(registration(3), 0).unwrap();

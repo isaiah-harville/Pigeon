@@ -175,8 +175,7 @@ The challenge–response means the relay only ever learns *public* keys, and onl
 the holder of a mailbox's private key can drain it. A depositor needs only the
 address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
 
-Group connections separately negotiate protocol version 8 or 9 (the highest
-both sides support) and authenticate a
+Group connections separately negotiate protocol version 9 and authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
 controller keys are hex ML-DSA-65 public keys; registration and coordinator
 signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
@@ -220,11 +219,10 @@ sees only a relay that no longer recognizes the group.
 On the official deployment, group readers with a registered push token are woken
 for new mailbox entries, new coordinator receipts, and dissolution.
 
-**Welcome drops (group protocol 9).** An MLS Welcome is too large for a mailbox
+**Welcome drops.** An MLS Welcome is too large for a mailbox
 entry once a group has a dozen members, so an admin deposits it once on the
 group relay under a random 32-byte locator, and each joiner fetches it by
 locator ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
-A socket that negotiated version 8 gets `error` for both messages.
 
 ```json
 { "type": "deposit_welcome", "locator": "<64 hex>", "welcome": "<base64>", "readers": 3 }

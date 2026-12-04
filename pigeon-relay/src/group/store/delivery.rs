@@ -160,7 +160,7 @@ impl Store {
             return Err(StoreError::StaleGeneration);
         }
         if permanent_controller_public_key != group.permanent_controller_public_key
-            || replacements.len() < 3
+            || replacements.is_empty()
             || replacements.len() > self.config.max_capabilities_per_group
         {
             return Err(StoreError::InvalidRegistration);

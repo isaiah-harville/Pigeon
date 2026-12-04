@@ -109,6 +109,15 @@ impl ClientCommand {
         Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::Pairwise, envelope)
     }
 
+    /// Joins from the bytes of a fetched Welcome drop. The core accepts them
+    /// only if a pending fetch's notice names their hash.
+    pub fn apply_group_welcome_drop(
+        command_id: impl Into<String>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::apply_inbound_by_command_id(command_id, proto::OutboundKind::GroupWelcome, welcome)
+    }
+
     pub fn apply_group_message(
         command_id: impl Into<String>,
         ciphertext: Vec<u8>,

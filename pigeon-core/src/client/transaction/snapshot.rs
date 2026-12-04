@@ -273,8 +273,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                 .stage_apply_group_join_material(
                                     command_id, &inner, candidate, output,
                                 ),
-                            proto::OutboundKind::GroupWelcome => self
-                                .stage_apply_group_welcome(command_id, &inner, candidate, output),
+                            proto::OutboundKind::GroupWelcome => {
+                                super::group_welcome::stage_fetch_welcome(
+                                    command_id,
+                                    &inner.payload,
+                                    None,
+                                    candidate,
+                                    output,
+                                )
+                            }
                             proto::OutboundKind::GroupLeaveProposal => self
                                 .stage_apply_group_leave_proposal(
                                     command_id, &inner, candidate, output,
@@ -288,8 +295,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::OutboundKind::GroupJoinRequest
             | proto::OutboundKind::GroupJoinMaterial
-            | proto::OutboundKind::GroupWelcome
             | proto::OutboundKind::GroupLeaveProposal => Err(Error::InvalidSignature),
+            proto::OutboundKind::GroupWelcome => {
+                self.stage_apply_group_welcome(command_id, inbound, candidate, output)
+            }
             proto::OutboundKind::GroupMessage => {
                 self.stage_apply_group_message(command_id, inbound, candidate, output)
             }
@@ -358,7 +367,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 /// relay-control replacement is still in flight. The snapshot and the relay
 /// challenge signer must agree on it, or authentication fails until the
 /// replacement lands.
-fn pending_active_capability_id(
+pub(super) fn pending_active_capability_id(
     state: &proto::ClientCheckpoint,
     group_id: crate::GroupId,
 ) -> Option<&[u8]> {

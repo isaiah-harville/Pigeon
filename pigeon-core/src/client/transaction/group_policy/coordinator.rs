@@ -5,7 +5,9 @@ use super::membership::{
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
-use crate::client::transaction::group_invitation::{hold_pending_invitees, remove_pending_invitee};
+use crate::client::transaction::group_invitation::{
+    hold_pending_invitees, remove_pending_invitee, settle_in_flight_invitees,
+};
 use crate::client::transaction::group_welcome::keep_group_welcome;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -194,6 +196,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
             candidate.pending_group_mutations.remove(index);
+            settle_in_flight_invitees(candidate, &stored.group_id, canonical_is_local);
         }
         let first_effect = output.outbound.len();
         let mut retained_recoveries = Vec::with_capacity(candidate.pending_group_recoveries.len());
@@ -289,7 +292,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 pending.welcome,
                 &pending.welcome_destinations,
                 &format!("{command_id}:welcome"),
-            ));
+            )?);
         }
         hold_pending_invitees(candidate, &stored.group_id, unreleased);
         Ok(())

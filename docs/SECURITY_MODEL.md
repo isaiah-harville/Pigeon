@@ -365,11 +365,20 @@ from reusing an MLS state or losing the sender's local message projection.
 Membership is mutable and capped at 128. An owner can create a group alone and
 add members later. One policy-checked commit adds a batch of members with one
 Welcome; the policy checks each member and accepts or refuses the batch whole.
-The owner's core keeps that Welcome once in its sealed checkpoint and queues a
-copy for each new member, in that member's 1:1 chat, as the host acknowledges
-earlier effects. The creation commit adds the largest batch whose commit, one
-Welcome copy, and other effects fit the 16 MiB pending-effect budget; a
-128-member group fits in one commit. Invitees left over when the budget is
+The committing admin's core deposits that Welcome once on the group relay as
+a Welcome drop under a random 256-bit locator
+([ADR 0005](adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+Only after the relay confirms the deposit does it send each new member a small
+locator notice: the locator, the group relay URL, and the SHA-256 of the
+Welcome under `pigeon/welcome-drop/v1`. A contact gets it inside the 1:1 chat;
+an invite joiner gets it sealed to its reply inbox and signed by the invite
+mailbox key. The member fetches the drop by locator before it is a member and
+joins only if the bytes hash to the notice; a relay that alters or swaps the
+Welcome can only stop the join. The creation commit adds the largest batch
+whose commit, the Welcome drop, and other effects fit the 16 MiB
+pending-effect budget; a 128-member group fits in one commit. If another
+admin's commit takes the epoch first, the batch goes back to the front of the
+queue and is added in a later commit. Invitees left over when the budget is
 short are added in further batches once the host has acknowledged the previous
 batch's effects; they and their already verified join material are kept in the
 owner's sealed checkpoint and shown in the group snapshot. An invitee whose

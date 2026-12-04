@@ -362,7 +362,7 @@ fn capabilities_for_policy(
 }
 
 fn validate_capabilities(capabilities: &[GroupRelayCapability]) -> Result<(), Error> {
-    if capabilities.len() < 3
+    if capabilities.is_empty()
         || capabilities.len() > MAX_GROUP_MEMBERS
         || capabilities
             .windows(2)

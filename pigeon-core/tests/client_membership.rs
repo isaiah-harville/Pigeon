@@ -4,6 +4,7 @@ use common::fixtures::{
     create_anchored_group, create_group, create_group_with_dave, group_clients,
     receive_pairwise_control, register_pairwise_peers,
 };
+use common::welcome::{deposit_welcome, join_from_notice};
 use common::{
     COORDINATOR, TestClient, TestIdentity, apply_candidate, checkpoint, coordinator_submission,
     decode_outbound, event, outbound, outbound_of, receipt_hash, sequence_submission, snapshot,
@@ -74,7 +75,7 @@ fn final_join_material_atomically_creates_the_real_mls_group() {
         pending.checkpoint_generation + 2
     );
     assert_eq!(created.events.len(), 1);
-    assert_eq!(created.outbound.len(), 4);
+    assert_eq!(created.outbound.len(), 3);
     let wire_proto::app_event::Body::GroupCreated(group) = event(&created, 0).body.unwrap() else {
         panic!("final join material must emit GroupCreated");
     };
@@ -231,16 +232,8 @@ fn membership_changes_release_relay_controls_and_welcome_only_after_canonical_me
         prior_capability_id
     );
 
-    let welcome = outbound(&merged)
-        .into_iter()
-        .find(|item| {
-            item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == pigeon_core::mailbox_address(&dave_identity)
-        })
-        .unwrap();
-    let joined = dave
-        .execute(ClientCommand::apply_pairwise_control("join-dave", welcome.payload).unwrap())
-        .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "deposit-dave");
+    let joined = join_from_notice(&mut dave, &dave_identity, "join-dave", &released, &welcome);
     assert_eq!(joined.events.len(), 1);
 
     let staged_remove = owner
@@ -333,4 +326,72 @@ fn ordinary_member_leave_is_committed_by_an_online_admin() {
     assert_eq!(departed.events.len(), 1);
     assert!(departed.outbound.is_empty());
     assert!(!snapshot(&dave).groups[0].local_leave_pending);
+}
+
+#[test]
+fn an_admin_confirms_the_relay_capability_it_still_holds_while_its_control_is_in_flight() {
+    let anchored = create_anchored_group();
+    let mut owner = anchored.owner;
+    let dave_identity = TestIdentity::new(4).root_public();
+    let mut dave = TestClient::new(MemoryStateStore::default(), TestIdentity::new(4)).unwrap();
+    register_pairwise_peers(&mut owner, &mut dave, "confirm-dave");
+    let invited = owner
+        .execute(
+            ClientCommand::add_group_member("confirm-invite", anchored.group_id, dave_identity)
+                .unwrap(),
+        )
+        .unwrap();
+    let material = receive_pairwise_control(&mut dave, "confirm-material", &invited.outbound[0]);
+    let staged = receive_pairwise_control(&mut owner, "confirm-apply", &material.outbound[0]);
+    let canonical =
+        sequence_submission(&staged, 2, anchored.receipt_head, anchored.coordination_id);
+    apply_candidate(&mut owner, "confirm-merge", canonical);
+    let held = snapshot(&owner).groups[0].capability_id.clone();
+
+    let confirmed = owner.execute(
+        ClientCommand::confirm_group_relay_authorization(
+            "confirm-held",
+            anchored.group_id,
+            held.try_into().unwrap(),
+        )
+        .unwrap(),
+    );
+
+    assert!(confirmed.is_ok(), "{confirmed:?}");
+    assert!(
+        checkpoint(&owner)
+            .deferred_events
+            .iter()
+            .all(|deferred| !deferred.active_capability_id.is_empty()),
+        "the admin's events still wait for its relay control"
+    );
+}
+
+#[test]
+fn effects_of_the_longest_command_id_can_be_acknowledged() {
+    let anchored = create_anchored_group();
+    let mut owner = anchored.owner;
+    let longest = format!("rename:{}", "a".repeat(121));
+
+    let renamed = owner
+        .execute(ClientCommand::rename_group(longest, anchored.group_id, "Renamed").unwrap())
+        .unwrap();
+
+    let ids: Vec<_> = outbound(&renamed)
+        .into_iter()
+        .map(|item| item.item_id)
+        .collect();
+    assert!(!ids.is_empty());
+    assert!(ids.iter().all(|id| id.len() <= 128), "{ids:?}");
+    owner
+        .execute(
+            ClientCommand::acknowledge_effects("ack-longest", ids.clone(), Vec::new()).unwrap(),
+        )
+        .unwrap();
+    assert!(
+        snapshot(&owner)
+            .pending_outbound
+            .iter()
+            .all(|item| !ids.contains(&item.item_id))
+    );
 }

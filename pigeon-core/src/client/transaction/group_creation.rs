@@ -5,7 +5,7 @@ use super::checkpoint::consume_key_packages;
 use super::checkpoint::stored_group;
 use super::execution::pending_effect_bytes;
 use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
-use super::group_welcome::keep_group_welcome;
+use super::group_welcome::{keep_group_welcome, take_fetched_welcome};
 
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -306,7 +306,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             created.welcome,
             &draft.member_identities[..batch],
             &format!("{command_id}:welcome"),
-        );
+        )?;
         if batch < materials.len() {
             candidate
                 .pending_group_invitations
@@ -320,6 +320,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             join_material: material.clone(),
                         })
                         .collect(),
+                    in_flight: Vec::new(),
                     unreleased_item_ids: output.outbound[first_effect..]
                         .iter()
                         .map(|item| item.inner.item_id.clone())
@@ -350,6 +351,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         })
     }
 
+    /// Joins from a fetched Welcome drop, only if a pending fetch's notice
+    /// names its hash.
     pub(super) fn stage_apply_group_welcome(
         &self,
         command_id: &str,
@@ -357,6 +360,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        take_fetched_welcome(candidate, &inbound.payload)?;
         let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
             TransactionalOpenMlsStorage::new()
         } else {

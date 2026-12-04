@@ -44,6 +44,7 @@ public enum PigeonCoreRelayAction: Equatable, Sendable {
   case control(PigeonGroupRelayControl)
   case coordinatorSubmission(PigeonGroupCoordinatorSubmission)
   case coordinatorFetch(PigeonGroupCoordinatorFetch)
+  case welcomeDeposit(PigeonGroupWelcomeDeposit)
 }
 
 public struct PigeonGroupRelayAppend: Equatable, Sendable {

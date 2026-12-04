@@ -30,7 +30,7 @@ use crate::socket::{Socket, Upgraded};
 pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
-    let mut negotiated = None;
+    let mut negotiated = false;
     let mut pending: Option<(GroupCapability, [u8; 32])> = None;
     let mut authenticated: Option<GroupCapability> = None;
     let mut registration_attempts = RegistrationAttempts::default();
@@ -49,7 +49,6 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
             }
             GroupProtocolGate::Proceed(message) => message,
         };
-        let version = negotiated.unwrap_or_default();
         match message {
             GroupClientMsg::Register {
                 coordination_id,
@@ -464,7 +463,6 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
             } => {
                 let response = welcome_drop::deposit(
                     &state,
-                    version,
                     authenticated.as_ref(),
                     &locator,
                     &welcome,
@@ -473,7 +471,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 reply(&tx, response);
             }
             GroupClientMsg::FetchWelcome { locator } => {
-                let response = welcome_drop::fetch(&state, version, &mut welcome_fetches, &locator);
+                let response = welcome_drop::fetch(&state, &mut welcome_fetches, &locator);
                 reply(&tx, response);
             }
             GroupClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),

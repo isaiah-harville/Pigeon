@@ -150,9 +150,18 @@ final class MLSRelayIntegrationTests: XCTestCase {
       owner.manager.consumeCoordinatorCandidate(
         receipt, candidate: submission.candidate, requestID: "initial-coordinator"))
 
+    let dropItem = try XCTUnwrap(
+      try XCTUnwrap(owner.manager.coreClient).stateSnapshot().pendingOutbound.first {
+        $0.kind == .groupWelcomeDrop
+      })
+    guard case .welcomeDeposit(let deposit) = try dropItem.relayAction() else {
+      return XCTFail("Expected a Welcome deposit")
+    }
+    XCTAssertEqual(deposit.readers, 2)
+    XCTAssertTrue(owner.manager.acknowledgeCoreOutbound(dropItem.id))
     let welcomed = try XCTUnwrap(owner.manager.coreClient).stateSnapshot()
     for peer in [bob.manager, carol.manager] {
-      let welcome = try XCTUnwrap(
+      let notice = try XCTUnwrap(
         welcomed.pendingOutbound.first {
           $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
             && $0.id
@@ -160,10 +169,17 @@ final class MLSRelayIntegrationTests: XCTestCase {
                 $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
               }?.id
         })
+      XCTAssertLessThan(notice.payload.count, 16 * 1024)
       XCTAssertEqual(
         peer.consumePairwiseMessage(
-          welcome.payload, requestID: "welcome-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
+          notice.payload, requestID: "notice-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
         .consumed)
+      let fetch = try XCTUnwrap(
+        try peer.coreClient?.stateSnapshot().pendingOutbound.first {
+          $0.kind == .groupWelcomeFetch
+        })
+      XCTAssertEqual(try fetch.welcomeFetch().locator, deposit.locator)
+      XCTAssertTrue(peer.settleWelcomeFetch(fetch.id, welcome: deposit.welcome))
       XCTAssertTrue(
         peer.consumeCoordinatorCandidate(
           receipt, candidate: submission.candidate,

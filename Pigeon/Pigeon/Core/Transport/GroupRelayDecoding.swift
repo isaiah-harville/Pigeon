@@ -27,6 +27,18 @@ extension GroupRelayProtocol {
     case "coordinator_receipt":
       return receipt(object["receipt"]).map(ServerFrame.coordinatorReceipt) ?? .ignored
     case "coordinator_candidates": return candidates(object["candidates"])
+    case "welcome_deposited":
+      return fixedData(object["locator"], base64: false).map(ServerFrame.welcomeDeposited)
+        ?? .ignored
+    case "welcome_missing":
+      return fixedData(object["locator"], base64: false).map(ServerFrame.welcomeMissing)
+        ?? .ignored
+    case "welcome_drop":
+      guard let locator = fixedData(object["locator"], base64: false),
+        let encoded = object["welcome"] as? String,
+        let welcome = Data(base64Encoded: encoded), !welcome.isEmpty
+      else { return .ignored }
+      return .welcomeDrop(locator: locator, welcome: welcome)
     default: return .ignored
     }
   }

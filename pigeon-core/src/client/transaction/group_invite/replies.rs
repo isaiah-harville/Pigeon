@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::group_welcome::stage_fetch_welcome;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupId, PigeonGroupPolicy};
 use crate::identity::{
@@ -77,6 +78,23 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 inbox.address().as_slice() == value.reply_address
             })
             .ok_or(Error::InvalidKey)?;
+        if candidate.group_invite_joins[index].progress
+            == proto::GroupInviteProgress::Approved as i32
+        {
+            let ticket = GroupInviteTicket::decode(&candidate.group_invite_joins[index].ticket)?;
+            let notice = GroupInviteReplyInbox::import_state(
+                &candidate.group_invite_joins[index].reply_inbox_state,
+                &ticket,
+            )?
+            .open_welcome(&ticket, &value.ciphertext)?;
+            return stage_fetch_welcome(
+                command_id,
+                &notice,
+                Some(ticket.relay_url()),
+                candidate,
+                output,
+            );
+        }
         if candidate.group_invite_joins[index].progress
             != proto::GroupInviteProgress::Pending as i32
         {
@@ -290,22 +308,9 @@ pub(super) fn invite_outbound(
     hasher.update(command_id.as_bytes());
     hasher.update(suffix.as_bytes());
     hasher.update(&payload);
-    let digest = hasher.finalize();
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&digest[..16]);
-    id[6] = (id[6] & 0x0f) | 0x80;
-    id[8] = (id[8] & 0x3f) | 0x80;
-    let item_id = format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        u32::from_be_bytes(id[..4].try_into().unwrap()),
-        u16::from_be_bytes(id[4..6].try_into().unwrap()),
-        u16::from_be_bytes(id[6..8].try_into().unwrap()),
-        u16::from_be_bytes(id[8..10].try_into().unwrap()),
-        u64::from_be_bytes([0, 0, id[10], id[11], id[12], id[13], id[14], id[15]]),
-    );
     OutboundItem {
         inner: proto::OutboundItem {
-            item_id,
+            item_id: uuid_item_id(hasher),
             kind: kind as i32,
             relay_url: ticket.relay_url().to_owned(),
             destination: destination.to_vec(),
@@ -313,4 +318,63 @@ pub(super) fn invite_outbound(
             local_only: false,
         },
     }
+}
+
+/// The notice for `destination`, sealed to its invite reply inbox, when it
+/// joined `group_id` through one of this client's invites; `None` otherwise.
+pub(in crate::client::transaction) fn invite_welcome_item(
+    candidate: &proto::ClientCheckpoint,
+    group_id: &[u8],
+    destination: &[u8],
+    notice: &[u8],
+    item_id: &str,
+) -> Result<Option<OutboundItem>, Error> {
+    for stored in &candidate.group_invites {
+        let ticket = GroupInviteTicket::decode(&stored.ticket)?;
+        if ticket.group_id().as_bytes().as_slice() != group_id {
+            continue;
+        }
+        for request in &stored.requests {
+            if request.progress != proto::GroupInviteProgress::Joined as i32 {
+                continue;
+            }
+            let intent = GroupInviteIntent::decode(&request.intent)?;
+            if intent.requester_identity().as_slice() != destination {
+                continue;
+            }
+            let inbox = GroupInviteInbox::import_state(&stored.inbox_state, &ticket)?;
+            let mut hasher = Sha256::new();
+            hasher.update(b"pigeon.group-invite.welcome-id.v1\0");
+            hasher.update(item_id.as_bytes());
+            return Ok(Some(OutboundItem {
+                inner: proto::OutboundItem {
+                    item_id: uuid_item_id(hasher),
+                    kind: proto::OutboundKind::GroupInviteReply as i32,
+                    relay_url: ticket.relay_url().to_owned(),
+                    destination: intent.reply_address().to_vec(),
+                    payload: inbox.seal_welcome(&ticket, &intent, notice)?,
+                    local_only: false,
+                },
+            }));
+        }
+    }
+    Ok(None)
+}
+
+/// Invite relay request ids are UUIDs, so invite effects carry a UUID-shaped
+/// id derived from what `hasher` has absorbed.
+fn uuid_item_id(hasher: Sha256) -> String {
+    let digest = hasher.finalize();
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&digest[..16]);
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        u32::from_be_bytes(id[..4].try_into().unwrap()),
+        u16::from_be_bytes(id[4..6].try_into().unwrap()),
+        u16::from_be_bytes(id[6..8].try_into().unwrap()),
+        u16::from_be_bytes(id[8..10].try_into().unwrap()),
+        u64::from_be_bytes([0, 0, id[10], id[11], id[12], id[13], id[14], id[15]]),
+    )
 }

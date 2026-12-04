@@ -20,10 +20,10 @@ final class GroupRelayProtocolTests: XCTestCase {
     XCTAssertNil(GroupRelayTransport.endpoint(for: URL(string: "file:///tmp/relay")))
   }
 
-  func testClientFramesMatchRelayVersionEightWireFormat() throws {
+  func testClientFramesMatchRelayVersionNineWireFormat() throws {
     XCTAssertEqual(
       try object(GroupRelayProtocol.hello()),
-      ["type": "hello", "min_protocol_version": 8, "max_protocol_version": 8])
+      ["type": "hello", "min_protocol_version": 9, "max_protocol_version": 9])
 
     let registration = PigeonGroupRelayRegistration(
       coordinationID: coordinationID,
