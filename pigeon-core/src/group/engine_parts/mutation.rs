@@ -115,21 +115,6 @@ impl GroupEngine {
         Ok(pending)
     }
 
-    pub fn receive_leave_proposal(
-        &mut self,
-        storage: &mut TransactionalOpenMlsStorage,
-        proposal: &[u8],
-    ) -> Result<[u8; 32], Error> {
-        if proposal.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("MLS proposal bytes"));
-        }
-        let provider = storage.provider();
-        let mut group = load_group(provider, self.group_id)?;
-        let departing = queue_self_remove(&mut group, provider, proposal)?;
-        self.policy.can_leave(departing)?;
-        Ok(departing)
-    }
-
     pub fn merge_canonical(
         &mut self,
         storage: &mut TransactionalOpenMlsStorage,

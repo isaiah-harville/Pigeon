@@ -52,19 +52,6 @@ impl ClientCommand {
         )
     }
 
-    pub fn apply_group_join_material(
-        command_id: impl Into<String>,
-        request_id: impl Into<String>,
-        material: Vec<u8>,
-    ) -> Result<Self, Error> {
-        Self::apply_inbound(
-            command_id,
-            request_id,
-            proto::OutboundKind::GroupJoinMaterial,
-            material,
-        )
-    }
-
     pub fn apply_pairwise_control(
         command_id: impl Into<String>,
         envelope: Vec<u8>,
@@ -124,21 +111,6 @@ impl ClientCommand {
         )
     }
 
-    pub fn set_group_mesh(
-        command_id: impl Into<String>,
-        group_id: GroupId,
-        enabled: bool,
-    ) -> Result<Self, Error> {
-        Self::change_group_policy(
-            command_id,
-            group_id,
-            proto::GroupPolicyChangeKind::MeshChanged,
-            Vec::new(),
-            String::new(),
-            enabled,
-        )
-    }
-
     pub fn promote_group_admin(
         command_id: impl Into<String>,
         group_id: GroupId,
@@ -148,19 +120,6 @@ impl ClientCommand {
             command_id,
             group_id,
             proto::GroupPolicyChangeKind::AdminPromoted,
-            subject,
-        )
-    }
-
-    pub fn demote_group_admin(
-        command_id: impl Into<String>,
-        group_id: GroupId,
-        subject: [u8; 32],
-    ) -> Result<Self, Error> {
-        Self::member_policy_change(
-            command_id,
-            group_id,
-            proto::GroupPolicyChangeKind::AdminDemoted,
             subject,
         )
     }
@@ -188,17 +147,6 @@ impl ClientCommand {
             group_id,
             proto::GroupPolicyChangeKind::MemberAdded,
             subject,
-        )
-    }
-
-    pub fn dissolve_group(command_id: impl Into<String>, group_id: GroupId) -> Result<Self, Error> {
-        Self::change_group_policy(
-            command_id,
-            group_id,
-            proto::GroupPolicyChangeKind::Dissolved,
-            Vec::new(),
-            String::new(),
-            false,
         )
     }
 
@@ -279,13 +227,6 @@ impl ClientCommand {
         Ok(Self { inner })
     }
 
-    pub fn apply_group_welcome(
-        command_id: impl Into<String>,
-        welcome: Vec<u8>,
-    ) -> Result<Self, Error> {
-        Self::apply_group_input(command_id, proto::OutboundKind::GroupWelcome, welcome)
-    }
-
     pub fn apply_group_message(
         command_id: impl Into<String>,
         ciphertext: Vec<u8>,
@@ -298,17 +239,6 @@ impl ClientCommand {
         candidate: Vec<u8>,
     ) -> Result<Self, Error> {
         Self::apply_group_input(command_id, proto::OutboundKind::GroupCoordinator, candidate)
-    }
-
-    pub fn apply_group_leave_proposal(
-        command_id: impl Into<String>,
-        proposal: Vec<u8>,
-    ) -> Result<Self, Error> {
-        Self::apply_group_input(
-            command_id,
-            proto::OutboundKind::GroupLeaveProposal,
-            proposal,
-        )
     }
 
     fn apply_group_input(
