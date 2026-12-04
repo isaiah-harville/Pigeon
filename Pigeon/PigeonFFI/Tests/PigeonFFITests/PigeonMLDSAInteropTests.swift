@@ -10,15 +10,25 @@ import XCTest
 final class PigeonMLDSAInteropTests: XCTestCase {
   private final class Identity: PlatformIdentity, @unchecked Sendable {
     private let root = try! MLDSA65.PrivateKey()
-    private let mls = Curve25519.Signing.PrivateKey()
+    private let mls = try! MLDSA65.PrivateKey()
+    private let capability = try! MLDSA65.PrivateKey()
+    private let recovery = try! MLDSA65.PrivateKey()
+
+    private func key(for purpose: IdentityPurposeRequest) -> MLDSA65.PrivateKey {
+      switch purpose.kind {
+      case .root, .relay: root
+      case .mls: mls
+      case .groupCapability: capability
+      case .groupRecovery: recovery
+      }
+    }
 
     func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
-      purpose.kind == .mls ? mls.publicKey.rawRepresentation : root.publicKey.rawRepresentation
+      key(for: purpose).publicKey.rawRepresentation
     }
 
     func sign(purpose: IdentityPurposeRequest, message: Data) throws -> Data {
-      purpose.kind == .mls
-        ? try mls.signature(for: message) : try root.signature(for: message)
+      try key(for: purpose).signature(for: message)
     }
   }
 
@@ -112,5 +122,68 @@ final class PigeonMLDSAInteropTests: XCTestCase {
     XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce))
     XCTAssertTrue(mailboxKey.isValidSignature(signature, for: nonce, context: Data()))
     XCTAssertFalse(mailboxKey.isValidSignature(signature, for: Data(repeating: 41, count: 32)))
+  }
+
+  /// The joiner's KeyPackage leaf and the binding over its MLS key are
+  /// CryptoKit signatures; the owner's core accepts the KeyPackage only after
+  /// OpenMLS verifies them, and only then stages the add commit.
+  func testOpenMLSAcceptsACryptoKitSignedKeyPackage() throws {
+    let owner = try PigeonCoreClient(identity: Identity(), store: Store())
+    let joiner = try PigeonCoreClient(identity: Identity(), store: Store())
+    let now: Int64 = 1_800_000_000_000
+    _ = try owner.execute(
+      PigeonCoreCommand(
+        id: "create",
+        body: .createGroup(
+          PigeonCreateGroup(
+            name: "Birds", memberIdentities: [], relayURL: "wss://relay.example",
+            meshEnabled: false,
+            coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
+    let groupID = try XCTUnwrap(owner.stateSnapshot().groups.first?.groupID)
+    _ = try owner.execute(
+      PigeonCoreCommand(
+        id: "invite",
+        body: .createGroupInvite(
+          PigeonCreateGroupInvite(
+            groupID: groupID, mode: .public,
+            expiresAtMilliseconds: now + 60_000, nowMilliseconds: now))))
+    let ticket = try XCTUnwrap(owner.stateSnapshot().groupInvites.first?.ticket)
+
+    let request = try XCTUnwrap(
+      joiner.execute(
+        PigeonCoreCommand(
+          id: "start",
+          body: .startGroupInviteJoin(
+            PigeonStartGroupInviteJoin(ticket: ticket, nowMilliseconds: now)))
+      )
+      .outbound.first)
+    let reply = try XCTUnwrap(
+      owner.execute(inboxEnvelope(request, id: "request", now: now)).outbound.first)
+    XCTAssertEqual(reply.kind, .groupInviteReply)
+    let material = try XCTUnwrap(
+      joiner.execute(
+        PigeonCoreCommand(
+          id: "reply",
+          body: .applyGroupInviteReply(
+            PigeonApplyGroupInviteReply(
+              replyAddress: reply.destination, ciphertext: reply.payload,
+              nowMilliseconds: now)))
+      )
+      .outbound.first)
+    XCTAssertEqual(material.kind, .groupInviteMaterial)
+
+    let staged = try owner.execute(inboxEnvelope(material, id: "material", now: now))
+
+    XCTAssertEqual(staged.outbound.map(\.kind), [.groupCoordinator])
+  }
+
+  private func inboxEnvelope(
+    _ item: PigeonCoreOutboundItem, id: String, now: Int64
+  ) -> PigeonCoreCommand {
+    PigeonCoreCommand(
+      id: id,
+      body: .applyGroupInviteInboxEnvelope(
+        PigeonApplyGroupInviteInboxEnvelope(
+          inboxAddress: item.destination, ciphertext: item.payload, nowMilliseconds: now)))
   }
 }

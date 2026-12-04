@@ -9,26 +9,25 @@ final class PigeonFFIRoundTripTests: XCTestCase {
 
   private final class TestPlatformIdentity: PlatformIdentity, @unchecked Sendable {
     let root = try! MLDSA65.PrivateKey()
-    private let mls = Curve25519.Signing.PrivateKey()
+    private let mls = try! MLDSA65.PrivateKey()
     private let capability = try! MLDSA65.PrivateKey()
     private let recovery = try! MLDSA65.PrivateKey()
 
     private func key(for purpose: IdentityPurposeRequest) -> MLDSA65.PrivateKey {
       switch purpose.kind {
-      case .root, .relay, .mls: root
+      case .root, .relay: root
+      case .mls: mls
       case .groupCapability: capability
       case .groupRecovery: recovery
       }
     }
 
     func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
-      if purpose.kind == .mls { return mls.publicKey.rawRepresentation }
-      return key(for: purpose).publicKey.rawRepresentation
+      key(for: purpose).publicKey.rawRepresentation
     }
 
     func sign(purpose: IdentityPurposeRequest, message: Data) throws -> Data {
-      if purpose.kind == .mls { return try mls.signature(for: message) }
-      return try key(for: purpose).signature(for: message)
+      try key(for: purpose).signature(for: message)
     }
   }
 
