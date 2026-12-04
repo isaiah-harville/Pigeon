@@ -7,7 +7,7 @@
 //! * **Receiving:** one authenticated subscription per relay we advertise.
 //!   The mailbox address is a digest of the ML-DSA-65 root key; the relay
 //!   challenges us to present that key and sign its nonce under the mailbox
-//!   challenge domain. An envelope is acked only after the engine has durably
+//!   challenge domain. An envelope is acked only after the core has durably
 //!   applied it (or found it permanently unusable).
 //! * **Sending:** one publish-only connection per recipient relay. Deposits
 //!   carry the core outbound item id as `request_id`, so each `published`
@@ -31,7 +31,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::Connector;
 
-use crate::engine::{Deposit, Disposition, Engine, Notice};
+use crate::client::{Client, Deposit, Disposition};
 use crate::tls;
 
 pub mod wire;
@@ -48,10 +48,13 @@ const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
-/// What the transport reports to the user interface.
-#[derive(Debug, Clone)]
-pub enum Event {
-    Notice(Notice),
+/// What the hub reports to its host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    /// The client may have events for the host: drain
+    /// [`Client::next_event`] and acknowledge each one.
+    EventsReady,
+    /// A line about relay connectivity, for people.
     Status(String),
 }
 
@@ -60,8 +63,8 @@ type Socket =
 
 #[derive(Clone)]
 pub struct Hub {
-    engine: Arc<Mutex<Engine>>,
-    events: mpsc::UnboundedSender<Event>,
+    client: Arc<Mutex<Client>>,
+    updates: mpsc::UnboundedSender<Update>,
     outbox_changed: Arc<Notify>,
     in_flight: Arc<Mutex<HashMap<(String, String), Instant>>>,
     publishers: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Deposit>>>>,
@@ -72,13 +75,13 @@ pub struct Hub {
 impl Hub {
     /// `tls` comes from [`tls::client_config`].
     pub fn new(
-        engine: Arc<Mutex<Engine>>,
-        events: mpsc::UnboundedSender<Event>,
+        client: Arc<Mutex<Client>>,
+        updates: mpsc::UnboundedSender<Update>,
         tls: Arc<ClientConfig>,
     ) -> Self {
         Self {
-            engine,
-            events,
+            client,
+            updates,
             tls,
             outbox_changed: Arc::new(Notify::new()),
             in_flight: Arc::default(),
@@ -90,7 +93,7 @@ impl Hub {
     /// Starts receiving on our own relays and draining the outbox.
     pub fn start(&self, receive: bool) {
         if receive {
-            let relays = self.engine.lock().unwrap().relays().to_vec();
+            let relays = self.client.lock().unwrap().relays().to_vec();
             for url in relays {
                 let hub = self.clone();
                 tokio::spawn(async move { hub.supervise_mailbox(url).await });
@@ -112,7 +115,7 @@ impl Hub {
     }
 
     pub fn pending_count(&self) -> usize {
-        self.engine
+        self.client
             .lock()
             .unwrap()
             .pending_deposits()
@@ -120,7 +123,7 @@ impl Hub {
     }
 
     fn status(&self, message: impl Into<String>) {
-        let _ = self.events.send(Event::Status(message.into()));
+        let _ = self.updates.send(Update::Status(message.into()));
     }
 
     // MARK: - Receiving
@@ -144,17 +147,17 @@ impl Hub {
 
     async fn serve_mailbox(&self, url: &str) -> Result<(), String> {
         let mut socket = connect(url, &self.tls).await?;
-        let mailbox = self.engine.lock().unwrap().mailbox_address();
+        let mailbox = self.client.lock().unwrap().mailbox_address();
         send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
         let nonce = match next_frame(&mut socket).await? {
             ServerFrame::Challenge { nonce } => nonce,
             other => return Err(unexpected("challenge", other)),
         };
         let auth = {
-            let engine = self.engine.lock().unwrap();
+            let client = self.client.lock().unwrap();
             ClientFrame::auth(
-                &engine.public_identity(),
-                &engine.sign_relay_challenge(&nonce),
+                &client.public_identity(),
+                &client.sign_relay_challenge(&nonce),
             )
         };
         send(&mut socket, &auth).await?;
@@ -182,16 +185,14 @@ impl Hub {
     }
 
     async fn consume(&self, socket: &mut Socket, id: &str, ciphertext: &str) -> Result<(), String> {
-        let (disposition, notices) = match B64.decode(ciphertext) {
-            Ok(frame) => self.engine.lock().unwrap().receive(&frame),
-            Err(_) => (Disposition::Consumed, Vec::new()),
+        let disposition = match B64.decode(ciphertext) {
+            Ok(frame) => self.client.lock().unwrap().receive(&frame),
+            Err(_) => Disposition::Consumed,
         };
-        for notice in notices {
-            let _ = self.events.send(Event::Notice(notice));
-        }
-        // Delete the relay copy only once the engine has made it durable.
+        // Delete the relay copy only once the core has made it durable.
         if disposition == Disposition::Consumed {
             send(socket, &ClientFrame::Ack { id }).await?;
+            let _ = self.updates.send(Update::EventsReady);
         }
         self.kick(); // receipts and acknowledgements to send back
         Ok(())
@@ -207,7 +208,7 @@ impl Hub {
     }
 
     fn dispatch_pending(&self) {
-        let deposits = match self.engine.lock().unwrap().pending_deposits() {
+        let deposits = match self.client.lock().unwrap().pending_deposits() {
             Ok(deposits) => deposits,
             Err(error) => {
                 self.status(format!("outbox unavailable: {error}"));
@@ -291,11 +292,9 @@ impl Hub {
                     match received(frame, &mut last_seen)? {
                         Some(ServerFrame::Published { request_id: Some(id) }) => {
                             held.retain(|deposit| deposit.item_id != id);
-                            let confirmed = self.engine.lock().unwrap().deposit_confirmed(&id);
+                            self.client.lock().unwrap().deposit_confirmed(&id);
                             self.in_flight.lock().unwrap().remove(&(id, url.to_owned()));
-                            if let Err(error) = confirmed {
-                                self.status(format!("could not record delivery: {error}"));
-                            }
+                            let _ = self.updates.send(Update::EventsReady);
                             self.kick();
                         }
                         Some(ServerFrame::Error { message, request_id }) => {

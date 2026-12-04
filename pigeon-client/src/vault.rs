@@ -180,6 +180,8 @@ impl Vault {
 
     /// Seals `plaintext` under `label` and durably replaces `<label>.sealed`.
     pub fn store(&self, label: &str, plaintext: &[u8]) -> Result<(), VaultError> {
+        #[cfg(test)]
+        STORES.with(|count| count.set(count.get() + 1));
         let sealed = self.seal(label, plaintext)?;
         write_atomic(&self.path(label), &sealed)
     }
@@ -303,6 +305,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
         File::open(parent)?.sync_all()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Sealed writes made on this thread, for tests that bound them.
+    pub(crate) static STORES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

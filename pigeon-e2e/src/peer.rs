@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use pigeon_client::card;
-use pigeon_client::engine::{Contact, Engine, HistoryEntry, Notice};
-use pigeon_client::relay::{Event, Hub};
+use pigeon_client::client::Client;
+use pigeon_client::directory::Contact;
+use pigeon_client::event::{Event, EventBody};
+use pigeon_client::relay::{Hub, Update};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
 use tokio::runtime::Runtime;
@@ -25,35 +27,46 @@ const KDF: KdfCost = KdfCost {
 };
 const POLL: Duration = Duration::from_millis(10);
 
-/// One `pigeon-client` user: a vault in its own directory, the engine over
-/// it, and, while online, a relay hub on a runtime of its own so that
-/// [`Peer::crash`] can stop every task at once, as a process exit would.
+/// One `pigeon-client` user and its host: a vault in its own directory, the
+/// client over it, and, while online, a relay hub on a runtime of its own so
+/// that [`Peer::crash`] can stop every task at once, as a process exit would.
+///
+/// The host keeps every event it records in `recorded`, deduplicated by event
+/// id, and acknowledges an event only after recording it. `recorded`
+/// survives a crash, as a host's own durable store would.
 pub struct Peer {
     name: String,
     home: PathBuf,
     tls: Arc<ClientConfig>,
-    engine: Option<Arc<Mutex<Engine>>>,
+    client: Option<Arc<Mutex<Client>>>,
     online: Option<Online>,
-    unclaimed: VecDeque<Event>,
+    recorded: Vec<Event>,
+    /// (member id, message id) of each text this peer sent.
+    sent: Vec<(String, String)>,
+    unclaimed: VecDeque<EventBody>,
+    statuses: VecDeque<String>,
 }
 
 struct Online {
     hub: Hub,
-    events: UnboundedReceiver<Event>,
+    updates: UnboundedReceiver<Update>,
     runtime: Runtime,
 }
 
 impl Peer {
     pub fn create(home: PathBuf, name: &str, relays: Vec<String>, tls: Arc<ClientConfig>) -> Self {
         let vault = Vault::create(&home, PASSPHRASE, KDF).expect("create the peer's vault");
-        let engine = Engine::create(vault, name, relays).expect("create identity");
+        let client = Client::create(Arc::new(vault), name, relays).expect("create identity");
         Self {
             name: name.into(),
             home,
             tls,
-            engine: Some(Arc::new(Mutex::new(engine))),
+            client: Some(Arc::new(Mutex::new(client))),
             online: None,
+            recorded: Vec::new(),
+            sent: Vec::new(),
             unclaimed: VecDeque::new(),
+            statuses: VecDeque::new(),
         }
     }
 
@@ -61,8 +74,8 @@ impl Peer {
         &self.home
     }
 
-    pub fn engine(&self) -> MutexGuard<'_, Engine> {
-        self.engine
+    pub fn client(&self) -> MutexGuard<'_, Client> {
+        self.client
             .as_ref()
             .unwrap_or_else(|| panic!("{} has crashed; reopen it first", self.name))
             .lock()
@@ -82,8 +95,8 @@ impl Peer {
     /// is expected to fail.
     pub fn start_hub(&mut self) {
         assert!(self.online.is_none(), "{} is already online", self.name);
-        let engine = self
-            .engine
+        let client = self
+            .client
             .clone()
             .unwrap_or_else(|| panic!("{} has crashed; reopen it first", self.name));
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -91,68 +104,69 @@ impl Peer {
             .enable_all()
             .build()
             .expect("start the peer's runtime");
-        let (tx, events) = mpsc::unbounded_channel();
-        let hub = Hub::new(engine, tx, self.tls.clone());
+        let (tx, updates) = mpsc::unbounded_channel();
+        let hub = Hub::new(client, tx, self.tls.clone());
         {
             let _entered = runtime.enter();
             hub.start(true);
         }
         self.online = Some(Online {
             hub,
-            events,
+            updates,
             runtime,
         });
     }
 
-    /// Stops receiving and sending. The engine and its vault stay open.
+    /// Stops receiving and sending. The client and its vault stay open.
     pub fn go_offline(&mut self) {
         self.online = None;
         self.unclaimed.clear();
+        self.statuses.clear();
     }
 
-    /// Drops every event received so far, so a later wait sees only what
-    /// happens after this call.
+    /// Records every event so far and drops them and every status line, so
+    /// a later wait sees only what happens after this call.
     pub fn forget_events(&mut self) {
+        self.drain();
         self.unclaimed.clear();
-        if let Some(online) = &mut self.online {
-            while online.events.try_recv().is_ok() {}
-        }
+        self.statuses.clear();
     }
 
     /// Replaces the relays this peer reads its mailbox on and advertises on
     /// its card. They take effect the next time it goes online.
     pub fn set_relays(&self, relays: &[String]) {
-        self.engine()
+        self.client()
             .set_relays(relays.to_vec())
             .expect("set relays");
     }
 
-    /// Stops every task and drops the engine and vault without any shutdown
-    /// step, as if the process had died.
+    /// Stops every task and drops the client and vault without any shutdown
+    /// step, as if the process had died. What the host recorded is kept.
     pub fn crash(&mut self) {
         self.online = None;
-        self.engine = None;
+        self.client = None;
         self.unclaimed.clear();
+        self.statuses.clear();
     }
 
     /// Opens the vault again after [`Peer::crash`].
     pub fn reopen(&mut self) {
-        assert!(self.engine.is_none(), "{} is still running", self.name);
+        assert!(self.client.is_none(), "{} is still running", self.name);
         let vault = Vault::open(&self.home, PASSPHRASE).expect("reopen the peer's vault");
-        let engine = Engine::open(vault).expect("reopen the peer's engine");
-        self.engine = Some(Arc::new(Mutex::new(engine)));
+        let client = Client::open(Arc::new(vault)).expect("reopen the peer's client");
+        self.client = Some(Arc::new(Mutex::new(client)));
     }
 
     /// This peer's card as its QR payload, the way an in-person swap shares it.
     pub fn card(&self) -> String {
-        card::qr_payload(&self.engine().card().expect("card"))
+        card::qr_payload(&self.client().card().expect("card"))
     }
 
     /// Adds a contact from a card. `mutual` is an in-person swap; otherwise
     /// the first message is a request.
     pub fn add(&self, card: &str, mutual: bool) -> Contact {
         let contact = self
-            .engine()
+            .client()
             .add_contact(card, mutual)
             .expect("add contact");
         self.kick();
@@ -160,60 +174,45 @@ impl Peer {
     }
 
     pub fn contact(&self, name: &str) -> Contact {
-        self.engine().resolve(name).expect("resolve contact")
+        self.client().resolve(name).expect("resolve contact")
     }
 
     /// Queues a text and wakes the outbox. Returns the message id.
-    pub fn send(&self, to: &str, text: &str) -> String {
+    pub fn send(&mut self, to: &str, text: &str) -> String {
         let contact = self.contact(to);
-        let id = self.engine().send_text(&contact, text).expect("send text");
+        let id = self.client().send_text(&contact, text).expect("send text");
+        self.sent.push((contact.member_id, id.clone()));
         self.kick();
         id
     }
 
+    /// The ids of the texts this peer sent to `to`.
+    pub fn sent_to(&self, to: &str) -> Vec<String> {
+        let member_id = self.contact(to).member_id;
+        self.sent
+            .iter()
+            .filter(|(to, _)| *to == member_id)
+            .map(|(_, id)| id.clone())
+            .collect()
+    }
+
     pub fn accept(&self, from: &str) {
         let contact = self.contact(from);
-        self.engine().accept(&contact).expect("accept request");
+        self.client().accept(&contact).expect("accept request");
         self.kick();
     }
 
     pub fn safety_number(&self, with: &str) -> String {
         let contact = self.contact(with);
-        self.engine()
+        self.client()
             .safety_number(&contact)
             .expect("safety number")
     }
 
-    pub fn history(&self, with: &str) -> Vec<HistoryEntry> {
-        let member_id = self.contact(with).member_id;
-        self.engine().history(&member_id).to_vec()
-    }
-
-    /// Waits for a notice and returns the time it took.
-    pub fn expect(&mut self, what: &str, matches: impl Fn(&Notice) -> bool) -> Duration {
-        self.expect_event(
-            what,
-            |event| matches!(event, Event::Notice(n) if matches(n)),
-        )
-    }
-
-    /// Waits for a status line and returns it.
-    pub fn expect_status(&mut self, what: &str, matches: impl Fn(&str) -> bool) -> String {
-        let mut found = String::new();
-        self.expect_event(what, |event| match event {
-            Event::Status(status) if matches(status) => {
-                found = status.clone();
-                true
-            }
-            _ => false,
-        });
-        found
-    }
-
-    /// Waits until `condition` holds for the engine's state.
-    pub fn wait_until(&self, what: &str, condition: impl Fn(&Engine) -> bool) -> Duration {
+    /// Waits until `condition` holds for the client's state.
+    pub fn wait_until(&self, what: &str, condition: impl Fn(&Client) -> bool) -> Duration {
         let started = Instant::now();
-        while !condition(&self.engine()) {
+        while !condition(&self.client()) {
             if started.elapsed() > DEADLINE {
                 panic!("{}: {what} did not happen within {DEADLINE:?}", self.name);
             }
@@ -222,31 +221,114 @@ impl Peer {
         started.elapsed()
     }
 
-    fn expect_event(&mut self, what: &str, mut matches: impl FnMut(&Event) -> bool) -> Duration {
-        let started = Instant::now();
-        if let Some(index) = self.unclaimed.iter().position(&mut matches) {
-            self.unclaimed.remove(index);
-            return started.elapsed();
+    /// Every event the host recorded, oldest first, each id once, after
+    /// recording whatever is pending in the client.
+    pub fn recorded(&mut self) -> &[Event] {
+        if self.client.is_some() {
+            self.drain();
         }
+        &self.recorded
+    }
+
+    /// Waits until `condition` holds for the events the host recorded.
+    pub fn wait_until_recorded(&mut self, what: &str, condition: impl Fn(&[Event]) -> bool) {
+        let started = Instant::now();
+        while !condition(self.recorded()) {
+            if started.elapsed() > DEADLINE {
+                panic!("{}: {what} did not happen within {DEADLINE:?}", self.name);
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+
+    /// Waits for an event the host has not seen before and returns the time
+    /// it took. Every event is recorded and acknowledged on the way.
+    pub fn expect(&mut self, what: &str, matches: impl Fn(&EventBody) -> bool) -> Duration {
+        let started = Instant::now();
+        loop {
+            self.drain();
+            if let Some(index) = self.unclaimed.iter().position(&matches) {
+                self.unclaimed.remove(index);
+                return started.elapsed();
+            }
+            self.wait_for_update(what, started);
+        }
+    }
+
+    /// Waits for a status line and returns it.
+    pub fn expect_status(&mut self, what: &str, matches: impl Fn(&str) -> bool) -> String {
+        let started = Instant::now();
+        loop {
+            if let Some(index) = self.statuses.iter().position(|status| matches(status)) {
+                return self.statuses.remove(index).unwrap();
+            }
+            self.wait_for_update(what, started);
+        }
+    }
+
+    /// Takes the first event matching `matches` and records it, but does not
+    /// acknowledge it: a host that dies between its own write and `ack`.
+    /// Events before it are recorded and acknowledged.
+    pub fn record_without_ack(
+        &mut self,
+        what: &str,
+        matches: impl Fn(&EventBody) -> bool,
+    ) -> Event {
+        let started = Instant::now();
+        loop {
+            loop {
+                let next = self.client().next_event().expect("next event");
+                let Some(event) = next else { break };
+                self.record(&event);
+                if matches(&event.body) {
+                    return event;
+                }
+                self.client().ack(&event.id).expect("acknowledge the event");
+            }
+            self.wait_for_update(what, started);
+        }
+    }
+
+    /// Records and acknowledges every pending event.
+    fn drain(&mut self) {
+        loop {
+            let next = self.client().next_event().expect("next event");
+            let Some(event) = next else { break };
+            if self.record(&event) {
+                self.unclaimed.push_back(event.body.clone());
+            }
+            self.client().ack(&event.id).expect("acknowledge the event");
+        }
+    }
+
+    /// Keeps an event the host has not seen, as its durable store would.
+    /// Returns whether it was new.
+    pub fn record(&mut self, event: &Event) -> bool {
+        if self.recorded.iter().any(|seen| seen.id == event.id) {
+            return false;
+        }
+        self.recorded.push(event.clone());
+        true
+    }
+
+    /// Waits for the hub's next update: a status line is kept, and events are
+    /// left in the client for the caller to drain.
+    fn wait_for_update(&mut self, what: &str, started: Instant) {
         let name = self.name.clone();
         let Online {
-            runtime, events, ..
+            runtime, updates, ..
         } = self
             .online
             .as_mut()
             .unwrap_or_else(|| panic!("{name} is offline; it cannot receive {what}"));
-        loop {
-            let remaining = DEADLINE.saturating_sub(started.elapsed());
-            let next =
-                runtime.block_on(async { tokio::time::timeout(remaining, events.recv()).await });
-            match next {
-                Ok(Some(event)) if matches(&event) => return started.elapsed(),
-                Ok(Some(event)) => self.unclaimed.push_back(event),
-                Ok(None) | Err(_) => panic!(
-                    "{name}: no {what} within {DEADLINE:?}; events meanwhile: {:?}",
-                    self.unclaimed
-                ),
-            }
+        let remaining = DEADLINE.saturating_sub(started.elapsed());
+        match runtime.block_on(async { tokio::time::timeout(remaining, updates.recv()).await }) {
+            Ok(Some(Update::Status(status))) => self.statuses.push_back(status),
+            Ok(Some(Update::EventsReady)) => {}
+            Ok(None) | Err(_) => panic!(
+                "{name}: no {what} within {DEADLINE:?}; events meanwhile: {:?}; statuses: {:?}",
+                self.unclaimed, self.statuses
+            ),
         }
     }
 

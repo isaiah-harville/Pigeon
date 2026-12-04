@@ -16,10 +16,12 @@ use zeroize::Zeroizing;
 
 use pigeon_cli::chat::interactive;
 use pigeon_cli::connect::{flush_outbox, start_hub, start_session};
-use pigeon_cli::display::{format_entry, print_contacts, print_event, short};
+use pigeon_cli::display::{format_entry, print_contacts, print_event, print_status, short};
+use pigeon_cli::history::{History, HistoryEntry};
 use pigeon_cli::Result;
 use pigeon_client::card;
-use pigeon_client::engine::{validate_relays, Engine};
+use pigeon_client::client::{validate_relays, Client};
+use pigeon_client::relay::Update;
 use pigeon_client::tls::{self, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
 
@@ -124,26 +126,29 @@ async fn run(cli: Cli) -> Result<()> {
         let passphrase = new_passphrase(env_passphrase)?;
         eprintln!("Sealing your identity (this takes a moment)…");
         let vault = Vault::create(&home, &passphrase, KdfCost::default())?;
-        let engine = Engine::create(vault, &name, relays)?;
+        let client = Client::create(Arc::new(vault), &name, relays)?;
         println!(
             "Created identity for {} in {}",
-            engine.name(),
+            client.name(),
             home.display()
         );
         println!("\nShare this link so others can add you:\n");
-        println!("{}", card::share_link(&engine.card()?));
+        println!("{}", card::share_link(&client.card()?));
         return Ok(());
     }
 
     let passphrase = existing_passphrase(env_passphrase)?;
-    let engine = Engine::open(Vault::open(&home, &passphrase)?)?;
+    let vault = Arc::new(Vault::open(&home, &passphrase)?);
     drop(passphrase);
-    let engine = Arc::new(Mutex::new(engine));
+    let client = Arc::new(Mutex::new(Client::open(vault.clone())?));
+    let mut history = History::open(vault)?;
+    // Events the last run applied but never recorded land in history first.
+    history.drain(&client, |_| {})?;
 
     match command {
         Command::Init { .. } => unreachable!(),
         Command::Card { raw } => {
-            let card = engine.lock().unwrap().card()?;
+            let card = client.lock().unwrap().card()?;
             println!(
                 "{}",
                 if raw {
@@ -154,7 +159,7 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Command::Add { card, mutual } => {
-            let contact = engine.lock().unwrap().add_contact(&card, mutual)?;
+            let contact = client.lock().unwrap().add_contact(&card, mutual)?;
             println!("Added {} ({}).", contact.name, short(&contact.member_id));
             if contact.relays.is_empty() {
                 println!(
@@ -170,16 +175,21 @@ async fn run(cli: Cli) -> Result<()> {
                 contact.name
             );
         }
-        Command::Contacts => print_contacts(&engine.lock().unwrap()),
+        Command::Contacts => print_contacts(&client.lock().unwrap()),
         Command::Accept { contact } => {
-            let hub = start_hub(&engine, &tls, false);
-            let contact = engine.lock().unwrap().resolve(&contact)?;
-            engine.lock().unwrap().accept(&contact)?;
+            let hub = start_hub(&client, &tls, false);
+            let contact = client.lock().unwrap().resolve(&contact)?;
+            let id = client.lock().unwrap().accept(&contact)?;
+            history.record(
+                &contact.member_id,
+                HistoryEntry::system(id, true, "accepted the message request".into()),
+            )?;
             println!("Accepted {}.", contact.name);
             flush_outbox(&hub).await?;
+            history.drain(&client, |_| {})?;
         }
         Command::Safety { contact, verified } => {
-            let mut guard = engine.lock().unwrap();
+            let mut guard = client.lock().unwrap();
             let contact = guard.resolve(&contact)?;
             println!(
                 "Safety number with {}:\n\n  {}\n",
@@ -196,32 +206,37 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Send { contact, message } => {
-            let hub = start_hub(&engine, &tls, false);
-            let contact = engine.lock().unwrap().resolve(&contact)?;
-            engine
-                .lock()
-                .unwrap()
-                .send_text(&contact, &message.join(" "))?;
+            let hub = start_hub(&client, &tls, false);
+            let contact = client.lock().unwrap().resolve(&contact)?;
+            let text = message.join(" ");
+            let id = client.lock().unwrap().send_text(&contact, &text)?;
+            history.record(
+                &contact.member_id,
+                HistoryEntry::message(id, true, text.trim().to_owned()),
+            )?;
             hub.kick();
             flush_outbox(&hub).await?;
+            history.drain(&client, |_| {})?;
         }
         Command::History { contact } => {
-            let guard = engine.lock().unwrap();
-            let contact = guard.resolve(&contact)?;
-            for entry in guard.history(&contact.member_id) {
+            let contact = client.lock().unwrap().resolve(&contact)?;
+            for entry in history.of(&contact.member_id) {
                 println!("{}", format_entry(&contact, entry));
             }
         }
         Command::Listen => {
-            let (hub, mut events) = start_session(&engine, &tls);
+            let (hub, mut updates) = start_session(&client, &tls);
             hub.start(true);
-            while let Some(event) = events.recv().await {
-                print_event(&event);
+            while let Some(update) = updates.recv().await {
+                match update {
+                    Update::EventsReady => history.drain(&client, print_event)?,
+                    Update::Status(status) => print_status(&status),
+                }
             }
         }
-        Command::Chat { contact } => interactive(engine, &tls, contact).await?,
+        Command::Chat { contact } => interactive(client, history, &tls, contact).await?,
         Command::Relays { urls } => {
-            let mut guard = engine.lock().unwrap();
+            let mut guard = client.lock().unwrap();
             if urls.is_empty() {
                 for url in guard.relays() {
                     println!("{url}");
