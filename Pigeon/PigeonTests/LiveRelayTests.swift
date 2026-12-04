@@ -101,28 +101,39 @@ final class LiveRelayTests: XCTestCase {
     }
   }
 
-  /// Fifteen members: the last joiner's Welcome is larger than the 256 KiB a
-  /// relay mailbox entry holds, so only the Welcome drop can carry it.
-  func testAJoinerWhoseWelcomeOutgrowsAMailboxEntryJoinsOverTheRelay() async throws {
+  /// Thirteen members: the Welcome (about 268 KB) is larger than the 256 KiB a
+  /// relay mailbox entry holds, so only the Welcome drop can carry it. The
+  /// members are contacts: a relay admits only 12 invite deposits a minute
+  /// from one address, and every session here shares one.
+  func testAGroupWhoseWelcomeOutgrowsAMailboxEntryFormsOverTheRelay() async throws {
     let a = try launch("Alice")
-    try await waitUntil("Alice's mailbox authenticated") { a.relay?.linkState == .online }
-    let group = try await openGroup(on: a)
-    let link = try publicInvite(for: group, on: a)
-    var last: SessionManager?
-    for index in 1...14 {
-      let joiner = try launch("Joiner \(index)")
-      try await waitUntil("joiner \(index)'s mailbox authenticated") {
-        joiner.relay?.linkState == .online
+    var members: [SessionManager] = []
+    for index in 1...12 {
+      let member = try launch("Member \(index)")
+      try await waitUntil("member \(index)'s mailbox authenticated") {
+        a.relay?.linkState == .online && member.relay?.linkState == .online
       }
-      try await join(joiner, through: link, group: group)
-      last = joiner
+      try await pair(requester: member, accepter: a)
+      members.append(member)
     }
-    let joiner = try XCTUnwrap(last)
-    XCTAssertEqual(a.groups.first { $0.groupID == group.groupID }?.memberIdentities.count, 15)
-    let joinerGroup = try XCTUnwrap(joiner.groups.first { $0.groupID == group.groupID })
-    try joiner.sendGroupMessage("the fifteenth member", in: joinerGroup, replyToMessageID: nil)
-    try await waitUntil("Alice receives the last joiner's group message") {
-      self.groupTexts(a, group.groupID).contains("the fifteenth member")
+
+    try await a.createGroup(
+      name: "Flock", memberIDs: Set(try members.map { try XCTUnwrap($0.myMemberID) }),
+      relayURL: relayURL)
+    try await waitUntil("every member's join material arrives and the group forms") {
+      a.groups.first?.memberIdentities.count == 13
+    }
+    let group = try XCTUnwrap(a.groups.first)
+    for member in members {
+      try await waitUntil("each member fetches the Welcome drop and joins") {
+        member.groups.first?.memberIdentities.contains(member.myID) == true
+      }
+    }
+    let last = try XCTUnwrap(members.last)
+    let lastGroup = try XCTUnwrap(last.groups.first)
+    try last.sendGroupMessage("the thirteenth member", in: lastGroup, replyToMessageID: nil)
+    try await waitUntil("Alice receives the last member's group message") {
+      self.groupTexts(a, group.groupID).contains("the thirteenth member")
     }
   }
 }
