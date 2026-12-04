@@ -80,7 +80,7 @@ final class StartupPolicyTests: XCTestCase {
     var notificationCount = 0
     manager.onIncomingNotification = { notificationCount += 1 }
     let envelope = SessionEnvelope(
-      type: .message, sender: Data(repeating: 7, count: 32), recipient: manager.myID,
+      type: .pairwise, sender: Data(repeating: 7, count: 32), recipient: manager.myID,
       payload: Data([1, 2, 3]))
 
     XCTAssertEqual(

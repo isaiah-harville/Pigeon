@@ -115,12 +115,6 @@ impl From<Fragment> for core_frag::Fragment {
 /// What a [`SessionEnvelope`] carries.
 #[derive(uniffi::Enum, Clone, Copy)]
 pub enum EnvelopeType {
-    Handshake,
-    Message,
-    RehandshakeRequest,
-    Ack,
-    Control,
-    X3dhInit,
     Pairwise,
     GroupMls,
 }
@@ -128,12 +122,6 @@ pub enum EnvelopeType {
 impl From<core_env::EnvelopeType> for EnvelopeType {
     fn from(t: core_env::EnvelopeType) -> Self {
         match t {
-            core_env::EnvelopeType::Handshake => EnvelopeType::Handshake,
-            core_env::EnvelopeType::Message => EnvelopeType::Message,
-            core_env::EnvelopeType::RehandshakeRequest => EnvelopeType::RehandshakeRequest,
-            core_env::EnvelopeType::Ack => EnvelopeType::Ack,
-            core_env::EnvelopeType::Control => EnvelopeType::Control,
-            core_env::EnvelopeType::X3dhInit => EnvelopeType::X3dhInit,
             core_env::EnvelopeType::Pairwise => EnvelopeType::Pairwise,
             core_env::EnvelopeType::GroupMls => EnvelopeType::GroupMls,
         }
@@ -143,12 +131,6 @@ impl From<core_env::EnvelopeType> for EnvelopeType {
 impl From<EnvelopeType> for core_env::EnvelopeType {
     fn from(t: EnvelopeType) -> Self {
         match t {
-            EnvelopeType::Handshake => core_env::EnvelopeType::Handshake,
-            EnvelopeType::Message => core_env::EnvelopeType::Message,
-            EnvelopeType::RehandshakeRequest => core_env::EnvelopeType::RehandshakeRequest,
-            EnvelopeType::Ack => core_env::EnvelopeType::Ack,
-            EnvelopeType::Control => core_env::EnvelopeType::Control,
-            EnvelopeType::X3dhInit => core_env::EnvelopeType::X3dhInit,
             EnvelopeType::Pairwise => core_env::EnvelopeType::Pairwise,
             EnvelopeType::GroupMls => core_env::EnvelopeType::GroupMls,
         }
@@ -248,17 +230,6 @@ impl MeshRouter {
         })
     }
 
-    /// A router with an explicit hop limit and seen-cache capacity.
-    #[uniffi::constructor]
-    pub fn with_config(default_ttl: u8, seen_capacity: u32) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Mutex::new(core_pkt::MeshRouter::new(
-                default_ttl,
-                seen_capacity as usize,
-            )),
-        })
-    }
-
     /// Wraps `payload` in a fresh, self-suppressed packet for sending.
     pub fn originate(&self, payload: Vec<u8>) -> MeshPacket {
         self.inner
@@ -342,17 +313,6 @@ impl Reassembler {
         })
     }
 
-    /// A reassembler with explicit size/concurrency bounds.
-    #[uniffi::constructor]
-    pub fn with_limits(max_message_bytes: u32, max_concurrent_messages: u32) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Mutex::new(core_frag::Reassembler::new(
-                max_message_bytes as usize,
-                max_concurrent_messages as usize,
-            )),
-        })
-    }
-
     /// Feeds one fragment in; returns the whole message once complete.
     pub fn ingest(&self, fragment: Fragment) -> Result<Option<Vec<u8>>, MeshError> {
         Ok(self
@@ -360,14 +320,6 @@ impl Reassembler {
             .lock()
             .expect("reassembler poisoned")
             .ingest(fragment.into())?)
-    }
-
-    /// Number of in-flight (incomplete) messages currently buffered.
-    pub fn pending_count(&self) -> u32 {
-        self.inner
-            .lock()
-            .expect("reassembler poisoned")
-            .pending_count() as u32
     }
 
     pub fn pending_bytes(&self) -> u64 {
@@ -418,7 +370,7 @@ mod tests {
 
     #[test]
     fn router_preserves_retryable_delivery_across_ffi() {
-        let router = MeshRouter::with_config(3, 8);
+        let router = MeshRouter::new();
         let inbound = MeshPacket {
             packet_id: mesh_packet_random_id(),
             ttl: 3,

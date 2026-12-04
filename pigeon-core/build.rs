@@ -3,7 +3,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let schemas = [
         "../proto/pigeon/wire/v1/identity.proto",
         "../proto/pigeon/wire/v1/pairwise.proto",
-        "../proto/pigeon/wire/v1/transport.proto",
         "../proto/pigeon/wire/v1/group.proto",
         "../proto/pigeon/wire/v1/client.proto",
     ];
