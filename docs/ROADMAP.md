@@ -87,10 +87,11 @@ cover traffic are the planned mitigations.
   records grow over time. The relay needs a database budget, capacity
   monitoring, and an archival or maintenance procedure that never resets a
   group's sequence.
-- **Checkpoint and BLE memory costs are unmeasured.** Each core command clones
-  and serializes the whole checkpoint (bounded at 64 MiB), and BLE reassembly
-  has a 4 MiB budget across sources. Stress measurements of checkpoint size and
-  latency are needed before raising group limits.
+- **Checkpoint and BLE memory costs are unmeasured on devices.** Each core
+  command clones and serializes the whole checkpoint (bounded at 64 MiB), and
+  BLE reassembly has a 4 MiB budget across sources (about 5.6 MB of heap at its
+  worst, inferred from a Mac measurement in PQ-7). Stress measurements of
+  checkpoint size and latency are needed before raising group limits.
 
 ## Standing principles
 
