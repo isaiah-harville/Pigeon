@@ -225,6 +225,14 @@ enum OutboundKind {
   OUTBOUND_KIND_GROUP_INVITE_REQUEST = 14;
   OUTBOUND_KIND_GROUP_INVITE_REPLY = 15;
   OUTBOUND_KIND_GROUP_INVITE_MATERIAL = 16;
+  // Deposits a GroupWelcomeDrop on the group relay; destination is the
+  // coordination id.
+  OUTBOUND_KIND_GROUP_WELCOME_DROP = 17;
+  // Fetches a Welcome drop; destination is the locator and the payload the
+  // GroupWelcomeLocator. The host applies the fetched bytes as an inbound
+  // OUTBOUND_KIND_GROUP_WELCOME, or acknowledges the item if the relay no
+  // longer has the drop.
+  OUTBOUND_KIND_GROUP_WELCOME_FETCH = 18;
 }
 
 message OutboundItem {

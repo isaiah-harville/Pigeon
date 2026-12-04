@@ -6,7 +6,7 @@
 use super::PigeonClient;
 use super::execution::pending_effect_bytes;
 use super::group_policy::StagedAddition;
-use super::group_welcome::{keeps_welcome_for, welcome_copy_bytes};
+use super::group_welcome::{keeps_welcome_for, welcome_drop_bytes};
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput};
 use crate::group::{PigeonGroupPolicy, PolicyError, admit_member};
@@ -39,7 +39,7 @@ impl BatchCost {
             (self.commit_bytes, MAX_GROUP_CONTENT_BYTES),
             (self.welcome_bytes, MAX_GROUP_CONTENT_BYTES),
             (
-                self.effect_bytes + welcome_copy_bytes(self.welcome_bytes),
+                self.effect_bytes + welcome_drop_bytes(self.welcome_bytes),
                 available,
             ),
         ];

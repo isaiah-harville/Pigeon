@@ -322,7 +322,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &mut output,
         )?;
         self.stage_add_pending_invitees(&command.inner.command_id, &mut candidate, &mut output)?;
-        super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output);
+        super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output)?;
         self.stage_wrap_addressed_controls(&mut candidate, &mut output)?;
 
         if candidate.pending_outbound.len() + output.outbound.len()

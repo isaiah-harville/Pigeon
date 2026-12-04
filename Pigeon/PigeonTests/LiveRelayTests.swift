@@ -84,31 +84,10 @@ final class LiveRelayTests: XCTestCase {
     try await waitUntil("both mailboxes authenticated") {
       a.relay?.linkState == .online && c.relay?.linkState == .online
     }
-    try await a.createGroup(name: "Open birds", memberIDs: [], relayURL: relayURL)
-    let group = try XCTUnwrap(a.groups.first)
-    try await waitUntil("Alice's group registers with the relay") {
-      a.pendingGroupRegistrationIDs.isEmpty
-    }
+    let group = try await openGroup(on: a)
+    let link = try publicInvite(for: group, on: a)
 
-    let invite = try a.createGroupInvite(
-      groupID: group.groupID, publicMode: true, expiresAt: .now + 3_600)
-    let scanned = try XCTUnwrap(
-      GroupInviteLink(scanned: try XCTUnwrap(invite.shareURL?.absoluteString)))
-    try c.requestGroupInviteJoin(scanned)
-
-    try await waitUntil("the coordinator sequences Alice's commit adding Carol") {
-      a.groups.first { $0.groupID == group.groupID }?.memberIdentities.contains(c.myID) == true
-    }
-
-    // The core sends a Welcome only inside a 1:1 chat, and Carol is not Alice's
-    // contact, so it holds Carol's Welcome forever. Strict: this fails once the
-    // Welcome has a channel, so remove it then.
-    XCTExpectFailure("an invite joiner who is not a contact never receives the Welcome")
-    let joined =
-      (try? await waitUntil("Carol receives the Welcome and joins", timeout: .seconds(20)) {
-        c.groups.contains { $0.groupID == group.groupID && $0.memberIdentities.contains(c.myID) }
-      }) != nil
-    guard joined else { return }
+    try await join(c, through: link, group: group)
 
     let carolGroup = try XCTUnwrap(c.groups.first { $0.groupID == group.groupID })
     try c.sendGroupMessage("hello from Carol", in: carolGroup, replyToMessageID: nil)
@@ -121,9 +100,62 @@ final class LiveRelayTests: XCTestCase {
       self.groupTexts(c, group.groupID).contains("welcome, Carol")
     }
   }
+
+  /// Fifteen members: the last joiner's Welcome is larger than the 256 KiB a
+  /// relay mailbox entry holds, so only the Welcome drop can carry it.
+  func testAJoinerWhoseWelcomeOutgrowsAMailboxEntryJoinsOverTheRelay() async throws {
+    let a = try launch("Alice")
+    try await waitUntil("Alice's mailbox authenticated") { a.relay?.linkState == .online }
+    let group = try await openGroup(on: a)
+    let link = try publicInvite(for: group, on: a)
+    var last: SessionManager?
+    for index in 1...14 {
+      let joiner = try launch("Joiner \(index)")
+      try await waitUntil("joiner \(index)'s mailbox authenticated") {
+        joiner.relay?.linkState == .online
+      }
+      try await join(joiner, through: link, group: group)
+      last = joiner
+    }
+    let joiner = try XCTUnwrap(last)
+    XCTAssertEqual(a.groups.first { $0.groupID == group.groupID }?.memberIdentities.count, 15)
+    let joinerGroup = try XCTUnwrap(joiner.groups.first { $0.groupID == group.groupID })
+    try joiner.sendGroupMessage("the fifteenth member", in: joinerGroup, replyToMessageID: nil)
+    try await waitUntil("Alice receives the last joiner's group message") {
+      self.groupTexts(a, group.groupID).contains("the fifteenth member")
+    }
+  }
 }
 
 extension LiveRelayTests {
+  private func openGroup(on admin: SessionManager) async throws -> PigeonGroupState {
+    try await admin.createGroup(name: "Open birds", memberIDs: [], relayURL: relayURL)
+    let group = try XCTUnwrap(admin.groups.first)
+    try await waitUntil("the group registers with the relay") {
+      admin.pendingGroupRegistrationIDs.isEmpty
+    }
+    return group
+  }
+
+  private func publicInvite(
+    for group: PigeonGroupState, on admin: SessionManager
+  ) throws -> GroupInviteLink {
+    let invite = try admin.createGroupInvite(
+      groupID: group.groupID, publicMode: true, expiresAt: .now + 3_600)
+    return try XCTUnwrap(GroupInviteLink(scanned: try XCTUnwrap(invite.shareURL?.absoluteString)))
+  }
+
+  private func join(
+    _ joiner: SessionManager, through link: GroupInviteLink, group: PigeonGroupState
+  ) async throws {
+    try joiner.requestGroupInviteJoin(link)
+    try await waitUntil("the joiner fetches its Welcome drop and joins") {
+      joiner.groups.contains {
+        $0.groupID == group.groupID && $0.memberIdentities.contains(joiner.myID)
+      }
+    }
+  }
+
   private func launch(_ name: String) throws -> SessionManager {
     let seed = randomSeed()
     let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))

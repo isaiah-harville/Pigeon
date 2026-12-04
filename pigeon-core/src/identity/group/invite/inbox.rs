@@ -10,6 +10,7 @@ use crate::identity::group::hpke::{KemInbox, seal};
 use crate::identity::group::material::GroupJoinMaterial;
 use crate::identity::group::reply::{GroupInviteReplyStatus, seal_reply};
 use crate::identity::group::request::GroupJoinRequest;
+use crate::identity::group::welcome::seal_welcome;
 use crate::identity::{Signature, SigningKeypair, SigningPublicKey};
 use crate::wire::{check_version, decode_bounded, fixed, proto};
 
@@ -252,5 +253,18 @@ impl GroupInviteInbox {
             status,
             join_request,
         )
+    }
+
+    /// Seals an encoded Welcome locator for the joiner `intent` names.
+    pub fn seal_welcome(
+        &self,
+        ticket: &GroupInviteTicket,
+        intent: &GroupInviteIntent,
+        welcome_locator: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        if ticket.digest() != self.ticket_digest {
+            return Err(Error::InvalidSignature);
+        }
+        seal_welcome(&self.mailbox_signing_key, ticket, intent, welcome_locator)
     }
 }

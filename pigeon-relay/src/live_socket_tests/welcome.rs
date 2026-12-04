@@ -91,15 +91,6 @@ async fn deposit_needs_an_authenticated_appending_capability_on_protocol_9() {
         REJECTED
     );
 
-    let (mut old_admin, hello) = connect_version(address, 8, 8);
-    assert_eq!(hello["protocol_version"], 8);
-    old_admin.authenticate(0, &keys[0]);
-    assert_eq!(
-        deposit(&mut old_admin, &locator(3), b"welcome", 1)["message"],
-        REJECTED
-    );
-    assert_eq!(fetch(&mut old_admin, &locator(3))["message"], REJECTED);
-
     let mut admin = Socket::connect(address);
     admin.authenticate(0, &keys[0]);
     for (welcome, readers) in [(&b""[..], 1), (&b"welcome"[..], 0), (&b"welcome"[..], 129)] {
@@ -114,17 +105,17 @@ async fn deposit_needs_an_authenticated_appending_capability_on_protocol_9() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hello_still_negotiates_8_for_current_apps_and_9_for_welcome_drop_clients() {
+async fn hello_refuses_version_8_clients_that_cannot_take_welcome_drops() {
     let directory = tempfile::tempdir().unwrap();
     let state = app::build_state(config(&directory)).unwrap();
     let (address, server) = start(state).await;
-    for (min, max, expected) in [(8, 8, 8), (8, 9, 9), (9, 9, 9)] {
+    let (_, reply) = connect_version(address, 8, 9);
+    assert_eq!(reply["type"], "compatible");
+    assert_eq!(reply["protocol_version"], 9);
+    for (min, max) in [(8, 8), (10, 10)] {
         let (_, reply) = connect_version(address, min, max);
-        assert_eq!(reply["type"], "compatible");
-        assert_eq!(reply["protocol_version"], expected);
+        assert_eq!(reply["type"], "incompatible");
     }
-    let (_, reply) = connect_version(address, 10, 10);
-    assert_eq!(reply["type"], "incompatible");
     server.abort();
 }
 

@@ -330,8 +330,11 @@ approve the request or link it to either person's identity.
 The request waits until an admin's app connects to the inbox. A public invite
 is accepted automatically while it is current and the group has fewer than 128
 members. A private invite asks the admin to approve each request. The admin's
-app then runs the ordinary MLS Add and Welcome, and coordinator receipts order
-joins that race each other. Declining, expiry, revocation, removal of the
+app then runs the ordinary MLS Add, and coordinator receipts order joins that
+race each other. The Welcome is too large for a mailbox once a group has a
+dozen members, so the admin leaves it once on the group relay under a random
+locator and sends the joiner only that locator, sealed to its reply inbox; the
+joiner fetches the Welcome with it. Declining, expiry, revocation, removal of the
 issuing admin, or a full group stops further joins from that link. Revoking a
 link does not remove people who already joined. The joiner's app shows the
 request as pending, approved, rejected, expired, or full, and shows membership

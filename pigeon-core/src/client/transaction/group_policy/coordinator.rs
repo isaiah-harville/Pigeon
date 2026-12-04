@@ -289,7 +289,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 pending.welcome,
                 &pending.welcome_destinations,
                 &format!("{command_id}:welcome"),
-            ));
+            )?);
         }
         hold_pending_invitees(candidate, &stored.group_id, unreleased);
         Ok(())

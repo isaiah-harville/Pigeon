@@ -227,6 +227,19 @@ impl GroupInviteReplyInbox {
         Ok(reply)
     }
 
+    /// Opens the Welcome locator the admin sends after approving the request,
+    /// and returns it encoded. Works after the reply was opened.
+    pub fn open_welcome(
+        &self,
+        ticket: &GroupInviteTicket,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        if self.ticket_digest != ticket.digest() {
+            return Err(Error::InvalidSignature);
+        }
+        super::welcome::open_welcome(&self.kem, ticket, self.request_id, ciphertext)
+    }
+
     pub fn export_state(&self) -> Result<Vec<u8>, Error> {
         let bytes = proto::GroupInviteReplyInboxState {
             version: REPLY_STATE_VERSION,

@@ -7,7 +7,7 @@ use base64::Engine;
 use super::delivery::{capacity_error, generic_error};
 use super::ConnectionState;
 use crate::clock::now;
-use crate::group::protocol::{GroupServerMsg, WELCOME_DROP_PROTOCOL_VERSION};
+use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;
 use crate::welcome::DepositError;
 
@@ -19,13 +19,12 @@ pub(super) struct WelcomeFetches(usize);
 
 pub(super) fn deposit(
     state: &ConnectionState,
-    version: u32,
     capability: Option<&GroupCapability>,
     locator: &str,
     welcome: &str,
     readers: u32,
 ) -> GroupServerMsg {
-    let Some(capability) = capability.filter(|_| version >= WELCOME_DROP_PROTOCOL_VERSION) else {
+    let Some(capability) = capability else {
         return generic_error();
     };
     if !state.service.store.lock().unwrap().can_append(capability) {
@@ -53,11 +52,10 @@ pub(super) fn deposit(
 /// locator is the authorization.
 pub(super) fn fetch(
     state: &ConnectionState,
-    version: u32,
     fetches: &mut WelcomeFetches,
     locator: &str,
 ) -> GroupServerMsg {
-    if version < WELCOME_DROP_PROTOCOL_VERSION || fetches.0 >= MAX_FETCHES_PER_CONNECTION {
+    if fetches.0 >= MAX_FETCHES_PER_CONNECTION {
         return generic_error();
     }
     fetches.0 += 1;

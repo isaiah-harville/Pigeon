@@ -273,8 +273,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                 .stage_apply_group_join_material(
                                     command_id, &inner, candidate, output,
                                 ),
-                            proto::OutboundKind::GroupWelcome => self
-                                .stage_apply_group_welcome(command_id, &inner, candidate, output),
+                            proto::OutboundKind::GroupWelcome => {
+                                super::group_welcome::stage_fetch_welcome(
+                                    command_id,
+                                    &inner.payload,
+                                    None,
+                                    candidate,
+                                    output,
+                                )
+                            }
                             proto::OutboundKind::GroupLeaveProposal => self
                                 .stage_apply_group_leave_proposal(
                                     command_id, &inner, candidate, output,
@@ -288,8 +295,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::OutboundKind::GroupJoinRequest
             | proto::OutboundKind::GroupJoinMaterial
-            | proto::OutboundKind::GroupWelcome
             | proto::OutboundKind::GroupLeaveProposal => Err(Error::InvalidSignature),
+            proto::OutboundKind::GroupWelcome => {
+                self.stage_apply_group_welcome(command_id, inbound, candidate, output)
+            }
             proto::OutboundKind::GroupMessage => {
                 self.stage_apply_group_message(command_id, inbound, candidate, output)
             }

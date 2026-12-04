@@ -4,6 +4,7 @@ use common::fixtures::{
     create_anchored_group, create_group, create_group_with_dave, group_clients,
     receive_pairwise_control, register_pairwise_peers,
 };
+use common::welcome::{deposit_welcome, join_from_notice};
 use common::{
     COORDINATOR, TestClient, TestIdentity, apply_candidate, checkpoint, coordinator_submission,
     decode_outbound, event, outbound, outbound_of, receipt_hash, sequence_submission, snapshot,
@@ -74,7 +75,7 @@ fn final_join_material_atomically_creates_the_real_mls_group() {
         pending.checkpoint_generation + 2
     );
     assert_eq!(created.events.len(), 1);
-    assert_eq!(created.outbound.len(), 4);
+    assert_eq!(created.outbound.len(), 3);
     let wire_proto::app_event::Body::GroupCreated(group) = event(&created, 0).body.unwrap() else {
         panic!("final join material must emit GroupCreated");
     };
@@ -231,16 +232,8 @@ fn membership_changes_release_relay_controls_and_welcome_only_after_canonical_me
         prior_capability_id
     );
 
-    let welcome = outbound(&merged)
-        .into_iter()
-        .find(|item| {
-            item.kind == wire_proto::OutboundKind::Pairwise as i32
-                && item.destination == pigeon_core::mailbox_address(&dave_identity)
-        })
-        .unwrap();
-    let joined = dave
-        .execute(ClientCommand::apply_pairwise_control("join-dave", welcome.payload).unwrap())
-        .unwrap();
+    let (welcome, released) = deposit_welcome(&mut owner, "deposit-dave");
+    let joined = join_from_notice(&mut dave, &dave_identity, "join-dave", &released, &welcome);
     assert_eq!(joined.events.len(), 1);
 
     let staged_remove = owner

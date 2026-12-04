@@ -203,27 +203,24 @@ pub(super) fn decode_checkpoint(
         })
         || state.pending_group_leaves.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_welcomes.len() > MAX_PENDING_OUTBOUND_ENTRIES
-        || state.pending_group_welcomes.iter().any(|kept| {
-            kept.group_id.len() != 32
-                || kept.welcome.is_empty()
-                || kept.welcome.len() > MAX_MLS_OBJECT_BYTES
-                || kept.copies.is_empty()
-                || kept.copies.len() >= MAX_GROUP_MEMBERS
-                || kept.copies.iter().any(|copy| {
-                    copy.item_id.is_empty()
-                        || copy.item_id.len() > MAX_STABLE_ID_BYTES
-                        || copy.destination.len() != IDENTITY_KEY_BYTES
-                })
-        })
+        || !state
+            .pending_group_welcomes
+            .iter()
+            .all(super::group_welcome::is_valid_kept_welcome)
         || state.pending_group_invitations.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_invitations.iter().any(|invitation| {
             invitation.group_id.len() != 32
                 || invitation.invitees.len() >= MAX_GROUP_MEMBERS
-                || invitation.invitees.iter().any(|invitee| {
-                    invitee.identity.len() != IDENTITY_KEY_BYTES
-                        || invitee.join_material.is_empty()
-                        || invitee.join_material.len() > MAX_MLS_OBJECT_BYTES
-                })
+                || invitation.in_flight.len() >= MAX_GROUP_MEMBERS
+                || invitation
+                    .invitees
+                    .iter()
+                    .chain(&invitation.in_flight)
+                    .any(|invitee| {
+                        invitee.identity.len() != IDENTITY_KEY_BYTES
+                            || invitee.join_material.is_empty()
+                            || invitee.join_material.len() > MAX_MLS_OBJECT_BYTES
+                    })
                 || invitation.unreleased_item_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
         })
         || state.group_invites.len() > 16

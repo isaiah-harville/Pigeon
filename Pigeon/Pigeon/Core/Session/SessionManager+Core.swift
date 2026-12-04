@@ -187,6 +187,9 @@ extension SessionManager {
     transport.onAuthenticated = { [weak self] groupID, capabilityID in
       self?.confirmGroupRelayAuthorization(groupID: groupID, capabilityID: capabilityID) ?? false
     }
+    transport.onWelcomeFetched = { [weak self] itemID, welcome in
+      self?.settleWelcomeFetch(itemID, welcome: welcome) ?? false
+    }
     bindGroupRelayCapacityCallbacks(to: transport)
     return transport
   }

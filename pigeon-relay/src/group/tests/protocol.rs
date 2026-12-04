@@ -210,7 +210,7 @@ fn pigeon_core_challenge_signature_verifies_at_the_relay() {
 }
 
 fn hello(min_protocol_version: u32, max_protocol_version: u32) -> Option<u32> {
-    let mut negotiated = None;
+    let mut negotiated = false;
     let reply = gate_group_message(
         GroupClientMsg::Hello {
             min_protocol_version,
@@ -221,35 +221,36 @@ fn hello(min_protocol_version: u32, max_protocol_version: u32) -> Option<u32> {
     match reply {
         GroupProtocolGate::Reply(GroupServerMsg::Compatible {
             protocol_version, ..
-        }) => assert_eq!(Some(protocol_version), negotiated),
+        }) => {
+            assert!(negotiated);
+            Some(protocol_version)
+        }
         GroupProtocolGate::Reply(GroupServerMsg::Incompatible { .. }) => {
-            assert_eq!(negotiated, None)
+            assert!(!negotiated);
+            None
         }
         _ => panic!("hello must be answered with compatible or incompatible"),
     }
-    negotiated
 }
 
 #[test]
-fn group_hello_negotiates_the_highest_shared_version_from_8_to_9() {
-    assert_eq!(hello(8, 8), Some(8));
-    assert_eq!(hello(1, 8), Some(8));
+fn group_hello_accepts_only_ranges_that_include_version_9() {
     assert_eq!(hello(9, 9), Some(9));
     assert_eq!(hello(8, 9), Some(9));
     assert_eq!(hello(1, 40), Some(9));
-    assert_eq!(hello(1, 7), None);
+    assert_eq!(hello(8, 8), None);
     assert_eq!(hello(10, 12), None);
     assert_eq!(hello(9, 8), None);
 }
 
 #[test]
 fn group_messages_before_hello_are_refused() {
-    let mut negotiated = None;
+    let mut negotiated = false;
     assert!(matches!(
         gate_group_message(GroupClientMsg::CoordinatorKey, &mut negotiated),
         GroupProtocolGate::Reply(GroupServerMsg::Error { .. })
     ));
-    assert_eq!(negotiated, None);
+    assert!(!negotiated);
 }
 
 #[test]

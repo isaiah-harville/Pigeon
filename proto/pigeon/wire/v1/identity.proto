@@ -152,6 +152,17 @@ message GroupInviteReply {
   bytes signature = 6;
 }
 
+// A Welcome locator for an approved invite joiner, signed by the invite
+// mailbox key pinned in the ticket, then encrypted to the joiner's reply inbox.
+message GroupInviteWelcome {
+  uint32 version = 1;
+  bytes ticket_digest = 2;
+  bytes request_id = 3;
+  // An encoded GroupWelcomeLocator.
+  bytes welcome_locator = 4;
+  bytes signature = 5;
+}
+
 message GroupInviteReplyInboxState {
   uint32 version = 1;
   bytes ticket_digest = 2;

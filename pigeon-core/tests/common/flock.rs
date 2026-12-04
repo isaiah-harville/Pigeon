@@ -1,7 +1,7 @@
 //! An owner, its invitees, and a coordinator, driven the way a host drives
 //! them, for group creation tests.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 use pigeon_core::{ClientCommand, GroupId, MAX_PENDING_EFFECT_BYTES, SigningPublicKey, wire_proto};
 use prost::Message;
@@ -43,6 +43,11 @@ pub struct Flock {
     /// Welcomes each invitee has joined from.
     pub joins: Vec<usize>,
     pub not_added: Vec<wire_proto::GroupInviteeNotAdded>,
+    /// The group relay's Welcome drops, by locator.
+    pub drops: HashMap<Vec<u8>, Vec<u8>>,
+    pub deposits: usize,
+    /// The largest item the owner sent into a 1:1 chat.
+    pub largest_pairwise_item: usize,
 }
 
 impl Flock {
@@ -132,6 +137,9 @@ impl Flock {
             largest_owner_effect: 0,
             joins: vec![0; invitee_count],
             not_added: Vec::new(),
+            drops: HashMap::new(),
+            deposits: 0,
+            largest_pairwise_item: 0,
         }
     }
 
@@ -156,7 +164,12 @@ impl Flock {
             self.owner_outbound_bytes += item.encoded_len();
             self.largest_owner_effect = self.largest_owner_effect.max(item.encoded_len());
             if item.kind == wire_proto::OutboundKind::Pairwise as i32 {
+                self.largest_pairwise_item = self.largest_pairwise_item.max(item.encoded_len());
                 self.deliver_to_invitee(item);
+            } else if item.kind == wire_proto::OutboundKind::GroupWelcomeDrop as i32 {
+                let drop = wire_proto::GroupWelcomeDrop::decode(item.payload.as_slice()).unwrap();
+                self.deposits += 1;
+                self.drops.insert(drop.locator, drop.welcome);
             } else if item.kind == wire_proto::OutboundKind::GroupCoordinator as i32 {
                 let candidate = self.sequence(item);
                 self.owner_executes("owner-sequenced", |id| {
@@ -194,6 +207,10 @@ impl Flock {
                 .unwrap(),
             )
             .unwrap();
+        self.handle_invitee_output(index, reply);
+    }
+
+    fn handle_invitee_output(&mut self, index: usize, reply: pigeon_core::ClientOutput) {
         if !reply.events.is_empty()
             && matches!(
                 event(&reply, 0).body,
@@ -203,13 +220,36 @@ impl Flock {
             self.joins[index] += 1;
         }
         for answer in outbound(&reply) {
+            if answer.kind == wire_proto::OutboundKind::GroupWelcomeFetch as i32 {
+                self.fetch_welcome(index, answer);
+                continue;
+            }
             self.owner_executes("owner-receives", |id| {
                 ClientCommand::apply_pairwise_control(id, answer.payload).unwrap()
             });
         }
     }
 
-    fn sequence(&mut self, item: &wire_proto::OutboundItem) -> Vec<u8> {
+    /// Fetches a Welcome drop for an invitee, as its host does. When the relay
+    /// no longer has it, the host acknowledges the fetch instead.
+    fn fetch_welcome(&mut self, index: usize, fetch: wire_proto::OutboundItem) {
+        self.commands += 1;
+        let command = match self.drops.get(&fetch.destination) {
+            Some(welcome) => ClientCommand::apply_group_welcome_drop(
+                format!("invitee-fetches-{}", self.commands),
+                welcome.clone(),
+            ),
+            None => ClientCommand::acknowledge_effects(
+                format!("invitee-fetch-missing-{}", self.commands),
+                vec![fetch.item_id],
+                Vec::new(),
+            ),
+        };
+        let reply = self.invitees[index].execute(command.unwrap()).unwrap();
+        self.handle_invitee_output(index, reply);
+    }
+
+    pub fn sequence(&mut self, item: &wire_proto::OutboundItem) -> Vec<u8> {
         let submission =
             wire_proto::GroupCoordinatorSubmission::decode(item.payload.as_slice()).unwrap();
         self.sequence += 1;

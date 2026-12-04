@@ -135,6 +135,8 @@ public enum PigeonCoreOutboundKind: Equatable, Sendable {
   case groupInviteRequest
   case groupInviteReply
   case groupInviteMaterial
+  case groupWelcomeDrop
+  case groupWelcomeFetch
   case unknown(Int)
 }
 

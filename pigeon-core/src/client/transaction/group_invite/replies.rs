@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::group_welcome::stage_fetch_welcome;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupId, PigeonGroupPolicy};
 use crate::identity::{
@@ -77,6 +78,23 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 inbox.address().as_slice() == value.reply_address
             })
             .ok_or(Error::InvalidKey)?;
+        if candidate.group_invite_joins[index].progress
+            == proto::GroupInviteProgress::Approved as i32
+        {
+            let ticket = GroupInviteTicket::decode(&candidate.group_invite_joins[index].ticket)?;
+            let notice = GroupInviteReplyInbox::import_state(
+                &candidate.group_invite_joins[index].reply_inbox_state,
+                &ticket,
+            )?
+            .open_welcome(&ticket, &value.ciphertext)?;
+            return stage_fetch_welcome(
+                command_id,
+                &notice,
+                Some(ticket.relay_url()),
+                candidate,
+                output,
+            );
+        }
         if candidate.group_invite_joins[index].progress
             != proto::GroupInviteProgress::Pending as i32
         {
@@ -313,4 +331,42 @@ pub(super) fn invite_outbound(
             local_only: false,
         },
     }
+}
+
+/// The notice for `destination`, sealed to its invite reply inbox, when it
+/// joined `group_id` through one of this client's invites; `None` otherwise.
+pub(in crate::client::transaction) fn invite_welcome_item(
+    candidate: &proto::ClientCheckpoint,
+    group_id: &[u8],
+    destination: &[u8],
+    notice: &[u8],
+    item_id: &str,
+) -> Result<Option<OutboundItem>, Error> {
+    for stored in &candidate.group_invites {
+        let ticket = GroupInviteTicket::decode(&stored.ticket)?;
+        if ticket.group_id().as_bytes().as_slice() != group_id {
+            continue;
+        }
+        for request in &stored.requests {
+            if request.progress != proto::GroupInviteProgress::Joined as i32 {
+                continue;
+            }
+            let intent = GroupInviteIntent::decode(&request.intent)?;
+            if intent.requester_identity().as_slice() != destination {
+                continue;
+            }
+            let inbox = GroupInviteInbox::import_state(&stored.inbox_state, &ticket)?;
+            return Ok(Some(OutboundItem {
+                inner: proto::OutboundItem {
+                    item_id: item_id.to_owned(),
+                    kind: proto::OutboundKind::GroupInviteReply as i32,
+                    relay_url: ticket.relay_url().to_owned(),
+                    destination: intent.reply_address().to_vec(),
+                    payload: inbox.seal_welcome(&ticket, &intent, notice)?,
+                    local_only: false,
+                },
+            }));
+        }
+    }
+    Ok(None)
 }
