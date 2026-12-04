@@ -13,12 +13,17 @@ auditable code over clever abstractions.
 ## Licensing Policy
 
 Keep the reusable protocol, cryptography, mesh, and relay packages open source
-and copyleft. `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` are
-`AGPL-3.0-only` so modified protocol/network code offered to users cannot be
-taken closed. `pigeon-client` and `pigeon-cli` are `AGPL-3.0-only` too. The
-iOS app and app-specific code are source-available but not open source;
-commercial use, redistribution as an app, and App Store/TestFlight publication
-require permission from the Pigeon maintainers.
+and copyleft. The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`,
+`pigeon-client`, `proto/`, and the `formal/` models) is `MPL-2.0`, so closed
+apps can embed Pigeon while changes to Pigeon's own files stay open.
+`pigeon-relay`, `pigeon-cli`, and the test-only `pigeon-e2e` are
+`AGPL-3.0-only`, so a modified relay offered as a network service must publish
+its source. See
+[ADR 0007](docs/adr/0007-the-sdk-path-is-mpl-2-0.md). New source files in an
+MPL-2.0 path carry `// SPDX-License-Identifier: MPL-2.0`. The iOS app and
+app-specific code are source-available but not open source; commercial use,
+redistribution as an app, and App Store/TestFlight publication require
+permission from the Pigeon maintainers.
 
 ## Current Architecture
 
@@ -42,7 +47,7 @@ deleted; do not reintroduce it.
 - `Pigeon/` contains the SwiftUI app and Xcode project (`Pigeon/Pigeon.xcodeproj`,
   scheme `Pigeon`). Source lives under `Pigeon/Pigeon/`, split into `Core/`
   (model/logic) and `Features/` (SwiftUI views).
-- `pigeon-core/` is a Rust workspace crate (`AGPL-3.0-only`) — the messaging
+- `pigeon-core/` is a Rust workspace crate (`MPL-2.0`) — the messaging
   core. It runs 1:1 and group chats as OpenMLS groups and adds Pigeon's root
   binding to each leaf: the ML-DSA-65 root key, whose SHA-384 member id names
   the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
@@ -56,7 +61,7 @@ deleted; do not reintroduce it.
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
   contact-card codec) over the generated bindings.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
-  (`AGPL-3.0-only`) for transport/mesh logic (packet framing, fragmentation/
+  (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
   identity-addressed session envelope). It carries opaque ciphertext and performs
   no cryptography, so every client shares one wire format by linking it. The iOS
@@ -64,7 +69,7 @@ deleted; do not reintroduce it.
   CoreBluetooth driver lives in the app and feeds bytes through it.
 - `pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
   Docker image. See the Remote Delivery section below.
-- `pigeon-client/` (`AGPL-3.0-only`) is the headless client library: direct
+- `pigeon-client/` (`MPL-2.0`) is the headless client library: direct
   messages over relays, interoperable with the app. It links `pigeon-core` and
   `pigeon-mesh` directly (no FFI), offers only `X25519MLKEM768` in relay TLS,
   and seals its identity seed, core checkpoint, and history with

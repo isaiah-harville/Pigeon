@@ -299,9 +299,11 @@ later message 3,450 B.
   (§5.7), and a message is about 3.4 KB.
 - **License:** the reusable messaging-core, mesh, and relay packages should
   remain open and copyleft, not source-visible-but-closable.
-  **`pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, and `pigeon-relay` are
-  AGPL-3.0-only**, so modified versions offered to users, including over a
-  network, must keep their source available. The iOS app and app-specific code
+  **`pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, and `pigeon-client` are
+  MPL-2.0**, so closed apps can embed them while modified Pigeon files stay
+  open. **`pigeon-relay` and `pigeon-cli` are AGPL-3.0-only**, so a modified
+  relay offered over a network must keep its source available
+  ([ADR 0007](adr/0007-the-sdk-path-is-mpl-2-0.md)). The iOS app and app-specific code
   are source-available for transparency, local development, and security review,
   but are not open source; commercial use, redistribution as an app, and
   App Store/TestFlight publication require permission from the Pigeon

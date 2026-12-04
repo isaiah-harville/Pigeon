@@ -31,6 +31,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 - An owner can create a group alone and add members later.
 - The terminal client's vault, messaging engine, and relay delivery are a library crate, `pigeon-client`, that the `pigeon` command is built on. The command behaves as before. The relay image (0.5.4) includes the new crate's manifest in its build workspace; the relay is unchanged.
 - `pigeon send` and `pigeon accept` exit non-zero when a message is still queued after 30 seconds. The message stays sealed in the vault and goes out on the next run, as before.
+- `pigeon-core` (0.2.4), `pigeon-mesh` (0.3.1), `pigeon-ffi` (0.2.1), `pigeon-client` (0.1.1), the protobuf schema under `proto/`, and the `formal/` models are MPL-2.0 instead of AGPL-3.0-only, so closed apps can embed them ([ADR 0007](docs/adr/0007-the-sdk-path-is-mpl-2-0.md)). The relay and the terminal client stay AGPL-3.0-only. Earlier releases keep their AGPL-3.0-only terms.
 
 ### For relay operators
 

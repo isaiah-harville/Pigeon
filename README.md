@@ -96,4 +96,7 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
 ## License
 
-See [LICENSING.md](LICENSING.md) for the repository license map.
+The SDK crates (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`)
+and the protobuf schema are MPL-2.0. The relay and the terminal client are
+AGPL-3.0-only. The iOS app is source-available. See
+[LICENSING.md](LICENSING.md) for the repository license map.

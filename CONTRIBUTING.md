@@ -113,3 +113,11 @@ Prefer PRs that do one thing:
 
 Call out remaining limitations explicitly. Pigeon values clear caveats over
 overconfident prose.
+
+## License of contributions
+
+A contribution is licensed under the license of the path it changes, as
+[LICENSING.md](LICENSING.md) lists. A patch to `pigeon-core/`, `pigeon-mesh/`,
+`pigeon-ffi/`, `pigeon-client/`, `proto/`, or `formal/` is MPL-2.0. A patch to
+`pigeon-relay/` or `pigeon-cli/` is AGPL-3.0-only. By opening a pull request,
+you confirm you have the right to license your change under those terms.

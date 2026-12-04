@@ -1,16 +1,16 @@
 [package]
 name = "pigeon-client"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."
-license = "AGPL-3.0-only"
+license = "MPL-2.0"
 repository = "https://github.com/isaiah-harville/Pigeon"
 publish = false
 
 [dependencies]
-pigeon-core = { version = "=0.2.3", path = "../pigeon-core" }
-pigeon-mesh = { version = "=0.3.0", path = "../pigeon-mesh" }
+pigeon-core = { version = "=0.2.4", path = "../pigeon-core" }
+pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
 prost.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
