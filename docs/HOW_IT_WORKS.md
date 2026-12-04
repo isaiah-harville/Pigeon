@@ -345,9 +345,10 @@ invite is revoked or expires.
 The joiner's app also makes a throwaway Olm account. It encrypts a request to
 the invite account and deposits it in an invite inbox on the group's relay.
 Inside the ciphertext are the joiner's root-signed intent, a fresh request ID,
-a reply address, and root-bound MLS join material. The relay sees only the
-pseudonymous inbox key and opaque bytes, so it cannot read, approve, or link
-the request to either person's identity.
+and a reply address. The two apps then exchange the join request and the
+joiner's root-bound MLS join material over that encrypted session. The relay
+sees only pseudonymous inbox keys and opaque bytes, so it cannot read or
+approve the request or link it to either person's identity.
 
 The request waits until an admin's app connects to the inbox. A public invite
 is accepted automatically while it is current and the group has fewer than 128
