@@ -1,6 +1,0 @@
-site_name: Pigeon App
-docs_dir: docs
-nav:
-  - Overview: index.md
-  - Apple Export Compliance: APPLE_EXPORT_COMPLIANCE.md
-  - Contributing: CONTRIBUTING.md

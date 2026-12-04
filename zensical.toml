@@ -1,0 +1,75 @@
+[project]
+site_name = "Pigeon"
+site_description = "End-to-end encrypted mesh messenger with local transports and optional zero-knowledge relays."
+site_url = "https://docs.pigeonwire.app/"
+repo_url = "https://github.com/isaiah-harville/Pigeon"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "public"
+watch = ["Pigeon/docs", "pigeon-core/docs", "pigeon-mesh/docs", "pigeon-relay/docs"]
+
+nav = [
+  { "Overview" = "index.md" },
+  { "How It Works" = "HOW_IT_WORKS.md" },
+  { "Security Model" = "SECURITY_MODEL.md" },
+  { "Security Review" = "SECURITY_REVIEW.md" },
+  { "Delivery and Privacy" = "DELIVERY_AND_PRIVACY.md" },
+  { "Terminal Client" = "terminal-client.md" },
+  { "Host a Relay" = "host-a-relay.md" },
+  { "Releases" = "RELEASING.md" },
+  { "API Reference" = "api-reference.md" },
+  { "Pigeon iOS" = [
+    { "Overview" = "pigeon-app/index.md" },
+    { "Apple Export Compliance" = "pigeon-app/APPLE_EXPORT_COMPLIANCE.md" },
+    { "Contributing" = "pigeon-app/CONTRIBUTING.md" },
+  ] },
+  { "pigeon-core" = [
+    { "Overview" = "pigeon-core/index.md" },
+    { "API Reference" = "pigeon-core/API.md" },
+    { "Contributing" = "pigeon-core/CONTRIBUTING.md" },
+  ] },
+  { "pigeon-mesh" = [
+    { "Overview" = "pigeon-mesh/index.md" },
+    { "API Reference" = "pigeon-mesh/API.md" },
+    { "Contributing" = "pigeon-mesh/CONTRIBUTING.md" },
+  ] },
+  { "pigeon-relay" = [
+    { "Overview" = "pigeon-relay/index.md" },
+    { "API Reference" = "pigeon-relay/API.md" },
+    { "Contributing" = "pigeon-relay/CONTRIBUTING.md" },
+  ] },
+]
+
+[project.theme]
+variant = "modern"
+logo = "assets/pigeon-logo.png"
+favicon = "assets/pigeon-logo.png"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "navigation.indexes",
+  "navigation.sections",
+  "navigation.top",
+]
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "blue"
+accent = "blue"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "blue"
+accent = "blue"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
+
+[project.markdown_extensions]
+admonition = {}
+toc.permalink = true
+pymdownx.superfences = {}

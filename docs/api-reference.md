@@ -9,5 +9,5 @@ GitHub Pages workflow.
   <a class="md-button md-button--primary" href="../api/pigeon-relay/doc/pigeon_relay/">pigeon-relay rustdoc</a>
 </p>
 
-The generated references are built after MkDocs and copied under `public/api/`
+The generated references are built after the Zensical site and copied under `public/api/`
 before the Pages artifact is uploaded.
