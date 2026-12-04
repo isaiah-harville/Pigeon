@@ -260,7 +260,9 @@ final class SessionCoreIntegrationTests: XCTestCase {
     try fixture.manager.attachStore(fixture.store)
     let initialGeneration = try fixture.manager.coreClient?.checkpointGeneration()
     let peer = try makeCorePeer(seedByte: 31)
-    fixture.manager.contacts = [Contact(bundle: peer.bundle, displayName: "Peer")]
+    fixture.manager.contacts = [
+      Contact(bundle: peer.bundle, displayName: "Peer", verifiedInPerson: true)
+    ]
     let envelope = SessionEnvelope(
       type: .pairwise,
       sender: peer.bundle.identityKey,
@@ -322,7 +324,7 @@ extension SessionCoreIntegrationTests {
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 61)
-    let contact = Contact(bundle: peer.bundle, displayName: "Peer")
+    let contact = Contact(bundle: peer.bundle, displayName: "Peer", verifiedInPerson: true)
     fixture.manager.contacts = [contact]
     let contactID = contact.id
     var message = ChatMessage(mine: true, text: "hello", pending: true)

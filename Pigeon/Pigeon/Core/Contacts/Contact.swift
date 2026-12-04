@@ -28,7 +28,7 @@ struct Contact: Identifiable, Equatable {
   var preferredRelayURL: URL?
   var prekeyBundle: PigeonPrekeyBundle?
   var pairwiseControlPrekeyBundle: PigeonPrekeyBundle?
-  var verifiedInPerson: Bool = true
+  var verifiedInPerson: Bool
   var requestState: ContactRequestState = .none
   var introductionSent: Bool = false
   var introductionReceived: Bool = false

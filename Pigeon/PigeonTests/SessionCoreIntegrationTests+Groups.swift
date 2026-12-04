@@ -41,7 +41,9 @@ extension SessionCoreIntegrationTests {
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let peers = try [35, 36].map { seed -> Contact in
       let peer = try makeCorePeer(seedByte: UInt8(seed))
-      return Contact(bundle: peer.bundle, displayName: "Peer \(seed)", relayURLs: [relay])
+      return Contact(
+        bundle: peer.bundle, displayName: "Peer \(seed)", relayURLs: [relay],
+        verifiedInPerson: true)
     }
     fixture.manager.contacts = peers
     fixture.manager.resolveGroupCoordinatorKey = { _ in
