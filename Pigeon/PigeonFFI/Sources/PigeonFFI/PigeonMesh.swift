@@ -42,6 +42,11 @@ extension Fragmenter {
 }
 
 extension Reassembler {
-  /// Feeds one fragment in; returns the whole message once it completes.
-  public func ingest(_ fragment: Fragment) throws -> Data? { try ingest(fragment: fragment) }
+  /// Feeds one fragment from the link `source` in; returns the whole message
+  /// once it completes.
+  public func ingest(_ fragment: Fragment, from source: UUID) throws -> Data? {
+    try ingest(source: source.uuidString, fragment: fragment)
+  }
+
+  public func drop(_ source: UUID) { dropSource(source: source.uuidString) }
 }

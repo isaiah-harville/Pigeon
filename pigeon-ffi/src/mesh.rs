@@ -7,10 +7,11 @@
 //! and routing logic lives there, shared with non-Apple clients.
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use pigeon_mesh::{
-    envelope as core_env, fragment as core_frag, packet as core_pkt, EnvelopeType, Fragment,
-    MeshPacket, Reception, SessionEnvelope,
+    envelope as core_env, fragment as core_frag, limits, packet as core_pkt,
+    reassembly as core_reassembly, EnvelopeType, Fragment, MeshPacket, Reception, SessionEnvelope,
 };
 
 /// Everything the mesh FFI can fail with, unifying the three `pigeon-mesh`
@@ -22,7 +23,7 @@ pub enum MeshError {
     Malformed,
     /// A fragment's index/count fields were inconsistent.
     Inconsistent,
-    /// A reassembled message exceeded the configured size limit.
+    /// A message exceeded the mesh's size limit; send it by relay instead.
     TooLarge,
     /// A message needed more fragments than the wire format can address.
     TooManyFragments,
@@ -33,7 +34,7 @@ impl std::fmt::Display for MeshError {
         let s = match self {
             MeshError::Malformed => "malformed mesh framing",
             MeshError::Inconsistent => "inconsistent fragment",
-            MeshError::TooLarge => "reassembled message too large",
+            MeshError::TooLarge => "message too large for the mesh",
             MeshError::TooManyFragments => "message needs too many fragments",
         };
         f.write_str(s)
@@ -104,6 +105,30 @@ pub struct SessionEnvelope {
 pub struct Reception {
     pub deliver: Option<Vec<u8>>,
     pub relay: Option<MeshPacket>,
+}
+
+/// The limits `pigeon-mesh` applies to fragmentation and reassembly, for hosts
+/// that size their own buffers or fragments.
+#[derive(uniffi::Record)]
+pub struct MeshLimits {
+    /// Bytes each fragment adds before its payload.
+    pub fragment_header_bytes: u32,
+    /// Largest message the fragmenter accepts or the reassembler completes.
+    pub max_message_bytes: u32,
+    /// Fragment payload bytes held for incomplete messages across every source.
+    pub max_pending_bytes: u32,
+    /// Milliseconds an incomplete message waits for its next fragment.
+    pub partial_message_idle_timeout_ms: u32,
+}
+
+#[uniffi::export]
+pub fn mesh_limits() -> MeshLimits {
+    MeshLimits {
+        fragment_header_bytes: core_frag::HEADER_SIZE as u32,
+        max_message_bytes: limits::MAX_MESSAGE_BYTES as u32,
+        max_pending_bytes: limits::MAX_PENDING_BYTES as u32,
+        partial_message_idle_timeout_ms: limits::PARTIAL_MESSAGE_IDLE_TIMEOUT.as_millis() as u32,
+    }
 }
 
 /// A fresh random 16-byte packet id.
@@ -223,31 +248,46 @@ impl Fragmenter {
     }
 }
 
-/// Reassembles fragments into whole messages, tolerant of reorder/duplication
-/// and bounded against memory exhaustion.
+/// Reassembles fragments from every link into whole messages, within the
+/// limits [`mesh_limits`] reports.
 #[derive(uniffi::Object)]
 pub struct Reassembler {
-    inner: Mutex<core_frag::Reassembler>,
+    inner: Mutex<core_reassembly::Reassembler<String>>,
 }
 
 #[uniffi::export]
 impl Reassembler {
-    /// A reassembler with the default bounds (256 KiB per message, 64
-    /// concurrent messages, and 4 MiB buffered fragment payload total).
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: Mutex::new(core_frag::Reassembler::default()),
+            inner: Mutex::new(core_reassembly::Reassembler::default()),
         })
     }
 
-    /// Feeds one fragment in; returns the whole message once complete.
-    pub fn ingest(&self, fragment: Fragment) -> Result<Option<Vec<u8>>, MeshError> {
-        Ok(self
-            .inner
+    /// Feeds one fragment from `source` in; returns the whole message once
+    /// complete.
+    pub fn ingest(&self, source: String, fragment: Fragment) -> Result<Option<Vec<u8>>, MeshError> {
+        Ok(self.inner.lock().expect("reassembler poisoned").ingest(
+            source,
+            fragment,
+            Instant::now(),
+        )?)
+    }
+
+    /// Drops incomplete messages that have waited too long for a fragment.
+    pub fn expire(&self) {
+        self.inner
             .lock()
             .expect("reassembler poisoned")
-            .ingest(fragment)?)
+            .expire(Instant::now());
+    }
+
+    /// Drops every incomplete message from `source`.
+    pub fn drop_source(&self, source: String) {
+        self.inner
+            .lock()
+            .expect("reassembler poisoned")
+            .drop_source(&source);
     }
 
     pub fn pending_bytes(&self) -> u64 {
@@ -317,5 +357,43 @@ mod tests {
         let consumed = router.ingest(inbound);
         assert!(consumed.deliver.is_none());
         assert!(consumed.relay.is_none());
+    }
+
+    #[test]
+    fn fragmenter_refuses_a_message_over_the_reported_limit() {
+        let limit = mesh_limits().max_message_bytes as usize;
+        let fragmenter = Fragmenter::new();
+        assert!(fragmenter.fragment(vec![0; limit], 175).is_ok());
+        assert!(matches!(
+            fragmenter.fragment(vec![0; limit + 1], 175),
+            Err(MeshError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn reassembler_keeps_sources_apart_and_drops_one_on_request() {
+        let reassembler = Reassembler::new();
+        let first = Fragment {
+            message_id: 1,
+            index: 0,
+            count: 2,
+            payload: vec![1; 10],
+        };
+        reassembler.ingest("a".into(), first.clone()).unwrap();
+        reassembler.ingest("b".into(), first).unwrap();
+        assert_eq!(reassembler.pending_bytes(), 20);
+
+        reassembler.drop_source("a".into());
+        assert_eq!(reassembler.pending_bytes(), 10);
+        let last = Fragment {
+            message_id: 1,
+            index: 1,
+            count: 2,
+            payload: vec![2],
+        };
+        assert_eq!(
+            reassembler.ingest("b".into(), last).unwrap(),
+            Some([vec![1; 10], vec![2]].concat())
+        );
     }
 }
