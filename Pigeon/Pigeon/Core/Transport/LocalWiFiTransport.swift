@@ -1,5 +1,5 @@
 //  An open local link: any nearby Pigeon peer is accepted. Confidentiality,
-//  authentication, and ordering come from the Olm session and identity binding
+//  authentication, and ordering come from the MLS chat and identity binding
 //  above this layer. The Multipeer session is still encrypted (`.required`) and
 //  advertises a random per-launch name with no discovery info, so the local
 //  network sees neither the device name nor readable content.
