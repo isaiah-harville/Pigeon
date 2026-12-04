@@ -65,13 +65,13 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 
 ## PQ-1. ML-DSA-65 identity keys in the core
 
-- [ ] Depends on: PQ-0
-- [ ] Edits: replace `ed25519-dalek` with `ml-dsa` (pinned exact) in `pigeon-core`; one `SigningPublicKey` type for every purpose; protobuf key/signature fields become length-checked bytes (1,952 B key, 3,309 B signature)
-- [ ] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error
-- [ ] Result: the core cannot construct or accept an Ed25519 key
-- [ ] Unit: sign/verify per purpose; wrong-purpose signature rejected; truncated key and signature rejected; old checkpoint refused; NIST ACVP ML-DSA-65 vectors pass
-- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing
-- [ ] Perf: sign + verify time per message; baseline Ed25519 on trunk first; fails above 1 ms on an iPhone 15-class device
+- [x] Depends on: PQ-0
+- [x] Edits: replace `ed25519-dalek` with `ml-dsa` (pinned exact) in `pigeon-core`; one `SigningPublicKey` type for every purpose; protobuf key/signature fields become length-checked bytes (1,952 B key, 3,309 B signature)
+- [ ] Builds: root, MLS credential, capability, recovery, and coordinator signatures are ML-DSA-65 with the existing domain-separation strings; checkpoint version bumps and an older checkpoint is refused with a named error. Done except the MLS credential key, which moves with suite `0x0051` in PQ-2.
+- [ ] Result: the core cannot construct or accept an Ed25519 key. Holds for every key except the MLS credential key (PQ-2).
+- [ ] Unit: sign/verify per purpose; wrong-purpose signature rejected; truncated key and signature rejected; old checkpoint refused; NIST ACVP ML-DSA-65 vectors pass. Done except the ACVP vectors; a CryptoKit-to-Rust test in both directions covers interop meanwhile.
+- [ ] Live: `cargo test --manifest-path pigeon-core/Cargo.toml` green; `cargo tree -p pigeon-core -i ed25519-dalek` finds nothing. Tests are green and `pigeon-core` has no direct `ed25519-dalek` dependency; it remains through `openmls_rust_crypto`, `vodozemac` (PQ-3), and the MLS test signer (PQ-2).
+- [ ] Perf: sign + verify time per message; baseline Ed25519 on trunk first; fails above 1 ms on an iPhone 15-class device. Measured on an Apple M5 Pro Mac only (Rust release, `pigeon_core::SigningKeypair`, 2,520 B message, N = 1,000, median of three runs): ML-DSA-65 sign + verify 185 µs (sign 126 µs, verify 57 µs); Ed25519 sign + verify 36 µs. Not yet measured on an iPhone.
 
 ## PQ-2. Groups on suite `0x0051`
 

@@ -5,6 +5,7 @@ use vodozemac::olm::OlmMessage;
 
 use crate::error::Error;
 use crate::identity::root::IdentityBundle;
+use crate::identity::signing::{Signature, SigningPublicKey};
 use crate::wire::proto as pb;
 
 use super::prekey::PrekeyBundle;
@@ -33,9 +34,11 @@ impl IdentityBundle {
 
     fn from_pb(decoded: pb::IdentityBundle) -> Result<Self, Error> {
         Ok(Self {
-            identity_key: vec_to_array32(decoded.identity_key)?,
+            identity_key: SigningPublicKey::from_bytes(&decoded.identity_key)
+                .map_err(|_| Error::MalformedBundle)?,
             curve_identity_key: vec_to_array32(decoded.curve_identity_key)?,
-            binding_signature: vec_to_array64(decoded.binding_signature)?,
+            binding_signature: Signature::from_bytes(&decoded.binding_signature)
+                .map_err(|_| Error::MalformedBundle)?,
         })
     }
 }
@@ -60,7 +63,8 @@ impl PrekeyBundle {
         Ok(Self {
             identity: IdentityBundle::from_pb(identity)?,
             prekey: vec_to_array32(decoded.prekey)?,
-            prekey_signature: vec_to_array64(decoded.prekey_signature)?,
+            prekey_signature: Signature::from_bytes(&decoded.prekey_signature)
+                .map_err(|_| Error::MalformedBundle)?,
             one_time: decoded.one_time,
         })
     }
@@ -115,9 +119,5 @@ fn olm_message_from_pb(decoded: pb::OlmMessage) -> Result<OlmMessage, Error> {
 }
 
 fn vec_to_array32(bytes: Vec<u8>) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::MalformedBundle)
-}
-
-fn vec_to_array64(bytes: Vec<u8>) -> Result<[u8; 64], Error> {
     bytes.try_into().map_err(|_| Error::MalformedBundle)
 }

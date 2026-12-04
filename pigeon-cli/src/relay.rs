@@ -129,10 +129,10 @@ impl Hub {
 
     async fn serve_mailbox(&self, url: &str) -> Result<(), String> {
         let mut socket = connect(url).await?;
-        let identity = self.engine.lock().unwrap().public_identity();
+        let mailbox = self.engine.lock().unwrap().mailbox_address();
         send(
             &mut socket,
-            json!({"type": "subscribe", "mailbox": hex::encode(identity)}),
+            json!({"type": "subscribe", "mailbox": hex::encode(mailbox)}),
         )
         .await?;
         let challenge = expect(&mut socket, "challenge").await?;
@@ -140,12 +140,10 @@ impl Hub {
             .as_str()
             .and_then(|value| B64.decode(value).ok())
             .ok_or("relay sent a malformed challenge")?;
-        // The mailbox challenge is signed with the root identity key, the
-        // same key that addresses the mailbox (as the app does).
         let signature = self.engine.lock().unwrap().sign_relay_challenge(&nonce);
         send(
             &mut socket,
-            json!({"type": "auth", "signature": B64.encode(signature)}),
+            json!({"type": "auth", "signature": B64.encode(signature.as_bytes())}),
         )
         .await?;
         expect(&mut socket, "ok").await?;

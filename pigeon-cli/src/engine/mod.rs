@@ -20,7 +20,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, PigeonClient};
+use pigeon_core::{
+    wire_proto as proto, ClientCommand, Error as CoreError, PigeonClient, Signature,
+    SigningPublicKey,
+};
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -34,7 +37,6 @@ use crate::identity::{CliIdentity, SealedCheckpointStore};
 use crate::vault::{Vault, VaultError};
 
 const APP_LABEL: &str = "app";
-const COMMAND_VERSION: u32 = 1;
 const MAX_HISTORY_PER_CONTACT: usize = 2_000;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -105,13 +107,16 @@ impl Engine {
 
     // MARK: - Identity and contacts
 
-    pub fn public_identity(&self) -> [u8; 32] {
+    pub fn public_identity(&self) -> SigningPublicKey {
         self.identity.public()
     }
 
-    /// Signs a relay mailbox challenge with the root identity key, which is
-    /// also the mailbox address (the app's `RelayTransport` does the same).
-    pub fn sign_relay_challenge(&self, nonce: &[u8]) -> [u8; 64] {
+    pub fn mailbox_address(&self) -> [u8; 32] {
+        mailbox_address(self.public_identity().as_slice())
+    }
+
+    /// Signs a relay mailbox challenge with the root identity key.
+    pub fn sign_relay_challenge(&self, nonce: &[u8]) -> Signature {
         self.identity.sign(nonce)
     }
 
@@ -144,7 +149,7 @@ impl Engine {
     }
 
     pub fn safety_number(&self, contact: &Contact) -> String {
-        card::safety_number(&self.public_identity(), &contact.identity_bytes())
+        card::safety_number(self.public_identity().as_slice(), &contact.identity_bytes())
     }
 
     /// Adds a contact from a card. `mutual` means both sides added each other
@@ -155,7 +160,7 @@ impl Engine {
         if verified.identity == self.public_identity() {
             return Err(EngineError::NotAllowed("that is your own card"));
         }
-        if let Some(existing) = self.find_by_identity(&verified.identity) {
+        if let Some(existing) = self.find_by_identity(verified.identity.as_slice()) {
             return Ok(existing.clone());
         }
         let relationship = if mutual {
@@ -268,14 +273,14 @@ impl Engine {
         body: proto::client_command::Body,
     ) -> Result<(), EngineError> {
         let command = proto::ClientCommand {
-            version: COMMAND_VERSION,
+            version: pigeon_core::PROTOCOL_VERSION,
             command_id,
             body: Some(body),
         };
         self.execute(ClientCommand::decode(&command.encode_to_vec())?)
     }
 
-    fn find_by_identity(&self, identity: &[u8; 32]) -> Option<&Contact> {
+    fn find_by_identity(&self, identity: &[u8]) -> Option<&Contact> {
         let key = hex::encode(identity);
         self.app
             .contacts
@@ -354,4 +359,10 @@ pub fn new_uuid() -> String {
         &hex[16..20],
         &hex[20..32]
     )
+}
+
+/// Relay mailboxes and mesh envelopes carry 32-byte addresses, so the terminal
+/// client addresses an ML-DSA-65 identity key by its SHA-256 digest.
+pub fn mailbox_address(identity: &[u8]) -> [u8; 32] {
+    Sha256::digest(identity).into()
 }

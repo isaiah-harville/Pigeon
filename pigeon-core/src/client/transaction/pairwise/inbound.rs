@@ -1,11 +1,11 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 use vodozemac::olm::OlmMessage;
 
 use super::MAX_PAIRWISE_SESSIONS_PER_PEER;
 use crate::client::transaction::{PigeonClient, pairwise_account};
 use crate::identity::{
-    IdentityBundle, Initiation, PlatformSession, PrekeyBundle, decode_olm_message,
+    IdentityBundle, Initiation, PlatformSession, PrekeyBundle, Signature, SigningPublicKey,
+    decode_olm_message,
 };
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
@@ -25,16 +25,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 version: envelope.version,
             });
         }
-        let sender: [u8; 32] = envelope
-            .sender_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
-        let recipient: [u8; 32] = envelope
-            .recipient_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?;
+        let sender = SigningPublicKey::from_bytes(&envelope.sender_identity)?;
+        let recipient = SigningPublicKey::from_bytes(&envelope.recipient_identity)?;
         let local_identity = self
             .identity
             .ensure_public_key(crate::IdentityPurpose::Root)?;
@@ -136,7 +128,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     fn stage_establish_inbound_session(
         &self,
         candidate: &mut proto::ClientCheckpoint,
-        sender: [u8; 32],
+        sender: SigningPublicKey,
         sender_contact_card: &[u8],
         announced: Option<IdentityBundle>,
         message: &OlmMessage,
@@ -253,7 +245,7 @@ pub(in crate::client::transaction) fn is_addressed_group_control(kind: i32) -> b
 /// Returns `None` for a pre-key message that matches no stored session.
 fn decrypt_on_existing_session(
     candidate: &mut proto::ClientCheckpoint,
-    sender: [u8; 32],
+    sender: SigningPublicKey,
     message: &OlmMessage,
 ) -> Result<Option<Vec<u8>>, Error> {
     let prekey_session_id = match message {
@@ -296,7 +288,7 @@ fn decrypt_on_existing_session(
 
 fn verified_incoming_contact(
     encoded: &[u8],
-    sender: [u8; 32],
+    sender: SigningPublicKey,
     announced: Option<&IdentityBundle>,
 ) -> Result<proto::StoredPairwiseContact, Error> {
     if encoded.is_empty() {
@@ -349,18 +341,10 @@ fn verified_incoming_contact(
         }
     } else {
         let relay_transcript = card.relay_urls.join("\n");
-        let signature_bytes: [u8; 64] = card
-            .relay_signature
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidSignature)?;
-        VerifyingKey::from_bytes(&sender)
-            .map_err(|_| Error::InvalidKey)?
-            .verify_strict(
-                relay_transcript.as_bytes(),
-                &Signature::from_bytes(&signature_bytes),
-            )
-            .map_err(|_| Error::InvalidSignature)?;
+        sender.verify(
+            relay_transcript.as_bytes(),
+            &Signature::from_bytes(&card.relay_signature)?,
+        )?;
     }
     Ok(proto::StoredPairwiseContact {
         identity: sender.to_vec(),
@@ -376,7 +360,7 @@ fn verified_incoming_contact(
 /// sending on it, otherwise the first (our own unconfirmed outbound session).
 pub(super) fn preferred_session_index(
     candidate: &proto::ClientCheckpoint,
-    recipient: [u8; 32],
+    recipient: SigningPublicKey,
 ) -> Result<Option<usize>, Error> {
     let mut first = None;
     for (index, stored) in candidate.pairwise_sessions.iter().enumerate() {
@@ -396,7 +380,7 @@ pub(super) fn preferred_session_index(
 /// oldest ids fall out.
 pub(super) fn retire_pairwise_sessions(
     candidate: &mut proto::ClientCheckpoint,
-    peer: [u8; 32],
+    peer: SigningPublicKey,
 ) -> Result<(), Error> {
     let (retired, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut candidate.pairwise_sessions)
         .into_iter()

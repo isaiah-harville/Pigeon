@@ -10,7 +10,10 @@ fn mls_key_is_distinct_and_bound_to_the_root_identity() {
     let alice = TestIdentity::new(1);
     let binding = MlsIdentityBinding::create(&alice).unwrap();
 
-    assert_ne!(binding.root_public_key(), binding.mls_public_key());
+    assert_ne!(
+        binding.root_public_key().as_slice(),
+        binding.mls_public_key().as_slice()
+    );
     binding.verify().unwrap();
 }
 

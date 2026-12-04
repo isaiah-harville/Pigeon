@@ -68,11 +68,8 @@ pub struct Contact {
 }
 
 impl Contact {
-    pub fn identity_bytes(&self) -> [u8; 32] {
-        hex::decode(&self.identity)
-            .ok()
-            .and_then(|bytes| bytes.try_into().ok())
-            .unwrap_or([0; 32])
+    pub fn identity_bytes(&self) -> Vec<u8> {
+        hex::decode(&self.identity).unwrap_or_default()
     }
 }
 

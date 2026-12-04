@@ -1,4 +1,10 @@
-use pigeon_core::{Account, IdentityBundle, OlmMessage, PrekeyBundle, Session};
+use pigeon_core::{Account, IdentityBundle, OlmMessage, PrekeyBundle, Session, Signature};
+
+fn flip_first_byte(signature: &Signature) -> Signature {
+    let mut bytes = *signature.as_bytes();
+    bytes[0] ^= 0x01;
+    Signature::from_bytes(&bytes).unwrap()
+}
 
 fn converged_pair() -> (Account, Account, Session, Session) {
     let alice = Account::new().unwrap();
@@ -137,7 +143,7 @@ fn tampered_identity_binding_is_rejected() {
     let mut bob = Account::new().unwrap();
 
     let mut bundle = bob.take_one_time_prekey_bundles().pop().unwrap();
-    bundle.identity.binding_signature[0] ^= 0x01;
+    bundle.identity.binding_signature = flip_first_byte(&bundle.identity.binding_signature);
 
     assert!(
         bundle.verify().is_err(),
@@ -150,7 +156,7 @@ fn tampered_identity_binding_is_rejected() {
 
     let good = bob.signed_prekey_bundle();
     let (_a, mut initiation) = Session::establish_outbound(&alice, &good, b"y").unwrap();
-    initiation.identity.binding_signature[0] ^= 0x01;
+    initiation.identity.binding_signature = flip_first_byte(&initiation.identity.binding_signature);
     assert!(
         Session::establish_inbound(&mut bob, &initiation.identity, &initiation.message).is_err(),
         "inbound establishment must refuse a tampered initiator identity"

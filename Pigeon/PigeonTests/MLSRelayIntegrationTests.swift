@@ -164,7 +164,8 @@ final class MLSRelayIntegrationTests: XCTestCase {
 
   private func launch(seed: UInt8) throws -> (manager: SessionManager, store: EncryptedStore) {
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: Data(repeating: seed, count: 32)))
+      store: InMemoryKeyStore(seed: Data(repeating: seed, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: seed, count: 32)))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(

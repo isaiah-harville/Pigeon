@@ -9,6 +9,9 @@ mod group;
 mod mls;
 mod pairwise;
 mod root;
+mod signing;
+#[cfg(test)]
+pub(crate) mod test_identity;
 
 pub use boundary::{IdentityError, IdentityPurpose, SecureIdentity};
 pub use group::{
@@ -23,3 +26,7 @@ pub use pairwise::{
 };
 pub(crate) use pairwise::{PlatformAccount, PlatformSession};
 pub use root::{IdentityBundle, IdentityKeypair};
+pub use signing::{
+    SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, Signature, SigningKeypair,
+    SigningPublicKey,
+};

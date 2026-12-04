@@ -1,15 +1,16 @@
 use super::ClientCommand;
 use crate::Error;
 use crate::group::GroupId;
+use crate::identity::SigningPublicKey;
 use crate::wire::proto;
 
 impl ClientCommand {
     pub fn create_group(
         command_id: impl Into<String>,
         name: impl Into<String>,
-        member_identities: Vec<[u8; 32]>,
+        member_identities: Vec<SigningPublicKey>,
         relay_url: impl Into<String>,
-        coordinator_public_key: [u8; 32],
+        coordinator_public_key: SigningPublicKey,
         mesh_enabled: bool,
     ) -> Result<Self, Error> {
         Self::from_body(
@@ -75,7 +76,7 @@ impl ClientCommand {
         group_id: GroupId,
         replacement_relay_url: impl Into<String>,
         replacement_coordination_id: [u8; 32],
-        replacement_coordinator_public_key: [u8; 32],
+        replacement_coordinator_public_key: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
@@ -188,7 +189,7 @@ impl ClientCommand {
     pub fn promote_group_admin(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,
@@ -202,7 +203,7 @@ impl ClientCommand {
     pub fn remove_group_member(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,
@@ -216,7 +217,7 @@ impl ClientCommand {
     pub fn add_group_member(
         command_id: impl Into<String>,
         group_id: GroupId,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     ) -> Result<Self, Error> {
         Self::change_group_policy(
             command_id,

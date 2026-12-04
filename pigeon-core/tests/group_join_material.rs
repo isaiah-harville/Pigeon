@@ -48,12 +48,9 @@ fn join_material_binds_device_owned_keys_to_group_and_creator() {
     assert_eq!(decoded.member_identity(), member.root_public());
     assert_eq!(
         decoded.capability_public_key(),
-        member.capability.verifying_key().to_bytes()
+        member.capability.public_key()
     );
-    assert_eq!(
-        decoded.recovery_public_key(),
-        member.recovery.verifying_key().to_bytes()
-    );
+    assert_eq!(decoded.recovery_public_key(), member.recovery.public_key());
 }
 
 #[test]
@@ -122,7 +119,7 @@ fn group_policy_authenticates_every_member_key_binding() {
     let decoded = PigeonGroupPolicy::decode(&policy.encode()).unwrap();
     assert_eq!(
         decoded.member_capability_key(bob.root_public()),
-        Some(bob.capability.verifying_key().to_bytes())
+        Some(bob.capability.public_key())
     );
 
     let cross_group =

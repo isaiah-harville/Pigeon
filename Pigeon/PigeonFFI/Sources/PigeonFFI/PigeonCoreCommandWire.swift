@@ -3,7 +3,7 @@ import Foundation
 extension PigeonCoreCommand {
   func proto() throws -> Pigeon_Wire_V1_ClientCommand {
     var command = Pigeon_Wire_V1_ClientCommand()
-    command.version = 1
+    command.version = pigeonCoreProtocolVersion
     command.commandID = id
     if try encodeInviteBody(into: &command) || encodeGroupBody(into: &command) {
       return command

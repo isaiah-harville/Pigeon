@@ -13,19 +13,19 @@ package (Noise XX + X3DH + Double Ratchet) for exactly that reason.
 
 Olm authenticates sessions with Curve25519 keys, but does not by itself tie a
 peer's Curve25519 identity key to a stable, human-verifiable identity. Pigeon's
-trust model rests on a long-term **Ed25519 identity key** — the safety-number
+trust model rests on a long-term **ML-DSA-65 identity key** — the safety-number
 root, verified out of band (in person, via QR).
 
-So pigeon-core keeps exactly one piece of protocol trust: the Ed25519 identity
+So pigeon-core keeps exactly one piece of protocol trust: the ML-DSA-65 identity
 key **signs** Olm's Curve25519 identity key (the *identity binding*,
 `IdentityBundle`) and every published prekey (`PrekeyBundle`). Verifying a peer's
-safety number therefore authenticates the whole channel. The Ed25519 identity is
+safety number therefore authenticates the whole channel. The ML-DSA-65 identity is
 independent of the Olm account, so re-pickling or rotating Olm keys never churns
 safety numbers.
 
 ## Lifecycle
 
-1. Each device owns one `Account` (Ed25519 identity + Olm account + prekeys).
+1. Each device owns one `Account` (ML-DSA-65 identity + Olm account + prekeys).
 2. A recipient publishes a `PrekeyBundle` ahead of time — via QR, mesh gossip,
    or a relay.
 3. An initiator calls `Session::establish_outbound` against a *verified* bundle,

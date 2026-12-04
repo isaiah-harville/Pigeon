@@ -17,6 +17,7 @@
 
 use crate::error::Error;
 use crate::identity::root::{IdentityBundle, verify_prekey_signature};
+use crate::identity::signing::Signature;
 
 /// A published prekey bundle: the recipient's identity plus one signed
 /// Curve25519 prekey. The host app distributes these (QR / mesh / relay); a
@@ -28,8 +29,8 @@ pub struct PrekeyBundle {
     pub identity: IdentityBundle,
     /// The Curve25519 prekey public key (32 bytes) the initiator runs DH with.
     pub prekey: [u8; 32],
-    /// Ed25519 signature by the identity key over `(one_time ‖ prekey)`.
-    pub prekey_signature: [u8; 64],
+    /// ML-DSA-65 signature by the identity key over `(one_time ‖ prekey)`.
+    pub prekey_signature: Signature,
     /// `true` if `prekey` is a one-time key (replay-defended, deleted on first
     /// use); `false` if it is the long-lived fallback key.
     pub one_time: bool,

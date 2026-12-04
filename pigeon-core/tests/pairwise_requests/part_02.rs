@@ -9,7 +9,7 @@ fn malformed_legacy_session_rolls_back_the_whole_migration() {
             "reject-legacy-pairwise",
             legacy.export_pairwise_state().unwrap(),
             legacy.export_fallback_key(),
-            vec![([23; 32], vec![1, 2, 3])],
+            vec![(TestIdentity::new(23).public(), vec![1, 2, 3])],
         )
         .unwrap(),
     );
@@ -68,7 +68,7 @@ fn mutual_contacts() -> (
 fn send_text(
     sender: &mut PigeonClient<MemoryStateStore, TestIdentity>,
     command_id: &str,
-    recipient: [u8; 32],
+    recipient: SigningPublicKey,
 ) -> Vec<u8> {
     let output = sender
         .execute(ClientCommand::send_direct_text(command_id, recipient, command_id, "", 1).unwrap())
@@ -207,7 +207,7 @@ fn outgoing_requesters() -> (
 fn send_request(
     sender: &mut PigeonClient<MemoryStateStore, TestIdentity>,
     sender_byte: u8,
-    recipient: [u8; 32],
+    recipient: SigningPublicKey,
 ) -> Vec<u8> {
     let card = contact_card(&TestIdentity::new(sender_byte), prekey(sender), "");
     let output = sender

@@ -11,7 +11,7 @@ const EXPIRY: i64 = NOW + 7 * 24 * 60 * 60 * 1000;
 
 fn execute(client: &mut TestClient, id: &str, body: Body) -> wire_proto::ClientOutput {
     let wire = wire_proto::ClientCommand {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         command_id: id.to_owned(),
         body: Some(body),
     }
@@ -230,12 +230,9 @@ fn invite_mailbox_challenge_signer_uses_only_active_stored_keys() {
     let ticket = pigeon_core::GroupInviteTicket::decode(&ticket).unwrap();
     let nonce = [7u8; 32];
     let signature = admin
-        .sign_group_invite_mailbox_challenge(&ticket.inbox_address(), &nonce)
+        .sign_group_invite_mailbox_challenge(ticket.inbox_address().as_slice(), &nonce)
         .unwrap();
-    ed25519_dalek::VerifyingKey::from_bytes(&ticket.inbox_address())
-        .unwrap()
-        .verify_strict(&nonce, &ed25519_dalek::Signature::from_bytes(&signature))
-        .unwrap();
+    ticket.inbox_address().verify(&nonce, &signature).unwrap();
     execute(
         &mut admin,
         "revoke",
@@ -245,7 +242,7 @@ fn invite_mailbox_challenge_signer_uses_only_active_stored_keys() {
     );
     assert!(
         admin
-            .sign_group_invite_mailbox_challenge(&ticket.inbox_address(), &nonce)
+            .sign_group_invite_mailbox_challenge(ticket.inbox_address().as_slice(), &nonce)
             .is_err()
     );
 }
@@ -383,7 +380,10 @@ fn refresh_expires_unanswered_join_and_removes_unsent_request() {
     assert!(refreshed.pending_outbound.is_empty());
     let state = checkpoint(&joiner);
     assert!(state.group_invite_joins[0].reply_inbox_state.is_empty());
-    assert_eq!(state.group_invite_joins[0].reply_address.len(), 32);
+    assert_eq!(
+        state.group_invite_joins[0].reply_address.len(),
+        pigeon_core::SIGNING_PUBLIC_KEY_BYTES
+    );
     refresh(&mut joiner, "refresh-again", EXPIRY + 2);
     assert!(snapshot(&joiner).group_invite_joins.is_empty());
     refresh(&mut admin, "refresh", EXPIRY + 1);

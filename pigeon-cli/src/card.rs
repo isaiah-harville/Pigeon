@@ -5,15 +5,14 @@
 //! iOS app so a terminal user and a phone user can add each other.
 //!
 //! A card is a `pigeon.wire.v1.ContactCard` (version 3): the identity bundle,
-//! a display name, the relay URLs the owner reads, an Ed25519 signature over
+//! a display name, the relay URLs the owner reads, an ML-DSA-65 signature over
 //! those URLs (newline-joined), and the core-owned pairwise prekey bundle. It
 //! travels as standard base64 (QR payload) or inside
 //! `https://pigeonwire.app/contact#card=<base64url>`.
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
-use ed25519_dalek::{Signature, VerifyingKey};
-use pigeon_core::wire_proto;
+use pigeon_core::{wire_proto, Signature, SigningPublicKey};
 use prost::Message;
 use sha2::{Digest, Sha512};
 
@@ -27,7 +26,7 @@ const MAX_RELAY_URL_LEN: usize = 2048;
 /// is honoured without them, exactly as the app does.
 #[derive(Clone, Debug)]
 pub struct VerifiedCard {
-    pub identity: [u8; 32],
+    pub identity: SigningPublicKey,
     pub name: String,
     pub relay_urls: Vec<String>,
     /// The pairwise control prekey bundle handed to `RegisterPairwiseContact`.
@@ -65,7 +64,7 @@ pub fn build(
     name: &str,
     prekey_bundle: &[u8],
     relay_urls: &[String],
-    sign: impl Fn(&[u8]) -> [u8; 64],
+    sign: impl Fn(&[u8]) -> Signature,
 ) -> Result<Vec<u8>, CardError> {
     let bundle =
         wire_proto::PrekeyBundle::decode(prekey_bundle).map_err(|_| CardError::MissingPrekey)?;
@@ -124,26 +123,17 @@ pub fn verify(bytes: &[u8]) -> Result<VerifiedCard, CardError> {
         return Err(CardError::Version);
     }
     let identity_bundle = card.identity.ok_or(CardError::Identity)?;
-    let identity: [u8; 32] = identity_bundle
-        .identity_key
-        .as_slice()
-        .try_into()
+    let identity = SigningPublicKey::from_bytes(&identity_bundle.identity_key)
         .map_err(|_| CardError::Identity)?;
-    let verifying_key = VerifyingKey::from_bytes(&identity).map_err(|_| CardError::Identity)?;
 
     let relays_well_formed = card.relay_urls.len() <= MAX_RELAYS
         && card.relay_urls.iter().all(|url| is_valid_relay_url(url));
     let relays_signed = !card.relay_signature.is_empty()
-        && <[u8; 64]>::try_from(card.relay_signature.as_slice())
-            .map(|signature| {
-                verifying_key
-                    .verify_strict(
-                        &relay_transcript(&card.relay_urls),
-                        &Signature::from_bytes(&signature),
-                    )
-                    .is_ok()
-            })
-            .unwrap_or(false);
+        && Signature::from_bytes(&card.relay_signature).is_ok_and(|signature| {
+            identity
+                .verify(&relay_transcript(&card.relay_urls), &signature)
+                .is_ok()
+        });
     let relay_urls = if relays_well_formed && relays_signed {
         card.relay_urls
     } else {
@@ -164,12 +154,12 @@ pub fn verify(bytes: &[u8]) -> Result<VerifiedCard, CardError> {
     })
 }
 
-fn bound_to(encoded: &[u8], identity: &[u8; 32]) -> bool {
+fn bound_to(encoded: &[u8], identity: &SigningPublicKey) -> bool {
     !encoded.is_empty()
         && wire_proto::PrekeyBundle::decode(encoded)
             .ok()
             .and_then(|bundle| bundle.identity)
-            .is_some_and(|bundle| bundle.identity_key == identity)
+            .is_some_and(|bundle| bundle.identity_key == *identity)
 }
 
 pub fn is_valid_relay_url(url: &str) -> bool {
@@ -214,10 +204,10 @@ pub fn sanitize_message(text: &str) -> String {
 /// Pigeon safety number, identical to the app's `SafetyNumber.compute`: each
 /// key is iterated 5200 times through SHA-512 under a fixed context, the pair
 /// is ordered so both sides agree, and the digests become 60 grouped digits.
-pub fn safety_number(local: &[u8; 32], remote: &[u8; 32]) -> String {
+pub fn safety_number(local: &[u8], remote: &[u8]) -> String {
     const CONTEXT: &[u8] = b"Pigeon.SafetyNumber.v1";
-    fn iterated(key: &[u8; 32]) -> [u8; 64] {
-        let mut current = [CONTEXT, key.as_slice()].concat();
+    fn iterated(key: &[u8]) -> [u8; 64] {
+        let mut current = [CONTEXT, key].concat();
         for _ in 0..5200 {
             let mut hasher = Sha512::new();
             hasher.update(&current);

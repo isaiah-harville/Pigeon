@@ -1,4 +1,4 @@
-//! A device's cryptographic account: its long-term Ed25519 identity plus its
+//! A device's cryptographic account: its long-term ML-DSA-65 identity plus its
 //! Olm account (Curve25519 identity key, one-time keys, fallback key).
 
 use vodozemac::olm::{Account as OlmAccount, AccountPickle};
@@ -6,6 +6,8 @@ use vodozemac::olm::{Account as OlmAccount, AccountPickle};
 use crate::error::Error;
 use crate::identity::boundary::{IdentityPurpose, SecureIdentity};
 use crate::identity::root::{IdentityBundle, IdentityKeypair, binding_message, prekey_message};
+use crate::identity::signing::SigningPublicKey;
+use zeroize::Zeroize;
 
 use super::prekey::PrekeyBundle;
 
@@ -14,7 +16,7 @@ use super::prekey::PrekeyBundle;
 /// [`Account::replenish_one_time_keys`].
 const INITIAL_ONE_TIME_KEYS: usize = 50;
 
-/// One device's account. Owns the Ed25519 identity (the safety-number root) and
+/// One device's account. Owns the ML-DSA-65 identity (the safety-number root) and
 /// the Olm account; the two are kept separate so re-pickling or rotating the
 /// Olm side never changes the identity.
 pub struct Account {
@@ -110,13 +112,15 @@ impl Account {
         Ok(Self::with_identity(IdentityKeypair::generate()?))
     }
 
-    /// Creates a new Olm account bound to an **existing** Ed25519 identity (the
+    /// Creates a new Olm account bound to an **existing** ML-DSA-65 identity (the
     /// 32-byte seed), rather than minting a fresh identity like [`Account::new`].
     /// The host app uses this on first launch to attach an Olm account to the
     /// long-term identity it already holds in the Keychain, so the safety number
     /// is unchanged. The caller-owned `identity_seed` is wiped after use.
-    pub fn from_identity_seed(identity_seed: [u8; 32]) -> Self {
-        Self::with_identity(IdentityKeypair::from_seed(identity_seed))
+    pub fn from_identity_seed(mut identity_seed: [u8; 32]) -> Self {
+        let identity = IdentityKeypair::from_seed(&identity_seed);
+        identity_seed.zeroize();
+        Self::with_identity(identity)
     }
 
     /// Shared builder: a fresh Olm account (initial one-time keys + fallback)
@@ -139,21 +143,23 @@ impl Account {
     /// [`Account::export_fallback_key`]). The host app stores the seed and Olm
     /// state encrypted; the `identity_seed` is private and is wiped after use.
     pub fn import_pairwise_state(
-        identity_seed: [u8; 32],
+        mut identity_seed: [u8; 32],
         state: &[u8],
         fallback_key: [u8; 32],
     ) -> Result<Self, Error> {
         let olm_pickle: AccountPickle =
             serde_json::from_slice(state).map_err(|_| Error::Serialization)?;
+        let identity = IdentityKeypair::from_seed(&identity_seed);
+        identity_seed.zeroize();
         Ok(Self {
             olm: OlmAccount::from_pickle(olm_pickle),
-            identity: IdentityKeypair::from_seed(identity_seed),
+            identity,
             fallback_key,
         })
     }
 
-    /// The 32-byte Ed25519 public identity key (the safety-number root).
-    pub fn identity_public_key(&self) -> [u8; 32] {
+    /// The ML-DSA-65 public identity key (the safety-number root).
+    pub fn identity_public_key(&self) -> SigningPublicKey {
         self.identity.public_key()
     }
 
@@ -267,32 +273,12 @@ fn current_fallback_key(olm: &OlmAccount) -> [u8; 32] {
 
 #[cfg(test)]
 mod platform_account_tests {
-    use ed25519_dalek::{Signer, SigningKey};
-
     use super::PlatformAccount;
-    use crate::identity::{IdentityError, IdentityPurpose, SecureIdentity};
-
-    struct TestIdentity(SigningKey);
-
-    impl SecureIdentity for TestIdentity {
-        fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-            assert_eq!(purpose, IdentityPurpose::Root);
-            Ok(self.0.verifying_key().to_bytes())
-        }
-
-        fn sign(
-            &self,
-            purpose: IdentityPurpose,
-            message: &[u8],
-        ) -> Result<[u8; 64], IdentityError> {
-            assert_eq!(purpose, IdentityPurpose::Root);
-            Ok(self.0.sign(message).to_bytes())
-        }
-    }
+    use crate::identity::test_identity::RootOnlyIdentity;
 
     #[test]
     fn platform_account_binds_olm_keys_without_receiving_the_root_seed() {
-        let identity = TestIdentity(SigningKey::from_bytes(&[7; 32]));
+        let identity = RootOnlyIdentity::from_seed(7);
         let account = PlatformAccount::new();
 
         let identity_bundle = account.identity_bundle(&identity).unwrap();
@@ -300,15 +286,12 @@ mod platform_account_tests {
 
         identity_bundle.verify().unwrap();
         prekey_bundle.verify().unwrap();
-        assert_eq!(
-            identity_bundle.identity_key,
-            identity.0.verifying_key().to_bytes()
-        );
+        assert_eq!(identity_bundle.identity_key, identity.public_key());
     }
 
     #[test]
     fn platform_account_state_round_trip_preserves_the_olm_identity() {
-        let identity = TestIdentity(SigningKey::from_bytes(&[9; 32]));
+        let identity = RootOnlyIdentity::from_seed(9);
         let account = PlatformAccount::new();
         let expected = account.identity_bundle(&identity).unwrap();
 

@@ -8,26 +8,27 @@ import XCTest
 final class PigeonFFIRoundTripTests: XCTestCase {
 
   private final class TestPlatformIdentity: PlatformIdentity, @unchecked Sendable {
-    private let root = Curve25519.Signing.PrivateKey()
+    let root = try! MLDSA65.PrivateKey()
     private let mls = Curve25519.Signing.PrivateKey()
-    private let capability = Curve25519.Signing.PrivateKey()
-    private let recovery = Curve25519.Signing.PrivateKey()
+    private let capability = try! MLDSA65.PrivateKey()
+    private let recovery = try! MLDSA65.PrivateKey()
 
-    private func key(for purpose: IdentityPurposeRequest) -> Curve25519.Signing.PrivateKey {
+    private func key(for purpose: IdentityPurposeRequest) -> MLDSA65.PrivateKey {
       switch purpose.kind {
-      case .root, .relay: root
-      case .mls: mls
+      case .root, .relay, .mls: root
       case .groupCapability: capability
       case .groupRecovery: recovery
       }
     }
 
     func ensurePublicKey(purpose: IdentityPurposeRequest) -> Data {
-      key(for: purpose).publicKey.rawRepresentation
+      if purpose.kind == .mls { return mls.publicKey.rawRepresentation }
+      return key(for: purpose).publicKey.rawRepresentation
     }
 
     func sign(purpose: IdentityPurposeRequest, message: Data) throws -> Data {
-      try key(for: purpose).signature(for: message)
+      if purpose.kind == .mls { return try mls.signature(for: message) }
+      return try key(for: purpose).signature(for: message)
     }
   }
 
@@ -58,12 +59,15 @@ final class PigeonFFIRoundTripTests: XCTestCase {
   private func createGroupCommand() -> Pigeon_Wire_V1_ClientCommand {
     var create = Pigeon_Wire_V1_CreateGroup()
     create.name = "Birds"
-    create.memberIdentities = [Data(repeating: 8, count: 32), Data(repeating: 9, count: 32)]
+    create.memberIdentities = [
+      try! MLDSA65.PrivateKey().publicKey.rawRepresentation,
+      try! MLDSA65.PrivateKey().publicKey.rawRepresentation,
+    ]
     create.relayURL = "https://relay.example"
-    create.coordinatorPublicKey = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
+    create.coordinatorPublicKey = try! MLDSA65.PrivateKey().publicKey.rawRepresentation
 
     var command = Pigeon_Wire_V1_ClientCommand()
-    command.version = 1
+    command.version = pigeonCoreProtocolVersion
     command.commandID = "swift-ffi-create"
     command.createGroup = create
     return command

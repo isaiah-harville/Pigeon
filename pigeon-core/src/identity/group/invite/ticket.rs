@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use super::{GroupInviteMode, GroupInviteTicket, MAX_TICKET_BYTES, TICKET_VERSION};
 use crate::Error;
 use crate::group::GroupId;
+use crate::identity::SigningPublicKey;
 use crate::wire::{MAX_RELAY_URL_BYTES, check_version, decode_bounded, fixed, proto};
 
 impl GroupInviteTicket {
@@ -11,9 +12,9 @@ impl GroupInviteTicket {
     pub fn new(
         group_id: GroupId,
         coordination_id: [u8; 32],
-        coordinator_public_key: [u8; 32],
+        coordinator_public_key: SigningPublicKey,
         relay_url: String,
-        inbox_address: [u8; 32],
+        inbox_address: SigningPublicKey,
         inbox_curve_identity_key: [u8; 32],
         inbox_fallback_prekey: [u8; 32],
         mode: GroupInviteMode,
@@ -48,8 +49,6 @@ impl GroupInviteTicket {
     fn validate_fields(&self) -> Result<(), Error> {
         if self.expires_at_ms <= 0
             || self.coordination_id == [0; 32]
-            || self.coordinator_public_key == [0; 32]
-            || self.inbox_address == [0; 32]
             || self.inbox_curve_identity_key == [0; 32]
             || self.inbox_fallback_prekey == [0; 32]
             || self.bearer_secret == [0; 32]
@@ -70,7 +69,7 @@ impl GroupInviteTicket {
         self.coordination_id
     }
 
-    pub fn coordinator_public_key(&self) -> [u8; 32] {
+    pub fn coordinator_public_key(&self) -> SigningPublicKey {
         self.coordinator_public_key
     }
 
@@ -78,7 +77,7 @@ impl GroupInviteTicket {
         &self.relay_url
     }
 
-    pub fn inbox_address(&self) -> [u8; 32] {
+    pub fn inbox_address(&self) -> SigningPublicKey {
         self.inbox_address
     }
 
@@ -145,9 +144,11 @@ impl GroupInviteTicket {
         let ticket = Self {
             group_id: GroupId::from_bytes(fixed(&wire.group_id, Error::MalformedBundle)?),
             coordination_id: fixed(&wire.coordination_id, Error::MalformedBundle)?,
-            coordinator_public_key: fixed(&wire.coordinator_public_key, Error::MalformedBundle)?,
+            coordinator_public_key: SigningPublicKey::from_bytes(&wire.coordinator_public_key)
+                .map_err(|_| Error::MalformedBundle)?,
             relay_url: wire.relay_url,
-            inbox_address: fixed(&wire.inbox_address, Error::MalformedBundle)?,
+            inbox_address: SigningPublicKey::from_bytes(&wire.inbox_address)
+                .map_err(|_| Error::MalformedBundle)?,
             inbox_curve_identity_key: fixed(
                 &wire.inbox_curve_identity_key,
                 Error::MalformedBundle,

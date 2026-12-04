@@ -8,7 +8,8 @@ import XCTest
 final class PairwiseAdmissionProjectionTests: XCTestCase {
   func testCoreSnapshotReconcilesPairwiseRequestAdmission() throws {
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
+      store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)),
+      postQuantumStore: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(transport: NoopTransport()))

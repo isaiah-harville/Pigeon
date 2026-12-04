@@ -103,7 +103,8 @@ func randomSeed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
 func launchSession(seed: Data, key: SymmetricKey, file: String, bus: TestBus) throws
   -> SessionManager
 {
-  let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
+  let identity = try IdentityManager(
+    store: InMemoryKeyStore(seed: seed), postQuantumStore: InMemoryKeyStore(seed: seed))
   let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
   let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
   try manager.attachStore(EncryptedStore(key: key, fileName: file))

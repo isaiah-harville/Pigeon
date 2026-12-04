@@ -1,15 +1,17 @@
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use prost::Message;
 use vodozemac::olm::{Account as OlmAccount, AccountPickle, OlmMessage, SessionConfig};
 
 use super::invite::{GroupInviteIntent, GroupInviteTicket};
 use super::request::GroupJoinRequest;
 use crate::Error;
-use crate::identity::{decode_olm_message, encode_olm_message};
-use crate::wire::{check_version, decode_bounded, fixed, proto};
+use crate::identity::{
+    Signature, SigningKeypair, SigningPublicKey, decode_olm_message, encode_olm_message,
+};
+use crate::wire::{
+    MAX_GROUP_INVITE_REPLY_BYTES as MAX_REPLY_BYTES, check_version, decode_bounded, fixed, proto,
+};
 
 const REPLY_VERSION: u32 = 1;
-const MAX_REPLY_BYTES: usize = 8192;
 const MAX_REPLY_STATE_BYTES: usize = 64 * 1024;
 const REPLY_DOMAIN: &[u8] = b"pigeon.identity.group-invite-reply.v1";
 
@@ -48,12 +50,12 @@ pub struct GroupInviteReply {
     request_id: [u8; 32],
     status: GroupInviteReplyStatus,
     join_request: Option<GroupJoinRequest>,
-    signature: [u8; 64],
+    signature: Signature,
 }
 
 impl GroupInviteReply {
     pub(super) fn create(
-        signer: &SigningKey,
+        signer: &SigningKeypair,
         ticket: &GroupInviteTicket,
         intent: &GroupInviteIntent,
         status: GroupInviteReplyStatus,
@@ -64,14 +66,12 @@ impl GroupInviteReply {
         let ticket_digest = ticket.digest();
         let request_id = intent.request_id();
         let join_request = join_request.cloned();
-        let signature = signer
-            .sign(&transcript(
-                ticket_digest,
-                request_id,
-                status,
-                join_request.as_ref(),
-            ))
-            .to_bytes();
+        let signature = signer.sign(&transcript(
+            ticket_digest,
+            request_id,
+            status,
+            join_request.as_ref(),
+        ));
         Ok(Self {
             ticket_digest,
             request_id,
@@ -90,18 +90,15 @@ impl GroupInviteReply {
             return Err(Error::InvalidSignature);
         }
         check_join_request(self.status, self.join_request.as_ref(), ticket)?;
-        let key =
-            VerifyingKey::from_bytes(&ticket.inbox_address()).map_err(|_| Error::InvalidKey)?;
-        key.verify_strict(
+        ticket.inbox_address().verify(
             &transcript(
                 self.ticket_digest,
                 self.request_id,
                 self.status,
                 self.join_request.as_ref(),
             ),
-            &Signature::from_bytes(&self.signature),
+            &self.signature,
         )
-        .map_err(|_| Error::InvalidSignature)
     }
 
     pub fn status(&self) -> GroupInviteReplyStatus {
@@ -150,11 +147,7 @@ impl GroupInviteReply {
             } else {
                 Some(GroupJoinRequest::decode(&wire.group_join_request)?)
             },
-            signature: wire
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&wire.signature)?,
         })
     }
 }
@@ -181,7 +174,7 @@ fn transcript(
 
 pub struct GroupInviteReplyInbox {
     olm: OlmAccount,
-    mailbox_signing_key: SigningKey,
+    mailbox_signing_key: SigningKeypair,
     ticket_digest: [u8; 32],
     request_id: [u8; 32],
     consumed: bool,
@@ -201,11 +194,9 @@ impl GroupInviteReplyInbox {
             .next()
             .ok_or(Error::InvalidKey)?
             .to_bytes();
-        let mut seed = [0; 32];
-        getrandom::getrandom(&mut seed).map_err(|_| Error::Entropy)?;
         Ok(Self {
             olm,
-            mailbox_signing_key: SigningKey::from_bytes(&seed),
+            mailbox_signing_key: SigningKeypair::generate()?,
             ticket_digest: ticket.digest(),
             request_id,
             consumed: false,
@@ -213,8 +204,8 @@ impl GroupInviteReplyInbox {
         })
     }
 
-    pub fn address(&self) -> [u8; 32] {
-        self.mailbox_signing_key.verifying_key().to_bytes()
+    pub fn address(&self) -> SigningPublicKey {
+        self.mailbox_signing_key.public_key()
     }
     pub fn curve_identity_key(&self) -> [u8; 32] {
         self.olm.curve25519_key().to_bytes()
@@ -223,11 +214,11 @@ impl GroupInviteReplyInbox {
         self.fallback_prekey
     }
 
-    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<[u8; 64], Error> {
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<Signature, Error> {
         if nonce.len() != 32 {
             return Err(Error::MalformedBundle);
         }
-        Ok(self.mailbox_signing_key.sign(nonce).to_bytes())
+        Ok(self.mailbox_signing_key.sign(nonce))
     }
 
     pub fn open_reply(
@@ -269,7 +260,7 @@ impl GroupInviteReplyInbox {
             ticket_digest: self.ticket_digest.to_vec(),
             request_id: self.request_id.to_vec(),
             olm_pickle: serde_json::to_vec(&self.olm.pickle()).map_err(|_| Error::Serialization)?,
-            mailbox_signing_seed: self.mailbox_signing_key.to_bytes().to_vec(),
+            mailbox_signing_seed: self.mailbox_signing_key.seed().to_vec(),
             consumed: self.consumed,
             fallback_prekey: self.fallback_prekey.to_vec(),
         }
@@ -293,8 +284,10 @@ impl GroupInviteReplyInbox {
             return Err(Error::InvalidSignature);
         }
         let request_id = fixed(&state.request_id, Error::MalformedBundle)?;
-        let mailbox_signing_key =
-            SigningKey::from_bytes(&fixed(&state.mailbox_signing_seed, Error::MalformedBundle)?);
+        let mailbox_signing_key = SigningKeypair::from_seed(&zeroize::Zeroizing::new(fixed(
+            &state.mailbox_signing_seed,
+            Error::MalformedBundle,
+        )?));
         let pickle: AccountPickle =
             serde_json::from_slice(&state.olm_pickle).map_err(|_| Error::Serialization)?;
         let olm = OlmAccount::from_pickle(pickle);
@@ -311,7 +304,7 @@ impl GroupInviteReplyInbox {
 }
 
 pub(super) fn seal_reply(
-    signer: &SigningKey,
+    signer: &SigningKeypair,
     ticket: &GroupInviteTicket,
     intent: &GroupInviteIntent,
     status: GroupInviteReplyStatus,

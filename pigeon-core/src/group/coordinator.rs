@@ -1,7 +1,7 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use crate::identity::{Signature, SigningPublicKey};
 use crate::wire::{MAX_MLS_OBJECT_BYTES, PROTOCOL_VERSION, decode_bounded, fixed, proto};
 
 pub const COORDINATOR_RECEIPT_DOMAIN: &[u8] = b"pigeon.relay.coordinator.receipt.v1";
@@ -9,11 +9,11 @@ pub const COORDINATOR_RECEIPT_DOMAIN: &[u8] = b"pigeon.relay.coordinator.receipt
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CoordinatorBinding {
     pub coordination_id: [u8; 32],
-    pub public_key: [u8; 32],
+    pub public_key: SigningPublicKey,
 }
 
 impl CoordinatorBinding {
-    pub const fn new(coordination_id: [u8; 32], public_key: [u8; 32]) -> Self {
+    pub const fn new(coordination_id: [u8; 32], public_key: SigningPublicKey) -> Self {
         Self {
             coordination_id,
             public_key,
@@ -28,7 +28,7 @@ pub struct CoordinatorReceipt {
     pub prior_receipt_hash: [u8; 32],
     pub claimed_base_epoch: u64,
     pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
+    pub signature: Signature,
 }
 
 impl CoordinatorReceipt {
@@ -55,27 +55,24 @@ impl CoordinatorReceipt {
             )?,
             claimed_base_epoch: receipt.claimed_base_epoch,
             entry_hash: fixed(&receipt.entry_hash, CoordinatorChainError::Malformed)?,
-            signature: fixed(&receipt.signature, CoordinatorChainError::Malformed)?,
+            signature: Signature::from_bytes(&receipt.signature)
+                .map_err(|_| CoordinatorChainError::Malformed)?,
         };
         Ok((decoded, candidate.candidate))
     }
 
-    pub fn verify(&self, key: [u8; 32], candidate: &[u8]) -> bool {
+    pub fn verify(&self, key: &SigningPublicKey, candidate: &[u8]) -> bool {
         if Sha256::digest(candidate).as_slice() != self.entry_hash {
             return false;
         }
-        let Ok(key) = VerifyingKey::from_bytes(&key) else {
-            return false;
-        };
-        let signature = Signature::from_bytes(&self.signature);
-        key.verify_strict(&self.signing_transcript(), &signature)
+        key.verify(&self.signing_transcript(), &self.signature)
             .is_ok()
     }
 
     pub fn receipt_hash(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(self.signing_transcript());
-        hasher.update(self.signature);
+        hasher.update(self.signature.as_bytes());
         hasher.finalize().into()
     }
 
@@ -104,7 +101,7 @@ pub enum CoordinatorChainError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CoordinatorChain {
     coordination_id: [u8; 32],
-    verifying_key: [u8; 32],
+    verifying_key: SigningPublicKey,
     last_sequence: u64,
     receipt_head: [u8; 32],
     last_prior_hash: [u8; 32],
@@ -113,7 +110,7 @@ pub struct CoordinatorChain {
 }
 
 impl CoordinatorChain {
-    pub fn new(coordination_id: [u8; 32], verifying_key: [u8; 32]) -> Self {
+    pub fn new(coordination_id: [u8; 32], verifying_key: SigningPublicKey) -> Self {
         Self {
             coordination_id,
             verifying_key,
@@ -134,7 +131,7 @@ impl CoordinatorChain {
             return Err(CoordinatorChainError::Frozen);
         }
         if receipt.coordination_id != self.coordination_id
-            || !receipt.verify(self.verifying_key, candidate)
+            || !receipt.verify(&self.verifying_key, candidate)
         {
             return Err(CoordinatorChainError::InvalidReceipt);
         }
@@ -209,7 +206,7 @@ impl CoordinatorChain {
     pub(crate) fn decode(
         bytes: &[u8],
         coordination_id: [u8; 32],
-        verifying_key: [u8; 32],
+        verifying_key: SigningPublicKey,
     ) -> Result<Self, CoordinatorChainError> {
         let state: proto::CoordinatorChainState = decode_bounded(
             bytes,
@@ -221,7 +218,8 @@ impl CoordinatorChain {
         if state.version != PROTOCOL_VERSION
             || fixed::<32, _>(&state.coordination_id, CoordinatorChainError::Malformed)?
                 != coordination_id
-            || fixed::<32, _>(&state.verifying_key, CoordinatorChainError::Malformed)?
+            || SigningPublicKey::from_bytes(&state.verifying_key)
+                .map_err(|_| CoordinatorChainError::Malformed)?
                 != verifying_key
             || entry_count > 256
         {

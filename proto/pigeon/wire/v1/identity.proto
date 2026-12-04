@@ -2,6 +2,10 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
+// Root identity, group capability, recovery, coordinator, and mailbox keys in
+// every pigeon.wire.v1 message are ML-DSA-65 public keys (FIPS 204, 1,952
+// bytes), and their signatures are ML-DSA-65 signatures (3,309 bytes) with an
+// empty context. MLS signature keys follow the MLS ciphersuite instead.
 message IdentityBundle {
   bytes identity_key = 1;
   bytes curve_identity_key = 2;

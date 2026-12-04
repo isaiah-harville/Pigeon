@@ -3,6 +3,9 @@ import Foundation
 
 enum IdentityManagerError: Error, Equatable {
   case missingStoredIdentity
+  /// The device has a classical identity but no ML-DSA-65 root. One is never
+  /// derived from the Ed25519 seed or created without the user's consent.
+  case missingPostQuantumIdentity
 }
 
 enum IdentityCreationPolicy: Equatable {
@@ -26,19 +29,17 @@ private struct UserDefaultsIdentityInitializationStore: IdentityInitializationSt
   }
 }
 
-/// The Ed25519 identity key is the only long-term key the app manages directly.
-/// The Olm account lives in pigeon-core's checkpoint, which needs the unlocked
-/// vault. Keeping the Ed25519 seed in the Keychain lets locked-time work (the
-/// relay-auth signature and the public id) run through CryptoKit.
-///
-/// Curve25519 (rather than Secure Enclave's P-256) is deliberate: it is the
-/// curve the Olm stack requires, and the same 32-byte seed yields the same
-/// Ed25519 keys in CryptoKit here and in `ed25519-dalek` inside pigeon-core, so
-/// the identity (and safety number) is byte-stable across that boundary.
+/// The app's long-term root keys, each in its own `ThisDeviceOnly` Keychain
+/// item. The Ed25519 key is the relay mailbox address, the contact-card signer,
+/// and the safety-number root; keeping its seed in the Keychain lets locked-time
+/// work (the relay-auth signature and the public id) run through CryptoKit. The
+/// ML-DSA-65 key is the root pigeon-core signs with. A fresh install creates
+/// both; an existing install never gets an ML-DSA root implicitly.
 @Observable
 final class IdentityManager {
 
   private static let identityAccount = SharedMailboxConfig.identityAccount
+  static let postQuantumIdentityAccount = "identity.root.mldsa65.seed"
   private static let initializedKey = "pigeon.identity.initialized"
 
   static var hasContainerEvidence: Bool {
@@ -54,7 +55,9 @@ final class IdentityManager {
   }
 
   private let store: any KeyStore
+  private let postQuantumStore: any KeyStore
   private var privateKey: Curve25519.Signing.PrivateKey
+  private var postQuantumKey: MLDSA65.PrivateKey?
 
   var publicKey: IdentityPublicKey {
     IdentityPublicKey(signingKey: privateKey.publicKey)
@@ -64,61 +67,83 @@ final class IdentityManager {
   var identitySeed: Data { privateKey.rawRepresentation }
 
   convenience init() throws {
-    try self.init(
-      store: KeychainStore(account: IdentityManager.identityAccount),
-      initializationStore: UserDefaultsIdentityInitializationStore(),
-      creationPolicy: .allowCreation)
+    try self.init(creationPolicy: .allowCreation)
   }
 
   convenience init(creationPolicy: IdentityCreationPolicy) throws {
     try self.init(
       store: KeychainStore(account: IdentityManager.identityAccount),
+      postQuantumStore: KeychainStore(account: IdentityManager.postQuantumIdentityAccount),
       initializationStore: UserDefaultsIdentityInitializationStore(),
       creationPolicy: creationPolicy)
   }
 
-  convenience init(store: any KeyStore) throws {
-    try self.init(store: store, initializationStore: nil, creationPolicy: .allowCreation)
-  }
-
-  convenience init(
-    store: any KeyStore, initializationStore: (any IdentityInitializationStore)?
-  ) throws {
+  convenience init(store: any KeyStore, postQuantumStore: any KeyStore) throws {
     try self.init(
-      store: store, initializationStore: initializationStore,
+      store: store, postQuantumStore: postQuantumStore, initializationStore: nil,
       creationPolicy: .allowCreation)
   }
 
+  convenience init(
+    store: any KeyStore, postQuantumStore: any KeyStore,
+    initializationStore: (any IdentityInitializationStore)?
+  ) throws {
+    try self.init(
+      store: store, postQuantumStore: postQuantumStore,
+      initializationStore: initializationStore, creationPolicy: .allowCreation)
+  }
+
   init(
-    store: any KeyStore, initializationStore: (any IdentityInitializationStore)?,
+    store: any KeyStore, postQuantumStore: any KeyStore,
+    initializationStore: (any IdentityInitializationStore)?,
     creationPolicy: IdentityCreationPolicy
   ) throws {
     self.store = store
+    self.postQuantumStore = postQuantumStore
 
     let accessibility = BackgroundDelivery.accessibility
 
     if let existing = try store.get() {
       self.privateKey = try Curve25519.Signing.PrivateKey(rawRepresentation: existing)
+      self.postQuantumKey = try postQuantumStore.get().map { seed in
+        try MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
+      }
       initializationStore?.markInitialized()
     } else {
       guard creationPolicy == .allowCreation, initializationStore?.wasInitialized != true else {
         throw IdentityManagerError.missingStoredIdentity
       }
       let fresh = Curve25519.Signing.PrivateKey()
+      let freshPostQuantum = try MLDSA65.PrivateKey()
+      try postQuantumStore.set(freshPostQuantum.seedRepresentation, accessibility: accessibility)
       try store.set(fresh.rawRepresentation, accessibility: accessibility)
       self.privateKey = fresh
+      self.postQuantumKey = freshPostQuantum
       initializationStore?.markInitialized()
     }
   }
 
-  /// Must run while the device is unlocked: the Keychain item has to be readable
-  /// to rewrite it.
+  /// Must run while the device is unlocked: the Keychain items have to be
+  /// readable to rewrite them.
   func applyKeychainAccessibility(_ accessibility: KeychainAccessibility) throws {
     try store.setAccessibility(accessibility)
+    if postQuantumKey != nil {
+      try postQuantumStore.setAccessibility(accessibility)
+    }
   }
 
   func sign(_ data: Data) throws -> Data {
     try privateKey.signature(for: data)
+  }
+
+  /// The ML-DSA-65 root public key (1,952 bytes) pigeon-core binds to.
+  func postQuantumPublicKey() throws -> Data {
+    try requirePostQuantumKey().publicKey.rawRepresentation
+  }
+
+  /// An ML-DSA-65 signature (3,309 bytes) with the empty context.
+  func postQuantumSign(_ data: Data) throws -> Data {
+    try requirePostQuantumKey().signature(for: data)
   }
 
   func replaceIdentity(with seed: Data) throws {
@@ -126,5 +151,10 @@ final class IdentityManager {
     try store.set(seed, accessibility: BackgroundDelivery.accessibility)
     guard try store.get() == seed else { throw IdentityManagerError.missingStoredIdentity }
     self.privateKey = replacement
+  }
+
+  private func requirePostQuantumKey() throws -> MLDSA65.PrivateKey {
+    guard let postQuantumKey else { throw IdentityManagerError.missingPostQuantumIdentity }
+    return postQuantumKey
   }
 }

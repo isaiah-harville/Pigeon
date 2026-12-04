@@ -2240,7 +2240,6 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "clap",
- "ed25519-dalek",
  "futures-util",
  "getrandom 0.2.17",
  "hex",
@@ -2264,6 +2263,7 @@ version = "0.2.3"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
+ "ml-dsa",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",

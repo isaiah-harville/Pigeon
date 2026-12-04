@@ -4,7 +4,7 @@
 //! Passphrase-sealed local storage for the terminal client.
 //!
 //! A terminal machine has no Keychain or Secure Enclave, so every secret the
-//! client keeps (the Ed25519 identity seed, the core checkpoint that holds the
+//! client keeps (the ML-DSA-65 identity seed, the core checkpoint that holds the
 //! Olm ratchets, and the message history) is sealed with XChaCha20-Poly1305
 //! under a 32-byte key stretched from the user's passphrase with Argon2id. Only
 //! the KDF parameters and salt are stored in the clear.
@@ -41,6 +41,9 @@ pub enum VaultError {
     Corrupt(&'static str),
     AlreadyExists,
     NotInitialized,
+    /// The vault predates post-quantum identities. Its Ed25519 seed is never
+    /// reused as an ML-DSA seed.
+    ClassicalIdentity,
     /// Another Pigeon process holds the vault. Two writers would fork the
     /// ratchet state, so this is a hard stop rather than a wait.
     Busy,
@@ -55,6 +58,9 @@ impl std::fmt::Display for VaultError {
             Self::Corrupt(what) => write!(f, "vault file is corrupt: {what}"),
             Self::AlreadyExists => f.write_str("a Pigeon identity already exists here"),
             Self::NotInitialized => f.write_str("no Pigeon identity here; run `pigeon init` first"),
+            Self::ClassicalIdentity => f.write_str(
+                "this vault holds a classical identity that Pigeon no longer accepts; run `pigeon --home <new directory> init` and re-add your contacts",
+            ),
             Self::Busy => f.write_str("another Pigeon process is using this vault"),
             Self::Kdf => f.write_str("passphrase key derivation failed"),
         }

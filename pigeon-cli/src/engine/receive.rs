@@ -20,7 +20,7 @@ impl Engine {
         let Ok(envelope) = SessionEnvelope::decode(&packet.payload) else {
             return (Disposition::Consumed, Vec::new());
         };
-        if envelope.kind != EnvelopeType::Pairwise || envelope.recipient != self.public_identity() {
+        if envelope.kind != EnvelopeType::Pairwise || envelope.recipient != self.mailbox_address() {
             return (Disposition::Consumed, Vec::new());
         }
         // Keyed by the envelope, not the mesh packet id, so a re-deposit of
@@ -97,10 +97,11 @@ impl Engine {
         received: proto::DirectApplicationReceived,
         notices: &mut Vec<Notice>,
     ) -> Result<Option<(Contact, String)>, EngineError> {
-        let Ok(sender) = <[u8; 32]>::try_from(received.sender_identity.as_slice()) else {
+        let Ok(sender) = pigeon_core::SigningPublicKey::from_bytes(&received.sender_identity)
+        else {
             return Ok(None);
         };
-        let contact = match self.find_by_identity(&sender).cloned() {
+        let contact = match self.find_by_identity(sender.as_slice()).cloned() {
             Some(contact) => contact,
             None => {
                 // Core already verified the card and admitted the request.

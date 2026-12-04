@@ -153,9 +153,9 @@ fn processed_secret_tree_state_survives_checkpoint_reload() {
 fn acknowledgements_only_settle_the_authenticated_members_slot() {
     let group_id = pigeon_core::GroupId::from_bytes([1; 32]);
     let message_id = pigeon_core::GroupMessageId::from_bytes([2; 16]);
-    let alice = [3; 32];
-    let bob = [4; 32];
-    let carol = [5; 32];
+    let alice = common::public_key(3);
+    let bob = common::public_key(4);
+    let carol = common::public_key(5);
     let mut ledger = DeliveryLedger::new(group_id, message_id, 7, alice, vec![bob, carol]).unwrap();
 
     assert_eq!(ledger.state(), GroupDeliveryState::Sending);
@@ -208,7 +208,7 @@ fn test_ciphertext(
     message_id: [u8; 16],
 ) -> GroupCiphertext {
     let wire = pigeon_core::wire_proto::GroupApplicationCiphertext {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         group_id: group_id.as_bytes().to_vec(),
         epoch,
         message_id: message_id.to_vec(),

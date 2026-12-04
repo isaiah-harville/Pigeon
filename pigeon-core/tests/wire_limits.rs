@@ -17,7 +17,7 @@ fn oversized_command_is_rejected_before_protobuf_decode() {
 #[test]
 fn excessive_repeated_members_are_rejected_after_bounded_decode() {
     let command = wire_proto::ClientCommand {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         command_id: "command-1".into(),
         body: Some(wire_proto::client_command::Body::CreateGroup(
             wire_proto::CreateGroup {
@@ -42,15 +42,15 @@ fn excessive_repeated_members_are_rejected_after_bounded_decode() {
 #[test]
 fn unsupported_command_version_fails_explicitly() {
     let command = wire_proto::ClientCommand {
-        version: 2,
-        command_id: "command-2".into(),
+        version: 1,
+        command_id: "command-1".into(),
         body: None,
     };
     assert!(matches!(
         decode_client_command(&command.encode_to_vec()),
         Err(Error::UnsupportedVersion {
             kind: "command",
-            version: 2
+            version: 1
         })
     ));
 }
@@ -58,11 +58,11 @@ fn unsupported_command_version_fails_explicitly() {
 #[test]
 fn oversized_direct_message_is_rejected_before_crypto_state_changes() {
     let command = wire_proto::ClientCommand {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         command_id: "direct-1".into(),
         body: Some(wire_proto::client_command::Body::SendDirectApplication(
             wire_proto::SendDirectApplication {
-                recipient_identity: vec![7; 32],
+                recipient_identity: vec![7; pigeon_core::SIGNING_PUBLIC_KEY_BYTES],
                 application: Some(wire_proto::DirectApplication {
                     application_id: "message-1".into(),
                     body: Some(wire_proto::direct_application::Body::Message(

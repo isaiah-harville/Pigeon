@@ -15,7 +15,7 @@ fn candidate(
     candidate: &[u8],
 ) -> Vec<u8> {
     let submission = wire_proto::GroupCoordinatorSubmission {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         claimed_base_epoch: base_epoch,
         candidate: candidate.to_vec(),
     };
@@ -107,7 +107,9 @@ fn forged_or_gapped_receipts_fail_closed() {
     );
 
     let mut forged = receipt.clone();
-    forged.signature[0] ^= 1;
+    let mut signature = *forged.signature.as_bytes();
+    signature[0] ^= 1;
+    forged.signature = pigeon_core::Signature::from_bytes(&signature).unwrap();
     assert_eq!(
         chain.accept(&forged, &body),
         Err(CoordinatorChainError::InvalidReceipt)

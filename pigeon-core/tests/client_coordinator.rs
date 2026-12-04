@@ -63,7 +63,7 @@ fn coordinator_equivocation_is_durably_frozen_and_reported() {
     let anchored = create_anchored_group();
     let mut client = anchored.owner;
     let fork_submission = wire_proto::GroupCoordinatorSubmission {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         claimed_base_epoch: 0,
         candidate: GroupMutationCandidate::new(Vec::new(), b"conflicting commit".to_vec())
             .unwrap()
@@ -166,18 +166,13 @@ fn relay_challenge_signature_is_bound_to_the_authenticated_group_capability() {
 
     let snapshot = snapshot(&anchored.owner);
     let group = &snapshot.groups[0];
-    let capability_key: [u8; 32] = group.capability_public_key.as_slice().try_into().unwrap();
+    let capability_key =
+        pigeon_core::SigningPublicKey::from_bytes(&group.capability_public_key).unwrap();
     let capability_id: [u8; 32] = group.capability_id.as_slice().try_into().unwrap();
     let mut transcript = b"pigeon.relay.group.challenge.v2".to_vec();
     transcript.extend_from_slice(&anchored.coordination_id);
     transcript.extend_from_slice(&capability_id);
     transcript.extend_from_slice(&nonce);
 
-    ed25519_dalek::VerifyingKey::from_bytes(&capability_key)
-        .unwrap()
-        .verify_strict(
-            &transcript,
-            &ed25519_dalek::Signature::from_bytes(&signature),
-        )
-        .unwrap();
+    capability_key.verify(&transcript, &signature).unwrap();
 }

@@ -7,7 +7,8 @@ use super::inbound::{
 use crate::client::transaction::{PigeonClient, pairwise_account};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{
-    Initiation, PlatformAccount, PlatformSession, PrekeyBundle, encode_olm_message,
+    Initiation, PlatformAccount, PlatformSession, PrekeyBundle, SigningPublicKey,
+    encode_olm_message,
 };
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
@@ -43,7 +44,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .sessions
             .iter()
             .map(|legacy| {
-                let remote_identity: [u8; 32] = legacy
+                let remote_identity: SigningPublicKey = legacy
                     .remote_identity
                     .as_slice()
                     .try_into()
@@ -149,7 +150,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if candidate.pairwise_contacts.len() == previous_count {
             return Err(Error::InvalidKey);
         }
-        let identity: [u8; 32] = remove
+        let identity: SigningPublicKey = remove
             .identity
             .as_slice()
             .try_into()
@@ -168,7 +169,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let recipient: [u8; 32] = send
+        let recipient: SigningPublicKey = send
             .recipient_identity
             .as_slice()
             .try_into()
@@ -189,7 +190,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         send: &proto::SendDirectApplication,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<proto::OutboundItem, Error> {
-        let recipient: [u8; 32] = send
+        let recipient: SigningPublicKey = send
             .recipient_identity
             .as_slice()
             .try_into()
@@ -292,7 +293,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_pairwise_item(
         &self,
         item_id: &str,
-        recipient: [u8; 32],
+        recipient: SigningPublicKey,
         content_kind: i32,
         payload: Vec<u8>,
         candidate: &mut proto::ClientCheckpoint,
@@ -315,7 +316,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_pairwise_payload(
         &self,
         item_id: &str,
-        recipient: [u8; 32],
+        recipient: SigningPublicKey,
         body: proto::pairwise_payload::Body,
         local_only: bool,
         sender_contact_card: Vec<u8>,

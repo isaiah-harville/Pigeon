@@ -172,7 +172,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     -> (SessionManager, BusTransport)
   {
     let seed = Curve25519.Signing.PrivateKey().rawRepresentation
-    let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
+    let identity = try IdentityManager(
+      store: InMemoryKeyStore(seed: seed), postQuantumStore: InMemoryKeyStore(seed: seed))
     let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     try manager.attachStore(EncryptedStore(key: key, fileName: file))

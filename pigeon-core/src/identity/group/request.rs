@@ -1,7 +1,6 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 
-use super::super::{IdentityPurpose, SecureIdentity};
+use super::super::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::Error;
 use crate::group::GroupId;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
@@ -13,10 +12,10 @@ const JOIN_REQUEST_DOMAIN: &[u8] = b"pigeon.identity.group-join-request.v2";
 pub struct GroupJoinRequest {
     group_id: GroupId,
     coordination_id: [u8; 32],
-    requester_identity: [u8; 32],
-    owner_identity: [u8; 32],
+    requester_identity: SigningPublicKey,
+    owner_identity: SigningPublicKey,
     relay_url: String,
-    signature: [u8; 64],
+    signature: Signature,
 }
 
 impl GroupJoinRequest {
@@ -38,7 +37,7 @@ impl GroupJoinRequest {
 
     pub fn create_for_owner(
         identity: &impl SecureIdentity,
-        owner_identity: [u8; 32],
+        owner_identity: SigningPublicKey,
         group_id: GroupId,
         coordination_id: [u8; 32],
         relay_url: impl Into<String>,
@@ -68,21 +67,16 @@ impl GroupJoinRequest {
 
     pub fn verify(&self) -> Result<(), Error> {
         validate_relay_url(&self.relay_url)?;
-        VerifyingKey::from_bytes(&self.owner_identity).map_err(|_| Error::InvalidKey)?;
-        let requester =
-            VerifyingKey::from_bytes(&self.requester_identity).map_err(|_| Error::InvalidKey)?;
-        requester
-            .verify_strict(
-                &join_request_transcript(
-                    self.group_id,
-                    self.coordination_id,
-                    self.requester_identity,
-                    self.owner_identity,
-                    &self.relay_url,
-                ),
-                &Signature::from_bytes(&self.signature),
-            )
-            .map_err(|_| Error::InvalidSignature)
+        self.requester_identity.verify(
+            &join_request_transcript(
+                self.group_id,
+                self.coordination_id,
+                self.requester_identity,
+                self.owner_identity,
+                &self.relay_url,
+            ),
+            &self.signature,
+        )
     }
 
     pub fn group_id(&self) -> GroupId {
@@ -93,11 +87,11 @@ impl GroupJoinRequest {
         self.coordination_id
     }
 
-    pub fn requester_identity(&self) -> [u8; 32] {
+    pub fn requester_identity(&self) -> SigningPublicKey {
         self.requester_identity
     }
 
-    pub fn owner_identity(&self) -> [u8; 32] {
+    pub fn owner_identity(&self) -> SigningPublicKey {
         self.owner_identity
     }
 
@@ -129,14 +123,10 @@ impl GroupJoinRequest {
         let request = Self {
             group_id: GroupId::from_bytes(fixed(&request.group_id, Error::InvalidKey)?),
             coordination_id: fixed(&request.coordination_id, Error::InvalidKey)?,
-            requester_identity: fixed(&request.requester_identity, Error::InvalidKey)?,
-            owner_identity: fixed(&request.owner_identity, Error::InvalidKey)?,
+            requester_identity: SigningPublicKey::from_bytes(&request.requester_identity)?,
+            owner_identity: SigningPublicKey::from_bytes(&request.owner_identity)?,
             relay_url: request.relay_url,
-            signature: request
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&request.signature)?,
         };
         request.verify()?;
         Ok(request)
@@ -146,18 +136,23 @@ impl GroupJoinRequest {
 fn join_request_transcript(
     group_id: GroupId,
     coordination_id: [u8; 32],
-    requester_identity: [u8; 32],
-    owner_identity: [u8; 32],
+    requester_identity: SigningPublicKey,
+    owner_identity: SigningPublicKey,
     relay_url: &str,
 ) -> Vec<u8> {
-    let mut transcript =
-        Vec::with_capacity(JOIN_REQUEST_DOMAIN.len() + 8 + 32 * 4 + relay_url.len());
+    let mut transcript = Vec::with_capacity(
+        JOIN_REQUEST_DOMAIN.len()
+            + 8
+            + 32 * 2
+            + 2 * crate::identity::SIGNING_PUBLIC_KEY_BYTES
+            + relay_url.len(),
+    );
     transcript.extend_from_slice(JOIN_REQUEST_DOMAIN);
     transcript.extend_from_slice(&JOIN_REQUEST_VERSION.to_be_bytes());
     transcript.extend_from_slice(group_id.as_bytes());
     transcript.extend_from_slice(&coordination_id);
-    transcript.extend_from_slice(&requester_identity);
-    transcript.extend_from_slice(&owner_identity);
+    transcript.extend_from_slice(requester_identity.as_bytes());
+    transcript.extend_from_slice(owner_identity.as_bytes());
     transcript.extend_from_slice(&(relay_url.len() as u32).to_be_bytes());
     transcript.extend_from_slice(relay_url.as_bytes());
     transcript

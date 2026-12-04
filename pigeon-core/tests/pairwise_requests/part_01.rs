@@ -1,35 +1,45 @@
-use ed25519_dalek::{Signer, SigningKey};
 use pigeon_core::{
     Account, ClientCommand, Error, IdentityError, IdentityPurpose, MemoryStateStore, PigeonClient,
-    SecureIdentity, wire_proto,
+    SecureIdentity, Signature, SigningKeypair, SigningPublicKey, wire_proto,
 };
 use prost::Message;
 
-struct TestIdentity(SigningKey);
+struct TestIdentity(SigningKeypair);
 
 impl TestIdentity {
     fn new(byte: u8) -> Self {
-        Self(SigningKey::from_bytes(&[byte; 32]))
+        Self(SigningKeypair::from_seed(&[byte; 32]))
     }
 
-    fn public(&self) -> [u8; 32] {
-        self.0.verifying_key().to_bytes()
+    fn public(&self) -> SigningPublicKey {
+        self.0.public_key()
     }
 }
 
 impl SecureIdentity for TestIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
+    fn ensure_public_key(
+        &self,
+        purpose: IdentityPurpose,
+    ) -> Result<SigningPublicKey, IdentityError> {
         match purpose {
             IdentityPurpose::Root => Ok(self.public()),
             _ => Err(IdentityError::Unavailable),
         }
     }
 
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
         match purpose {
-            IdentityPurpose::Root => Ok(self.0.sign(message).to_bytes()),
+            IdentityPurpose::Root => Ok(self.0.sign(message)),
             _ => Err(IdentityError::Unavailable),
         }
+    }
+
+    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
+        Err(IdentityError::Unavailable)
+    }
+
+    fn sign_mls(&self, _message: &[u8]) -> Result<[u8; 64], IdentityError> {
+        Err(IdentityError::Unavailable)
     }
 }
 
@@ -49,7 +59,7 @@ fn contact_card(identity: &TestIdentity, prekey: Vec<u8>, relay: &str) -> Vec<u8
     let relay_signature = if relay.is_empty() {
         Vec::new()
     } else {
-        identity.0.sign(relay.as_bytes()).to_bytes().to_vec()
+        identity.0.sign(relay.as_bytes()).to_vec()
     };
     wire_proto::ContactCard {
         version: 3,
@@ -65,7 +75,7 @@ fn contact_card(identity: &TestIdentity, prekey: Vec<u8>, relay: &str) -> Vec<u8
 
 fn introduction_payload(
     sender_byte: u8,
-    recipient_identity: [u8; 32],
+    recipient_identity: SigningPublicKey,
     recipient_prekey: Vec<u8>,
 ) -> Vec<u8> {
     let sender_identity = TestIdentity::new(sender_byte);

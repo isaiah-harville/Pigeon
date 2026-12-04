@@ -1,9 +1,9 @@
 use core::fmt;
 
 use super::GroupId;
-use crate::identity::GroupMemberKeys;
+use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
-const PROTOCOL_VERSION: u32 = 1;
+const PROTOCOL_VERSION: u32 = 2;
 const POLICY_VERSION: u32 = 2;
 const MIN_GROUP_MEMBERS: usize = 1;
 
@@ -24,14 +24,14 @@ pub struct PigeonGroupPolicy {
     protocol_version: u32,
     policy_version: u32,
     group_id: GroupId,
-    owner: [u8; 32],
-    admins: Vec<[u8; 32]>,
-    members: Vec<[u8; 32]>,
+    owner: SigningPublicKey,
+    admins: Vec<SigningPublicKey>,
+    members: Vec<SigningPublicKey>,
     member_keys: Vec<GroupMemberKeys>,
     name: String,
     relay_url: String,
     coordination_id: [u8; 32],
-    coordinator_public_key: [u8; 32],
+    coordinator_public_key: SigningPublicKey,
     mesh_enabled: bool,
     revision: u64,
     dissolved: bool,

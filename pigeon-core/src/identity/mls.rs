@@ -1,4 +1,3 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
 use openmls_traits::signatures::{Signer as OpenMlsSigner, SignerError};
@@ -6,6 +5,7 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 use tls_codec::{Deserialize, Serialize};
 
+use super::signing::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, Signature, SigningPublicKey};
 use super::{IdentityPurpose, SecureIdentity};
 use crate::Error;
 use crate::storage::TransactionalOpenMlsStorage;
@@ -24,7 +24,7 @@ pub(crate) struct PlatformMlsSigner<'a, I: SecureIdentity>(pub(crate) &'a I);
 impl<I: SecureIdentity> OpenMlsSigner for PlatformMlsSigner<'_, I> {
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
         self.0
-            .sign(IdentityPurpose::Mls, payload)
+            .sign_mls(payload)
             .map(|signature| signature.to_vec())
             .map_err(|_| SignerError::SigningError)
     }
@@ -38,15 +38,15 @@ impl<I: SecureIdentity> OpenMlsSigner for PlatformMlsSigner<'_, I> {
 pub struct MlsIdentityBinding {
     version: u32,
     ciphersuite: u16,
-    root_public_key: [u8; 32],
+    root_public_key: SigningPublicKey,
     mls_public_key: [u8; 32],
-    signature: [u8; 64],
+    signature: Signature,
 }
 
 impl MlsIdentityBinding {
     pub fn create(identity: &impl SecureIdentity) -> Result<Self, Error> {
         let root_public_key = identity.ensure_public_key(IdentityPurpose::Root)?;
-        let mls_public_key = identity.ensure_public_key(IdentityPurpose::Mls)?;
+        let mls_public_key = identity.ensure_mls_public_key()?;
         let message = binding_message(root_public_key, mls_public_key);
         let signature = identity.sign(IdentityPurpose::Root, &message)?;
         Ok(Self {
@@ -65,15 +65,13 @@ impl MlsIdentityBinding {
                 version: self.version,
             });
         }
-        let key = VerifyingKey::from_bytes(&self.root_public_key).map_err(|_| Error::InvalidKey)?;
-        key.verify_strict(
+        self.root_public_key.verify(
             &binding_message(self.root_public_key, self.mls_public_key),
-            &Signature::from_bytes(&self.signature),
+            &self.signature,
         )
-        .map_err(|_| Error::InvalidSignature)
     }
 
-    pub fn root_public_key(&self) -> [u8; 32] {
+    pub fn root_public_key(&self) -> SigningPublicKey {
         self.root_public_key
     }
 
@@ -89,7 +87,10 @@ impl MlsIdentityBinding {
     }
 
     pub(crate) fn decode_credential(bytes: &[u8]) -> Result<Self, Error> {
-        const ENCODED_BYTES: usize = 4 + 2 + 32 + 32 + 64;
+        const ROOT_START: usize = 4 + 2;
+        const MLS_START: usize = ROOT_START + SIGNING_PUBLIC_KEY_BYTES;
+        const SIGNATURE_START: usize = MLS_START + 32;
+        const ENCODED_BYTES: usize = SIGNATURE_START + SIGNATURE_BYTES;
         if bytes.len() != ENCODED_BYTES {
             return Err(Error::InvalidKey);
         }
@@ -99,23 +100,24 @@ impl MlsIdentityBinding {
         let binding = Self {
             version,
             ciphersuite,
-            root_public_key: bytes[6..38].try_into().map_err(|_| Error::InvalidKey)?,
-            mls_public_key: bytes[38..70].try_into().map_err(|_| Error::InvalidKey)?,
-            signature: bytes[70..134]
+            root_public_key: SigningPublicKey::from_bytes(&bytes[ROOT_START..MLS_START])?,
+            mls_public_key: bytes[MLS_START..SIGNATURE_START]
                 .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+                .map_err(|_| Error::InvalidKey)?,
+            signature: Signature::from_bytes(&bytes[SIGNATURE_START..])?,
         };
         binding.verify()?;
         Ok(binding)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut output = Vec::with_capacity(4 + 2 + 32 + 32 + 64);
+        let mut output =
+            Vec::with_capacity(4 + 2 + SIGNING_PUBLIC_KEY_BYTES + 32 + SIGNATURE_BYTES);
         output.extend_from_slice(&self.version.to_be_bytes());
         output.extend_from_slice(&self.ciphersuite.to_be_bytes());
-        output.extend_from_slice(&self.root_public_key);
+        output.extend_from_slice(self.root_public_key.as_bytes());
         output.extend_from_slice(&self.mls_public_key);
-        output.extend_from_slice(&self.signature);
+        output.extend_from_slice(self.signature.as_bytes());
         output
     }
 
@@ -133,13 +135,9 @@ impl MlsIdentityBinding {
         Ok(Self {
             version: binding.version,
             ciphersuite: u16::try_from(binding.ciphersuite).map_err(|_| Error::InvalidKey)?,
-            root_public_key: fixed(&binding.root_public_key, Error::InvalidKey)?,
+            root_public_key: SigningPublicKey::from_bytes(&binding.root_public_key)?,
             mls_public_key: fixed(&binding.mls_public_key, Error::InvalidKey)?,
-            signature: binding
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&binding.signature)?,
         })
     }
 }
@@ -147,16 +145,16 @@ impl MlsIdentityBinding {
 #[derive(Clone, Debug)]
 pub struct ReservedKeyPackage {
     binding: MlsIdentityBinding,
-    intended_consumer: [u8; 32],
+    intended_consumer: SigningPublicKey,
     tls_bytes: Vec<u8>,
     package_hash: [u8; 32],
-    reservation_signature: [u8; 64],
+    reservation_signature: Signature,
 }
 
 impl ReservedKeyPackage {
     pub fn issue(
         identity: &impl SecureIdentity,
-        intended_consumer: [u8; 32],
+        intended_consumer: SigningPublicKey,
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
         let binding = MlsIdentityBinding::create(identity)?;
@@ -189,7 +187,7 @@ impl ReservedKeyPackage {
         })
     }
 
-    pub fn verify_for(&self, consumer: [u8; 32]) -> Result<(), Error> {
+    pub fn verify_for(&self, consumer: SigningPublicKey) -> Result<(), Error> {
         if consumer != self.intended_consumer {
             return Err(Error::InvalidSignature);
         }
@@ -197,13 +195,10 @@ impl ReservedKeyPackage {
         if <[u8; 32]>::from(Sha256::digest(&self.tls_bytes)) != self.package_hash {
             return Err(Error::InvalidSignature);
         }
-        let root = VerifyingKey::from_bytes(&self.binding.root_public_key)
-            .map_err(|_| Error::InvalidKey)?;
-        root.verify_strict(
+        self.binding.root_public_key.verify(
             &reservation_message(self.intended_consumer, self.package_hash),
-            &Signature::from_bytes(&self.reservation_signature),
-        )
-        .map_err(|_| Error::InvalidSignature)?;
+            &self.reservation_signature,
+        )?;
 
         let key_package = KeyPackageIn::tls_deserialize_exact(&self.tls_bytes)
             .map_err(|_| Error::Serialization)?;
@@ -227,7 +222,7 @@ impl ReservedKeyPackage {
         &self.tls_bytes
     }
 
-    pub(crate) fn issuer(&self) -> [u8; 32] {
+    pub(crate) fn issuer(&self) -> SigningPublicKey {
         self.binding.root_public_key
     }
 
@@ -264,14 +259,10 @@ impl ReservedKeyPackage {
         )?;
         Ok(Self {
             binding: MlsIdentityBinding::from_proto(package.binding.ok_or(Error::Serialization)?)?,
-            intended_consumer: fixed(&package.intended_consumer, Error::InvalidKey)?,
+            intended_consumer: SigningPublicKey::from_bytes(&package.intended_consumer)?,
             tls_bytes: package.key_package,
             package_hash: fixed(&package.package_hash, Error::InvalidKey)?,
-            reservation_signature: package
-                .reservation_signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            reservation_signature: Signature::from_bytes(&package.reservation_signature)?,
         })
     }
 }
@@ -284,7 +275,7 @@ pub struct KeyPackagePool {
 impl KeyPackagePool {
     pub fn insert_for(
         &mut self,
-        local_consumer: [u8; 32],
+        local_consumer: SigningPublicKey,
         package: ReservedKeyPackage,
     ) -> Result<(), Error> {
         package.verify_for(local_consumer)?;
@@ -301,8 +292,8 @@ impl KeyPackagePool {
 
     pub fn consume(
         &mut self,
-        issuer: [u8; 32],
-        consumer: [u8; 32],
+        issuer: SigningPublicKey,
+        consumer: SigningPublicKey,
     ) -> Result<ReservedKeyPackage, Error> {
         let (package, consumed) = self
             .entries
@@ -319,18 +310,18 @@ impl KeyPackagePool {
     }
 }
 
-fn binding_message(root: [u8; 32], mls: [u8; 32]) -> Vec<u8> {
+fn binding_message(root: SigningPublicKey, mls: [u8; 32]) -> Vec<u8> {
     let mut message = BINDING_DOMAIN.to_vec();
     message.extend_from_slice(&BINDING_VERSION.to_be_bytes());
     message.extend_from_slice(&CIPHERSUITE_ID.to_be_bytes());
-    message.extend_from_slice(&root);
+    message.extend_from_slice(root.as_bytes());
     message.extend_from_slice(&mls);
     message
 }
 
-fn reservation_message(consumer: [u8; 32], package_hash: [u8; 32]) -> Vec<u8> {
+fn reservation_message(consumer: SigningPublicKey, package_hash: [u8; 32]) -> Vec<u8> {
     let mut message = RESERVATION_DOMAIN.to_vec();
-    message.extend_from_slice(&consumer);
+    message.extend_from_slice(consumer.as_bytes());
     message.extend_from_slice(&package_hash);
     message
 }

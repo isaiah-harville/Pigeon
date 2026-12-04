@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use super::{GroupId, GroupMessageId};
 use crate::Error;
+use crate::identity::SigningPublicKey;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GroupDeliveryState {
@@ -16,9 +17,9 @@ pub struct DeliveryLedger {
     group_id: GroupId,
     message_id: GroupMessageId,
     epoch: u64,
-    original_sender: [u8; 32],
-    intended: BTreeSet<[u8; 32]>,
-    acknowledged: BTreeSet<[u8; 32]>,
+    original_sender: SigningPublicKey,
+    intended: BTreeSet<SigningPublicKey>,
+    acknowledged: BTreeSet<SigningPublicKey>,
     sent: bool,
 }
 
@@ -27,8 +28,8 @@ impl DeliveryLedger {
         group_id: GroupId,
         message_id: GroupMessageId,
         epoch: u64,
-        original_sender: [u8; 32],
-        intended: Vec<[u8; 32]>,
+        original_sender: SigningPublicKey,
+        intended: Vec<SigningPublicKey>,
     ) -> Result<Self, Error> {
         let intended: BTreeSet<_> = intended.into_iter().collect();
         if intended.is_empty() || intended.contains(&original_sender) {
@@ -67,8 +68,8 @@ impl DeliveryLedger {
 
     pub fn acknowledge(
         &mut self,
-        authenticated_sender: [u8; 32],
-        claimed_original_sender: [u8; 32],
+        authenticated_sender: SigningPublicKey,
+        claimed_original_sender: SigningPublicKey,
         claimed_message_id: GroupMessageId,
     ) -> Result<bool, Error> {
         if claimed_original_sender != self.original_sender

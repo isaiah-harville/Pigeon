@@ -44,33 +44,41 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
             }
         }
         proto::client_command::Body::RevokeGroupInvite(value) => {
-            check_exact_group_id(&value.inbox_address)?
+            check_exact_identity(&value.inbox_address)?
         }
         proto::client_command::Body::StartGroupInviteJoin(value) => {
-            check_bytes(value.ticket.len(), 4096, "invite ticket bytes")?;
+            check_bytes(
+                value.ticket.len(),
+                MAX_GROUP_INVITE_TICKET_BYTES,
+                "invite ticket bytes",
+            )?;
             if value.now_ms < 0 {
                 return Err(Error::MalformedBundle);
             }
         }
         proto::client_command::Body::ApplyGroupInviteInboxEnvelope(value) => {
-            check_exact_group_id(&value.inbox_address)?;
-            check_bytes(value.ciphertext.len(), 16 * 1024, "invite ciphertext bytes")?;
+            check_exact_identity(&value.inbox_address)?;
+            check_bytes(
+                value.ciphertext.len(),
+                MAX_GROUP_INVITE_CIPHERTEXT_BYTES,
+                "invite ciphertext bytes",
+            )?;
             if value.now_ms < 0 {
                 return Err(Error::MalformedBundle);
             }
         }
         proto::client_command::Body::DecideGroupInviteRequest(value) => {
-            check_exact_group_id(&value.inbox_address)?;
+            check_exact_identity(&value.inbox_address)?;
             check_exact_group_id(&value.request_id)?;
             if value.now_ms < 0 {
                 return Err(Error::MalformedBundle);
             }
         }
         proto::client_command::Body::ApplyGroupInviteReply(value) => {
-            check_exact_group_id(&value.reply_address)?;
+            check_exact_identity(&value.reply_address)?;
             check_bytes(
                 value.ciphertext.len(),
-                16 * 1024,
+                MAX_GROUP_INVITE_REPLY_BYTES,
                 "invite reply ciphertext bytes",
             )?;
             if value.now_ms < 0 {
@@ -186,7 +194,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
         proto::client_command::Body::ConfirmGroupRelayAuthorization(confirmation) => {
             check_exact_group_id(&confirmation.group_id)?;
-            if confirmation.capability_id.len() != IDENTITY_KEY_BYTES {
+            if confirmation.capability_id.len() != 32 {
                 return Err(Error::InvalidKey);
             }
         }
@@ -207,7 +215,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 MAX_RELAY_URL_BYTES,
                 "replacement relay url",
             )?;
-            if recovery.replacement_coordination_id.len() != IDENTITY_KEY_BYTES
+            if recovery.replacement_coordination_id.len() != 32
                 || recovery.replacement_coordinator_public_key.len() != IDENTITY_KEY_BYTES
             {
                 return Err(Error::InvalidKey);
@@ -331,6 +339,14 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
     }
     Ok(())
+}
+
+fn check_exact_identity(bytes: &[u8]) -> Result<(), Error> {
+    if bytes.len() == IDENTITY_KEY_BYTES {
+        Ok(())
+    } else {
+        Err(Error::MalformedBundle)
+    }
 }
 
 fn check_exact_group_id(bytes: &[u8]) -> Result<(), Error> {

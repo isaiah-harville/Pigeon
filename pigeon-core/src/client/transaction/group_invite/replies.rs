@@ -7,9 +7,10 @@ use crate::group::{GroupId, PigeonGroupPolicy};
 use crate::identity::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReplyInbox,
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, IdentityPurpose, SecureIdentity,
+    Signature, SigningPublicKey,
 };
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::proto;
+use crate::wire::{IDENTITY_KEY_BYTES, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_flush_public_group_invites(
@@ -179,7 +180,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .map(|stored| {
                 let ticket = GroupInviteTicket::decode(&stored.ticket)?;
-                let address = if stored.reply_address.len() == 32 {
+                let address = if stored.reply_address.len() == IDENTITY_KEY_BYTES {
                     stored.reply_address.clone()
                 } else {
                     GroupInviteReplyInbox::import_state(&stored.reply_inbox_state, &ticket)?
@@ -200,7 +201,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         address: &[u8],
         nonce: &[u8],
-    ) -> Result<[u8; 64], Error> {
+    ) -> Result<Signature, Error> {
         for stored in &self.state.group_invites {
             let ticket = GroupInviteTicket::decode(&stored.ticket)?;
             if ticket.inbox_address().as_slice() == address {
@@ -281,7 +282,7 @@ pub(super) fn invite_outbound(
     suffix: &str,
     kind: proto::OutboundKind,
     ticket: &GroupInviteTicket,
-    destination: [u8; 32],
+    destination: SigningPublicKey,
     payload: Vec<u8>,
 ) -> OutboundItem {
     let mut hasher = Sha256::new();

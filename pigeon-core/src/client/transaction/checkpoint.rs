@@ -3,10 +3,12 @@ use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::group::{CoordinatorChain, GroupEngine, GroupId};
+use crate::identity::SigningPublicKey;
 use crate::storage::{SealedCheckpoint, StorageError};
 use crate::wire::{
-    MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES,
-    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, PROTOCOL_VERSION, proto,
+    IDENTITY_KEY_BYTES, MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_INVITE_INTENT_BYTES,
+    MAX_GROUP_INVITE_TICKET_BYTES, MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES,
+    MAX_PENDING_OUTBOUND_ENTRIES, MAX_STABLE_ID_BYTES, PROTOCOL_VERSION, check_version, proto,
 };
 
 pub(super) fn encode_message_id(bytes: &[u8; 16]) -> String {
@@ -79,8 +81,8 @@ pub(super) fn find_stored_group(
 pub(super) fn apply_delivery_acknowledgement(
     candidate: &mut proto::ClientCheckpoint,
     group_id: GroupId,
-    authenticated_sender: [u8; 32],
-    original_sender: [u8; 32],
+    authenticated_sender: SigningPublicKey,
+    original_sender: SigningPublicKey,
     message_id: crate::GroupMessageId,
 ) -> Result<Option<(proto::GroupDeliveryState, u32, u32)>, Error> {
     let ledger = candidate
@@ -142,8 +144,8 @@ pub(super) fn decode_checkpoint(
     }
     let state = proto::ClientCheckpoint::decode(checkpoint.bytes.as_slice())
         .map_err(|_| Error::Persistence(StorageError::Corrupt))?;
-    if state.version != PROTOCOL_VERSION
-        || state.generation != checkpoint.generation
+    check_version("client checkpoint", state.version, PROTOCOL_VERSION)?;
+    if state.generation != checkpoint.generation
         || state.applied_command_ids.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
             .applied_command_ids
@@ -160,7 +162,8 @@ pub(super) fn decode_checkpoint(
         || state.processed_group_messages.iter().any(|processed| {
             processed.group_id.len() != 32
                 || processed.message_id.len() != 16
-                || !(processed.sender_identity.is_empty() || processed.sender_identity.len() == 32)
+                || !(processed.sender_identity.is_empty()
+                    || processed.sender_identity.len() == IDENTITY_KEY_BYTES)
                 || !(processed.ciphertext_hash.is_empty() || processed.ciphertext_hash.len() == 32)
         })
         || state.delivery_ledgers.len() > MAX_PENDING_OUTBOUND_ENTRIES
@@ -174,7 +177,7 @@ pub(super) fn decode_checkpoint(
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32
-                || pending.original_sender_identity.len() != 32
+                || pending.original_sender_identity.len() != IDENTITY_KEY_BYTES
                 || pending.message_id.len() != 16
         })
         || state.pending_group_leaves.len() > MAX_PENDING_OUTBOUND_ENTRIES
@@ -182,23 +185,25 @@ pub(super) fn decode_checkpoint(
         || state.group_invite_joins.len() > 64
         || state.group_invites.iter().any(|invite| {
             invite.ticket.is_empty()
-                || invite.ticket.len() > 4096
+                || invite.ticket.len() > MAX_GROUP_INVITE_TICKET_BYTES
                 || invite.inbox_state.is_empty()
                 || invite.inbox_state.len() > 256 * 1024
                 || invite.requests.len() > 128
                 || invite.requests.iter().any(|request| {
                     request.intent.is_empty()
-                        || request.intent.len() > 512
+                        || request.intent.len() > MAX_GROUP_INVITE_INTENT_BYTES
                         || proto::GroupInviteProgress::try_from(request.progress).is_err()
                 })
         })
         || state.group_invite_joins.iter().any(|join| {
             join.ticket.is_empty()
-                || join.ticket.len() > 4096
+                || join.ticket.len() > MAX_GROUP_INVITE_TICKET_BYTES
                 || join.request_id.len() != 32
-                || (join.reply_inbox_state.is_empty() && join.reply_address.len() != 32)
+                || (join.reply_inbox_state.is_empty()
+                    && join.reply_address.len() != IDENTITY_KEY_BYTES)
                 || join.reply_inbox_state.len() > 64 * 1024
-                || !(join.reply_address.is_empty() || join.reply_address.len() == 32)
+                || !(join.reply_address.is_empty()
+                    || join.reply_address.len() == IDENTITY_KEY_BYTES)
                 || (join.reply_inbox_state.is_empty()
                     && matches!(
                         proto::GroupInviteProgress::try_from(join.progress),
