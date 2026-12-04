@@ -82,7 +82,7 @@ impl GroupRelayControl {
         next_epoch: u64,
         event: &PolicyEvent,
     ) -> Result<Option<Self>, super::PolicyError> {
-        prior.relay_capability_delta(next, event)?;
+        prior.validate_event(next, event)?;
         let kind = if next.dissolved() {
             GroupRelayControlKind::RevokeAll
         } else {

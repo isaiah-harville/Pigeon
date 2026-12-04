@@ -3,7 +3,7 @@ use prost::Message;
 use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::checkpoint::{consume_key_packages, find_stored_group};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PendingMutation,
@@ -183,41 +183,53 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::InvalidSignature);
         }
         candidate.pending_group_additions.remove(addition_index);
-        self.stage_group_addition(command_id, &stored, policy, material, candidate, output)?;
+        let staged =
+            self.build_group_addition(&stored, policy, candidate, vec![material.clone()])?;
+        self.stage_group_addition(command_id, &stored, staged, candidate, output)?;
         Ok(true)
     }
 
-    /// Stages the commit that adds `material`'s member and submits it to the
-    /// coordinator. The Welcome is released when the commit is canonical.
+    /// Builds the commit that adds every member in `materials` from the
+    /// checkpoint's MLS state, without changing the checkpoint.
+    pub(in crate::client::transaction) fn build_group_addition(
+        &self,
+        stored: &proto::StoredGroup,
+        policy: PigeonGroupPolicy,
+        candidate: &proto::ClientCheckpoint,
+        materials: Vec<GroupJoinMaterial>,
+    ) -> Result<StagedAddition, Error> {
+        let mut mls_storage =
+            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
+        let pending =
+            engine.stage_add_members(&self.identity, &mut mls_storage, materials.clone())?;
+        Ok(StagedAddition {
+            openmls_checkpoint: mls_storage.export_checkpoint()?,
+            pending,
+            materials,
+        })
+    }
+
+    /// Records a built addition and submits its commit to the coordinator.
+    /// The Welcome is kept until the commit is canonical.
     pub(in crate::client::transaction) fn stage_group_addition(
         &self,
         command_id: &str,
         stored: &proto::StoredGroup,
-        policy: PigeonGroupPolicy,
-        material: &GroupJoinMaterial,
+        staged: StagedAddition,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
-        let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
-        let pending = engine.stage_candidate(
-            &self.identity,
-            &mut mls_storage,
-            GroupAction::Add {
-                actor,
-                member_keys: Box::new(material.member_keys()),
-            },
-            Some(material.clone()),
-        )?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        if candidate.consumed_key_package_hashes.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
-            candidate.consumed_key_package_hashes.remove(0);
-        }
-        candidate
-            .consumed_key_package_hashes
-            .push(material.package_hash().to_vec());
+        let StagedAddition {
+            openmls_checkpoint,
+            pending,
+            materials,
+        } = staged;
+        candidate.openmls_checkpoint = openmls_checkpoint;
+        consume_key_packages(
+            candidate,
+            materials.iter().map(|material| material.package_hash()),
+        );
         let coordinator_candidate =
             GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
         candidate
@@ -227,13 +239,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 stored.epoch,
                 &pending,
                 pending.welcome().ok_or(Error::Serialization)?.to_vec(),
-                material.member_identity().to_vec(),
+                materials
+                    .iter()
+                    .map(|material| material.member_identity().to_vec())
+                    .collect(),
                 coordinator_candidate.clone(),
             ));
         output.outbound.push(coordinator_submission(
             command_id,
             stored,
-            engine.policy().coordination_id(),
+            pending.next_policy().coordination_id(),
             coordinator_candidate,
         ));
         Ok(())
@@ -317,7 +332,7 @@ pub(super) fn pending_group_mutation(
     base_epoch: u64,
     pending: &PendingMutation,
     welcome: Vec<u8>,
-    welcome_destination: Vec<u8>,
+    welcome_destinations: Vec<Vec<u8>>,
     coordinator_candidate: Vec<u8>,
 ) -> proto::PendingGroupMutation {
     proto::PendingGroupMutation {
@@ -327,13 +342,14 @@ pub(super) fn pending_group_mutation(
         next_policy: pending.next_policy().encode(),
         event_kind: event_kind(pending.event().kind) as i32,
         actor_identity: pending.event().actor.to_vec(),
-        subject_identity: pending
+        subject_identities: pending
             .event()
-            .subject
+            .subjects
+            .iter()
             .map(|subject| subject.to_vec())
-            .unwrap_or_default(),
+            .collect(),
         welcome,
-        welcome_destination,
+        welcome_destinations,
         coordinator_candidate,
     }
 }
@@ -437,17 +453,18 @@ pub(super) fn decode_event(
             .as_slice()
             .try_into()
             .map_err(|_| Error::InvalidKey)?,
-        subject: if pending.subject_identity.is_empty() {
-            None
-        } else {
-            Some(
-                pending
-                    .subject_identity
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)?,
-            )
-        },
+        subjects: pending
+            .subject_identities
+            .iter()
+            .map(|subject| subject.as_slice().try_into().map_err(|_| Error::InvalidKey))
+            .collect::<Result<_, _>>()?,
         revision,
     })
+}
+
+/// A commit that adds members, built but not yet recorded in the checkpoint.
+pub(in crate::client::transaction) struct StagedAddition {
+    openmls_checkpoint: Vec<u8>,
+    pub(in crate::client::transaction) pending: PendingMutation,
+    materials: Vec<GroupJoinMaterial>,
 }

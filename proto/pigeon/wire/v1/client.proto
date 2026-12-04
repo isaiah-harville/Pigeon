@@ -334,8 +334,8 @@ message GroupState {
   // True while this client is waiting for an admin to commit its authenticated
   // leave proposal. This is durable so hosts do not invent lifecycle state.
   bool local_leave_pending = 16;
-  // Invitees the creator still adds one commit at a time after creating the
-  // group. Empty on every other client.
+  // Invitees the creator still adds, in batches, after creating the group.
+  // Empty on every other client.
   repeated bytes pending_invitee_identities = 17;
 }
 
@@ -369,6 +369,7 @@ message ClientCheckpoint {
   repeated RetiredPairwisePeer retired_pairwise_peers = 28;
   // Member ids of blocked contacts, oldest first.
   repeated bytes blocked_pairwise_members = 29;
+  repeated PendingGroupWelcome pending_group_welcomes = 30;
 }
 
 message StoredGroupInvite {
@@ -450,8 +451,10 @@ message PendingGroupMutation {
   bytes next_policy = 4;
   GroupPolicyChangeKind event_kind = 5;
   bytes actor_identity = 6;
-  bytes subject_identity = 7;
+  // Sorted. Several only when the commit adds members.
+  repeated bytes subject_identities = 7;
+  // One Welcome for every member the commit adds.
   bytes welcome = 8;
-  bytes welcome_destination = 9;
+  repeated bytes welcome_destinations = 9;
   bytes coordinator_candidate = 10;
 }

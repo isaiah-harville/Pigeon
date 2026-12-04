@@ -14,7 +14,7 @@ use crate::group::{
 };
 use crate::identity::{
     CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MemberId, MlsIdentityBinding, MlsLeafBinding,
-    PlatformMlsSigner, SecureIdentity, leaf_capabilities, require_ciphersuite,
+    PlatformMlsSigner, SecureIdentity, SigningPublicKey, leaf_capabilities, require_ciphersuite,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
@@ -46,7 +46,7 @@ impl GroupEngine {
         next_policy: PigeonGroupPolicy,
         event: PolicyEvent,
     ) -> Result<Self, Error> {
-        policy.relay_capability_delta(&next_policy, &event)?;
+        policy.validate_event(&next_policy, &event)?;
         let mut engine = Self::restore(storage, policy, expected_epoch)?;
         engine.pending = Some(PendingMutation {
             commit,
@@ -295,18 +295,54 @@ impl GroupEngine {
         })
     }
 
+    /// Stages one commit that adds every member in `materials`, with one
+    /// Welcome for all of them. The policy refuses the whole batch if any
+    /// member cannot be added.
+    pub fn stage_add_members<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        materials: Vec<GroupJoinMaterial>,
+    ) -> Result<PendingMutation, Error> {
+        let actor = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
+        let mut member_keys = Vec::with_capacity(materials.len());
+        let mut key_packages = Vec::with_capacity(materials.len());
+        for material in materials {
+            key_packages.push(admit_member(&self.policy, actor, &material)?);
+            member_keys.push(material.member_keys());
+        }
+        self.stage_commit(
+            identity,
+            storage,
+            GroupAction::Add { actor, member_keys },
+            key_packages,
+        )
+    }
+
     pub fn stage_candidate<I: SecureIdentity>(
         &mut self,
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
         action: GroupAction,
-        join_material: Option<GroupJoinMaterial>,
+    ) -> Result<PendingMutation, Error> {
+        match action {
+            GroupAction::Add { .. } => Err(Error::Mls("adding members requires join material")),
+            GroupAction::Leave { .. } => {
+                Err(Error::Mls("leave requires a signed self-remove proposal"))
+            }
+            action => self.stage_commit(identity, storage, action, Vec::new()),
+        }
+    }
+
+    fn stage_commit<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        action: GroupAction,
+        key_packages: Vec<KeyPackage>,
     ) -> Result<PendingMutation, Error> {
         if self.pending.is_some() {
             return Err(Error::Mls("candidate already pending"));
-        }
-        if matches!(action, GroupAction::Leave { .. }) {
-            return Err(Error::Mls("leave requires a signed self-remove proposal"));
         }
         let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         if action_actor(&action) != local_root {
@@ -316,40 +352,15 @@ impl GroupEngine {
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        let (add, remove) = match &action {
-            GroupAction::Add { actor, member_keys } => {
-                let material = join_material.ok_or(Error::InvalidKey)?;
-                material.verify_for_requester(
-                    *actor,
-                    self.policy.owner(),
-                    self.group_id,
-                    self.policy.coordination_id(),
-                )?;
-                if material.member_keys() != **member_keys {
-                    return Err(Error::InvalidSignature);
-                }
-                (Some(material.key_package().validated_key_package()?), None)
-            }
-            GroupAction::Remove { subject, .. } | GroupAction::Leave { actor: subject, .. } => {
-                if join_material.is_some() {
-                    return Err(Error::InvalidKey);
-                }
-                (None, Some(member_index(&group, *subject)?))
-            }
-            _ => {
-                if join_material.is_some() {
-                    return Err(Error::InvalidKey);
-                }
-                (None, None)
-            }
+        let remove = match &action {
+            GroupAction::Remove { subject, .. } => Some(member_index(&group, *subject)?),
+            _ => None,
         };
         let mut builder = group
             .commit_builder()
             .propose_group_context_extensions(policy_extensions(&candidate)?)
-            .map_err(|_| Error::Mls("propose policy extension"))?;
-        if let Some(package) = add {
-            builder = builder.propose_adds([package]);
-        }
+            .map_err(|_| Error::Mls("propose policy extension"))?
+            .propose_adds(key_packages);
         if let Some(index) = remove {
             builder = builder.propose_removals([index]);
         }
@@ -378,4 +389,24 @@ impl GroupEngine {
         self.pending = Some(pending.clone());
         Ok(pending)
     }
+}
+
+/// Checks one member's join material the way a batch addition does: it is
+/// bound to this group and to `actor`, its KeyPackage is valid, and the
+/// member is not in the group yet.
+pub(crate) fn admit_member(
+    policy: &PigeonGroupPolicy,
+    actor: SigningPublicKey,
+    material: &GroupJoinMaterial,
+) -> Result<KeyPackage, Error> {
+    material.verify_for_requester(
+        actor,
+        policy.owner(),
+        policy.group_id(),
+        policy.coordination_id(),
+    )?;
+    if policy.members().contains(&material.member_identity()) {
+        return Err(Error::GroupPolicy(crate::group::PolicyError::InvalidRoster));
+    }
+    material.key_package().validated_key_package()
 }

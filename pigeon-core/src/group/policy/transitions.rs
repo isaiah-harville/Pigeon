@@ -1,46 +1,46 @@
 use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_normalization::UnicodeNormalization;
 
-use super::{
-    MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError,
-    RelayCapabilityDelta,
-};
+use super::{MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError};
 use crate::group::{GroupAction, PolicyEvent, PolicyEventKind};
 use crate::identity::{GroupMemberKeys, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, proto};
 
 impl PigeonGroupPolicy {
-    pub(crate) fn relay_capability_delta(
+    /// Checks that `event` is the event of the transition from `self` to
+    /// `next`.
+    pub(crate) fn validate_event(
         &self,
         next: &Self,
         event: &PolicyEvent,
-    ) -> Result<Option<(RelayCapabilityDelta, SigningPublicKey)>, PolicyError> {
+    ) -> Result<(), PolicyError> {
         if self.group_id != next.group_id
             || self.coordination_id != next.coordination_id
             || event.revision != next.revision
         {
             return Err(PolicyError::UnexpectedTransition);
         }
+        let subject = || match event.subjects.as_slice() {
+            [subject] => Ok(*subject),
+            _ => Err(PolicyError::UnexpectedTransition),
+        };
+        let actor = event.actor;
         let action = match event.kind {
-            PolicyEventKind::MemberAdded => {
-                let subject = event.subject.ok_or(PolicyError::UnexpectedTransition)?;
-                let member_keys = next
-                    .member_keys
+            PolicyEventKind::MemberAdded => GroupAction::Add {
+                actor,
+                member_keys: event
+                    .subjects
                     .iter()
-                    .find(|keys| keys.member_identity() == subject)
-                    .cloned()
-                    .ok_or(PolicyError::UnexpectedTransition)?;
-                GroupAction::Add {
-                    actor: event.actor,
-                    member_keys: Box::new(member_keys),
-                }
-            }
+                    .map(|subject| next.keys_of(subject).cloned())
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or(PolicyError::UnexpectedTransition)?,
+            },
             PolicyEventKind::MemberRemoved => GroupAction::Remove {
-                actor: event.actor,
-                subject: event.subject.ok_or(PolicyError::UnexpectedTransition)?,
+                actor,
+                subject: subject()?,
             },
             PolicyEventKind::MemberLeft => {
-                let departing = event.subject.ok_or(PolicyError::UnexpectedTransition)?;
+                let departing = subject()?;
                 let committer = next
                     .admins
                     .iter()
@@ -53,54 +53,32 @@ impl PigeonGroupPolicy {
                 }
             }
             PolicyEventKind::AdminPromoted => GroupAction::Promote {
-                actor: event.actor,
-                subject: event.subject.ok_or(PolicyError::UnexpectedTransition)?,
+                actor,
+                subject: subject()?,
             },
             PolicyEventKind::AdminDemoted => GroupAction::Demote {
-                actor: event.actor,
-                subject: event.subject.ok_or(PolicyError::UnexpectedTransition)?,
+                actor,
+                subject: subject()?,
             },
             PolicyEventKind::NameChanged => GroupAction::Rename {
-                actor: event.actor,
+                actor,
                 name: next.name.clone(),
             },
             PolicyEventKind::MeshChanged => GroupAction::SetMesh {
-                actor: event.actor,
+                actor,
                 enabled: next.mesh_enabled,
             },
             PolicyEventKind::RelayChanged => GroupAction::SetRelay {
-                actor: event.actor,
+                actor,
                 relay_url: next.relay_url.clone(),
             },
-            PolicyEventKind::Dissolved => GroupAction::Dissolve { actor: event.actor },
+            PolicyEventKind::Dissolved => GroupAction::Dissolve { actor },
         };
         let (expected, expected_event) = self.apply(&action)?;
         if expected != *next || expected_event != *event {
             return Err(PolicyError::UnexpectedTransition);
         }
-        match event.kind {
-            PolicyEventKind::MemberAdded => Ok(Some((
-                RelayCapabilityDelta::Grant,
-                next.member_capability_key(event.subject.ok_or(PolicyError::UnexpectedTransition)?)
-                    .ok_or(PolicyError::UnexpectedTransition)?,
-            ))),
-            PolicyEventKind::MemberRemoved | PolicyEventKind::MemberLeft => Ok(Some((
-                RelayCapabilityDelta::Revoke,
-                self.member_capability_key(event.subject.ok_or(PolicyError::UnexpectedTransition)?)
-                    .ok_or(PolicyError::UnexpectedTransition)?,
-            ))),
-            PolicyEventKind::AdminPromoted => Ok(Some((
-                RelayCapabilityDelta::PromoteAdmin,
-                next.member_capability_key(event.subject.ok_or(PolicyError::UnexpectedTransition)?)
-                    .ok_or(PolicyError::UnexpectedTransition)?,
-            ))),
-            PolicyEventKind::AdminDemoted => Ok(Some((
-                RelayCapabilityDelta::DemoteAdmin,
-                next.member_capability_key(event.subject.ok_or(PolicyError::UnexpectedTransition)?)
-                    .ok_or(PolicyError::UnexpectedTransition)?,
-            ))),
-            _ => Ok(None),
-        }
+        Ok(())
     }
 
     pub(crate) fn can_invite(
@@ -208,6 +186,13 @@ impl PigeonGroupPolicy {
     fn has_admin(&self, identity: &SigningPublicKey) -> bool {
         self.admins.binary_search(identity).is_ok()
     }
+
+    pub(super) fn keys_of(&self, identity: &SigningPublicKey) -> Option<&GroupMemberKeys> {
+        self.member_keys
+            .binary_search_by_key(identity, GroupMemberKeys::member_identity)
+            .ok()
+            .map(|index| &self.member_keys[index])
+    }
 }
 
 pub fn validate_transition(
@@ -242,22 +227,33 @@ pub(super) fn transition_body(
     }
     prior.validate_invariants()?;
     let mut next = prior.clone();
-    let (kind, actor, subject) = match action {
+    let (kind, actor, subjects) = match action {
         GroupAction::Add { actor, member_keys } => {
             prior.require_admin(actor)?;
-            let subject = member_keys.member_identity();
-            if next.members.len() >= MAX_GROUP_MEMBERS || next.has_member(&subject) {
+            if member_keys.is_empty() {
                 return Err(PolicyError::InvalidRoster);
             }
-            member_keys
-                .verify(prior.owner, prior.group_id)
-                .map_err(|_| PolicyError::InvalidRoster)?;
-            next.members.push(subject);
-            next.members.sort_unstable();
-            next.member_keys.push((**member_keys).clone());
+            for keys in member_keys {
+                if prior.has_member(&keys.member_identity()) {
+                    return Err(PolicyError::InvalidRoster);
+                }
+                keys.verify(prior.owner, prior.group_id)
+                    .map_err(|_| PolicyError::InvalidRoster)?;
+            }
+            next.member_keys.extend(member_keys.iter().cloned());
             next.member_keys
                 .sort_unstable_by_key(GroupMemberKeys::member_identity);
-            (PolicyEventKind::MemberAdded, *actor, Some(subject))
+            next.members = next
+                .member_keys
+                .iter()
+                .map(GroupMemberKeys::member_identity)
+                .collect();
+            let mut subjects: Vec<_> = member_keys
+                .iter()
+                .map(GroupMemberKeys::member_identity)
+                .collect();
+            subjects.sort_unstable();
+            (PolicyEventKind::MemberAdded, *actor, subjects)
         }
         GroupAction::Remove { actor, subject } => {
             prior.require_admin(actor)?;
@@ -268,7 +264,7 @@ pub(super) fn transition_body(
             remove_identity(&mut next.members, subject);
             remove_identity(&mut next.admins, subject);
             remove_member_keys(&mut next.member_keys, subject);
-            (PolicyEventKind::MemberRemoved, *actor, Some(*subject))
+            (PolicyEventKind::MemberRemoved, *actor, vec![*subject])
         }
         GroupAction::Leave { actor, committer } => {
             if *actor == prior.owner
@@ -282,7 +278,7 @@ pub(super) fn transition_body(
             remove_identity(&mut next.members, actor);
             remove_identity(&mut next.admins, actor);
             remove_member_keys(&mut next.member_keys, actor);
-            (PolicyEventKind::MemberLeft, *actor, Some(*actor))
+            (PolicyEventKind::MemberLeft, *actor, vec![*actor])
         }
         GroupAction::Promote { actor, subject } => {
             prior.require_admin(actor)?;
@@ -291,7 +287,7 @@ pub(super) fn transition_body(
             }
             next.admins.push(*subject);
             next.admins.sort_unstable();
-            (PolicyEventKind::AdminPromoted, *actor, Some(*subject))
+            (PolicyEventKind::AdminPromoted, *actor, vec![*subject])
         }
         GroupAction::Demote { actor, subject } => {
             prior.require_admin(actor)?;
@@ -299,7 +295,7 @@ pub(super) fn transition_body(
                 return Err(PolicyError::Unauthorized);
             }
             remove_identity(&mut next.admins, subject);
-            (PolicyEventKind::AdminDemoted, *actor, Some(*subject))
+            (PolicyEventKind::AdminDemoted, *actor, vec![*subject])
         }
         GroupAction::Rename { actor, name } => {
             prior.require_owner(actor)?;
@@ -307,7 +303,7 @@ pub(super) fn transition_body(
                 return Err(PolicyError::NoChange);
             }
             next.name = name.clone();
-            (PolicyEventKind::NameChanged, *actor, None)
+            (PolicyEventKind::NameChanged, *actor, Vec::new())
         }
         GroupAction::SetMesh { actor, enabled } => {
             prior.require_owner(actor)?;
@@ -315,7 +311,7 @@ pub(super) fn transition_body(
                 return Err(PolicyError::NoChange);
             }
             next.mesh_enabled = *enabled;
-            (PolicyEventKind::MeshChanged, *actor, None)
+            (PolicyEventKind::MeshChanged, *actor, Vec::new())
         }
         GroupAction::SetRelay { actor, relay_url } => {
             prior.require_owner(actor)?;
@@ -323,12 +319,12 @@ pub(super) fn transition_body(
                 return Err(PolicyError::NoChange);
             }
             next.relay_url = relay_url.clone();
-            (PolicyEventKind::RelayChanged, *actor, None)
+            (PolicyEventKind::RelayChanged, *actor, Vec::new())
         }
         GroupAction::Dissolve { actor } => {
             prior.require_owner(actor)?;
             next.dissolved = true;
-            (PolicyEventKind::Dissolved, *actor, None)
+            (PolicyEventKind::Dissolved, *actor, Vec::new())
         }
     };
     next.revision = prior
@@ -339,7 +335,7 @@ pub(super) fn transition_body(
     let event = PolicyEvent {
         kind,
         actor,
-        subject,
+        subjects,
         revision: next.revision,
     };
     Ok((next, event))

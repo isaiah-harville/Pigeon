@@ -6,6 +6,7 @@ mod group_invite;
 mod group_messaging;
 mod group_policy;
 mod group_recovery;
+mod group_welcome;
 mod pairwise;
 mod snapshot;
 

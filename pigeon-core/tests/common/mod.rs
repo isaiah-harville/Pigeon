@@ -124,7 +124,7 @@ pub struct EngineMember {
 impl EngineMember {
     pub fn stage(&mut self, action: pigeon_core::GroupAction) -> PendingMutation {
         self.group
-            .stage_candidate(&self.identity, &mut self.storage, action, None)
+            .stage_candidate(&self.identity, &mut self.storage, action)
             .unwrap()
     }
 

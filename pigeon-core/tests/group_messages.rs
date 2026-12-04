@@ -37,15 +37,7 @@ fn joiner_reads_join_epoch_but_not_prejoin_ciphertext() {
     );
     let add = alice
         .group
-        .stage_candidate(
-            &alice.identity,
-            &mut alice.storage,
-            GroupAction::Add {
-                actor: alice.identity.root_public(),
-                member_keys: Box::new(dave_material.member_keys()),
-            },
-            Some(dave_material),
-        )
+        .stage_add_members(&alice.identity, &mut alice.storage, vec![dave_material])
         .unwrap();
     for member in [&mut alice, &mut bob, &mut carol] {
         member.merge(add.commit());

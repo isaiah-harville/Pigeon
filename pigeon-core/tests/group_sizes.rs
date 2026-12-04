@@ -56,15 +56,7 @@ fn two_member_sizes() -> BTreeMap<&'static str, usize> {
     );
     let join_material = material.encode().len();
     let addition = group
-        .stage_candidate(
-            &owner,
-            &mut owner_storage,
-            GroupAction::Add {
-                actor: owner.root_public(),
-                member_keys: Box::new(material.member_keys()),
-            },
-            Some(material),
-        )
+        .stage_add_members(&owner, &mut owner_storage, vec![material])
         .unwrap();
     let mut sizes = BTreeMap::new();
     sizes.insert("KeyPackage (TLS)", key_package);
@@ -180,7 +172,6 @@ fn full_group() -> FullGroup {
                     actor: owner.root_public(),
                     name: format!("Flock {round}"),
                 },
-                None,
             )
             .unwrap();
         rename_commit = rename_commit.max(pending.commit().len());
