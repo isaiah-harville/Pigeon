@@ -60,7 +60,7 @@ pub async fn interactive(
     let pending = hub.pending_count();
     if pending > 0 {
         println!("Delivering {pending} queued item(s) before exit…");
-        flush_outbox(&hub).await;
+        flush_outbox(&hub).await?;
     }
     Ok(())
 }

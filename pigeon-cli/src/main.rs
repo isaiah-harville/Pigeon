@@ -176,7 +176,7 @@ async fn run(cli: Cli) -> Result<()> {
             let contact = engine.lock().unwrap().resolve(&contact)?;
             engine.lock().unwrap().accept(&contact)?;
             println!("Accepted {}.", contact.name);
-            flush_outbox(&hub).await;
+            flush_outbox(&hub).await?;
         }
         Command::Safety { contact, verified } => {
             let mut guard = engine.lock().unwrap();
@@ -203,7 +203,7 @@ async fn run(cli: Cli) -> Result<()> {
                 .unwrap()
                 .send_text(&contact, &message.join(" "))?;
             hub.kick();
-            flush_outbox(&hub).await;
+            flush_outbox(&hub).await?;
         }
         Command::History { contact } => {
             let guard = engine.lock().unwrap();

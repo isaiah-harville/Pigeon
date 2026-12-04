@@ -12,6 +12,8 @@ use pigeon_client::engine::Engine;
 use pigeon_client::relay::{Event, Hub};
 use pigeon_client::tls::ClientConfig;
 
+use crate::Result;
+
 pub fn start_session(
     engine: &Arc<Mutex<Engine>>,
     tls: &Arc<ClientConfig>,
@@ -33,17 +35,19 @@ pub fn start_hub(engine: &Arc<Mutex<Engine>>, tls: &Arc<ClientConfig>, receive: 
     hub
 }
 
-/// Waits (bounded) until every queued deposit has a relay receipt.
-pub async fn flush_outbox(hub: &Hub) {
+/// Waits (bounded) until every queued deposit has a relay receipt, and fails
+/// if any is still queued at the deadline.
+pub async fn flush_outbox(hub: &Hub) -> Result<()> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while hub.pending_count() > 0 {
         if tokio::time::Instant::now() > deadline {
-            eprintln!(
-                "Still queued after 30s; it stays sealed in your vault and goes out next time Pigeon runs."
+            return Err(
+                "still queued after 30s; it stays sealed in your vault and goes out next time Pigeon runs"
+                    .into(),
             );
-            return;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     println!("Delivered to the relay.");
+    Ok(())
 }
