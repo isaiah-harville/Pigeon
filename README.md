@@ -2,21 +2,14 @@
 
 Pigeon is an end-to-end encrypted mesh messaging framework for federated servers.
 
-Pigeon's goal is extreme privacy and security across multiple delivery methods.
-Peers can exchange messages locally over a Bluetooth Low Energy mesh and
-same-network Wi-Fi, or use federated zero-knowledge relays when they are out of
-local range. Messages are end-to-end encrypted regardless of how they travel; no
-transport, relay, or mesh hop can read them.
+Peers exchange messages over a Bluetooth Low Energy mesh and same-network
+Wi-Fi when they are nearby, and over federated zero-knowledge relays when they
+are not. Every transport carries the same end-to-end ciphertext, so no
+transport, relay, or mesh hop can read a message.
 
-The project is early-stage and pre-audit, but the main architecture is in
-place: on-device identity, QR and remote contact-link exchange, encrypted local
-storage, BLE mesh delivery, per-contact encrypted sessions, and the first relay
-transport all exist. The remaining work is mostly hardening, test depth,
-metadata reduction, and product polish.
-
-> **New here?** [**How Pigeon Works**](docs/HOW_IT_WORKS.md) is an illustrated,
-> plain-language walkthrough of the whole system — keys, trust, the handshake,
-> the ratchet, and every transport.
+The project is pre-release and has not been independently audited.
+[How Pigeon Works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
+trust, sessions, the ratchet, groups, and every transport.
 
 ## Clients
 
@@ -35,24 +28,18 @@ metadata reduction, and product polish.
 
 ## How devices reach each other
 
-Pigeon sends the *same* end-to-end-encrypted ciphertext over any available
-transport (they share one pluggable `Transport` abstraction and run
-concurrently):
+The transports run at the same time and carry the same ciphertext:
 
-- **Bluetooth LE mesh** — in-range, offline-capable local delivery with no
-  server involved.
-- **Local Wi-Fi** — same-network reach and higher bandwidth over Multipeer
-  Connectivity, offline-capable and serverless like the BLE mesh.
-- **Relay** — for peers who are out of local range and on
-  different networks (e.g. cellular). A self-hostable, zero-knowledge mailbox
-  forwards ciphertext addressed by public key. It **cannot read messages**, but
-  it does see connection metadata (who connects, when). On by default and
-  user-controllable; see the security
-  model for the trade-off.
-
-> Relays are an intentional federated transport option for remote delivery, not
-> a downgrade from the local mesh. They trade some connection metadata for reach;
-> message confidentiality and authenticity remain end-to-end.
+- **Bluetooth LE mesh.** Local delivery in range, with no server and no
+  internet connection.
+- **Local Wi-Fi.** Same-network delivery over Multipeer Connectivity, also
+  with no server.
+- **Relay.** Delivery to peers on other networks, such as cellular. A
+  self-hostable mailbox forwards ciphertext addressed by public key. It cannot
+  read messages, but it sees connection metadata such as who connects and when.
+  Relays are on by default and can be turned off. The
+  [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff, and [Host a Relay](docs/host-a-relay.md) shows how to
+  run one.
 
 ## Repository layout
 

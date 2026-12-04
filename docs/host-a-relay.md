@@ -5,20 +5,19 @@ blobs addressed by a recipient's public key so people can reach each other when
 they are out of Bluetooth/local range and on different networks.
 
 A relay **cannot read your messages**. It holds no keys, keeps no accounts, and
-never sees plaintext — confidentiality, authentication, forward secrecy, and the
-safety-number trust check are all enforced end-to-end by Pigeon clients, below
-this layer. Running one is how you avoid depending on someone else's server:
-relays are federated, and anyone can run their own.
+never sees plaintext. Pigeon clients enforce confidentiality, authentication,
+forward secrecy, and the safety-number check end to end. Relays are federated,
+so you can run your own instead of depending on someone else's server.
 
 !!! warning "Not audited"
     Pigeon is pre-release and has not been independently audited. A relay
     operator can see connection metadata (which keys connect, when, and roughly
-    how much traffic) and can drop or delay ciphertext — never read it.
+    how much traffic) and can drop or delay ciphertext, but cannot read it.
 
 ## What you need
 
-- A machine reachable from the internet — a $5 VPS, a homelab box behind a
-  tunnel, or any Kubernetes cluster.
+- A machine reachable from the internet, such as a small VPS, a homelab box
+  behind a tunnel, or a Kubernetes cluster.
 - Docker (or any OCI runtime).
 - A domain name and TLS. Pigeon clients connect over `wss://`, so you need a
   certificate; terminate TLS at a reverse proxy in front of the relay.
@@ -144,7 +143,7 @@ rotate the coordinator seed for an existing deployment: clients authenticate
 that key as part of group policy, so rotation requires explicit in-app recovery.
 
 `PIGEON_RELAY_MAX_MAILBOXES` and `PIGEON_RELAY_MAX_TOTAL_BYTES` are the pairwise
-capacity ceiling. They matter because **anyone can deposit** — a sender is
+capacity ceiling. They matter because **anyone can deposit**. A sender is
 anonymous to the relay, so there is no account to rate limit. Past the mailbox
 limit, a deposit addressed to a *new* mailbox is refused and existing mailboxes
 keep working. Past the byte limit, each deposit evicts the oldest envelope from
@@ -224,14 +223,14 @@ bottom of the relay list, and tap **Add**.
 wss://relay.example.com/ws
 ```
 
-Note the `/ws` path — the endpoint is the WebSocket route, not the bare host.
+Include the `/ws` path. The endpoint is the WebSocket route, not the bare host.
 Your enabled relays are advertised in your contact card (QR code), which is how
 contacts learn where to deposit ciphertext for you. Contacts you added *before*
 adding the relay won't know about it until they re-scan your code.
 
 You can keep several relays enabled at once for redundancy, and disable the
 recommended one if you only want your own. Disabling every relay makes Pigeon
-fully serverless again — peers are then reachable only over Bluetooth and local
+fully serverless again, and peers are reachable only over Bluetooth and local
 Wi-Fi.
 
 ## Federation
@@ -239,10 +238,8 @@ Wi-Fi.
 Relays never talk to each other, so there is no server-to-server protocol to
 configure and no network to join. Users advertise the relay URL(s) they can be
 reached at; a sender deposits on *the recipient's* relays. Anyone can run one,
-and users choose which to trust. That is the whole federation story.
-
-This also means hosting a relay for a few friends is a complete, useful thing to
-do — you do not need to serve the world for it to work.
+and users choose which to trust. A relay that serves only a few friends works
+the same as a large one.
 
 ## Operating notes
 
@@ -261,8 +258,8 @@ do — you do not need to serve the world for it to work.
 their recipients.
 - **Updates.** `docker pull` the `latest` tag and recreate the container.
   Versioned tags (for example `v1.2.3`) are published for pinning.
-- **Logs.** The relay does not log addresses or content. Keep it that way — do
-  not add access logging at the proxy that records mailbox keys.
+- **Logs.** The relay does not log addresses or content. Don't add proxy access
+  logs that record mailbox keys.
 - **Push notifications** are not available to self-hosted relays. An APNs push
   can only be signed by the holder of the app's Apple key, so wake-up pushes
   come from the official relay only; a self-hosted relay still delivers whenever

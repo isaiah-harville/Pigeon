@@ -1,11 +1,11 @@
 # Pigeon
 
 Pigeon is an end-to-end encrypted mesh messaging framework for federated servers.
-Devices can exchange the same ciphertext over local Bluetooth mesh links or, when enabled, over
-federated zero-knowledge relays for peers outside local range.
+Devices exchange the same ciphertext over a local Bluetooth mesh and
+same-network Wi-Fi, or over federated zero-knowledge relays for peers outside
+local range. Relays are on by default and can be turned off.
 
 The project is pre-release and not independently audited.
-
 
 ## Where to start
 

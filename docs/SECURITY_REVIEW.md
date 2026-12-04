@@ -140,5 +140,5 @@ authoritative to-do list for reaching audit readiness.
 - Are replay, out-of-order, and dropped-message paths tested?
 - Does the UI avoid implying a peer is verified before safety-number comparison?
 - Does transport/mesh code treat all Bluetooth metadata as public?
-- Does new crypto compose CryptoKit primitives rather than reimplement them?
+- Does new crypto use an audited library rather than implement primitives?
 ```
