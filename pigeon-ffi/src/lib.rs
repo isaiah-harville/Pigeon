@@ -83,7 +83,7 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::Identity(_) => PigeonError::Identity,
             CoreError::SessionCreation(_) => PigeonError::SessionCreation,
             CoreError::Encryption(_) => PigeonError::Encryption,
-            CoreError::Decryption(_) => PigeonError::Decryption,
+            CoreError::Decryption | CoreError::OlmDecryption(_) => PigeonError::Decryption,
             CoreError::GroupPolicy(_) => PigeonError::GroupPolicy,
             CoreError::Mls(_) => PigeonError::Mls,
         }
@@ -151,8 +151,7 @@ mod invite_ticket_tests {
             SigningKeypair::from_seed(&[3; 32]).public_key(),
             "wss://relay.example/group".to_owned(),
             inbox,
-            [5; 32],
-            [6; 32],
+            vec![5; 1184],
             GroupInviteMode::Private,
             1_800_000_000_000,
         )

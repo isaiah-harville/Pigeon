@@ -233,7 +233,8 @@ fn is_permanent(error: &CoreError) -> bool {
             | CoreError::MalformedBundle
             | CoreError::NotAPreKeyMessage
             | CoreError::SessionCreation(_)
-            | CoreError::Decryption(_)
+            | CoreError::Decryption
+            | CoreError::OlmDecryption(_)
             | CoreError::ResourceLimit(_)
             | CoreError::UnsupportedVersion { .. }
     )

@@ -14,8 +14,7 @@ fn sample_ticket(mode: GroupInviteMode) -> GroupInviteTicket {
         public_key(3),
         "wss://relay.example/group".to_owned(),
         public_key(4),
-        [5; 32],
-        [6; 32],
+        vec![5; 1184],
         mode,
         1_800_000_000_000,
     )
@@ -45,8 +44,7 @@ fn invite_ticket_rejects_invalid_relay_and_oversized_encoding() {
             public_key(3),
             "http://relay.example".to_owned(),
             public_key(4),
-            [5; 32],
-            [6; 32],
+            vec![5; 1184],
             GroupInviteMode::Private,
             1_800_000_000_000,
         )
@@ -65,15 +63,9 @@ fn invite_ticket_rejects_invalid_relay_and_oversized_encoding() {
 fn invite_intent_binds_ticket_request_and_reply_key() {
     let identity = TestIdentity::new(42);
     let ticket = sample_ticket(GroupInviteMode::Private);
-    let intent = GroupInviteIntent::create(
-        &identity,
-        &ticket,
-        [7; 32],
-        public_key(8),
-        [9; 32],
-        [10; 32],
-    )
-    .unwrap();
+    let intent =
+        GroupInviteIntent::create(&identity, &ticket, [7; 32], public_key(8), vec![9; 1184])
+            .unwrap();
     let decoded = GroupInviteIntent::decode(&intent.encode()).unwrap();
     decoded.verify(&ticket).unwrap();
     assert_eq!(decoded.requester_identity(), identity.root_public());
@@ -103,15 +95,9 @@ fn encrypted_invite_request_survives_inbox_restore_and_rejects_replay() {
         1_800_000_000_000,
     )
     .unwrap();
-    let intent = GroupInviteIntent::create(
-        &identity,
-        &ticket,
-        [7; 32],
-        public_key(8),
-        [9; 32],
-        [10; 32],
-    )
-    .unwrap();
+    let intent =
+        GroupInviteIntent::create(&identity, &ticket, [7; 32], public_key(8), vec![9; 1184])
+            .unwrap();
     let encrypted = GroupInviteInbox::seal_request(&ticket, &intent, 1_700_000_000_000).unwrap();
     assert!(
         !encrypted
@@ -152,15 +138,9 @@ fn encrypted_invite_request_rejects_tamper_wrong_ticket_and_expiry() {
         1_800_000_000_000,
     )
     .unwrap();
-    let intent = GroupInviteIntent::create(
-        &identity,
-        &ticket,
-        [7; 32],
-        public_key(8),
-        [9; 32],
-        [10; 32],
-    )
-    .unwrap();
+    let intent =
+        GroupInviteIntent::create(&identity, &ticket, [7; 32], public_key(8), vec![9; 1184])
+            .unwrap();
     let encrypted = GroupInviteInbox::seal_request(&ticket, &intent, 1_700_000_000_000).unwrap();
     let mut tampered = encrypted.clone();
     let last = tampered.len() - 1;
@@ -212,8 +192,7 @@ fn approval_reply_is_encrypted_authenticated_and_durable() {
         &ticket,
         [7; 32],
         reply.address(),
-        reply.curve_identity_key(),
-        reply.fallback_prekey(),
+        reply.kem_public_key().to_vec(),
     )
     .unwrap();
     let join_request = GroupJoinRequest::create_for_owner(

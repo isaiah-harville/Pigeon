@@ -184,8 +184,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &ticket,
             request_id,
             reply.address(),
-            reply.curve_identity_key(),
-            reply.fallback_prekey(),
+            reply.kem_public_key().to_vec(),
         )?;
         let payload = GroupInviteInbox::seal_request(&ticket, &intent, value.now_ms)?;
         candidate
@@ -220,8 +219,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let mut inbox =
             GroupInviteInbox::import_state(&candidate.group_invites[index].inbox_state, &ticket)?;
         // A material envelope and a request envelope use the same encrypted
-        // mailbox. Opening on a clone avoids consuming Olm state for a payload
-        // that belongs to the other message type.
+        // mailbox. Opening on a clone keeps a request's consumed-id record out
+        // of the state when the payload is the other message type.
         let mut probe =
             GroupInviteInbox::import_state(&candidate.group_invites[index].inbox_state, &ticket)?;
         match probe.open_request(&ticket, &value.ciphertext, value.now_ms) {

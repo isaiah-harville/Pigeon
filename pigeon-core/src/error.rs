@@ -48,7 +48,10 @@ pub enum Error {
     /// Olm encryption failed.
     Encryption(EncryptionError),
     /// Olm decryption/authentication failed (tampering, wrong key, or replay).
-    Decryption(DecryptionError),
+    OlmDecryption(DecryptionError),
+    /// A sealed invite payload did not open: wrong key, wrong context, or a
+    /// tampered ciphertext.
+    Decryption,
 }
 
 impl fmt::Display for Error {
@@ -75,7 +78,8 @@ impl fmt::Display for Error {
             Error::Mls(operation) => write!(f, "MLS operation failed: {operation}"),
             Error::SessionCreation(e) => write!(f, "session creation failed: {e}"),
             Error::Encryption(e) => write!(f, "encryption failed: {e}"),
-            Error::Decryption(e) => write!(f, "decryption failed: {e}"),
+            Error::OlmDecryption(e) => write!(f, "decryption failed: {e}"),
+            Error::Decryption => write!(f, "ciphertext did not authenticate"),
         }
     }
 }
@@ -85,7 +89,7 @@ impl std::error::Error for Error {
         match self {
             Error::SessionCreation(e) => Some(e),
             Error::Encryption(e) => Some(e),
-            Error::Decryption(e) => Some(e),
+            Error::OlmDecryption(e) => Some(e),
             Error::Persistence(error) => Some(error),
             Error::Identity(error) => Some(error),
             Error::GroupPolicy(error) => Some(error),
@@ -126,6 +130,6 @@ impl From<EncryptionError> for Error {
 
 impl From<DecryptionError> for Error {
     fn from(e: DecryptionError) -> Self {
-        Error::Decryption(e)
+        Error::OlmDecryption(e)
     }
 }

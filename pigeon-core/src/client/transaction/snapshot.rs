@@ -362,7 +362,8 @@ pub(super) fn is_rejected_sequenced_input(error: &Error) -> bool {
             | Error::UnsupportedVersion { .. }
             | Error::GroupPolicy(_)
             | Error::Mls(_)
-            | Error::Decryption(_)
+            | Error::Decryption
+            | Error::OlmDecryption(_)
     )
 }
 
@@ -375,7 +376,8 @@ pub(super) fn is_rejected_invite_envelope(error: &Error) -> bool {
             | Error::Serialization
             | Error::ResourceLimit(_)
             | Error::UnsupportedVersion { .. }
-            | Error::Decryption(_)
+            | Error::Decryption
+            | Error::OlmDecryption(_)
             | Error::NotAPreKeyMessage
             | Error::SessionCreation(_)
     )

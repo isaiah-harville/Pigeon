@@ -1,3 +1,4 @@
+mod hpke;
 mod invite;
 mod material;
 mod reply;

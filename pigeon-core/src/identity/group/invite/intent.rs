@@ -4,6 +4,7 @@ use super::{
     GroupInviteIntent, GroupInviteTicket, INTENT_DOMAIN, INTENT_VERSION, MAX_INTENT_BYTES,
 };
 use crate::Error;
+use crate::identity::group::hpke::KEM_PUBLIC_KEY_BYTES;
 use crate::identity::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::wire::{check_version, decode_bounded, fixed, proto};
 
@@ -13,8 +14,7 @@ impl GroupInviteIntent {
         ticket: &GroupInviteTicket,
         request_id: [u8; 32],
         reply_address: SigningPublicKey,
-        reply_curve_identity_key: [u8; 32],
-        reply_prekey: [u8; 32],
+        reply_kem_public_key: Vec<u8>,
     ) -> Result<Self, Error> {
         let requester_identity = identity.ensure_public_key(IdentityPurpose::Root)?;
         let ticket_digest = ticket.digest();
@@ -25,8 +25,7 @@ impl GroupInviteIntent {
                 requester_identity,
                 request_id,
                 reply_address,
-                reply_curve_identity_key,
-                reply_prekey,
+                &reply_kem_public_key,
             ),
         )?;
         let intent = Self {
@@ -34,8 +33,7 @@ impl GroupInviteIntent {
             requester_identity,
             request_id,
             reply_address,
-            reply_curve_identity_key,
-            reply_prekey,
+            reply_kem_public_key,
             signature,
         };
         intent.verify(ticket)?;
@@ -45,8 +43,7 @@ impl GroupInviteIntent {
     pub fn verify(&self, ticket: &GroupInviteTicket) -> Result<(), Error> {
         if self.ticket_digest != ticket.digest()
             || self.request_id == [0; 32]
-            || self.reply_curve_identity_key == [0; 32]
-            || self.reply_prekey == [0; 32]
+            || self.reply_kem_public_key.len() != KEM_PUBLIC_KEY_BYTES
         {
             return Err(Error::InvalidSignature);
         }
@@ -56,8 +53,7 @@ impl GroupInviteIntent {
                 self.requester_identity,
                 self.request_id,
                 self.reply_address,
-                self.reply_curve_identity_key,
-                self.reply_prekey,
+                &self.reply_kem_public_key,
             ),
             &self.signature,
         )
@@ -71,16 +67,12 @@ impl GroupInviteIntent {
         self.request_id
     }
 
-    pub fn reply_prekey(&self) -> [u8; 32] {
-        self.reply_prekey
-    }
-
     pub fn reply_address(&self) -> SigningPublicKey {
         self.reply_address
     }
 
-    pub fn reply_curve_identity_key(&self) -> [u8; 32] {
-        self.reply_curve_identity_key
+    pub fn reply_kem_public_key(&self) -> &[u8] {
+        &self.reply_kem_public_key
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -89,10 +81,9 @@ impl GroupInviteIntent {
             ticket_digest: self.ticket_digest.to_vec(),
             requester_identity: self.requester_identity.to_vec(),
             request_id: self.request_id.to_vec(),
-            reply_prekey: self.reply_prekey.to_vec(),
             signature: self.signature.to_vec(),
             reply_address: self.reply_address.to_vec(),
-            reply_curve_identity_key: self.reply_curve_identity_key.to_vec(),
+            reply_kem_public_key: self.reply_kem_public_key.clone(),
         }
         .encode_to_vec()
     }
@@ -115,11 +106,7 @@ impl GroupInviteIntent {
             request_id: fixed(&wire.request_id, Error::MalformedBundle)?,
             reply_address: SigningPublicKey::from_bytes(&wire.reply_address)
                 .map_err(|_| Error::MalformedBundle)?,
-            reply_curve_identity_key: fixed(
-                &wire.reply_curve_identity_key,
-                Error::MalformedBundle,
-            )?,
-            reply_prekey: fixed(&wire.reply_prekey, Error::MalformedBundle)?,
+            reply_kem_public_key: wire.reply_kem_public_key,
             signature: Signature::from_bytes(&wire.signature)?,
         })
     }
@@ -130,11 +117,14 @@ fn intent_transcript(
     requester_identity: SigningPublicKey,
     request_id: [u8; 32],
     reply_address: SigningPublicKey,
-    reply_curve_identity_key: [u8; 32],
-    reply_prekey: [u8; 32],
+    reply_kem_public_key: &[u8],
 ) -> Vec<u8> {
     let mut transcript = Vec::with_capacity(
-        INTENT_DOMAIN.len() + 4 + 32 * 4 + 2 * crate::identity::SIGNING_PUBLIC_KEY_BYTES,
+        INTENT_DOMAIN.len()
+            + 4
+            + 32 * 2
+            + 2 * crate::identity::SIGNING_PUBLIC_KEY_BYTES
+            + reply_kem_public_key.len(),
     );
     transcript.extend_from_slice(INTENT_DOMAIN);
     transcript.extend_from_slice(&INTENT_VERSION.to_be_bytes());
@@ -142,7 +132,6 @@ fn intent_transcript(
     transcript.extend_from_slice(requester_identity.as_bytes());
     transcript.extend_from_slice(&request_id);
     transcript.extend_from_slice(reply_address.as_bytes());
-    transcript.extend_from_slice(&reply_curve_identity_key);
-    transcript.extend_from_slice(&reply_prekey);
+    transcript.extend_from_slice(reply_kem_public_key);
     transcript
 }

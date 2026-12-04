@@ -5,6 +5,7 @@ use super::{GroupInviteMode, GroupInviteTicket, MAX_TICKET_BYTES, TICKET_VERSION
 use crate::Error;
 use crate::group::GroupId;
 use crate::identity::SigningPublicKey;
+use crate::identity::group::hpke::KEM_PUBLIC_KEY_BYTES;
 use crate::wire::{MAX_RELAY_URL_BYTES, check_version, decode_bounded, fixed, proto};
 
 impl GroupInviteTicket {
@@ -15,8 +16,7 @@ impl GroupInviteTicket {
         coordinator_public_key: SigningPublicKey,
         relay_url: String,
         inbox_address: SigningPublicKey,
-        inbox_curve_identity_key: [u8; 32],
-        inbox_fallback_prekey: [u8; 32],
+        inbox_kem_public_key: Vec<u8>,
         mode: GroupInviteMode,
         expires_at_ms: i64,
     ) -> Result<Self, Error> {
@@ -28,8 +28,7 @@ impl GroupInviteTicket {
             coordinator_public_key,
             relay_url,
             inbox_address,
-            inbox_curve_identity_key,
-            inbox_fallback_prekey,
+            inbox_kem_public_key,
             bearer_secret,
             expires_at_ms,
             mode,
@@ -49,8 +48,7 @@ impl GroupInviteTicket {
     fn validate_fields(&self) -> Result<(), Error> {
         if self.expires_at_ms <= 0
             || self.coordination_id == [0; 32]
-            || self.inbox_curve_identity_key == [0; 32]
-            || self.inbox_fallback_prekey == [0; 32]
+            || self.inbox_kem_public_key.len() != KEM_PUBLIC_KEY_BYTES
             || self.bearer_secret == [0; 32]
             || self.relay_url.len() > MAX_RELAY_URL_BYTES
             || !(self.relay_url.starts_with("wss://") || self.relay_url.starts_with("https://"))
@@ -81,12 +79,8 @@ impl GroupInviteTicket {
         self.inbox_address
     }
 
-    pub fn inbox_curve_identity_key(&self) -> [u8; 32] {
-        self.inbox_curve_identity_key
-    }
-
-    pub fn inbox_fallback_prekey(&self) -> [u8; 32] {
-        self.inbox_fallback_prekey
+    pub fn inbox_kem_public_key(&self) -> &[u8] {
+        &self.inbox_kem_public_key
     }
 
     pub fn bearer_secret(&self) -> [u8; 32] {
@@ -113,8 +107,7 @@ impl GroupInviteTicket {
             coordinator_public_key: self.coordinator_public_key.to_vec(),
             relay_url: self.relay_url.clone(),
             inbox_address: self.inbox_address.to_vec(),
-            inbox_curve_identity_key: self.inbox_curve_identity_key.to_vec(),
-            inbox_fallback_prekey: self.inbox_fallback_prekey.to_vec(),
+            inbox_kem_public_key: self.inbox_kem_public_key.clone(),
             bearer_secret: self.bearer_secret.to_vec(),
             expires_at_ms: self.expires_at_ms,
             mode: match self.mode {
@@ -149,11 +142,7 @@ impl GroupInviteTicket {
             relay_url: wire.relay_url,
             inbox_address: SigningPublicKey::from_bytes(&wire.inbox_address)
                 .map_err(|_| Error::MalformedBundle)?,
-            inbox_curve_identity_key: fixed(
-                &wire.inbox_curve_identity_key,
-                Error::MalformedBundle,
-            )?,
-            inbox_fallback_prekey: fixed(&wire.inbox_fallback_prekey, Error::MalformedBundle)?,
+            inbox_kem_public_key: wire.inbox_kem_public_key,
             bearer_secret: fixed(&wire.bearer_secret, Error::MalformedBundle)?,
             expires_at_ms: wire.expires_at_ms,
             mode,
