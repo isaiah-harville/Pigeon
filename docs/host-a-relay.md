@@ -113,7 +113,7 @@ names the variable when a value is invalid.
 | `PIGEON_INVITE_TTL_SECS` | `604800` (7 days) | How long opaque invite requests and replies are kept. At most one year. |
 | `PIGEON_INVITE_MAX_MAILBOXES` | `10000` | Maximum invite inboxes holding ciphertext. |
 | `PIGEON_INVITE_MAX_ENTRIES` | `128` | Maximum envelopes kept per invite inbox. At most 128. |
-| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `16384` (16 KiB) | Maximum invite envelope. At most 256 KiB. |
+| `PIGEON_INVITE_MAX_ENTRY_BYTES` | `87384` (about 85 KiB) | Maximum invite envelope, counted as the base64 text clients publish. The default admits the largest envelope a client accepts (64 KiB); a joiner's post-quantum join material is about 64 KB as base64, so a lower value breaks invite joins. At most 256 KiB. |
 | `PIGEON_INVITE_MAX_TOTAL_BYTES` | `67108864` (64 MiB) | Hard ceiling on invite ciphertext. |
 | `PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE` | `120` | Deposit limit that applies to each invite inbox and to the whole relay. |
 | `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate commits kept per group epoch. |
