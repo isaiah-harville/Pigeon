@@ -12,17 +12,23 @@ enum InstallationState: Equatable {
   case reinstallRecovery
   case missingIdentity
   /// An install from before post-quantum Pigeon: an Ed25519 root and the state
-  /// made with it. Only the user's confirmed upgrade replaces it.
-  case classicalIdentity
+  /// made with it, or a device move staged with classical keys. Only the
+  /// user's confirmed upgrade replaces it; `cancelledMove` says the upgrade
+  /// also cancels that move.
+  case classicalIdentity(cancelledMove: Bool)
 }
 
 enum StartupPolicy {
 
+  /// A classical move cannot finish once either phone runs this build, so it
+  /// leads to the upgrade even on a receiving phone with no identity of its own.
   static func installationState(
-    hasContainerEvidence: Bool, hasKeychainIdentity: Bool, hasClassicalIdentity: Bool
+    hasContainerEvidence: Bool, hasKeychainIdentity: Bool, hasClassicalIdentity: Bool,
+    hasClassicalMove: Bool
   ) -> InstallationState {
+    if hasClassicalMove { return .classicalIdentity(cancelledMove: true) }
     if hasClassicalIdentity {
-      return hasContainerEvidence ? .classicalIdentity : .reinstallRecovery
+      return hasContainerEvidence ? .classicalIdentity(cancelledMove: false) : .reinstallRecovery
     }
     return switch (hasContainerEvidence, hasKeychainIdentity) {
     case (false, false): .freshInstall

@@ -3,6 +3,7 @@ import SwiftUI
 /// Shown instead of the app while this phone still has a classical identity.
 /// Pigeon builds no services, and so sends nothing, until the user confirms.
 struct IdentityUpgradeView: View {
+  let cancelsMove: Bool
   let upgrade: @MainActor () async throws -> Void
 
   @State private var flow = IdentityUpgradeFlow.notice
@@ -41,7 +42,7 @@ struct IdentityUpgradeView: View {
       VStack(alignment: .leading, spacing: 24) {
         header
         VStack(alignment: .leading, spacing: 20) {
-          ForEach(Self.changes) { change in
+          ForEach(Self.changes(cancelsMove: cancelsMove)) { change in
             UpgradeChangeRow(change: change)
           }
         }
@@ -157,14 +158,23 @@ private struct UpgradeChange: Identifiable {
 }
 
 extension IdentityUpgradeView {
-  private static let changes = [
+  private static func changes(cancelsMove: Bool) -> [UpgradeChange] {
+    let move = UpgradeChange(
+      id: "Device move cancelled", symbol: "iphone.and.arrow.forward",
+      detail: "A move between this phone and another one used the old keys and can't "
+        + "finish. Pigeon cancels it and discards the identity it staged.")
+    return (cancelsMove ? [move] : []) + baseChanges
+  }
+
+  private static let baseChanges = [
     UpgradeChange(
       id: "New identity", symbol: "person.badge.key",
       detail: "Pigeon creates a post-quantum identity on this phone and deletes the old one."),
     UpgradeChange(
       id: "Erased from this phone", symbol: "trash",
-      detail: "Contacts, chats, message history, groups, and your name. The new identity "
-        + "can't open them, so they can't be kept."),
+      detail: "Contacts, chats, message history, groups, your name, and messages that "
+        + "arrived while Pigeon was closed but were never opened. The new identity can't "
+        + "open them, so they can't be kept."),
     UpgradeChange(
       id: "Kept", symbol: "checkmark.circle",
       detail: "Your relay servers and app settings."),

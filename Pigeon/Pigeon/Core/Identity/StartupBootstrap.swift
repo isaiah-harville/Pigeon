@@ -52,6 +52,7 @@ enum StartupBootstrap {
       let stage = try IdentityMoveStage()
       guard stage.isPending else { return nil }
       guard protectedDataAvailable else { return waitingForUnlock() }
+      if try stage.isClassical() { return nil }
       if try stage.hasRetirementReceipt() {
         try stage.activate()
         return nil
@@ -78,10 +79,14 @@ enum StartupBootstrap {
       let installationState = StartupPolicy.installationState(
         hasContainerEvidence: hasContainerEvidence,
         hasKeychainIdentity: try IdentityManager.storedIdentityExists(),
-        hasClassicalIdentity: try IdentityManager.classicalIdentityExists())
+        hasClassicalIdentity: try IdentityManager.classicalIdentityExists(),
+        hasClassicalMove: try IdentityMoveStage().isClassical()
+          || IdentityMoveSourceJournal().isClassical())
       switch installationState {
-      case .classicalIdentity:
-        return StartupResult(services: nil, errorMessage: nil, gate: .classicalIdentity)
+      case .classicalIdentity(let cancelledMove):
+        return StartupResult(
+          services: nil, errorMessage: nil,
+          gate: .classicalIdentity(cancelledMove: cancelledMove))
       case .reinstallRecovery:
         return StartupResult(
           services: nil,
@@ -157,6 +162,12 @@ enum StartupBootstrap {
     }
     CoreCheckpointStore.clearCheckpointEvidence()
     try CoreIdentityProvider.deleteStoredScopedKeys()
+    try IdentityMoveStage().discardIfClassical()
+    try IdentityMoveSourceJournal().discardIfClassical()
+    // Spooled envelopes are addressed to the identity being replaced, so the new
+    // one can never decrypt them. The extension acked each to its relay only
+    // after spooling it, so the relay holds no copy and these are dropped.
+    try MailboxSpool.shared?.removeAll()
     try IdentityManager.installRoot(seed: targets.identitySeed)
     try IdentityManager.deleteClassicalRoot()
     try Vault.replaceStoredKeyAfterCleanSlate(with: targets.vaultKey)
@@ -170,7 +181,7 @@ enum StartupGate: Equatable {
   case firstLaunch
   case reinstallRecovery
   case stagedMove
-  case classicalIdentity
+  case classicalIdentity(cancelledMove: Bool)
 }
 
 struct StartupResult {

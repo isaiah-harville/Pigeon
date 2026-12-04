@@ -73,8 +73,10 @@ struct PigeonApp: App {
         \.identityMoveAction,
         IdentityMoveAction(
           retireSource: retireSourceForMove, completeSource: completeSourceMove))
-    } else if startupGate == .classicalIdentity {
-      IdentityUpgradeView(upgrade: performIdentityUpgrade)
+    } else if case .classicalIdentity(let cancelledMove) = startupGate {
+      IdentityUpgradeView(cancelsMove: cancelledMove) {
+        try await performIdentityUpgrade(cancelledMove: cancelledMove)
+      }
     } else {
       StartupRecoveryView(
         message: startupError,
@@ -128,9 +130,9 @@ struct PigeonApp: App {
   }
 
   /// Runs only after the user confirmed on `IdentityUpgradeView`.
-  private func performIdentityUpgrade() async throws {
+  private func performIdentityUpgrade(cancelledMove: Bool) async throws {
     try await resetToNewIdentity(
-      from: .classicalIdentity,
+      from: .classicalIdentity(cancelledMove: cancelledMove),
       reason: "Erase Pigeon data and create a post-quantum identity")
   }
 

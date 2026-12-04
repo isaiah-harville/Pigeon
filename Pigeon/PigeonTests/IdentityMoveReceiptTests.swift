@@ -26,6 +26,26 @@ final class IdentityMoveReceiptTests: XCTestCase {
         transferID: transferID, digest: Data(repeating: 0, count: 32)))
   }
 
+  func testTheUpgradeDiscardsAClassicalSourceRecordButKeepsAPostQuantumOne() throws {
+    for (keyBytes, classical) in [(32, true), (1_952, false)] {
+      let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("pigeon-journal-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: url) }
+      let record: [String: Any] = [
+        "transferID": UUID().uuidString, "digest": Data(repeating: 1, count: 32),
+        "oldPublicKey": Data(repeating: 2, count: keyBytes),
+        "signature": Data(repeating: 3, count: 64),
+      ]
+      try PropertyListSerialization.data(fromPropertyList: record, format: .binary, options: 0)
+        .write(to: url)
+      let journal = IdentityMoveSourceJournal(url: url)
+
+      XCTAssertEqual(try journal.isClassical(), classical)
+      try journal.discardIfClassical()
+      XCTAssertEqual(journal.isPending, !classical)
+    }
+  }
+
   func testAClassicalSizedRetirementKeyIsRefused() {
     XCTAssertFalse(
       IdentityMoveStage.isValidRetirement(

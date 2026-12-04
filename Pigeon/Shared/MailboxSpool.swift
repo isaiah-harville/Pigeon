@@ -108,6 +108,16 @@ nonisolated struct MailboxSpool: Sendable {
     try? FileManager.default.removeItem(at: entry.url)
   }
 
+  /// Deletes every entry, for a reset that replaces the identity the entries
+  /// are addressed to. Throws unless the deletion is on stable storage.
+  func removeAll() throws {
+    for url in try entryURLs() {
+      try FileManager.default.removeItem(at: url)
+    }
+    guard FileManager.default.fileExists(atPath: directory.path) else { return }
+    try synchronizeDirectory()
+  }
+
   private func entryURLs() throws -> [URL] {
     guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
     return try FileManager.default

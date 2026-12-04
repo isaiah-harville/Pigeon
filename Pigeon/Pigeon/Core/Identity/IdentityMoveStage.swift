@@ -12,7 +12,12 @@ struct IdentityMoveStage {
     case invalidReceipt
   }
 
+  /// Markers staged before post-quantum Pigeon have no version and hold an
+  /// Ed25519 root seed.
+  private static let markerVersion: UInt32 = 2
+
   private struct Marker: Codable {
+    var formatVersion: UInt32?
     let transferID: UUID
     let archiveDigest: Data
     let scopedAccounts: [String]
@@ -89,6 +94,7 @@ struct IdentityMoveStage {
       try synchronize(payloadURL)
       try writeMarker(
         Marker(
+          formatVersion: Self.markerVersion,
           transferID: archive.transferID,
           archiveDigest: digest, scopedAccounts: payload.scopedAccounts,
           retirementSignature: nil, activated: false))
@@ -223,6 +229,30 @@ struct IdentityMoveStage {
 }
 
 extension IdentityMoveStage {
+  init(markerURL: URL, rootStore: any KeyStore, vaultStore: any KeyStore) {
+    self.markerURL = markerURL
+    self.rootStore = rootStore
+    self.vaultStore = vaultStore
+  }
+
+  static func isClassicalMarker(_ data: Data) throws -> Bool {
+    try PropertyListDecoder().decode(Marker.self, from: data).formatVersion == nil
+  }
+
+  /// A move staged with classical keys can never finish: this build refuses
+  /// classical move payloads and receipts.
+  func isClassical() throws -> Bool {
+    guard isPending else { return false }
+    return try Self.isClassicalMarker(Data(contentsOf: markerURL))
+  }
+
+  /// Run only by the user's confirmed upgrade. Discards the staged classical
+  /// identity even if the old phone already retired it.
+  func discardIfClassical() throws {
+    guard try isClassical() else { return }
+    try cleanup(accounts: readMarker().scopedAccounts)
+  }
+
   func discardUnretired() throws {
     guard isPending else { return }
     let marker = try readMarker()

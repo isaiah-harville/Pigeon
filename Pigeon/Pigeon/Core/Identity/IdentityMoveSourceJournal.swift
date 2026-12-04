@@ -25,6 +25,21 @@ struct IdentityMoveSourceJournal {
 
   var isPending: Bool { FileManager.default.fileExists(atPath: url.path) }
 
+  /// A record from before post-quantum Pigeon names a 32-byte Ed25519 key; an
+  /// ML-DSA-65 key is 1,952 bytes.
+  func isClassical() throws -> Bool {
+    guard isPending else { return false }
+    let record = try PropertyListDecoder().decode(Record.self, from: Data(contentsOf: url))
+    return record.oldPublicKey.count != 1_952
+  }
+
+  /// Run only by the user's confirmed upgrade, which replaces the identity the
+  /// record was signed by.
+  func discardIfClassical() throws {
+    guard try isClassical() else { return }
+    try FileManager.default.removeItem(at: url)
+  }
+
   /// A prepared source must not advance its checkpoint after a relaunch.
   func requiresSourceFreeze(identity: IdentityManager) throws -> Bool {
     guard isPending else { return false }
