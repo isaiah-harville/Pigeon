@@ -1,0 +1,101 @@
+(* Group Welcome drops (ADR 0005, SECURITY_MODEL.md section 5.8).
+
+   The admin whose add commit lands deposits the commit's Welcome once on the
+   group relay under a random locator, then sends the new member a notice:
+   the relay URL, the locator, and SHA-256("pigeon/welcome-drop/v1" ||
+   Welcome). The member fetches the drop by locator and joins only from bytes
+   that hash to a notice it holds.
+
+   Code: pigeon-core/src/client/transaction/group_welcome.rs
+   `keep_group_welcome` and `stage_send_group_welcomes` (admin),
+   `stage_fetch_welcome` and `take_fetched_welcome` (member), and
+   pigeon-core/src/client/transaction/group_creation.rs
+   `stage_apply_group_welcome`.
+
+   The relay, and the network to it, is the attacker. The notice travels in
+   the 1:1 chat between admin and member, modeled as encryption under a key
+   only that pair holds; first_contact.pv proves that chat's secrecy and
+   authentication. The
+   member's KeyPackage is public. MLS is abstracted as in first_contact.pv: a
+   Welcome encapsulates the group secret to the KeyPackage's init key and
+   carries a GroupInfo signed by the committer. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+type kemkey.
+type kempub.
+type key.
+
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+fun kem_pk(kemkey): kempub.
+fun kem_ct(kempub, bitstring): bitstring.
+fun kem_ss(kempub, bitstring): key.
+fun kem_decap(kemkey, bitstring): key
+  reduc forall dk: kemkey, r: bitstring; kem_decap(dk, kem_ct(kem_pk(dk), r)) = kem_ss(kem_pk(dk), r).
+
+fun aead(key, bitstring): bitstring.
+fun aead_open(key, bitstring): bitstring
+  reduc forall k: key, m: bitstring; aead_open(k, aead(k, m)) = m.
+fun welcome_key(key): key.
+fun confirmation_tag(key): bitstring.
+fun group_info_tbs(bitstring, verkey, bitstring): bitstring [data].
+
+(* group_welcome.rs welcome_hash. *)
+fun welcome_hash(bitstring): bitstring.
+
+event AddedMember(kempub, bitstring, key).
+event JoinedGroup(kempub, bitstring, key).
+
+(* The admin: adds the member whose join material arrived in the chat,
+   deposits the Welcome, and only then sends the notice. *)
+let Admin(chat: key, committer: sigkey, member_init: kempub) =
+  new group: bitstring;
+  new encapsulation_randomness: bitstring;
+  new locator: bitstring;
+  let group_secret = kem_ss(member_init, encapsulation_randomness) in
+  let info = (group, spk(committer),
+    sign(committer, group_info_tbs(group, spk(committer), confirmation_tag(group_secret)))) in
+  let welcome = (kem_ct(member_init, encapsulation_randomness), aead(welcome_key(group_secret), info)) in
+  event AddedMember(member_init, group, group_secret);
+  out(net, (locator, welcome));
+  out(net, aead(chat, (locator, welcome_hash(welcome)))).
+
+(* The member: one KeyPackage, one notice, one fetch. take_fetched_welcome
+   removes the pending fetch it matched, so each notice admits one Welcome. *)
+let Member(chat: key, init_key: kemkey) =
+  in(net, sealed_notice: bitstring);
+  let (locator: bitstring, notice_hash: bitstring) = aead_open(chat, sealed_notice) in
+  out(net, locator);
+  in(net, welcome: bitstring);
+  if welcome_hash(welcome) = notice_hash then
+  let (encapsulated: bitstring, sealed_info: bitstring) = welcome in
+  let group_secret = kem_decap(init_key, encapsulated) in
+  let (group: bitstring, committer_pub: verkey, info_signature: bitstring) =
+    aead_open(welcome_key(group_secret), sealed_info) in
+  if checksign(info_signature, committer_pub,
+      group_info_tbs(group, committer_pub, confirmation_tag(group_secret))) then
+  event JoinedGroup(kem_pk(init_key), group, group_secret).
+
+(* A member joins only the group an admin added it to, with the secrets that
+   admin's Welcome carried, and each Welcome is applied once. *)
+query member: kempub, group: bitstring, group_secret: key;
+  inj-event(JoinedGroup(member, group, group_secret)) ==>
+    inj-event(AddedMember(member, group, group_secret)).
+
+(* Sanity: a member can join. *)
+query member: kempub, group: bitstring, group_secret: key;
+  event(JoinedGroup(member, group, group_secret)).
+
+process
+  ! new chat: key;
+    new committer: sigkey;
+    new init_key: kemkey;
+    out(net, (spk(committer), kem_pk(init_key)));
+    (Admin(chat, committer, kem_pk(init_key)) | Member(chat, init_key))

@@ -1,0 +1,14 @@
+# Broken variants of the code each property guards. Each row replaces one
+# exact text in a model (it must occur exactly once) and names the
+# properties ProVerif must then falsify, comma-separated.
+# name	model	must-fail	find	replace
+no-member-id-check	first_contact	adder-joins-only-the-card-owners-chat,first-message-stays-secret,adder-accepts-only-the-owners-messages	if member_id(creator_root) = peer then	if true then
+no-root-binding-check	first_contact	adder-joins-only-the-card-owners-chat,first-message-stays-secret	if checksign(creator_binding, creator_root, mls_binding_message(creator_root, creator_leaf_pub)) then	if true then
+no-named-peer-check	first_contact	owner-chat-answers-an-issued-key-package	if peer = local then	if true then
+no-issue-time-floor	first_contact	owner-chat-answers-an-issued-key-package	event AcceptsKeyPackage(local, member, issued_at_ms, floor_stamp);	(* floor check dropped *)
+key-package-answers-many-welcomes	first_contact	adder-joins-only-the-card-owners-chat	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
+no-mailbox-challenge-domain	first_contact	owner-chat-answers-an-issued-key-package,owner-accepts-only-the-adders-messages,owner-reply-stays-secret	out(net, sign(root, mailbox_challenge_transcript(nonce))).	out(net, sign(root, nonce)).
+no-address-check	mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	if mailbox_address(public_key) = address then	if true then
+challenge-not-taken	mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	in(net, (public_key: verkey, signature: bitstring));	! in(net, (public_key: verkey, signature: bitstring));
+no-welcome-hash-check	welcome_drop	member-joins-only-a-noticed-welcome	if welcome_hash(welcome) = notice_hash then	if true then
+fetch-not-taken	welcome_drop	member-joins-only-a-noticed-welcome	in(net, welcome: bitstring);	! in(net, welcome: bitstring);

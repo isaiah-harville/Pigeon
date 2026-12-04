@@ -1,0 +1,75 @@
+(* Relay mailbox ownership (SECURITY_MODEL.md section 6.1).
+
+   A mailbox address is SHA-256("pigeon/mailbox-address/v1" || key). To read
+   a mailbox, a client subscribes to the address, the relay answers with a
+   random 32-byte nonce, and the client returns the full key and its signature
+   over "pigeon/mailbox-challenge/v1" || nonce.
+
+   Code: pigeon-relay/src/mailbox/connection.rs (Subscribe and Auth handling,
+   `pending_challenge`), pigeon-relay/src/mailbox/mod.rs `verify_ownership`,
+   `mailbox_address`, and `challenge_transcript`; the client side is
+   pigeon-core/src/identity/contact.rs `mailbox_challenge_transcript`,
+   Pigeon/Shared/MailboxProtocol.swift `challengeTranscript`, and
+   Pigeon/Pigeon/Core/Transport/RelayTransport.swift.
+
+   The attacker runs any number of relays of its own and controls the network
+   between clients and honest relays. Honest relays run the code above. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+fun mailbox_address(verkey): bitstring.
+fun mailbox_challenge_transcript(bitstring): bitstring [data].
+
+event Answered(bitstring, verkey, bitstring).
+event Granted(bitstring, bitstring, bitstring).
+event HonestOwner(sigkey).
+
+(* A mailbox owner answers each challenge from the relay it connected to.
+   The transcript names neither the relay nor the address. *)
+let Owner(key: sigkey) =
+  in(net, (relay: bitstring, nonce: bitstring));
+  event Answered(relay, spk(key), nonce);
+  out(net, (spk(key), sign(key, mailbox_challenge_transcript(nonce)))).
+
+(* An honest relay. Subscribe stores one pending challenge per connection;
+   Auth takes it, so each nonce is answered at most once. *)
+let Relay(relay: bitstring) =
+  in(net, address: bitstring);
+  new nonce: bitstring;
+  out(net, nonce);
+  in(net, (public_key: verkey, signature: bitstring));
+  if mailbox_address(public_key) = address then
+  if checksign(signature, public_key, mailbox_challenge_transcript(nonce)) then
+  event Granted(relay, address, nonce).
+
+(* An honest relay grants a mailbox only to a connection that presented a
+   fresh answer to its own nonce from the key the address commits to, and each
+   answer opens the mailbox once. *)
+query relay: bitstring, owner: sigkey, nonce: bitstring, intended: bitstring;
+  inj-event(Granted(relay, mailbox_address(spk(owner)), nonce)) && event(HonestOwner(owner)) ==>
+    inj-event(Answered(intended, spk(owner), nonce)).
+
+(* Known gap, documented in SECURITY_MODEL.md section 6.1: the transcript does
+   not name the relay, so the owner may have meant another relay. ProVerif is
+   expected to find the forwarding attack. *)
+query relay: bitstring, nonce: bitstring, owner: sigkey;
+  event(Granted(relay, mailbox_address(spk(owner)), nonce)) && event(HonestOwner(owner)) ==>
+    event(Answered(relay, spk(owner), nonce)).
+
+(* Sanity: an owner can open its mailbox on an honest relay. *)
+query relay: bitstring, address: bitstring, nonce: bitstring;
+  event(Granted(relay, address, nonce)).
+
+process
+  (! new relay: bitstring; out(net, relay); ! Relay(relay))
+| (! new key: sigkey; event HonestOwner(key); out(net, spk(key)); ! Owner(key))

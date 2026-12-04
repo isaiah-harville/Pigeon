@@ -1,0 +1,18 @@
+# Each property ProVerif checks, and the result that counts as a pass.
+# kind: property (must be true), gap (a documented weakness: must be false),
+# or sanity (a run reaches this event: ProVerif must report it false).
+# prefix: the start of ProVerif's RESULT line for the query.
+# model	name	kind	prefix
+first_contact	adder-joins-only-the-card-owners-chat	property	inj-event(JoinedChat(
+first_contact	owner-chat-answers-an-issued-key-package	property	inj-event(CreatedChat(
+first_contact	first-message-stays-secret	property	not (event(SentFirstMessage(
+first_contact	owner-reply-stays-secret	property	not (event(SentReply(
+first_contact	adder-accepts-only-the-owners-messages	property	event(ReceivedFromCreator(
+first_contact	owner-accepts-only-the-adders-messages	property	event(ReceivedFromJoiner(
+first_contact	sanity-adder-receives-a-reply	sanity	not event(ReceivedFromCreator(
+first_contact	sanity-owner-receives-a-message	sanity	not event(ReceivedFromJoiner(
+mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	property	inj-event(Granted(
+mailbox_ownership	challenge-answer-names-the-relay	gap	event(Granted(
+mailbox_ownership	sanity-owner-opens-its-mailbox	sanity	not event(Granted(
+welcome_drop	member-joins-only-a-noticed-welcome	property	inj-event(JoinedGroup(
+welcome_drop	sanity-member-joins	sanity	not event(JoinedGroup(
