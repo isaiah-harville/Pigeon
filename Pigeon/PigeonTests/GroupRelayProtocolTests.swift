@@ -18,6 +18,29 @@ final class GroupRelayProtocolTests: XCTestCase {
     XCTAssertNil(GroupRelayTransport.endpoint(for: URL(string: "file:///tmp/relay")))
   }
 
+  func testGroupAndInviteEndpointsAcceptTheSameRelays() throws {
+    let accepted = [
+      ("WSS://relay.example", "relay.example"),
+      ("wss://relay.example/?v=1", "relay.example"),
+      ("HTTPS://relay.example:8443/x", "relay.example:8443"),
+    ]
+    for (input, authority) in accepted {
+      let url = try XCTUnwrap(URL(string: input))
+      XCTAssertEqual(
+        GroupRelayTransport.endpoint(for: url), URL(string: "wss://\(authority)/group/ws"), input)
+      XCTAssertEqual(
+        GroupInviteRelayTransport.endpoint(for: url), URL(string: "wss://\(authority)/ws"), input)
+    }
+  }
+
+  func testGroupAndInviteEndpointsRejectPlaintextRelays() throws {
+    for input in ["ws://relay.example", "http://relay.example", "WS://relay.example"] {
+      let url = try XCTUnwrap(URL(string: input))
+      XCTAssertNil(GroupRelayTransport.endpoint(for: url), input)
+      XCTAssertNil(GroupInviteRelayTransport.endpoint(for: url), input)
+    }
+  }
+
   func testClientFramesMatchRelayVersionSevenWireFormat() throws {
     XCTAssertEqual(
       try object(GroupRelayProtocol.hello()),

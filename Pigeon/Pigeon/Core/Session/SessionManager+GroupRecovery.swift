@@ -22,9 +22,7 @@ extension SessionManager {
     guard group.adminIdentities.contains(myID) else {
       throw GroupRecoveryError.unauthorized
     }
-    guard let scheme = replacementRelayURL.scheme?.lowercased(),
-      scheme == "https" || scheme == "wss",
-      GroupRelayTransport.endpoint(for: replacementRelayURL) != nil
+    guard GroupRelayTransport.endpoint(for: replacementRelayURL) != nil
     else { throw GroupRecoveryError.invalidRelay }
 
     let coordinatorKey = try await resolveGroupCoordinatorKey(replacementRelayURL)
@@ -56,9 +54,7 @@ extension SessionManager {
     guard !group.dissolved, group.ownerIdentity == myID else {
       throw GroupRecoveryError.unauthorized
     }
-    guard let scheme = relayURL.scheme?.lowercased(),
-      scheme == "https" || scheme == "wss",
-      GroupRelayTransport.endpoint(for: relayURL) != nil
+    guard GroupRelayTransport.endpoint(for: relayURL) != nil
     else { throw GroupRecoveryError.invalidRelay }
     let coordinatorKey = try await resolveGroupCoordinatorKey(relayURL)
     guard coordinatorKey == group.coordinatorPublicKey else {

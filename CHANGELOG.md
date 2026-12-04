@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Group invites reach relays whose address uses capital letters (`WSS://`) or carries a query (`wss://relay.example/?v=1`). Group messages already used such relays, but invites to them were dropped, so join requests never arrived. Group relays from peers must now use TLS: a group's `ws://` or `http://` relay is ignored instead of carrying group traffic in plaintext.
+
 ## [1.5.2] - 2026-11-26 (beta)
 
 ### Added

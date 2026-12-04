@@ -33,9 +33,7 @@ extension SessionManager {
     guard memberIDs.count < Self.maximumGroupMembers,
       !memberIDs.contains(myID)
     else { throw GroupCreationError.invalidRoster }
-    guard let scheme = relayURL.scheme?.lowercased(),
-      scheme == "https" || scheme == "wss",
-      GroupRelayTransport.endpoint(for: relayURL) != nil
+    guard GroupRelayTransport.endpoint(for: relayURL) != nil
     else { throw GroupCreationError.invalidRelay }
 
     let selected = memberIDs.compactMap { memberID in
