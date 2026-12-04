@@ -308,22 +308,9 @@ pub(super) fn invite_outbound(
     hasher.update(command_id.as_bytes());
     hasher.update(suffix.as_bytes());
     hasher.update(&payload);
-    let digest = hasher.finalize();
-    let mut id = [0u8; 16];
-    id.copy_from_slice(&digest[..16]);
-    id[6] = (id[6] & 0x0f) | 0x80;
-    id[8] = (id[8] & 0x3f) | 0x80;
-    let item_id = format!(
-        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        u32::from_be_bytes(id[..4].try_into().unwrap()),
-        u16::from_be_bytes(id[4..6].try_into().unwrap()),
-        u16::from_be_bytes(id[6..8].try_into().unwrap()),
-        u16::from_be_bytes(id[8..10].try_into().unwrap()),
-        u64::from_be_bytes([0, 0, id[10], id[11], id[12], id[13], id[14], id[15]]),
-    );
     OutboundItem {
         inner: proto::OutboundItem {
-            item_id,
+            item_id: uuid_item_id(hasher),
             kind: kind as i32,
             relay_url: ticket.relay_url().to_owned(),
             destination: destination.to_vec(),
@@ -356,9 +343,12 @@ pub(in crate::client::transaction) fn invite_welcome_item(
                 continue;
             }
             let inbox = GroupInviteInbox::import_state(&stored.inbox_state, &ticket)?;
+            let mut hasher = Sha256::new();
+            hasher.update(b"pigeon.group-invite.welcome-id.v1\0");
+            hasher.update(item_id.as_bytes());
             return Ok(Some(OutboundItem {
                 inner: proto::OutboundItem {
-                    item_id: item_id.to_owned(),
+                    item_id: uuid_item_id(hasher),
                     kind: proto::OutboundKind::GroupInviteReply as i32,
                     relay_url: ticket.relay_url().to_owned(),
                     destination: intent.reply_address().to_vec(),
@@ -369,4 +359,22 @@ pub(in crate::client::transaction) fn invite_welcome_item(
         }
     }
     Ok(None)
+}
+
+/// Invite relay request ids are UUIDs, so invite effects carry a UUID-shaped
+/// id derived from what `hasher` has absorbed.
+fn uuid_item_id(hasher: Sha256) -> String {
+    let digest = hasher.finalize();
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&digest[..16]);
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        u32::from_be_bytes(id[..4].try_into().unwrap()),
+        u16::from_be_bytes(id[4..6].try_into().unwrap()),
+        u16::from_be_bytes(id[6..8].try_into().unwrap()),
+        u16::from_be_bytes(id[8..10].try_into().unwrap()),
+        u64::from_be_bytes([0, 0, id[10], id[11], id[12], id[13], id[14], id[15]]),
+    )
 }

@@ -307,6 +307,16 @@ fn an_invite_joiner_who_is_not_a_contact_joins_from_the_drop() {
         .find(|item| item.kind == wire_proto::OutboundKind::GroupInviteReply as i32)
         .expect("the notice goes to the joiner's reply inbox");
     assert_eq!(notice.destination, approved.outbound[0].destination);
+    let dashes: Vec<_> = notice
+        .item_id
+        .match_indices('-')
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        (notice.item_id.len(), dashes),
+        (36, vec![8, 13, 18, 23]),
+        "invite relays take UUID request ids"
+    );
     let fetch = invite_reply(&mut carol, "notice", notice);
     assert_eq!(fetch.outbound.len(), 1);
     assert_eq!(
