@@ -132,15 +132,6 @@ pub enum Notice {
     System { from: String, text: String },
 }
 
-/// How the transport should treat the relay's copy of an inbound envelope.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Disposition {
-    /// Durably applied (or permanently unusable): delete it from the relay.
-    Consumed,
-    /// A local failure that may clear: keep the relay copy for redelivery.
-    Retry,
-}
-
 /// A pairwise ciphertext the core wants deposited on a recipient's relay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deposit {

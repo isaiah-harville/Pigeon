@@ -9,5 +9,6 @@ pub mod card;
 pub mod engine;
 pub mod identity;
 pub mod relay;
+pub mod route;
 pub mod tls;
 pub mod vault;

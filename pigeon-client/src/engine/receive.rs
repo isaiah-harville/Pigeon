@@ -1,36 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId};
-use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
 use sha2::{Digest, Sha256};
 
 use super::{
     new_uuid, now_ms, Contact, Delivery, Disposition, Engine, EngineError, HistoryEntry, Notice,
     Relationship,
 };
-use crate::card;
+use crate::{card, route};
 
 impl Engine {
     /// Applies one relay envelope (the base64-decoded `ciphertext` field).
     pub fn receive(&mut self, frame: &[u8]) -> (Disposition, Vec<Notice>) {
-        let Ok(packet) = MeshPacket::decode(frame) else {
-            return (Disposition::Consumed, Vec::new());
+        let inbound = match route::inbound(frame, &self.mailbox_address()) {
+            Ok(inbound) => inbound,
+            Err(disposition) => return (disposition, Vec::new()),
         };
-        let Ok(envelope) = SessionEnvelope::decode(&packet.payload) else {
-            return (Disposition::Consumed, Vec::new());
-        };
-        if envelope.kind != EnvelopeType::Pairwise || envelope.recipient != self.mailbox_address() {
-            return (Disposition::Consumed, Vec::new());
-        }
-        // Keyed by the envelope, not the mesh packet id, so a re-deposit of
-        // the same ciphertext under a fresh packet id is still one command.
-        let request_id = format!("pairwise-{}", hex::encode(Sha256::digest(&packet.payload)));
+        let request_id = inbound.request_id;
         let applied = self.execute_proto(
             format!("pairwise-message:{request_id}"),
             proto::client_command::Body::ApplyInbound(proto::ApplyInbound {
                 kind: proto::OutboundKind::Pairwise as i32,
-                payload: envelope.payload,
+                payload: inbound.payload,
                 request_id,
                 now_ms: now_ms(),
             }),
@@ -40,9 +32,7 @@ impl Engine {
                 Ok(notices) => (Disposition::Consumed, notices),
                 Err(_) => (Disposition::Retry, Vec::new()),
             },
-            Err(EngineError::Core(error)) if is_permanent(&error) => {
-                (Disposition::Consumed, Vec::new())
-            }
+            Err(EngineError::Core(error)) => (route::failure_disposition(&error), Vec::new()),
             Err(_) => (Disposition::Retry, Vec::new()),
         }
     }
@@ -214,21 +204,4 @@ impl Engine {
             text,
         });
     }
-}
-
-/// A failure about the message itself gives the same answer on every
-/// redelivery, so the relay copy is consumed; anything about this device may
-/// clear and keeps the copy. Mirrors the app's `TransportMessageDisposition`.
-fn is_permanent(error: &CoreError) -> bool {
-    matches!(
-        error,
-        CoreError::InvalidKey
-            | CoreError::InvalidSignature
-            | CoreError::MalformedBundle
-            | CoreError::Decryption
-            | CoreError::LegacyContactCard
-            | CoreError::ResourceLimit(_)
-            | CoreError::UnsupportedVersion { .. }
-            | CoreError::UnsupportedCiphersuite(_)
-    )
 }

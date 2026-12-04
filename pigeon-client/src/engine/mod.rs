@@ -28,9 +28,8 @@ use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use model::{
-    Contact, Delivery, Deposit, Disposition, EngineError, HistoryEntry, Notice, Relationship,
-};
+pub use crate::route::Disposition;
+pub use model::{Contact, Delivery, Deposit, EngineError, HistoryEntry, Notice, Relationship};
 
 use crate::card::{self, VerifiedCard};
 use crate::identity::{CliIdentity, SealedCheckpointStore};
