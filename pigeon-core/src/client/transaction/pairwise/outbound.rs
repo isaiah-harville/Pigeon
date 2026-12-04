@@ -199,7 +199,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let peer = MemberId::from_bytes(&contact.member_id)?;
         let issued = pairwise::issue_key_package(&self.identity, storage, peer)?;
         contact.pending_key_package_ref = issued.reference.clone();
-        let relay_urls = if is_relay_url(&contact.relay_url) {
+        let relay_urls = if !contact.own_relay_urls.is_empty() {
+            contact.own_relay_urls.clone()
+        } else if is_relay_url(&contact.relay_url) {
             vec![contact.relay_url.clone()]
         } else {
             Vec::new()

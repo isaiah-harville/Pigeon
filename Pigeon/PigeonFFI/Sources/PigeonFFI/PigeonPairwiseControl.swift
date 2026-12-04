@@ -2,19 +2,24 @@ import Foundation
 
 /// A contact's encoded version 4 card. Until the chat exists, the core sends a
 /// KeyPackage to the card's mailbox and queues what is sent to the contact. An
-/// empty `relayURL` uses the card's first relay.
+/// empty `relayURL` uses the card's first relay. `ownRelayURLs` are the relays
+/// this device reads its mailbox on; the KeyPackage carries them so a contact
+/// who has never seen this device's card can answer.
 public struct PigeonRegisterPairwiseContact: Equatable, Sendable {
   public let contactCard: Data
   public let relayURL: String
   public let relationship: PigeonPairwiseRelationship
+  public let ownRelayURLs: [String]
 
   public init(
     contactCard: Data, relayURL: String,
-    relationship: PigeonPairwiseRelationship = .contact
+    relationship: PigeonPairwiseRelationship = .contact,
+    ownRelayURLs: [String] = []
   ) {
     self.contactCard = contactCard
     self.relayURL = relayURL
     self.relationship = relationship
+    self.ownRelayURLs = ownRelayURLs
   }
 }
 
@@ -96,6 +101,7 @@ extension PigeonRegisterPairwiseContact {
     body.contactCard = contactCard
     body.relayURL = relayURL
     body.relationship = try relationship.proto()
+    body.ownRelayUrls = ownRelayURLs
     return body
   }
 }

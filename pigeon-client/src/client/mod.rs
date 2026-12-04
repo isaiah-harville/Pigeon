@@ -212,16 +212,19 @@ impl Client {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
         // A fresh id each time: after a block or decline the same card must
         // register again and send a fresh KeyPackage, not replay the first.
-        self.execute(ClientCommand::register_pairwise_contact_with_relationship(
+        self.execute_proto(
             format!("register-pairwise-contact:{}", new_uuid()),
-            card.encoded.clone(),
-            relay_url,
-            match relationship {
-                Relationship::Contact => proto::PairwiseRelationship::Contact,
-                Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
-                Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
-            },
-        )?)
+            proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
+                contact_card: card.encoded.clone(),
+                relay_url,
+                relationship: match relationship {
+                    Relationship::Contact => proto::PairwiseRelationship::Contact,
+                    Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
+                    Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
+                } as i32,
+                own_relay_urls: self.directory.relays.clone(),
+            }),
+        )
     }
 
     /// Resolves a contact by name prefix (case-insensitive) or member id hex prefix.

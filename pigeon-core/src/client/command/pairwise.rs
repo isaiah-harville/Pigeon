@@ -139,6 +139,7 @@ impl ClientCommand {
                 contact_card,
                 relay_url: relay_url.into(),
                 relationship: relationship as i32,
+                own_relay_urls: Vec::new(),
             }),
         )
     }

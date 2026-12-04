@@ -127,6 +127,30 @@ fn a_card_with_two_relays_is_reached_while_its_first_relay_is_down() {
     );
 }
 
+/// Alice writes to someone who reads a relay she does not. Her KeyPackage
+/// tells Bob where to answer, so his Welcome reaches her relay.
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_message_request_reaches_someone_who_reads_another_relay() {
+    let world = World::start();
+    let bobs = world.another_relay("bobs-relay");
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer_on("Bob", &[bobs.url()]);
+    alice.add(&bob.card(), false);
+    alice.go_online();
+    bob.go_online();
+
+    let id = alice.send("Bob", "hello from another relay");
+    bob.expect("Alice's message request", |b| {
+        is_request(b, "Alice", "hello from another relay")
+    });
+    bob.accept("Alice");
+    alice.expect("Bob's acceptance", |b| {
+        matches!(b, EventBody::Accepted { .. })
+    });
+    wait_until_delivered(&mut alice, &id);
+}
+
 /// Bob moves from one relay to another the safe way: he reads both while
 /// his contacts learn the new card, then drops the old one, which its
 /// operator retires. Alice learns each card by scanning it again.
@@ -220,6 +244,11 @@ fn a_message_sent_to_a_dropped_relay_waits_there_until_it_is_read_again() {
     });
     wait_until_delivered(&mut alice, &stranded);
     assert_eq!(copies(&mut bob, "Alice", "sent to the old relay"), 1);
+}
+
+fn is_request(body: &EventBody, from: &str, text: &str) -> bool {
+    matches!(body, EventBody::Message { from: sender, text: said, request: true, .. }
+        if sender.name == from && said == text)
 }
 
 fn texts(label: &str) -> Vec<String> {

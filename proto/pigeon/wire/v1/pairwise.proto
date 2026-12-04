@@ -131,6 +131,9 @@ message StoredPairwiseContact {
   uint64 key_package_floor = 11;
   // Payloads sent before the chat existed, in order.
   repeated QueuedPairwisePayload queued = 12;
+  // This client's own relays, sent as hints with its KeyPackage. Empty means
+  // the KeyPackage names relay_url.
+  repeated string own_relay_urls = 13;
 }
 
 message QueuedPairwisePayload {
