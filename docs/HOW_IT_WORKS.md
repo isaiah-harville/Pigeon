@@ -262,9 +262,10 @@ group authority: every client verifies the receipt, the MLS commit, and Pigeon's
 authenticated policy before changing state. It has no plaintext or group keys.
 After creation, the owner can be offline; invitations travel through existing
 pairwise-encrypted control channels and the selected relay completes coordination.
-An ordinary member's signed leave proposal also travels pairwise to current
-admins, so any online admin can submit the canonical removal without waiting for
-the owner.
+An ordinary member's signed leave proposal also travels pairwise, to the
+current admins the member has a 1:1 chat with, so any of them can submit the
+canonical removal without waiting for the owner. A member with no chat to any
+admin cannot leave.
 
 Pigeon groups have these product rules:
 

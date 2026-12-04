@@ -11,10 +11,8 @@ use pigeon_core::{ClientCommand, Error, MemoryStateStore, StateStore, wire_proto
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-#[test]
-fn owner_only_group_is_created_and_durable_in_one_transaction() {
-    let mut client = TestClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
-    let command = ClientCommand::create_group(
+fn owner_only_group() -> ClientCommand {
+    ClientCommand::create_group(
         "owner-only",
         "Open Event",
         vec![],
@@ -22,7 +20,13 @@ fn owner_only_group_is_created_and_durable_in_one_transaction() {
         TestIdentity::new(COORDINATOR).root_public(),
         false,
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn owner_only_group_is_created_and_durable_in_one_transaction() {
+    let mut client = TestClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
+    let command = owner_only_group();
     let output = client.execute(command).unwrap();
     assert_eq!(output.checkpoint_generation, 1);
     assert_eq!(output.outbound.len(), 1);
@@ -206,7 +210,7 @@ fn failed_checkpoint_releases_no_event_or_outbound() {
     let store = MemoryStateStore::failing_on_replace();
     let mut client = TestClient::new(store, TestIdentity::new(1)).unwrap();
 
-    let error = client.execute(create_group()).unwrap_err();
+    let error = client.execute(owner_only_group()).unwrap_err();
 
     assert!(matches!(error, Error::Persistence(_)));
     assert_eq!(client.checkpoint_generation(), 0);

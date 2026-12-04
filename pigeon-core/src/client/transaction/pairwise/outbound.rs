@@ -88,7 +88,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Wraps group controls addressed to a contact's root key in their chat.
-    /// A control for someone who is not a contact yet stays pending.
+    /// Commands refuse to address a non-contact, so a control with no chat
+    /// comes from a contact removed mid-flow or an older checkpoint. It can
+    /// never be delivered and is dropped, not kept against the effect budget.
     pub(in crate::client::transaction) fn stage_wrap_addressed_controls(
         &self,
         candidate: &mut proto::ClientCheckpoint,
@@ -98,6 +100,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let mut kept = Vec::with_capacity(pending.len());
         for item in pending {
             match self.wrap_addressed_control(item, candidate)? {
+                Wrapped::Unchanged(item) if is_addressed_group_control(item.kind) => {
+                    drop_undeliverable(candidate, &item);
+                }
                 Wrapped::Unchanged(item) => kept.push(item),
                 Wrapped::Into(items) => kept.extend(items),
             }
@@ -107,7 +112,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         for item in std::mem::take(&mut output.outbound) {
             match self.wrap_addressed_control(item.inner, candidate)? {
                 Wrapped::Unchanged(inner) if is_addressed_group_control(inner.kind) => {
-                    candidate.pending_outbound.push(inner);
+                    drop_undeliverable(candidate, &inner);
                 }
                 Wrapped::Unchanged(inner) => output.outbound.push(OutboundItem { inner }),
                 Wrapped::Into(items) => output
@@ -270,6 +275,22 @@ fn contact_by_identity(
         .pairwise_contacts
         .iter()
         .position(|contact| contact.identity.as_slice() == identity.as_slice())
+}
+
+/// Whether `identity` has a 1:1 chat that can carry a group control to it.
+pub(in crate::client::transaction) fn is_contact(
+    candidate: &proto::ClientCheckpoint,
+    identity: SigningPublicKey,
+) -> bool {
+    contact_by_identity(candidate, identity).is_some()
+}
+
+/// Forgets the member addition a dropped join request was asking for, so
+/// the group can add someone else.
+fn drop_undeliverable(candidate: &mut proto::ClientCheckpoint, item: &proto::OutboundItem) {
+    candidate
+        .pending_group_additions
+        .retain(|addition| addition.request_id != item.item_id);
 }
 
 fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, Error> {

@@ -92,7 +92,7 @@ fn create_group() -> ClientCommand {
     ClientCommand::create_group(
         "ffi-create",
         "Birds",
-        vec![public_key(8), public_key(9)],
+        Vec::new(),
         "https://relay.example",
         public_key(10),
         false,

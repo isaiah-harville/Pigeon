@@ -4,6 +4,7 @@ use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{consume_key_packages, find_stored_group};
+use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PendingMutation,
@@ -117,9 +118,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             departing_identity: departing.to_vec(),
         }
         .encode_to_vec();
+        let others: Vec<_> = engine
+            .policy()
+            .admins()
+            .iter()
+            .enumerate()
+            .filter(|(_, admin)| **admin != departing)
+            .collect();
+        if others.is_empty() {
+            return Err(Error::GroupPolicy(crate::group::PolicyError::InvalidRoster));
+        }
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        for (index, admin) in engine.policy().admins().iter().enumerate() {
-            if *admin == departing {
+        for (index, admin) in others {
+            if !is_contact(candidate, *admin) {
                 continue;
             }
             output.outbound.push(OutboundItem {
@@ -134,7 +145,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             });
         }
         if output.outbound.is_empty() {
-            return Err(Error::GroupPolicy(crate::group::PolicyError::InvalidRoster));
+            return Err(Error::InvalidKey);
         }
         candidate
             .pending_group_leaves
@@ -277,6 +288,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let subject = SigningPublicKey::from_bytes(&change.subject_identity)?;
         policy.can_invite(actor, subject)?;
+        if !is_contact(candidate, subject) {
+            return Err(Error::InvalidKey);
+        }
         let request = GroupJoinRequest::create_for_owner(
             &self.identity,
             policy.owner(),

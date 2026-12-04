@@ -6,6 +6,7 @@ mod inbound;
 mod outbound;
 
 pub(super) use inbound::is_addressed_group_control;
+pub(super) use outbound::is_contact;
 
 use prost::Message;
 use sha2::{Digest, Sha256};

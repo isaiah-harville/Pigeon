@@ -267,7 +267,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         {
                             proto::OutboundKind::GroupJoinRequest => self
                                 .stage_apply_group_join_request(
-                                    command_id, &inner, candidate, output,
+                                    command_id,
+                                    &contact.identity,
+                                    &inner,
+                                    candidate,
+                                    output,
                                 ),
                             proto::OutboundKind::GroupJoinMaterial => self
                                 .stage_apply_group_join_material(
