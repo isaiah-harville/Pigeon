@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+//! End-to-end fixtures: a real `pigeon-relay`, a real `X25519MLKEM768` TLS
+//! proxy in front of it with a CA made for the run, and `pigeon-client` peers
+//! that each own a vault in a temporary directory.
+//!
+//! The scenarios under `tests/` are `#[ignore]`d because they need a built
+//! relay and uv. `scripts/e2e.sh` builds the relay and runs them.
+
+mod ca;
+mod peer;
+mod probe;
+mod process;
+mod proxy;
+mod relay;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use pigeon_client::tls::{self, ClientConfig};
+use tempfile::TempDir;
+
+pub use ca::ThrowawayCa;
+pub use peer::Peer;
+pub use probe::take_envelope_without_ack;
+pub use proxy::{require_post_quantum_openssl, ProxyGroups, TlsProxy};
+pub use relay::Relay;
+
+/// How long any one condition may take before a scenario fails.
+pub const DEADLINE: Duration = Duration::from_secs(30);
+
+/// Paths the harness needs, read once from the environment.
+#[derive(Clone, Debug)]
+pub struct Paths {
+    pub repo: PathBuf,
+    pub relay_bin: PathBuf,
+}
+
+impl Paths {
+    /// `PIGEON_E2E_RELAY_BIN` overrides the relay binary, which otherwise is
+    /// `target/debug/pigeon-relay` in this workspace.
+    pub fn from_env() -> Self {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("pigeon-e2e lives inside the repository")
+            .to_path_buf();
+        let relay_bin = std::env::var_os("PIGEON_E2E_RELAY_BIN")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| repo.join("target/debug/pigeon-relay"));
+        Self { repo, relay_bin }
+    }
+}
+
+/// One relay behind one TLS proxy, and the client TLS configuration that
+/// trusts the run's CA. Every process stops when this is dropped.
+pub struct World {
+    pub relay: Relay,
+    pub proxy: TlsProxy,
+    pub tls: Arc<ClientConfig>,
+    pub ca: ThrowawayCa,
+    dir: TempDir,
+}
+
+impl World {
+    /// Starts a relay behind a proxy with OpenSSL's default groups, which
+    /// include `X25519MLKEM768`, the only group the client offers.
+    pub fn start() -> Self {
+        Self::start_with(ProxyGroups::OpenSslDefault)
+    }
+
+    pub fn start_with(groups: ProxyGroups) -> Self {
+        let paths = Paths::from_env();
+        let dir = tempfile::tempdir().expect("create the run's temporary directory");
+        let ca = ThrowawayCa::create(dir.path()).expect("make the throwaway CA");
+        let relay = Relay::start(&paths, dir.path().join("relay-state"));
+        let proxy = TlsProxy::start(&paths, relay.port(), &ca, groups);
+        let tls = tls::client_config(&ca.roots())
+            .expect("client TLS configuration with the throwaway CA");
+        Self {
+            relay,
+            proxy,
+            tls,
+            ca,
+            dir,
+        }
+    }
+
+    /// The relay URL a client uses: the proxy, by host name, as in production.
+    pub fn relay_url(&self) -> String {
+        format!("wss://localhost:{}/ws", self.proxy.port())
+    }
+
+    /// A new peer with a fresh identity whose card advertises this relay.
+    pub fn peer(&self, name: &str) -> Peer {
+        Peer::create(
+            self.dir.path().join(name),
+            name,
+            &self.relay_url(),
+            self.tls.clone(),
+        )
+    }
+}

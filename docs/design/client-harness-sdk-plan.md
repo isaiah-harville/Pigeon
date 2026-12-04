@@ -66,9 +66,10 @@ lives outside the repository.
    73.0 s (contacts and `CreateGroup` 23.0 s), 7.69 MB owner outbound, one
    coordinator commit. All 10 tests pass on trunk.
 
-Not settled by a run: whether uv's Linux Python bundles OpenSSL 3.5 or newer.
-Ubuntu 24.04's system Python links OpenSSL 3.0, which has no ML-KEM. C-4's
-first step prints the proxy's OpenSSL version and fails below 3.5.
+Settled in C-4: uv's managed Linux Python bundles OpenSSL 3.5 (3.5.10 in
+Python 3.15.2 on Ubuntu 24.04). Ubuntu 24.04's system Python links OpenSSL 3.0,
+which has no ML-KEM, and plain `uv run` prefers it when it is installed, so the
+harness asks for `--managed-python` and fails below 3.5.
 
 ## Design
 
@@ -247,13 +248,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-4. The `pigeon-e2e` harness
 
-- [ ] Depends on: C-2
-- [ ] Edits: a new test-only crate `pigeon-e2e` (`publish = false`). Its `Relay` fixture spawns `target/debug/pigeon-relay` with a state dir and can stop and restart it on the same dir. Its `TlsProxy` runs `uv run --no-project python scripts/live-relay/tls_proxy.py`. `rcgen` (dev-dependency) makes a throwaway CA. A `Peer` fixture wraps `pigeon-client` with its own temp vault. `scripts/e2e.sh` builds the relay and runs `cargo test -p pigeon-e2e -- --ignored --test-threads 1`. `.github/workflows/e2e.yml` runs it on `ubuntu-latest` with `astral-sh/setup-uv`.
-- [ ] Builds: the harness, and the 1:1 scenarios today's engine supports: pairing by card (mutual, with crossing KeyPackages), 1:1 both ways, a message request accepted, delivery receipts, and redelivery after a client crash (frame kept, because the disposition is `Retry`)
-- [ ] Result: `scripts/e2e.sh` on a Mac or Linux box with cargo and uv prints each scenario and its latency and exits 0. No Xcode, no simulator.
-- [ ] Unit: fixture self-tests: the relay restarts on the same state dir and keeps an undelivered envelope; the proxy refuses to start when its OpenSSL is older than 3.5, with a message naming uv
-- [ ] Live: the CI job on `ubuntu-latest` is green, and its log shows the proxy's OpenSSL version 3.5 or newer and every scenario passed. Locally, `scripts/e2e.sh` passes three times in a row (flake check).
-- [ ] Perf: suite wall time on `ubuntu-latest`, baseline from the first green run; fails above 10 minutes. First-message and reply latency: explain the 369 ms and 196 ms debug numbers by profiling one run (release build and a span log) before either becomes a gate; then gate at 1.5x the explained release-build median.
+- [x] Depends on: C-2
+- [x] Edits: a new test-only crate `pigeon-e2e` (`publish = false`). Its `Relay` fixture spawns `target/debug/pigeon-relay` with a state dir and can stop and restart it on the same dir. Its `TlsProxy` runs `uv run --no-project python scripts/live-relay/tls_proxy.py`. `rcgen` (dev-dependency) makes a throwaway CA. A `Peer` fixture wraps `pigeon-client` with its own temp vault. `scripts/e2e.sh` builds the relay and runs `cargo test -p pigeon-e2e -- --ignored --test-threads 1`. `.github/workflows/e2e.yml` runs it on `ubuntu-latest` with `astral-sh/setup-uv`. As built, with these differences: the fixtures live in the crate's library, so `rcgen` is a normal dependency of the test-only crate. The proxy runs on `uv run --no-project --managed-python`, because a plain `uv run` picks a system Python 3.12 with OpenSSL 3.0.13 when one is installed, as on `ubuntu-latest`. Python is started directly rather than under uv so that stopping the proxy stops Python. The relay gets a per-run `PIGEON_COORDINATOR_MLDSA65_SEED_HEX` so it restarts on its own state. `tls_proxy.py` gained `--only-group`. `pigeon_client::relay::wire` is public so the harness's probe reuses the typed frames. `e2e.yml` is a reusable workflow: `relay.yml`'s `image` job needs it, and it also runs on pull requests that change the harness itself. The relay image (0.5.5) mounts the new crate's manifest. `rust.yml` lints and unit-tests the crate.
+- [x] Builds: the harness, and the 1:1 scenarios today's engine supports: pairing by card (mutual, with crossing KeyPackages), 1:1 both ways, a message request accepted, delivery receipts, and redelivery after a client crash (frame kept, because the disposition is `Retry`). The crash is a directory where the vault writes its next checkpoint, so the save fails even for root. A probe takes the envelope as the peer, the engine returns `Retry`, and the probe hangs up without acking. After a restart the message arrives once, and Alice sees the receipt. Without the injected fault the scenario fails (`left: Consumed, right: Retry`). Plus C-3's `classical_only_proxy_is_refused_with_a_post_quantum_hint` (proxy with `--only-group prime256v1`; the status names `X25519MLKEM768`, and the handshake ends in EOF, not an alert). Safety numbers are checked equal in both 1:1 scenarios.
+- [x] Result: `scripts/e2e.sh` on a Mac or Linux box with cargo and uv prints each scenario and its latency and exits 0. No Xcode, no simulator. Mac: 5 to 7 s once built. Clean `ubuntu:24.04` container (aarch64, non-root, rustup and uv only, system Python 3.12 with OpenSSL 3.0.13 also installed): exit 0, all 5 scenarios, `proxy Python: 3.15.2 OpenSSL 3.5.10`, suite 31 s.
+- [x] Unit: fixture self-tests: the relay restarts on the same state dir and keeps an undelivered envelope (`the_relay_restarts_on_the_same_state_dir_and_keeps_an_undelivered_envelope`, with the sender reconnecting and getting the receipt); the proxy refuses to start when its OpenSSL is older than 3.5, with a message naming uv (`require_post_quantum_openssl`, unit tests for 3.0, 3.4, 1.1.1, and LibreSSL; seen live in the container before the `--managed-python` fix: `the TLS proxy's Python links OpenSSL 3.0.13 ...`)
+- [x] Live: the CI job on `ubuntu-latest` is green, and its log shows the proxy's OpenSSL version 3.5 or newer and every scenario passed. Locally, `scripts/e2e.sh` passes three times in a row (flake check). CI: the "End-to-end suite" job on PR #211 passed (run 47427002600). Its log shows `proxy Python: 3.15.2 OpenSSL 3.5.10` and all 5 scenarios ok. Locally: three runs in a row passed on the final code, and no relay or proxy process was left after them.
+- [ ] Perf: suite wall time on `ubuntu-latest`, baseline from the first green run; fails above 10 minutes (the suite step has `timeout-minutes: 10`). First-message and reply latency: explain the 369 ms and 196 ms debug numbers by profiling one run (release build and a span log) before either becomes a gate; then gate at 1.5x the explained release-build median. Baseline: 73 s on `ubuntu-latest` (`scripts/e2e.sh` after the cached build step; the job took 3m13s). Not done: no latency gate yet. Measured, debug, loopback, one run each: on `ubuntu-latest`, first message 606 ms and reply 164 ms; on an Apple M5 Pro, over three runs, first message 137 to 237 ms and reply 85 to 141 ms. Profiling is left for a follow-up.
 
 ## C-5. Acked event stream; history moves to the CLI
 
@@ -425,8 +426,6 @@ Recorded 2026-12-04.
 
 ## Unproven
 
-- uv's Linux Python ships OpenSSL 3.5 or newer. The macOS build does (3.5.6).
-  C-4 fails fast if not, and the fallback is Caddy in Docker.
 - Whether Caddy and nginx end a no-shared-group handshake with an alert or an
   EOF. Both servers tried in the prototype sent EOF.
 - The 369 ms and 196 ms prototype latencies are unexplained, and they come

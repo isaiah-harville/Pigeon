@@ -10,6 +10,7 @@ on:
       - "pigeon-relay/**"
       - "pigeon-cli/**"
       - "pigeon-client/**"
+      - "pigeon-e2e/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -27,6 +28,7 @@ on:
       - "pigeon-relay/**"
       - "pigeon-cli/**"
       - "pigeon-client/**"
+      - "pigeon-e2e/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -100,6 +102,17 @@ jobs:
       - uses: ./.github/actions/rust-crate-ci
         with:
           package: pigeon-cli
+
+  # Builds and lints the harness and runs its unit tests. The scenarios are
+  # ignored here; they run in the release gate (e2e.yml).
+  pigeon-e2e:
+    name: pigeon-e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-crate-ci
+        with:
+          package: pigeon-e2e
 
   file-length:
     name: File length

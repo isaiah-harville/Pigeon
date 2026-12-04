@@ -1,0 +1,44 @@
+name: E2E
+
+# A release gate, not a check on every pull request: workflows that publish
+# (the relay image today) call this and wait for it. It also runs on pull
+# requests that change the harness itself, so a broken gate is caught before
+# it blocks a release.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "pigeon-e2e/**"
+      - "scripts/e2e.sh"
+      - "scripts/live-relay/tls_proxy.py"
+      - ".github/workflows/e2e.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End-to-end suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build the relay and the harness
+        run: cargo build --locked -p pigeon-relay -p pigeon-e2e --tests
+
+      - name: Run the suite
+        timeout-minutes: 10
+        run: scripts/e2e.sh

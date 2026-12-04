@@ -26,10 +26,16 @@ jobs:
         with:
           package: pigeon-relay
 
+  # The release gate: no image is pushed unless the end-to-end suite passes.
+  e2e:
+    name: End-to-end gate
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/e2e.yml
+
   image:
     name: Build & push image
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: check
+    needs: [check, e2e]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -22,9 +22,9 @@ require permission from the Pigeon maintainers.
 
 ## Current Architecture
 
-The repo has the **app** (`Pigeon/`), a six-crate Rust workspace
+The repo has the **app** (`Pigeon/`), a seven-crate Rust workspace
 (`pigeon-core/`, `pigeon-mesh/`, `pigeon-ffi/`, `pigeon-relay/`,
-`pigeon-client/`, and `pigeon-cli/`), and
+`pigeon-client/`, `pigeon-cli/`, and the test-only `pigeon-e2e/`), and
 `Pigeon/PigeonFFI/`, the thin Swift package that vends the generated FFI
 bindings and XCFramework. The Xcode project uses file-system-synchronized
 groups (auto-include).
@@ -71,6 +71,11 @@ deleted; do not reintroduce it.
   XChaCha20-Poly1305 under an Argon2id passphrase key. It has no terminal code.
 - `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, and output.
+- `pigeon-e2e/` (`AGPL-3.0-only`, never published) is the end-to-end harness:
+  `pigeon-client` peers against a real `pigeon-relay` behind
+  `scripts/live-relay/tls_proxy.py` on uv's managed Python (OpenSSL 3.5 or newer, so
+  `X25519MLKEM768`), with a CA made for each run. Its scenarios are
+  `#[ignore]`d; `scripts/e2e.sh` runs them.
 - `Pigeon/PigeonNotificationService/` is the notification service extension that
   spools relay ciphertext while the phone is locked; `Pigeon/Shared/` holds the
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
@@ -125,6 +130,11 @@ rustls provider). Behavioral tests live in each module.
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `connect.rs` (starting the hub, flushing the
 outbox).
+
+`pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
+directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
+run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
+(take an envelope without acking it). Scenarios live in `pigeon-e2e/tests/`.
 
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
@@ -247,6 +257,14 @@ builds ProVerif from source and needs OCaml (`brew install ocaml` or
 and follow `.claude/skills/verify-protocols/SKILL.md`, when you change
 first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
 property or a model to make it pass.
+
+`scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
+`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests, delivery receipts,
+redelivery after a crash, a relay restart, and the classical-only TLS hint).
+It needs cargo and uv, not Xcode, and takes seconds once built. It is a
+release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
+relay image is published. Run it after changing `pigeon-client`, the relay's
+mailbox, or relay TLS.
 
 `scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with
 their real relay transports against a local `pigeon-relay` behind TLS, on a

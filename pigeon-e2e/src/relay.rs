@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Pigeon contributors.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::process::{free_port, Process};
+use crate::Paths;
+
+/// A `pigeon-relay` process on a loopback port with its own state directory.
+pub struct Relay {
+    bin: PathBuf,
+    state_dir: PathBuf,
+    port: u16,
+    coordinator_seed: String,
+    process: Process,
+}
+
+impl Relay {
+    pub fn start(paths: &Paths, state_dir: PathBuf) -> Self {
+        if !paths.relay_bin.is_file() {
+            panic!(
+                "no relay binary at {}. Run scripts/e2e.sh, which builds it, or set PIGEON_E2E_RELAY_BIN",
+                paths.relay_bin.display()
+            );
+        }
+        let port = free_port();
+        let coordinator_seed = random_hex::<32>();
+        let process = spawn(&paths.relay_bin, &state_dir, port, &coordinator_seed);
+        Self {
+            bin: paths.relay_bin.clone(),
+            state_dir,
+            port,
+            coordinator_seed,
+            process,
+        }
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Kills the relay and starts it again on the same port, state
+    /// directory, and coordinator key, as an operator's restart would.
+    pub fn restart(&mut self) {
+        self.process.stop();
+        self.process = spawn(
+            &self.bin,
+            &self.state_dir,
+            self.port,
+            &self.coordinator_seed,
+        );
+    }
+}
+
+fn spawn(bin: &Path, state_dir: &Path, port: u16, coordinator_seed: &str) -> Process {
+    let mut command = Command::new(bin);
+    command
+        .env("PIGEON_RELAY_ADDR", format!("127.0.0.1:{port}"))
+        .env("PIGEON_RELAY_STATE_DIR", state_dir)
+        .env("PIGEON_COORDINATOR_MLDSA65_SEED_HEX", coordinator_seed);
+    let mut process = Process::spawn("pigeon-relay", command);
+    process.wait_for_line("pigeon-relay listening");
+    process
+}
+
+fn random_hex<const N: usize>() -> String {
+    let mut bytes = [0u8; N];
+    getrandom::getrandom(&mut bytes).expect("OS entropy source");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}

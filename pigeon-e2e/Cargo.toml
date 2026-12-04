@@ -1,0 +1,25 @@
+[package]
+name = "pigeon-e2e"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+description = "End-to-end harness: pigeon-client peers against a real pigeon-relay behind a real X25519MLKEM768 TLS proxy."
+license = "AGPL-3.0-only"
+repository = "https://github.com/isaiah-harville/Pigeon"
+publish = false
+
+[dependencies]
+pigeon-client = { version = "=0.1.0", path = "../pigeon-client" }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+futures-util.workspace = true
+base64.workspace = true
+getrandom.workspace = true
+tempfile.workspace = true
+# The throwaway CA and the proxy's leaf certificate, made fresh for every run
+# so no key is ever committed. aws-lc-rs is already the rustls provider; ring
+# is banned outside rustls (deny.toml).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+
+[lints]
+workspace = true

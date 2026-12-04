@@ -20,6 +20,7 @@ COPY Cargo.toml Cargo.lock ./
 RUN --mount=type=bind,source=pigeon-cli,target=/src/pigeon-cli,readonly \
     --mount=type=bind,source=pigeon-client,target=/src/pigeon-client,readonly \
     --mount=type=bind,source=pigeon-core,target=/src/pigeon-core,readonly \
+    --mount=type=bind,source=pigeon-e2e,target=/src/pigeon-e2e,readonly \
     --mount=type=bind,source=pigeon-ffi,target=/src/pigeon-ffi,readonly \
     --mount=type=bind,source=pigeon-mesh,target=/src/pigeon-mesh,readonly \
     --mount=type=bind,source=pigeon-relay,target=/src/pigeon-relay,readonly \
