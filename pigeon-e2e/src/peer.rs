@@ -198,8 +198,42 @@ impl Peer {
 
     pub fn accept(&self, from: &str) {
         let contact = self.contact(from);
-        self.client().accept(&contact).expect("accept request");
+        self.client()
+            .accept_request(&contact)
+            .expect("accept request");
         self.kick();
+    }
+
+    pub fn decline(&self, from: &str) {
+        let contact = self.contact(from);
+        self.client()
+            .decline_request(&contact)
+            .expect("decline request");
+    }
+
+    pub fn block(&self, name: &str) {
+        let contact = self.contact(name);
+        self.client().block(&contact).expect("block");
+        self.kick();
+    }
+
+    pub fn unblock(&self, name: &str) {
+        let entry = self
+            .client()
+            .blocked()
+            .iter()
+            .find(|entry| entry.name == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{}: {name} is not blocked", self.name));
+        self.client().unblock(&entry).expect("unblock");
+    }
+
+    /// Names of the contacts whose message requests wait for an answer.
+    pub fn requests(&self) -> Vec<String> {
+        self.client()
+            .requests()
+            .map(|contact| contact.name.clone())
+            .collect()
     }
 
     pub fn safety_number(&self, with: &str) -> String {

@@ -179,7 +179,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Accept { contact } => {
             let hub = start_hub(&client, &tls, false);
             let contact = client.lock().unwrap().resolve(&contact)?;
-            let id = client.lock().unwrap().accept(&contact)?;
+            let id = client.lock().unwrap().accept_request(&contact)?;
             history.record(
                 &contact.member_id,
                 HistoryEntry::system(id, true, "accepted the message request".into()),

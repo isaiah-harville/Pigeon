@@ -9,6 +9,8 @@ use super::*;
 use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
+mod requests;
+
 fn client(dir: &Path, name: &str, relay: &str) -> Client {
     let vault = Vault::create(dir, "pw", TEST_COST).unwrap();
     Client::create(Arc::new(vault), name, vec![relay.into()]).unwrap()
@@ -39,7 +41,10 @@ fn drain(client: &mut Client) -> Vec<EventBody> {
 fn deliver(from: &mut Client, to: &mut Client) -> Vec<EventBody> {
     for deposit in from.pending_deposits().unwrap() {
         assert_eq!(deposit.recipient, to.mailbox_address());
-        assert_eq!(to.receive(&decode(&deposit)), Disposition::Consumed);
+        assert_eq!(
+            to.receive(&decode(&deposit)).disposition(),
+            Disposition::Consumed
+        );
         from.deposit_confirmed(&deposit.item_id);
     }
     drain(from);
@@ -80,7 +85,10 @@ fn send_unread(from: &mut Client, to: &mut Client, text: &str) -> String {
     let id = from.send_text(&contact, text).unwrap();
     let deposits = from.pending_deposits().unwrap();
     assert_eq!(deposits.len(), 1);
-    assert_eq!(to.receive(&decode(&deposits[0])), Disposition::Consumed);
+    assert_eq!(
+        to.receive(&decode(&deposits[0])).disposition(),
+        Disposition::Consumed
+    );
     id
 }
 
@@ -145,7 +153,7 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     );
     assert!(bob.send_text(&alice_contact, "nope").is_err());
 
-    bob.accept(&alice_contact).unwrap();
+    bob.accept_request(&alice_contact).unwrap();
     let bodies = settle(&mut bob, &mut alice);
     assert!(delivered_to(&bodies, "Bob"));
     assert!(bodies
@@ -179,10 +187,10 @@ fn redelivered_and_garbage_frames_are_consumed_without_a_second_event() {
     let deposits = alice.pending_deposits().unwrap();
     assert_eq!(deposits.len(), 1);
     let frame = decode(&deposits[0]);
-    assert_eq!(bob.receive(&frame), Disposition::Consumed);
-    assert_eq!(bob.receive(&frame), Disposition::Consumed);
+    assert_eq!(bob.receive(&frame).disposition(), Disposition::Consumed);
+    assert_eq!(bob.receive(&frame).disposition(), Disposition::Consumed);
     assert_eq!(drain(&mut bob).len(), 1);
-    assert_eq!(bob.receive(b"garbage"), Disposition::Consumed);
+    assert_eq!(bob.receive(b"garbage").disposition(), Disposition::Consumed);
     assert!(bob.next_event().unwrap().is_none());
 }
 
@@ -305,7 +313,7 @@ fn receiving_a_message_takes_at_most_one_sealed_write_more_than_before() {
     let frame = decode(&alice.pending_deposits().unwrap()[0]);
 
     let before = STORES.with(|count| count.get());
-    assert_eq!(bob.receive(&frame), Disposition::Consumed);
+    assert_eq!(bob.receive(&frame).disposition(), Disposition::Consumed);
     assert_eq!(drain(&mut bob).len(), 1);
     let writes = STORES.with(|count| count.get()) - before + HOST_HISTORY_WRITE;
     eprintln!("sealed writes per received message: {writes} (baseline {BASELINE})");
@@ -402,7 +410,7 @@ fn a_message_goes_to_every_relay_on_the_card_and_either_receipt_retires_it() {
 
     for deposit in &deposits {
         assert_eq!(
-            bob.receive(&decode(deposit)),
+            bob.receive(&decode(deposit)).disposition(),
             Disposition::Consumed,
             "each relay's copy is acked"
         );

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
@@ -16,14 +17,27 @@ use crate::{Peer, DEADLINE};
 /// relay hands over, and hangs up without acking it: a client that died
 /// before its ack. Returns the decoded frame for the caller to apply.
 pub fn take_envelope_without_ack(peer: &Peer, relay_url: &str, tls: Arc<ClientConfig>) -> Vec<u8> {
+    envelope_within(peer, relay_url, tls, DEADLINE)
+        .expect("the relay handed over an envelope in time")
+}
+
+/// Like [`take_envelope_without_ack`], but gives up after `wait` and returns
+/// `None`: the relay holds nothing for `peer`'s mailbox, since it hands over
+/// what it stores as soon as the mailbox is authenticated.
+pub fn envelope_within(
+    peer: &Peer,
+    relay_url: &str,
+    tls: Arc<ClientConfig>,
+    wait: Duration,
+) -> Option<Vec<u8>> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("start the probe's runtime");
     runtime.block_on(async {
-        tokio::time::timeout(DEADLINE, take(peer, relay_url, tls))
+        tokio::time::timeout(wait, take(peer, relay_url, tls))
             .await
-            .expect("the relay handed over an envelope in time")
+            .ok()
     })
 }
 

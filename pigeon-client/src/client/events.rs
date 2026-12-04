@@ -90,6 +90,18 @@ impl Client {
         self.stored.iter().any(|stored| stored == item_id)
     }
 
+    /// Settles, without a receipt, every pending event `member` sent.
+    pub(super) fn settle_events_from(&mut self, member: &MemberId) -> Result<(), ClientError> {
+        for event in self.snapshot()?.pending_events {
+            if let Some(proto::app_event::Body::DirectApplicationReceived(received)) = &event.body {
+                if received.sender_member_id == member.as_bytes() {
+                    self.settle(&event.event_id, None)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
         self.execute_proto(
             format!("ack-outbound:{item_id}"),

@@ -147,7 +147,7 @@ event, seals, then acks), `connect.rs` (starting the hub, flushing the outbox).
 `pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
-(take an envelope without acking it). Scenarios live in `pigeon-e2e/tests/`.
+(take an envelope without acking it, or find a mailbox empty). Scenarios live in `pigeon-e2e/tests/`.
 
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
@@ -272,7 +272,7 @@ first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
-`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests, delivery receipts,
+`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, delivery receipts,
 redelivery after a crash, a relay restart with deposits in flight, peers on
 different relays, a card with two relays while one is down, a user moving
 relays, and the classical-only TLS hint).

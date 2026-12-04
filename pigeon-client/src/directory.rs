@@ -3,8 +3,8 @@
 
 //! The contact directory: this user's display name and relays, and per
 //! contact a name, relay hints, relationship, and whether the safety number
-//! was compared. It is sealed under its own vault label. Message history is
-//! not here; it belongs to the host.
+//! was compared, plus the members this user blocked. It is sealed under its
+//! own vault label. Message history is not here; it belongs to the host.
 
 use pigeon_core::{Error as CoreError, MemberId};
 use serde::{Deserialize, Serialize};
@@ -41,11 +41,22 @@ impl Contact {
     }
 }
 
+/// A member this user blocked. The core refuses their KeyPackages; this
+/// entry keeps the name so a host can list who is blocked.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Blocked {
+    /// Hex of the member id.
+    pub member_id: String,
+    pub name: String,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Directory {
     pub name: String,
     pub relays: Vec<String>,
     pub contacts: Vec<Contact>,
+    #[serde(default)]
+    pub blocked: Vec<Blocked>,
 }
 
 impl Directory {

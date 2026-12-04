@@ -31,7 +31,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::Connector;
 
-use crate::client::{Client, Deposit, Disposition};
+use crate::client::{Client, ClientError, Deposit, Disposition, Received};
 use crate::tls;
 
 pub mod wire;
@@ -186,7 +186,13 @@ impl Hub {
 
     async fn consume(&self, socket: &mut Socket, id: &str, ciphertext: &str) -> Result<(), String> {
         let disposition = match B64.decode(ciphertext) {
-            Ok(frame) => self.client.lock().unwrap().receive(&frame),
+            Ok(frame) => {
+                let received = self.client.lock().unwrap().receive(&frame);
+                if let Received::Refused(error @ ClientError::RequestsFull) = &received {
+                    self.status(error.to_string());
+                }
+                received.disposition()
+            }
             Err(_) => Disposition::Consumed,
         };
         // Delete the relay copy only once the core has made it durable.
