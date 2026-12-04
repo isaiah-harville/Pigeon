@@ -13,7 +13,9 @@ use crate::signing::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
 const SIGNATURE_BASE64_BYTES: usize = SIGNATURE_BYTES.div_ceil(3) * 4;
 
 /// The largest MLS object `pigeon-core` produces (`MAX_MLS_OBJECT_BYTES`). A
-/// 128-member group's Welcome and commits inline every member's ML-DSA-65 keys.
+/// 128-member group's Welcome and commits inline every member's ML-DSA-65 keys;
+/// the largest, the Welcome, measures 2.60 MB, so this leaves 1.6x headroom.
+/// It must equal the core's limit, or the relay refuses objects clients send.
 pub const MAX_MLS_OBJECT_BYTES: usize = 4 * 1024 * 1024;
 
 /// One opaque group entry or coordinator candidate: an MLS object plus the

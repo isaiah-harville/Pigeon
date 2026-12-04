@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! WebSocket plumbing shared by the mailbox (`/ws`) and group (`/group/ws`)
-//! endpoints: admission, the upgrade, per-connection inbound limits, the
-//! bounded writer task, and the handshake deadline.
+//! endpoints: admission, the upgrade, per-connection and relay-wide inbound
+//! limits, the bounded writer task, and the handshake deadline.
 //!
 //! The upgrade is done here rather than through axum's `WebSocketUpgrade`
 //! because axum fixes a socket's message limit at upgrade time. A group socket
@@ -57,6 +57,9 @@ pub struct Upgraded {
 #[derive(Clone)]
 pub struct SocketLimits {
     pub slots: Arc<Semaphore>,
+    /// Bytes of partly received messages that sockets may hold beyond their
+    /// pre-authentication limit, shared across the relay.
+    pub inbound_bytes: Arc<Semaphore>,
     pub admission: SocketAdmission,
     pub trusted_proxy_ip: Option<IpAddr>,
 }
@@ -90,13 +93,14 @@ impl SocketLimits {
         let Some(ip_slot) = self.admission.acquire(peer_ip) else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
+        let inbound_bytes = self.inbound_bytes.clone();
         tokio::spawn(async move {
             let _slot = slot;
             let _ip_slot = ip_slot;
             let Ok(upgraded) = on_upgrade.await else {
                 return;
             };
-            let budget = Arc::new(InboundBudget::new(limits.before_auth));
+            let budget = Arc::new(InboundBudget::new(inbound_bytes, limits.before_auth));
             let io = LimitedRead::new(TokioIo::new(upgraded), budget.clone());
             let config = WebSocketConfig {
                 max_message_size: Some(limits.after_auth),
@@ -152,8 +156,11 @@ impl Socket {
 
     /// Returns the next text frame, skipping other non-close frames. Returns
     /// `None` when the socket closes or fails, when a message exceeds the
-    /// limit for the connection's authentication state, or when an
-    /// unauthenticated connection passes its handshake deadline.
+    /// limit for the connection's authentication state, when the relay-wide
+    /// inbound budget stays exhausted, or when an unauthenticated connection
+    /// passes its handshake deadline. The caller has finished with the
+    /// previous frame when it asks for the next, so its bytes are released
+    /// then.
     pub async fn next_text(&mut self, authenticated: bool) -> Option<String> {
         self.budget.set_limit(if authenticated {
             self.limits.after_auth
@@ -161,6 +168,7 @@ impl Socket {
             self.limits.before_auth
         });
         loop {
+            self.budget.release();
             let next = if authenticated {
                 self.rx.next().await
             } else {
@@ -168,7 +176,6 @@ impl Socket {
                     .await
                     .ok()?
             };
-            self.budget.message_delivered();
             match next? {
                 Ok(Message::Text(text)) => return Some(text),
                 Ok(Message::Close(_)) | Err(_) => return None,
@@ -181,5 +188,6 @@ impl Socket {
 impl Drop for Socket {
     fn drop(&mut self) {
         self.writer.abort();
+        self.budget.release();
     }
 }

@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
-use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_ITEM_BYTES};
+use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES};
 use crate::mailbox::store::Config as MailboxConfig;
 use crate::signing::SEED_BYTES;
 
@@ -28,6 +28,7 @@ const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 pub struct RelayConfig {
     pub bind_addr: String,
     pub max_connections: usize,
+    pub max_inbound_bytes: usize,
     pub trusted_proxy_ip: Option<IpAddr>,
     pub mailbox: MailboxConfig,
     pub group: GroupConfig,
@@ -46,6 +47,7 @@ impl fmt::Debug for RelayConfig {
             .debug_struct("RelayConfig")
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
+            .field("max_inbound_bytes", &self.max_inbound_bytes)
             .field("trusted_proxy_ip", &self.trusted_proxy_ip)
             .field("mailbox", &self.mailbox)
             .field("group", &self.group)
@@ -102,6 +104,24 @@ impl RelayConfig {
             return Err(ConfigError::new("PIGEON_RELAY_ADDR", "must not be empty"));
         }
         let max_connections = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_CONNECTIONS", 1024)?;
+        let max_inbound_bytes = parse_usize(
+            &mut lookup,
+            "PIGEON_RELAY_MAX_INBOUND_BYTES",
+            256 * 1024 * 1024,
+        )?;
+        if max_inbound_bytes < MAX_GROUP_FRAME_BYTES {
+            return Err(ConfigError::new(
+                "PIGEON_RELAY_MAX_INBOUND_BYTES",
+                "must be at least one group frame (about 5.7 MiB), or a full-size group item \
+                 could never be received",
+            ));
+        }
+        at_most(
+            "PIGEON_RELAY_MAX_INBOUND_BYTES",
+            max_inbound_bytes,
+            tokio::sync::Semaphore::MAX_PERMITS,
+            "is larger than this platform can count",
+        )?;
         let trusted_proxy_ip = lookup("PIGEON_TRUSTED_PROXY_IP")
             .map(|value| {
                 value.parse::<IpAddr>().map_err(|_| {
@@ -305,6 +325,7 @@ impl RelayConfig {
         Ok(Self {
             bind_addr,
             max_connections,
+            max_inbound_bytes,
             trusted_proxy_ip,
             mailbox,
             group,
@@ -373,118 +394,4 @@ fn at_most<T: PartialOrd>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn absent_values_use_documented_defaults() {
-        let config = RelayConfig::from_lookup(|_| None).unwrap();
-        assert_eq!(config.bind_addr, "0.0.0.0:8080");
-        assert_eq!(config.mailbox.ttl_secs, 30 * 24 * 3600);
-        assert_eq!(config.group.max_capabilities_per_group, 128);
-        assert_eq!(config.group.lease_secs, 30 * 24 * 3600);
-        assert_eq!(config.group_admission_difficulty, 18);
-    }
-
-    #[test]
-    fn malformed_explicit_value_is_rejected() {
-        let error = RelayConfig::from_lookup(|key| {
-            (key == "PIGEON_RELAY_MAX_QUEUE").then(|| "many".to_string())
-        })
-        .unwrap_err();
-        assert_eq!(error.variable(), "PIGEON_RELAY_MAX_QUEUE");
-    }
-
-    #[test]
-    fn zero_capacity_is_rejected() {
-        let error = RelayConfig::from_lookup(|key| {
-            (key == "PIGEON_GROUP_MAX_GROUPS").then(|| "0".to_string())
-        })
-        .unwrap_err();
-        assert_eq!(error.variable(), "PIGEON_GROUP_MAX_GROUPS");
-    }
-
-    #[test]
-    fn invalid_group_admission_and_lease_settings_are_rejected() {
-        for (variable, value) in [
-            ("PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS", "0"),
-            ("PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS", "29"),
-            ("PIGEON_GROUP_LEASE_SECS", "0"),
-        ] {
-            let error =
-                RelayConfig::from_lookup(|key| (key == variable).then(|| value.to_string()))
-                    .unwrap_err();
-            assert_eq!(error.variable(), variable);
-        }
-    }
-
-    #[test]
-    fn invite_and_socket_bounds_reject_undeliverable_or_unbounded_settings() {
-        for (variable, value) in [
-            ("PIGEON_RELAY_MAX_CONNECTIONS", "0"),
-            ("PIGEON_GROUP_MAX_CAPABILITIES", "129"),
-            ("PIGEON_INVITE_TTL_SECS", "31536001"),
-            ("PIGEON_INVITE_MAX_ENTRY_BYTES", "262145"),
-        ] {
-            let error =
-                RelayConfig::from_lookup(|key| (key == variable).then(|| value.to_string()))
-                    .unwrap_err();
-            assert_eq!(error.variable(), variable);
-        }
-    }
-
-    #[test]
-    fn group_item_limits_cannot_exceed_one_mls_object_plus_envelope() {
-        for variable in [
-            "PIGEON_GROUP_MAX_ENTRY_BYTES",
-            "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
-        ] {
-            let error = RelayConfig::from_lookup(|key| {
-                (key == variable).then(|| (MAX_GROUP_ITEM_BYTES + 1).to_string())
-            })
-            .unwrap_err();
-            assert_eq!(error.variable(), variable);
-        }
-    }
-
-    #[test]
-    fn group_items_default_to_one_mls_object_plus_envelope() {
-        let config = RelayConfig::from_lookup(|_| None).unwrap();
-        assert_eq!(config.group.max_entry_bytes, MAX_GROUP_ITEM_BYTES);
-        assert_eq!(config.coordinator.max_candidate_bytes, MAX_GROUP_ITEM_BYTES);
-    }
-
-    #[test]
-    fn ed25519_coordinator_seed_variable_stops_startup_by_name() {
-        let error = RelayConfig::from_lookup(|key| {
-            (key == "PIGEON_COORDINATOR_SIGNING_SEED_HEX").then(|| "11".repeat(32))
-        })
-        .unwrap_err();
-        assert_eq!(error.variable(), "PIGEON_COORDINATOR_SIGNING_SEED_HEX");
-        assert!(error
-            .to_string()
-            .contains("PIGEON_COORDINATOR_MLDSA65_SEED_HEX"));
-    }
-
-    #[test]
-    fn coordinator_seed_must_be_32_hex_bytes() {
-        for value in ["11".repeat(31), "11".repeat(64), "zz".repeat(32)] {
-            let error = RelayConfig::from_lookup(|key| {
-                (key == "PIGEON_COORDINATOR_MLDSA65_SEED_HEX").then(|| value.clone())
-            })
-            .unwrap_err();
-            assert_eq!(error.variable(), "PIGEON_COORDINATOR_MLDSA65_SEED_HEX");
-        }
-    }
-
-    #[test]
-    fn coordinator_seed_is_redacted_from_debug_output() {
-        let config = RelayConfig::from_lookup(|key| {
-            (key == "PIGEON_COORDINATOR_MLDSA65_SEED_HEX").then(|| "11".repeat(32))
-        })
-        .unwrap();
-        let debug = format!("{config:?}");
-        assert!(debug.contains("[REDACTED]"));
-        assert!(!debug.contains(&"11".repeat(32)));
-    }
-}
+mod tests;

@@ -69,6 +69,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         connection_ids: Arc::new(AtomicU64::new(first_id)),
         sockets: SocketLimits {
             slots: Arc::new(Semaphore::new(config.max_connections)),
+            inbound_bytes: Arc::new(Semaphore::new(config.max_inbound_bytes)),
             admission: SocketAdmission::default(),
             trusted_proxy_ip: config.trusted_proxy_ip,
         },
@@ -133,6 +134,7 @@ mod tests {
         RelayConfig {
             bind_addr: "127.0.0.1:0".into(),
             max_connections: 2,
+            max_inbound_bytes: crate::limits::MAX_GROUP_FRAME_BYTES,
             trusted_proxy_ip: None,
             mailbox: mailbox::store::Config {
                 ttl_secs: 60,

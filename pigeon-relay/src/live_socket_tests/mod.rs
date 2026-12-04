@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::app::{self, AppState};
 use crate::config::RelayConfig;
 
+mod budget;
 mod group;
 mod mailbox;
 
@@ -86,23 +87,32 @@ impl Socket {
     /// Sends a frame the relay may refuse mid-write, so a reset is not an
     /// error here; `expect_closed` checks the outcome.
     pub(super) fn try_send_text(&mut self, text: &str) -> std::io::Result<()> {
-        let bytes = text.as_bytes();
+        self.try_send_partial(text.len(), text.as_bytes())
+    }
+
+    /// Writes the header of a text frame announcing `announced` payload bytes,
+    /// then only `payload`, so the relay holds a partly received message.
+    pub(super) fn try_send_partial(
+        &mut self,
+        announced: usize,
+        payload: &[u8],
+    ) -> std::io::Result<()> {
         let mut frame = vec![0x81];
-        match bytes.len() {
-            0..=125 => frame.push(0x80 | bytes.len() as u8),
+        match announced {
+            0..=125 => frame.push(0x80 | announced as u8),
             126..=65535 => {
                 frame.push(0x80 | 126);
-                frame.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
+                frame.extend_from_slice(&(announced as u16).to_be_bytes());
             }
             _ => {
                 frame.push(0x80 | 127);
-                frame.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
+                frame.extend_from_slice(&(announced as u64).to_be_bytes());
             }
         }
         let mask = [17, 29, 43, 59];
         frame.extend_from_slice(&mask);
         frame.extend(
-            bytes
+            payload
                 .iter()
                 .enumerate()
                 .map(|(index, byte)| byte ^ mask[index % 4]),

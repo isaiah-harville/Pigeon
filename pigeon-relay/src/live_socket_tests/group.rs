@@ -18,10 +18,10 @@ use crate::limits::{MAX_GROUP_ITEM_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
 
-const GROUP_ID: [u8; 32] = [42; 32];
+pub(super) const GROUP_ID: [u8; 32] = [42; 32];
 
 impl Socket {
-    fn connect(address: SocketAddr) -> Self {
+    pub(super) fn connect(address: SocketAddr) -> Self {
         Self::connect_path(
             address,
             "/group/ws",
@@ -30,7 +30,7 @@ impl Socket {
         )
     }
 
-    fn authenticate(&mut self, index: usize, key: &SigningKey) {
+    pub(super) fn authenticate(&mut self, index: usize, key: &SigningKey) {
         let capability_id = [index as u8 + 1; 32];
         self.send(json!({"type":"authenticate","coordination_id":hex::encode(GROUP_ID),"capability_id":hex::encode(capability_id)}));
         let challenge = self.receive();
@@ -50,7 +50,7 @@ impl Socket {
     }
 }
 
-fn keys() -> [SigningKey; 3] {
+pub(super) fn keys() -> [SigningKey; 3] {
     [
         SigningKey::from_seed(&[1; 32]),
         SigningKey::from_seed(&[2; 32]),
@@ -68,7 +68,7 @@ fn capability(index: usize, key: &SigningKey) -> CapabilityRegistration {
     }
 }
 
-fn register(state: &AppState, keys: &[SigningKey; 3]) {
+pub(super) fn register(state: &AppState, keys: &[SigningKey; 3]) {
     let capabilities = keys
         .iter()
         .enumerate()

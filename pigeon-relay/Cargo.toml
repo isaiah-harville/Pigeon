@@ -35,6 +35,8 @@ jsonwebtoken = "10"
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 [dev-dependencies]
+# A paused clock for the inbound byte budget's wait deadline.
+tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 tempfile.workspace = true
 # Proves relay-signed coordinator receipts verify in the client core.

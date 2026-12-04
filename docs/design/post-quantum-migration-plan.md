@@ -145,6 +145,15 @@ frame (PQ-8); the app's `RelayTransport`, `PairwiseRelayProtocol`,
 `MailboxDrainer` (PQ-6). `pigeon-core` exposes invite inbox keys but computes no
 address, so one shared helper there would keep the FFI and CLI from drifting.
 
+Relay memory (PQ-5b): an authenticated group socket reserves frame bytes beyond
+its 521 KiB pre-auth limit from one relay-wide budget,
+`PIGEON_RELAY_MAX_INBOUND_BYTES` (default 256 MiB), and is closed after waiting
+5 seconds for it. Worst case for partly received messages at 1,024 connections
+drops from 1,024 × 5.73 MiB ≈ 5.73 GiB to 1,024 × 525 KiB + 256 MiB ≈ 781 MiB.
+`MAX_MLS_OBJECT_BYTES` stays 4 MiB: the largest measured object is a 2.60 MB
+128-member Welcome, 1.5x of that is 3.72 MiB, and the relay limit must match
+`pigeon-core`'s.
+
 ## PQ-6. FFI, Swift facade, app, extension
 
 - [ ] Depends on: PQ-3, PQ-4, PQ-5

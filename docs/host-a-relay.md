@@ -95,6 +95,7 @@ names the variable when a value is invalid.
 | `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
 | `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, and invite inboxes. |
 | `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws` and `/group/ws`. |
+| `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long an undelivered pairwise envelope is kept. |
 | `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
@@ -264,12 +265,18 @@ the same as a large one.
   setting, all proxied clients share one per-IP quota. Make the relay port
   private and have the proxy overwrite `X-Real-IP` with its observed client IP.
 - **Sizing.** Stored ciphertext is capped by the `MAX_TOTAL_BYTES` settings.
-  Each connection can also hold one partly received message: up to about
-  525 KiB before it authenticates, about 261 KiB on `/ws`, and about 5.7 MiB
-  on an authenticated `/group/ws` connection. With the default 1,024
-  connections that is at most about 525 MiB from unauthenticated clients and
-  about 5.7 GiB if every connection is an authenticated group member. Lower
-  `PIGEON_RELAY_MAX_CONNECTIONS` on a small machine. A small VPS handles a
+  Each connection can also hold one partly received message. On its own it
+  holds up to about 521 KiB on `/group/ws` and 257 KiB on `/ws`, plus one
+  4 KiB read. An authenticated `/group/ws` connection can receive a frame of
+  up to about 5.7 MiB, and it reserves the bytes beyond its own 521 KiB from
+  `PIGEON_RELAY_MAX_INBOUND_BYTES`. It returns them once the message is
+  processed or the connection closes. A connection that waits 5 seconds for
+  that budget is closed. With the defaults, the most the relay holds in
+  partly received messages is 1,024 × (521 KiB + 4 KiB) + 256 MiB, about
+  781 MiB. One client IP holds at
+  most 32 × 5.2 MiB, about 167 MiB, of the budget, so a single address cannot
+  take all of the default. Lower `PIGEON_RELAY_MAX_CONNECTIONS` and
+  `PIGEON_RELAY_MAX_INBOUND_BYTES` on a small machine. A small VPS handles a
   community.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware

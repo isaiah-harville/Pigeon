@@ -193,6 +193,13 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   stores OpenMLS's JSON values compactly, and no maintained crate does that
   with length independent of the secret bytes. See
   [ADR 0003](docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
+- The relay's WebSocket upgrade is deliberately hand-rolled
+  (`pigeon-relay/src/socket/handshake.rs`) and reads through `LimitedRead`
+  (`pigeon-relay/src/socket/inbound.rs`). axum's `WebSocketUpgrade` and
+  tokio-tungstenite fix a socket's message limit at upgrade time, but a group
+  socket must accept only small frames until it authenticates and then charge
+  larger ones to the relay-wide inbound byte budget. The handshake checks
+  mirror axum's, and tungstenite still derives the accept key and parses frames.
 - Avoid broad refactors while changing cryptographic or identity code.
 - Use `rg` for search and read nearby code before editing.
 
