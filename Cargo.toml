@@ -6,6 +6,7 @@ members = [
   "pigeon-relay",
   "pigeon-cli",
   "pigeon-client",
+  "pigeon-e2e",
 ]
 resolver = "2"
 

@@ -30,6 +30,17 @@ scripts/check.sh
 scripts/check.sh --all
 ```
 
+`scripts/e2e.sh` runs the end-to-end suite: two or more `pigeon-client`
+peers against a real `pigeon-relay` behind a real `X25519MLKEM768` TLS proxy.
+It needs cargo and [uv](https://docs.astral.sh/uv/) (the proxy runs on uv's managed
+Python, which bundles OpenSSL 3.5 or newer) and no Xcode. Pull requests do not
+run it; the relay image workflow does, before it publishes. Run it yourself
+when you change the client, the relay's mailbox, or relay TLS:
+
+```sh
+scripts/e2e.sh
+```
+
 Docs and Swift style have their own commands:
 
 ```sh

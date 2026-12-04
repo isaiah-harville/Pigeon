@@ -1,14 +1,16 @@
 """Terminate TLS on localhost:<listen> and forward bytes to 127.0.0.1:<target>.
 
 The app connects to relays only over TLS, and pigeon-relay expects a reverse
-proxy in front of it to terminate TLS. Used by scripts/live-relay-test.sh.
+proxy in front of it to terminate TLS. Used by scripts/live-relay-test.sh and
+the pigeon-e2e harness. `--only-group` limits the key exchange to one group,
+such as `prime256v1`, to act like a relay behind a classical-only TLS proxy.
 
-Usage: tls_proxy.py <listen-port> <target-port> <cert.pem> <key.pem>
+Usage: tls_proxy.py <listen-port> <target-port> <cert.pem> <key.pem> [--only-group <name>]
 """
 
+import argparse
 import asyncio
 import ssl
-import sys
 
 
 async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -22,9 +24,13 @@ async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> No
         writer.close()
 
 
-async def serve(listen_port: int, target_port: int, cert: str, key: str) -> None:
+async def serve(
+    listen_port: int, target_port: int, cert: str, key: str, only_group: str | None
+) -> None:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
+    if only_group:
+        context.set_ecdh_curve(only_group)
 
     async def handle(
         client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
@@ -49,6 +55,13 @@ async def serve(listen_port: int, target_port: int, cert: str, key: str) -> None
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        sys.exit("usage: tls_proxy.py <listen-port> <target-port> <cert.pem> <key.pem>")
-    asyncio.run(serve(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]))
+    parser = argparse.ArgumentParser(description="Terminate TLS in front of a relay.")
+    parser.add_argument("listen_port", type=int)
+    parser.add_argument("target_port", type=int)
+    parser.add_argument("cert")
+    parser.add_argument("key")
+    parser.add_argument("--only-group", help="offer only this key exchange group")
+    args = parser.parse_args()
+    asyncio.run(
+        serve(args.listen_port, args.target_port, args.cert, args.key, args.only_group)
+    )
