@@ -43,7 +43,20 @@ impl Relay {
     /// Kills the relay and starts it again on the same port, state
     /// directory, and coordinator key, as an operator's restart would.
     pub fn restart(&mut self) {
+        self.kill();
+        self.resume();
+    }
+
+    /// Kills the relay without any shutdown step. Its proxy keeps accepting
+    /// connections and fails each one, as a proxy in front of a crashed
+    /// relay does.
+    pub fn kill(&mut self) {
         self.process.stop();
+    }
+
+    /// Starts a killed relay again on the same port, state directory, and
+    /// coordinator key.
+    pub fn resume(&mut self) {
         self.process = spawn(
             &self.bin,
             &self.state_dir,
