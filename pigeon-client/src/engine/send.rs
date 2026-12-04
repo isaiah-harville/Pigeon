@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use super::{
     new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry, Relationship,
 };
-use crate::card;
+use crate::route;
 
 impl Engine {
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, EngineError> {
@@ -87,36 +87,35 @@ impl Engine {
         )
     }
 
-    /// Everything the core still wants deposited on a relay. Re-derived from
-    /// the durable snapshot each time, so a crash or a lost receipt simply
-    /// means the item is deposited again (the recipient deduplicates).
+    /// Everything the core still wants deposited on a relay mailbox, as
+    /// [`route::route`] decides. Re-derived from the durable snapshot each
+    /// time, so a crash or a lost receipt simply means the item is deposited
+    /// again (the recipient deduplicates). This client has no nearby links, so
+    /// an item routed only to them stays pending.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, EngineError> {
         let me = self.mailbox_address().to_vec();
         Ok(self
             .snapshot()?
             .pending_outbound
             .into_iter()
-            .filter(|item| {
-                item.kind == proto::OutboundKind::Pairwise as i32
-                    && !item.local_only
-                    && !item.payload.is_empty()
-                    && card::is_valid_relay_url(&item.relay_url)
-            })
             .filter_map(|item| {
-                let recipient: [u8; 32] = item.destination.as_slice().try_into().ok()?;
+                let Ok(route::Action::Pairwise(pairwise)) = route::route(&item) else {
+                    return None;
+                };
+                let relay_url = pairwise.links.relay_url()?.to_owned();
                 let envelope = SessionEnvelope::new(
                     EnvelopeType::Pairwise,
                     me.clone(),
-                    recipient.to_vec(),
-                    item.payload,
+                    pairwise.recipient.to_vec(),
+                    pairwise.payload,
                 );
                 // One hop: an addressed relay delivery must not be re-flooded
                 // onto the recipient's nearby links.
                 let packet = MeshPacket::new(MeshPacket::random_id(), 1, envelope.encode());
                 Some(Deposit {
                     item_id: item.item_id,
-                    relay_url: item.relay_url,
-                    recipient,
+                    relay_url,
+                    recipient: pairwise.recipient,
                     frame: B64.encode(packet.encode()),
                 })
             })
