@@ -1,0 +1,440 @@
+# pigeon-client, end-to-end harness, and SDK plan
+
+Goal, in the operator's order:
+
+1. An end-to-end test of the whole system that needs no iOS simulator: real
+   relays, real post-quantum TLS, several clients, scripted scenarios, on Linux
+   CI and with one command locally.
+2. Then an embeddable package, so other apps and services (Inner Swings first)
+   can use Pigeon as their messaging backend.
+
+Both goals need the same thing: the logic between `pigeon-core` and a person,
+running headless. Decision and trade-offs:
+[ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)
+(Proposed). This plan is the deliverable; nothing here is implemented yet.
+
+## What changes
+
+| Area | Today | After |
+| --- | --- | --- |
+| Delivery logic | Twice: `pigeon-cli` (Rust, 1:1 only) and the app (Swift, everything) | `pigeon-client` (Rust, everything); the CLI and the harness use it; the app adopts it in pieces |
+| Outbound routing | CLI routes 1 of 15 outbound kinds; the app routes all 15 across `PigeonCoreWire.swift` and its transports | One pure `route()` in `pigeon-client` for every kind |
+| History | CLI engine stores it; app `ConversationStore` stores it | The host stores it; the client hands over events at least once and acks the core only after the host acks |
+| Relay TLS roots | CLI: compiled-in WebPKI roots only | WebPKI plus explicitly configured extra roots; key exchange still `X25519MLKEM768` only |
+| End-to-end test | `scripts/live-relay-test.sh`, macOS + simulator, 3 app tests | `pigeon-e2e` crate + `scripts/e2e.sh`: N clients, real relay(s), real TLS proxy, Linux CI |
+| App to relay coverage | Swift unit tests with their own frame literals | A golden frame corpus that the relay, the Rust client, and the Swift app all test against; the simulator live test stays as an opt-in local check |
+| Embedding | None | Rust crate API; Swift via UniFFI in `pigeon-ffi`; Kotlin later |
+| Trust | QR (mutual, in person) or link (request) | Plus directory-vouched contacts with a trust level the host must show, safety numbers always available |
+
+Unchanged: `pigeon-core`, the wire protobufs, the relay protocols (mailbox 5,
+group 9), the relay itself, and the app's BLE, notification extension,
+Keychain, and locked-device paths.
+
+## Prototype evidence
+
+Run on 2026-12-04, Apple M5 Pro, macOS, debug build, loopback. Throwaway code
+lives outside the repository.
+
+1. **The CLI engine extracts cleanly.** Copying `card.rs`, `engine/`,
+   `identity.rs`, `relay/`, `tls.rs`, and `vault.rs` (2,745 lines) into a new
+   library crate compiled with one change: a test root CA in `relay::connect`.
+   No module imports `chat`, `display`, `connect`, or `main`.
+   `cargo test -p pigeon-cli --locked` on trunk: 24 passed.
+2. **Hybrid-only rustls works against the Python proxy.** Two extracted engines,
+   each with its own vault, added each other's cards, so their KeyPackages
+   crossed. Each started a relay hub against `pigeon-relay` (built from trunk)
+   behind `scripts/live-relay/tls_proxy.py` under `uv run` (OpenSSL 3.5.6), with
+   rustls offering only `X25519MLKEM768`. Alice to Bob and Bob to Alice both
+   arrived, and Alice saw Bob's delivery receipt. Seven runs:
+   - first message, including KeyPackage and Welcome: median 369 ms
+     (336 to 394 ms)
+   - reply: median 196 ms (177 to 221 ms)
+
+   These latencies are not explained yet. Inferred: debug-build ML-DSA signing
+   plus the hub's receipt round trip. C-4 has to explain them before they
+   become a gate. They also answer the open PQ-3 perf box ("time to first
+   message over a relay with the recipient online"), for debug builds on
+   loopback only.
+3. **A classical-only endpoint is refused, but with the wrong message.** The
+   client refuses a proxy limited to P-256 (Python `set_ecdh_curve`) and a
+   LibreSSL `s_server -groups X25519`. Both end the handshake with EOF, not an
+   alert. `tls::no_post_quantum_group` matches only `HandshakeFailure` and
+   `InsufficientSecurity` alerts. So the user sees `tls handshake eof`
+   instead of `relay ... does not offer post-quantum TLS`. C-3 fixes it.
+4. **Baseline for groups.** `group_batched_creation`
+   (`--release -- --ignored`): a full 128-member group forms in process in
+   73.0 s (contacts and `CreateGroup` 23.0 s), 7.69 MB owner outbound, one
+   coordinator commit. All 10 tests pass on trunk.
+
+Not settled by a run: whether uv's Linux Python bundles OpenSSL 3.5 or newer.
+Ubuntu 24.04's system Python links OpenSSL 3.0, which has no ML-KEM. C-4's
+first step prints the proxy's OpenSSL version and fails below 3.5.
+
+## Design
+
+Two shapes, sketched against the code:
+
+- **A. The client owns everything, history included.** This is the CLI's
+  `Engine`, generalized. Hosts read history from the client. Notices are fire
+  and forget. The app already owns history in `ConversationStore`, so history
+  would have two owners. A host that crashes after the client acked the core
+  loses the message.
+- **B. The client owns delivery; the host owns history.** Events reach the host
+  at least once with the core's event id, and the client acks the core only
+  after the host acks. This is the core's own contract
+  (`AcknowledgeEffects`), extended one layer up.
+
+B is the pick. Each piece of state has one owner:
+
+| State | Owner | Where it lives |
+| --- | --- | --- |
+| MLS groups, 1:1 chats, outbox, pending events, relationships, blocks | `pigeon-core` | Sealed checkpoint |
+| Display name, relay hints, trust level per member id | `pigeon-client` | `SealedStore` label `directory` |
+| Connections, in-flight deposits, backoff | `pigeon-client` runtime | Memory only; re-derived from the snapshot |
+| Conversation history, read state, UI | Host | Host's store (CLI: its vault; app: `ConversationStore`) |
+| Identity seed | Host, through core's `SecureIdentity` | CLI: vault; app: Keychain |
+
+API sketch (Rust; names settle in the review-gated PRs):
+
+```rust
+let client = Client::open(Config { store, identity, relays, tls: TlsRoots::WebPki, clock }).await?;
+client.card() -> ContactCard;                          // bytes + share link
+client.add_contact(card, Introduction::InPerson | Link | Directory(attestation)) -> Contact;
+client.safety_number(member) -> SafetyNumber;          // always available
+client.mark_verified(member);                          // the only way to reach VerifiedInPerson
+client.accept_request(member); client.block(member); client.unblock(member);
+client.create_group(name, members, relay) -> GroupId;  // batched adds, Welcome drop
+client.create_invite(group) -> InviteLink; client.join(invite_link);
+client.send(conversation, text) -> MessageId;
+let event = client.next_event().await;                 // at least once
+client.ack(event.id);                                  // after the host stored it
+```
+
+`route(&OutboundItem) -> Result<RelayAction, RouteError>` and
+`disposition(&core::Error) -> Disposition` are pure functions in
+`pigeon_client::route`. The runtime calls them, and the app can call them
+through FFI.
+
+**Trust levels.** `Unverified` (link, or an incoming request),
+`DirectoryVouched { directory, account }` (a host's key directory mapped an
+account to this member id), `VerifiedInPerson` (a mutual QR swap, or a safety
+number compared and marked). A level never rises by itself. A directory that
+maps an account to a different member id produces `Event::DirectoryKeyChanged`
+and a new, separate contact. It never replaces the old one. That follows the
+`AGENTS.md` rule against silent identity or trust resets. A vouched contact is
+weaker than a QR swap: it trusts the host's server. The API returns the level on
+every contact so the host can show it.
+
+**What stays Swift.** CoreBluetooth and the mesh driver, the notification
+service extension (it must never touch core state), Keychain and file
+protection classes, `LockedInbox` and the locked-device rules, background
+`URLSession`, and all UI. C-16 moves only routing. Moving the relay transport is
+a later decision. It needs evidence that a tokio runtime behind UniFFI behaves
+under iOS background suspension.
+
+**Licensing (decided: MPL-2.0 for the SDK path; see Operator decisions).** `pigeon-core`,
+`pigeon-mesh`, and `pigeon-relay` are `AGPL-3.0-only`. `pigeon-client` links
+`pigeon-core`. A closed app such as Inner Swings that embeds the SDK and offers
+it to users over a network takes on AGPL obligations for the combined work,
+whatever license `pigeon-client` itself has. The options:
+
+1. Keep AGPL. Closed apps cannot embed it.
+2. Relicense `pigeon-core`, `pigeon-mesh`, and `pigeon-client` under a weaker
+   license, such as MPL-2.0 (file-level copyleft) or Apache-2.0. This needs
+   consent from every copyright holder ("Pigeon contributors").
+3. Dual-license: AGPL, plus a commercial license from the maintainers.
+
+Development under `AGPL-3.0-only` does not wait on this decision. C-15
+(distribution) does.
+
+## Landing model
+
+Each PR branches from `main` and merges on its own once green. No integration
+branch is needed, because no PR changes a wire format or the core. The CLI
+moves first as a pure move, so every later PR builds on a crate that is already
+in use.
+
+## PRs in landing order
+
+```
+C-0 ─▶ C-1 ─▶ C-2 ─▶ C-4 ─┬─▶ C-3
+                          ├─▶ C-12
+                          ├─▶ C-5 ─┬─▶ C-11 ───────────────┐
+                          │        ├─▶ C-14 ───────────────┤
+                          │        └─┐                     ├─▶ C-13 ─▶ C-15
+                          └─▶ C-6 ───┴─▶ C-8a ─┬─▶ C-8b ─┐ │
+                                               └─▶ C-8c ─┴─▶ C-9 ─▶ C-10
+C-7 (independent, from main) ──────────────────────────────────▶ C-16 (with C-6)
+```
+
+| PR | Change | Depends on | Touches |
+| --- | --- | --- | --- |
+| C-0 | Plan and ADR 0006 | none | `docs/design/`, `docs/adr/` |
+| C-1 | Extract `pigeon-client` from `pigeon-cli` (pure move) | C-0 | `pigeon-client/**` (new), `pigeon-cli/src/**`, `Cargo.toml`, `Cargo.lock`, `.github/workflows/rust.yml`, `AGENTS.md`, `LICENSING.md` |
+| C-2 | Extra relay root certificates; CLI `--relay-ca` | C-1 | `pigeon-client/src/{tls,relay}`, `pigeon-cli/src/main.rs`, `docs/terminal-client.md`, `docs/host-a-relay.md` |
+| C-3 | Name missing PQ TLS when the handshake ends in EOF | C-4 | `pigeon-client/src/tls.rs`, `pigeon-e2e/tests/tls.rs` |
+| C-4 | `pigeon-e2e` harness, 1:1 scenarios, release-gate CI job | C-2 | `pigeon-e2e/**` (new), `scripts/e2e.sh`, `.github/workflows/e2e.yml`, `Cargo.toml`, `Cargo.lock`, `AGENTS.md`, `CONTRIBUTING.md` |
+| C-5 | Acked event stream; history moves to the CLI | C-4 | `pigeon-client/src/{client,event,directory}`, `pigeon-cli/src/{history.rs,chat.rs,main.rs}`, `pigeon-e2e/tests/` |
+| C-6 | Pure routing table for every outbound kind | C-4 | `pigeon-client/src/route/**`, `pigeon-client/src/client/send.rs` |
+| C-7 | Golden relay frame corpus, checked by relay, Rust client, Swift | C-0 | `proto/relay/**` (new), `pigeon-relay/src/{mailbox,group}/tests/`, `pigeon-cli/src/relay/wire.rs` or `pigeon-client/src/relay/wire.rs`, `Pigeon/PigeonTests/*RelayProtocolTests.swift`, `Pigeon/PigeonTests/GroupWelcomeDropProtocolTests.swift` |
+| C-8a | Group relay connection: hello, admission, register, auth, append, fetch, advance, wake | C-5, C-6 | `pigeon-client/src/group_relay/**` |
+| C-8b | Coordinator: key, submit, fetch, receipts | C-8a | `pigeon-client/src/group_relay/coordinator.rs` |
+| C-8c | Welcome drops: deposit and fetch | C-8a | `pigeon-client/src/group_relay/welcome.rs` |
+| C-9 | Groups API | C-8b, C-8c | `pigeon-client/src/client/group.rs`, `pigeon-e2e/tests/groups.rs` |
+| C-10 | Invite links | C-9 | `pigeon-client/src/{invite,relay}`, `pigeon-e2e/tests/invites.rs` |
+| C-11 | Message requests and blocking API | C-5 | `pigeon-client/src/client/contacts.rs`, `pigeon-e2e/tests/requests.rs` |
+| C-12 | Relay restart, multiple relays, and relay change scenarios | C-4 | `pigeon-e2e/tests/relays.rs` |
+| C-13 | UniFFI bindings and the Swift SDK package | C-9, C-10, C-11, C-14 | `pigeon-ffi/src/sdk/**`, `pigeon-ffi/build-xcframework.sh`, `Pigeon/PigeonClientSDK/**` (new), `scripts/e2e.sh` |
+| C-14 | Directory-vouched contacts and trust levels (ADR 0007) | C-5 | `pigeon-client/src/directory.rs`, `docs/adr/0007-*`, `pigeon-e2e/tests/trust.rs` |
+| C-15 | Embedding guide, versioning, packaging | C-13, licensing decision | `docs/pigeon-client/**`, `zensical.toml`, `docs/RELEASING.md`, `LICENSING.md` |
+| C-16 | The app routes through `pigeon_client::route` | C-6, C-7 | `pigeon-ffi/src/route.rs`, `Pigeon/PigeonFFI/Sources/PigeonFFI/PigeonCoreWire.swift`, `Pigeon/Pigeon/Core/Transport/*` |
+
+Independent of each other once their parents land: C-3, C-5, C-6, and C-12
+after C-4. C-11 and C-14 after C-5. C-8b and C-8c after C-8a. C-7 branches from
+`main` and blocks nothing until C-16.
+
+**Review-gated** (they change an interaction or a public API, so the operator
+reviews before merge): C-2 (a CLI flag that widens TLS trust), C-5 (the event
+contract), C-9, C-10, C-11 (the public API), C-13 (the Swift API), C-14 (trust
+semantics shown to users), C-15 (published packaging).
+
+**Size.** 17 PRs. About 7,000 to 8,000 new Rust lines with tests, 2,745 moved,
+and about 1,200 lines of Swift (bindings, tests, and C-16), with C-16 deleting
+about 600. The group relay port (C-8a to C-8c, about 1,600 lines) carries most
+of the risk: the Swift `GroupRelayTransport.reconcile` holds subtle rules, such
+as a replacement registration on a new coordination id. Inferred effort: three
+to five weeks of agent work plus review, with C-8 the long pole.
+
+## C-0. Plan and decision
+
+- [ ] Depends on: nothing
+- [ ] Edits: this plan, `docs/adr/0006-*.md` (Proposed), `docs/adr/README.md`
+- [ ] Builds: the decision on crate boundaries and state ownership, the PR graph, and the open operator decisions
+- [ ] Result: the operator can accept, change, or reject ADR 0006 before any code moves
+- [ ] Unit: n/a (docs)
+- [ ] Live: the prototype in [Prototype evidence](#prototype-evidence) ran; its numbers are quoted from that run
+- [ ] Perf: n/a
+
+## C-1. Extract `pigeon-client` from `pigeon-cli`
+
+- [ ] Depends on: C-0 accepted
+- [ ] Edits: `git mv` of `card.rs`, `engine/`, `identity.rs`, `relay/`, `tls.rs`, `vault.rs` into `pigeon-client/src/`; `pigeon-cli` depends on it; workspace member; `rust.yml` job; `AGENTS.md` architecture and repository map; `LICENSING.md` lists the crate as `AGPL-3.0-only` until the licensing decision
+- [ ] Builds: a library crate with the CLI's behavior and no terminal code. No logic changes; `git diff -M` shows renames plus import lines.
+- [ ] Result: `pigeon` behaves exactly as before
+- [ ] Unit: the 24 moved tests pass in `pigeon-client`; `pigeon-cli` keeps its terminal tests; `scripts/check.sh` green
+- [ ] Live: `PIGEON_HOME=... PIGEON_PASSPHRASE=... pigeon init/card/add/send/listen` between two homes against a real relay. Pass: `listen` prints the message, and `history` shows it as delivered on the sender. (Until C-2 there is no test CA flag, so this runs against a relay with a public certificate, or uses the prototype's patched `connect`.)
+- [ ] Perf: first-message and reply latency with the prototype probe (two clients, loopback, debug). Baseline measured on trunk: median 369 ms and 196 ms (n = 7). Fails above 554 ms or 294 ms (1.5x).
+
+## C-2. Extra relay root certificates
+
+- [ ] Depends on: C-1
+- [ ] Edits: `TlsRoots { WebPki, WebPkiPlus(Vec<CertificateDer>) }` in `pigeon-client` config; `relay::connect` builds its rustls config from `tls::provider()` and those roots; CLI `--relay-ca <pem>` (env `PIGEON_RELAY_CA_FILE`); docs for self-hosters with a private CA
+- [ ] Builds: a client can trust a private CA. The key exchange stays `X25519MLKEM768` only, whatever the roots.
+- [ ] Result: `pigeon --relay-ca ca.pem send ...` works against a relay behind a private CA. Without the flag, the same relay is refused with a certificate error.
+- [ ] Unit: the provider offers only `X25519MLKEM768` with custom roots too; a malformed PEM gives an error naming the file and the fix; an empty PEM is refused
+- [ ] Live: two CLI homes with `--relay-ca` exchange a message through `tls_proxy.py`. Pass: delivered both ways. Then without the flag. Pass: exit code nonzero and the error names the certificate.
+- [ ] Perf: n/a (one-time config). The C-1 latency probe must stay within its limits.
+
+## C-3. Name missing post-quantum TLS on a handshake EOF
+
+- [ ] Depends on: C-4
+- [ ] Edits: `tls::no_post_quantum_group` also matches an EOF during the handshake, phrased as likely (`relay X closed the TLS handshake; it probably does not offer X25519MLKEM768`)
+- [ ] Builds: the right hint for the failure observed in the prototype
+- [ ] Result: a user pointed at a classical-only proxy sees the post-quantum hint, not `tls handshake eof`
+- [ ] Unit: an EOF error maps to the hint; connection refused and an expired certificate do not
+- [ ] Live: harness scenario `classical_only_proxy_is_refused_with_a_post_quantum_hint` against `tls_proxy.py` limited to P-256, and, where Docker is available, Caddy 2.10 with `curves x25519`. Pass: the status contains `X25519MLKEM768`. Record whether Caddy sends an alert or an EOF.
+- [ ] Perf: n/a
+
+## C-4. The `pigeon-e2e` harness
+
+- [ ] Depends on: C-2
+- [ ] Edits: a new test-only crate `pigeon-e2e` (`publish = false`). Its `Relay` fixture spawns `target/debug/pigeon-relay` with a state dir and can stop and restart it on the same dir. Its `TlsProxy` runs `uv run --no-project python scripts/live-relay/tls_proxy.py`. `rcgen` (dev-dependency) makes a throwaway CA. A `Peer` fixture wraps `pigeon-client` with its own temp vault. `scripts/e2e.sh` builds the relay and runs `cargo test -p pigeon-e2e -- --ignored --test-threads 1`. `.github/workflows/e2e.yml` runs it on `ubuntu-latest` with `astral-sh/setup-uv`.
+- [ ] Builds: the harness, and the 1:1 scenarios today's engine supports: pairing by card (mutual, with crossing KeyPackages), 1:1 both ways, a message request accepted, delivery receipts, and redelivery after a client crash (frame kept, because the disposition is `Retry`)
+- [ ] Result: `scripts/e2e.sh` on a Mac or Linux box with cargo and uv prints each scenario and its latency and exits 0. No Xcode, no simulator.
+- [ ] Unit: fixture self-tests: the relay restarts on the same state dir and keeps an undelivered envelope; the proxy refuses to start when its OpenSSL is older than 3.5, with a message naming uv
+- [ ] Live: the CI job on `ubuntu-latest` is green, and its log shows the proxy's OpenSSL version 3.5 or newer and every scenario passed. Locally, `scripts/e2e.sh` passes three times in a row (flake check).
+- [ ] Perf: suite wall time on `ubuntu-latest`, baseline from the first green run; fails above 10 minutes. First-message and reply latency: explain the 369 ms and 196 ms debug numbers by profiling one run (release build and a span log) before either becomes a gate; then gate at 1.5x the explained release-build median.
+
+## C-5. Acked event stream; history moves to the CLI
+
+- [ ] Depends on: C-4
+- [ ] Edits: `Engine` becomes `Client`; `Notice` becomes `Event { id, body }`; `next_event()` and `ack(id)`; the client acks the core's events only after the host acks; contact directory (name, relays, trust) under its own sealed label; the CLI stores history in its vault and acks after sealing it; the harness uses events
+- [ ] Builds: the at-least-once contract from ADR 0006
+- [ ] Result: the CLI shows the same messages and receipts as before. A host that crashes before `ack` gets the event again on reopen.
+- [ ] Unit: an event not acked is redelivered after reopen, with the same id; an acked event is never redelivered; a duplicate `ack` is a no-op; acking an unknown id is an error naming the id
+- [ ] Live: harness scenario `host_crash_before_ack_redelivers_the_event`: Bob receives, the peer is dropped before `ack`, reopened from its vault. Pass: the same event id arrives once more and history holds one copy. The C-1 CLI live check passes again.
+- [ ] Perf: sealed writes per received message (count `SealedStore::store` calls). Baseline on trunk's engine, measured first. Fails above baseline + 1. Latency probe within C-4's gate.
+
+## C-6. Pure routing table
+
+- [ ] Depends on: C-4
+- [ ] Edits: `pigeon_client::route` maps all 15 `OutboundKind` values to `RelayAction` (mailbox deposit, group append, registration, control, coordinator submit, welcome deposit, welcome fetch, invite publish, local-only, mesh-only) and maps inbound frames and core errors to a `Disposition`; the delivery loop uses it in place of the pairwise filter
+- [ ] Builds: one owner of the routing rules, matching the checks in `PigeonCoreWire.swift`
+- [ ] Result: no behavior change for 1:1. Other kinds become typed actions the transport can serve.
+- [ ] Unit: one test per kind, for valid and malformed items (wrong destination length, empty payload, wrong version); every `Error` variant has an explicit disposition (an exhaustive `match`, no wildcard)
+- [ ] Live: the C-4 suite stays green
+- [ ] Perf: n/a. A pure function on a path dominated by network round trips; the C-4 latency gate covers it.
+
+## C-7. Golden relay frame corpus
+
+- [ ] Depends on: C-0
+- [ ] Edits: `proto/relay/mailbox-v5/*.json` and `proto/relay/group-v9/*.json`, one file per frame in each direction, with a README naming the protocol versions; relay tests parse each client frame and serialize each server frame to the corpus bytes; the Rust client's `wire.rs` tests do the reverse; Swift `PigeonTests` encode and decode against the same files, read from the repository path
+- [ ] Builds: one set of fixtures that all three implementations must match
+- [ ] Result: changing a frame in any one implementation fails that implementation's tests until the corpus and the others change too
+- [ ] Unit: the three test suites above. Mutation check: renaming one field in a relay frame fails relay, Rust client, and Swift tests (show the three failures in the PR, then revert).
+- [ ] Live: `swift.yml`'s existing simulator job runs the Swift corpus tests in CI (CI already has simulators; the harness does not). `scripts/live-relay-test.sh` stays as the opt-in local check that the app itself talks to a real relay.
+- [ ] Perf: n/a
+
+## C-8a. Group relay connection
+
+- [ ] Depends on: C-5, C-6
+- [ ] Edits: a port of `GroupRelayTransport`, `GroupRelayConnection`, `GroupRelayProtocol`, `GroupRelayDecoding`, `GroupRegistrationAdmission`, and `GroupRelaySocket` to Rust: hello (protocol 9), register with admission work, authenticate and auth (capability challenge signed by the core), append, fetch, advance only after durable core consumption, wake, replace capabilities, revoke; reconcile connections from each snapshot, including a replacement registration on a new coordination id
+- [ ] Builds: group traffic between clients over the group relay
+- [ ] Result: the client can carry every group outbound kind except the coordinator and Welcome drops
+- [ ] Unit: the admission solver matches the relay's verifier on fixed vectors; the cursor advances only after the core applied; reconnect resumes from the cursor; a group with no pending work closes its connection
+- [ ] Live: harness scenario with three peers whose group is created through the core directly (the API comes in C-9): each sends one message. Pass: every peer receives the other two exactly once. Then restart the relay. Pass: a message sent while it was down arrives after restart.
+- [ ] Perf: admission solve time at the relay's default 18 bits, release build, median of 20. Fails above 1 s. Group message latency over the relay with three peers; baseline is C-4's 1:1 reply latency; fails above 3x.
+
+## C-8b. Coordinator
+
+- [ ] Depends on: C-8a
+- [ ] Edits: coordinator key fetch, candidate submit, candidate fetch, relay-signed receipts into the core
+- [ ] Builds: commits ordered by the relay coordinator, as the app does
+- [ ] Result: membership changes land in one agreed order for all members
+- [ ] Unit: a receipt signed by the wrong coordinator key is refused; two competing candidates resolve to the same one on every peer
+- [ ] Live: harness scenario where two admins commit at once. Pass: all peers end on the same epoch and policy revision, and the losing change is retried and lands.
+- [ ] Perf: n/a beyond C-8a's latency gate
+
+## C-8c. Welcome drops
+
+- [ ] Depends on: C-8a
+- [ ] Edits: deposit and fetch Welcome drops (ADR 0005); a fetched Welcome is applied as an inbound `GROUP_WELCOME`; a missing drop settles the fetch item
+- [ ] Builds: groups larger than a mailbox entry can form over the relay
+- [ ] Result: a new member joins from a locator notice
+- [ ] Unit: a fetched drop whose hash does not match the notice is refused; `WelcomeMissing` acks the fetch and reports it
+- [ ] Live: covered by C-9's 13-member scenario
+- [ ] Perf: n/a here; C-9 measures formation time
+
+## C-9. Groups API
+
+- [ ] Depends on: C-8b, C-8c
+- [ ] Edits: `create_group`, `add_members` (batched), `remove_member`, `leave`, `send` to a group, group events
+- [ ] Builds: the public group API
+- [ ] Result: a host creates a group and its members chat
+- [ ] Unit: invalid name and roster errors; an invitee that cannot be added produces `GroupInviteeNotAdded`
+- [ ] Live: (1) three peers form a group and chat. Pass: every message arrives exactly once at each other peer. (2) Thirteen peers, created by one owner. Pass: all 13 are members, and no Welcome travelled in a 1:1 chat (relay drop count is 1). (3) The owner restarts mid-batch. Pass: no member is added twice.
+- [ ] Perf: 13-member formation time over the relay against the in-process `thirteen_members_join_without_a_welcome_in_any_chat`, measured on the same machine in this PR first. Fails above 3x. A release-workflow 128-member run against the 73.0 s in-process baseline fails above 219 s.
+
+## C-10. Invite links
+
+- [ ] Depends on: C-9
+- [ ] Edits: invite inbox transport (`invite_publish`, `invite_subscribe`, challenge signed by the core); `create_invite`, `revoke_invite`, `join`, `decide_request`; Welcome notice delivered through the reply inbox
+- [ ] Builds: joining a group from a link without being a contact
+- [ ] Result: a stranger with a link asks to join, the admin approves, and the stranger joins
+- [ ] Unit: a revoked or expired ticket is refused by name; a full group reports `Full`
+- [ ] Live: harness scenario with a public link and an approval link. Pass: the joiner is a member and receives the next message; a revoked link's request never reaches the admin.
+- [ ] Perf: join time from link to first received message; baseline is a contact's join in C-9; fails above 2x
+
+## C-11. Message requests and blocking
+
+- [ ] Depends on: C-5
+- [ ] Edits: `accept_request`, `decline_request`, `block`, `unblock`, request events
+- [ ] Builds: the core's request, block, and unblock commands as API
+- [ ] Result: a host can let users block strangers and keep them blocked
+- [ ] Unit: a blocked member's KeyPackage opens no chat; unblock followed by a fresh KeyPackage opens one; the 50-request cap reports a clear error
+- [ ] Live: harness scenario: Mallory sends a request; Bob blocks; Mallory sends again. Pass: Bob gets no event, and Mallory's relay copy is consumed, not kept. Then Bob unblocks and adds Mallory. Pass: they chat.
+- [ ] Perf: n/a
+
+## C-12. Relay restart, multiple relays, relay change
+
+- [ ] Depends on: C-4
+- [ ] Edits: harness scenarios only
+- [ ] Builds: (1) the relay is killed with deposits in flight and restarted; (2) Alice and Bob receive on different relays; (3) Bob changes relays with `set_relays` and shares a `RelayRecommendation`
+- [ ] Result: written evidence of what happens to messages in flight when a user changes relays. Scenario 3 characterizes today's behavior and does not change it; any gap it finds becomes an issue.
+- [ ] Unit: n/a
+- [ ] Live: (1) Pass: every deposit confirmed before the kill is delivered after restart, and unconfirmed ones are re-sent and delivered once. (2) Pass: both ways delivered across relays. (3) Records which messages arrive before and after the change.
+- [ ] Perf: time from relay restart to the first redelivered message; baseline is the first run; fails above the client's 30 s maximum backoff plus 5 s
+
+The post-quantum database cutover (`durable/cutover.rs`) is not repeated here.
+`cutover_tests.rs` covers it on real SQLite files, and no current client can
+hold pre-cutover state.
+
+## C-13. UniFFI bindings and the Swift SDK
+
+- [ ] Depends on: C-9, C-10, C-11, C-14
+- [ ] Edits: `pigeon-ffi` exposes the `Client` API (async functions, an event callback with ack, `SealedStore` and identity as foreign traits); `build-xcframework.sh` emits a second product; `Pigeon/PigeonClientSDK` is a Swift package with a thin facade; `scripts/e2e.sh --swift` runs its tests on the macOS host against the harness relay
+- [ ] Builds: Swift apps can embed Pigeon without the Pigeon app
+- [ ] Result: a Swift test target sends and receives with a Rust peer through a real relay
+- [ ] Unit: Swift round-trip tests for every API type; the foreign `SealedStore` sees a failed write surfaced, not swallowed
+- [ ] Live: `swift test --package-path Pigeon/PigeonClientSDK` with a Rust `Peer` from the harness. Pass: messages both ways, and a 3-member group with one Swift member. Runs on the macOS host with no simulator.
+- [ ] Perf: XCFramework size, baseline the trunk `PigeonFFIBindings.xcframework` measured first; fails if the SDK product exceeds it by more than 25%. First-message latency from Swift; fails above 1.5x the Rust peer's.
+
+## C-14. Directory-vouched contacts and trust levels
+
+- [ ] Depends on: C-5
+- [ ] Edits: ADR 0007; `TrustLevel`; `Introduction::Directory(attestation)` takes card bytes, a directory name, and an account id; `DirectoryKeyChanged` event; trust stored in the contact directory
+- [ ] Builds: the identity-trust hook for host key directories
+- [ ] Result: a host can add contacts from its own account system, and the user can still see that this is weaker than a QR swap
+- [ ] Unit: a vouched contact starts at `DirectoryVouched`; only `mark_verified` reaches `VerifiedInPerson`; a remapped account produces `DirectoryKeyChanged` and a second contact, and the first keeps its level; the safety number is identical on both sides at every level
+- [ ] Live: harness scenario where a fake directory maps two accounts. Pass: the peers chat; the levels are reported as above; after a remap the old chat is unchanged and the new member id is a separate contact.
+- [ ] Perf: n/a (the directory lookup is the host's)
+
+## C-15. Embedding guide, versioning, packaging
+
+- [ ] Depends on: C-13 and the licensing decision
+- [ ] Edits: `docs/pigeon-client/` (overview, Rust quickstart, Swift quickstart, event contract, trust levels); `zensical.toml` nav; `docs/RELEASING.md` gains `pigeon-client` semver (0.x, a minor bump for each breaking API change) and the relay protocol versions it speaks; `LICENSING.md` states the chosen license
+- [ ] Builds: what an integrator such as Inner Swings needs to start
+- [ ] Result: a reader can embed the SDK from the docs alone
+- [ ] Unit: doc examples compile (`cargo test --doc -p pigeon-client`)
+- [ ] Live: follow the Rust quickstart in a fresh crate outside the workspace against the harness relay. Pass: the quickstart's message arrives.
+- [ ] Perf: n/a
+
+## C-16. The app routes through `pigeon_client::route`
+
+- [ ] Depends on: C-6, C-7
+- [ ] Edits: `pigeon-ffi` exposes `route` and `disposition`; the app replaces `PigeonCoreWire.relayAction()`, `welcomeFetch()`, and its disposition table with them; the app's transports stay Swift
+- [ ] Builds: the first piece of the app on the shared crate
+- [ ] Result: no user-visible change; one routing implementation across CLI, harness, SDK, and app
+- [ ] Unit: the existing `PigeonTests` routing and protocol tests pass unchanged against the FFI router
+- [ ] Live: `scripts/live-relay-test.sh` (opt-in, local, simulator) passes its three tests. Recorded in the PR as an operator-run check, since the harness cannot run it.
+- [ ] Perf: n/a (one FFI call per outbound item on a network-bound path)
+
+## Operator decisions
+
+Recorded 2026-12-04.
+
+1. ADR 0006 is accepted. Build starts with C-1.
+2. License: relicense the SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`,
+   the new `pigeon-client`, and `proto/`) to MPL-2.0. `pigeon-relay` and
+   `pigeon-cli` stay `AGPL-3.0-only`. The relicense lands as its own PR with an
+   ADR that amends AGENTS.md's licensing policy, after the maintainer confirms
+   ownership of every contribution (including commits made from a work
+   address). Blocks C-15 only.
+3. Open, lead's default: the CLI ships `--relay-ca`, so self-hosters with a
+   private CA can use it and the harness can drive the `pigeon` binary.
+4. Directory-vouched contacts message directly, without a request; the API and
+   every host UI always show the trust level ("vouched by <host>" versus
+   "verified in person"), and safety numbers stay available (C-14).
+5. Open, lead's default: "relay cutover" means a user changing relays (C-12).
+6. The E2E suite runs in the release workflows (the workflows that publish the
+   relay image, the app, and versioned crates), not on every PR. It stays one
+   local command (`scripts/e2e.sh`) for development. C-4's CI job is a release
+   gate, not a PR check.
+7. Open: whether the app's relay transport moves to the client after C-16.
+   Decided later, on evidence about tokio under iOS background suspension.
+
+## Unproven
+
+- uv's Linux Python ships OpenSSL 3.5 or newer. The macOS build does (3.5.6).
+  C-4 fails fast if not, and the fallback is Caddy in Docker.
+- Whether Caddy and nginx end a no-shared-group handshake with an alert or an
+  EOF. Both servers tried in the prototype sent EOF.
+- The 369 ms and 196 ms prototype latencies are unexplained, and they come
+  from debug builds on loopback.
+- Porting the Swift group relay reconcile rules to Rust without losing an edge
+  case. The C-8a scenarios are the check.
+- UniFFI async with a tokio runtime inside an iOS app process: memory, and
+  behavior under background suspension. Not on this plan's path; C-13 tests
+  only on the macOS host.
+- Swift simulator tests reading corpus files from the repository path. Inferred
+  to work, since simulator processes see the host file system.
