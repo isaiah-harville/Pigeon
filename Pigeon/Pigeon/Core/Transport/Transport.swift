@@ -1,7 +1,3 @@
-//
-//  Transport.swift
-//  Pigeon
-//
 //  The link-layer abstraction the mesh runs over. BLE (`PeerTransport`) is the
 //  only implementation today, but `MeshService` depends on this protocol rather
 //  than CoreBluetooth so future transports (Multipeer, LoRa, data mules, relays)
@@ -10,7 +6,6 @@
 //  A transport is a "dumb pipe": it moves opaque byte messages between nearby
 //  peers and knows nothing about encryption, mesh envelopes, or identity.
 //  Everything it carries is already ciphertext by the time it gets here.
-//
 
 import Foundation
 

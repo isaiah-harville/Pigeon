@@ -1,10 +1,5 @@
-//
-//  MenuView.swift
-//  Pigeon
-//
 //  The app hub, reachable from the home screen's menu button: your identity
 //  (and QR code), connectivity status, and recent activity.
-//
 
 import SwiftUI
 

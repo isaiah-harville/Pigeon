@@ -1,8 +1,3 @@
-//
-//  RelayProtocol.swift
-//  Pigeon
-//
-
 import Foundation
 
 enum RelayError: Error {

@@ -1,10 +1,5 @@
-//
-//  ScreenCaptureShield.swift
-//  Pigeon
-//
 //  Hides sensitive UI during recording and external capture using supported
 //  UIKit capture-state APIs. Still screenshots are reported only after capture.
-//
 
 import SwiftUI
 

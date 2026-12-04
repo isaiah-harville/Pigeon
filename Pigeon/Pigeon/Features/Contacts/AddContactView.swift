@@ -1,10 +1,5 @@
-//
-//  AddContactView.swift
-//  Pigeon
-//
 //  Scan a nearby peer's QR card or import a shared contact link from anywhere.
 //  The contact's name comes from their card; it can be edited later in the chat.
-//
 
 import PigeonFFI
 import SwiftUI

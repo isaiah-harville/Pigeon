@@ -1,11 +1,6 @@
-//
-//  SessionManager.swift
-//  Pigeon
-//
 //  Orchestrates end-to-end-encrypted messaging with verified contacts over the
 //  mesh and relay transports. Pairwise and MLS protocol state remains inside
 //  pigeon-core; this coordinator projects core events into app state.
-//
 
 import Foundation
 import PigeonFFI

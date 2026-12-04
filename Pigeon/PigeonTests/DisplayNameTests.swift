@@ -1,9 +1,4 @@
-//
-//  DisplayNameTests.swift
-//  PigeonTests
-//
 //  Hygiene for names that arrive in an attacker-controlled contact card.
-//
 
 import XCTest
 

@@ -1,9 +1,4 @@
-//
-//  Clipboard.swift
-//  Pigeon
-//
 //  Clipboard write.
-//
 
 import UIKit
 

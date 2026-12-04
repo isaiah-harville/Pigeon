@@ -1,11 +1,6 @@
-//
-//  MeshService.swift
-//  Pigeon
-//
 //  Sits above the raw Bluetooth transport and applies the mesh envelope:
 //  outbound messages get a unique packet id; inbound packets are deduplicated
 //  after durable consumption and relayed onward toward peers out of direct range.
-//
 
 import Foundation
 import PigeonFFI

@@ -1,7 +1,3 @@
-//
-//  EncryptedStore.swift
-//  Pigeon
-//
 //  Persists app state to disk, encrypted at rest with the Vault's key via
 //  SecretBox. The on-disk files are opaque ciphertext.
 //
@@ -12,7 +8,6 @@
 //    • `pigeon.store`  — contacts, conversations, per-chat flags, display name.
 //    • `pigeon.crypto` — Olm account pickle + fallback + per-contact session
 //                        pickles and in-flight initiation blobs.
-//
 
 import CryptoKit
 import Foundation

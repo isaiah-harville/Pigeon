@@ -1,10 +1,5 @@
-//
-//  ContentView.swift
-//  Pigeon
-//
 //  Top-level router: unlock gate, name onboarding, then the chats home. The
 //  in-app message banner is layered above whatever is showing.
-//
 
 import SwiftUI
 

@@ -1,10 +1,5 @@
-//
-//  CompositeTransportTests.swift
-//  PigeonTests
-//
 //  The channel filter that lets the session force a message onto a specific
 //  link (relay-only when a chat is switched off Bluetooth).
-//
 
 import Foundation
 import XCTest

@@ -1,8 +1,3 @@
-//
-//  SessionManager+Messaging.swift
-//  Pigeon
-//
-
 import CryptoKit
 import Foundation
 import PigeonFFI

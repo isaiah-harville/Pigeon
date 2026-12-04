@@ -1,7 +1,3 @@
-//
-//  BackgroundDelivery.swift
-//  Pigeon
-//
 //  User preference: may Pigeon receive messages while the device is locked?
 //
 //  When enabled, the long-term identity keys are stored with `afterFirstUnlock`
@@ -12,7 +8,6 @@
 //
 //  On by default: most users want notifications, and the at-rest exposure is a
 //  hard, narrow attack vector. The privacy-conscious can opt out.
-//
 
 import Foundation
 

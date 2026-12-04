@@ -1,12 +1,7 @@
-//
-//  LockedInbox.swift
-//  Pigeon
-//
 //  Holds session envelopes that arrive while the vault is locked (we can't
 //  decrypt or persist yet) until the user unlocks. Extracted from SessionManager
 //  so the buffering, bound, and coalesced-notification policy live in one small,
 //  testable unit instead of the coordinator.
-//
 
 import Foundation
 

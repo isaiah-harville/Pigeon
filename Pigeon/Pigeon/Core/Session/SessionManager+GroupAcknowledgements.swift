@@ -1,9 +1,4 @@
-//
-//  SessionManager+GroupAcknowledgements.swift
-//  Pigeon
-//
 //  Throttled delivery receipts for group chats.
-//
 
 import Foundation
 import PigeonFFI

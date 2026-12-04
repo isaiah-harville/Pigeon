@@ -1,8 +1,3 @@
-//
-//  StartupPolicy.swift
-//  Pigeon
-//
-
 import Foundation
 
 enum StartupMode: Equatable {

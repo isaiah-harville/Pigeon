@@ -1,12 +1,7 @@
-//
-//  CompositeTransport.swift
-//  Pigeon
-//
 //  Runs the mesh over several transports at once (e.g. BLE + relay). It fans
 //  every outbound broadcast to all of them and merges their inbound messages,
 //  so `MeshService` stays a single-`Transport` consumer and the mesh's dedup
 //  layer absorbs the same message arriving over more than one path.
-//
 
 import Foundation
 

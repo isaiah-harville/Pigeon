@@ -1,9 +1,4 @@
-//
-//  QRCode.swift
-//  Pigeon
-//
 //  Renders a string into a QR code image for in-person identity exchange.
-//
 
 import CoreImage
 import CoreImage.CIFilterBuiltins

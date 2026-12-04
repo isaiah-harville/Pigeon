@@ -1,10 +1,5 @@
-//
-//  LockedInboxTests.swift
-//  PigeonTests
-//
 //  The locked-receipt buffer: coalesced notification, ordered drain, and the
 //  flood bound that keeps a deposit storm from exhausting memory while locked.
-//
 
 import Foundation
 import XCTest

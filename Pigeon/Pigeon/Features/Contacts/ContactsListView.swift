@@ -1,13 +1,8 @@
-//
-//  ContactsListView.swift
-//  Pigeon
-//
 //  The contacts book: every verified contact, separate from the chats list.
 //  Tapping a contact opens (or re-opens) its conversation; the chats list only
 //  shows contacts with an open conversation, so a deleted chat can be restarted
 //  from here without re-scanning. Swiping fully forgets a contact (requires a
 //  re-scan to reach again).
-//
 
 import SwiftUI
 

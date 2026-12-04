@@ -1,7 +1,3 @@
-//
-//  MailboxSpool.swift
-//  Pigeon (shared with PigeonNotificationService)
-//
 //  A durable, device-local spool for relay envelopes collected while the app
 //  is not running — typically by the notification service extension while the
 //  phone is locked.
@@ -19,7 +15,6 @@
 //  write them. That is no new exposure: the bytes are end-to-end ciphertext
 //  the relay already held, and confidentiality still rests on the sealed Olm
 //  state behind the presence-gated vault key.
-//
 
 import CryptoKit
 import Foundation

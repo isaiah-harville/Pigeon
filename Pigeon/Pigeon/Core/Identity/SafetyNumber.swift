@@ -1,9 +1,4 @@
-//
-//  SafetyNumber.swift
-//  Pigeon
-//
 //  Derives a human-comparable verification string for a pair of identities.
-//
 
 import CryptoKit
 import Foundation

@@ -1,7 +1,3 @@
-//
-//  PeerTransport.swift
-//  Pigeon
-//
 //  Dual-role CoreBluetooth driver: every device is simultaneously a BLE
 //  central (scans, connects, writes) and a peripheral (advertises, receives),
 //  so any two Pigeon devices in range can exchange data over one connection.
@@ -18,7 +14,6 @@
 //  cut the number of writes. Current limitation (tracked): if two devices connect
 //  to each other in both roles, a message may be delivered twice — the mesh dedup
 //  layer absorbs duplicates.
-//
 
 import CoreBluetooth
 import Foundation

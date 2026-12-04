@@ -1,9 +1,4 @@
-//
-//  IdentityKey.swift
-//  Pigeon
-//
 //  The device's long-term cryptographic identity.
-//
 
 import CryptoKit
 import Foundation

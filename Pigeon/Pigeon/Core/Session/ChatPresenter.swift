@@ -1,13 +1,8 @@
-//
-//  ChatPresenter.swift
-//  Pigeon
-//
 //  The chat-presentation slice of the session coordinator: in-app banners, the
 //  local-notification hook, and the foreground/active-chat bookkeeping that
 //  decides how an inbound message is surfaced. Extracted from SessionManager so
 //  this UI concern is owned by one focused, observable type with no crypto or
 //  transport coupling.
-//
 
 import Foundation
 

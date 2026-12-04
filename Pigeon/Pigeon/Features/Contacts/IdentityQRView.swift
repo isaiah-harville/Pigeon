@@ -1,10 +1,5 @@
-//
-//  IdentityQRView.swift
-//  Pigeon
-//
 //  Shows this device's identity as a QR code for a peer to scan in person.
 //  Tap your name to edit it (the QR regenerates); tap the fingerprint to copy.
-//
 
 import SwiftUI
 

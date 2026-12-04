@@ -1,13 +1,8 @@
-//
-//  RelayPinger.swift
-//  Pigeon
-//
 //  Measures round-trip latency to relay endpoints for the settings UI, so users
 //  can pick the closest one. It opens a throwaway WebSocket to each relay and
 //  negotiates protocol metadata; it sends no mailbox identifier and never authenticates, so
 //  the relay learns nothing it wouldn't from any anonymous connection. Polling
 //  runs only while the relay settings screen is open.
-//
 
 import Foundation
 

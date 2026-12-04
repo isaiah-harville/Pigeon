@@ -1,10 +1,5 @@
-//
-//  ChatsListView.swift
-//  Pigeon
-//
 //  The app's home: a list of conversations with a pinned creation menu and
 //  a contacts shortcut in the top-right toolbar.
-//
 
 import PigeonFFI
 import SwiftUI

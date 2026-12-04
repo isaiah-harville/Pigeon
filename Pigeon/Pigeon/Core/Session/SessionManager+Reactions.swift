@@ -1,9 +1,4 @@
-//
-//  SessionManager+Reactions.swift
-//  Pigeon
-//
 //  Synced emoji reactions for chat messages.
-//
 
 import Foundation
 import PigeonFFI

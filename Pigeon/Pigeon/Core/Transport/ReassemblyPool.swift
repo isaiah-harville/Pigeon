@@ -1,13 +1,8 @@
-//
-//  ReassemblyPool.swift
-//  Pigeon
-//
 //  Per-source fragment reassemblers for the BLE transport, with a bound on
 //  retained payload across all sources.
 //
 //  Each `Reassembler` is bounded to 64 messages and 256 KiB per message. The
 //  pool also caps source count and total retained fragment payload at 4 MiB.
-//
 
 import Foundation
 import PigeonFFI

@@ -1,10 +1,5 @@
-//
-//  SafetyNumberTests.swift
-//  PigeonTests
-//
 //  The in-person verification string: order-independent, deterministic, and the
 //  expected human-readable shape.
-//
 
 import CryptoKit
 import XCTest

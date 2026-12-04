@@ -1,7 +1,3 @@
-//
-//  RelaySettingsView.swift
-//  Pigeon
-//
 //  Configure the internet relays. The recommended relay is always present and on
 //  by default; tap any relay to enable/disable it, or swipe to delete (the
 //  recommended one can be disabled but not removed). Direct-message relay
@@ -9,7 +5,6 @@
 //  their selected group relay independently. Each
 //  relay shows its measured ping and the list sorts fastest-first. See
 //  SECURITY_MODEL §6.1 for the metadata trade-off.
-//
 
 import SwiftUI
 

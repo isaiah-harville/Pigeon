@@ -1,11 +1,6 @@
-//
-//  ContactCardTests.swift
-//  PigeonTests
-//
 //  The contact card wire format: QR and share-link round-trips, a minimal
 //  (no-relay) card, and the security-critical rule that advertised relay URLs
 //  are honoured only when signed by the card's own identity key.
-//
 
 import CryptoKit
 import PigeonFFI

@@ -1,10 +1,5 @@
-//
-//  RelaySettingsTests.swift
-//  PigeonTests
-//
 //  The relay list model: the recommended relay is always present, only enabled
 //  relays are advertised/used, and endpoint validation.
-//
 
 import CryptoKit
 import XCTest

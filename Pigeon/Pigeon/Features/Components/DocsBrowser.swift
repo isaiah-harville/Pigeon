@@ -1,12 +1,7 @@
-//
-//  DocsBrowser.swift
-//  Pigeon
-//
 //  An in-app browser for Pigeon's documentation, so links open without kicking
 //  the user out to Safari. SFSafariViewController runs out of process and
 //  shares nothing with the app, which suits an app that shouldn't be handling
 //  web content itself.
-//
 
 import SafariServices
 import SwiftUI

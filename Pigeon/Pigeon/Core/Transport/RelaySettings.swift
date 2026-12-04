@@ -1,13 +1,8 @@
-//
-//  RelaySettings.swift
-//  Pigeon
-//
 //  Persistence for the user's configured relay endpoints. A relay URL is a
 //  connection endpoint, not a secret (no key material), so it lives in
 //  UserDefaults rather than the encrypted store. The recommended relay is always
 //  present; any relay (including it) can be enabled or disabled. Only *enabled*
 //  relays are advertised in our QR card and used for delivery.
-//
 
 import Foundation
 

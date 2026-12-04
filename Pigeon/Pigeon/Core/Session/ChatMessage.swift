@@ -1,8 +1,3 @@
-//
-//  ChatMessage.swift
-//  Pigeon
-//
-
 import Foundation
 
 /// Delivery state of one of *our* outbound messages — the confidence signal shown

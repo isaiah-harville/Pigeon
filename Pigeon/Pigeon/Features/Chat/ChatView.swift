@@ -1,9 +1,4 @@
-//
-//  ChatView.swift
-//  Pigeon
-//
 //  An end-to-end-encrypted conversation with one verified contact.
-//
 
 import PigeonFFI
 import SwiftUI

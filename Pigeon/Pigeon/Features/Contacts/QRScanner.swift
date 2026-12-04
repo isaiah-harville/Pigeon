@@ -1,9 +1,4 @@
-//
-//  QRScanner.swift
-//  Pigeon
-//
 //  Camera-based QR scanning for in-person contact exchange.
-//
 
 import AVFoundation
 import SwiftUI

@@ -1,11 +1,6 @@
-//
-//  CoreIdentityProvider.swift
-//  Pigeon
-//
 //  Platform-backed identity implementation for pigeon-core. Private keys stay
 //  in ThisDeviceOnly Keychain slots and only public-key/sign operations cross
 //  the FFI boundary.
-//
 
 import CryptoKit
 import Foundation

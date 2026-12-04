@@ -1,10 +1,5 @@
-//
-//  SessionManager+MailboxSpool.swift
-//  Pigeon
-//
 //  Drains envelopes the notification service extension moved from the relay
 //  into the device spool while the app was not running (see `MailboxSpool`).
-//
 
 import Foundation
 

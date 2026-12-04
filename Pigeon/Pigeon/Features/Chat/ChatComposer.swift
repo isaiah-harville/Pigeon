@@ -1,9 +1,4 @@
-//
-//  ChatComposer.swift
-//  Pigeon
-//
 //  Message composer and staged reply preview for ChatView.
-//
 
 import SwiftUI
 

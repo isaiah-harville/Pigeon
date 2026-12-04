@@ -1,9 +1,4 @@
-//
-//  Contact.swift
-//  Pigeon
-//
 //  A peer whose identity we have verified in person (via QR + safety number).
-//
 
 import Foundation
 import PigeonFFI

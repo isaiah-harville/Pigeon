@@ -1,13 +1,8 @@
-//
-//  SessionPersistence.swift
-//  Pigeon
-//
 //  The app-state persistence slice of the session coordinator. Pairwise and MLS
 //  cryptographic state lives exclusively in pigeon-core's checkpoint store.
 //
 //  The legacy crypto companion is read only as a one-time migration source. The
 //  first successful 1.4 save atomically persists promoted contacts and clears it.
-//
 
 import CryptoKit
 import Foundation

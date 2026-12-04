@@ -1,11 +1,6 @@
-//
-//  ChatStatusComponents.swift
-//  Pigeon
-//
 //  The chat header and link-picker chrome: encryption/verification state, the
 //  live chosen-link status, and the relay/Bluetooth pickers. Split out of
 //  ChatView+Components to keep each file focused (and within the lint limits).
-//
 
 import SwiftUI
 

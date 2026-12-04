@@ -1,7 +1,3 @@
-//
-//  DisplayName.swift
-//  Pigeon
-//
 //  Sanitizes the human-readable names that reach the UI.
 //
 //  A contact's name arrives inside a scanned or pasted card, which is attacker-
@@ -14,7 +10,6 @@
 //
 //  Our own name gets the same treatment: it travels in our card and lands on
 //  someone else's screen, so it deserves the same hygiene at the source.
-//
 
 import Foundation
 

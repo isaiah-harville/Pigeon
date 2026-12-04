@@ -1,10 +1,5 @@
-//
-//  TransportChannelTests.swift
-//  PigeonTests
-//
 //  Classification of the transport-scoped sender id into the channel the UI
 //  shows. The id is locally observed, never read from the wire.
-//
 
 import XCTest
 

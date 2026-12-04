@@ -1,9 +1,4 @@
-//
-//  CleanSlateExecutor.swift
-//  Pigeon
-//
 //  Orders irreversible local-data deletion before trust-root rotation.
-//
 
 import CryptoKit
 import Darwin

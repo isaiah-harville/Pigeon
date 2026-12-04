@@ -1,9 +1,4 @@
-//
-//  BluetoothConstants.swift
-//  Pigeon
-//
 //  Fixed identifiers for Pigeon's custom GATT service.
-//
 
 import CoreBluetooth
 

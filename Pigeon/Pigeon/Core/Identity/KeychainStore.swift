@@ -1,10 +1,5 @@
-//
-//  KeychainStore.swift
-//  Pigeon
-//
 //  Thin wrapper around the iOS/macOS Keychain for storing raw secret bytes.
 //  Used to persist the device's long-term identity private key.
-//
 
 import Foundation
 import Security

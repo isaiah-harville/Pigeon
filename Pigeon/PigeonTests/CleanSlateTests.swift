@@ -1,8 +1,3 @@
-//
-//  CleanSlateTests.swift
-//  PigeonTests
-//
-
 import CryptoKit
 import XCTest
 

@@ -1,9 +1,4 @@
-//
-//  ReassemblyPoolTests.swift
-//  PigeonTests
-//
 //  The bound on how many BLE sources we track reassembly state for.
-//
 
 import PigeonFFI
 import XCTest

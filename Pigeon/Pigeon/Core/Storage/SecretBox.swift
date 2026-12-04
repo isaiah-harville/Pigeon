@@ -1,7 +1,3 @@
-//
-//  SecretBox.swift
-//  Pigeon
-//
 //  Symmetric authenticated encryption for data at rest (the on-device message
 //  store and the Olm account pickle), under a key the app holds in the Keychain.
 //
@@ -12,7 +8,6 @@
 //
 //  Relocated from the (now-removed) Swift PigeonCrypto package during the
 //  pigeon-core cutover.
-//
 
 import CryptoKit
 import Foundation

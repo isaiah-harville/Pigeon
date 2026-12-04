@@ -1,7 +1,3 @@
-//
-//  RelayTransport.swift
-//  Pigeon
-//
 //  The internet `Transport`: delivers the same end-to-end ciphertext to peers
 //  who are out of Bluetooth range, via one or more zero-knowledge relays (see
 //  `pigeon-relay/` and SECURITY_MODEL §6.1). It is a dumb pipe like BLE — it moves
@@ -19,7 +15,6 @@
 //  ownership by signing a server challenge with our identity key — so a relay
 //  only ever learns public keys, never content. We also hold publish-only
 //  connections to our contacts' relays so we can deposit to them.
-//
 
 import Foundation
 import Network

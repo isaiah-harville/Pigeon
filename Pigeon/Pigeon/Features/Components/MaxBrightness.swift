@@ -1,11 +1,6 @@
-//
-//  MaxBrightness.swift
-//  Pigeon
-//
 //  A view modifier that raises screen brightness to maximum while a QR code is
 //  on screen (so a peer's camera can scan it reliably), restoring the previous
 //  level when it's dismissed or hidden.
-//
 
 import SwiftUI
 import UIKit

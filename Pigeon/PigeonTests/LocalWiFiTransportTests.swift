@@ -1,14 +1,9 @@
-//
-//  LocalWiFiTransportTests.swift
-//  PigeonTests
-//
 //  the local Wi-Fi transport drops in alongside BLE and the relay. Covers
 //  the pure, side-effect-free pieces — the link classification a received message
 //  is tagged with, the local/all link sets the session sends over, and the
 //  deterministic invite tie-break that keeps a pair from forming two sessions —
 //  without standing up the live Multipeer stack (which would prompt for local
 //  network access).
-//
 
 import XCTest
 

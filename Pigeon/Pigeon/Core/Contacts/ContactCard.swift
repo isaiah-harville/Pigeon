@@ -1,7 +1,3 @@
-//
-//  ContactCard.swift
-//  Pigeon
-//
 //  What a QR code encodes: a device's signed identity bundle, the display name
 //  its owner chose, and the relay endpoints it can be reached at off-Bluetooth.
 //
@@ -10,7 +6,6 @@
 //  The identity bundle carries the Ed25519 ↔ Olm Curve25519 binding. Relay URLs
 //  are also signed by the identity key: a scanner honours them only if that
 //  signature verifies, otherwise it drops them and falls back to Bluetooth-only.
-//
 
 import Foundation
 import PigeonFFI

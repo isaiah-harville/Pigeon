@@ -1,5 +1,3 @@
-//
-//  PigeonFFIRoundTripTests.swift
 //  PigeonFFITests
 //
 //  Proves the Rust pigeon-core crate is reachable through the UniFFI/XCFramework
@@ -7,7 +5,6 @@
 //  `tests/pairwise.rs` (and the Rust-side FFI tests); it asserts observable
 //  behaviour across the FFI seam — async first contact, the identity binding,
 //  out-of-order traffic, replay rejection, and account persistence.
-//
 
 import CryptoKit
 import Foundation

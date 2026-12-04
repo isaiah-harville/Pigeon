@@ -1,12 +1,7 @@
-//
-//  MessageNotifier.swift
-//  Pigeon
-//
 //  Local notifications for incoming messages. There is no server, so these are
 //  posted by the app itself when a message arrives over Bluetooth — no remote
 //  push, nothing routed through Apple. For privacy the notification reveals no
 //  content or sender: it only prompts the user to open the app.
-//
 
 import Foundation
 import UserNotifications

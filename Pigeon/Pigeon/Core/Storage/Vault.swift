@@ -1,12 +1,7 @@
-//
-//  Vault.swift
-//  Pigeon
-//
 //  Holds the at-rest data-encryption key (DEK) behind a biometric / passcode
 //  gate. The DEK is a random 256-bit key stored in the Keychain with an access
 //  control that requires user presence to read; we unlock once per launch and
 //  keep the key in memory for the session.
-//
 
 import CryptoKit
 import Foundation

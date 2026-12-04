@@ -1,11 +1,6 @@
-//
-//  SessionManager+Delivery.swift
-//  Pigeon
-//
 //  Delivery plumbing behind the messaging protocol in SessionManager+Messaging:
 //  the establishment retry loop, locked-receipt buffering, store-and-forward
 //  resend, and the encrypted on-disk persistence mirror.
-//
 
 import Foundation
 import PigeonFFI

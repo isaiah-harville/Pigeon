@@ -1,9 +1,4 @@
-//
-//  SessionManager+MessageCodec.swift
-//  Pigeon
-//
 //  Encrypted application-message payloads.
-//
 
 import Foundation
 

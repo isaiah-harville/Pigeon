@@ -1,8 +1,3 @@
-//
-//  SessionManager+UI.swift
-//  Pigeon
-//
-
 import Foundation
 import PigeonFFI
 

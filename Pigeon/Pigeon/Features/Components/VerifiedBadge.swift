@@ -1,12 +1,7 @@
-//
-//  VerifiedBadge.swift
-//  Pigeon
-//
 //  The trust cue: whether this contact's safety number was compared face to
 //  face. Deliberately separate from the lock (encryption) cue — every chat is
 //  end-to-end encrypted, including with contacts added from a pasted code, so
 //  the lock says nothing about *who* is on the other end. This badge does.
-//
 
 import SwiftUI
 

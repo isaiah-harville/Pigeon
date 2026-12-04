@@ -1,8 +1,3 @@
-//
-//  SessionManager+PairwiseInbound.swift
-//  Pigeon
-//
-
 import Foundation
 import PigeonFFI
 

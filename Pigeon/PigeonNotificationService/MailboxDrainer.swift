@@ -1,7 +1,3 @@
-//
-//  MailboxDrainer.swift
-//  PigeonNotificationService
-//
 //  Moves pending relay envelopes into the device spool while the app is not
 //  running. For each receiving relay: negotiate the mailbox protocol, prove
 //  ownership by signing the relay's challenge with the identity key (the
@@ -10,7 +6,6 @@
 //
 //  It never decrypts, never advances a ratchet, and never registers push
 //  tokens. Any failure simply leaves envelopes on the relay for the app.
-//
 
 import CryptoKit
 import Foundation

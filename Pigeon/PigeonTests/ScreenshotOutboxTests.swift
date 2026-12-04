@@ -1,8 +1,3 @@
-//
-//  ScreenshotOutboxTests.swift
-//  PigeonTests
-//
-
 import XCTest
 
 @testable import Pigeon

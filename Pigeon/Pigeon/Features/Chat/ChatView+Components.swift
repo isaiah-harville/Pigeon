@@ -1,9 +1,4 @@
-//
-//  ChatView+Components.swift
-//  Pigeon
-//
 //  Supporting views and shapes for ChatView.
-//
 
 import SwiftUI
 

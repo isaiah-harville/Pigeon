@@ -1,9 +1,4 @@
-//
-//  CopiedToast.swift
-//  Pigeon
-//
 //  Shared confirmation toast for clipboard actions.
-//
 
 import SwiftUI
 

@@ -1,10 +1,5 @@
-//
-//  ScannerReticle.swift
-//  Pigeon
-//
 //  The four rounded corner brackets drawn over the QR camera preview, framing
 //  where to aim. Purely decorative; it does no detection itself.
-//
 
 import SwiftUI
 

@@ -1,11 +1,6 @@
-//
-//  RelayRoutingTests.swift
-//  PigeonTests
-//
 //  Pure routing/decision logic of the relay client: addressed per-recipient
 //  delivery, federation relay selection, the connection-set union, and
 //  robustness to malformed server frames.
-//
 
 import XCTest
 

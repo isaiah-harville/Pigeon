@@ -1,8 +1,3 @@
-//
-//  StartupPolicyTests.swift
-//  PigeonTests
-//
-
 import CryptoKit
 import PigeonFFI
 import XCTest

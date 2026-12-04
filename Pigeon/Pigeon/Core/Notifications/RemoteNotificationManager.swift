@@ -1,7 +1,3 @@
-//
-//  RemoteNotificationManager.swift
-//  Pigeon
-//
 //  Opt-in APNs registration for relay push wake-ups. Unlike `MessageNotifier`
 //  (which posts purely local notifications for BLE/relay messages the running
 //  app already received), this asks APNs for a device token and hands it to the
@@ -9,7 +5,6 @@
 //  app. The push itself is content-free — it only prompts the user to open the
 //  app; the message is then drained and decrypted through the existing pipeline.
 //  No content ever traverses Apple. Off by default; see SECURITY_MODEL §6.1.
-//
 
 #if os(iOS)
   import UIKit

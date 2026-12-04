@@ -1,14 +1,9 @@
-//
-//  ConversationStore.swift
-//  Pigeon
-//
 //  The message-data slice of the session coordinator: the in-memory view of
 //  every conversation plus the on-disk mirror (which excludes ephemeral-era
 //  messages), and the per-message edits — pending flags, the link a message went
 //  out on, and reactions. Extracted from SessionManager so message bookkeeping
 //  lives in one focused, observable type. It owns data only: the owner decides
 //  ephemerality and drives persistence to the encrypted store.
-//
 
 import Foundation
 

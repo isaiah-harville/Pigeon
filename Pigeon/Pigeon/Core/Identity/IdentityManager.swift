@@ -1,11 +1,6 @@
-//
-//  IdentityManager.swift
-//  Pigeon
-//
 //  Owns the device's long-term Ed25519 identity key — the root of trust, the
 //  basis of the fingerprint and safety number, and the key used to authenticate
 //  to relays.
-//
 
 import CryptoKit
 import Foundation

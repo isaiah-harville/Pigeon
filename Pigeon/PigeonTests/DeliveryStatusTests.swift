@@ -1,14 +1,9 @@
-//
-//  DeliveryStatusTests.swift
-//  PigeonTests
-//
 //  an outbound message carries an honest Sent → Delivered status, only ever
 //  claims `delivered` on the peer's end-to-end ack, and falls to a resendable
 //  "Not delivered" when it couldn't be dispatched — never when it's merely
 //  awaiting an ack from an offline-but-reachable peer. Covers the pure timeout
 //  policy, the model's derivation/migration, the store transitions, and the
 //  end-to-end happy path over the in-process bus.
-//
 
 import CryptoKit
 import PigeonFFI

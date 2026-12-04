@@ -1,9 +1,4 @@
-//
-//  PigeonApp.swift
-//  Pigeon
-//
 //  Offline-capable, end-to-end-encrypted mesh messaging.
-//
 
 import CryptoKit
 import SwiftUI

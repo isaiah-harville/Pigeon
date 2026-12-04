@@ -1,9 +1,4 @@
-//
-//  CoreCheckpointStore.swift
-//  Pigeon
-//
 //  Atomic, encrypted host storage for pigeon-core's opaque transactional state.
-//
 
 import CryptoKit
 import Foundation

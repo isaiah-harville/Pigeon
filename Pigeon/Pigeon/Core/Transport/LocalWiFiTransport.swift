@@ -1,7 +1,3 @@
-//
-//  LocalWiFiTransport.swift
-//  Pigeon
-//
 //  A same-network local transport built on Multipeer Connectivity. It runs
 //  alongside BLE and the relay as another `Transport`: a "dumb pipe" that moves
 //  opaque, already-end-to-end-encrypted mesh bytes between nearby devices over
@@ -16,7 +12,6 @@
 //  Defence in depth: the Multipeer session itself is encrypted (`.required`) and
 //  we advertise a random per-launch name with no discovery metadata, so the local
 //  network sees neither the device's name nor readable content.
-//
 
 import Foundation
 import MultipeerConnectivity
