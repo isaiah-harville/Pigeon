@@ -204,3 +204,34 @@ fn a_message_shows_sent_only_after_the_relay_stores_it() {
         "the receipt is sealed"
     );
 }
+
+#[test]
+fn a_newer_card_moves_delivery_to_its_relays_and_keeps_trust() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = engine(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = engine(b_dir.path(), "Bob", "wss://old.relay.example/ws");
+    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
+        .unwrap();
+    let bob_contact = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+
+    bob.set_relays(vec!["wss://new.relay.example/ws".into()])
+        .unwrap();
+    let refreshed = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    assert_eq!(
+        refreshed.relays,
+        vec!["wss://new.relay.example/ws".to_string()]
+    );
+    assert!(refreshed.verified);
+    assert_eq!(refreshed.relationship, Relationship::Contact);
+    assert_eq!(alice.contacts().len(), 1);
+
+    alice.send_text(&bob_contact, "after the move").unwrap();
+    let deposits = alice.pending_deposits().unwrap();
+    assert_eq!(deposits.len(), 1);
+    assert_eq!(deposits[0].relay_url, "wss://new.relay.example/ws");
+}
