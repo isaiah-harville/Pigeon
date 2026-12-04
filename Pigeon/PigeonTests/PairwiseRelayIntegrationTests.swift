@@ -14,8 +14,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     let senderFile = "relay-integration-sender-\(UUID().uuidString).store"
     let recipientFile = "relay-integration-recipient-\(UUID().uuidString).store"
     defer {
-      wipe(senderKey, file: senderFile)
-      wipe(recipientKey, file: recipientFile)
+      wipeStoreFamily(senderKey, senderFile)
+      wipeStoreFamily(recipientKey, recipientFile)
     }
     let (sender, senderTransport) = try launch(key: senderKey, file: senderFile, bus: bus)
     let (recipient, recipientTransport) = try launch(
@@ -74,8 +74,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     let aliceFile = "relay-re-add-alice-\(UUID().uuidString).store"
     let bobFile = "relay-re-add-bob-\(UUID().uuidString).store"
     defer {
-      wipe(aliceKey, file: aliceFile)
-      wipe(bobKey, file: bobFile)
+      wipeStoreFamily(aliceKey, aliceFile)
+      wipeStoreFamily(bobKey, bobFile)
     }
     let (alice, aliceTransport) = try launch(key: aliceKey, file: aliceFile, bus: bus)
     let (bob, bobTransport) = try launch(key: bobKey, file: bobFile, bus: bus)
@@ -112,8 +112,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     let spoolDirectory = FileManager.default.temporaryDirectory
       .appendingPathComponent("spool-\(UUID().uuidString)", isDirectory: true)
     defer {
-      wipe(aliceKey, file: aliceFile)
-      wipe(bobKey, file: bobFile)
+      wipeStoreFamily(aliceKey, aliceFile)
+      wipeStoreFamily(bobKey, bobFile)
       try? FileManager.default.removeItem(at: spoolDirectory)
     }
     let (alice, _) = try launch(key: aliceKey, file: aliceFile, bus: bus)
@@ -169,18 +169,18 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
   }
 
   private func launch(key: SymmetricKey, file: String, bus: TestBus) throws
-    -> (SessionManager, FakeTransport)
+    -> (SessionManager, BusTransport)
   {
     let seed = Curve25519.Signing.PrivateKey().rawRepresentation
     let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-    let transport = FakeTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
+    let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     try manager.attachStore(EncryptedStore(key: key, fileName: file))
     return (manager, transport)
   }
 
   private func deliverPending(
-    from sender: SessionManager, to recipient: SessionManager, over transport: FakeTransport
+    from sender: SessionManager, to recipient: SessionManager, over transport: BusTransport
   ) throws {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()
     let items = snapshot.pendingOutbound.filter {
@@ -199,13 +199,5 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       XCTAssertEqual(transport.deliver(ciphertext), .consumed)
       XCTAssertTrue(sender.acknowledgeCoreOutbound(item.id))
     }
-  }
-
-  private func wipe(_ key: SymmetricKey, file: String) {
-    let store = EncryptedStore(key: key, fileName: file)
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
   }
 }

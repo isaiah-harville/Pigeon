@@ -127,25 +127,18 @@ final class DeliveryStatusTests: XCTestCase {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
     let keyB = SymmetricKey(size: .bits256)
-    for file in ["dsA.store", "dsB.store"] {
-      EncryptedStore(key: keyA, fileName: file).wipe()
-      EncryptedStore(key: keyA, fileName: file).companion(suffix: ".crypto").wipe()
-      EncryptedStore(key: keyA, fileName: file)
-        .companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-    }
+    wipeStoreFamily(keyA, "dsA.store")
+    wipeStoreFamily(keyB, "dsB.store")
     defer {
-      for file in ["dsA.store", "dsB.store"] {
-        EncryptedStore(key: keyA, fileName: file).wipe()
-        EncryptedStore(key: keyA, fileName: file)
-          .companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-      }
+      wipeStoreFamily(keyA, "dsA.store")
+      wipeStoreFamily(keyB, "dsB.store")
     }
 
-    let a = try launch(seed: newSeed(), key: keyA, storeFile: "dsA.store", bus: bus)
-    let b = try launch(seed: newSeed(), key: keyB, storeFile: "dsB.store", bus: bus)
+    let a = try launchSession(seed: randomSeed(), key: keyA, file: "dsA.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "dsB.store", bus: bus)
 
-    let (aBundle, aPrekey) = try card(a)
-    let (bBundle, bPrekey) = try card(b)
+    let (aBundle, aPrekey) = try contactCard(a)
+    let (bBundle, bPrekey) = try contactCard(b)
     b.addContact(aBundle, name: "A", relayURLs: [], prekeys: aPrekey, admission: .verifiedInPerson)
     a.addContact(bBundle, name: "B", relayURLs: [], prekeys: bPrekey, admission: .verifiedInPerson)
     let peer = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
@@ -170,29 +163,4 @@ final class DeliveryStatusTests: XCTestCase {
       """
     return try JSONDecoder().decode(ChatMessage.self, from: Data(json.utf8))
   }
-
-  private func launch(seed: Data, key: SymmetricKey, storeFile: String, bus: TestBus) throws
-    -> SessionManager
-  {
-    let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-    let transport = FakeTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
-    try manager.attachStore(EncryptedStore(key: key, fileName: storeFile))
-    bus.connect(identity.publicKey.rawRepresentation, transport)
-    return manager
-  }
-
-  private func card(_ manager: SessionManager) throws
-    -> (PigeonIdentityBundle, ContactPrekeyBundles)
-  {
-    let card = try XCTUnwrap(manager.myCard)
-    return (
-      card.bundle,
-      ContactPrekeyBundles(
-        chat: try XCTUnwrap(card.prekeyBundle),
-        control: try XCTUnwrap(card.pairwiseControlPrekeyBundle))
-    )
-  }
-
-  private func newSeed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
 }

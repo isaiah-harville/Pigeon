@@ -123,18 +123,14 @@ final class CleanSlateTests: XCTestCase {
   func testSessionCleanSlateStopsTransportWipesStateAndRotatesIdentity() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 7, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let transport = CleanSlateTransport()
+    let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.myID
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-manager-\(UUID().uuidString).store")
     let key = SymmetricKey(size: .bits256)
     let store = EncryptedStore(key: key, url: url)
-    defer {
-      store.wipe()
-      store.companion(suffix: ".crypto").wipe()
-      store.companion(suffix: ".transaction").wipe()
-    }
+    defer { wipeStoreFamily(store) }
     try manager.attachStore(store)
     manager.setMyName("Before")
 
@@ -150,7 +146,7 @@ final class CleanSlateTests: XCTestCase {
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let transport = CleanSlateTransport()
+    let transport = RecordingTransport()
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     let oldIdentity = manager.myID
     let url = FileManager.default.temporaryDirectory
@@ -262,17 +258,4 @@ private final class CleanSlateKeyStore: KeyStore {
   func set(_ data: Data, accessibility _: KeychainAccessibility) throws { seed = data }
   func setAccessibility(_: KeychainAccessibility) throws {}
   func delete() throws {}
-}
-
-@MainActor
-private final class CleanSlateTransport: Transport {
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var log: [String] = []
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-  private(set) var enabledValues: [Bool] = []
-
-  func broadcast(_: Data, to _: Data?) {}
-  func setEnabled(_ enabled: Bool) { enabledValues.append(enabled) }
 }

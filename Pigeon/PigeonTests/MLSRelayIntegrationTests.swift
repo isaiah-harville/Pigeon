@@ -20,7 +20,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
 
   func testGroupRelayAuthorizationConfirmsForANewGroup() throws {
     let owner = try launch(seed: 74)
-    defer { wipe(owner.store) }
+    defer { wipeStoreFamily(owner.store) }
     let coordinator = Curve25519.Signing.PrivateKey()
     try owner.manager.executeCore(
       PigeonCoreCommand(
@@ -57,9 +57,9 @@ final class MLSRelayIntegrationTests: XCTestCase {
     let bob = try launch(seed: 72)
     let carol = try launch(seed: 73)
     defer {
-      wipe(owner.store)
-      wipe(bob.store)
-      wipe(carol.store)
+      wipeStoreFamily(owner.store)
+      wipeStoreFamily(bob.store)
+      wipeStoreFamily(carol.store)
     }
     let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let coordinator = Curve25519.Signing.PrivateKey()
@@ -168,7 +168,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
     let manager = SessionManager(
       identity: identity,
       mesh: MeshService(
-        transport: FakeTransport(
+        transport: BusTransport(
           identity: identity.publicKey.rawRepresentation, bus: TestBus())))
     let scopedStores = ScopedStoreFactory()
     manager.makeCoreIdentityProvider = {
@@ -209,12 +209,5 @@ final class MLSRelayIntegrationTests: XCTestCase {
       priorReceiptHash: Data(repeating: 0, count: 32),
       claimedBaseEpoch: submission.claimedBaseEpoch, entryHash: entryHash,
       signature: try key.signature(for: transcript))
-  }
-
-  private func wipe(_ store: EncryptedStore) {
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
   }
 }

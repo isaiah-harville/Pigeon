@@ -50,13 +50,13 @@ final class RelaySettingsTests: XCTestCase {
       store: InMemoryKeyStore(seed: Curve25519.Signing.PrivateKey().rawRepresentation))
     let manager = SessionManager(
       identity: identity,
-      mesh: MeshService(transport: RelaySettingsNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
 
     XCTAssertFalse(manager.relayURLs.isEmpty)
     XCTAssertTrue(manager.hasRelay)
   }
 
-  func testEndpointValidation() {
+  func testOnlyWebSocketURLsWithAHostAreValidEndpoints() {
     XCTAssertTrue(RelaySettings.isValidEndpoint("wss://relay.example/ws"))
     XCTAssertTrue(RelaySettings.isValidEndpoint("ws://relay.example/ws"))
     XCTAssertFalse(RelaySettings.isValidEndpoint("https://relay.example"))  // wrong scheme
@@ -70,16 +70,4 @@ final class RelaySettingsTests: XCTestCase {
     XCTAssertTrue(RelaySettings.isSecureEndpoint(secure))
     XCTAssertFalse(RelaySettings.isSecureEndpoint(insecure))
   }
-}
-
-@MainActor
-private final class RelaySettingsNoopTransport: Transport {
-  let kind: TransportKind? = .relay
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var log: [String] = []
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-
-  func broadcast(_: Data, to _: Data?) {}
 }

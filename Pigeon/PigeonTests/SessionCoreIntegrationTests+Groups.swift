@@ -8,7 +8,7 @@ import XCTest
 extension SessionCoreIntegrationTests {
   func testCreateGroupResolvesCoordinatorKeyAndStagesPairwiseInvitations() async throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let peers = try [33, 34].map { seed -> Contact in
@@ -36,7 +36,7 @@ extension SessionCoreIntegrationTests {
 
   func testCreateGroupRejectsContactsWithoutCoreControlPrekeys() async throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let peers = try [35, 36].map { seed -> Contact in
@@ -60,7 +60,7 @@ extension SessionCoreIntegrationTests {
 
   func testRecoverGroupRejectsNonAdminBeforeResolvingReplacementRelay() async throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let relay = try XCTUnwrap(URL(string: "wss://replacement.example/group/ws"))
     let group = PigeonGroupState(
       groupID: Data(repeating: 1, count: 32),
@@ -91,7 +91,7 @@ extension SessionCoreIntegrationTests {
 
   func testOwnerRelayChangeRejectsDifferentCoordinatorBeforeCallingCore() async throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     let relay = try XCTUnwrap(URL(string: "wss://replacement.example/group/ws"))
     let group = PigeonGroupState(
       groupID: Data(repeating: 1, count: 32),
@@ -118,7 +118,7 @@ extension SessionCoreIntegrationTests {
 
   func testGroupSendRejectsWhitespaceBeforeCallingCore() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
@@ -130,7 +130,7 @@ extension SessionCoreIntegrationTests {
 
   func testGroupSendRejectsInactiveMembershipBeforeCallingCore() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
@@ -142,7 +142,7 @@ extension SessionCoreIntegrationTests {
 
   func testAddingContactRegistersCorePairwiseControlPrekey() throws {
     let fixture = try makeFixture()
-    defer { wipe(fixture.store) }
+    defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let peer = try makeCorePeer(seedByte: 32)
     let relay = try XCTUnwrap(URL(string: "wss://relay.example/ws"))

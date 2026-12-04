@@ -11,7 +11,7 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
       store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
       identity: identity,
-      mesh: MeshService(transport: PairwiseAdmissionNoopTransport()))
+      mesh: MeshService(transport: NoopTransport()))
     let bundle = try makeCorePeer(seedByte: 24).bundle
     manager.contacts = [Contact(bundle: bundle, displayName: "Peer")]
 
@@ -45,16 +45,4 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
           introductionReceived: false, introductionSent: introductionSent)
       ])
   }
-}
-
-@MainActor
-private final class PairwiseAdmissionNoopTransport: Transport {
-  let kind: TransportKind? = .relay
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var log: [String] = []
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-
-  func broadcast(_: Data, to _: Data?) {}
 }

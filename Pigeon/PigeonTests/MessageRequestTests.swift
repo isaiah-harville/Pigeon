@@ -7,32 +7,11 @@ import XCTest
 // swiftlint:disable type_body_length identifier_name
 @MainActor
 final class MessageRequestTests: XCTestCase {
-  func launch(seed: Data, key: SymmetricKey, file: String, bus: TestBus) throws
-    -> SessionManager
-  {
-    let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-    let transport = FakeTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
-    try manager.attachStore(EncryptedStore(key: key, fileName: file))
-    bus.connect(manager.myID, transport)
-    return manager
-  }
-
   func launchFresh(seed: Data, key: SymmetricKey, file: String, bus: TestBus) throws
     -> SessionManager
   {
-    wipe(key, file)
-    return try launch(seed: seed, key: key, file: file, bus: bus)
-  }
-
-  func seed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
-
-  func wipe(_ key: SymmetricKey, _ file: String) {
-    let store = EncryptedStore(key: key, fileName: file)
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
+    wipeStoreFamily(key, file)
+    return try launchSession(seed: seed, key: key, file: file, bus: bus)
   }
 
   func addRemoteCard(of recipient: SessionManager, to sender: SessionManager) throws {
@@ -55,10 +34,12 @@ final class MessageRequestTests: XCTestCase {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
     let keyB = SymmetricKey(size: .bits256)
-    wipe(keyA, "requests-scanned-a.store")
-    wipe(keyB, "requests-scanned-b.store")
-    let alice = try launch(seed: seed(), key: keyA, file: "requests-scanned-a.store", bus: bus)
-    let bob = try launch(seed: seed(), key: keyB, file: "requests-scanned-b.store", bus: bus)
+    wipeStoreFamily(keyA, "requests-scanned-a.store")
+    wipeStoreFamily(keyB, "requests-scanned-b.store")
+    let alice = try launchSession(
+      seed: randomSeed(), key: keyA, file: "requests-scanned-a.store", bus: bus)
+    let bob = try launchSession(
+      seed: randomSeed(), key: keyB, file: "requests-scanned-b.store", bus: bus)
     alice.setMyName("Alice")
     bob.setMyName("Bob")
 
@@ -92,10 +73,10 @@ final class MessageRequestTests: XCTestCase {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
     let keyB = SymmetricKey(size: .bits256)
-    wipe(keyA, "requests-a.store")
-    wipe(keyB, "requests-b.store")
-    let a = try launch(seed: seed(), key: keyA, file: "requests-a.store", bus: bus)
-    let b = try launch(seed: seed(), key: keyB, file: "requests-b.store", bus: bus)
+    wipeStoreFamily(keyA, "requests-a.store")
+    wipeStoreFamily(keyB, "requests-b.store")
+    let a = try launchSession(seed: randomSeed(), key: keyA, file: "requests-a.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "requests-b.store", bus: bus)
     a.setMyName("Alice")
     b.setMyName("Bob")
 
@@ -176,10 +157,12 @@ final class MessageRequestTests: XCTestCase {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
     let keyB = SymmetricKey(size: .bits256)
-    wipe(keyA, "requests-order-a.store")
-    wipe(keyB, "requests-order-b.store")
-    let sender = try launch(seed: seed(), key: keyA, file: "requests-order-a.store", bus: bus)
-    let recipient = try launch(seed: seed(), key: keyB, file: "requests-order-b.store", bus: bus)
+    wipeStoreFamily(keyA, "requests-order-a.store")
+    wipeStoreFamily(keyB, "requests-order-b.store")
+    let sender = try launchSession(
+      seed: randomSeed(), key: keyA, file: "requests-order-a.store", bus: bus)
+    let recipient = try launchSession(
+      seed: randomSeed(), key: keyB, file: "requests-order-b.store", bus: bus)
 
     try addRemoteCard(of: recipient, to: sender)
     let contact = try XCTUnwrap(sender.contacts.first { $0.id == recipient.myID })
@@ -202,11 +185,11 @@ final class MessageRequestTests: XCTestCase {
     let keyB = SymmetricKey(size: .bits256)
     let fileA = "requests-incoming-admission-a.store"
     let fileB = "requests-incoming-admission-b.store"
-    wipe(keyA, fileA)
-    wipe(keyB, fileB)
-    let seedB = seed()
-    let a = try launch(seed: seed(), key: keyA, file: fileA, bus: bus)
-    let b = try launch(seed: seedB, key: keyB, file: fileB, bus: bus)
+    wipeStoreFamily(keyA, fileA)
+    wipeStoreFamily(keyB, fileB)
+    let seedB = randomSeed()
+    let a = try launchSession(seed: randomSeed(), key: keyA, file: fileA, bus: bus)
+    let b = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
 
     try addRemoteCard(of: b, to: a)
     let bOnA = try XCTUnwrap(a.contacts.first { $0.id == b.myID })
@@ -223,7 +206,7 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertEqual(b.messages(with: aOnB).filter { !$0.system }.count, 1)
 
     bus.disconnect(b.myID)
-    let relaunched = try launch(seed: seedB, key: keyB, file: fileB, bus: bus)
+    let relaunched = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
     let restored = try XCTUnwrap(relaunched.contacts.first { $0.id == a.myID })
     XCTAssertTrue(relaunched.messages(with: restored).isEmpty)
 
@@ -238,11 +221,11 @@ final class MessageRequestTests: XCTestCase {
     let keyB = SymmetricKey(size: .bits256)
     let fileA = "requests-accept-transaction-a.store"
     let fileB = "requests-accept-transaction-b.store"
-    wipe(keyA, fileA)
-    wipe(keyB, fileB)
-    let seedA = seed()
-    let a = try launch(seed: seedA, key: keyA, file: fileA, bus: bus)
-    let b = try launch(seed: seed(), key: keyB, file: fileB, bus: bus)
+    wipeStoreFamily(keyA, fileA)
+    wipeStoreFamily(keyB, fileB)
+    let seedA = randomSeed()
+    let a = try launchSession(seed: seedA, key: keyA, file: fileA, bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: fileB, bus: bus)
 
     try addRemoteCard(of: b, to: a)
     a.acceptOutgoingRequest(from: b.myID)
@@ -250,7 +233,7 @@ final class MessageRequestTests: XCTestCase {
       a.contacts.first { $0.id == b.myID }?.requestState, ContactRequestState.none)
 
     bus.disconnect(a.myID)
-    let relaunched = try launch(seed: seedA, key: keyA, file: fileA, bus: bus)
+    let relaunched = try launchSession(seed: seedA, key: keyA, file: fileA, bus: bus)
     XCTAssertEqual(relaunched.contacts.first { $0.id == b.myID }?.requestState, .outgoing)
   }
 
@@ -258,11 +241,11 @@ final class MessageRequestTests: XCTestCase {
     let bus = TestBus()
     let key = SymmetricKey(size: .bits256)
     let file = "requests-quarantine.store"
-    wipe(key, file)
-    let localSeed = seed()
-    let local = try launch(seed: localSeed, key: key, file: file, bus: bus)
+    wipeStoreFamily(key, file)
+    let localSeed = randomSeed()
+    let local = try launchSession(seed: localSeed, key: key, file: file, bus: bus)
     let remote = try launchFresh(
-      seed: seed(), key: SymmetricKey(size: .bits256),
+      seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-quarantine-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
     let expired = Contact(
@@ -273,7 +256,7 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertTrue(local.persist())
 
     bus.disconnect(local.myID)
-    let relaunched = try launch(seed: localSeed, key: key, file: file, bus: bus)
+    let relaunched = try launchSession(seed: localSeed, key: key, file: file, bus: bus)
     XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.myID })
 
     let dates = Array(
@@ -284,10 +267,10 @@ final class MessageRequestTests: XCTestCase {
   func testIncomingRequestRelaysRemainInactiveUntilAcceptance() throws {
     let bus = TestBus()
     let local = try launchFresh(
-      seed: seed(), key: SymmetricKey(size: .bits256),
+      seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-relay-policy-local.store", bus: bus)
     let remote = try launchFresh(
-      seed: seed(), key: SymmetricKey(size: .bits256),
+      seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-relay-policy-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
     local.contacts.append(
@@ -305,10 +288,10 @@ final class MessageRequestTests: XCTestCase {
   func testPreIntroductionStageIsShortLivedAndUserClearable() throws {
     let bus = TestBus()
     let local = try launchFresh(
-      seed: seed(), key: SymmetricKey(size: .bits256),
+      seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-short-stage-local.store", bus: bus)
     let remote = try launchFresh(
-      seed: seed(), key: SymmetricKey(size: .bits256),
+      seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-short-stage-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
     local.contacts.append(

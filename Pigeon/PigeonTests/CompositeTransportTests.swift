@@ -6,26 +6,9 @@ import XCTest
 @MainActor
 final class CompositeTransportTests: XCTestCase {
 
-  private final class FakeTransport: Transport {
-    let kind: TransportKind?
-    var status: TransportStatus = .idle
-    var connectedPeerCount = 0
-    var log: [String] = []
-    var onMessage: ((Data, String) -> TransportMessageDisposition)?
-    var onConnectivity: (() -> Void)?
-    private(set) var sent: [Data] = []
-    private(set) var refreshCount = 0
-    private(set) var enabledValues: [Bool] = []
-
-    init(kind: TransportKind?) { self.kind = kind }
-    func broadcast(_ message: Data, to _: Data?) { sent.append(message) }
-    func refreshConnections() { refreshCount += 1 }
-    func setEnabled(_ enabled: Bool) { enabledValues.append(enabled) }
-  }
-
   func testAllFilterReachesEveryLink() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     composite.broadcast(Data([0x01]), to: nil, over: TransportKind.all)
@@ -35,8 +18,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testRelayOnlyFilterSkipsBluetooth() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     composite.broadcast(Data([0x02]), to: nil, over: [.relay])
@@ -46,8 +29,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testBluetoothOnlyFilterSkipsRelay() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     composite.broadcast(Data([0x03]), to: nil, over: [.bluetooth])
@@ -57,8 +40,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testUnfilteredConvenienceReachesEveryLink() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     composite.broadcast(Data([0x04]), to: nil)
@@ -68,8 +51,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testRefreshReachesEveryLink() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     composite.refreshConnections()
@@ -79,8 +62,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testConnectivityFromAnyLinkReachesConsumer() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
 
     var fired = 0
@@ -93,8 +76,8 @@ final class CompositeTransportTests: XCTestCase {
   }
 
   func testDisabledCompositeStopsNetworkActivityUntilReenabled() {
-    let ble = FakeTransport(kind: .bluetooth)
-    let relay = FakeTransport(kind: .relay)
+    let ble = RecordingTransport(kind: .bluetooth)
+    let relay = RecordingTransport(kind: .relay)
     let composite = CompositeTransport([ble, relay])
     var received = 0
     var connectivityEvents = 0

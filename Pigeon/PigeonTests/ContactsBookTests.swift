@@ -7,46 +7,13 @@ import XCTest
 @MainActor
 final class ContactsBookTests: XCTestCase {
 
-  private func launch(seed: Data, key: SymmetricKey, storeFile: String, bus: TestBus) throws
-    -> SessionManager
-  {
-    let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-    let transport = FakeTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
-    let store = EncryptedStore(key: key, fileName: storeFile)
-    try manager.attachStore(store)
-    bus.connect(identity.publicKey.rawRepresentation, transport)
-    return manager
-  }
-
-  private func card(_ manager: SessionManager) throws
-    -> (PigeonIdentityBundle, ContactPrekeyBundles)
-  {
-    let card = try XCTUnwrap(manager.myCard)
-    return (
-      card.bundle,
-      ContactPrekeyBundles(
-        chat: try XCTUnwrap(card.prekeyBundle),
-        control: try XCTUnwrap(card.pairwiseControlPrekeyBundle))
-    )
-  }
-
-  private func newSeed() -> Data { Curve25519.Signing.PrivateKey().rawRepresentation }
-
-  private func wipe(_ key: SymmetricKey, _ file: String) {
-    EncryptedStore(key: key, fileName: file).wipe()
-    EncryptedStore(key: key, fileName: file).companion(suffix: ".crypto").wipe()
-    EncryptedStore(key: key, fileName: file)
-      .companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
-  }
-
   private func contact(_ manager: SessionManager, _ id: Data) -> Contact {
     manager.contacts.first { $0.id == id }!
   }
 
   private func establish(_ a: SessionManager, _ b: SessionManager) throws {
-    let (aBundle, aPrekey) = try card(a)
-    let (bBundle, bPrekey) = try card(b)
+    let (aBundle, aPrekey) = try contactCard(a)
+    let (bBundle, bPrekey) = try contactCard(b)
     b.addContact(
       aBundle, name: "A", relayURLs: [], prekeys: aPrekey, admission: .verifiedInPerson)
     a.addContact(
@@ -58,11 +25,11 @@ final class ContactsBookTests: XCTestCase {
   func testDeleteConversationKeepsContactAndSession() throws {
     let bus = TestBus()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
-    wipe(keyA, "cbookA.store")
-    wipe(keyB, "cbookB.store")
+    wipeStoreFamily(keyA, "cbookA.store")
+    wipeStoreFamily(keyB, "cbookB.store")
 
-    let a = try launch(seed: newSeed(), key: keyA, storeFile: "cbookA.store", bus: bus)
-    let b = try launch(seed: newSeed(), key: keyB, storeFile: "cbookB.store", bus: bus)
+    let a = try launchSession(seed: randomSeed(), key: keyA, file: "cbookA.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookB.store", bus: bus)
     try establish(a, b)
 
     a.send("hi there", to: contact(a, b.myID))
@@ -84,13 +51,13 @@ final class ContactsBookTests: XCTestCase {
 
   func testDeletedConversationStaysDeletedAfterRelaunch() throws {
     let bus = TestBus()
-    let seedA = newSeed()
+    let seedA = randomSeed()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
-    wipe(keyA, "cbookRA.store")
-    wipe(keyB, "cbookRB.store")
+    wipeStoreFamily(keyA, "cbookRA.store")
+    wipeStoreFamily(keyB, "cbookRB.store")
 
-    let a = try launch(seed: seedA, key: keyA, storeFile: "cbookRA.store", bus: bus)
-    let b = try launch(seed: newSeed(), key: keyB, storeFile: "cbookRB.store", bus: bus)
+    let a = try launchSession(seed: seedA, key: keyA, file: "cbookRA.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookRB.store", bus: bus)
     try establish(a, b)
     b.send("yo", to: contact(b, a.myID))
     let bID = b.myID
@@ -98,7 +65,7 @@ final class ContactsBookTests: XCTestCase {
     a.deleteConversation(with: contact(a, bID))
     XCTAssertFalse(a.chatContacts.contains { $0.id == bID })
 
-    let relaunched = try launch(seed: seedA, key: keyA, storeFile: "cbookRA.store", bus: bus)
+    let relaunched = try launchSession(seed: seedA, key: keyA, file: "cbookRA.store", bus: bus)
     XCTAssertTrue(relaunched.contacts.contains { $0.id == bID }, "contact persists")
     XCTAssertFalse(
       relaunched.chatContacts.contains { $0.id == bID }, "deletion persists across relaunch")
@@ -107,11 +74,11 @@ final class ContactsBookTests: XCTestCase {
   func testRemoveContactForgetsEverything() throws {
     let bus = TestBus()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
-    wipe(keyA, "cbookXA.store")
-    wipe(keyB, "cbookXB.store")
+    wipeStoreFamily(keyA, "cbookXA.store")
+    wipeStoreFamily(keyB, "cbookXB.store")
 
-    let a = try launch(seed: newSeed(), key: keyA, storeFile: "cbookXA.store", bus: bus)
-    let b = try launch(seed: newSeed(), key: keyB, storeFile: "cbookXB.store", bus: bus)
+    let a = try launchSession(seed: randomSeed(), key: keyA, file: "cbookXA.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookXB.store", bus: bus)
     try establish(a, b)
     let aID = a.myID
 
@@ -125,13 +92,13 @@ final class ContactsBookTests: XCTestCase {
 
   func testRemoteContactLinksEstablishAndPersistWithoutRescan() throws {
     let bus = TestBus()
-    let seedA = newSeed()
+    let seedA = randomSeed()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
-    wipe(keyA, "cbookLinkA.store")
-    wipe(keyB, "cbookLinkB.store")
+    wipeStoreFamily(keyA, "cbookLinkA.store")
+    wipeStoreFamily(keyB, "cbookLinkB.store")
 
-    let a = try launch(seed: seedA, key: keyA, storeFile: "cbookLinkA.store", bus: bus)
-    let b = try launch(seed: newSeed(), key: keyB, storeFile: "cbookLinkB.store", bus: bus)
+    let a = try launchSession(seed: seedA, key: keyA, file: "cbookLinkA.store", bus: bus)
+    let b = try launchSession(seed: randomSeed(), key: keyB, file: "cbookLinkB.store", bus: bus)
     a.setMyName("Alice")
     b.setMyName("Bob")
 
@@ -160,8 +127,8 @@ final class ContactsBookTests: XCTestCase {
     XCTAssertTrue(
       b.messages(with: contact(b, a.myID)).contains { $0.text == "hello from afar" })
 
-    let relaunched = try launch(
-      seed: seedA, key: keyA, storeFile: "cbookLinkA.store", bus: bus)
+    let relaunched = try launchSession(
+      seed: seedA, key: keyA, file: "cbookLinkA.store", bus: bus)
     XCTAssertTrue(relaunched.canUseCorePairwise(with: contact(relaunched, b.myID)))
     XCTAssertFalse(contact(relaunched, b.myID).verifiedInPerson)
   }

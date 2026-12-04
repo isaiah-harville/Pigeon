@@ -34,12 +34,4 @@ final class GroupPersistenceTests: XCTestCase {
     let reloaded = try persistence.attach(store)
     XCTAssertEqual(reloaded.groupConversations[groupID], conversation)
   }
-
-  private func freshStore() -> EncryptedStore {
-    let store = EncryptedStore(key: SymmetricKey(size: .bits256))
-    store.wipe()
-    store.companion(suffix: ".crypto").wipe()
-    store.companion(suffix: ".transaction").wipe()
-    return store
-  }
 }
