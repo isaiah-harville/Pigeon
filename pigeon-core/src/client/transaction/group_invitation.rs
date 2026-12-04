@@ -6,11 +6,11 @@
 use super::PigeonClient;
 use super::group_creation::CreationEffects;
 use crate::Error;
-use crate::client::ClientOutput;
+use crate::client::{AppEvent, ClientOutput};
 use crate::group::PigeonGroupPolicy;
 use crate::identity::{GroupJoinMaterial, IdentityPurpose, SecureIdentity, SigningPublicKey};
 use crate::storage::StateStore;
-use crate::wire::proto;
+use crate::wire::{PROTOCOL_VERSION, proto};
 
 /// Bounds the bytes the pairwise envelope adds around one Welcome. The
 /// envelope carries the Welcome as its ciphertext plus fixed headers, which
@@ -84,7 +84,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate.pending_group_invitations.remove(index);
                 continue;
             };
-            let pristine = (candidate.clone(), output.outbound.len());
+            let pristine = (
+                candidate.clone(),
+                output.outbound.len(),
+                output.events.len(),
+            );
             let staged = GroupJoinMaterial::decode(&invitee.join_material).and_then(|material| {
                 self.stage_group_addition(
                     &format!("{command_id}:invitee:{index}"),
@@ -100,6 +104,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Err(error) if invitee_cannot_be_added(&error) => {
                     *candidate = pristine.0;
                     output.outbound.truncate(pristine.1);
+                    output.events.truncate(pristine.2);
+                    output.events.push(invitee_not_added_event(
+                        format!("{command_id}:invitee-not-added:{}", output.events.len()),
+                        &stored,
+                        invitee.identity,
+                        &error,
+                    ));
                 }
                 Err(error) => return Err(error),
             }
@@ -153,20 +164,43 @@ pub(super) fn hold_pending_invitees(
 
 /// The errors that reject one invitee's addition, as opposed to the client
 /// being unable to act. A rejected invitee is dropped from the pending list,
-/// so it cannot block every later transaction; the creator can invite them
-/// again.
+/// so it cannot block every later transaction, and a `GroupInviteeNotAdded`
+/// event tells the creator why.
 fn invitee_cannot_be_added(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidKey
             | Error::InvalidSignature
             | Error::MalformedBundle
+            | Error::Serialization
             | Error::UnsupportedVersion { .. }
             | Error::UnsupportedCiphersuite(_)
             | Error::ResourceLimit(_)
             | Error::GroupPolicy(_)
             | Error::Mls(_)
     )
+}
+
+fn invitee_not_added_event(
+    event_id: String,
+    stored: &proto::StoredGroup,
+    invitee_identity: Vec<u8>,
+    error: &Error,
+) -> AppEvent {
+    AppEvent {
+        inner: proto::AppEvent {
+            version: PROTOCOL_VERSION,
+            event_id,
+            body: Some(proto::app_event::Body::GroupInviteeNotAdded(
+                proto::GroupInviteeNotAdded {
+                    group_id: stored.group_id.clone(),
+                    invitee_identity,
+                    reason: error.to_string(),
+                    epoch: stored.epoch,
+                },
+            )),
+        },
+    }
 }
 
 fn invitation_is_ready(

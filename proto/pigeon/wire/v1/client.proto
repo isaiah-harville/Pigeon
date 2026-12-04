@@ -212,6 +212,7 @@ message AppEvent {
     GroupSecurityWarning group_security_warning = 24;
     GroupReactionReceived group_reaction_received = 25;
     DirectApplicationReceived direct_application_received = 26;
+    GroupInviteeNotAdded group_invitee_not_added = 27;
   }
 }
 

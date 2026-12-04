@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod fixtures;
+pub mod flock;
 
 use std::sync::{Arc, Mutex};
 

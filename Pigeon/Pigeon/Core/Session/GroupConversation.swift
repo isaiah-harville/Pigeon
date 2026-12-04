@@ -48,6 +48,7 @@ enum GroupStatusEvent: Equatable, Codable {
   case meshChanged(actor: Data, enabled: Bool)
   case relayChanged(actor: Data, relayURL: String)
   case dissolved(actor: Data)
+  case inviteeNotAdded(subject: Data, reason: String)
 }
 
 struct GroupDeliverySummary: Equatable, Codable {

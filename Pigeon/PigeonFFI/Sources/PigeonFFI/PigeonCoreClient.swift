@@ -226,6 +226,7 @@ public struct PigeonCoreEvent: Equatable, Sendable {
     case groupPolicyChanged(PigeonGroupPolicyChangedEvent)
     case groupDeliveryChanged(PigeonGroupDeliveryChangedEvent)
     case groupSecurityWarning(PigeonGroupSecurityWarningEvent)
+    case groupInviteeNotAdded(PigeonGroupInviteeNotAddedEvent)
     case directApplicationReceived(PigeonDirectApplicationReceivedEvent)
   }
 
@@ -355,6 +356,22 @@ public struct PigeonGroupDeliveryChangedEvent: Equatable, Sendable {
     self.intendedCount = intendedCount
   }
 
+}
+
+/// The creator's core dropped an invitee it could not add after creating a
+/// large group. `reason` is a short description for display.
+public struct PigeonGroupInviteeNotAddedEvent: Equatable, Sendable {
+  public let groupID: Data
+  public let inviteeIdentity: Data
+  public let reason: String
+  public let epoch: UInt64
+
+  public init(groupID: Data, inviteeIdentity: Data, reason: String, epoch: UInt64) {
+    self.groupID = groupID
+    self.inviteeIdentity = inviteeIdentity
+    self.reason = reason
+    self.epoch = epoch
+  }
 }
 
 public struct PigeonGroupSecurityWarningEvent: Equatable, Sendable {

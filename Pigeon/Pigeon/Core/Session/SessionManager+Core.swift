@@ -364,6 +364,7 @@ extension SessionManager {
     case .groupPolicyChanged(let value): value.groupID
     case .groupDeliveryChanged(let value): value.groupID
     case .groupSecurityWarning(let value): value.groupID
+    case .groupInviteeNotAdded(let value): value.groupID
     case .directApplicationReceived: nil
     }
   }

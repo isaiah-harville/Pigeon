@@ -198,7 +198,17 @@ final class PigeonCoreFacadeTests: XCTestCase {
       event(id: "policy", body: .groupPolicyChanged(policyFixture())),
       event(id: "delivery", body: .groupDeliveryChanged(deliveryFixture())),
       event(id: "warning", body: .groupSecurityWarning(warningFixture())),
+      event(id: "not-added", body: .groupInviteeNotAdded(notAddedFixture())),
     ]
+  }
+
+  private func notAddedFixture() -> Pigeon_Wire_V1_GroupInviteeNotAdded {
+    var notAdded = Pigeon_Wire_V1_GroupInviteeNotAdded()
+    notAdded.groupID = Data([1])
+    notAdded.inviteeIdentity = Data([8])
+    notAdded.reason = "invalid key"
+    notAdded.epoch = 12
+    return notAdded
   }
 
   private func policyFixture() -> Pigeon_Wire_V1_GroupPolicyChanged {
@@ -271,6 +281,11 @@ final class PigeonCoreFacadeTests: XCTestCase {
       .groupSecurityWarning(
         PigeonGroupSecurityWarningEvent(
           groupID: Data([1]), code: 10, evidenceID: Data([7]), epoch: 11)))
+    XCTAssertEqual(
+      events[6].body,
+      .groupInviteeNotAdded(
+        PigeonGroupInviteeNotAddedEvent(
+          groupID: Data([1]), inviteeIdentity: Data([8]), reason: "invalid key", epoch: 12)))
   }
 
   private func event(
