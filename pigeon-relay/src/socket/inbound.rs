@@ -1,50 +1,149 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Bounds how many bytes a client can make the relay buffer for one message.
+//! Bounds how many bytes a client can make the relay buffer for one message,
+//! per socket and across the relay.
 //!
 //! tungstenite buffers a message until it is complete, so its own limit is the
 //! memory a client can pin. That limit is fixed when the socket is created.
-//! `LimitedRead` sits under tungstenite and fails the read once the bytes
-//! received since the last delivered message pass the current limit, which the
-//! socket raises after authentication. tungstenite reads at most 4 KiB at a
-//! time, so buffering stays within the limit plus one read.
+//! `LimitedRead` sits under tungstenite and never reads past the bytes the
+//! socket may hold: its current limit, which rises after authentication.
+//!
+//! Each socket holds its pre-authentication limit on its own. Bytes beyond
+//! that, which only an authenticated group socket reaches, are first reserved
+//! from a relay-wide byte semaphore in `BUDGET_CHUNK` steps. The socket keeps
+//! them until it releases them, when its message has been processed or the
+//! socket closes. A socket that cannot reserve more within `BUDGET_WAIT`
+//! fails its read and closes, which returns its own reservation, so sockets
+//! that block each other cannot wait forever.
 
+use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::task::{Context, Poll};
+use std::sync::{Arc, Mutex};
+use std::task::{ready, Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
+use tokio::time::{sleep, Duration, Sleep};
+
+const BUDGET_CHUNK: usize = 64 * 1024;
+
+/// Processing one message takes milliseconds, so a socket that waits this long
+/// is behind sockets that are slow to finish sending, not behind the relay.
+const BUDGET_WAIT: Duration = Duration::from_secs(5);
+
+type Acquire = Pin<Box<dyn Future<Output = Result<OwnedSemaphorePermit, AcquireError>> + Send>>;
 
 pub(super) struct InboundBudget {
-    received: AtomicUsize,
-    limit: AtomicUsize,
+    shared: Arc<Semaphore>,
+    free: usize,
+    state: Mutex<State>,
+}
+
+struct State {
+    limit: usize,
+    received: usize,
+    reserved: Option<OwnedSemaphorePermit>,
+    waiting: Option<(Acquire, Pin<Box<Sleep>>)>,
 }
 
 impl InboundBudget {
-    pub(super) fn new(limit: usize) -> Self {
+    /// `free` is both the bytes the socket may hold without reserving any
+    /// from `shared` and its starting limit.
+    pub(super) fn new(shared: Arc<Semaphore>, free: usize) -> Self {
         Self {
-            received: AtomicUsize::new(0),
-            limit: AtomicUsize::new(limit),
+            shared,
+            free,
+            state: Mutex::new(State {
+                limit: free,
+                received: 0,
+                reserved: None,
+                waiting: None,
+            }),
         }
     }
 
     pub(super) fn set_limit(&self, limit: usize) {
-        self.limit.store(limit, Ordering::Relaxed);
+        self.state.lock().unwrap().limit = limit.max(self.free);
     }
 
-    pub(super) fn message_delivered(&self) {
-        self.received.store(0, Ordering::Relaxed);
+    /// Forgets the bytes read so far and returns their reservation.
+    pub(super) fn release(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.received = 0;
+        state.reserved = None;
+        state.waiting = None;
     }
 
-    fn exhausted(&self) -> bool {
-        self.received.load(Ordering::Relaxed) > self.limit.load(Ordering::Relaxed)
+    #[cfg(test)]
+    fn reserved(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap()
+            .reserved
+            .as_ref()
+            .map_or(0, OwnedSemaphorePermit::num_permits)
+    }
+
+    #[cfg(test)]
+    fn charged(&self) -> usize {
+        let received = self.state.lock().unwrap().received;
+        received.saturating_sub(self.free)
+    }
+
+    /// How many more bytes the socket may read now, reserving budget first
+    /// when it needs some.
+    fn poll_allowance(&self, context: &mut Context<'_>) -> Poll<io::Result<usize>> {
+        let mut guard = self.state.lock().unwrap();
+        let state = &mut *guard;
+        loop {
+            let reserved = state
+                .reserved
+                .as_ref()
+                .map_or(0, OwnedSemaphorePermit::num_permits);
+            let ceiling = self.free + reserved;
+            if state.received < ceiling {
+                return Poll::Ready(Ok(ceiling - state.received));
+            }
+            if ceiling >= state.limit {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "message exceeds the connection's limit",
+                )));
+            }
+            let wanted = BUDGET_CHUNK.min(state.limit - ceiling) as u32;
+            let permit = if let Some((acquire, deadline)) = state.waiting.as_mut() {
+                match acquire.as_mut().poll(context) {
+                    Poll::Ready(result) => {
+                        state.waiting = None;
+                        result.map_err(|_| io::Error::other("inbound byte budget closed"))?
+                    }
+                    Poll::Pending => {
+                        ready!(deadline.as_mut().poll(context));
+                        state.waiting = None;
+                        return Poll::Ready(Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "relay inbound byte budget exhausted",
+                        )));
+                    }
+                }
+            } else if let Ok(permit) = self.shared.clone().try_acquire_many_owned(wanted) {
+                permit
+            } else {
+                let acquire = self.shared.clone().acquire_many_owned(wanted);
+                state.waiting = Some((Box::pin(acquire), Box::pin(sleep(BUDGET_WAIT))));
+                continue;
+            };
+            match state.reserved.as_mut() {
+                Some(reserved) => reserved.merge(permit),
+                None => state.reserved = Some(permit),
+            }
+        }
     }
 
     fn record(&self, bytes: usize) {
-        self.received.fetch_add(bytes, Ordering::Relaxed);
+        self.state.lock().unwrap().received += bytes;
     }
 }
 
@@ -66,17 +165,13 @@ impl<S: AsyncRead + Unpin> AsyncRead for LimitedRead<S> {
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        if this.budget.exhausted() {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "message exceeds the connection's limit",
-            )));
-        }
-        let before = buffer.filled().len();
-        let result = Pin::new(&mut this.inner).poll_read(context, buffer);
-        if result.is_ready() {
-            this.budget.record(buffer.filled().len() - before);
-        }
+        let allowance = ready!(this.budget.poll_allowance(context))?;
+        let mut limited =
+            ReadBuf::new(buffer.initialize_unfilled_to(allowance.min(buffer.remaining())));
+        let result = Pin::new(&mut this.inner).poll_read(context, &mut limited);
+        let read = limited.filled().len();
+        buffer.advance(read);
+        this.budget.record(read);
         result
     }
 }
@@ -100,23 +195,4 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for LimitedRead<S> {
 }
 
 #[cfg(test)]
-mod tests {
-    use tokio::io::AsyncReadExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn reads_fail_once_one_message_passes_the_limit_and_reset_on_delivery() {
-        let budget = Arc::new(InboundBudget::new(8));
-        let mut reader = LimitedRead::new(&[0_u8; 64][..], budget.clone());
-        let mut chunk = [0_u8; 8];
-        reader.read_exact(&mut chunk).await.unwrap();
-        budget.message_delivered();
-        reader.read_exact(&mut chunk).await.unwrap();
-        reader.read_exact(&mut [0_u8; 1]).await.unwrap();
-        let error = reader.read_exact(&mut [0_u8; 1]).await.unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-        budget.set_limit(64);
-        reader.read_exact(&mut [0_u8; 1]).await.unwrap();
-    }
-}
+mod tests;

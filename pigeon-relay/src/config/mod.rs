@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
-use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_ITEM_BYTES};
+use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES};
 use crate::mailbox::store::Config as MailboxConfig;
 use crate::signing::SEED_BYTES;
 
@@ -28,6 +28,7 @@ const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 pub struct RelayConfig {
     pub bind_addr: String,
     pub max_connections: usize,
+    pub max_inbound_bytes: usize,
     pub trusted_proxy_ip: Option<IpAddr>,
     pub mailbox: MailboxConfig,
     pub group: GroupConfig,
@@ -46,6 +47,7 @@ impl fmt::Debug for RelayConfig {
             .debug_struct("RelayConfig")
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
+            .field("max_inbound_bytes", &self.max_inbound_bytes)
             .field("trusted_proxy_ip", &self.trusted_proxy_ip)
             .field("mailbox", &self.mailbox)
             .field("group", &self.group)
@@ -102,6 +104,24 @@ impl RelayConfig {
             return Err(ConfigError::new("PIGEON_RELAY_ADDR", "must not be empty"));
         }
         let max_connections = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_CONNECTIONS", 1024)?;
+        let max_inbound_bytes = parse_usize(
+            &mut lookup,
+            "PIGEON_RELAY_MAX_INBOUND_BYTES",
+            256 * 1024 * 1024,
+        )?;
+        if max_inbound_bytes < MAX_GROUP_FRAME_BYTES {
+            return Err(ConfigError::new(
+                "PIGEON_RELAY_MAX_INBOUND_BYTES",
+                "must be at least one group frame (about 5.7 MiB), or a full-size group item \
+                 could never be received",
+            ));
+        }
+        at_most(
+            "PIGEON_RELAY_MAX_INBOUND_BYTES",
+            max_inbound_bytes,
+            tokio::sync::Semaphore::MAX_PERMITS,
+            "is larger than this platform can count",
+        )?;
         let trusted_proxy_ip = lookup("PIGEON_TRUSTED_PROXY_IP")
             .map(|value| {
                 value.parse::<IpAddr>().map_err(|_| {
@@ -305,6 +325,7 @@ impl RelayConfig {
         Ok(Self {
             bind_addr,
             max_connections,
+            max_inbound_bytes,
             trusted_proxy_ip,
             mailbox,
             group,
