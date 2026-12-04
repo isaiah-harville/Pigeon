@@ -217,13 +217,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-1. Extract `pigeon-client` from `pigeon-cli`
 
-- [ ] Depends on: C-0 accepted
-- [ ] Edits: `git mv` of `card.rs`, `engine/`, `identity.rs`, `relay/`, `tls.rs`, `vault.rs` into `pigeon-client/src/`; `pigeon-cli` depends on it; workspace member; `rust.yml` job; `AGENTS.md` architecture and repository map; `LICENSING.md` lists the crate as `AGPL-3.0-only` until the licensing decision
-- [ ] Builds: a library crate with the CLI's behavior and no terminal code. No logic changes; `git diff -M` shows renames plus import lines.
-- [ ] Result: `pigeon` behaves exactly as before
-- [ ] Unit: the 24 moved tests pass in `pigeon-client`; `pigeon-cli` keeps its terminal tests; `scripts/check.sh` green
-- [ ] Live: `PIGEON_HOME=... PIGEON_PASSPHRASE=... pigeon init/card/add/send/listen` between two homes against a real relay. Pass: `listen` prints the message, and `history` shows it as delivered on the sender. (Until C-2 there is no test CA flag, so this runs against a relay with a public certificate, or uses the prototype's patched `connect`.)
-- [ ] Perf: first-message and reply latency with the prototype probe (two clients, loopback, debug). Baseline measured on trunk: median 369 ms and 196 ms (n = 7). Fails above 554 ms or 294 ms (1.5x).
+- [x] Depends on: C-0 accepted
+- [x] Edits: `git mv` of `card.rs`, `engine/`, `identity.rs`, `relay/`, `tls.rs`, `vault.rs` into `pigeon-client/src/`; `pigeon-cli` depends on it; workspace member; `rust.yml` job; `AGENTS.md` architecture and repository map; `LICENSING.md` lists the crate as `AGPL-3.0-only` until the licensing decision. Also needed: the relay image's `Dockerfile` mounts the new crate's manifest so `--locked` resolves the workspace, which the version check makes a relay bump (0.5.4); `.pre-commit-config.yaml` covers the crate.
+- [x] Builds: a library crate with the CLI's behavior and no terminal code. No logic changes; `git diff -M` shows all 11 moved files as 100% renames, plus import lines in `pigeon-cli`.
+- [x] Result: `pigeon` behaves exactly as before
+- [x] Unit: the 24 moved tests pass in `pigeon-client` (same 24 names as on trunk); `pigeon-cli` had no terminal tests and has none; `scripts/check.sh` green
+- [x] Live: two homes, one local `pigeon-relay` over `ws://` loopback (no TLS flag exists until C-2): `init`, `card`, `relays`, `add`, `contacts`, `send` as a request, both `listen`, `accept`, reply, `history`, `safety --verified`, and three error paths. The trunk binary and this branch's binary print identical transcripts after replacing cards, member ids, safety numbers, paths, and the port. Bob's `listen` prints the message; Ada's `history` shows `✓✓`.
+- [x] Perf: the prototype probe (its patched `connect`, over `tls_proxy.py` with OpenSSL 3.5.6), compiled from this branch's moved sources and run against this branch's relay, n = 7, debug, loopback, Apple M5 Pro: first message median 372 ms (363 to 399), reply median 199 ms (183 to 230). Both within 554 ms and 294 ms.
 
 ## C-2. Extra relay root certificates
 

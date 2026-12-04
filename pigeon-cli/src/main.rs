@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex};
 use clap::{Parser, Subcommand};
 use zeroize::Zeroizing;
 
-use pigeon_cli::card;
 use pigeon_cli::chat::interactive;
 use pigeon_cli::connect::{flush_outbox, start_hub, start_session};
 use pigeon_cli::display::{format_entry, print_contacts, print_event, short};
-use pigeon_cli::engine::{validate_relays, Engine};
-use pigeon_cli::vault::{KdfCost, Vault};
 use pigeon_cli::Result;
+use pigeon_client::card;
+use pigeon_client::engine::{validate_relays, Engine};
+use pigeon_client::vault::{KdfCost, Vault};
 
 const DEFAULT_RELAY: &str = "wss://relay.pigeonwire.app/ws";
 
@@ -90,7 +90,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() {
-    pigeon_cli::tls::install();
+    pigeon_client::tls::install();
     let cli = Cli::parse();
     if let Err(error) = run(cli).await {
         eprintln!("pigeon: {error}");

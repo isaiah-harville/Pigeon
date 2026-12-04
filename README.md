@@ -48,6 +48,7 @@ The transports run at the same time and carry the same ciphertext:
 - `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core and mesh crates.
 - `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
 - `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
+- `pigeon-client/`: the headless client library the terminal client is built on.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
 
@@ -66,6 +67,7 @@ swift test --package-path Pigeon/PigeonFFI
 xcodebuild -list -project Pigeon/Pigeon.xcodeproj
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml
+cargo test --manifest-path pigeon-client/Cargo.toml
 cargo test --manifest-path pigeon-cli/Cargo.toml
 cargo install --locked --path pigeon-cli   # install the terminal client
 uv run --group docs zensical build --strict

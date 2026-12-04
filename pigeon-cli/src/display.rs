@@ -3,8 +3,8 @@
 
 //! How contacts, history, and relay events print in the terminal.
 
-use crate::engine::{Contact, Delivery, Engine, HistoryEntry, Notice, Relationship};
-use crate::relay::Event;
+use pigeon_client::engine::{Contact, Delivery, Engine, HistoryEntry, Notice, Relationship};
+use pigeon_client::relay::Event;
 
 pub fn print_contacts(engine: &Engine) {
     let contacts = engine.contacts();
