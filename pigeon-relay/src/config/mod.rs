@@ -14,6 +14,7 @@ use crate::limits::{
 };
 use crate::mailbox::store::Config as MailboxConfig;
 use crate::signing::SEED_BYTES;
+use crate::welcome::Config as WelcomeConfig;
 
 mod apns;
 
@@ -37,6 +38,7 @@ pub struct RelayConfig {
     pub group_admission_difficulty: u8,
     pub invite: InviteConfig,
     pub coordinator: CoordinatorConfig,
+    pub welcome: WelcomeConfig,
     pub apns: Option<ApnsConfig>,
     pub apns_min_interval: Duration,
     pub coordinator_signing_seed: Option<[u8; SEED_BYTES]>,
@@ -55,6 +57,7 @@ impl fmt::Debug for RelayConfig {
             .field("group", &self.group)
             .field("invite", &self.invite)
             .field("coordinator", &self.coordinator)
+            .field("welcome", &self.welcome)
             .field("apns_configured", &self.apns.is_some())
             .field("apns_min_interval", &self.apns_min_interval)
             .field("state_dir", &self.state_dir)
@@ -305,6 +308,50 @@ impl RelayConfig {
             WITHIN_TOTAL,
         )?;
 
+        let welcome = WelcomeConfig {
+            ttl_secs: parse_u64(&mut lookup, "PIGEON_WELCOME_DROP_TTL_SECS", 7 * 24 * 3600)?,
+            max_welcome_bytes: parse_usize(
+                &mut lookup,
+                "PIGEON_WELCOME_DROP_MAX_BYTES",
+                MAX_GROUP_ITEM_BYTES,
+            )?,
+            max_per_group: parse_usize(&mut lookup, "PIGEON_WELCOME_DROP_MAX_PER_GROUP", 32)?,
+            max_group_bytes: parse_usize(
+                &mut lookup,
+                "PIGEON_WELCOME_DROP_MAX_GROUP_BYTES",
+                32 * 1024 * 1024,
+            )?,
+            max_total_bytes: parse_usize(
+                &mut lookup,
+                "PIGEON_WELCOME_DROP_MAX_TOTAL_BYTES",
+                1024 * 1024 * 1024,
+            )?,
+        };
+        at_most(
+            "PIGEON_WELCOME_DROP_TTL_SECS",
+            welcome.ttl_secs,
+            365 * 24 * 3600,
+            "must be at most one year",
+        )?;
+        at_most(
+            "PIGEON_WELCOME_DROP_MAX_BYTES",
+            welcome.max_welcome_bytes,
+            MAX_GROUP_ITEM_BYTES,
+            WITHIN_ONE_ITEM,
+        )?;
+        at_most(
+            "PIGEON_WELCOME_DROP_MAX_BYTES",
+            welcome.max_welcome_bytes,
+            welcome.max_group_bytes,
+            "must not exceed PIGEON_WELCOME_DROP_MAX_GROUP_BYTES",
+        )?;
+        at_most(
+            "PIGEON_WELCOME_DROP_MAX_GROUP_BYTES",
+            welcome.max_group_bytes,
+            welcome.max_total_bytes,
+            WITHIN_TOTAL,
+        )?;
+
         let apns = apns_config(&mut lookup);
         let apns_min_interval =
             Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
@@ -338,6 +385,7 @@ impl RelayConfig {
             group_admission_difficulty,
             invite,
             coordinator,
+            welcome,
             apns,
             apns_min_interval,
             coordinator_signing_seed,

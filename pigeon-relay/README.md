@@ -43,7 +43,7 @@ the relay copy is often the only one while the recipient is offline or its phone
 is locked; it survives a restart until the recipient acks it or it expires. A
 reconnecting reader receives its whole backlog under channel backpressure, not
 just the first channel-full. Group registrations, opaque group entries, capability
-cursors/tombstones, coordinator receipt chains, and opaque invite envelopes are committed to SQLite under
+cursors/tombstones, coordinator receipt chains, opaque invite envelopes, and group Welcome drops (`welcome_drops.sqlite3`) are committed to SQLite under
 `PIGEON_RELAY_STATE_DIR` before the relay acknowledges them. Mount that directory
 on persistent storage and back it up together with the coordinator seed. Clients
 authenticate the coordinator's ML-DSA-65 public key, and startup fails if the
@@ -175,7 +175,8 @@ The challenge–response means the relay only ever learns *public* keys, and onl
 the holder of a mailbox's private key can drain it. A depositor needs only the
 address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
 
-Group connections separately negotiate protocol version 8 and authenticate a
+Group connections separately negotiate protocol version 8 or 9 (the highest
+both sides support) and authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
 controller keys are hex ML-DSA-65 public keys; registration and coordinator
 signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
@@ -218,6 +219,32 @@ sees only a relay that no longer recognizes the group.
 
 On the official deployment, group readers with a registered push token are woken
 for new mailbox entries, new coordinator receipts, and dissolution.
+
+**Welcome drops (group protocol 9).** An MLS Welcome is too large for a mailbox
+entry once a group has a dozen members, so an admin deposits it once on the
+group relay under a random 32-byte locator, and each joiner fetches it by
+locator ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+A socket that negotiated version 8 gets `error` for both messages.
+
+```json
+{ "type": "deposit_welcome", "locator": "<64 hex>", "welcome": "<base64>", "readers": 3 }
+← { "type": "welcome_deposited", "locator": "<64 hex>" }
+{ "type": "fetch_welcome", "locator": "<64 hex>" }
+← { "type": "welcome_drop", "locator": "<64 hex>", "welcome": "<base64>" }
+← { "type": "welcome_missing", "locator": "<64 hex>" }
+```
+
+`deposit_welcome` needs an authenticated capability that can append, and
+`readers` from 1 to 128. The relay replies only after the drop is committed.
+Resending the same locator with the same bytes for the same group replies
+`welcome_deposited` again and changes nothing; different bytes or a different
+group get `error`. A full per-group or relay-wide budget gets
+`error { "message": "capacity" }` and never evicts another drop.
+`fetch_welcome` needs no authentication: the joiner is not a member yet, and
+the locator is the authorization. Each drop allows three fetches per reader and
+is deleted after the last one or when `PIGEON_WELCOME_DROP_TTL_SECS` passes. An
+unknown, expired, or used-up locator gets `welcome_missing`. A connection may
+send at most four `fetch_welcome` messages.
 
 ## Develop
 

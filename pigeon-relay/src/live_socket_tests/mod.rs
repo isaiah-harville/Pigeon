@@ -15,6 +15,7 @@ use crate::config::RelayConfig;
 mod budget;
 mod group;
 mod mailbox;
+mod welcome;
 
 pub(super) fn config(directory: &tempfile::TempDir) -> RelayConfig {
     let mut config = RelayConfig::from_env().unwrap();

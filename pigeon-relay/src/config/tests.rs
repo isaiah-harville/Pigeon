@@ -12,6 +12,46 @@ fn absent_values_use_documented_defaults() {
     assert_eq!(config.group.max_capabilities_per_group, 128);
     assert_eq!(config.group.lease_secs, 30 * 24 * 3600);
     assert_eq!(config.group_admission_difficulty, 18);
+    assert_eq!(config.welcome.ttl_secs, 7 * 24 * 3600);
+    assert_eq!(config.welcome.max_welcome_bytes, MAX_GROUP_ITEM_BYTES);
+    assert_eq!(config.welcome.max_per_group, 32);
+    assert_eq!(config.welcome.max_group_bytes, 32 * 1024 * 1024);
+    assert_eq!(config.welcome.max_total_bytes, 1024 * 1024 * 1024);
+}
+
+#[test]
+fn welcome_drop_bounds_reject_unbounded_or_unfillable_settings() {
+    for (variable, value, named) in [
+        (
+            "PIGEON_WELCOME_DROP_TTL_SECS",
+            "31536001",
+            "PIGEON_WELCOME_DROP_TTL_SECS",
+        ),
+        (
+            "PIGEON_WELCOME_DROP_MAX_BYTES",
+            "4456449",
+            "PIGEON_WELCOME_DROP_MAX_BYTES",
+        ),
+        (
+            "PIGEON_WELCOME_DROP_MAX_PER_GROUP",
+            "0",
+            "PIGEON_WELCOME_DROP_MAX_PER_GROUP",
+        ),
+        (
+            "PIGEON_WELCOME_DROP_MAX_GROUP_BYTES",
+            "1048576",
+            "PIGEON_WELCOME_DROP_MAX_BYTES",
+        ),
+        (
+            "PIGEON_WELCOME_DROP_MAX_TOTAL_BYTES",
+            "1048576",
+            "PIGEON_WELCOME_DROP_MAX_GROUP_BYTES",
+        ),
+    ] {
+        let error = RelayConfig::from_lookup(|key| (key == variable).then(|| value.to_string()))
+            .unwrap_err();
+        assert_eq!(error.variable(), named, "{variable}={value}");
+    }
 }
 
 #[test]

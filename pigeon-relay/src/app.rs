@@ -16,7 +16,7 @@ use crate::push::{ApnsGateway, PushRegistry};
 use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
-use crate::{coordinator, group, invite, mailbox};
+use crate::{coordinator, group, invite, mailbox, welcome};
 
 pub const SUBSCRIBER_CHANNEL_CAPACITY: usize = 256;
 
@@ -27,6 +27,7 @@ pub struct AppState {
     pub(crate) group_admission_difficulty: u8,
     pub(crate) invite: invite::Service,
     pub(crate) coordinator: coordinator::Service,
+    pub(crate) welcome: welcome::Service,
     pub(crate) push: Arc<PushRegistry>,
     pub(crate) connection_ids: Arc<AtomicU64>,
     pub(crate) sockets: SocketLimits,
@@ -63,6 +64,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
             coordinator_journal,
             now(),
         )?,
+        welcome: welcome::Service::open(&config.state_dir, config.welcome, now())?,
         push: Arc::new(PushRegistry::new(gateway, config.apns_min_interval)),
         // Envelope and connection ids share this counter; start past every
         // persisted envelope id so a restart never reuses one.
@@ -99,6 +101,7 @@ pub async fn expiry_loop(state: AppState) {
         state.group.expire(current_time);
         state.invite.expire(current_time);
         state.coordinator.expire(current_time);
+        state.welcome.expire(current_time);
     }
 }
 
@@ -170,6 +173,13 @@ mod tests {
                 max_total_bytes: 1024,
                 max_fetch_batch_bytes: 512,
                 ttl_secs: 60,
+            },
+            welcome: welcome::Config {
+                ttl_secs: 60,
+                max_welcome_bytes: 256,
+                max_per_group: 8,
+                max_group_bytes: 1024,
+                max_total_bytes: 1024,
             },
             apns: None,
             apns_min_interval: Duration::from_secs(30),

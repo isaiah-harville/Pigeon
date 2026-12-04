@@ -13,6 +13,7 @@ use super::delivery::{
     batch_candidates, batch_entries, capacity_error, generic_error, malformed_error, ok_or_error,
     prune_subscribers, push_scope, remove_subscriber, wake_and_push_readers, wake_readers,
 };
+use super::welcome_drop::{self, WelcomeFetches};
 use super::ConnectionState;
 use crate::clock::now;
 use crate::coordinator::protocol::CandidateWire;
@@ -29,11 +30,12 @@ use crate::socket::{Socket, Upgraded};
 pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
-    let mut negotiated = false;
+    let mut negotiated = None;
     let mut pending: Option<(GroupCapability, [u8; 32])> = None;
     let mut authenticated: Option<GroupCapability> = None;
     let mut registration_attempts = RegistrationAttempts::default();
     let mut registration_challenge: Option<([u8; 32], [u8; 32], u64)> = None;
+    let mut welcome_fetches = WelcomeFetches::default();
 
     while let Some(text) = socket.next_text(authenticated.is_some()).await {
         let Ok(message) = serde_json::from_str::<GroupClientMsg>(&text) else {
@@ -47,6 +49,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
             }
             GroupProtocolGate::Proceed(message) => message,
         };
+        let version = negotiated.unwrap_or_default();
         match message {
             GroupClientMsg::Register {
                 coordination_id,
@@ -453,6 +456,25 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     &tx,
                     batch_candidates(candidates).unwrap_or_else(|_| generic_error()),
                 );
+            }
+            GroupClientMsg::DepositWelcome {
+                locator,
+                welcome,
+                readers,
+            } => {
+                let response = welcome_drop::deposit(
+                    &state,
+                    version,
+                    authenticated.as_ref(),
+                    &locator,
+                    &welcome,
+                    readers,
+                );
+                reply(&tx, response);
+            }
+            GroupClientMsg::FetchWelcome { locator } => {
+                let response = welcome_drop::fetch(&state, version, &mut welcome_fetches, &locator);
+                reply(&tx, response);
             }
             GroupClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),
         }

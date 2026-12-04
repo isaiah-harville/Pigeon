@@ -93,7 +93,7 @@ names the variable when a value is invalid.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
-| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, and invite inboxes. |
+| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, invite inboxes, and welcome drops (`welcome_drops.sqlite3`). |
 | `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws` and `/group/ws`. |
 | `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
@@ -116,6 +116,11 @@ names the variable when a value is invalid.
 | `PIGEON_INVITE_MAX_ENTRY_BYTES` | `87384` (about 85 KiB) | Maximum invite envelope, counted as the base64 text clients publish. The default admits the largest envelope a client accepts (64 KiB); a joiner's post-quantum join material is about 64 KB as base64, so a lower value breaks invite joins. At most 256 KiB. |
 | `PIGEON_INVITE_MAX_TOTAL_BYTES` | `67108864` (64 MiB) | Hard ceiling on invite ciphertext. |
 | `PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE` | `120` | Deposit limit that applies to each invite inbox and to the whole relay. |
+| `PIGEON_WELCOME_DROP_TTL_SECS` | `604800` (7 days) | How long a group Welcome waits on the relay for its joiners. A joiner who comes online later must be invited again. At most one year. |
+| `PIGEON_WELCOME_DROP_MAX_BYTES` | `4456448` (4.25 MiB) | Maximum Welcome in one drop. At most the default, which fits the Welcome of a full 128-member group. |
+| `PIGEON_WELCOME_DROP_MAX_PER_GROUP` | `32` | Maximum unexpired drops one group holds at once. |
+| `PIGEON_WELCOME_DROP_MAX_GROUP_BYTES` | `33554432` (32 MiB) | Maximum Welcome bytes one group holds at once. At least `PIGEON_WELCOME_DROP_MAX_BYTES`. |
+| `PIGEON_WELCOME_DROP_MAX_TOTAL_BYTES` | `1073741824` (1 GiB) | Hard ceiling on stored Welcome drops. At least `PIGEON_WELCOME_DROP_MAX_GROUP_BYTES`. |
 | `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate commits kept per group epoch. |
 | `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate commits kept per member capability per epoch. At most `PIGEON_COORDINATOR_MAX_PER_EPOCH`. |
 | `PIGEON_COORDINATOR_MAX_LOGS` | value of `PIGEON_GROUP_MAX_GROUPS` | Maximum group logs holding candidates. Receipt heads stay on disk. |
@@ -296,12 +301,17 @@ the same as a large one.
   most 32 × 5.2 MiB, about 167 MiB, of the budget, so a single address cannot
   take all of the default. Lower `PIGEON_RELAY_MAX_CONNECTIONS` and
   `PIGEON_RELAY_MAX_INBOUND_BYTES` on a small machine. A small VPS handles a
-  community.
+  community. A Welcome deposit is an ordinary authenticated group frame, so it
+  counts against the same frame limit and inbound budget. Stored drops are
+  capped by the `PIGEON_WELCOME_DROP_*` limits; a full relay answers `capacity`
+  and never evicts a drop to make room.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware
   snapshot; copying only the main database files while WAL files are active can
   omit committed state. The backup includes pairwise envelopes still waiting for
-their recipients.
+their recipients and the Welcome drops in `welcome_drops.sqlite3`. Losing that
+  file only means joiners who have not fetched their Welcome must be invited
+  again.
 - **Updates.** `docker pull` the `latest` tag and recreate the container.
   Versioned tags (for example `v1.2.3`) are published for pinning.
 - **Logs.** The relay does not log addresses or content. Don't add proxy access

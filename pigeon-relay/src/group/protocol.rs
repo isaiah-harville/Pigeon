@@ -8,7 +8,10 @@ use crate::coordinator::protocol::{CandidateWire, ReceiptWire};
 use crate::group::store::{CapabilityRegistration, GroupCapability, GroupRegistration, StoreError};
 use crate::signing::{PublicKey, Signature, PUBLIC_KEY_BYTES};
 
-pub const GROUP_PROTOCOL_VERSION: u32 = 8;
+pub const GROUP_PROTOCOL_VERSION: u32 = 9;
+/// Version 8 clients keep working; they lack welcome drops, which need 9.
+pub const MIN_GROUP_PROTOCOL_VERSION: u32 = 8;
+pub const WELCOME_DROP_PROTOCOL_VERSION: u32 = 9;
 pub const GROUP_REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v2";
 pub const GROUP_CHALLENGE_DOMAIN: &[u8] = b"pigeon.relay.group.challenge.v2";
 pub const GROUP_ADMISSION_DOMAIN: &[u8] = b"pigeon.relay.group.admission.v1";
@@ -76,6 +79,14 @@ pub enum GroupClientMsg {
     CoordinatorFetch {
         after_sequence: u64,
     },
+    DepositWelcome {
+        locator: String,
+        welcome: String,
+        readers: u32,
+    },
+    FetchWelcome {
+        locator: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -117,6 +128,16 @@ pub enum GroupServerMsg {
     CoordinatorCandidates {
         candidates: Vec<CandidateWire>,
     },
+    WelcomeDeposited {
+        locator: String,
+    },
+    WelcomeDrop {
+        locator: String,
+        welcome: String,
+    },
+    WelcomeMissing {
+        locator: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -131,18 +152,22 @@ pub enum GroupProtocolGate {
     Proceed(GroupClientMsg),
 }
 
-pub fn gate_group_message(message: GroupClientMsg, negotiated: &mut bool) -> GroupProtocolGate {
+/// `negotiated` holds the version the socket agreed on, the highest one both
+/// sides support.
+pub fn gate_group_message(
+    message: GroupClientMsg,
+    negotiated: &mut Option<u32>,
+) -> GroupProtocolGate {
     match message {
         GroupClientMsg::Hello {
             min_protocol_version,
             max_protocol_version,
-        } if !*negotiated => {
-            if min_protocol_version <= GROUP_PROTOCOL_VERSION
-                && max_protocol_version >= GROUP_PROTOCOL_VERSION
-            {
-                *negotiated = true;
+        } if negotiated.is_none() => {
+            let highest = max_protocol_version.min(GROUP_PROTOCOL_VERSION);
+            if highest >= min_protocol_version.max(MIN_GROUP_PROTOCOL_VERSION) {
+                *negotiated = Some(highest);
                 GroupProtocolGate::Reply(GroupServerMsg::Compatible {
-                    protocol_version: GROUP_PROTOCOL_VERSION,
+                    protocol_version: highest,
                     relay_version: env!("CARGO_PKG_VERSION").into(),
                 })
             } else {
@@ -155,7 +180,7 @@ pub fn gate_group_message(message: GroupClientMsg, negotiated: &mut bool) -> Gro
         GroupClientMsg::Hello { .. } => GroupProtocolGate::Reply(GroupServerMsg::Error {
             message: "protocol already negotiated".into(),
         }),
-        other if *negotiated => GroupProtocolGate::Proceed(other),
+        other if negotiated.is_some() => GroupProtocolGate::Proceed(other),
         _ => GroupProtocolGate::Reply(GroupServerMsg::Error {
             message: "protocol negotiation required".into(),
         }),

@@ -209,34 +209,47 @@ fn pigeon_core_challenge_signature_verifies_at_the_relay() {
     ));
 }
 
-#[test]
-fn group_protocol_requires_current_version_negotiation() {
-    let mut negotiated = false;
-    assert!(matches!(
-        gate_group_message(
-            GroupClientMsg::Hello {
-                min_protocol_version: 1,
-                max_protocol_version: 1,
-            },
-            &mut negotiated
-        ),
-        GroupProtocolGate::Reply(GroupServerMsg::Incompatible { .. })
-    ));
-    assert!(!negotiated);
-    assert!(matches!(
-        gate_group_message(
-            GroupClientMsg::Hello {
-                min_protocol_version: 1,
-                max_protocol_version: 8,
-            },
-            &mut negotiated
-        ),
+fn hello(min_protocol_version: u32, max_protocol_version: u32) -> Option<u32> {
+    let mut negotiated = None;
+    let reply = gate_group_message(
+        GroupClientMsg::Hello {
+            min_protocol_version,
+            max_protocol_version,
+        },
+        &mut negotiated,
+    );
+    match reply {
         GroupProtocolGate::Reply(GroupServerMsg::Compatible {
-            protocol_version: 8,
-            ..
-        })
+            protocol_version, ..
+        }) => assert_eq!(Some(protocol_version), negotiated),
+        GroupProtocolGate::Reply(GroupServerMsg::Incompatible { .. }) => {
+            assert_eq!(negotiated, None)
+        }
+        _ => panic!("hello must be answered with compatible or incompatible"),
+    }
+    negotiated
+}
+
+#[test]
+fn group_hello_negotiates_the_highest_shared_version_from_8_to_9() {
+    assert_eq!(hello(8, 8), Some(8));
+    assert_eq!(hello(1, 8), Some(8));
+    assert_eq!(hello(9, 9), Some(9));
+    assert_eq!(hello(8, 9), Some(9));
+    assert_eq!(hello(1, 40), Some(9));
+    assert_eq!(hello(1, 7), None);
+    assert_eq!(hello(10, 12), None);
+    assert_eq!(hello(9, 8), None);
+}
+
+#[test]
+fn group_messages_before_hello_are_refused() {
+    let mut negotiated = None;
+    assert!(matches!(
+        gate_group_message(GroupClientMsg::CoordinatorKey, &mut negotiated),
+        GroupProtocolGate::Reply(GroupServerMsg::Error { .. })
     ));
-    assert!(negotiated);
+    assert_eq!(negotiated, None);
 }
 
 #[test]

@@ -21,6 +21,7 @@ mod push;
 mod signing;
 mod socket;
 mod socket_admission;
+mod welcome;
 
 #[cfg(test)]
 mod live_socket_tests;

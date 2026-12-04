@@ -541,6 +541,20 @@ Pigeon keeps the trust cost minimal:
   issuing admin's app. A malicious current admin can already add anyone, so a
   link adds no protection against one; current members still verify every MLS
   Add and capability rotation.
+- **Group Welcomes are dropped once on the group relay.** An admin deposits each
+  add commit's Welcome on the group relay under a random 256-bit locator and
+  sends each joiner only the locator, the relay URL, and the Welcome's hash
+  ([ADR 0005](adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+  The Welcome is encrypted to each joiner's KeyPackage, so the relay cannot
+  read it. It learns which group deposited a drop, its size, the `readers`
+  count, when it was deposited, and when and from which connection it was
+  fetched. It already sees each new member connect to the group soon after, so
+  this links nothing new. Fetching needs only the locator, not membership, so
+  anyone who learns a locator can download that ciphertext; it is still
+  useless without the joiner's KeyPackage keys, and the joiner checks the hash.
+  Drops expire after `PIGEON_WELCOME_DROP_TTL_SECS` (7 days by default) or
+  after three fetches per reader, whichever comes first. A malicious relay can
+  drop or withhold a Welcome, which stops that join.
 - **Relay compatibility is negotiated before mailbox access.** The app and relay
   exchange inclusive minimum/maximum relay-protocol versions before publish,
   subscribe, authentication, acknowledgement, or push registration. Both select
