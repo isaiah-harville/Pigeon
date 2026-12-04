@@ -47,8 +47,8 @@ its build consumes the canonical protobuf schema from the workspace-level
 internal Apple build bridge rather than an independently released component;
 Cargo requires its manifest version, but Pigeon does not tag or enforce that
 version. `pigeon-cli` is installed from source with `cargo install --path
-pigeon-cli`; it depends on `pigeon-core`, so it cannot be published to
-crates.io either. `pigeon-relay` is distributed as a container. Both are explicitly
+pigeon-cli`; it and `pigeon-client`, the library it is built on, depend on
+`pigeon-core`, so neither can be published to crates.io either. `pigeon-relay` is distributed as a container. Both are explicitly
 excluded from crates.io publication.
 
 ## iOS 1.4 release gates

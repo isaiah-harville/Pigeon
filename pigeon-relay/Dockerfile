@@ -18,6 +18,7 @@ COPY Cargo.toml Cargo.lock ./
 # Every workspace member's manifest must be present for `--locked` to resolve
 # the workspace, even though only the relay is built.
 RUN --mount=type=bind,source=pigeon-cli,target=/src/pigeon-cli,readonly \
+    --mount=type=bind,source=pigeon-client,target=/src/pigeon-client,readonly \
     --mount=type=bind,source=pigeon-core,target=/src/pigeon-core,readonly \
     --mount=type=bind,source=pigeon-ffi,target=/src/pigeon-ffi,readonly \
     --mount=type=bind,source=pigeon-mesh,target=/src/pigeon-mesh,readonly \

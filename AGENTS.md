@@ -15,15 +15,16 @@ auditable code over clever abstractions.
 Keep the reusable protocol, cryptography, mesh, and relay packages open source
 and copyleft. `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` are
 `AGPL-3.0-only` so modified protocol/network code offered to users cannot be
-taken closed. The iOS app and app-specific code are source-available but not
-open source; commercial use, redistribution as an app, and App Store/TestFlight
-publication require permission from the Pigeon maintainers.
+taken closed. `pigeon-client` and `pigeon-cli` are `AGPL-3.0-only` too. The
+iOS app and app-specific code are source-available but not open source;
+commercial use, redistribution as an app, and App Store/TestFlight publication
+require permission from the Pigeon maintainers.
 
 ## Current Architecture
 
-The repo has the **app** (`Pigeon/`), a five-crate Rust workspace
-(`pigeon-core/`, `pigeon-mesh/`, `pigeon-ffi/`, `pigeon-relay/`, and
-`pigeon-cli/`), and
+The repo has the **app** (`Pigeon/`), a six-crate Rust workspace
+(`pigeon-core/`, `pigeon-mesh/`, `pigeon-ffi/`, `pigeon-relay/`,
+`pigeon-client/`, and `pigeon-cli/`), and
 `Pigeon/PigeonFFI/`, the thin Swift package that vends the generated FFI
 bindings and XCFramework. The Xcode project uses file-system-synchronized
 groups (auto-include).
@@ -60,10 +61,13 @@ deleted; do not reintroduce it.
   CoreBluetooth driver lives in the app and feeds bytes through it.
 - `pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
   Docker image. See the Remote Delivery section below.
-- `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary): direct
+- `pigeon-client/` (`AGPL-3.0-only`) is the headless client library: direct
   messages over relays, interoperable with the app. It links `pigeon-core` and
-  `pigeon-mesh` directly (no FFI) and seals its identity seed, core checkpoint,
-  and history with XChaCha20-Poly1305 under an Argon2id passphrase key.
+  `pigeon-mesh` directly (no FFI), offers only `X25519MLKEM768` in relay TLS,
+  and seals its identity seed, core checkpoint, and history with
+  XChaCha20-Poly1305 under an Argon2id passphrase key. It has no terminal code.
+- `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
+  on `pigeon-client`: argument parsing, the interactive chat, and output.
 - `Pigeon/PigeonNotificationService/` is the notification service extension that
   spools relay ciphertext while the phone is locked; `Pigeon/Shared/` holds the
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
@@ -109,6 +113,16 @@ under `pigeon-core/tests/`.
 `PigeonMesh.swift` (the mesh facade over the generated bindings); `Generated/`
 (UniFFI + protobuf bindings — gitignored build output).
 
+`pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
+and core checkpoint store), `card.rs` (contact cards and share links),
+`engine/` (contacts, history, sending and receiving over `pigeon-core`),
+`relay/` (the relay hub and typed mailbox frames), `tls.rs` (the post-quantum
+rustls provider). Behavioral tests live in each module.
+
+`pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
+`display.rs` (terminal output), `connect.rs` (starting the hub, flushing the
+outbox).
+
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
@@ -118,8 +132,8 @@ and Welcome drops, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
-Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` (per-module),
-`pigeon-ffi/src/` (Rust FFI seam), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
+Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` and `pigeon-client/src/`
+(per-module), `pigeon-ffi/src/` (Rust FFI seam), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
 and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
 `docs/HOW_IT_WORKS.md`, `docs/ROADMAP.md`.
 
@@ -219,6 +233,7 @@ bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + X
 swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
+cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, engine, relay hub (Rust)
 cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
 scripts/verify-protocols.sh                            # ProVerif models in formal/
 ```

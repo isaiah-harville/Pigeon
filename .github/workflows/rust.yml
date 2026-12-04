@@ -9,6 +9,7 @@ on:
       - "pigeon-mesh/**"
       - "pigeon-relay/**"
       - "pigeon-cli/**"
+      - "pigeon-client/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -25,6 +26,7 @@ on:
       - "pigeon-mesh/**"
       - "pigeon-relay/**"
       - "pigeon-cli/**"
+      - "pigeon-client/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -80,6 +82,15 @@ jobs:
       - uses: ./.github/actions/rust-crate-ci
         with:
           package: pigeon-relay
+
+  pigeon-client:
+    name: pigeon-client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-crate-ci
+        with:
+          package: pigeon-client
 
   pigeon-cli:
     name: pigeon-cli

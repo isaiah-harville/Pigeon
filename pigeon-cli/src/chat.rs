@@ -8,11 +8,12 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 
-use crate::card;
+use pigeon_client::card;
+use pigeon_client::engine::{Contact, Engine, Relationship};
+use pigeon_client::relay::{self, Hub};
+
 use crate::connect::{flush_outbox, start_session};
 use crate::display::{badge, format_entry, print_contacts, print_event};
-use crate::engine::{Contact, Engine, Relationship};
-use crate::relay::{self, Hub};
 use crate::Result;
 
 pub async fn interactive(engine: Arc<Mutex<Engine>>, initial: Option<String>) -> Result<()> {

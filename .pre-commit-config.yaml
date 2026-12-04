@@ -49,11 +49,11 @@ repos:
         language: system
         entry: cargo fmt --all
         pass_filenames: false
-        files: ^(Cargo\.(toml|lock)|rust-toolchain\.toml|(pigeon-core|pigeon-mesh|pigeon-ffi|pigeon-relay|pigeon-cli)/.*\.(rs|toml|lock))$
+        files: ^(Cargo\.(toml|lock)|rust-toolchain\.toml|(pigeon-core|pigeon-mesh|pigeon-ffi|pigeon-relay|pigeon-cli|pigeon-client)/.*\.(rs|toml|lock))$
 
       - id: cargo-clippy
         name: cargo clippy
         language: system
         entry: cargo clippy --workspace --all-targets --locked -- -D warnings
         pass_filenames: false
-        files: ^(Cargo\.(toml|lock)|rust-toolchain\.toml|(pigeon-core|pigeon-mesh|pigeon-ffi|pigeon-relay|pigeon-cli)/.*\.(rs|toml|lock))$
+        files: ^(Cargo\.(toml|lock)|rust-toolchain\.toml|(pigeon-core|pigeon-mesh|pigeon-ffi|pigeon-relay|pigeon-cli|pigeon-client)/.*\.(rs|toml|lock))$

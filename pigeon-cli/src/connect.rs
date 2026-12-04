@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::engine::Engine;
-use crate::relay::{Event, Hub};
+use pigeon_client::engine::Engine;
+use pigeon_client::relay::{Event, Hub};
 
 pub fn start_session(engine: &Arc<Mutex<Engine>>) -> (Hub, mpsc::UnboundedReceiver<Event>) {
     let (tx, rx) = mpsc::unbounded_channel();
