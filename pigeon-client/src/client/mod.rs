@@ -195,12 +195,10 @@ impl Client {
         relationship: Relationship,
     ) -> Result<(), ClientError> {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
-        let digest = Sha256::new()
-            .chain_update(&card.encoded)
-            .chain_update(relay_url.as_bytes())
-            .finalize();
+        // A fresh id each time: after a block or decline the same card must
+        // register again and send a fresh KeyPackage, not replay the first.
         self.execute(ClientCommand::register_pairwise_contact_with_relationship(
-            format!("register-pairwise-contact:{}", hex::encode(digest)),
+            format!("register-pairwise-contact:{}", new_uuid()),
             card.encoded.clone(),
             relay_url,
             match relationship {
