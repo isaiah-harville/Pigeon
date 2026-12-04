@@ -11,7 +11,7 @@ use crate::group::{
 };
 use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{PROTOCOL_VERSION, proto};
+use crate::wire::{PROTOCOL_VERSION, check_version, fixed, proto};
 
 const GROUP_SECURITY_COORDINATOR_FORK_CODE: u32 = 1;
 

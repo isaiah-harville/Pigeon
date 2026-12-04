@@ -4,7 +4,7 @@ use prost::Message;
 use super::super::{IdentityPurpose, SecureIdentity};
 use crate::Error;
 use crate::group::GroupId;
-use crate::wire::{MAX_MLS_OBJECT_BYTES, proto};
+use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
 const JOIN_REQUEST_VERSION: u32 = 2;
 const JOIN_REQUEST_DOMAIN: &[u8] = b"pigeon.identity.group-join-request.v2";
@@ -119,21 +119,18 @@ impl GroupJoinRequest {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group join request bytes"));
-        }
-        let request = proto::GroupJoinRequest::decode(bytes).map_err(|_| Error::Serialization)?;
-        if request.version != JOIN_REQUEST_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group join request",
-                version: request.version,
-            });
-        }
+        let request: proto::GroupJoinRequest = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group join request bytes"),
+            Error::Serialization,
+        )?;
+        check_version("group join request", request.version, JOIN_REQUEST_VERSION)?;
         let request = Self {
-            group_id: GroupId::from_bytes(to_array(&request.group_id)?),
-            coordination_id: to_array(&request.coordination_id)?,
-            requester_identity: to_array(&request.requester_identity)?,
-            owner_identity: to_array(&request.owner_identity)?,
+            group_id: GroupId::from_bytes(fixed(&request.group_id, Error::InvalidKey)?),
+            coordination_id: fixed(&request.coordination_id, Error::InvalidKey)?,
+            requester_identity: fixed(&request.requester_identity, Error::InvalidKey)?,
+            owner_identity: fixed(&request.owner_identity, Error::InvalidKey)?,
             relay_url: request.relay_url,
             signature: request
                 .signature
@@ -174,8 +171,4 @@ fn validate_relay_url(relay_url: &str) -> Result<(), Error> {
         return Err(Error::MalformedBundle);
     }
     Ok(())
-}
-
-fn to_array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
 }

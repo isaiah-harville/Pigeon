@@ -9,7 +9,7 @@ use tls_codec::{Deserialize, Serialize};
 use super::{IdentityPurpose, SecureIdentity};
 use crate::Error;
 use crate::storage::TransactionalOpenMlsStorage;
-use crate::wire::{MAX_MLS_OBJECT_BYTES, proto};
+use crate::wire::{MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 const BINDING_DOMAIN: &[u8] = b"pigeon.identity.mls.v1";
 const RESERVATION_DOMAIN: &[u8] = b"pigeon.mls.key-package.consumer.v1";
@@ -133,8 +133,8 @@ impl MlsIdentityBinding {
         Ok(Self {
             version: binding.version,
             ciphersuite: u16::try_from(binding.ciphersuite).map_err(|_| Error::InvalidKey)?,
-            root_public_key: to_array(&binding.root_public_key)?,
-            mls_public_key: to_array(&binding.mls_public_key)?,
+            root_public_key: fixed(&binding.root_public_key, Error::InvalidKey)?,
+            mls_public_key: fixed(&binding.mls_public_key, Error::InvalidKey)?,
             signature: binding
                 .signature
                 .as_slice()
@@ -256,15 +256,17 @@ impl ReservedKeyPackage {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("reserved KeyPackage bytes"));
-        }
-        let package = proto::ReservedKeyPackage::decode(bytes).map_err(|_| Error::Serialization)?;
+        let package: proto::ReservedKeyPackage = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("reserved KeyPackage bytes"),
+            Error::Serialization,
+        )?;
         Ok(Self {
             binding: MlsIdentityBinding::from_proto(package.binding.ok_or(Error::Serialization)?)?,
-            intended_consumer: to_array(&package.intended_consumer)?,
+            intended_consumer: fixed(&package.intended_consumer, Error::InvalidKey)?,
             tls_bytes: package.key_package,
-            package_hash: to_array(&package.package_hash)?,
+            package_hash: fixed(&package.package_hash, Error::InvalidKey)?,
             reservation_signature: package
                 .reservation_signature
                 .as_slice()
@@ -331,8 +333,4 @@ fn reservation_message(consumer: [u8; 32], package_hash: [u8; 32]) -> Vec<u8> {
     message.extend_from_slice(&consumer);
     message.extend_from_slice(&package_hash);
     message
-}
-
-fn to_array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
 }

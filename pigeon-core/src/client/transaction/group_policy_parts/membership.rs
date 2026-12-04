@@ -8,12 +8,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<(), Error> {
         let leave = proto::GroupLeaveProposal::decode(inbound.payload.as_slice())
             .map_err(|_| Error::MalformedBundle)?;
-        if leave.version != PROTOCOL_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group leave proposal",
-                version: leave.version,
-            });
-        }
+        check_version("group leave proposal", leave.version, PROTOCOL_VERSION)?;
         if leave.group_id.len() != 32
             || leave.departing_identity.len() != 32
             || leave.proposal.is_empty()
@@ -268,7 +263,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .ok_or(Error::InvalidKey)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let subject = decode_subject(&change.subject_identity)?;
+        let subject = fixed(&change.subject_identity, Error::InvalidKey)?;
         policy.can_invite(actor, subject)?;
         let request = GroupJoinRequest::create_for_owner(
             &self.identity,
@@ -344,9 +339,6 @@ fn coordinator_submission(
     }
 }
 
-fn decode_subject(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
-}
 
 fn action_from_change(
     change: &proto::ChangeGroupPolicy,
@@ -354,7 +346,7 @@ fn action_from_change(
 ) -> Result<GroupAction, Error> {
     let kind =
         proto::GroupPolicyChangeKind::try_from(change.kind).map_err(|_| Error::MalformedBundle)?;
-    let subject = || decode_subject(&change.subject_identity);
+    let subject = || fixed(&change.subject_identity, Error::InvalidKey);
     match kind {
         proto::GroupPolicyChangeKind::MemberRemoved => Ok(GroupAction::Remove {
             actor,

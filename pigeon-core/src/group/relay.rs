@@ -4,7 +4,9 @@ use prost::Message;
 use super::{PigeonGroupPolicy, PolicyEvent, relay_capability_id};
 use crate::Error;
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, proto};
+use crate::wire::{
+    MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto,
+};
 
 const REGISTRATION_VERSION: u32 = 2;
 const CONTROL_VERSION: u32 = 2;
@@ -144,10 +146,12 @@ impl GroupRelayControl {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group relay control bytes"));
-        }
-        let control = proto::GroupRelayControl::decode(bytes).map_err(|_| Error::Serialization)?;
+        let control: proto::GroupRelayControl = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group relay control bytes"),
+            Error::Serialization,
+        )?;
         let kind = match proto::GroupRelayControlKind::try_from(control.kind)
             .map_err(|_| Error::Serialization)?
         {
@@ -173,12 +177,15 @@ impl GroupRelayControl {
             GroupRelayControlKind::RevokeAll => {}
         }
         Ok(Self {
-            coordination_id: fixed(&control.coordination_id)?,
+            coordination_id: fixed(&control.coordination_id, Error::InvalidKey)?,
             kind,
             capabilities,
             expected_generation: control.expected_generation,
             new_generation: control.new_generation,
-            permanent_controller_public_key: fixed(&control.permanent_controller_public_key)?,
+            permanent_controller_public_key: fixed(
+                &control.permanent_controller_public_key,
+                Error::InvalidKey,
+            )?,
         })
     }
 }
@@ -293,19 +300,19 @@ impl GroupRelayRegistration {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(Error::ResourceLimit("group relay registration bytes"));
-        }
-        let value =
-            proto::GroupRelayRegistration::decode(bytes).map_err(|_| Error::Serialization)?;
-        if value.version != REGISTRATION_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group relay registration",
-                version: value.version,
-            });
-        }
+        let value: proto::GroupRelayRegistration = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            Error::ResourceLimit("group relay registration bytes"),
+            Error::Serialization,
+        )?;
+        check_version(
+            "group relay registration",
+            value.version,
+            REGISTRATION_VERSION,
+        )?;
         let registration = Self {
-            coordination_id: fixed(&value.coordination_id)?,
+            coordination_id: fixed(&value.coordination_id, Error::InvalidKey)?,
             capabilities: value
                 .capabilities
                 .into_iter()
@@ -317,7 +324,10 @@ impl GroupRelayRegistration {
                 .try_into()
                 .map_err(|_| Error::InvalidSignature)?,
             authorization_generation: value.authorization_generation,
-            permanent_controller_public_key: fixed(&value.permanent_controller_public_key)?,
+            permanent_controller_public_key: fixed(
+                &value.permanent_controller_public_key,
+                Error::InvalidKey,
+            )?,
         };
         registration.verify()?;
         Ok(registration)
@@ -389,8 +399,8 @@ fn capability_from_proto(
     value: proto::GroupRelayCapability,
 ) -> Result<GroupRelayCapability, Error> {
     Ok(GroupRelayCapability {
-        capability_id: fixed(&value.capability_id)?,
-        public_key: fixed(&value.public_key)?,
+        capability_id: fixed(&value.capability_id, Error::InvalidKey)?,
+        public_key: fixed(&value.public_key, Error::InvalidKey)?,
         can_append: value.can_append,
         can_read: value.can_read,
         can_control: value.can_control,
@@ -418,8 +428,4 @@ fn registration_transcript(
         transcript.push(capability.can_control.into());
     }
     transcript
-}
-
-fn fixed(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::InvalidKey)
 }

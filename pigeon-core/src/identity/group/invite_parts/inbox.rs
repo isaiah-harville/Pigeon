@@ -150,11 +150,11 @@ impl GroupInviteInbox {
             .map_err(|_| Error::MalformedBundle)?;
         if wire.encode_to_vec() != plaintext
             || wire.version != 1
-            || array(&wire.ticket_digest)? != self.ticket_digest
+            || fixed(&wire.ticket_digest, Error::MalformedBundle)? != self.ticket_digest
         {
             return Err(Error::InvalidSignature);
         }
-        let request_id = array(&wire.request_id)?;
+        let request_id = fixed(&wire.request_id, Error::MalformedBundle)?;
         let material = GroupJoinMaterial::decode(&wire.material)?;
         if request_id == [0; 32] || material.member_keys().group_id() != ticket.group_id() {
             return Err(Error::InvalidSignature);
@@ -167,16 +167,13 @@ impl GroupInviteInbox {
     }
 
     fn decrypt_content(&self, ciphertext: &[u8]) -> Result<(OlmAccount, Vec<u8>), Error> {
-        if ciphertext.len() > MAX_CIPHERTEXT_BYTES {
-            return Err(Error::ResourceLimit("group invite ciphertext bytes"));
-        }
-        let encoded =
-            proto::GroupInviteCiphertext::decode(ciphertext).map_err(|_| Error::MalformedBundle)?;
+        let encoded: proto::GroupInviteCiphertext =
+            decode_bounded(ciphertext, MAX_CIPHERTEXT_BYTES, Error::ResourceLimit("group invite ciphertext bytes"), Error::MalformedBundle)?;
         if encoded.version != 1 || encoded.encode_to_vec() != ciphertext {
             return Err(Error::MalformedBundle);
         }
         let sender =
-            vodozemac::Curve25519PublicKey::from_bytes(array(&encoded.sender_curve_identity_key)?);
+            vodozemac::Curve25519PublicKey::from_bytes(fixed(&encoded.sender_curve_identity_key, Error::MalformedBundle)?);
         let message = decode_olm_message(&encoded.olm_message)?;
         let OlmMessage::PreKey(prekey_message) = message else {
             return Err(Error::NotAPreKeyMessage);
@@ -233,18 +230,10 @@ impl GroupInviteInbox {
     }
 
     pub fn import_state(state: &[u8], ticket: &GroupInviteTicket) -> Result<Self, Error> {
-        if state.len() > MAX_INBOX_STATE_BYTES {
-            return Err(Error::ResourceLimit("group invite inbox state bytes"));
-        }
-        let decoded =
-            proto::GroupInviteInboxState::decode(state).map_err(|_| Error::Serialization)?;
-        if decoded.version != 1 {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite inbox state",
-                version: decoded.version,
-            });
-        }
-        let ticket_digest = array(&decoded.ticket_digest)?;
+        let decoded: proto::GroupInviteInboxState =
+            decode_bounded(state, MAX_INBOX_STATE_BYTES, Error::ResourceLimit("group invite inbox state bytes"), Error::Serialization)?;
+        check_version("group invite inbox state", decoded.version, 1)?;
+        let ticket_digest = fixed(&decoded.ticket_digest, Error::MalformedBundle)?;
         if ticket_digest != ticket.digest()
             || decoded.consumed_request_ids.len() > MAX_CONSUMED_REQUESTS
         {
@@ -252,7 +241,7 @@ impl GroupInviteInbox {
         }
         let mut consumed_request_ids = Vec::with_capacity(decoded.consumed_request_ids.len());
         for id in decoded.consumed_request_ids {
-            let id = array(&id)?;
+            let id = fixed(&id, Error::MalformedBundle)?;
             if id == [0; 32] || consumed_request_ids.contains(&id) {
                 return Err(Error::MalformedBundle);
             }
@@ -264,7 +253,7 @@ impl GroupInviteInbox {
         if olm.curve25519_key().to_bytes() != ticket.inbox_curve_identity_key {
             return Err(Error::InvalidSignature);
         }
-        let mailbox_signing_key = SigningKey::from_bytes(&array(&decoded.mailbox_signing_seed)?);
+        let mailbox_signing_key = SigningKey::from_bytes(&fixed(&decoded.mailbox_signing_seed, Error::MalformedBundle)?);
         if mailbox_signing_key.verifying_key().to_bytes() != ticket.inbox_address {
             return Err(Error::InvalidSignature);
         }
@@ -448,33 +437,26 @@ impl GroupInviteTicket {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_TICKET_BYTES {
-            return Err(Error::ResourceLimit("group invite ticket bytes"));
-        }
-        let wire = proto::GroupInviteTicket::decode(bytes).map_err(|_| Error::Serialization)?;
+        let wire: proto::GroupInviteTicket =
+            decode_bounded(bytes, MAX_TICKET_BYTES, Error::ResourceLimit("group invite ticket bytes"), Error::Serialization)?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);
         }
-        if wire.version != TICKET_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite ticket",
-                version: wire.version,
-            });
-        }
+        check_version("group invite ticket", wire.version, TICKET_VERSION)?;
         let mode = match proto::GroupInviteMode::try_from(wire.mode) {
             Ok(proto::GroupInviteMode::Public) => GroupInviteMode::Public,
             Ok(proto::GroupInviteMode::Private) => GroupInviteMode::Private,
             _ => return Err(Error::MalformedBundle),
         };
         let ticket = Self {
-            group_id: GroupId::from_bytes(array(&wire.group_id)?),
-            coordination_id: array(&wire.coordination_id)?,
-            coordinator_public_key: array(&wire.coordinator_public_key)?,
+            group_id: GroupId::from_bytes(fixed(&wire.group_id, Error::MalformedBundle)?),
+            coordination_id: fixed(&wire.coordination_id, Error::MalformedBundle)?,
+            coordinator_public_key: fixed(&wire.coordinator_public_key, Error::MalformedBundle)?,
             relay_url: wire.relay_url,
-            inbox_address: array(&wire.inbox_address)?,
-            inbox_curve_identity_key: array(&wire.inbox_curve_identity_key)?,
-            inbox_fallback_prekey: array(&wire.inbox_fallback_prekey)?,
-            bearer_secret: array(&wire.bearer_secret)?,
+            inbox_address: fixed(&wire.inbox_address, Error::MalformedBundle)?,
+            inbox_curve_identity_key: fixed(&wire.inbox_curve_identity_key, Error::MalformedBundle)?,
+            inbox_fallback_prekey: fixed(&wire.inbox_fallback_prekey, Error::MalformedBundle)?,
+            bearer_secret: fixed(&wire.bearer_secret, Error::MalformedBundle)?,
             expires_at_ms: wire.expires_at_ms,
             mode,
         };

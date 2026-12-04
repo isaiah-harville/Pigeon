@@ -10,7 +10,7 @@ use crate::identity::{
     IdentityPurpose, SecureIdentity,
 };
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{MAX_GROUP_MEMBERS, proto};
+use crate::wire::{MAX_GROUP_MEMBERS, fixed, proto};
 
 const MAX_ACTIVE_INVITES: usize = 16;
 const MAX_INVITE_JOINS: usize = 64;

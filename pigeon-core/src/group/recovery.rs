@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use super::{CoordinatorBinding, PigeonGroupPolicy};
 use crate::Error;
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, proto};
+use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 const RECOVERY_VERSION: u32 = 1;
 const RECOVERY_DOMAIN: &[u8] = b"pigeon.group.recovery.v1";
@@ -95,11 +95,12 @@ impl RecoveryProposal {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, RecoveryError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(RecoveryError::Malformed);
-        }
-        let decoded =
-            proto::GroupRecoveryProposal::decode(bytes).map_err(|_| RecoveryError::Malformed)?;
+        let decoded: proto::GroupRecoveryProposal = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            RecoveryError::Malformed,
+            RecoveryError::Malformed,
+        )?;
         Self::from_proto(decoded)
     }
 
@@ -183,16 +184,22 @@ impl RecoveryProposal {
             return Err(RecoveryError::Malformed);
         }
         let proposal = Self {
-            group_id: fixed(&decoded.group_id)?,
+            group_id: fixed(&decoded.group_id, RecoveryError::Malformed)?,
             base_epoch: decoded.base_epoch,
             base_policy_revision: decoded.base_policy_revision,
-            policy_hash: fixed(&decoded.policy_hash)?,
-            roster_hash: fixed(&decoded.roster_hash)?,
-            receipt_head: fixed(&decoded.receipt_head)?,
+            policy_hash: fixed(&decoded.policy_hash, RecoveryError::Malformed)?,
+            roster_hash: fixed(&decoded.roster_hash, RecoveryError::Malformed)?,
+            receipt_head: fixed(&decoded.receipt_head, RecoveryError::Malformed)?,
             replacement_relay_url: decoded.replacement_relay_url,
-            replacement_coordination_id: fixed(&decoded.replacement_coordination_id)?,
-            replacement_coordinator_public_key: fixed(&decoded.replacement_coordinator_public_key)?,
-            capability_set_hash: fixed(&decoded.capability_set_hash)?,
+            replacement_coordination_id: fixed(
+                &decoded.replacement_coordination_id,
+                RecoveryError::Malformed,
+            )?,
+            replacement_coordinator_public_key: fixed(
+                &decoded.replacement_coordinator_public_key,
+                RecoveryError::Malformed,
+            )?,
+            capability_set_hash: fixed(&decoded.capability_set_hash, RecoveryError::Malformed)?,
         };
         if proposal.replacement_coordination_id == [0; 32]
             || VerifyingKey::from_bytes(&proposal.replacement_coordinator_public_key).is_err()
@@ -256,11 +263,12 @@ impl RecoveryEndorsement {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, RecoveryError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(RecoveryError::Malformed);
-        }
-        let decoded =
-            proto::GroupRecoveryEndorsement::decode(bytes).map_err(|_| RecoveryError::Malformed)?;
+        let decoded: proto::GroupRecoveryEndorsement = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            RecoveryError::Malformed,
+            RecoveryError::Malformed,
+        )?;
         Self::from_proto(decoded)
     }
 
@@ -273,7 +281,7 @@ impl RecoveryEndorsement {
 
     fn from_proto(value: proto::GroupRecoveryEndorsement) -> Result<Self, RecoveryError> {
         Ok(Self {
-            signer_identity: fixed(&value.signer_identity)?,
+            signer_identity: fixed(&value.signer_identity, RecoveryError::Malformed)?,
             signature: value
                 .signature
                 .as_slice()
@@ -359,11 +367,12 @@ impl RecoveryCertificate {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, RecoveryError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(RecoveryError::Malformed);
-        }
-        let decoded =
-            proto::GroupRecoveryCertificate::decode(bytes).map_err(|_| RecoveryError::Malformed)?;
+        let decoded: proto::GroupRecoveryCertificate = decode_bounded(
+            bytes,
+            MAX_MLS_OBJECT_BYTES,
+            RecoveryError::Malformed,
+            RecoveryError::Malformed,
+        )?;
         if decoded.version != RECOVERY_VERSION {
             return Err(RecoveryError::Malformed);
         }
@@ -428,8 +437,4 @@ fn valid_relay(value: &str) -> bool {
     (value.starts_with("https://") || value.starts_with("wss://"))
         && !value.contains(char::is_whitespace)
         && value.len() <= 2048
-}
-
-fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N], RecoveryError> {
-    bytes.try_into().map_err(|_| RecoveryError::Malformed)
 }

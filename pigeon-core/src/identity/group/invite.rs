@@ -10,7 +10,7 @@ use super::request::GroupJoinRequest;
 use crate::Error;
 use crate::group::GroupId;
 use crate::identity::{decode_olm_message, encode_olm_message};
-use crate::wire::{MAX_RELAY_URL_BYTES, proto};
+use crate::wire::{MAX_RELAY_URL_BYTES, check_version, decode_bounded, fixed, proto};
 
 const TICKET_VERSION: u32 = 1;
 const INTENT_VERSION: u32 = 1;

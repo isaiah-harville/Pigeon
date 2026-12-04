@@ -208,9 +208,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 }
 
 
-fn array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::MalformedBundle)
-}
 
 fn invite_index(candidate: &proto::ClientCheckpoint, address: &[u8]) -> Result<usize, Error> {
     candidate

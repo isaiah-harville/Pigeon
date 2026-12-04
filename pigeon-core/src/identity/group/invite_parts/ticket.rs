@@ -93,26 +93,19 @@ impl GroupInviteIntent {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_INTENT_BYTES {
-            return Err(Error::ResourceLimit("group invite intent bytes"));
-        }
-        let wire = proto::GroupInviteIntent::decode(bytes).map_err(|_| Error::Serialization)?;
+        let wire: proto::GroupInviteIntent =
+            decode_bounded(bytes, MAX_INTENT_BYTES, Error::ResourceLimit("group invite intent bytes"), Error::Serialization)?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);
         }
-        if wire.version != INTENT_VERSION {
-            return Err(Error::UnsupportedVersion {
-                kind: "group invite intent",
-                version: wire.version,
-            });
-        }
+        check_version("group invite intent", wire.version, INTENT_VERSION)?;
         Ok(Self {
-            ticket_digest: array(&wire.ticket_digest)?,
-            requester_identity: array(&wire.requester_identity)?,
-            request_id: array(&wire.request_id)?,
-            reply_address: array(&wire.reply_address)?,
-            reply_curve_identity_key: array(&wire.reply_curve_identity_key)?,
-            reply_prekey: array(&wire.reply_prekey)?,
+            ticket_digest: fixed(&wire.ticket_digest, Error::MalformedBundle)?,
+            requester_identity: fixed(&wire.requester_identity, Error::MalformedBundle)?,
+            request_id: fixed(&wire.request_id, Error::MalformedBundle)?,
+            reply_address: fixed(&wire.reply_address, Error::MalformedBundle)?,
+            reply_curve_identity_key: fixed(&wire.reply_curve_identity_key, Error::MalformedBundle)?,
+            reply_prekey: fixed(&wire.reply_prekey, Error::MalformedBundle)?,
             signature: wire
                 .signature
                 .try_into()
@@ -139,8 +132,4 @@ fn intent_transcript(
     transcript.extend_from_slice(&reply_curve_identity_key);
     transcript.extend_from_slice(&reply_prekey);
     transcript
-}
-
-fn array(bytes: &[u8]) -> Result<[u8; 32], Error> {
-    bytes.try_into().map_err(|_| Error::MalformedBundle)
 }

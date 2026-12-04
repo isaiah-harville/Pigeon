@@ -133,16 +133,13 @@ impl PigeonGroupPolicy {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, PolicyError> {
-        if bytes.len() > MAX_MLS_OBJECT_BYTES {
-            return Err(PolicyError::Malformed);
-        }
-        let encoded =
-            proto::PigeonGroupPolicy::decode(bytes).map_err(|_| PolicyError::Malformed)?;
+        let encoded: proto::PigeonGroupPolicy =
+            decode_bounded(bytes, MAX_MLS_OBJECT_BYTES, PolicyError::Malformed, PolicyError::Malformed)?;
         let policy = Self {
             protocol_version: encoded.protocol_version,
             policy_version: encoded.policy_version,
-            group_id: GroupId::from_bytes(to_identity(&encoded.group_id)?),
-            owner: to_identity(&encoded.owner_identity)?,
+            group_id: GroupId::from_bytes(fixed(&encoded.group_id, PolicyError::Malformed)?),
+            owner: fixed(&encoded.owner_identity, PolicyError::Malformed)?,
             admins: identities(encoded.admin_identities)?,
             members: identities(encoded.member_identities)?,
             member_keys: encoded
@@ -153,8 +150,8 @@ impl PigeonGroupPolicy {
                 .map_err(|_| PolicyError::Malformed)?,
             name: encoded.name,
             relay_url: encoded.relay_url,
-            coordination_id: to_identity(&encoded.coordination_id)?,
-            coordinator_public_key: to_identity(&encoded.coordinator_public_key)?,
+            coordination_id: fixed(&encoded.coordination_id, PolicyError::Malformed)?,
+            coordinator_public_key: fixed(&encoded.coordinator_public_key, PolicyError::Malformed)?,
             mesh_enabled: encoded.mesh_enabled,
             revision: encoded.revision,
             dissolved: encoded.dissolved,

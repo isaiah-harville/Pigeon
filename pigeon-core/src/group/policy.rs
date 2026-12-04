@@ -11,7 +11,8 @@ use super::{
 };
 use crate::identity::GroupMemberKeys;
 use crate::wire::{
-    MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, MAX_MLS_OBJECT_BYTES, proto,
+    MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, MAX_MLS_OBJECT_BYTES,
+    decode_bounded, fixed, proto,
 };
 
 const PROTOCOL_VERSION: u32 = 1;

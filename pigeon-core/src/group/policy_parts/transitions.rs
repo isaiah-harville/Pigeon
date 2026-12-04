@@ -412,10 +412,6 @@ fn difference(left: &[[u8; 32]], right: &[[u8; 32]]) -> Vec<[u8; 32]> {
 fn identities(values: Vec<Vec<u8>>) -> Result<Vec<[u8; 32]>, PolicyError> {
     values
         .into_iter()
-        .map(|value| to_identity(&value))
+        .map(|value| fixed(&value, PolicyError::Malformed))
         .collect()
-}
-
-fn to_identity(value: &[u8]) -> Result<[u8; 32], PolicyError> {
-    value.try_into().map_err(|_| PolicyError::Malformed)
 }

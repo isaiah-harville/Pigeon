@@ -311,7 +311,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let index = invite_index(candidate, &value.inbox_address)?;
-        let request_id = array(&value.request_id)?;
+        let request_id = fixed(&value.request_id, Error::MalformedBundle)?;
         self.decide_invite_request(
             command_id,
             index,
