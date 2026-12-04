@@ -281,8 +281,10 @@ impl Hub {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 next = queue.recv() => {
                     let Some(deposit) = next else { return Ok(()) };
-                    publish(&mut socket, &deposit).await?;
+                    // Held before the write, so a write that fails still
+                    // hands the deposit back to the outbox at once.
                     held.push(deposit);
+                    publish(&mut socket, &held[held.len() - 1]).await?;
                 }
                 frame = socket.next() => {
                     match received(frame, &mut last_seen)? {
