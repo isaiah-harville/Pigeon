@@ -269,13 +269,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-6. Pure routing table
 
-- [ ] Depends on: C-4
-- [ ] Edits: `pigeon_client::route` maps all 15 `OutboundKind` values to `RelayAction` (mailbox deposit, group append, registration, control, coordinator submit, welcome deposit, welcome fetch, invite publish, local-only, mesh-only) and maps inbound frames and core errors to a `Disposition`; the delivery loop uses it in place of the pairwise filter
-- [ ] Builds: one owner of the routing rules, matching the checks in `PigeonCoreWire.swift`
-- [ ] Result: no behavior change for 1:1. Other kinds become typed actions the transport can serve.
-- [ ] Unit: one test per kind, for valid and malformed items (wrong destination length, empty payload, wrong version); every `Error` variant has an explicit disposition (an exhaustive `match`, no wildcard)
-- [ ] Live: the C-4 suite stays green
-- [ ] Perf: n/a. A pure function on a path dominated by network round trips; the C-4 latency gate covers it.
+- [x] Depends on: C-4
+- [x] Edits: `pigeon_client::route::route` maps every `OutboundKind` to an `Action` (pairwise with its links: relay, relay plus nearby when reachable, nearby when reachable, nearby only; group append; registration; control; coordinator submit; coordinator fetch; welcome deposit; welcome fetch; invite publish) or an `Unroutable` reason, including `NoTransport` for the five kinds no transport serves raw (join request, join material, Welcome, leave proposal, mesh). `route::inbound` and `route::failure_disposition` map inbound frames and core errors to a `Disposition`. `Engine::pending_deposits` and `Engine::receive` (in `engine/`, not `client/`, which C-5 has not made yet) use them in place of the pairwise filter and `is_permanent`.
+- [x] Builds: one owner of the routing rules, matching `PigeonCoreWire.swift`, `PigeonWelcomeDrop.swift`, `PairwiseRelayTransport`, `PairwiseMeshBridge`, `GroupInviteRelayTransport`, and `TransportMessageDisposition`. Divergences from the app are listed in the PR.
+- [x] Result: no behavior change for 1:1: the existing engine tests and the C-4 suite pass unchanged. Other kinds become typed actions the transport can serve.
+- [x] Unit: 33 tests in `pigeon-client/src/route/tests/`: every kind through an exhaustive table (a new kind fails to compile), valid and malformed items per kind (wrong destination length, empty payload, wrong version, bad keys and URLs), which check wins when several fail, and every core `Error` variant's disposition from an exhaustive `match` with no wildcard.
+- [x] Live: `scripts/e2e.sh` passes (5 tests, 21 s).
+- [x] Perf: n/a. A pure function on a path dominated by network round trips; the C-4 latency gate covers it.
 
 ## C-7. Golden relay frame corpus
 
