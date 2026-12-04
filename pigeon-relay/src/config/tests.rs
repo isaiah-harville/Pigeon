@@ -15,6 +15,19 @@ fn absent_values_use_documented_defaults() {
 }
 
 #[test]
+fn default_invite_entry_limit_admits_every_invite_envelope_a_client_accepts() {
+    let config = RelayConfig::from_lookup(|_| None).unwrap();
+    let largest = pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES
+        .max(pigeon_core::MAX_GROUP_INVITE_REPLY_BYTES);
+    let published = largest.div_ceil(3) * 4;
+    assert!(
+        config.invite.max_entry_bytes >= published,
+        "a {largest}-byte invite envelope is {published} bytes of base64, over the default {}",
+        config.invite.max_entry_bytes
+    );
+}
+
+#[test]
 fn malformed_explicit_value_is_rejected() {
     let error = RelayConfig::from_lookup(|key| {
         (key == "PIGEON_RELAY_MAX_QUEUE").then(|| "many".to_string())

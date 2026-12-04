@@ -45,6 +45,13 @@ pub const MAX_GROUP_PRE_AUTH_FRAME_BYTES: usize = MAX_GROUP_CAPABILITIES * CAPAB
     + SIGNATURE_BASE64_BYTES
     + 1024;
 
+/// The largest invite envelope `pigeon-core` accepts
+/// (`MAX_GROUP_INVITE_CIPHERTEXT_BYTES`), 64 KiB, as the base64 text clients
+/// publish. The largest envelope a client sends is the joiner's material, an
+/// ML-KEM-768/ML-DSA-65 KeyPackage and member keys: 48,499 bytes, 64,668 as
+/// base64, so this leaves 1.35x headroom.
+pub const DEFAULT_INVITE_ENTRY_BYTES: usize = (64 * 1024_usize).div_ceil(3) * 4;
+
 /// A mailbox or invite socket's frame limit, before and after it
 /// authenticates: one `publish` of the largest ciphertext plus its recipient,
 /// request ID, and field names.

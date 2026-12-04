@@ -9,7 +9,9 @@ use std::time::Duration;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
-use crate::limits::{MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES};
+use crate::limits::{
+    DEFAULT_INVITE_ENTRY_BYTES, MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES,
+};
 use crate::mailbox::store::Config as MailboxConfig;
 use crate::signing::SEED_BYTES;
 
@@ -179,7 +181,11 @@ impl RelayConfig {
             ttl_secs: parse_u64(&mut lookup, "PIGEON_INVITE_TTL_SECS", 7 * 24 * 3600)?,
             max_mailboxes: parse_usize(&mut lookup, "PIGEON_INVITE_MAX_MAILBOXES", 10_000)?,
             max_entries_per_mailbox: parse_usize(&mut lookup, "PIGEON_INVITE_MAX_ENTRIES", 128)?,
-            max_entry_bytes: parse_usize(&mut lookup, "PIGEON_INVITE_MAX_ENTRY_BYTES", 16 * 1024)?,
+            max_entry_bytes: parse_usize(
+                &mut lookup,
+                "PIGEON_INVITE_MAX_ENTRY_BYTES",
+                DEFAULT_INVITE_ENTRY_BYTES,
+            )?,
             max_total_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_INVITE_MAX_TOTAL_BYTES",
