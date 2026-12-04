@@ -22,14 +22,13 @@ fn acknowledged_deposit_survives_restart_until_owner_ack() {
     let id = store.deposit(address, "opaque".into(), 1).unwrap();
     drop(store);
     let mut restored = Store::open(directory.path(), config(), 2).unwrap();
-    assert_eq!(restored.fetch(address).unwrap()[0].id, id);
-    assert_eq!(restored.fetch(address).unwrap()[0].ciphertext, "opaque");
-    restored.ack(address, &id).unwrap();
+    assert_eq!(restored.fetch(address)[0].id, id);
+    assert_eq!(restored.fetch(address)[0].ciphertext, "opaque");
+    restored.ack(address, &id);
     drop(restored);
     assert!(Store::open(directory.path(), config(), 3)
         .unwrap()
         .fetch(address)
-        .unwrap()
         .is_empty());
 }
 
@@ -44,14 +43,13 @@ fn quota_and_rate_rejections_do_not_evict_acknowledged_ciphertext() {
         store.deposit(address, "third".into(), 1),
         Err(StoreError::AtCapacity)
     );
-    assert_eq!(store.fetch(address).unwrap().len(), 2);
+    assert_eq!(store.fetch(address).len(), 2);
     assert!(store
         .fetch(address)
-        .unwrap()
         .iter()
         .any(|envelope| envelope.id == first));
     store.expire(62).unwrap();
-    assert!(store.fetch(address).unwrap().is_empty());
+    assert!(store.fetch(address).is_empty());
 }
 
 #[test]
@@ -71,8 +69,7 @@ fn authenticated_subscriber_receives_live_durable_deposit() {
     assert_eq!(
         Store::open(directory.path(), config(), 3)
             .unwrap()
-            .fetch(address)
-            .unwrap()[0]
+            .fetch(address)[0]
             .id,
         id
     );
@@ -88,7 +85,7 @@ fn closed_subscriber_does_not_panic_or_poison_invite_store() {
     drop(rx);
 
     assert!(!service.subscribe(address, 42, tx));
-    assert_eq!(service.0.lock().unwrap().fetch(address).unwrap().len(), 1);
+    assert_eq!(service.0.lock().unwrap().fetch(address).len(), 1);
 }
 
 #[test]
