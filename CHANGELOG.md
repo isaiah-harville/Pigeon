@@ -38,6 +38,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 ### Fixed
 
 - In the `pigeon` terminal client, `✓` appears only once the relay has stored a message. Before, a message was marked `✓` as soon as it was queued, even with no relay reachable.
+- Group invites reach relays whose address uses capital letters (`WSS://`) or carries a query (`wss://relay.example/?v=1`). Group messages already used such relays, but invites to them were dropped, so join requests never arrived. Group relays from peers must now use TLS: a group's `ws://` or `http://` relay is ignored instead of carrying group traffic in plaintext.
 
 ## [1.5.2] - 2026-11-26 (beta)
 

@@ -229,15 +229,6 @@ extension GroupInviteRelayTransport {
   }
 
   static func endpoint(for relayURL: URL) -> URL? {
-    guard var components = URLComponents(url: relayURL, resolvingAgainstBaseURL: false),
-      components.host != nil, components.user == nil, components.password == nil,
-      components.query == nil, components.fragment == nil
-    else { return nil }
-    switch components.scheme {
-    case "https", "wss": components.scheme = "wss"
-    default: return nil
-    }
-    components.path = "/ws"
-    return components.url
+    GroupRelayEndpoint.url(for: relayURL, path: "/ws")
   }
 }
