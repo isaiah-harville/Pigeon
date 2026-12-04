@@ -35,6 +35,14 @@ extension SessionCoreIntegrationTests {
         .isValidSignature(signature, for: MailboxProtocol.challengeTranscript(nonce: nonce)))
   }
 
+  func testSharedChallengeTranscriptEqualsTheCoreTranscript() throws {
+    let nonce = Data((0..<32).map { UInt8(255 - $0) })
+    XCTAssertEqual(
+      MailboxProtocol.challengeTranscript(nonce: nonce),
+      try mailboxChallengeTranscript(nonce: nonce))
+    XCTAssertEqual(MailboxProtocol.challengeTranscript(nonce: nonce).count, 59)
+  }
+
   func testSpoolConfigurationNamesTheMailboxOfTheRootKey() throws {
     let fixture = try makeFixture()
     defer { wipeStoreFamily(fixture.store) }

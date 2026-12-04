@@ -8,16 +8,18 @@ import Foundation
 
 nonisolated enum MailboxProtocol {
   /// The relay's `/ws` mailbox protocol, used for pairwise and invite mailboxes.
-  static let version = 4
+  static let version = 5
 
   /// The largest frame the relay sends or accepts on a mailbox socket: one
   /// 256 KiB base64 ciphertext plus its envelope (`MAX_MAILBOX_FRAME_BYTES`).
   static let maximumFrameBytes = 256 * 1024 + 1024
 
-  /// The bytes an owner signs to answer the relay's challenge. It must equal
-  /// what pigeon-core signs for an invite mailbox and what the relay verifies.
+  static let challengeDomain = Data("pigeon/mailbox-challenge/v1".utf8)
+
+  /// The bytes an owner signs to answer the relay's challenge: pigeon-core's
+  /// `mailbox_challenge_transcript`, which the relay verifies.
   static func challengeTranscript(nonce: Data) -> Data {
-    nonce
+    challengeDomain + nonce
   }
 
   static func authFrame(publicKey: Data, signature: Data) -> [String: Any] {

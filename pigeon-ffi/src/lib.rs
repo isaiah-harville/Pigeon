@@ -17,8 +17,8 @@ pub use client::{
 /// Contact cards, member ids, mailbox addresses, and safety numbers.
 mod contact;
 pub use contact::{
-    encode_contact_card, mailbox_address, member_id, parse_contact_card, safety_number,
-    ContactCardView,
+    encode_contact_card, mailbox_address, mailbox_challenge_transcript, member_id,
+    parse_contact_card, safety_number, ContactCardView,
 };
 
 /// The transport-agnostic mesh surface (framing, fragmentation, routing,

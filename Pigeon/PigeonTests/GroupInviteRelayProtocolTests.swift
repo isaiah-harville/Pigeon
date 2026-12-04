@@ -22,10 +22,10 @@ final class GroupInviteRelayProtocolTests: XCTestCase {
     XCTAssertNil(object["push_token"])
   }
 
-  func testHandshakeUsesMailboxProtocolFourAndProvesOwnershipWithTheInboxKey() throws {
+  func testHandshakeUsesMailboxProtocolFiveAndProvesOwnershipWithTheInboxKey() throws {
     XCTAssertEqual(
       try object(GroupInviteRelayProtocol.hello()),
-      ["type": "hello", "min_protocol_version": 4, "max_protocol_version": 4])
+      ["type": "hello", "min_protocol_version": 5, "max_protocol_version": 5])
     let inbox = try MLDSA65.PrivateKey()
     let nonce = Data(repeating: 7, count: 32)
     let signature = try inbox.signature(for: MailboxProtocol.challengeTranscript(nonce: nonce))

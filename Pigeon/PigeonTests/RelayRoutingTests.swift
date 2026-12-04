@@ -10,17 +10,17 @@ final class RelayRoutingTests: XCTestCase {
   func testRelayInfoParsesCompatibleVersionMetadata() {
     let info = RelayTransport.relayInfo(from: [
       "type": "compatible",
-      "protocol_version": 4,
+      "protocol_version": 5,
       "relay_version": "0.4.0",
-      "min_protocol_version": 4,
-      "max_protocol_version": 4,
+      "min_protocol_version": 5,
+      "max_protocol_version": 5,
     ])
 
     XCTAssertEqual(
       info,
       .init(
-        relayVersion: "0.4.0", minimumProtocolVersion: 4, maximumProtocolVersion: 4,
-        selectedProtocolVersion: 4, compatibility: .compatible))
+        relayVersion: "0.4.0", minimumProtocolVersion: 5, maximumProtocolVersion: 5,
+        selectedProtocolVersion: 5, compatibility: .compatible))
   }
 
   func testRelayInfoDirectsUpdateTowardOlderSide() {
@@ -33,7 +33,7 @@ final class RelayRoutingTests: XCTestCase {
     XCTAssertEqual(
       RelayTransport.relayInfo(from: [
         "type": "incompatible", "relay_version": "0.3.0",
-        "min_protocol_version": 5, "max_protocol_version": 6,
+        "min_protocol_version": 6, "max_protocol_version": 7,
       ])?.compatibility,
       .updateApp)
   }
@@ -73,10 +73,10 @@ final class RelayRoutingTests: XCTestCase {
 
   func testOlderCompatibleRelayWithoutReleaseMetadataRemainsUsable() {
     XCTAssertEqual(
-      RelayTransport.relayInfo(from: ["type": "compatible", "protocol_version": 4]),
+      RelayTransport.relayInfo(from: ["type": "compatible", "protocol_version": 5]),
       .init(
         relayVersion: nil, minimumProtocolVersion: nil, maximumProtocolVersion: nil,
-        selectedProtocolVersion: 4, compatibility: .compatible))
+        selectedProtocolVersion: 5, compatibility: .compatible))
   }
 
   func testAnonymousProbeUsesTextHelloFrameAcceptedByRelay() throws {
@@ -85,8 +85,8 @@ final class RelayRoutingTests: XCTestCase {
       let object = try XCTUnwrap(
         JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
       XCTAssertEqual(object["type"] as? String, "hello")
-      XCTAssertEqual(object["min_protocol_version"] as? Int, 4)
-      XCTAssertEqual(object["max_protocol_version"] as? Int, 4)
+      XCTAssertEqual(object["min_protocol_version"] as? Int, 5)
+      XCTAssertEqual(object["max_protocol_version"] as? Int, 5)
     case .data:
       XCTFail("The relay ignores binary WebSocket frames")
     @unknown default:
