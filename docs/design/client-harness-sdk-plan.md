@@ -227,13 +227,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-2. Extra relay root certificates
 
-- [ ] Depends on: C-1
-- [ ] Edits: `TlsRoots { WebPki, WebPkiPlus(Vec<CertificateDer>) }` in `pigeon-client` config; `relay::connect` builds its rustls config from `tls::provider()` and those roots; CLI `--relay-ca <pem>` (env `PIGEON_RELAY_CA_FILE`); docs for self-hosters with a private CA
-- [ ] Builds: a client can trust a private CA. The key exchange stays `X25519MLKEM768` only, whatever the roots.
-- [ ] Result: `pigeon --relay-ca ca.pem send ...` works against a relay behind a private CA. Without the flag, the same relay is refused with a certificate error.
-- [ ] Unit: the provider offers only `X25519MLKEM768` with custom roots too; a malformed PEM gives an error naming the file and the fix; an empty PEM is refused
-- [ ] Live: two CLI homes with `--relay-ca` exchange a message through `tls_proxy.py`. Pass: delivered both ways. Then without the flag. Pass: exit code nonzero and the error names the certificate.
-- [ ] Perf: n/a (one-time config). The C-1 latency probe must stay within its limits.
+- [x] Depends on: C-1
+- [x] Edits: `TlsRoots { WebPki, WebPkiPlus(Vec<CertificateDer>) }` in `pigeon-client/src/tls.rs`; `tls::client_config` builds the rustls config from `tls::provider()` and those roots, and `relay::connect` uses it through `Hub`; CLI `--relay-ca <pem>` (env `PIGEON_RELAY_CA_FILE`); docs for self-hosters with a private CA. Also needed: `send` exited 0 when its message stayed queued, so the Live box could not pass; it now exits non-zero (its own commit). `tls::install()` is gone: every connection names its provider.
+- [x] Builds: a client can trust a private CA. The key exchange stays `X25519MLKEM768` only, whatever the roots.
+- [x] Result: `pigeon --relay-ca ca.pem send ...` works against a relay behind a private CA. Without the flag, the same relay is refused with a certificate error.
+- [x] Unit: the provider offers only `X25519MLKEM768` with the default roots and with extra roots; extra roots are added to WebPKI (store size + 1), not in its place; a malformed PEM gives an error naming the file and the fix; an empty file and a file with only a non-certificate block are refused; a missing file names its path; `scripts/check.sh` green
+- [x] Live: two CLI homes, `pigeon-relay` behind `tls_proxy.py` (OpenSSL 3.5.6) with a throwaway CA generated into a temp dir. With `--relay-ca`, Ada and Bob paired by card and exchanged a message each way in interactive chat (1 s each). Without the flag: `invalid peer certificate: UnknownIssuer` on every attempt, then `still queued after 30s`, exit 1. A file with no certificate: exit 1 through both the flag and `PIGEON_RELAY_CA_FILE`.
+- [ ] Perf: n/a (one-time config). Not rerun: the C-1 probe was throwaway code outside the repository, and the live check above times whole seconds only. C-4's harness measures it.
 
 ## C-3. Name missing post-quantum TLS on a handshake EOF
 

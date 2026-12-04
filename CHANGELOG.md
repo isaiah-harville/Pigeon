@@ -21,6 +21,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 - On first launch after the update, an iPhone with a classical identity shows a full-screen notice before anything else runs. It lists what is erased (contacts, chats, history, groups, display name) and what is kept (relay list, app settings). The reset runs only after **Create New Identity**, a second confirmation, and device-owner authentication. **Not Now** pauses with nothing deleted.
 - A group's Welcome is stored once on the group relay as a Welcome drop, and each new member gets a small notice to fetch it ([ADR 0005](docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)). Groups of 13 or more can form over relays, and people who join through an invite link join.
 - `deny.toml` bans classical asymmetric crates as direct dependencies, and `scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and `P256`. Both run in `scripts/check.sh` and CI.
+- The terminal client trusts a relay behind a private CA when given its root with `--relay-ca <pem file>` or `PIGEON_RELAY_CA_FILE`. The CA is added to the public WebPKI roots, never in their place, and the key exchange stays `X25519MLKEM768`.
 
 ### Changed
 
@@ -28,6 +29,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 - Messages are larger: a short text is about 3.4 KB in a 1:1 chat and 5.5 KB in a group, and a 128-member group's Welcome is about 2.6 MB.
 - An owner can create a group alone and add members later.
 - The terminal client's vault, messaging engine, and relay delivery are a library crate, `pigeon-client`, that the `pigeon` command is built on. The command behaves as before. The relay image (0.5.4) includes the new crate's manifest in its build workspace; the relay is unchanged.
+- `pigeon send` and `pigeon accept` exit non-zero when a message is still queued after 30 seconds. The message stays sealed in the vault and goes out on the next run, as before.
 
 ### For relay operators
 

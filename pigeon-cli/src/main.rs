@@ -20,6 +20,7 @@ use pigeon_cli::display::{format_entry, print_contacts, print_event, short};
 use pigeon_cli::Result;
 use pigeon_client::card;
 use pigeon_client::engine::{validate_relays, Engine};
+use pigeon_client::tls::{self, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
 
 const DEFAULT_RELAY: &str = "wss://relay.pigeonwire.app/ws";
@@ -34,6 +35,15 @@ struct Cli {
     /// Where the sealed vault lives.
     #[arg(long, global = true, env = "PIGEON_HOME")]
     home: Option<PathBuf>,
+    /// A PEM file of extra root certificates to trust for relay TLS, for a
+    /// relay behind a private CA. They are added to the public WebPKI roots.
+    #[arg(
+        long,
+        global = true,
+        env = "PIGEON_RELAY_CA_FILE",
+        value_name = "PEM_FILE"
+    )]
+    relay_ca: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -90,7 +100,6 @@ enum Command {
 
 #[tokio::main]
 async fn main() {
-    pigeon_client::tls::install();
     let cli = Cli::parse();
     if let Err(error) = run(cli).await {
         eprintln!("pigeon: {error}");
@@ -101,6 +110,11 @@ async fn main() {
 async fn run(cli: Cli) -> Result<()> {
     let home = cli.home.unwrap_or_else(default_home);
     let command = cli.command.unwrap_or(Command::Chat { contact: None });
+    let roots = match &cli.relay_ca {
+        Some(path) => TlsRoots::with_pem_file(path)?,
+        None => TlsRoots::WebPki,
+    };
+    let tls = tls::client_config(&roots)?;
     // `PIGEON_PASSPHRASE` exists for scripts and tests; interactive use prompts
     // without echo so the passphrase never lands in shell history.
     let env_passphrase = std::env::var("PIGEON_PASSPHRASE").ok().map(Zeroizing::new);
@@ -158,11 +172,11 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Contacts => print_contacts(&engine.lock().unwrap()),
         Command::Accept { contact } => {
-            let hub = start_hub(&engine, false);
+            let hub = start_hub(&engine, &tls, false);
             let contact = engine.lock().unwrap().resolve(&contact)?;
             engine.lock().unwrap().accept(&contact)?;
             println!("Accepted {}.", contact.name);
-            flush_outbox(&hub).await;
+            flush_outbox(&hub).await?;
         }
         Command::Safety { contact, verified } => {
             let mut guard = engine.lock().unwrap();
@@ -182,14 +196,14 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Send { contact, message } => {
-            let hub = start_hub(&engine, false);
+            let hub = start_hub(&engine, &tls, false);
             let contact = engine.lock().unwrap().resolve(&contact)?;
             engine
                 .lock()
                 .unwrap()
                 .send_text(&contact, &message.join(" "))?;
             hub.kick();
-            flush_outbox(&hub).await;
+            flush_outbox(&hub).await?;
         }
         Command::History { contact } => {
             let guard = engine.lock().unwrap();
@@ -199,13 +213,13 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Listen => {
-            let (hub, mut events) = start_session(&engine);
+            let (hub, mut events) = start_session(&engine, &tls);
             hub.start(true);
             while let Some(event) = events.recv().await {
                 print_event(&event);
             }
         }
-        Command::Chat { contact } => interactive(engine, contact).await?,
+        Command::Chat { contact } => interactive(engine, &tls, contact).await?,
         Command::Relays { urls } => {
             let mut guard = engine.lock().unwrap();
             if urls.is_empty() {

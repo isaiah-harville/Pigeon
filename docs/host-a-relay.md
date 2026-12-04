@@ -230,6 +230,16 @@ server {
 The last two lines matter: a Pigeon client holds an open WebSocket to receive
 messages, and a short proxy timeout shows up as a relay that keeps dropping.
 
+### A private CA
+
+A relay on a private network can use a certificate from your own CA instead of
+a public one. The terminal client trusts it when given the CA's root with
+`--relay-ca <pem file>` (see
+[the terminal client](terminal-client.md#relays-behind-a-private-ca)); without
+it, the client refuses the relay with `invalid peer certificate: UnknownIssuer`.
+The proxy still has to offer `X25519MLKEM768`. The iOS app trusts only roots
+installed on the device.
+
 ## 3. Verify it
 
 From anywhere:

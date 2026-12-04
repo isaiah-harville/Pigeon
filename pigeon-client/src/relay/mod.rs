@@ -24,10 +24,12 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
+use rustls::ClientConfig;
 use tokio::sync::{mpsc, Notify};
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+use tokio_tungstenite::Connector;
 
 use crate::engine::{Deposit, Disposition, Engine, Notice};
 use crate::tls;
@@ -64,13 +66,20 @@ pub struct Hub {
     in_flight: Arc<Mutex<HashMap<String, Instant>>>,
     publishers: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Deposit>>>>,
     online: Arc<Mutex<HashSet<String>>>,
+    tls: Arc<ClientConfig>,
 }
 
 impl Hub {
-    pub fn new(engine: Arc<Mutex<Engine>>, events: mpsc::UnboundedSender<Event>) -> Self {
+    /// `tls` comes from [`tls::client_config`].
+    pub fn new(
+        engine: Arc<Mutex<Engine>>,
+        events: mpsc::UnboundedSender<Event>,
+        tls: Arc<ClientConfig>,
+    ) -> Self {
         Self {
             engine,
             events,
+            tls,
             outbox_changed: Arc::new(Notify::new()),
             in_flight: Arc::default(),
             publishers: Arc::default(),
@@ -134,7 +143,7 @@ impl Hub {
     }
 
     async fn serve_mailbox(&self, url: &str) -> Result<(), String> {
-        let mut socket = connect(url).await?;
+        let mut socket = connect(url, &self.tls).await?;
         let mailbox = self.engine.lock().unwrap().mailbox_address();
         send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
         let nonce = match next_frame(&mut socket).await? {
@@ -260,7 +269,7 @@ impl Hub {
         queue: &mut mpsc::UnboundedReceiver<Deposit>,
         held: &mut Vec<Deposit>,
     ) -> Result<(), String> {
-        let mut socket = connect(url).await?;
+        let mut socket = connect(url, &self.tls).await?;
         let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
         // Deposits queued while this connection was coming up.
@@ -346,7 +355,7 @@ async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
 
 /// Opens a socket that refuses frames larger than any the relay sends, and
 /// negotiates the mailbox protocol.
-async fn connect(url: &str) -> Result<Socket, String> {
+async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<Socket, String> {
     let config = WebSocketConfig {
         max_message_size: Some(wire::MAX_FRAME_BYTES),
         max_frame_size: Some(wire::MAX_FRAME_BYTES),
@@ -354,7 +363,12 @@ async fn connect(url: &str) -> Result<Socket, String> {
     };
     let (mut socket, _) = timeout(
         HANDSHAKE_TIMEOUT,
-        tokio_tungstenite::connect_async_with_config(url, Some(config), false),
+        tokio_tungstenite::connect_async_tls_with_config(
+            url,
+            Some(config),
+            false,
+            Some(Connector::Rustls(tls.clone())),
+        ),
     )
     .await
     .map_err(|_| "connection timed out".to_string())?

@@ -11,13 +11,18 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use pigeon_client::card;
 use pigeon_client::engine::{Contact, Engine, Relationship};
 use pigeon_client::relay::{self, Hub};
+use pigeon_client::tls::ClientConfig;
 
 use crate::connect::{flush_outbox, start_session};
 use crate::display::{badge, format_entry, print_contacts, print_event};
 use crate::Result;
 
-pub async fn interactive(engine: Arc<Mutex<Engine>>, initial: Option<String>) -> Result<()> {
-    let (hub, mut events) = start_session(&engine);
+pub async fn interactive(
+    engine: Arc<Mutex<Engine>>,
+    tls: &Arc<ClientConfig>,
+    initial: Option<String>,
+) -> Result<()> {
+    let (hub, mut events) = start_session(&engine, tls);
     hub.start(true);
     let mut current: Option<Contact> = match initial {
         Some(query) => Some(engine.lock().unwrap().resolve(&query)?),
@@ -55,7 +60,7 @@ pub async fn interactive(engine: Arc<Mutex<Engine>>, initial: Option<String>) ->
     let pending = hub.pending_count();
     if pending > 0 {
         println!("Delivering {pending} queued item(s) before exit…");
-        flush_outbox(&hub).await;
+        flush_outbox(&hub).await?;
     }
     Ok(())
 }
