@@ -1,7 +1,3 @@
-//  The contact card wire format: QR and share-link round-trips, a minimal
-//  (no-relay) card, and the security-critical rule that advertised relay URLs
-//  are honoured only when signed by the card's own identity key.
-
 import CryptoKit
 import PigeonFFI
 import XCTest
@@ -12,9 +8,6 @@ import XCTest
 final class ContactCardTests: XCTestCase {
   private var nextIdentitySeed: UInt8 = 100
 
-  /// A fresh platform identity plus the public bundle produced by pigeon-core.
-  /// This exercises the byte-stability invariant the relay signature relies on:
-  /// CryptoKit and pigeon-core agree on the Ed25519 public key for the same seed.
   private func makeIdentity() throws -> (
     idKey: Curve25519.Signing.PrivateKey, bundle: PigeonIdentityBundle
   ) {
@@ -102,7 +95,6 @@ final class ContactCardTests: XCTestCase {
     XCTAssertTrue(
       payload.unicodeScalars.allSatisfy(allowed.contains),
       "share link payload must be base64url: \(payload)")
-    // Nothing needed percent-encoding, so the raw link text is what we parse back.
     XCTAssertTrue(shareURL.absoluteString.hasSuffix(payload))
   }
 
@@ -113,7 +105,6 @@ final class ContactCardTests: XCTestCase {
   }
 
   func testUnsignedRelayURLsAreDropped() throws {
-    // Built with an empty relay signature: a scanner must not honour the URLs.
     let (_, bundle) = try makeIdentity()
     let urls = [URL(string: "wss://a.example/ws")!]
     let card = ContactCard(
@@ -127,7 +118,6 @@ final class ContactCardTests: XCTestCase {
     let (_, bundle) = try makeIdentity()
     let (attackerKey, _) = try makeIdentity()
     let urls = [URL(string: "wss://evil.example/ws")!]
-    // Signed by a *different* identity than the card's bundle — must be rejected.
     let forged = try attackerKey.signature(for: ContactCard.relayPayload(urls))
     let card = ContactCard(
       name: "Bob", bundle: bundle, relayURLs: urls, relaySignature: forged, prekeyBundle: nil)
@@ -160,6 +150,6 @@ final class ContactCardTests: XCTestCase {
 
   func testGarbageIsNotACard() {
     XCTAssertNil(ContactCard(scanned: "not base64 @@@"))
-    XCTAssertNil(ContactCard(scanned: Data([1, 2, 3]).base64EncodedString()))  // too short
+    XCTAssertNil(ContactCard(scanned: Data([1, 2, 3]).base64EncodedString()))
   }
 }

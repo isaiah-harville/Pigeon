@@ -1,7 +1,3 @@
-//  Pure routing/decision logic of the relay client: addressed per-recipient
-//  delivery, federation relay selection, the connection-set union, and
-//  robustness to malformed server frames.
-
 import XCTest
 
 @testable import Pigeon
@@ -124,29 +120,19 @@ final class RelayRoutingTests: XCTestCase {
       [incompatible])
   }
 
-  // MARK: - Addressed delivery + federation selection
-
   func testDeliveryPrefersRecipientAdvertisedRelays() {
     let advertised = [url("wss://theirs.example/ws")]
-    // Federation: deposit only on the recipient's relays.
     XCTAssertEqual(RelayTransport.deliveryTargets(advertised: advertised), advertised)
   }
 
   func testDeliveryTargetsNothingWhenRecipientAdvertisesNone() {
-    // No own-relay fallback: a contact who advertises no relay can't be reached
-    // over the internet (they don't read our mailbox relays), so we target
-    // nothing rather than depositing somewhere undeliverable.
     XCTAssertTrue(RelayTransport.deliveryTargets(advertised: []).isEmpty)
   }
-
-  // MARK: - Per-conversation preferred relay
 
   func testPreferredRelayIsOrderedFirstWithOthersAsFallback() {
     let a = url("wss://a.example/ws")
     let b = url("wss://b.example/ws")
     let c = url("wss://c.example/ws")
-    // Preferred relay leads; the rest follow in order so a dead preferred
-    // falls through to them.
     XCTAssertEqual(
       RelayTransport.deliveryTargets(preferred: b, advertised: [a, b, c]),
       [b, a, c])
@@ -155,8 +141,6 @@ final class RelayRoutingTests: XCTestCase {
   func testPreferredNotAdvertisedIsIgnored() {
     let a = url("wss://a.example/ws")
     let stray = url("wss://stray.example/ws")
-    // A preference the recipient doesn't advertise can't be honored — fall back
-    // to their advertised relays unchanged.
     XCTAssertEqual(RelayTransport.deliveryTargets(preferred: stray, advertised: [a]), [a])
   }
 
@@ -171,8 +155,6 @@ final class RelayRoutingTests: XCTestCase {
     XCTAssertEqual(RelayTransport.deliveryTargets(preferred: nil, advertised: [a, b]), [a, b])
   }
 
-  // MARK: - Connection set (reconfigure union)
-
   func testWantedConnectionsUnionsAndDeduplicatesPreservingOrder() {
     let mine = [url("wss://a.example/ws"), url("wss://b.example/ws")]
     let contacts = [url("wss://b.example/ws"), url("wss://c.example/ws")]
@@ -184,8 +166,6 @@ final class RelayRoutingTests: XCTestCase {
   func testWantedConnectionsEmptyWhenNothingConfigured() {
     XCTAssertTrue(RelayTransport.wantedConnections(myRelays: [], contactRelays: []).isEmpty)
   }
-
-  // MARK: - Malformed / failure-path response handling
 
   func testClassifyValidEnvelope() {
     let ciphertext = Data([1, 2, 3, 4])
@@ -226,22 +206,16 @@ final class RelayRoutingTests: XCTestCase {
     XCTAssertEqual(RelayTransport.classifyInbound([:]), .ignored)
   }
 
-  // MARK: - Mailbox acknowledgement gating
-
   func testRelayAcknowledgesOnlyDurablyConsumedMessages() {
     XCTAssertTrue(RelayTransport.shouldAcknowledge(.consumed))
     XCTAssertFalse(RelayTransport.shouldAcknowledge(.retryAfterRestart))
   }
-
-  // MARK: - Send-side store-and-forward queue
 
   private func deposit(_ to: UInt8, _ body: UInt8) -> RelayTransport.DepositQueue.Deposit {
     .init(requestID: "request-\(to)-\(body)", recipient: Data([to]), message: Data([body]))
   }
 
   func testFlushRedeliversQueuedDepositWhenRelayBecomesReady() {
-    // Reproduces the ack-drop wedge: a deposit (e.g. a delivery ack) made while
-    // no relay link was ready must go out the instant one comes up, not vanish.
     var queue = RelayTransport.DepositQueue(bound: 8)
     queue.enqueue(deposit(1, 42))
     XCTAssertEqual(queue.count, 1)
@@ -250,7 +224,7 @@ final class RelayRoutingTests: XCTestCase {
     queue.flush {
       sent.append($0)
       return true
-    }  // a relay is ready now
+    }
     XCTAssertEqual(sent, [deposit(1, 42)])
     XCTAssertEqual(queue.count, 1, "a socket write is not a relay receipt")
     XCTAssertTrue(queue.acknowledge(requestID: "request-1-42"))
@@ -261,14 +235,14 @@ final class RelayRoutingTests: XCTestCase {
     var queue = RelayTransport.DepositQueue(bound: 8)
     queue.enqueue(deposit(1, 1))
     queue.enqueue(deposit(2, 2))
-    queue.flush { _ in false }  // still nothing ready
+    queue.flush { _ in false }
     XCTAssertEqual(queue.deposits, [deposit(1, 1), deposit(2, 2)])
   }
 
   func testFlushRetainsEveryDepositUntilItsMatchingReceipt() {
     var queue = RelayTransport.DepositQueue(bound: 8)
-    queue.enqueue(deposit(1, 1))  // reachable
-    queue.enqueue(deposit(2, 2))  // unreachable
+    queue.enqueue(deposit(1, 1))
+    queue.enqueue(deposit(2, 2))
     queue.flush { $0.recipient == Data([1]) }
     XCTAssertEqual(queue.deposits, [deposit(1, 1), deposit(2, 2)])
     XCTAssertFalse(queue.acknowledge(requestID: "wrong-id"))
@@ -281,7 +255,7 @@ final class RelayRoutingTests: XCTestCase {
     var queue = RelayTransport.DepositQueue(bound: 2)
     queue.enqueue(deposit(1, 1))
     queue.enqueue(deposit(2, 2))
-    queue.enqueue(deposit(3, 3))  // evicts the oldest
+    queue.enqueue(deposit(3, 3))
     XCTAssertEqual(queue.deposits, [deposit(2, 2), deposit(3, 3)])
   }
 }

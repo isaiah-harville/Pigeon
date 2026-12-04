@@ -1,6 +1,3 @@
-//  Classification of the transport-scoped sender id into the channel the UI
-//  shows. The id is locally observed, never read from the wire.
-
 import XCTest
 
 @testable import Pigeon
@@ -18,14 +15,12 @@ final class TransportChannelTests: XCTestCase {
   }
 
   func testRelayHostMayContainColons() {
-    // host(_:) can yield "host:port"; the prefix split must keep the remainder.
     XCTAssertEqual(
       TransportChannel(peerID: "relay:192.0.2.1:8443"),
       .relay(host: "192.0.2.1:8443"))
   }
 
   func testBluetoothPeerIDIsBluetooth() {
-    // BLE reports a raw peer UUID, which has no "relay:" prefix.
     XCTAssertEqual(
       TransportChannel(peerID: "8E1F2C3D-0000-1111-2222-333344445555"),
       .bluetooth)

@@ -1,13 +1,4 @@
-//  Ergonomic Swift facade over the generated mesh bindings (framing,
-//  fragmentation, routing, envelope) from the shared Rust `pigeon-mesh` crate.
-//  The generated value types carry their codecs as free functions and the
-//  binding spells the envelope tag `kind`; these extensions re-present them with
-//  throwing `init(decoding:)` / `encoded()` and the `type` spelling the app
-//  uses, so call sites stay terse.
-
 import Foundation
-
-// MARK: - Value-type codecs
 
 extension MeshPacket {
   /// Decodes a packet from wire bytes, throwing on malformed input.
@@ -36,8 +27,6 @@ extension SessionEnvelope {
     self.init(kind: type, sender: sender, recipient: recipient, payload: payload)
   }
 }
-
-// MARK: - Stateful objects
 
 extension MeshRouter {
   public func originate(_ payload: Data) -> MeshPacket { originate(payload: payload) }

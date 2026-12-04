@@ -34,8 +34,6 @@ final class GroupEventReducerTests: XCTestCase {
 
   func testMessageReactionAndDeliveryReduceByAuthenticatedIdentifiers() throws {
     var conversation = GroupConversation(id: groupID)
-    // Core serializes its authenticated 16-byte MLS message identifier as
-    // exactly 32 lowercase hexadecimal characters.
     let messageID = "00112233445566778899aabbccddeeff"
     let message = PigeonCoreEvent(
       id: "message-event",

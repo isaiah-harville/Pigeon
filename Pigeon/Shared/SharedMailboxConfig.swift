@@ -11,7 +11,6 @@ import Foundation
 nonisolated enum SharedMailboxConfig {
   static let appGroup = "group.com.isaiah-harville.Pigeon"
 
-  /// Keychain coordinates of the root identity seed (see `IdentityManager`).
   static let keychainService = "com.isaiah-harville.Pigeon.keys"
   static let identityAccount = "identity.ed25519.private"
   /// Info.plist key carrying `$(AppIdentifierPrefix)com.isaiah-harville.Pigeon`,

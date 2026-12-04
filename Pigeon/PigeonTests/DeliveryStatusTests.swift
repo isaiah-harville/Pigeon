@@ -1,10 +1,3 @@
-//  an outbound message carries an honest Sent → Delivered status, only ever
-//  claims `delivered` on the peer's end-to-end ack, and falls to a resendable
-//  "Not delivered" when it couldn't be dispatched — never when it's merely
-//  awaiting an ack from an offline-but-reachable peer. Covers the pure timeout
-//  policy, the model's derivation/migration, the store transitions, and the
-//  end-to-end happy path over the in-process bus.
-
 import CryptoKit
 import PigeonFFI
 import XCTest
@@ -14,16 +7,10 @@ import XCTest
 @MainActor
 final class DeliveryStatusTests: XCTestCase {
 
-  // MARK: - Pure timeout policy
-
   func testOnlyUndispatchedMessagesTimeOut() {
     let window: TimeInterval = 30
-    // A still-sending message past the window has genuinely not reached a
-    // transport: it may fail.
     XCTAssertTrue(DeliveryStatus.sending.timedOut(age: 31, window: window))
     XCTAssertFalse(DeliveryStatus.sending.timedOut(age: 29, window: window), "still within window")
-    // A handed-off message is in store-and-forward; it must never time out, no
-    // matter how long the ack takes.
     XCTAssertFalse(DeliveryStatus.sent.timedOut(age: 10_000, window: window))
     XCTAssertFalse(DeliveryStatus.delivered.timedOut(age: 10_000, window: window))
     XCTAssertFalse(DeliveryStatus.failed.timedOut(age: 10_000, window: window))
@@ -31,18 +18,13 @@ final class DeliveryStatusTests: XCTestCase {
 
   func testRetentionRetiresOnlyUnackedMessages() {
     let week: TimeInterval = 7 * 24 * 60 * 60
-    // Any unacknowledged state past the retention horizon is retired from the
-    // queue — the local safety valve against resending forever.
     XCTAssertTrue(DeliveryStatus.sending.expired(age: week + 1, retention: week))
     XCTAssertTrue(DeliveryStatus.sent.expired(age: week + 1, retention: week))
     XCTAssertTrue(DeliveryStatus.failed.expired(age: week + 1, retention: week))
     XCTAssertFalse(DeliveryStatus.sent.expired(age: week - 1, retention: week), "within window")
-    // A proven or already-retired message never expires.
     XCTAssertFalse(DeliveryStatus.delivered.expired(age: week * 10, retention: week))
     XCTAssertFalse(DeliveryStatus.expired.expired(age: week * 10, retention: week), "terminal")
   }
-
-  // MARK: - Model derivation & migration
 
   func testPendingIsDerivedFromDeliveryState() {
     XCTAssertTrue(message(.sending).pending)
@@ -62,15 +44,11 @@ final class DeliveryStatusTests: XCTestCase {
   }
 
   func testLegacyPendingHistoryMigrates() throws {
-    // Pre-status history stored a `pending` bool. An unacked one becomes `.sent`
-    // (re-confirms or times out later); a settled one becomes `.delivered`.
     XCTAssertEqual(try decodeLegacy(mine: true, pending: true).delivery, .sent)
     XCTAssertEqual(try decodeLegacy(mine: true, pending: false).delivery, .delivered)
     XCTAssertNil(
       try decodeLegacy(mine: false, pending: false).delivery, "inbound carries no status")
   }
-
-  // MARK: - Store transitions
 
   func testFailIfStillSendingOnlyTouchesSendingMessages() {
     let store = ConversationStore()
@@ -98,8 +76,6 @@ final class DeliveryStatusTests: XCTestCase {
     store.setDelivery(.delivered, messageID: msg.id, contactID: contact)
     XCTAssertTrue(store.pending(for: contact).isEmpty, "an acked message is no longer resent")
   }
-
-  // MARK: - Retention / queue expiry
 
   func testStaleUnackedMessagesExpireOutOfTheQueue() {
     let store = ConversationStore()
@@ -147,10 +123,6 @@ final class DeliveryStatusTests: XCTestCase {
     XCTAssertEqual(store.pending(for: contact).count, 1, "revived back into the queue")
   }
 
-  // MARK: - End-to-end happy path
-
-  /// A message sent over a live session is acknowledged end-to-end, so it must
-  /// land on `.delivered` — the only status we ever claim from proof.
   func testSentMessageBecomesDeliveredOnAck() throws {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
@@ -184,8 +156,6 @@ final class DeliveryStatusTests: XCTestCase {
     XCTAssertEqual(mine.delivery, .delivered, "the responder's ack proves delivery")
   }
 
-  // MARK: - Helpers
-
   private func message(_ status: DeliveryStatus) -> ChatMessage {
     ChatMessage(mine: true, text: "m", delivery: status, system: false)
   }
@@ -194,8 +164,6 @@ final class DeliveryStatusTests: XCTestCase {
     try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(message))
   }
 
-  /// Decodes a message from the pre-status on-disk shape (a `pending` bool, no
-  /// `delivery` key) to exercise the migration path.
   private func decodeLegacy(mine: Bool, pending: Bool) throws -> ChatMessage {
     let json = """
       {"id":"\(UUID().uuidString)","mine":\(mine),"text":"x","pending":\(pending)}

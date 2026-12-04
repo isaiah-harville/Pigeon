@@ -71,7 +71,6 @@ nonisolated struct MailboxSpool: Sendable {
     guard existing.count < Self.maximumEntries, bytes + data.count <= Self.maximumBytes else {
       throw SpoolError.full
     }
-    // Millisecond prefix keeps drain order close to arrival order.
     let stamp = String(format: "%015llu", UInt64(max(0, date.timeIntervalSince1970 * 1_000)))
     let target = directory.appendingPathComponent("\(stamp)-\(digest).\(Self.fileExtension)")
     let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
