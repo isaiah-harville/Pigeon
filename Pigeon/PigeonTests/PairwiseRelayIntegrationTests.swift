@@ -166,8 +166,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
   {
     let seed = randomSeed()
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: seed), postQuantumStore: InMemoryKeyStore(seed: seed))
-    let transport = BusTransport(identity: identity.publicKey.rawRepresentation, bus: bus)
+      store: InMemoryKeyStore(seed: seed))
+    let transport = BusTransport(identity: identity.publicKey, bus: bus)
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
     manager.useSeededScopedKeys(seed)
     try manager.attachStore(EncryptedStore(key: key, fileName: file))

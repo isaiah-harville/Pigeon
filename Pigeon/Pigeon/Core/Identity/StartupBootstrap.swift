@@ -59,7 +59,7 @@ enum StartupBootstrap {
       return StartupResult(
         services: nil,
         errorMessage: "A device move is staged. Reconnect both phones to finish it.",
-        stagedMove: true)
+        gate: .stagedMove)
     } catch {
       return StartupResult(
         services: nil,
@@ -70,26 +70,32 @@ enum StartupBootstrap {
   private static func checkInstallation(
     protectedDataAvailable: Bool, allowFirstLaunch: Bool
   ) -> StartupResult? {
-    guard !IdentityManager.hasContainerEvidence else { return nil }
-    guard protectedDataAvailable else { return waitingForUnlock() }
+    let hasContainerEvidence = IdentityManager.hasContainerEvidence
+    guard protectedDataAvailable else {
+      return hasContainerEvidence ? nil : waitingForUnlock()
+    }
     do {
       let installationState = StartupPolicy.installationState(
-        hasContainerEvidence: false,
-        hasKeychainIdentity: try IdentityManager.storedIdentityExists())
-      if installationState == .reinstallRecovery {
+        hasContainerEvidence: hasContainerEvidence,
+        hasKeychainIdentity: try IdentityManager.storedIdentityExists(),
+        hasClassicalIdentity: try IdentityManager.classicalIdentityExists())
+      switch installationState {
+      case .classicalIdentity:
+        return StartupResult(services: nil, errorMessage: nil, gate: .classicalIdentity)
+      case .reinstallRecovery:
         return StartupResult(
           services: nil,
           errorMessage: "Pigeon found an identity from a previous installation, but its local "
             + "messages and session state are gone. Starting fresh creates a new identity.",
-          reinstallRecovery: true)
-      }
-      if !allowFirstLaunch {
+          gate: .reinstallRecovery)
+      case .freshInstall where !allowFirstLaunch:
         return StartupResult(
           services: nil,
           errorMessage: "Start with a new identity or move one from your old phone.",
-          firstLaunch: true)
+          gate: .firstLaunch)
+      case .freshInstall, .existingInstall, .missingIdentity:
+        return nil
       }
-      return nil
     } catch {
       return StartupResult(
         services: nil,
@@ -151,20 +157,26 @@ enum StartupBootstrap {
     }
     CoreCheckpointStore.clearCheckpointEvidence()
     try CoreIdentityProvider.deleteStoredScopedKeys()
-    let identity = try IdentityManager(creationPolicy: .existingOnly)
-    try identity.replaceIdentity(with: targets.identitySeed)
+    try IdentityManager.installRoot(seed: targets.identitySeed)
+    try IdentityManager.deleteClassicalRoot()
     try Vault.replaceStoredKeyAfterCleanSlate(with: targets.vaultKey)
     IdentityManager.markContainerInitialized()
     try recovery.finish()
   }
 }
 
+/// Why startup stopped before building services and is waiting on the user.
+enum StartupGate: Equatable {
+  case firstLaunch
+  case reinstallRecovery
+  case stagedMove
+  case classicalIdentity
+}
+
 struct StartupResult {
   let services: AppServices?
   let errorMessage: String?
-  var reinstallRecovery = false
-  var firstLaunch = false
-  var stagedMove = false
+  var gate: StartupGate?
 }
 
 struct AppServices {

@@ -10,20 +10,35 @@ final class StartupPolicyTests: XCTestCase {
   func testSurvivingIdentityWithoutContainerEvidenceRequiresExplicitRecovery() {
     XCTAssertEqual(
       StartupPolicy.installationState(
-        hasContainerEvidence: false, hasKeychainIdentity: true),
+        hasContainerEvidence: false, hasKeychainIdentity: true, hasClassicalIdentity: false),
       .reinstallRecovery)
     XCTAssertEqual(
       StartupPolicy.installationState(
-        hasContainerEvidence: false, hasKeychainIdentity: false),
+        hasContainerEvidence: false, hasKeychainIdentity: false, hasClassicalIdentity: false),
       .freshInstall)
     XCTAssertEqual(
       StartupPolicy.installationState(
-        hasContainerEvidence: true, hasKeychainIdentity: true),
+        hasContainerEvidence: true, hasKeychainIdentity: true, hasClassicalIdentity: false),
       .existingInstall)
     XCTAssertEqual(
       StartupPolicy.installationState(
-        hasContainerEvidence: true, hasKeychainIdentity: false),
+        hasContainerEvidence: true, hasKeychainIdentity: false, hasClassicalIdentity: false),
       .missingIdentity)
+  }
+
+  func testAnInstallWithAClassicalRootStopsForTheUpgradeWhateverElseItHas() {
+    for hasPostQuantumRoot in [false, true] {
+      XCTAssertEqual(
+        StartupPolicy.installationState(
+          hasContainerEvidence: true, hasKeychainIdentity: hasPostQuantumRoot,
+          hasClassicalIdentity: true),
+        .classicalIdentity)
+      XCTAssertEqual(
+        StartupPolicy.installationState(
+          hasContainerEvidence: false, hasKeychainIdentity: hasPostQuantumRoot,
+          hasClassicalIdentity: true),
+        .reinstallRecovery)
+    }
   }
 
   func testUnlockedStartupLoadsFullServices() {
@@ -75,8 +90,7 @@ final class StartupPolicyTests: XCTestCase {
 
   func testLockedEnvelopeIsUnacknowledgedAndDrainedAfterVaultUnlock() throws {
     let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: randomSeed()),
-      postQuantumStore: InMemoryKeyStore(seed: randomSeed()))
+      store: InMemoryKeyStore(seed: randomSeed()))
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: NoopTransport()))
     var notificationCount = 0
     manager.onIncomingNotification = { notificationCount += 1 }

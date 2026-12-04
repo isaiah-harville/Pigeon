@@ -20,30 +20,39 @@ private struct KeychainIdentityKeyStoreFactory: IdentityKeyStoreFactory {
 
 final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
   private static let mlsAccount = "identity.mls.mldsa65.seed"
-  /// The Ed25519 MLS seed from ciphersuite 0x0001. Never read; it is still a
-  /// scoped account so a reset or identity move handles it like the others.
-  private static let legacyMLSAccount = "identity.mls.ed25519.private"
 
   static func isScopedIdentityAccount(_ account: String) -> Bool {
-    account == mlsAccount || account == legacyMLSAccount
+    account == mlsAccount
       || (account.hasPrefix("identity.group.")
-        && (account.hasSuffix(".capability.ed25519.private")
-          || account.hasSuffix(".recovery.ed25519.private")
-          || account.hasSuffix(".capability.mldsa65.seed")
+        && (account.hasSuffix(".capability.mldsa65.seed")
           || account.hasSuffix(".recovery.mldsa65.seed")))
   }
 
-  /// Removes purpose-scoped keys when the matching core checkpoint is erased.
-  /// A reset must never leave old group signing material in the Keychain.
+  /// Ed25519 seeds from before post-quantum Pigeon: the MLS key of ciphersuite
+  /// 0x0001 and the group capability and recovery keys. Never read; a reset
+  /// deletes them with the scoped keys.
+  static func isClassicalScopedAccount(_ account: String) -> Bool {
+    account == "identity.mls.ed25519.private"
+      || (account.hasPrefix("identity.group.")
+        && (account.hasSuffix(".capability.ed25519.private")
+          || account.hasSuffix(".recovery.ed25519.private")))
+  }
+
+  /// Removes purpose-scoped keys, classical ones included, when the matching
+  /// core checkpoint is erased. A reset must never leave old group signing
+  /// material in the Keychain.
   static func deleteStoredScopedKeys() throws {
-    for account in try storedScopedAccounts() {
+    let accounts = try storedAccounts { account in
+      isScopedIdentityAccount(account) || isClassicalScopedAccount(account)
+    }
+    for account in accounts {
       try KeychainStore(account: account).delete()
     }
   }
 
   static func exportStoredScopedKeys() throws -> [String: Data] {
     var seeds: [String: Data] = [:]
-    for account in try storedScopedAccounts() {
+    for account in try storedAccounts(where: isScopedIdentityAccount) {
       guard let seed = try KeychainStore(account: account).get(), seed.count == 32 else {
         throw PlatformError.InvalidOutput
       }
@@ -52,7 +61,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     return seeds
   }
 
-  private static func storedScopedAccounts() throws -> [String] {
+  private static func storedAccounts(where include: (String) -> Bool) throws -> [String] {
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: KeychainStore.service,
@@ -67,7 +76,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     }
     return items.compactMap { item in
       guard let account = item[kSecAttrAccount as String] as? String,
-        isScopedIdentityAccount(account)
+        include(account)
       else { return nil }
       return account
     }.sorted()
@@ -92,7 +101,7 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     switch purpose.kind {
     case .root, .relay:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
-      return try rootOperation { try rootIdentity.postQuantumPublicKey() }
+      return lock.withLock { rootIdentity.publicKey }
     case .mls:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
       return try mlsSigningKey().publicKey.rawRepresentation
@@ -105,7 +114,13 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     switch purpose.kind {
     case .root, .relay:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
-      return try rootOperation { try rootIdentity.postQuantumSign(message) }
+      return try lock.withLock {
+        do {
+          return try rootIdentity.sign(message)
+        } catch {
+          throw PlatformError.SigningFailed
+        }
+      }
     case .mls:
       guard purpose.groupId.isEmpty else { throw PlatformError.InvalidOutput }
       do {
@@ -153,18 +168,6 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
     "identity.group.\(groupID.hexEncoded).\(suffix).mldsa65.seed"
   }
 
-  private func rootOperation(_ operation: () throws -> Data) throws -> Data {
-    try lock.withLock {
-      do {
-        return try operation()
-      } catch IdentityManagerError.missingPostQuantumIdentity {
-        throw PlatformError.Unavailable
-      } catch {
-        throw PlatformError.SigningFailed
-      }
-    }
-  }
-
   private func mlsSigningKey() throws -> MLDSA65.PrivateKey {
     try lock.withLock {
       if let mlsKey { return mlsKey }
@@ -199,8 +202,8 @@ final class CoreIdentityProvider: PlatformIdentity, @unchecked Sendable {
   }
 
   /// Reads the 32-byte ML-DSA-65 seed in `account`, or creates and stores one.
-  /// Legacy Ed25519 seeds are also 32 bytes, so each account name fixes its
-  /// algorithm and a legacy account is never read here.
+  /// Classical Ed25519 seeds are also 32 bytes, so each account name fixes its
+  /// algorithm and a classical account is never read here.
   private func loadOrGenerate<Key>(
     account: String,
     decode: (Data) throws -> Key,

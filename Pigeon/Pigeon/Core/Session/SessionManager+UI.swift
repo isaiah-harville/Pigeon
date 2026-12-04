@@ -2,9 +2,8 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
-  /// This device's ML-DSA-65 root public key, which names it in groups. Empty,
-  /// and so never a member, when the device has no post-quantum root.
-  var myID: Data { (try? identity.postQuantumPublicKey()) ?? Data() }
+  /// This device's ML-DSA-65 root public key, which names it in groups.
+  var myID: Data { identity.publicKey }
   var banner: InAppBanner? { presenter.banner }
   var isAppActive: Bool { presenter.isAppActive }
 
@@ -184,22 +183,21 @@ extension SessionManager {
   /// This device's version 4 card. A card holds at most four relays and a
   /// 64-byte name, so both are trimmed to fit.
   var myCard: ContactCard? {
-    guard let root = try? identity.postQuantumPublicKey() else { return nil }
     var name = myName
     while name.utf8.count > 64 { name.removeLast() }
     let card = try? PigeonContactCard(
-      rootPublicKey: root, name: name,
+      rootPublicKey: identity.publicKey, name: name,
       relayURLs: relayURLs.prefix(4).map(\.absoluteString))
     return card.map(ContactCard.init(card:))
   }
 
   var myMemberID: Data? {
-    (try? identity.postQuantumPublicKey()).flatMap { try? memberId(rootPublicKey: $0) }
+    try? memberId(rootPublicKey: identity.publicKey)
   }
 
   /// The relay mailbox chat envelopes for this device are addressed to.
   var myMailboxAddress: Data? {
-    (try? identity.postQuantumPublicKey()).flatMap { try? mailboxAddress(publicKey: $0) }
+    try? mailboxAddress(publicKey: identity.publicKey)
   }
 
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
@@ -212,8 +210,6 @@ extension SessionManager {
     contacts[index].verifiedInPerson = true
     persist()
   }
-
-  var myFingerprint: String { identity.publicKey.fingerprint }
 
   func groupMemberName(_ identity: Data) -> String {
     if identity == myID { return "You" }

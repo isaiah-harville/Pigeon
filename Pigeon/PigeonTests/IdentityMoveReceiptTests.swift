@@ -5,23 +5,31 @@ import XCTest
 
 final class IdentityMoveReceiptTests: XCTestCase {
   func testRetirementReceiptBindsTransferAndArchiveDigest() throws {
-    let oldIdentity = Curve25519.Signing.PrivateKey()
+    let identity = try IdentityManager(store: InMemoryKeyStore(seed: randomSeed()))
     let transferID = UUID()
     let digest = Data(SHA256.hash(data: Data("staged archive".utf8)))
-    let message = IdentityMoveStage.retirementMessage(
-      transferID: transferID, digest: digest)
-    let signature = try oldIdentity.signature(for: message)
+    let signature = try identity.sign(
+      IdentityMoveStage.retirementMessage(transferID: transferID, digest: digest))
 
-    XCTAssertTrue(oldIdentity.publicKey.isValidSignature(signature, for: message))
+    XCTAssertEqual(signature.count, 3309)
+    XCTAssertTrue(
+      IdentityMoveStage.isValidRetirement(
+        signature: signature, publicKey: identity.publicKey,
+        transferID: transferID, digest: digest))
     XCTAssertFalse(
-      oldIdentity.publicKey.isValidSignature(
-        signature,
-        for: IdentityMoveStage.retirementMessage(
-          transferID: UUID(), digest: digest)))
+      IdentityMoveStage.isValidRetirement(
+        signature: signature, publicKey: identity.publicKey,
+        transferID: UUID(), digest: digest))
     XCTAssertFalse(
-      oldIdentity.publicKey.isValidSignature(
-        signature,
-        for: IdentityMoveStage.retirementMessage(
-          transferID: transferID, digest: Data(repeating: 0, count: 32))))
+      IdentityMoveStage.isValidRetirement(
+        signature: signature, publicKey: identity.publicKey,
+        transferID: transferID, digest: Data(repeating: 0, count: 32)))
+  }
+
+  func testAClassicalSizedRetirementKeyIsRefused() {
+    XCTAssertFalse(
+      IdentityMoveStage.isValidRetirement(
+        signature: Data(repeating: 1, count: 64), publicKey: Data(repeating: 2, count: 32),
+        transferID: UUID(), digest: Data(repeating: 0, count: 32)))
   }
 }

@@ -19,9 +19,7 @@ struct PigeonApp: App {
   /// identity keys are unreadable. It retries on unlock instead of crashing.
   @State private var services: AppServices?
   @State private var startupError: String?
-  @State private var requiresReinstallRecovery = false
-  @State private var offersFirstLaunch = false
-  @State private var hasStagedMove = false
+  @State private var startupGate: StartupGate?
   @State private var moveDisplayName = ""
   @State private var vault = Vault()
 
@@ -32,9 +30,7 @@ struct PigeonApp: App {
     let startup = StartupBootstrap.loadServices()
     _services = State(initialValue: startup.services)
     _startupError = State(initialValue: startup.errorMessage)
-    _requiresReinstallRecovery = State(initialValue: startup.reinstallRecovery)
-    _offersFirstLaunch = State(initialValue: startup.firstLaunch)
-    _hasStagedMove = State(initialValue: startup.stagedMove)
+    _startupGate = State(initialValue: startup.gate)
   }
 
   var body: some Scene {
@@ -77,13 +73,13 @@ struct PigeonApp: App {
         \.identityMoveAction,
         IdentityMoveAction(
           retireSource: retireSourceForMove, completeSource: completeSourceMove))
+    } else if startupGate == .classicalIdentity {
+      IdentityUpgradeView(upgrade: performIdentityUpgrade)
     } else {
       StartupRecoveryView(
         message: startupError,
-        reinstallRecovery: requiresReinstallRecovery,
-        firstLaunch: offersFirstLaunch,
-        stagedMove: hasStagedMove,
-        startFresh: requiresReinstallRecovery
+        gate: startupGate,
+        startFresh: startupGate == .reinstallRecovery
           ? performReinstallFreshStart : beginFirstLaunch,
         moveCompleted: retryStartupIfNeeded,
         discardMove: discardStagedMove)
@@ -102,35 +98,53 @@ struct PigeonApp: App {
   private func retryStartupIfNeeded() {
     guard services == nil else { return }
     let startup = StartupBootstrap.loadServices()
+    apply(startup)
+  }
+
+  private func apply(_ startup: StartupResult) {
     services = startup.services
     startupError = startup.errorMessage
-    requiresReinstallRecovery = startup.reinstallRecovery
-    offersFirstLaunch = startup.firstLaunch
-    hasStagedMove = startup.stagedMove
+    startupGate = startup.gate
   }
 
   private func beginFirstLaunch() throws {
-    guard services == nil, offersFirstLaunch else {
+    guard services == nil, startupGate == .firstLaunch else {
       throw CleanSlateError.recoveryStateFailed
     }
     try CoreIdentityProvider.deleteStoredScopedKeys()
-    let startup = StartupBootstrap.loadServices(allowFirstLaunch: true)
-    services = startup.services
-    startupError = startup.errorMessage
-    offersFirstLaunch = startup.firstLaunch
+    apply(StartupBootstrap.loadServices(allowFirstLaunch: true))
     guard services != nil else { throw CleanSlateError.serviceRestartFailed }
   }
 
   private func discardStagedMove() async throws {
-    guard services == nil, hasStagedMove else {
+    guard services == nil, startupGate == .stagedMove else {
       throw IdentityMoveStage.StageError.invalidState
     }
     try await vault.authorizeDestructiveAction(
       reason: "Discard the staged Pigeon device move")
     try IdentityMoveStage().discardUnretired()
-    hasStagedMove = false
-    offersFirstLaunch = true
+    startupGate = .firstLaunch
     startupError = "The staged move was discarded. Start with a new identity."
+  }
+
+  /// Runs only after the user confirmed on `IdentityUpgradeView`.
+  private func performIdentityUpgrade() async throws {
+    try await resetToNewIdentity(
+      from: .classicalIdentity,
+      reason: "Erase Pigeon data and create a post-quantum identity")
+  }
+
+  /// The reset is a Clean Slate, so a crash part way resumes it on the next
+  /// launch.
+  private func resetToNewIdentity(from gate: StartupGate, reason: String) async throws {
+    guard services == nil, startupGate == gate else {
+      throw CleanSlateError.recoveryStateFailed
+    }
+    try await vault.authorizeDestructiveAction(reason: reason)
+    try CleanSlateRecovery().begin()
+    try StartupBootstrap.resumeCleanSlateIfNeeded()
+    apply(StartupBootstrap.loadServices())
+    guard services != nil else { throw CleanSlateError.serviceRestartFailed }
   }
 
   private func retireSourceForMove() async throws {
@@ -156,19 +170,9 @@ struct PigeonApp: App {
   }
 
   private func performReinstallFreshStart() async throws {
-    guard services == nil, requiresReinstallRecovery else {
-      throw CleanSlateError.recoveryStateFailed
-    }
-    try await vault.authorizeDestructiveAction(
+    try await resetToNewIdentity(
+      from: .reinstallRecovery,
       reason: "Remove the identity left by the previous Pigeon installation")
-    let recovery = CleanSlateRecovery()
-    try recovery.begin()
-    try StartupBootstrap.resumeCleanSlateIfNeeded()
-    let startup = StartupBootstrap.loadServices()
-    services = startup.services
-    startupError = startup.errorMessage
-    requiresReinstallRecovery = startup.reinstallRecovery
-    guard services != nil else { throw CleanSlateError.serviceRestartFailed }
   }
 
   private func performCleanSlate() async throws {
@@ -240,9 +244,7 @@ struct PigeonApp: App {
 
 private struct StartupRecoveryView: View {
   let message: String?
-  let reinstallRecovery: Bool
-  let firstLaunch: Bool
-  let stagedMove: Bool
+  let gate: StartupGate?
   let startFresh: @MainActor () async throws -> Void
   let moveCompleted: @MainActor @Sendable () -> Void
   let discardMove: @MainActor () async throws -> Void
@@ -257,12 +259,8 @@ private struct StartupRecoveryView: View {
       Image(systemName: "lock.shield")
         .font(.system(size: 42, weight: .semibold))
         .foregroundStyle(.tint)
-      Text(
-        reinstallRecovery
-          ? "Previous installation found"
-          : (firstLaunch || stagedMove ? "Set up Pigeon" : "Pigeon is locked")
-      )
-      .font(.title2.weight(.semibold))
+      Text(title)
+        .font(.title2.weight(.semibold))
       Text(message ?? "Unlock your device and open Pigeon again.")
         .font(.body)
         .foregroundStyle(.secondary)
@@ -299,9 +297,17 @@ private struct StartupRecoveryView: View {
     .padding()
   }
 
+  private var title: String {
+    switch gate {
+    case .reinstallRecovery: "Previous installation found"
+    case .firstLaunch, .stagedMove: "Set up Pigeon"
+    case .classicalIdentity, nil: "Pigeon is locked"
+    }
+  }
+
   @ViewBuilder
   private var recoveryActions: some View {
-    if reinstallRecovery || firstLaunch {
+    if gate == .reinstallRecovery || gate == .firstLaunch {
       Button("Start with a new identity") {
         isStartingFresh = true
         freshStartError = nil
@@ -314,13 +320,13 @@ private struct StartupRecoveryView: View {
       }
       .disabled(isStartingFresh)
     }
-    if firstLaunch || stagedMove {
-      Button(stagedMove ? "Reconnect old phone" : "Receive from old phone") {
+    if gate == .firstLaunch || gate == .stagedMove {
+      Button(gate == .stagedMove ? "Reconnect old phone" : "Receive from old phone") {
         showMove = true
       }
       .buttonStyle(.borderedProminent)
     }
-    if stagedMove {
+    if gate == .stagedMove {
       Button("Discard move and start fresh", role: .destructive) {
         showDiscardMove = true
       }

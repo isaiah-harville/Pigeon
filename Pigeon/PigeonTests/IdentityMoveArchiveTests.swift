@@ -22,12 +22,21 @@ final class IdentityMoveArchiveTests: XCTestCase {
       generation: 1, bytes: checkpointBytes,
       sha256: Data(SHA256.hash(data: checkpointBytes)))
 
+    let groupHex = String(repeating: "05", count: 32)
+    let scopedSeeds = [
+      "identity.mls.mldsa65.seed": Data(repeating: 8, count: 32),
+      "identity.group.\(groupHex).capability.mldsa65.seed": Data(repeating: 7, count: 32),
+      "identity.group.\(groupHex).recovery.mldsa65.seed": Data(repeating: 6, count: 32),
+    ]
     let archive = try IdentityMoveArchive(
       transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
-      scopedKeySeeds: ["identity.mls.ed25519.private": Data(repeating: 8, count: 32)],
+      scopedKeySeeds: scopedSeeds,
       checkpoint: checkpoint, appState: state, relayURLs: [])
     let decoded = try IdentityMoveArchive.decode(archive.encode())
 
+    XCTAssertEqual(decoded.formatVersion, 2)
+    XCTAssertEqual(decoded.rootSeed, Data(repeating: 9, count: 32))
+    XCTAssertEqual(decoded.scopedKeySeeds, scopedSeeds)
     XCTAssertEqual(decoded.appState.myName, "Ada")
     XCTAssertTrue(decoded.appState.conversations.isEmpty)
     XCTAssertTrue(
@@ -52,5 +61,35 @@ final class IdentityMoveArchiveTests: XCTestCase {
         transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
         scopedKeySeeds: ["identity.ed25519.private": Data(repeating: 8, count: 32)],
         checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: []))
+    for classical in [
+      "identity.mls.ed25519.private",
+      "identity.group.\(String(repeating: "05", count: 32)).capability.ed25519.private",
+    ] {
+      XCTAssertThrowsError(
+        try IdentityMoveArchive(
+          transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
+          scopedKeySeeds: [classical: Data(repeating: 8, count: 32)],
+          checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: []),
+        classical)
+    }
+  }
+
+  func testAClassicalVersionOneArchiveIsRefused() throws {
+    let bytes = Data("checkpoint".utf8)
+    let archive = try IdentityMoveArchive(
+      transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
+      checkpoint: PersistedCoreCheckpoint(
+        generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
+      appState: PersistedState(), relayURLs: [])
+    var fields = try XCTUnwrap(
+      PropertyListSerialization.propertyList(from: archive.encode(), format: nil)
+        as? [String: Any])
+    fields["formatVersion"] = 1
+    let versionOne = try PropertyListSerialization.data(
+      fromPropertyList: fields, format: .binary, options: 0)
+
+    XCTAssertThrowsError(try IdentityMoveArchive.decode(versionOne)) {
+      XCTAssertEqual($0 as? IdentityMoveArchiveError, .invalidArchive)
+    }
   }
 }

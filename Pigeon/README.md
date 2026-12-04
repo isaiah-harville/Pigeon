@@ -6,8 +6,8 @@ The `Pigeon/` directory contains the iOS SwiftUI app and Xcode project.
 
 - `Pigeon.xcodeproj` — Xcode project, scheme `Pigeon`.
 - `Pigeon/App/` — app entry point and top-level scene setup.
-- `Pigeon/Core/Identity/` — Ed25519 identity, Keychain storage, fingerprints,
-  and safety numbers.
+- `Pigeon/Core/Identity/` — ML-DSA-65 identity, Keychain storage, the
+  classical-identity upgrade, device move, and safety numbers.
 - `Pigeon/Core/Contacts/` — contact model and QR contact-card wire format.
 - `Pigeon/Core/Session/` — central session coordinator, Noise handshakes,
   per-contact `SecureSession`s, conversations, and messaging.

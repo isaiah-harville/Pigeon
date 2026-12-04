@@ -102,13 +102,12 @@ struct IdentityMoveStage {
     var marker = try readMarker()
     guard marker.transferID == transferID, marker.archiveDigest == digest,
       marker.retirementSignature == nil,
-      let root = try rootStore.get(), root.count == 32,
-      let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: root).publicKey
+      let root = try rootStore.get(),
+      let key = Self.rootPublicKey(seed: root)
     else { throw StageError.invalidState }
     guard
-      key.isValidSignature(
-        signature,
-        for: Self.retirementMessage(transferID: transferID, digest: digest))
+      Self.isValidRetirement(
+        signature: signature, publicKey: key, transferID: transferID, digest: digest)
     else { throw StageError.invalidReceipt }
     marker.retirementSignature = signature
     try writeMarker(marker)
@@ -123,13 +122,11 @@ struct IdentityMoveStage {
       return
     }
     guard let signature = marker.retirementSignature,
-      let root = try rootStore.get(), root.count == 32,
-      let signingKey = try? Curve25519.Signing.PrivateKey(rawRepresentation: root),
-      signingKey.publicKey.isValidSignature(
-        signature,
-        for: Self.retirementMessage(
-          transferID: marker.transferID,
-          digest: marker.archiveDigest)),
+      let root = try rootStore.get(),
+      let rootKey = Self.rootPublicKey(seed: root),
+      Self.isValidRetirement(
+        signature: signature, publicKey: rootKey, transferID: marker.transferID,
+        digest: marker.archiveDigest),
       let keyData = try vaultStore.get(), keyData.count == 32
     else { throw StageError.invalidState }
     let key = SymmetricKey(data: keyData)
@@ -177,8 +174,8 @@ struct IdentityMoveStage {
       try active.set(seed, accessibility: .whenUnlocked)
       guard try active.get() == seed else { throw StageError.storageFailed }
     }
-    let activeRoot = try IdentityManager(creationPolicy: .allowCreation)
-    try activeRoot.replaceIdentity(with: root)
+    try IdentityManager.installRoot(seed: root)
+    try IdentityManager.deleteClassicalRoot()
     try Vault.replaceStoredKeyAfterCleanSlate(with: vaultKey)
   }
 
@@ -243,8 +240,23 @@ extension IdentityMoveStage {
   }
 
   static func retirementMessage(transferID: UUID, digest: Data) -> Data {
-    Data("pigeon.identity-move.retired.v1".utf8)
+    Data("pigeon.identity-move.retired.v2".utf8)
       + Data(transferID.uuidString.lowercased().utf8) + digest
+  }
+
+  static func isValidRetirement(
+    signature: Data, publicKey: Data, transferID: UUID, digest: Data
+  ) -> Bool {
+    guard let key = try? MLDSA65.PublicKey(rawRepresentation: publicKey) else { return false }
+    return key.isValidSignature(
+      signature, for: retirementMessage(transferID: transferID, digest: digest))
+  }
+
+  private static func rootPublicKey(seed: Data) -> Data? {
+    guard seed.count == 32,
+      let key = try? MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
+    else { return nil }
+    return key.publicKey.rawRepresentation
   }
 
 }

@@ -128,11 +128,10 @@ final class SessionManager {
   /// the core, can load. The root seed's accessibility follows Background
   /// Delivery, like every key on the locked receive path.
   private static func mailboxOwner(_ identity: IdentityManager) -> RelayTransport.MailboxOwner? {
-    guard let publicKey = try? identity.postQuantumPublicKey(),
-      let address = try? mailboxAddress(publicKey: publicKey)
-    else { return nil }
+    let publicKey = identity.publicKey
+    guard let address = try? mailboxAddress(publicKey: publicKey) else { return nil }
     return RelayTransport.MailboxOwner(address: address, publicKey: publicKey) { transcript in
-      try? identity.postQuantumSign(transcript)
+      try? identity.sign(transcript)
     }
   }
 
@@ -268,7 +267,7 @@ extension SessionManager {
         sha256: checkpoint.sha256)
       return try IdentityMoveArchive(
         transferID: transferID,
-        rootSeed: identity.identitySeed,
+        rootSeed: identity.rootSeed,
         scopedKeySeeds: CoreIdentityProvider.exportStoredScopedKeys(),
         checkpoint: persisted,
         appState: persistence.exportIdentityMoveState(),

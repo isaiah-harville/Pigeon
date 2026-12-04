@@ -11,14 +11,20 @@ enum InstallationState: Equatable {
   case existingInstall
   case reinstallRecovery
   case missingIdentity
+  /// An install from before post-quantum Pigeon: an Ed25519 root and the state
+  /// made with it. Only the user's confirmed upgrade replaces it.
+  case classicalIdentity
 }
 
 enum StartupPolicy {
 
   static func installationState(
-    hasContainerEvidence: Bool, hasKeychainIdentity: Bool
+    hasContainerEvidence: Bool, hasKeychainIdentity: Bool, hasClassicalIdentity: Bool
   ) -> InstallationState {
-    switch (hasContainerEvidence, hasKeychainIdentity) {
+    if hasClassicalIdentity {
+      return hasContainerEvidence ? .classicalIdentity : .reinstallRecovery
+    }
+    return switch (hasContainerEvidence, hasKeychainIdentity) {
     case (false, false): .freshInstall
     case (true, true): .existingInstall
     case (false, true): .reinstallRecovery

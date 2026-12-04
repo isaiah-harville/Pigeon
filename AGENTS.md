@@ -72,16 +72,17 @@ deleted; do not reintroduce it.
 ### Repository map (where things live)
 
 App `Core/`:
-- `Core/Identity/` — long-term Ed25519 identity keys (`IdentityKey`), Keychain
-  persistence (`KeychainStore`), `IdentityManager`, fingerprints, and
-  `SafetyNumber` generation.
+- `Core/Identity/` — the ML-DSA-65 root key (`IdentityManager`), purpose-scoped
+  keys (`CoreIdentityProvider`), Keychain persistence (`KeychainStore`), the
+  classical-identity upgrade (`IdentityUpgradeFlow`), the device move over
+  ML-KEM-768 (`IdentityMove*`), and `SafetyNumber` (from member ids).
 - `Core/Session/` — `SessionManager` (`@MainActor @Observable`) is the central
   coordinator: projects transactional core state, manages contacts and
   conversations, and bridges opaque ciphertext to transports. It is split
   across `SessionManager.swift`, `+Messaging.swift`, `+Delivery.swift`,
   `+Reactions.swift`, and `+UI.swift` (UI passthroughs).
-- `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload: identity
-  bundle + display name + advertised relay URLs + relay signature).
+- `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
+  unsigned version 4 card: member id, mailbox address, name, relay URLs).
 - `Core/Transport/` — `Transport` protocol, `CompositeTransport` (mesh + relay),
   `RelayTransport`, `RelaySettings`, `PeerTransport`, `BluetoothConstants`.
 - `Core/Mesh/` — `MeshService` (CoreBluetooth driver feeding `pigeon-mesh` via

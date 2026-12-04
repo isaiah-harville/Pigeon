@@ -4,7 +4,6 @@ struct RemoteContactExchangeView: View {
   @Binding var code: String
   let myShareURL: URL?
   let onAdd: () -> Void
-  let onShowFingerprint: () -> Void
 
   var body: some View {
     VStack(spacing: 12) {
@@ -12,7 +11,6 @@ struct RemoteContactExchangeView: View {
       codeField
       addButton
       shareButton
-      fingerprintButton
     }
   }
 
@@ -56,13 +54,5 @@ struct RemoteContactExchangeView: View {
       }
       .buttonStyle(.bordered)
     }
-  }
-
-  private var fingerprintButton: some View {
-    Button(action: onShowFingerprint) {
-      Label("Show My Fingerprint", systemImage: "number")
-        .frame(maxWidth: .infinity)
-    }
-    .buttonStyle(.bordered)
   }
 }

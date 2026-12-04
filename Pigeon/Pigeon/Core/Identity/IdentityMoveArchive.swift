@@ -9,7 +9,8 @@ enum IdentityMoveArchiveError: Error, Equatable {
 /// An in-memory move payload. The channel encrypts it; destination identity
 /// seeds go to Keychain slots and the checkpoint is sealed under a staged DEK.
 struct IdentityMoveArchive: Codable {
-  static let version: UInt32 = 1
+  /// Version 1 carried an Ed25519 root seed and is refused.
+  static let version: UInt32 = 2
   static let maximumEncodedBytes = 96 * 1024 * 1024
 
   let formatVersion: UInt32
