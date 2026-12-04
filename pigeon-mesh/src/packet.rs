@@ -1,10 +1,9 @@
 //! The mesh envelope that rides inside transport messages: a unique packet id
 //! for duplicate-suppression and a TTL for store-and-forward relaying.
 //!
-//! This is the layer that fixes duplicate delivery: the same logical message
-//! may reach a device over several BLE paths (and several relay hops), but it
-//! carries one packet id, so a seen-cache suppresses repeat delivery after the
-//! local consumer has durably classified it.
+//! The same logical message may reach a device over several BLE paths and
+//! relay hops, but it carries one packet id, so a seen-cache suppresses repeat
+//! delivery after the local consumer has durably classified it.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -281,7 +280,7 @@ mod tests {
         );
         cache.insert(&first);
         cache.insert(&second);
-        cache.insert(&third); // evicts first
+        cache.insert(&third);
         assert!(!cache.contains(&first));
         assert!(cache.contains(&second));
         assert!(cache.contains(&third));
@@ -344,9 +343,9 @@ mod tests {
         let mut originator = MeshRouter::default();
         let p = originator.originate(b"hello from A".to_vec());
         let via_one = router.ingest(p.clone());
-        let via_two = router.ingest(p); // same packetID, different transport source
+        let via_two = router.ingest(p);
         assert_eq!(via_one.deliver.as_deref(), Some(&b"hello from A"[..]));
-        assert!(via_two.deliver.is_none()); // delivered exactly once
+        assert!(via_two.deliver.is_none());
     }
 
     #[test]

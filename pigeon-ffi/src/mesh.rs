@@ -62,10 +62,6 @@ impl From<core_frag::FragmentationError> for MeshError {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Value types (records) + conversions to/from the pigeon-mesh core structs.
-// ---------------------------------------------------------------------------
-
 /// An end-to-end mesh packet (`version ‖ ttl ‖ packetID(16) ‖ payload`).
 #[derive(uniffi::Record, Clone)]
 pub struct MeshPacket {
@@ -193,10 +189,6 @@ pub struct Reception {
     pub relay: Option<MeshPacket>,
 }
 
-// ---------------------------------------------------------------------------
-// Free functions: the value-type codecs (records can't carry methods).
-// ---------------------------------------------------------------------------
-
 /// A fresh random 16-byte packet id.
 #[uniffi::export]
 pub fn mesh_packet_random_id() -> Vec<u8> {
@@ -238,10 +230,6 @@ pub fn encode_session_envelope(envelope: SessionEnvelope) -> Vec<u8> {
 pub fn decode_session_envelope(data: Vec<u8>) -> Result<SessionEnvelope, MeshError> {
     Ok(core_env::SessionEnvelope::decode(&data)?.into())
 }
-
-// ---------------------------------------------------------------------------
-// Stateful objects: flood router, fragmenter, reassembler.
-// ---------------------------------------------------------------------------
 
 /// Flood-based mesh routing with duplicate suppression. Wraps the core router
 /// behind a `Mutex` so the object's mutating operations are `&self` methods.

@@ -1,10 +1,8 @@
 //! Pigeon's transport-agnostic mesh layer.
 //!
-//! This crate is the shared, platform-independent core of Pigeon's mesh: every
-//! client (iOS today, others later) speaks the same wire format by linking it,
-//! rather than re-implementing the framing per platform. It carries **opaque
-//! bytes** and performs **no cryptography** — payloads are already ciphertext
-//! when they reach here; the mesh only reads routing headers to deduplicate,
+//! Every client links this crate so all of them share one wire format. It
+//! carries **opaque bytes** and performs **no cryptography**: payloads are
+//! already ciphertext, and the mesh only reads routing headers to deduplicate,
 //! relay, fragment, and address.
 //!
 //! Three layers, each a deterministic fixed-width wire format:
