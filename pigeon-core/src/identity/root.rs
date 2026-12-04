@@ -1,13 +1,12 @@
-//! The long-term Ed25519 identity and the binding that ties it to an Olm
+//! The long-term ML-DSA-65 identity and the binding that ties it to an Olm
 //! Curve25519 identity key.
 //!
-//! Verifying the Ed25519 identity through the in-person safety-number
+//! Verifying the ML-DSA identity through the in-person safety-number
 //! comparison also authenticates the Curve25519 key the transport uses.
 
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use vodozemac::Curve25519PublicKey;
-use zeroize::Zeroize;
 
+use super::signing::{SIGNING_SEED_BYTES, Signature, SigningKeypair, SigningPublicKey};
 use crate::error::Error;
 
 /// Domain-separation prefix for the identity binding signature.
@@ -31,92 +30,82 @@ pub(crate) fn prekey_message(one_time: bool, key: &[u8; 32]) -> Vec<u8> {
 }
 
 pub(crate) fn verify_prekey_signature(
-    identity_key: &[u8; 32],
+    identity_key: &SigningPublicKey,
     one_time: bool,
     key: &[u8; 32],
-    signature: &[u8; 64],
+    signature: &Signature,
 ) -> Result<(), Error> {
-    let verifying = VerifyingKey::from_bytes(identity_key).map_err(|_| Error::InvalidKey)?;
-    let signature = Signature::from_bytes(signature);
-    verifying
-        .verify_strict(&prekey_message(one_time, key), &signature)
-        .map_err(|_| Error::InvalidSignature)
+    identity_key.verify(&prekey_message(one_time, key), signature)
 }
 
-/// A device's long-term Ed25519 identity key pair — the root of trust and the
-/// seed of its safety number. Persisted (encrypted) by the host app; never
+/// A device's long-term ML-DSA-65 identity key pair — the root of trust and
+/// the seed of its safety number. Persisted (encrypted) by the host app; never
 /// synced to iCloud/backups. Held separately from the Olm account so Olm key
 /// churn never changes the identity.
 pub struct IdentityKeypair {
-    signing: SigningKey,
+    signing: SigningKeypair,
 }
 
 impl IdentityKeypair {
     /// Generates a fresh identity from OS entropy.
     pub fn generate() -> Result<Self, Error> {
-        let mut seed = [0u8; 32];
-        getrandom::getrandom(&mut seed).map_err(|_| Error::Entropy)?;
-        let signing = SigningKey::from_bytes(&seed);
-        seed.zeroize();
-        Ok(Self { signing })
+        Ok(Self {
+            signing: SigningKeypair::generate()?,
+        })
     }
 
-    /// Reconstructs an identity from its 32-byte seed (e.g. loaded from the
-    /// host app's encrypted store / Keychain). The caller-owned `seed` is wiped.
-    pub fn from_seed(mut seed: [u8; 32]) -> Self {
-        let signing = SigningKey::from_bytes(&seed);
-        seed.zeroize();
-        Self { signing }
+    /// Reconstructs an identity from its 32-byte FIPS 204 seed (e.g. loaded
+    /// from the host app's encrypted store / Keychain). The caller keeps
+    /// ownership of `seed` and must wipe it.
+    pub fn from_seed(seed: &[u8; SIGNING_SEED_BYTES]) -> Self {
+        Self {
+            signing: SigningKeypair::from_seed(seed),
+        }
     }
 
     /// The 32-byte private seed, for the host app to persist securely. The
     /// returned buffer zeroizes on drop; treat it as secret.
-    pub fn seed(&self) -> zeroize::Zeroizing<[u8; 32]> {
-        zeroize::Zeroizing::new(self.signing.to_bytes())
+    pub fn seed(&self) -> zeroize::Zeroizing<[u8; SIGNING_SEED_BYTES]> {
+        self.signing.seed()
     }
 
-    /// The 32-byte Ed25519 public identity key (the safety-number root).
-    pub fn public_key(&self) -> [u8; 32] {
-        self.signing.verifying_key().to_bytes()
+    /// The ML-DSA-65 public identity key (the safety-number root).
+    pub fn public_key(&self) -> SigningPublicKey {
+        self.signing.public_key()
     }
 
-    pub(crate) fn sign_binding(&self, curve_identity_key: &[u8; 32]) -> [u8; 64] {
-        self.signing
-            .sign(&binding_message(curve_identity_key))
-            .to_bytes()
+    pub(crate) fn sign_binding(&self, curve_identity_key: &[u8; 32]) -> Signature {
+        self.signing.sign(&binding_message(curve_identity_key))
     }
 
-    pub(crate) fn sign_prekey(&self, one_time: bool, key: &[u8; 32]) -> [u8; 64] {
-        self.signing.sign(&prekey_message(one_time, key)).to_bytes()
+    pub(crate) fn sign_prekey(&self, one_time: bool, key: &[u8; 32]) -> Signature {
+        self.signing.sign(&prekey_message(one_time, key))
     }
 }
 
-/// The public, shareable identity of a device: its Ed25519 identity key, its
+/// The public, shareable identity of a device: its ML-DSA-65 identity key, its
 /// Olm Curve25519 identity key, and the identity key's signature over the
 /// Curve25519 key. Exchanged in person via QR (the safety-number comparison)
 /// and carried in an [`crate::Initiation`] so a responder can authenticate it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdentityBundle {
-    /// Ed25519 identity public key (32 bytes). Root of trust / safety number.
-    pub identity_key: [u8; 32],
+    /// ML-DSA-65 identity public key. Root of trust / safety number.
+    pub identity_key: SigningPublicKey,
     /// Olm Curve25519 identity public key (32 bytes) the session uses.
     pub curve_identity_key: [u8; 32],
-    /// Ed25519 signature (64 bytes) by `identity_key` over `curve_identity_key`.
-    pub binding_signature: [u8; 64],
+    /// ML-DSA-65 signature by `identity_key` over `curve_identity_key`.
+    pub binding_signature: Signature,
 }
 
 impl IdentityBundle {
-    /// Verifies the Curve25519 identity key is genuinely bound to the Ed25519
-    /// identity key. Uses strict verification (rejects malleable/non-canonical
-    /// signatures). Must hold before a session derived from this bundle is
+    /// Verifies the Curve25519 identity key is genuinely bound to the ML-DSA
+    /// identity key. Must hold before a session derived from this bundle is
     /// trusted.
     pub fn verify(&self) -> Result<(), Error> {
-        let verifying =
-            VerifyingKey::from_bytes(&self.identity_key).map_err(|_| Error::InvalidKey)?;
-        let signature = Signature::from_bytes(&self.binding_signature);
-        verifying
-            .verify_strict(&binding_message(&self.curve_identity_key), &signature)
-            .map_err(|_| Error::InvalidSignature)
+        self.identity_key.verify(
+            &binding_message(&self.curve_identity_key),
+            &self.binding_signature,
+        )
     }
 
     /// The Curve25519 identity key as a vodozemac key (used for Olm session

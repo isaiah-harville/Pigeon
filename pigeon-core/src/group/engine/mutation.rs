@@ -10,6 +10,7 @@ use crate::group::{
 };
 use crate::identity::{
     MlsIdentityBinding, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, SecureIdentity,
+    SigningPublicKey,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
@@ -84,7 +85,7 @@ impl GroupEngine {
         &mut self,
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
-        departing: [u8; 32],
+        departing: SigningPublicKey,
         proposal: &[u8],
     ) -> Result<PendingMutation, Error> {
         if self.pending.is_some() {
@@ -328,7 +329,10 @@ pub(super) fn verify_group_policy(
     Ok(())
 }
 
-pub(super) fn member_index(group: &MlsGroup, identity: [u8; 32]) -> Result<LeafNodeIndex, Error> {
+pub(super) fn member_index(
+    group: &MlsGroup,
+    identity: SigningPublicKey,
+) -> Result<LeafNodeIndex, Error> {
     group
         .members()
         .find_map(|member| {
@@ -340,7 +344,7 @@ pub(super) fn member_index(group: &MlsGroup, identity: [u8; 32]) -> Result<LeafN
         .ok_or(Error::InvalidKey)
 }
 
-fn member_identity(group: &MlsGroup, index: LeafNodeIndex) -> Result<[u8; 32], Error> {
+fn member_identity(group: &MlsGroup, index: LeafNodeIndex) -> Result<SigningPublicKey, Error> {
     group
         .members()
         .find(|member| member.index == index)
@@ -352,8 +356,8 @@ fn member_identity(group: &MlsGroup, index: LeafNodeIndex) -> Result<[u8; 32], E
 fn authenticated_self_remove(
     group: &MlsGroup,
     staged: &StagedCommit,
-    committer: [u8; 32],
-) -> Result<Option<[u8; 32]>, Error> {
+    committer: SigningPublicKey,
+) -> Result<Option<SigningPublicKey>, Error> {
     let mut removals = staged.remove_proposals();
     let Some(removal) = removals.next() else {
         return Ok(None);
@@ -413,7 +417,7 @@ fn queue_self_remove(
     group: &mut MlsGroup,
     provider: &impl OpenMlsProvider,
     proposal: &[u8],
-) -> Result<[u8; 32], Error> {
+) -> Result<SigningPublicKey, Error> {
     let message =
         MlsMessageIn::tls_deserialize_exact(proposal).map_err(|_| Error::Serialization)?;
     let protocol_message = message
@@ -452,7 +456,7 @@ pub(super) fn load_group(
     .ok_or(Error::Mls("group not found"))
 }
 
-pub(super) fn action_actor(action: &GroupAction) -> [u8; 32] {
+pub(super) fn action_actor(action: &GroupAction) -> SigningPublicKey {
     match action {
         GroupAction::Add { actor, .. }
         | GroupAction::Remove { actor, .. }

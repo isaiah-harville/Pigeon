@@ -9,7 +9,9 @@ use crate::group::{
     CoordinatorBinding, GroupCreationConfig, GroupEngine, GroupId, GroupMutationCandidate,
     GroupRelayRegistration, PigeonGroupPolicy,
 };
-use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
+use crate::identity::{
+    GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
+};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -30,27 +32,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let members = create
             .member_identities
             .iter()
-            .map(|identity| {
-                identity
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)
-            })
-            .collect::<Result<Vec<[u8; 32]>, _>>()?;
-        PigeonGroupPolicy::validate_draft(
-            owner,
-            members,
-            &create.name,
-            &create.relay_url,
-            CoordinatorBinding::new(
-                coordination_id,
-                create
-                    .coordinator_public_key
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::InvalidKey)?,
-            ),
-        )?;
+            .map(|identity| SigningPublicKey::from_bytes(identity))
+            .collect::<Result<Vec<_>, _>>()?;
+        PigeonGroupPolicy::validate_draft(owner, members, &create.name, &create.relay_url)?;
         let request = GroupJoinRequest::create(
             &self.identity,
             group_id,

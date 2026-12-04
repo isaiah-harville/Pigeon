@@ -293,7 +293,7 @@ enum GroupRecoveryControlKind {
 }
 
 // MLS-encrypted recovery coordination carried by the existing group mailbox.
-// An empty recipient is a group broadcast; a 32-byte recipient is processed
+// An empty recipient is a group broadcast; a recipient root key is processed
 // only by that member after MLS authenticates the sender and content.
 message GroupRecoveryControl {
   GroupRecoveryControlKind kind = 1;

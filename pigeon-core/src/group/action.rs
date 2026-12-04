@@ -1,6 +1,6 @@
-use crate::identity::GroupMemberKeys;
+use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
-pub type Actor = [u8; 32];
+pub type Actor = SigningPublicKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -10,7 +10,7 @@ pub enum GroupAction {
     },
     Remove {
         actor: Actor,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     },
     Leave {
         actor: Actor,
@@ -18,11 +18,11 @@ pub enum GroupAction {
     },
     Promote {
         actor: Actor,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     },
     Demote {
         actor: Actor,
-        subject: [u8; 32],
+        subject: SigningPublicKey,
     },
     Rename {
         actor: Actor,
@@ -58,6 +58,6 @@ pub enum PolicyEventKind {
 pub struct PolicyEvent {
     pub kind: PolicyEventKind,
     pub actor: Actor,
-    pub subject: Option<[u8; 32]>,
+    pub subject: Option<SigningPublicKey>,
     pub revision: u64,
 }

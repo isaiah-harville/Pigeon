@@ -3,14 +3,14 @@ mod common;
 use common::{COORDINATOR, TestIdentity};
 use pigeon_core::{
     CoordinatorBinding, GroupAction, GroupId, GroupMemberKeys, GroupRelayControl,
-    GroupRelayControlKind, PigeonGroupPolicy, PolicyError, validate_transition,
+    GroupRelayControlKind, PigeonGroupPolicy, PolicyError, SigningPublicKey, validate_transition,
 };
 use sha2::{Digest, Sha256};
 
 const GROUP_ID: GroupId = GroupId::from_bytes([9; 32]);
 const COORDINATION_ID: [u8; 32] = [8; 32];
 
-fn root(byte: u8) -> [u8; 32] {
+fn root(byte: u8) -> SigningPublicKey {
     TestIdentity::new(byte).root_public()
 }
 
@@ -18,7 +18,7 @@ fn member_keys(byte: u8) -> GroupMemberKeys {
     GroupMemberKeys::issue(&TestIdentity::new(byte), root(1), GROUP_ID).unwrap()
 }
 
-fn coordinator_key() -> [u8; 32] {
+fn coordinator_key() -> SigningPublicKey {
     TestIdentity::new(COORDINATOR).root_public()
 }
 
@@ -262,19 +262,10 @@ fn membership_transitions_derive_exact_relay_capability_changes() {
 }
 
 #[test]
-fn coordinator_signing_key_is_required_and_authenticated() {
-    assert_eq!(
-        PigeonGroupPolicy::new(
-            GROUP_ID,
-            root(1),
-            vec![member_keys(1), member_keys(2), member_keys(3)],
-            "Friends",
-            "https://relay.example",
-            CoordinatorBinding::new(COORDINATION_ID, [0; 32]),
-        ),
-        Err(PolicyError::InvalidRelay)
-    );
-    assert_eq!(policy().coordinator_public_key(), coordinator_key());
+fn coordinator_signing_key_is_bound_into_the_policy() {
+    let policy = policy();
+    assert_eq!(policy.coordinator_public_key(), coordinator_key());
+    assert_eq!(PigeonGroupPolicy::decode(&policy.encode()).unwrap(), policy);
 }
 
 #[test]
@@ -307,9 +298,9 @@ fn deterministic_policy_vectors_are_stable() {
     assert_eq!(
         hashes,
         [
-            "a3dd290b1711b69a698981bb7011b9f9694d26ec210efea305b862567b602cf8",
-            "7965587c041f9cbb49235126633758c1f49632e468b0d040786d1cf2184e03af",
-            "df3fad37abb18a65683d8b1bf05d7c6947c936606d4d4a4e26c8262b484e9338",
+            "f1965dbbc55fe652505cde2afdec350509cc3c54b70abb342e5cc3670ab6713e",
+            "5f39e9a756b49e4cd4cd1991de3b237f707dd8d76782e15c0374c7dbf581c073",
+            "c255a041ede5595c73379dd40d0813e2b29b4e0c4057f0f87d8a6e3f0e2ec39c",
         ]
     );
 }

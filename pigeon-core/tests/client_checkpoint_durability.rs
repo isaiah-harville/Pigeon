@@ -57,7 +57,10 @@ fn snapshot_rebuilds_group_projection_without_advancing_checkpoint() {
     assert_eq!(group.name, "Friends");
     assert_eq!(group.relay_url, "https://relay.example");
     assert_eq!(group.coordination_id, anchored.coordination_id);
-    assert_eq!(group.capability_public_key.len(), 32);
+    assert_eq!(
+        group.capability_public_key.len(),
+        pigeon_core::SIGNING_PUBLIC_KEY_BYTES
+    );
     assert_eq!(group.capability_id.len(), 32);
     assert_eq!(
         group.coordinator_public_key,

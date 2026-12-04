@@ -1,11 +1,10 @@
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 
 use super::{
     GroupInviteIntent, GroupInviteTicket, INTENT_DOMAIN, INTENT_VERSION, MAX_INTENT_BYTES,
 };
 use crate::Error;
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::wire::{check_version, decode_bounded, fixed, proto};
 
 impl GroupInviteIntent {
@@ -13,7 +12,7 @@ impl GroupInviteIntent {
         identity: &impl SecureIdentity,
         ticket: &GroupInviteTicket,
         request_id: [u8; 32],
-        reply_address: [u8; 32],
+        reply_address: SigningPublicKey,
         reply_curve_identity_key: [u8; 32],
         reply_prekey: [u8; 32],
     ) -> Result<Self, Error> {
@@ -46,15 +45,12 @@ impl GroupInviteIntent {
     pub fn verify(&self, ticket: &GroupInviteTicket) -> Result<(), Error> {
         if self.ticket_digest != ticket.digest()
             || self.request_id == [0; 32]
-            || self.reply_address == [0; 32]
             || self.reply_curve_identity_key == [0; 32]
             || self.reply_prekey == [0; 32]
         {
             return Err(Error::InvalidSignature);
         }
-        let key =
-            VerifyingKey::from_bytes(&self.requester_identity).map_err(|_| Error::InvalidKey)?;
-        key.verify_strict(
+        self.requester_identity.verify(
             &intent_transcript(
                 self.ticket_digest,
                 self.requester_identity,
@@ -63,12 +59,11 @@ impl GroupInviteIntent {
                 self.reply_curve_identity_key,
                 self.reply_prekey,
             ),
-            &Signature::from_bytes(&self.signature),
+            &self.signature,
         )
-        .map_err(|_| Error::InvalidSignature)
     }
 
-    pub fn requester_identity(&self) -> [u8; 32] {
+    pub fn requester_identity(&self) -> SigningPublicKey {
         self.requester_identity
     }
 
@@ -80,7 +75,7 @@ impl GroupInviteIntent {
         self.reply_prekey
     }
 
-    pub fn reply_address(&self) -> [u8; 32] {
+    pub fn reply_address(&self) -> SigningPublicKey {
         self.reply_address
     }
 
@@ -115,37 +110,38 @@ impl GroupInviteIntent {
         check_version("group invite intent", wire.version, INTENT_VERSION)?;
         Ok(Self {
             ticket_digest: fixed(&wire.ticket_digest, Error::MalformedBundle)?,
-            requester_identity: fixed(&wire.requester_identity, Error::MalformedBundle)?,
+            requester_identity: SigningPublicKey::from_bytes(&wire.requester_identity)
+                .map_err(|_| Error::MalformedBundle)?,
             request_id: fixed(&wire.request_id, Error::MalformedBundle)?,
-            reply_address: fixed(&wire.reply_address, Error::MalformedBundle)?,
+            reply_address: SigningPublicKey::from_bytes(&wire.reply_address)
+                .map_err(|_| Error::MalformedBundle)?,
             reply_curve_identity_key: fixed(
                 &wire.reply_curve_identity_key,
                 Error::MalformedBundle,
             )?,
             reply_prekey: fixed(&wire.reply_prekey, Error::MalformedBundle)?,
-            signature: wire
-                .signature
-                .try_into()
-                .map_err(|_| Error::InvalidSignature)?,
+            signature: Signature::from_bytes(&wire.signature)?,
         })
     }
 }
 
 fn intent_transcript(
     ticket_digest: [u8; 32],
-    requester_identity: [u8; 32],
+    requester_identity: SigningPublicKey,
     request_id: [u8; 32],
-    reply_address: [u8; 32],
+    reply_address: SigningPublicKey,
     reply_curve_identity_key: [u8; 32],
     reply_prekey: [u8; 32],
 ) -> Vec<u8> {
-    let mut transcript = Vec::with_capacity(INTENT_DOMAIN.len() + 4 + 32 * 6);
+    let mut transcript = Vec::with_capacity(
+        INTENT_DOMAIN.len() + 4 + 32 * 4 + 2 * crate::identity::SIGNING_PUBLIC_KEY_BYTES,
+    );
     transcript.extend_from_slice(INTENT_DOMAIN);
     transcript.extend_from_slice(&INTENT_VERSION.to_be_bytes());
     transcript.extend_from_slice(&ticket_digest);
-    transcript.extend_from_slice(&requester_identity);
+    transcript.extend_from_slice(requester_identity.as_bytes());
     transcript.extend_from_slice(&request_id);
-    transcript.extend_from_slice(&reply_address);
+    transcript.extend_from_slice(reply_address.as_bytes());
     transcript.extend_from_slice(&reply_curve_identity_key);
     transcript.extend_from_slice(&reply_prekey);
     transcript

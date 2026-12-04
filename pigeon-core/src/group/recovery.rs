@@ -1,13 +1,12 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use ed25519_dalek::{Signature, VerifyingKey};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
 use super::{CoordinatorBinding, PigeonGroupPolicy};
 use crate::Error;
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 const RECOVERY_VERSION: u32 = 1;
@@ -41,7 +40,7 @@ pub struct RecoveryProposal {
     receipt_head: [u8; 32],
     replacement_relay_url: String,
     replacement_coordination_id: [u8; 32],
-    replacement_coordinator_public_key: [u8; 32],
+    replacement_coordinator_public_key: SigningPublicKey,
     capability_set_hash: [u8; 32],
 }
 
@@ -55,8 +54,6 @@ impl RecoveryProposal {
     ) -> Result<Self, RecoveryError> {
         let replacement_relay_url = replacement_relay_url.into();
         if replacement.coordination_id == policy.coordination_id()
-            || replacement.public_key == [0; 32]
-            || VerifyingKey::from_bytes(&replacement.public_key).is_err()
             || !valid_relay(&replacement_relay_url)
         {
             return Err(RecoveryError::Malformed);
@@ -195,15 +192,13 @@ impl RecoveryProposal {
                 &decoded.replacement_coordination_id,
                 RecoveryError::Malformed,
             )?,
-            replacement_coordinator_public_key: fixed(
+            replacement_coordinator_public_key: SigningPublicKey::from_bytes(
                 &decoded.replacement_coordinator_public_key,
-                RecoveryError::Malformed,
-            )?,
+            )
+            .map_err(|_| RecoveryError::Malformed)?,
             capability_set_hash: fixed(&decoded.capability_set_hash, RecoveryError::Malformed)?,
         };
-        if proposal.replacement_coordination_id == [0; 32]
-            || VerifyingKey::from_bytes(&proposal.replacement_coordinator_public_key).is_err()
-        {
+        if proposal.replacement_coordination_id == [0; 32] {
             return Err(RecoveryError::Malformed);
         }
         Ok(proposal)
@@ -212,8 +207,8 @@ impl RecoveryProposal {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecoveryEndorsement {
-    signer_identity: [u8; 32],
-    signature: [u8; 64],
+    signer_identity: SigningPublicKey,
+    signature: Signature,
 }
 
 impl RecoveryEndorsement {
@@ -232,7 +227,7 @@ impl RecoveryEndorsement {
         })
     }
 
-    pub fn signer_identity(&self) -> [u8; 32] {
+    pub fn signer_identity(&self) -> SigningPublicKey {
         self.signer_identity
     }
 
@@ -249,12 +244,8 @@ impl RecoveryEndorsement {
         let recovery_key = policy
             .member_recovery_key(self.signer_identity)
             .ok_or(RecoveryError::UnauthorizedSigner)?;
-        VerifyingKey::from_bytes(&recovery_key)
-            .map_err(|_| RecoveryError::InvalidSignature)?
-            .verify_strict(
-                &proposal.signing_transcript(),
-                &Signature::from_bytes(&self.signature),
-            )
+        recovery_key
+            .verify(&proposal.signing_transcript(), &self.signature)
             .map_err(|_| RecoveryError::InvalidSignature)
     }
 
@@ -281,11 +272,9 @@ impl RecoveryEndorsement {
 
     fn from_proto(value: proto::GroupRecoveryEndorsement) -> Result<Self, RecoveryError> {
         Ok(Self {
-            signer_identity: fixed(&value.signer_identity, RecoveryError::Malformed)?,
-            signature: value
-                .signature
-                .as_slice()
-                .try_into()
+            signer_identity: SigningPublicKey::from_bytes(&value.signer_identity)
+                .map_err(|_| RecoveryError::Malformed)?,
+            signature: Signature::from_bytes(&value.signature)
                 .map_err(|_| RecoveryError::Malformed)?,
         })
     }
@@ -393,7 +382,7 @@ pub fn relay_capability_id(
     epoch: u64,
     policy_revision: u64,
     roster_hash: [u8; 32],
-    signing_public_key: [u8; 32],
+    signing_public_key: SigningPublicKey,
 ) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(CAPABILITY_DOMAIN);
@@ -402,7 +391,7 @@ pub fn relay_capability_id(
     hasher.update(epoch.to_be_bytes());
     hasher.update(policy_revision.to_be_bytes());
     hasher.update(roster_hash);
-    hasher.update(signing_public_key);
+    hasher.update(signing_public_key.as_bytes());
     hasher.finalize().into()
 }
 
@@ -428,7 +417,7 @@ fn capability_set_hash(
             roster_hash,
             public_key,
         ));
-        hasher.update(public_key);
+        hasher.update(public_key.as_bytes());
     }
     Ok(hasher.finalize().into())
 }

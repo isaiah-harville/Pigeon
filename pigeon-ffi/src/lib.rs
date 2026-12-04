@@ -138,16 +138,17 @@ pub fn parse_group_invite_ticket(
 #[cfg(test)]
 mod invite_ticket_tests {
     use super::*;
-    use pigeon_core::{GroupId, GroupInviteTicket};
+    use pigeon_core::{GroupId, GroupInviteTicket, SigningKeypair};
 
     #[test]
     fn ffi_parser_exposes_only_valid_public_fields() {
+        let inbox = SigningKeypair::from_seed(&[4; 32]).public_key();
         let ticket = GroupInviteTicket::new(
             GroupId::from_bytes([1; 32]),
             [2; 32],
-            [3; 32],
+            SigningKeypair::from_seed(&[3; 32]).public_key(),
             "wss://relay.example/group".to_owned(),
-            [4; 32],
+            inbox,
             [5; 32],
             [6; 32],
             GroupInviteMode::Private,
@@ -157,7 +158,7 @@ mod invite_ticket_tests {
         let encoded = ticket.encode();
         let parsed = parse_group_invite_ticket(encoded.clone(), 1_700_000_000_000).unwrap();
         assert_eq!(parsed.group_id, vec![1; 32]);
-        assert_eq!(parsed.inbox_address, vec![4; 32]);
+        assert_eq!(parsed.inbox_address, inbox.to_vec());
         assert!(!parsed.public_mode);
         assert!(parse_group_invite_ticket(encoded, 1_800_000_000_000).is_err());
     }

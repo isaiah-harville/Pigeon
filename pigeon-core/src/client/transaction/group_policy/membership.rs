@@ -9,9 +9,11 @@ use crate::group::{
     CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PendingMutation,
     PigeonGroupPolicy, PolicyEvent, PolicyEventKind,
 };
-use crate::identity::{GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity};
+use crate::identity::{
+    GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
+};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{PROTOCOL_VERSION, check_version, fixed, proto};
+use crate::wire::{PROTOCOL_VERSION, check_version, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_apply_group_leave_proposal(
@@ -25,7 +27,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map_err(|_| Error::MalformedBundle)?;
         check_version("group leave proposal", leave.version, PROTOCOL_VERSION)?;
         if leave.group_id.len() != 32
-            || leave.departing_identity.len() != 32
+            || leave.departing_identity.len() != crate::wire::IDENTITY_KEY_BYTES
             || leave.proposal.is_empty()
             || leave.proposal.len() > crate::MAX_MLS_OBJECT_BYTES
         {
@@ -242,7 +244,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let subject = fixed(&change.subject_identity, Error::InvalidKey)?;
+        let subject = SigningPublicKey::from_bytes(&change.subject_identity)?;
         policy.can_invite(actor, subject)?;
         let request = GroupJoinRequest::create_for_owner(
             &self.identity,
@@ -345,11 +347,11 @@ pub(super) fn coordinator_submission(
 
 pub(super) fn action_from_change(
     change: &proto::ChangeGroupPolicy,
-    actor: [u8; 32],
+    actor: SigningPublicKey,
 ) -> Result<GroupAction, Error> {
     let kind =
         proto::GroupPolicyChangeKind::try_from(change.kind).map_err(|_| Error::MalformedBundle)?;
-    let subject = || fixed(&change.subject_identity, Error::InvalidKey);
+    let subject = || SigningPublicKey::from_bytes(&change.subject_identity);
     match kind {
         proto::GroupPolicyChangeKind::MemberRemoved => Ok(GroupAction::Remove {
             actor,

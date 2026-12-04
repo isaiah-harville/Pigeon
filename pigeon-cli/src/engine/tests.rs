@@ -14,7 +14,7 @@ fn deliver(from: &mut Engine, to: &mut Engine) -> Vec<Notice> {
     use base64::Engine as _;
     let mut notices = Vec::new();
     for deposit in from.pending_deposits().unwrap() {
-        assert_eq!(deposit.recipient, to.public_identity());
+        assert_eq!(deposit.recipient, to.mailbox_address());
         let frame = base64::engine::general_purpose::STANDARD
             .decode(&deposit.frame)
             .unwrap();

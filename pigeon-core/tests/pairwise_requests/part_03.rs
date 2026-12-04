@@ -174,7 +174,7 @@ fn confirmed_pair() -> (
 fn remove_and_re_add(
     client: &mut PigeonClient<MemoryStateStore, TestIdentity>,
     peer: &PigeonClient<MemoryStateStore, TestIdentity>,
-    peer_id: [u8; 32],
+    peer_id: SigningPublicKey,
 ) {
     client
         .execute(ClientCommand::remove_pairwise_contact("remove-peer", peer_id).unwrap())

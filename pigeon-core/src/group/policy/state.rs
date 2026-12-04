@@ -1,4 +1,3 @@
-use ed25519_dalek::VerifyingKey;
 use prost::Message;
 use sha2::{Digest, Sha256};
 
@@ -10,16 +9,15 @@ use super::{MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPoli
 use crate::group::{
     CoordinatorBinding, GroupAction, GroupId, PolicyEvent, PolicyEventKind, RecoveryCertificate,
 };
-use crate::identity::GroupMemberKeys;
+use crate::identity::{GroupMemberKeys, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 impl PigeonGroupPolicy {
     pub(crate) fn validate_draft(
-        owner: [u8; 32],
-        mut additional_members: Vec<[u8; 32]>,
+        owner: SigningPublicKey,
+        mut additional_members: Vec<SigningPublicKey>,
         name: &str,
         relay_url: &str,
-        coordinator: CoordinatorBinding,
     ) -> Result<(), PolicyError> {
         additional_members.push(owner);
         additional_members.sort_unstable();
@@ -31,17 +29,12 @@ impl PigeonGroupPolicy {
         }
         validate_name(name)?;
         validate_relay(relay_url)?;
-        if coordinator.public_key == [0; 32]
-            || VerifyingKey::from_bytes(&coordinator.public_key).is_err()
-        {
-            return Err(PolicyError::InvalidRelay);
-        }
         Ok(())
     }
 
     pub fn new(
         group_id: GroupId,
-        owner: [u8; 32],
+        owner: SigningPublicKey,
         member_keys: Vec<GroupMemberKeys>,
         name: impl Into<String>,
         relay_url: impl Into<String>,
@@ -60,7 +53,7 @@ impl PigeonGroupPolicy {
 
     pub(crate) fn new_with_mesh(
         group_id: GroupId,
-        owner: [u8; 32],
+        owner: SigningPublicKey,
         mut member_keys: Vec<GroupMemberKeys>,
         name: impl Into<String>,
         relay_url: impl Into<String>,
@@ -111,7 +104,8 @@ impl PigeonGroupPolicy {
             protocol_version: encoded.protocol_version,
             policy_version: encoded.policy_version,
             group_id: GroupId::from_bytes(fixed(&encoded.group_id, PolicyError::Malformed)?),
-            owner: fixed(&encoded.owner_identity, PolicyError::Malformed)?,
+            owner: SigningPublicKey::from_bytes(&encoded.owner_identity)
+                .map_err(|_| PolicyError::Malformed)?,
             admins: identities(encoded.admin_identities)?,
             members: identities(encoded.member_identities)?,
             member_keys: encoded
@@ -123,7 +117,8 @@ impl PigeonGroupPolicy {
             name: encoded.name,
             relay_url: encoded.relay_url,
             coordination_id: fixed(&encoded.coordination_id, PolicyError::Malformed)?,
-            coordinator_public_key: fixed(&encoded.coordinator_public_key, PolicyError::Malformed)?,
+            coordinator_public_key: SigningPublicKey::from_bytes(&encoded.coordinator_public_key)
+                .map_err(|_| PolicyError::Malformed)?,
             mesh_enabled: encoded.mesh_enabled,
             revision: encoded.revision,
             dissolved: encoded.dissolved,
@@ -144,7 +139,7 @@ impl PigeonGroupPolicy {
         &self.name
     }
 
-    pub fn owner(&self) -> [u8; 32] {
+    pub fn owner(&self) -> SigningPublicKey {
         self.owner
     }
 
@@ -156,7 +151,7 @@ impl PigeonGroupPolicy {
         self.coordination_id
     }
 
-    pub fn coordinator_public_key(&self) -> [u8; 32] {
+    pub fn coordinator_public_key(&self) -> SigningPublicKey {
         self.coordinator_public_key
     }
 
@@ -171,7 +166,7 @@ impl PigeonGroupPolicy {
     pub(crate) fn authenticate_candidate(
         &self,
         candidate: &Self,
-        actor: [u8; 32],
+        actor: SigningPublicKey,
     ) -> Result<PolicyEvent, PolicyError> {
         let added_members = difference(&candidate.members, &self.members);
         let removed_members = difference(&self.members, &candidate.members);
@@ -237,7 +232,7 @@ impl PigeonGroupPolicy {
     pub(crate) fn recover(
         &self,
         candidate: &Self,
-        actor: [u8; 32],
+        actor: SigningPublicKey,
         certificate: &RecoveryCertificate,
     ) -> Result<PolicyEvent, PolicyError> {
         self.validate_invariants()?;
@@ -274,7 +269,7 @@ impl PigeonGroupPolicy {
 
     pub(crate) fn recovered_policy(
         &self,
-        actor: [u8; 32],
+        actor: SigningPublicKey,
         certificate: &RecoveryCertificate,
     ) -> Result<(Self, PolicyEvent), PolicyError> {
         self.require_admin(&actor)?;
@@ -290,7 +285,7 @@ impl PigeonGroupPolicy {
         Ok((candidate, event))
     }
 
-    pub(crate) fn can_leave(&self, actor: [u8; 32]) -> Result<(), PolicyError> {
+    pub(crate) fn can_leave(&self, actor: SigningPublicKey) -> Result<(), PolicyError> {
         let committer = self
             .admins
             .iter()
@@ -301,19 +296,19 @@ impl PigeonGroupPolicy {
             .map(|_| ())
     }
 
-    pub fn members(&self) -> &[[u8; 32]] {
+    pub fn members(&self) -> &[SigningPublicKey] {
         &self.members
     }
 
-    pub fn admins(&self) -> &[[u8; 32]] {
+    pub fn admins(&self) -> &[SigningPublicKey] {
         &self.admins
     }
 
-    pub fn is_admin(&self, identity: [u8; 32]) -> bool {
+    pub fn is_admin(&self, identity: SigningPublicKey) -> bool {
         self.admins.binary_search(&identity).is_ok()
     }
 
-    pub(crate) fn can_endorse_recovery(&self, identity: [u8; 32]) -> bool {
+    pub(crate) fn can_endorse_recovery(&self, identity: SigningPublicKey) -> bool {
         let has_non_owner_admin = self.admins.iter().any(|admin| *admin != self.owner);
         if has_non_owner_admin {
             identity != self.owner && self.is_admin(identity)
@@ -322,14 +317,14 @@ impl PigeonGroupPolicy {
         }
     }
 
-    pub fn member_capability_key(&self, identity: [u8; 32]) -> Option<[u8; 32]> {
+    pub fn member_capability_key(&self, identity: SigningPublicKey) -> Option<SigningPublicKey> {
         self.member_keys
             .binary_search_by_key(&identity, GroupMemberKeys::member_identity)
             .ok()
             .map(|index| self.member_keys[index].capability_public_key())
     }
 
-    pub fn member_recovery_key(&self, identity: [u8; 32]) -> Option<[u8; 32]> {
+    pub fn member_recovery_key(&self, identity: SigningPublicKey) -> Option<SigningPublicKey> {
         self.member_keys
             .binary_search_by_key(&identity, GroupMemberKeys::member_identity)
             .ok()
@@ -345,7 +340,7 @@ impl PigeonGroupPolicy {
         hasher.update(b"pigeon.group.roster.v1");
         hasher.update((self.members.len() as u32).to_be_bytes());
         for member in &self.members {
-            hasher.update(member);
+            hasher.update(member.as_bytes());
         }
         hasher.finalize().into()
     }

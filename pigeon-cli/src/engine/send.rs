@@ -7,7 +7,8 @@ use pigeon_core::wire_proto as proto;
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{
-    new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError, HistoryEntry, Relationship,
+    mailbox_address, new_uuid, now_ms, Contact, Delivery, Deposit, Engine, EngineError,
+    HistoryEntry, Relationship,
 };
 use crate::card;
 
@@ -78,7 +79,10 @@ impl Engine {
             ));
         }
         self.execute_proto(
-            format!("set-pairwise-relationship:{}:contact", contact.identity),
+            format!(
+                "set-pairwise-relationship:{}:contact",
+                hex::encode(mailbox_address(&contact.identity_bytes()))
+            ),
             proto::client_command::Body::SetPairwiseRelationship(proto::SetPairwiseRelationship {
                 identity: contact.identity_bytes().to_vec(),
                 relationship: proto::PairwiseRelationship::Contact as i32,
@@ -128,7 +132,7 @@ impl Engine {
     /// the durable snapshot each time, so a crash or a lost receipt simply
     /// means the item is deposited again (the recipient deduplicates).
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, EngineError> {
-        let me = self.public_identity().to_vec();
+        let me = self.mailbox_address().to_vec();
         Ok(self
             .snapshot()?
             .pending_outbound
@@ -136,7 +140,7 @@ impl Engine {
             .filter(|item| {
                 item.kind == proto::OutboundKind::Pairwise as i32
                     && !item.local_only
-                    && item.destination.len() == 32
+                    && item.destination.len() == pigeon_core::SIGNING_PUBLIC_KEY_BYTES
                     && !item.payload.is_empty()
                     && card::is_valid_relay_url(&item.relay_url)
             })
@@ -144,7 +148,7 @@ impl Engine {
                 let envelope = SessionEnvelope::new(
                     EnvelopeType::Pairwise,
                     me.clone(),
-                    item.destination.clone(),
+                    mailbox_address(&item.destination).to_vec(),
                     item.payload,
                 );
                 // One hop: an addressed relay delivery must not be re-flooded
@@ -153,7 +157,7 @@ impl Engine {
                 Deposit {
                     item_id: item.item_id,
                     relay_url: item.relay_url,
-                    recipient: item.destination.try_into().unwrap(),
+                    recipient: mailbox_address(&item.destination),
                     frame: B64.encode(packet.encode()),
                 }
             })

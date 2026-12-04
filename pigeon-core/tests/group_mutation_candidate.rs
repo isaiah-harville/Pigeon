@@ -26,7 +26,7 @@ fn mutation_candidate_rejects_empty_or_excessive_content_before_crypto() {
     ));
 
     let too_many = wire_proto::GroupMutationCandidate {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         proposals: vec![vec![1]; MAX_PROPOSAL_CANDIDATES + 1],
         commit: vec![2],
         recovery_certificate: Vec::new(),
@@ -41,7 +41,7 @@ fn mutation_candidate_rejects_empty_or_excessive_content_before_crypto() {
 #[test]
 fn mutation_candidate_rejects_unsupported_versions_and_empty_proposals() {
     let unsupported = wire_proto::GroupMutationCandidate {
-        version: 2,
+        version: 1,
         proposals: Vec::new(),
         commit: vec![1],
         recovery_certificate: Vec::new(),
@@ -51,12 +51,12 @@ fn mutation_candidate_rejects_unsupported_versions_and_empty_proposals() {
         GroupMutationCandidate::decode(&unsupported),
         Err(Error::UnsupportedVersion {
             kind: "group mutation candidate",
-            version: 2
+            version: 1
         })
     ));
 
     let empty_proposal = wire_proto::GroupMutationCandidate {
-        version: 1,
+        version: pigeon_core::PROTOCOL_VERSION,
         proposals: vec![Vec::new()],
         commit: vec![1],
         recovery_certificate: Vec::new(),

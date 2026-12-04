@@ -1,4 +1,3 @@
-use ed25519_dalek::{Signer, SigningKey};
 use prost::Message;
 use vodozemac::olm::{Account as OlmAccount, AccountPickle, OlmMessage};
 
@@ -11,7 +10,9 @@ use crate::group::GroupId;
 use crate::identity::group::material::GroupJoinMaterial;
 use crate::identity::group::reply::{GroupInviteReplyStatus, seal_reply};
 use crate::identity::group::request::GroupJoinRequest;
-use crate::identity::{decode_olm_message, encode_olm_message};
+use crate::identity::{
+    Signature, SigningKeypair, SigningPublicKey, decode_olm_message, encode_olm_message,
+};
 use crate::wire::{check_version, decode_bounded, fixed, proto};
 
 impl GroupInviteMaterial {
@@ -27,7 +28,7 @@ impl GroupInviteInbox {
     pub fn create(
         group_id: GroupId,
         coordination_id: [u8; 32],
-        coordinator_public_key: [u8; 32],
+        coordinator_public_key: SigningPublicKey,
         relay_url: String,
         mode: GroupInviteMode,
         expires_at_ms: i64,
@@ -40,10 +41,8 @@ impl GroupInviteInbox {
             .next()
             .ok_or(Error::InvalidKey)?
             .to_bytes();
-        let mut signing_seed = [0; 32];
-        getrandom::getrandom(&mut signing_seed).map_err(|_| Error::Entropy)?;
-        let mailbox_signing_key = SigningKey::from_bytes(&signing_seed);
-        let inbox_address = mailbox_signing_key.verifying_key().to_bytes();
+        let mailbox_signing_key = SigningKeypair::generate()?;
+        let inbox_address = mailbox_signing_key.public_key();
         let ticket = GroupInviteTicket::new(
             group_id,
             coordination_id,
@@ -227,7 +226,7 @@ impl GroupInviteInbox {
                 .iter()
                 .map(|id| id.to_vec())
                 .collect(),
-            mailbox_signing_seed: self.mailbox_signing_key.to_bytes().to_vec(),
+            mailbox_signing_seed: self.mailbox_signing_key.seed().to_vec(),
         }
         .encode_to_vec();
         if encoded.len() > MAX_INBOX_STATE_BYTES {
@@ -264,11 +263,11 @@ impl GroupInviteInbox {
         if olm.curve25519_key().to_bytes() != ticket.inbox_curve_identity_key {
             return Err(Error::InvalidSignature);
         }
-        let mailbox_signing_key = SigningKey::from_bytes(&fixed(
+        let mailbox_signing_key = SigningKeypair::from_seed(&zeroize::Zeroizing::new(fixed(
             &decoded.mailbox_signing_seed,
             Error::MalformedBundle,
-        )?);
-        if mailbox_signing_key.verifying_key().to_bytes() != ticket.inbox_address {
+        )?));
+        if mailbox_signing_key.public_key() != ticket.inbox_address {
             return Err(Error::InvalidSignature);
         }
         Ok(Self {
@@ -281,11 +280,11 @@ impl GroupInviteInbox {
 
     /// Signs the pairwise relay's 32-byte subscription nonce for this invite
     /// mailbox. The private key remains in the sealed inbox state.
-    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<[u8; 64], Error> {
+    pub fn sign_mailbox_challenge(&self, nonce: &[u8]) -> Result<Signature, Error> {
         if nonce.len() != 32 {
             return Err(Error::MalformedBundle);
         }
-        Ok(self.mailbox_signing_key.sign(nonce).to_bytes())
+        Ok(self.mailbox_signing_key.sign(nonce))
     }
 
     pub fn seal_reply(

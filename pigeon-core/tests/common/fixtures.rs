@@ -1,4 +1,7 @@
-use pigeon_core::{ClientCommand, ClientOutput, GroupId, MemoryStateStore, StateStore, wire_proto};
+use pigeon_core::{
+    ClientCommand, ClientOutput, GroupId, MemoryStateStore, SigningPublicKey, StateStore,
+    wire_proto,
+};
 
 use super::{
     COORDINATOR, TestClient, TestIdentity, TestStore, apply_candidate, created_group_id,
@@ -97,7 +100,7 @@ pub fn create_group_with_members<S: StateStore + Default>(
     seeds: [u8; 3],
     command_id: &str,
     name: &str,
-    coordinator: [u8; 32],
+    coordinator: SigningPublicKey,
     mesh_enabled: bool,
 ) -> CreatedGroup<S> {
     let [mut owner, mut bob, mut carol] = group_clients(owner_store, seeds);
@@ -269,7 +272,7 @@ pub fn three_member_group() -> ThreeMemberGroup {
         TestIdentity::new(61).root_public(),
         false,
     );
-    let welcome_for = |member: [u8; 32]| {
+    let welcome_for = |member: SigningPublicKey| {
         outbound(&created)
             .into_iter()
             .find(|item| {

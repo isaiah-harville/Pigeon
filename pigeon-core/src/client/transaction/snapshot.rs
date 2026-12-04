@@ -4,7 +4,7 @@ use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
 use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
-use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity};
+use crate::identity::{IdentityPurpose, PlatformAccount, SecureIdentity, Signature};
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -124,7 +124,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         group_id: crate::GroupId,
         nonce: [u8; 32],
-    ) -> Result<[u8; 64], Error> {
+    ) -> Result<Signature, Error> {
         let stored = self
             .state
             .groups

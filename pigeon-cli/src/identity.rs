@@ -3,29 +3,30 @@
 
 //! The terminal client's long-term identity and its sealed checkpoint store.
 //!
-//! The Ed25519 root key is Pigeon's identity: the safety-number root, the
-//! signer of Olm's Curve25519 identity binding, and the relay mailbox address.
+//! The ML-DSA-65 root key is Pigeon's identity: the safety-number root, the
+//! signer of Olm's Curve25519 identity binding, and the relay mailbox signer.
 //! It lives only inside the passphrase-sealed vault and is handed to
 //! `pigeon-core` through the same `SecureIdentity` boundary the iOS Keychain
 //! implements, so core never sees the seed.
 
 use std::sync::Arc;
 
-use ed25519_dalek::{Signer, SigningKey};
 use pigeon_core::{
-    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, StateStore, StorageError,
+    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
+    SigningPublicKey, StateStore, StorageError,
 };
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::vault::{Vault, VaultError};
 
-const IDENTITY_LABEL: &str = "identity";
+const IDENTITY_LABEL: &str = "identity.mldsa65";
+const CLASSICAL_IDENTITY_LABEL: &str = "identity";
 const CHECKPOINT_LABEL: &str = "checkpoint";
 
 #[derive(Clone)]
 pub struct CliIdentity {
-    key: Arc<SigningKey>,
+    key: Arc<SigningKeypair>,
 }
 
 impl std::fmt::Debug for CliIdentity {
@@ -39,7 +40,8 @@ impl std::fmt::Debug for CliIdentity {
 impl CliIdentity {
     /// Generates a fresh identity and seals it. Never overwrites an existing one.
     pub fn create(vault: &Vault) -> Result<Self, VaultError> {
-        if vault.load(IDENTITY_LABEL)?.is_some() {
+        if vault.load(IDENTITY_LABEL)?.is_some() || vault.load(CLASSICAL_IDENTITY_LABEL)?.is_some()
+        {
             return Err(VaultError::AlreadyExists);
         }
         let mut seed = Zeroizing::new([0u8; 32]);
@@ -48,11 +50,16 @@ impl CliIdentity {
         Ok(Self::from_seed(&seed))
     }
 
-    /// Unseals the identity; this is also the vault's passphrase check.
+    /// Unseals the identity; this is also the vault's passphrase check. A
+    /// vault that holds only a classical Ed25519 identity is refused, never
+    /// reinterpreted.
     pub fn load(vault: &Vault) -> Result<Self, VaultError> {
-        let seed = vault
-            .load(IDENTITY_LABEL)?
-            .ok_or(VaultError::NotInitialized)?;
+        let Some(seed) = vault.load(IDENTITY_LABEL)? else {
+            return Err(match vault.load(CLASSICAL_IDENTITY_LABEL)? {
+                Some(_) => VaultError::ClassicalIdentity,
+                None => VaultError::NotInitialized,
+            });
+        };
         let seed: Zeroizing<[u8; 32]> = Zeroizing::new(
             seed.as_slice()
                 .try_into()
@@ -63,16 +70,16 @@ impl CliIdentity {
 
     fn from_seed(seed: &[u8; 32]) -> Self {
         Self {
-            key: Arc::new(SigningKey::from_bytes(seed)),
+            key: Arc::new(SigningKeypair::from_seed(seed)),
         }
     }
 
-    pub fn public(&self) -> [u8; 32] {
-        self.key.verifying_key().to_bytes()
+    pub fn public(&self) -> SigningPublicKey {
+        self.key.public_key()
     }
 
-    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.key.sign(message).to_bytes()
+    pub fn sign(&self, message: &[u8]) -> Signature {
+        self.key.sign(message)
     }
 }
 
@@ -80,18 +87,29 @@ impl CliIdentity {
 /// `CoreIdentityProvider`. MLS and group-scoped keys are not provisioned: the
 /// terminal client does direct messaging only, so group operations fail closed.
 impl SecureIdentity for CliIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
+    fn ensure_public_key(
+        &self,
+        purpose: IdentityPurpose,
+    ) -> Result<SigningPublicKey, IdentityError> {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(self.public()),
             _ => Err(IdentityError::Unavailable),
         }
     }
 
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
         match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => Ok(CliIdentity::sign(self, message)),
             _ => Err(IdentityError::Unavailable),
         }
+    }
+
+    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
+        Err(IdentityError::Unavailable)
+    }
+
+    fn sign_mls(&self, _message: &[u8]) -> Result<[u8; 64], IdentityError> {
+        Err(IdentityError::Unavailable)
     }
 }
 
@@ -174,6 +192,21 @@ mod tests {
         };
         let vault = Vault::open(dir.path(), "pw").unwrap();
         assert_eq!(CliIdentity::load(&vault).unwrap().public(), public);
+    }
+
+    #[test]
+    fn classical_identity_vault_is_refused_not_reinterpreted() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
+        vault.store(CLASSICAL_IDENTITY_LABEL, &[7; 32]).unwrap();
+        assert!(matches!(
+            CliIdentity::load(&vault),
+            Err(VaultError::ClassicalIdentity)
+        ));
+        assert!(matches!(
+            CliIdentity::create(&vault),
+            Err(VaultError::AlreadyExists)
+        ));
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use pigeon_core::{
     ClientCommand, GroupId, IdentityError, IdentityPurpose, PigeonClient, SealedCheckpoint,
-    SecureIdentity, StateStore, StorageError,
+    SecureIdentity, Signature, SigningPublicKey, StateStore, StorageError,
 };
 
 use crate::PigeonError;
@@ -62,7 +62,9 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for PlatformError {
 }
 
 /// Platform-backed public-key lookup and signing. Private key material never
-/// crosses into Rust or out through this interface.
+/// crosses into Rust or out through this interface. `Mls` keys are Ed25519
+/// (32-byte key, 64-byte signature); every other purpose is ML-DSA-65 (1,952-byte
+/// key, 3,309-byte signature, empty context).
 #[uniffi::export(with_foreign)]
 pub trait PlatformIdentity: Send + Sync + Debug {
     fn ensure_public_key(&self, purpose: IdentityPurposeRequest) -> Result<Vec<u8>, PlatformError>;
@@ -87,17 +89,36 @@ struct ForeignIdentity {
 }
 
 impl SecureIdentity for ForeignIdentity {
-    fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-        self.platform
+    fn ensure_public_key(
+        &self,
+        purpose: IdentityPurpose,
+    ) -> Result<SigningPublicKey, IdentityError> {
+        let key = self
+            .platform
             .ensure_public_key(purpose_request(purpose))
+            .map_err(|_| IdentityError::Unavailable)?;
+        SigningPublicKey::from_bytes(&key).map_err(|_| IdentityError::Unavailable)
+    }
+
+    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<Signature, IdentityError> {
+        let signature = self
+            .platform
+            .sign(purpose_request(purpose), message.to_vec())
+            .map_err(|_| IdentityError::SigningFailed)?;
+        Signature::from_bytes(&signature).map_err(|_| IdentityError::SigningFailed)
+    }
+
+    fn ensure_mls_public_key(&self) -> Result<[u8; 32], IdentityError> {
+        self.platform
+            .ensure_public_key(mls_request())
             .map_err(|_| IdentityError::Unavailable)?
             .try_into()
             .map_err(|_| IdentityError::Unavailable)
     }
 
-    fn sign(&self, purpose: IdentityPurpose, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+    fn sign_mls(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
         self.platform
-            .sign(purpose_request(purpose), message.to_vec())
+            .sign(mls_request(), message.to_vec())
             .map_err(|_| IdentityError::SigningFailed)?
             .try_into()
             .map_err(|_| IdentityError::SigningFailed)
@@ -206,10 +227,16 @@ impl FfiClient {
     }
 }
 
+fn mls_request() -> IdentityPurposeRequest {
+    IdentityPurposeRequest {
+        kind: IdentityPurposeKind::Mls,
+        group_id: Vec::new(),
+    }
+}
+
 fn purpose_request(purpose: IdentityPurpose) -> IdentityPurposeRequest {
     let (kind, group_id) = match purpose {
         IdentityPurpose::Root => (IdentityPurposeKind::Root, Vec::new()),
-        IdentityPurpose::Mls => (IdentityPurposeKind::Mls, Vec::new()),
         IdentityPurpose::Relay => (IdentityPurposeKind::Relay, Vec::new()),
         IdentityPurpose::GroupCapability(group_id) => {
             (IdentityPurposeKind::GroupCapability, group_id.to_vec())

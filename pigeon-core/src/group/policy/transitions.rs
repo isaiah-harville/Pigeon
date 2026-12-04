@@ -1,4 +1,3 @@
-use ed25519_dalek::VerifyingKey;
 use unicode_general_category::{GeneralCategory, get_general_category};
 use unicode_normalization::UnicodeNormalization;
 
@@ -7,15 +6,15 @@ use super::{
     RelayCapabilityDelta,
 };
 use crate::group::{GroupAction, PolicyEvent, PolicyEventKind};
-use crate::identity::GroupMemberKeys;
-use crate::wire::{MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, fixed, proto};
+use crate::identity::{GroupMemberKeys, SigningPublicKey};
+use crate::wire::{MAX_GROUP_MEMBERS, MAX_GROUP_NAME_BYTES, MAX_GROUP_NAME_SCALARS, proto};
 
 impl PigeonGroupPolicy {
     pub(crate) fn relay_capability_delta(
         &self,
         next: &Self,
         event: &PolicyEvent,
-    ) -> Result<Option<(RelayCapabilityDelta, [u8; 32])>, PolicyError> {
+    ) -> Result<Option<(RelayCapabilityDelta, SigningPublicKey)>, PolicyError> {
         if self.group_id != next.group_id
             || self.coordination_id != next.coordination_id
             || event.revision != next.revision
@@ -104,14 +103,14 @@ impl PigeonGroupPolicy {
         }
     }
 
-    pub(crate) fn can_invite(&self, actor: [u8; 32], subject: [u8; 32]) -> Result<(), PolicyError> {
+    pub(crate) fn can_invite(
+        &self,
+        actor: SigningPublicKey,
+        subject: SigningPublicKey,
+    ) -> Result<(), PolicyError> {
         self.validate_invariants()?;
         self.require_admin(&actor)?;
-        if self.dissolved
-            || self.members.len() >= MAX_GROUP_MEMBERS
-            || self.has_member(&subject)
-            || VerifyingKey::from_bytes(&subject).is_err()
-        {
+        if self.dissolved || self.members.len() >= MAX_GROUP_MEMBERS || self.has_member(&subject) {
             return Err(PolicyError::InvalidRoster);
         }
         Ok(())
@@ -187,31 +186,26 @@ impl PigeonGroupPolicy {
         }
         validate_name(&self.name)?;
         validate_relay(&self.relay_url)?;
-        if self.coordinator_public_key == [0; 32]
-            || VerifyingKey::from_bytes(&self.coordinator_public_key).is_err()
-        {
-            return Err(PolicyError::InvalidRelay);
-        }
         Ok(())
     }
 
-    fn require_owner(&self, actor: &[u8; 32]) -> Result<(), PolicyError> {
+    fn require_owner(&self, actor: &SigningPublicKey) -> Result<(), PolicyError> {
         (actor == &self.owner)
             .then_some(())
             .ok_or(PolicyError::Unauthorized)
     }
 
-    pub(super) fn require_admin(&self, actor: &[u8; 32]) -> Result<(), PolicyError> {
+    pub(super) fn require_admin(&self, actor: &SigningPublicKey) -> Result<(), PolicyError> {
         self.has_admin(actor)
             .then_some(())
             .ok_or(PolicyError::Unauthorized)
     }
 
-    fn has_member(&self, identity: &[u8; 32]) -> bool {
+    fn has_member(&self, identity: &SigningPublicKey) -> bool {
         self.members.binary_search(identity).is_ok()
     }
 
-    fn has_admin(&self, identity: &[u8; 32]) -> bool {
+    fn has_admin(&self, identity: &SigningPublicKey) -> bool {
         self.admins.binary_search(identity).is_ok()
     }
 }
@@ -391,38 +385,41 @@ pub(super) fn validate_relay(relay: &str) -> Result<(), PolicyError> {
     }
 }
 
-pub(super) fn is_sorted_unique(identities: &[[u8; 32]]) -> bool {
+pub(super) fn is_sorted_unique(identities: &[SigningPublicKey]) -> bool {
     identities.windows(2).all(|pair| pair[0] < pair[1])
 }
 
-fn remove_identity(identities: &mut Vec<[u8; 32]>, identity: &[u8; 32]) {
+fn remove_identity(identities: &mut Vec<SigningPublicKey>, identity: &SigningPublicKey) {
     if let Ok(index) = identities.binary_search(identity) {
         identities.remove(index);
     }
 }
 
-fn remove_member_keys(keys: &mut Vec<GroupMemberKeys>, identity: &[u8; 32]) {
+fn remove_member_keys(keys: &mut Vec<GroupMemberKeys>, identity: &SigningPublicKey) {
     if let Ok(index) = keys.binary_search_by_key(identity, GroupMemberKeys::member_identity) {
         keys.remove(index);
     }
 }
 
-fn is_unique_keys(keys: impl Iterator<Item = [u8; 32]>) -> bool {
+fn is_unique_keys(keys: impl Iterator<Item = SigningPublicKey>) -> bool {
     let mut keys = keys.collect::<Vec<_>>();
     keys.sort_unstable();
     is_sorted_unique(&keys)
 }
 
-pub(super) fn difference(left: &[[u8; 32]], right: &[[u8; 32]]) -> Vec<[u8; 32]> {
+pub(super) fn difference(
+    left: &[SigningPublicKey],
+    right: &[SigningPublicKey],
+) -> Vec<SigningPublicKey> {
     left.iter()
         .filter(|identity| right.binary_search(identity).is_err())
         .copied()
         .collect()
 }
 
-pub(super) fn identities(values: Vec<Vec<u8>>) -> Result<Vec<[u8; 32]>, PolicyError> {
+pub(super) fn identities(values: Vec<Vec<u8>>) -> Result<Vec<SigningPublicKey>, PolicyError> {
     values
         .into_iter()
-        .map(|value| fixed(&value, PolicyError::Malformed))
+        .map(|value| SigningPublicKey::from_bytes(&value).map_err(|_| PolicyError::Malformed))
         .collect()
 }

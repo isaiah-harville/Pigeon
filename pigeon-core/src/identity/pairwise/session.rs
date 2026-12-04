@@ -3,7 +3,7 @@
 //!
 //! The wrapper's job is to enforce Pigeon's identity binding at establishment —
 //! a session is never handed back unless the peer's [`IdentityBundle`] (and, for
-//! the initiator, the [`PrekeyBundle`]) verified under the peer's Ed25519
+//! the initiator, the [`PrekeyBundle`]) verified under the peer's ML-DSA-65
 //! identity key. After that, [`Session::encrypt`]/[`Session::decrypt`] are
 //! straight Olm: the Double Ratchet, forward secrecy, post-compromise security,
 //! and out-of-order / skipped-message handling all come from vodozemac.
@@ -12,6 +12,7 @@ use vodozemac::olm::{OlmMessage, Session as OlmSession, SessionConfig, SessionPi
 
 use crate::error::Error;
 use crate::identity::root::IdentityBundle;
+use crate::identity::signing::SigningPublicKey;
 
 use super::account::{Account, PlatformAccount};
 use super::prekey::PrekeyBundle;
@@ -31,10 +32,10 @@ pub struct Initiation {
 /// An established pairwise session.
 pub struct Session {
     olm: OlmSession,
-    /// The peer's Ed25519 identity key, captured from the bundle the local side
+    /// The peer's ML-DSA-65 identity key, captured from the bundle the local side
     /// verified out of band. The host app compares this against the contact's
     /// safety number — the same role the Swift `remoteStaticKey` played.
-    remote_identity_key: [u8; 32],
+    remote_identity_key: SigningPublicKey,
 }
 
 /// Ratchet state owned by the high-level client. It accepts root-identity
@@ -42,7 +43,7 @@ pub struct Session {
 /// private to `pigeon-core`.
 pub(crate) struct PlatformSession {
     olm: OlmSession,
-    remote_identity_key: [u8; 32],
+    remote_identity_key: SigningPublicKey,
 }
 
 impl PlatformSession {
@@ -106,7 +107,10 @@ impl PlatformSession {
         serde_json::to_vec(&self.olm.pickle()).map_err(|_| Error::Serialization)
     }
 
-    pub(crate) fn import(state: &[u8], remote_identity_key: [u8; 32]) -> Result<Self, Error> {
+    pub(crate) fn import(
+        state: &[u8],
+        remote_identity_key: SigningPublicKey,
+    ) -> Result<Self, Error> {
         let pickle: SessionPickle =
             serde_json::from_slice(state).map_err(|_| Error::Serialization)?;
         Ok(Self {
@@ -115,7 +119,7 @@ impl PlatformSession {
         })
     }
 
-    pub(crate) fn remote_identity_key(&self) -> [u8; 32] {
+    pub(crate) fn remote_identity_key(&self) -> SigningPublicKey {
         self.remote_identity_key
     }
 
@@ -219,8 +223,8 @@ impl Session {
         Ok(self.olm.decrypt(message)?)
     }
 
-    /// The peer's Ed25519 identity key, verified out of band at establishment.
-    pub fn remote_identity_key(&self) -> [u8; 32] {
+    /// The peer's ML-DSA-65 identity key, verified out of band at establishment.
+    pub fn remote_identity_key(&self) -> SigningPublicKey {
         self.remote_identity_key
     }
 
@@ -228,7 +232,7 @@ impl Session {
     /// the session — and thus the conversation's forward-secret state — survives
     /// app relaunch instead of forcing a fresh handshake every cold start.
     ///
-    /// The peer's Ed25519 identity key is **not** in this state (Olm only knows
+    /// The peer's ML-DSA-65 identity key is **not** in this state (Olm only knows
     /// the Curve25519 keys); persist it alongside and pass it back to
     /// [`Session::import_state`]. The host app already holds it as the contact id.
     pub fn export_state(&self) -> Result<Vec<u8>, Error> {
@@ -236,10 +240,13 @@ impl Session {
     }
 
     /// Restores a session from persisted opaque state plus the peer's
-    /// Ed25519 identity key (the contact id the host app keyed the session by).
+    /// ML-DSA-65 identity key (the contact id the host app keyed the session by).
     /// The binding was verified when the session was first established; restoring
     /// re-attaches that already-verified identity to the ratchet state.
-    pub fn import_state(state: &[u8], remote_identity_key: [u8; 32]) -> Result<Self, Error> {
+    pub fn import_state(
+        state: &[u8],
+        remote_identity_key: SigningPublicKey,
+    ) -> Result<Self, Error> {
         let pickle: SessionPickle =
             serde_json::from_slice(state).map_err(|_| Error::Serialization)?;
         Ok(Self {
@@ -256,34 +263,14 @@ impl Session {
 
 #[cfg(test)]
 mod platform_session_tests {
-    use ed25519_dalek::{Signer, SigningKey};
-
     use super::PlatformSession;
     use crate::identity::pairwise::PlatformAccount;
-    use crate::identity::{IdentityError, IdentityPurpose, SecureIdentity};
-
-    struct TestIdentity(SigningKey);
-
-    impl SecureIdentity for TestIdentity {
-        fn ensure_public_key(&self, purpose: IdentityPurpose) -> Result<[u8; 32], IdentityError> {
-            assert_eq!(purpose, IdentityPurpose::Root);
-            Ok(self.0.verifying_key().to_bytes())
-        }
-
-        fn sign(
-            &self,
-            purpose: IdentityPurpose,
-            message: &[u8],
-        ) -> Result<[u8; 64], IdentityError> {
-            assert_eq!(purpose, IdentityPurpose::Root);
-            Ok(self.0.sign(message).to_bytes())
-        }
-    }
+    use crate::identity::test_identity::RootOnlyIdentity;
 
     #[test]
     fn platform_sessions_establish_without_exporting_identity_seeds() {
-        let alice_identity = TestIdentity(SigningKey::from_bytes(&[1; 32]));
-        let bob_identity = TestIdentity(SigningKey::from_bytes(&[2; 32]));
+        let alice_identity = RootOnlyIdentity::from_seed(1);
+        let bob_identity = RootOnlyIdentity::from_seed(2);
         let alice = PlatformAccount::new();
         let mut bob = PlatformAccount::new();
         let bob_prekey = bob.signed_prekey_bundle(&bob_identity).unwrap();
@@ -306,8 +293,8 @@ mod platform_session_tests {
 
     #[test]
     fn platform_session_state_round_trip_keeps_ratcheting() {
-        let alice_identity = TestIdentity(SigningKey::from_bytes(&[3; 32]));
-        let bob_identity = TestIdentity(SigningKey::from_bytes(&[4; 32]));
+        let alice_identity = RootOnlyIdentity::from_seed(3);
+        let bob_identity = RootOnlyIdentity::from_seed(4);
         let alice = PlatformAccount::new();
         let mut bob = PlatformAccount::new();
         let bob_prekey = bob.signed_prekey_bundle(&bob_identity).unwrap();

@@ -1,11 +1,12 @@
 use super::ClientCommand;
 use crate::Error;
+use crate::identity::SigningPublicKey;
 use crate::wire::{self, PROTOCOL_VERSION, proto};
 
 impl ClientCommand {
     pub fn send_direct_text(
         command_id: impl Into<String>,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
         text: impl Into<String>,
         reply_snippet: impl Into<String>,
         sender_timestamp_ms: i64,
@@ -30,7 +31,7 @@ impl ClientCommand {
 
     pub fn send_direct_acknowledgement(
         command_id: impl Into<String>,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
         message_id: impl Into<String>,
     ) -> Result<Self, Error> {
         let command_id = command_id.into();
@@ -51,7 +52,7 @@ impl ClientCommand {
 
     pub fn send_direct_contact_acceptance(
         command_id: impl Into<String>,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
     ) -> Result<Self, Error> {
         let command_id = command_id.into();
         Self::send_direct_application(
@@ -69,7 +70,7 @@ impl ClientCommand {
 
     pub fn send_direct_message_request(
         command_id: impl Into<String>,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
         text: impl Into<String>,
         sender_timestamp_ms: i64,
         sender_contact_card: Vec<u8>,
@@ -94,7 +95,7 @@ impl ClientCommand {
 
     fn send_direct_application(
         command_id: String,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
         application: proto::DirectApplication,
         sender_contact_card: Vec<u8>,
     ) -> Result<Self, Error> {
@@ -133,7 +134,7 @@ impl ClientCommand {
         command_id: impl Into<String>,
         account_state: Vec<u8>,
         fallback_key: [u8; 32],
-        sessions: Vec<([u8; 32], Vec<u8>)>,
+        sessions: Vec<(SigningPublicKey, Vec<u8>)>,
     ) -> Result<Self, Error> {
         let inner = proto::ClientCommand {
             version: PROTOCOL_VERSION,
@@ -193,7 +194,7 @@ impl ClientCommand {
 
     pub fn set_pairwise_relationship(
         command_id: impl Into<String>,
-        identity: [u8; 32],
+        identity: SigningPublicKey,
         relationship: proto::PairwiseRelationship,
     ) -> Result<Self, Error> {
         let inner = proto::ClientCommand {
@@ -212,7 +213,7 @@ impl ClientCommand {
 
     pub fn remove_pairwise_contact(
         command_id: impl Into<String>,
-        identity: [u8; 32],
+        identity: SigningPublicKey,
     ) -> Result<Self, Error> {
         let inner = proto::ClientCommand {
             version: PROTOCOL_VERSION,
@@ -229,7 +230,7 @@ impl ClientCommand {
 
     pub fn send_pairwise_control(
         command_id: impl Into<String>,
-        recipient_identity: [u8; 32],
+        recipient_identity: SigningPublicKey,
         content_kind: proto::OutboundKind,
         payload: Vec<u8>,
     ) -> Result<Self, Error> {

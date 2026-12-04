@@ -238,7 +238,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             } => {
                 let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-                if recipient.is_some_and(|recipient| recipient != local_identity) {
+                if recipient
+                    .as_deref()
+                    .is_some_and(|recipient| *recipient != local_identity)
+                {
                     return Ok(());
                 }
                 let control = proto::ApplyInbound {
@@ -255,7 +258,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         self.stage_apply_group_recovery_proposal(
                             command_id,
                             received.group_id(),
-                            &received.sender_identity(),
+                            received.sender_identity(),
                             &control,
                             candidate,
                             output,
@@ -265,7 +268,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         self.stage_apply_group_recovery_endorsement(
                             command_id,
                             received.group_id(),
-                            &received.sender_identity(),
+                            received.sender_identity(),
                             &control,
                             candidate,
                             output,

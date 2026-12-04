@@ -216,7 +216,7 @@ fn acknowledgement_batches_are_bounded() {
     use pigeon_core::{AcknowledgedMessage, GroupApplication, GroupMessageId};
     assert!(GroupApplication::acknowledgements(Vec::new()).is_err());
     let one = AcknowledgedMessage {
-        original_sender: [1; 32],
+        original_sender: common::public_key(1),
         message_id: GroupMessageId::from_bytes([2; 16]),
     };
     assert!(
