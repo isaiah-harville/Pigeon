@@ -7,12 +7,14 @@ use rusqlite::{params, Connection};
 
 use super::{from_sql, migrate, open, to_sql, DurableError};
 
-const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
-const MAILBOX_SCHEMA_VERSION: i64 = 1;
+pub(super) const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
+/// Version 2 is the post-quantum cutover (see `cutover`): addresses are
+/// SHA-256 digests of ML-DSA-65 keys.
+pub(super) const MAILBOX_SCHEMA_VERSION: i64 = 2;
 
 // `seq` preserves deposit order across restarts; envelope ids are only unique,
 // not ordered, once the id counter has been reseeded.
-const MAILBOX_SCHEMA: &str = "
+pub(super) const MAILBOX_SCHEMA: &str = "
     CREATE TABLE envelopes (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
         mailbox TEXT NOT NULL,

@@ -3,7 +3,6 @@
 
 use std::sync::atomic::Ordering;
 
-use axum::extract::ws::WebSocket;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use rand::RngCore;
@@ -25,9 +24,9 @@ use crate::group::protocol::{
 use crate::group::store::{GroupCapability, StoreError};
 use crate::group::{RegistrationAttempts, Subscriber};
 use crate::push;
-use crate::socket::Socket;
+use crate::socket::{Socket, Upgraded};
 
-pub(super) async fn handle_socket(socket: WebSocket, state: ConnectionState) {
+pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
     let mut negotiated = false;
@@ -375,11 +374,11 @@ pub(super) async fn handle_socket(socket: WebSocket, state: ConnectionState) {
                 }
             }
             GroupClientMsg::CoordinatorKey => {
-                let public_key = state.coordinator.store.lock().unwrap().verifying_key();
+                let public_key = state.coordinator.store.lock().unwrap().public_key();
                 reply(
                     &tx,
                     GroupServerMsg::CoordinatorKey {
-                        public_key: hex::encode(public_key.to_bytes()),
+                        public_key: hex::encode(public_key.as_bytes()),
                     },
                 );
             }

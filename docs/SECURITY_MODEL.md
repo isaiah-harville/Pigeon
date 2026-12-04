@@ -337,7 +337,7 @@ post-removal epoch keys.
 
 Each group selects one relay deployment. Its group endpoint provides both the
 opaque ciphertext mailbox and a coordinator that serializes concurrent MLS
-commits. Coordinator receipts are Ed25519-signed and bound into the group policy.
+commits. Coordinator receipts are ML-DSA-65-signed and bound into the group policy.
 The coordinator is untrusted for confidentiality and authorization: clients
 validate receipts, MLS commits, and policy transitions. A malicious coordinator
 can delay, drop, replay, or withhold progress, but should not be able to forge a
@@ -425,8 +425,8 @@ untrusted federated transport, not as part of the security boundary.
 Pigeon keeps the trust cost minimal:
 
 - The relay is a **zero-knowledge mailbox**: clients connect *outbound* (e.g.
-  WebSocket), upload ciphertext **addressed by recipient public key**, and the
-  relay stores-and-forwards it. It is just another `Transport` carrying the same
+  WebSocket), upload ciphertext **addressed by a digest of the recipient's public
+  key**, and the relay stores-and-forwards it. It is just another `Transport` carrying the same
   ratchet ciphertext — **it cannot read messages**, and confidentiality,
   authentication, integrity, forward secrecy, and the safety-number trust check
   are all unchanged and enforced end-to-end below it.
@@ -445,8 +445,19 @@ Pigeon keeps the trust cost minimal:
   affect trust, which live in the signed bundle and the ratchet. Reading a
   mailbox still requires proving ownership of its key (a signed challenge), so a
   relay cannot hand your mailbox to anyone else.
+- **Mailbox addresses are key digests.** A pairwise or invite mailbox address is
+  `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
+  relay and mesh addressing keep their size while keys grow to 1,952 bytes. To
+  read a mailbox, a client answers the relay's random nonce with the full public
+  key and an ML-DSA-65 signature over the nonce. The relay checks that the key
+  hashes to the address before it verifies the signature, in one function. A
+  depositor needs only the address, so the relay learns a mailbox's public key
+  only from its owner. Every relay check (mailbox ownership, group capability
+  registration and challenge, coordinator receipts) is ML-DSA-65; a 32-byte
+  Ed25519 key is rejected as malformed. A relay upgraded from the Ed25519 release
+  deletes the state an Ed25519 key bound on first start and logs only counts.
 - **What the relay can see is metadata**, not content: client IP/endpoints,
-  timing, message sizes, and that *some* sender is delivering to recipient key X.
+  timing, message sizes, and that *some* sender is delivering to mailbox address X.
   Mitigations (sealed-sender addressing, padding, and routing over **Tor** to hide
   IPs) are planned, not yet implemented.
 - Pairwise envelopes are journaled to local SQLite before the relay replies

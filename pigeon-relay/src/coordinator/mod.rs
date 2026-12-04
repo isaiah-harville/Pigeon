@@ -3,12 +3,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use ed25519_dalek::SigningKey;
-
 pub(crate) mod protocol;
 pub(crate) mod store;
 
 use crate::durable::{CoordinatorJournal, DurableError};
+use crate::signing::SigningKey;
 use store::{Config, Store};
 
 #[derive(Clone)]

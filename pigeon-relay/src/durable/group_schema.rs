@@ -3,7 +3,9 @@
 
 //! The group database schema and the upgrades that bring older databases to it.
 
-pub(super) const GROUP_SCHEMA_VERSION: i64 = 5;
+/// Version 6 is the post-quantum cutover (see `cutover`): the tables are
+/// unchanged, but every capability and controller key is ML-DSA-65.
+pub(super) const GROUP_SCHEMA_VERSION: i64 = 6;
 
 pub(super) const GROUP_SCHEMA: &str = "
     CREATE TABLE groups (
@@ -81,7 +83,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::GROUP_SCHEMA;
-    use crate::durable::{GroupJournal, GROUP_DATABASE};
+    use crate::durable::group::upgrade_legacy_group_schema;
+    use crate::durable::GROUP_DATABASE;
 
     #[test]
     fn legacy_group_migration_preserves_existing_authorization() {
@@ -107,8 +110,8 @@ mod tests {
         connection.pragma_update(None, "user_version", 1).unwrap();
         drop(connection);
 
-        GroupJournal::open(directory.path()).unwrap();
-        let connection = Connection::open(&path).unwrap();
+        let mut connection = Connection::open(&path).unwrap();
+        upgrade_legacy_group_schema(&mut connection).unwrap();
         let (registered_at, coordinator_active, last_activity_at, inactive): (i64, bool, i64, bool) = connection
             .query_row(
                 "SELECT registered_at, coordinator_active, last_activity_at, inactive FROM groups WHERE coordination_id = ?1",

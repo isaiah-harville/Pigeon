@@ -3,14 +3,14 @@
 
 use std::collections::HashSet;
 
-use super::{Config, Store, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES};
+use super::{Config, Store, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES};
 use crate::durable::{fail_stop, DurableError, GroupRecord};
 
 impl Store {
     pub fn reader_keys(
         &self,
         coordination_id: &[u8; GROUP_ID_BYTES],
-    ) -> Vec<[u8; CAPABILITY_KEY_BYTES]> {
+    ) -> Vec<[u8; CAPABILITY_ID_BYTES]> {
         self.groups
             .get(coordination_id)
             .map(|group| {

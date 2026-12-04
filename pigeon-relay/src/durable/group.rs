@@ -7,14 +7,15 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use super::coordinator::COORDINATOR_DATABASE;
 use super::group_schema::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, GROUP_UPGRADES};
-use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+use super::{fixed, from_sql, migrate, open, public_key, to_sql, DurableError};
+use crate::signing::PublicKey;
 
 pub const GROUP_DATABASE: &str = "groups.sqlite3";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapabilityRecord {
     pub capability_id: [u8; 32],
-    pub public_key: [u8; 32],
+    pub public_key: PublicKey,
     pub can_append: bool,
     pub can_read: bool,
     pub can_control: bool,
@@ -31,7 +32,7 @@ pub struct EntryRecord {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GroupRecord {
     pub coordination_id: [u8; 32],
-    pub permanent_controller_public_key: [u8; 32],
+    pub permanent_controller_public_key: PublicKey,
     pub authorization_generation: u64,
     pub next_sequence: u64,
     pub revoked_at: Option<u64>,
@@ -43,7 +44,7 @@ pub struct GroupRecord {
 }
 
 pub struct GroupAuthorization<'a> {
-    pub permanent_controller_public_key: [u8; 32],
+    pub permanent_controller_public_key: PublicKey,
     pub authorization_generation: u64,
     pub next_sequence: u64,
     pub revoked_at: Option<u64>,
@@ -62,7 +63,7 @@ const GROUP_COLUMNS: &str = "coordination_id, permanent_controller_public_key, \
 fn group_from_row(row: &Row<'_>) -> Result<GroupRecord, DurableError> {
     Ok(GroupRecord {
         coordination_id: fixed(row.get(0)?, "group id")?,
-        permanent_controller_public_key: fixed(row.get(1)?, "controller key")?,
+        permanent_controller_public_key: public_key(row.get(1)?, "controller key")?,
         authorization_generation: from_sql(row.get(2)?),
         next_sequence: from_sql(row.get(3)?),
         revoked_at: row.get::<_, Option<i64>>(4)?.map(from_sql),
@@ -81,15 +82,7 @@ pub struct GroupJournal {
 impl GroupJournal {
     pub fn open(dir: &Path) -> Result<Self, DurableError> {
         let mut connection = open(&dir.join(GROUP_DATABASE))?;
-        for (from_version, upgrade) in GROUP_UPGRADES {
-            let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if version == *from_version {
-                let transaction = connection.transaction()?;
-                transaction.execute_batch(upgrade)?;
-                transaction.pragma_update(None, "user_version", from_version + 1)?;
-                transaction.commit()?;
-            }
-        }
+        upgrade_legacy_group_schema(&mut connection)?;
         migrate(&mut connection, GROUP_SCHEMA, GROUP_SCHEMA_VERSION)?;
         Ok(Self { connection })
     }
@@ -125,7 +118,7 @@ impl GroupJournal {
         while let Some(row) = rows.next()? {
             group.capabilities.push(CapabilityRecord {
                 capability_id: fixed(row.get(0)?, "capability id")?,
-                public_key: fixed(row.get(1)?, "capability key")?,
+                public_key: public_key(row.get(1)?, "capability key")?,
                 can_append: row.get(2)?,
                 can_read: row.get(3)?,
                 can_control: row.get(4)?,
@@ -174,7 +167,7 @@ impl GroupJournal {
         &self,
         coordination_id: &[u8; 32],
         capability_id: &[u8; 32],
-    ) -> Result<Option<[u8; 32]>, DurableError> {
+    ) -> Result<Option<PublicKey>, DurableError> {
         let key: Option<Vec<u8>> = self
             .connection
             .query_row(
@@ -185,7 +178,7 @@ impl GroupJournal {
                 |row| row.get(0),
             )
             .optional()?;
-        key.map(|bytes| fixed(bytes, "inactive capability key"))
+        key.map(|bytes| public_key(bytes, "inactive capability key"))
             .transpose()
     }
 
@@ -257,7 +250,7 @@ impl GroupJournal {
     pub fn retired_controller(
         &self,
         coordination_id: &[u8; 32],
-    ) -> Result<Option<([u8; 32], bool)>, DurableError> {
+    ) -> Result<Option<(PublicKey, bool)>, DurableError> {
         let stored: Option<(Vec<u8>, bool)> = self
             .connection
             .query_row(
@@ -268,7 +261,7 @@ impl GroupJournal {
             )
             .optional()?;
         stored
-            .map(|(bytes, terminal)| Ok((fixed(bytes, "retired controller key")?, terminal)))
+            .map(|(bytes, terminal)| Ok((public_key(bytes, "retired controller key")?, terminal)))
             .transpose()
     }
 
@@ -294,7 +287,7 @@ impl GroupJournal {
                  inactive = 0",
             params![
                 coordination_id.as_slice(),
-                group.permanent_controller_public_key.as_slice(),
+                group.permanent_controller_public_key.as_bytes().as_slice(),
                 to_sql(group.authorization_generation),
                 to_sql(group.next_sequence),
                 group.revoked_at.map(to_sql),
@@ -317,7 +310,7 @@ impl GroupJournal {
                 insert.execute(params![
                     coordination_id.as_slice(),
                     capability.capability_id.as_slice(),
-                    capability.public_key.as_slice(),
+                    capability.public_key.as_bytes().as_slice(),
                     capability.can_append,
                     capability.can_read,
                     capability.can_control,
@@ -384,6 +377,20 @@ impl GroupJournal {
         transaction.commit()?;
         Ok(())
     }
+}
+
+/// Applies the schema upgrades up to the last pre-cutover version.
+pub(super) fn upgrade_legacy_group_schema(connection: &mut Connection) -> Result<(), DurableError> {
+    for (from_version, upgrade) in GROUP_UPGRADES {
+        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version == *from_version {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(upgrade)?;
+            transaction.pragma_update(None, "user_version", from_version + 1)?;
+            transaction.commit()?;
+        }
+    }
+    Ok(())
 }
 
 /// Offline operator action for a registration with no queued ciphertext or

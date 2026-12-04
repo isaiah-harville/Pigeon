@@ -1,7 +1,7 @@
 # Host a Relay
 
 A Pigeon relay is a **blind ciphertext mailbox**. It stores and forwards opaque
-blobs addressed by a recipient's public key so people can reach each other when
+blobs addressed by a digest of a recipient's public key so people can reach each other when
 they are out of Bluetooth/local range and on different networks.
 
 A relay **cannot read your messages**. It holds no keys, keeps no accounts, and
@@ -30,13 +30,26 @@ the stable coordinator signing seed in a separate secret manager.
 
 ## 1. Run the container
 
+!!! note "Upgrading a relay that used Ed25519"
+    Relays from before the post-quantum release used Ed25519 keys. On its first
+    start, the new relay deletes everything an Ed25519 key bound: group
+    registrations and retirement records, coordinator receipt logs, and queued
+    pairwise and invite envelopes. None of it is usable after the change: no
+    client can prove ownership of an Ed25519 address or verify an Ed25519
+    receipt again. The relay logs one line with the number of rows it removed,
+    and never logs keys or addresses. Back up the state directory first if you
+    want to keep a copy. Replace `PIGEON_COORDINATOR_SIGNING_SEED_HEX` with a
+    new `PIGEON_COORDINATOR_MLDSA65_SEED_HEX`; the relay refuses to start while
+    the old variable is set. Clients must update before they can use the relay
+    again.
+
 ```sh
 openssl rand -hex 32 # store this in your secret manager
 docker run -d --name pigeon-relay \
   --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -v pigeon-relay-state:/var/lib/pigeon-relay \
-  -e PIGEON_COORDINATOR_SIGNING_SEED_HEX='<stored 64-character hex seed>' \
+  -e PIGEON_COORDINATOR_MLDSA65_SEED_HEX='<stored 64-character hex seed>' \
   -e PIGEON_TRUSTED_PROXY_IP='<proxy IP seen by the container>' \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
@@ -65,7 +78,7 @@ services:
     environment:
       PIGEON_RELAY_TTL_SECS: "2592000"
       PIGEON_RELAY_MAX_QUEUE: "1000"
-      PIGEON_COORDINATOR_SIGNING_SEED_HEX: "${PIGEON_COORDINATOR_SIGNING_SEED_HEX}"
+      PIGEON_COORDINATOR_MLDSA65_SEED_HEX: "${PIGEON_COORDINATOR_MLDSA65_SEED_HEX}"
 
 volumes:
   pigeon-relay-state:
@@ -91,8 +104,8 @@ names the variable when a value is invalid.
 | `PIGEON_GROUP_LEASE_SECS` | `2592000` (30 days) | Idle time before a group leaves active capacity. Its authorization and unexpired entries stay on disk. |
 | `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading zero bits of SHA-256 proof of work required to register a new group, from 1 to 28. Benchmark on supported phones before you raise it. |
 | `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups. Inactive authorization stays on disk. |
-| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. |
-| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `1048576` (1 MiB) | Maximum opaque group entry. At most 1 MiB. |
+| `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. At most 128. |
+| `PIGEON_GROUP_MAX_ENTRY_BYTES` | `4456448` (4.25 MiB) | Maximum opaque group entry: one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum entries kept per group. |
 | `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on group ciphertext. |
 | `PIGEON_GROUP_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum group fetch response. |
@@ -106,11 +119,12 @@ names the variable when a value is invalid.
 | `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate commits kept per member capability per epoch. At most `PIGEON_COORDINATOR_MAX_PER_EPOCH`. |
 | `PIGEON_COORDINATOR_MAX_LOGS` | value of `PIGEON_GROUP_MAX_GROUPS` | Maximum group logs holding candidates. Receipt heads stay on disk. |
 | `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum candidates kept per group log. |
-| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `1048576` (1 MiB) | Maximum opaque MLS candidate. At most 1 MiB. |
+| `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `4456448` (4.25 MiB) | Maximum opaque MLS candidate: one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_COORDINATOR_MAX_TOTAL_BYTES` | `268435456` (256 MiB) | Hard ceiling on stored candidates. |
 | `PIGEON_COORDINATOR_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum coordinator fetch response. |
 | `PIGEON_COORDINATOR_TTL_SECS` | `2592000` (30 days) | How long a candidate is kept. |
-| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | required in release builds | Stable 32-byte Ed25519 seed as 64 hex characters. A debug build without it uses a random seed. |
+| `PIGEON_COORDINATOR_MLDSA65_SEED_HEX` | required in release builds | Stable 32-byte ML-DSA-65 seed (FIPS 204 `ξ`) as 64 hex characters, from `openssl rand -hex 32`. A debug build without it uses a random seed. |
+| `PIGEON_COORDINATOR_SIGNING_SEED_HEX` | must be unset | The old Ed25519 seed. The relay refuses to start while it is set; remove it and never reuse its value as the ML-DSA-65 seed. |
 
 A per-item size limit must not exceed its total-byte ceiling, and a fetch limit
 must not exceed its ceiling either.
@@ -249,8 +263,14 @@ the same as a large one.
   your proxy; only that peer's `X-Real-IP` header is trusted. Without this
   setting, all proxied clients share one per-IP quota. Make the relay port
   private and have the proxy overwrite `X-Real-IP` with its observed client IP.
-- **Sizing.** Memory is capped by `MAX_TOTAL_BYTES` (512 MiB by default) plus a
-  small per-connection overhead. A small VPS handles a community.
+- **Sizing.** Stored ciphertext is capped by the `MAX_TOTAL_BYTES` settings.
+  Each connection can also hold one partly received message: up to about
+  525 KiB before it authenticates, about 261 KiB on `/ws`, and about 5.7 MiB
+  on an authenticated `/group/ws` connection. With the default 1,024
+  connections that is at most about 525 MiB from unauthenticated clients and
+  about 5.7 GiB if every connection is an authenticated group member. Lower
+  `PIGEON_RELAY_MAX_CONNECTIONS` on a small machine. A small VPS handles a
+  community.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware
   snapshot; copying only the main database files while WAL files are active can

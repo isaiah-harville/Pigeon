@@ -6,9 +6,10 @@ use std::collections::HashSet;
 use super::maintenance::validate_record;
 use super::{
     AppendReceipt, CapabilityRegistration, CapabilityState, GroupCapability, GroupEntry, Store,
-    StoreError, StoredGroup, CAPABILITY_KEY_BYTES, GROUP_ID_BYTES,
+    StoreError, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES,
 };
 use crate::durable::fail_stop;
+use crate::signing::PublicKey;
 
 impl Store {
     pub fn append(
@@ -136,7 +137,7 @@ impl Store {
         controller: &GroupCapability,
         expected_generation: u64,
         new_generation: u64,
-        permanent_controller_public_key: [u8; CAPABILITY_KEY_BYTES],
+        permanent_controller_public_key: PublicKey,
         replacements: Vec<CapabilityRegistration>,
     ) -> Result<(), StoreError> {
         let group = self
@@ -244,7 +245,7 @@ impl Store {
     pub fn resolve_capability(
         &self,
         coordination_id: [u8; GROUP_ID_BYTES],
-        capability_id: [u8; CAPABILITY_KEY_BYTES],
+        capability_id: [u8; CAPABILITY_ID_BYTES],
     ) -> Option<GroupCapability> {
         self.groups
             .get(&coordination_id)

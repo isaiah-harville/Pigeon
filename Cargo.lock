@@ -2304,10 +2304,13 @@ version = "0.5.3"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "ed25519-dalek",
  "futures-util",
  "hex",
+ "hyper",
+ "hyper-util",
  "jsonwebtoken",
+ "ml-dsa",
+ "pigeon-core",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",
@@ -2316,6 +2319,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tower",
 ]
 

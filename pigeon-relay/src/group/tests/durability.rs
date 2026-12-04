@@ -59,9 +59,9 @@ fn removed_capability_cannot_reactivate_inactive_group() {
     let retained = group.capability(1);
     let mut replacements = registration(3).capabilities;
     replacements[2].capability_id = [104; 32];
-    replacements[2].public_key = [4; 32];
+    replacements[2].public_key = test_key(4);
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
         .unwrap();
     store.expire_at(7);
     assert!(store
@@ -125,7 +125,7 @@ fn durable_expired_id_rejects_a_new_controller_after_restart() {
     drop(store);
     let mut restored = open_store(&directory, config(), 62);
     let mut takeover = original;
-    takeover.permanent_controller_public_key = [2; 32];
+    takeover.permanent_controller_public_key = test_key(2);
     takeover.capabilities[1].can_control = true;
     assert_eq!(
         restored.register_at(takeover, 0),
@@ -156,7 +156,7 @@ fn coordinator_activity_keeps_group_authorization_across_restart() {
 #[test]
 fn operator_can_reclaim_empty_registration_across_restart() {
     let directory = tempdir().unwrap();
-    CoordinatorJournal::open(directory.path(), [77; 32]).unwrap();
+    CoordinatorJournal::open(directory.path(), &test_key(77)).unwrap();
     let mut limits = config();
     limits.max_groups = 1;
     let mut store = open_store(&directory, limits.clone(), 1);
@@ -166,7 +166,7 @@ fn operator_can_reclaim_empty_registration_across_restart() {
     assert!(reclaim_empty_group(directory.path(), idle.id()).unwrap());
     let mut restored = open_store(&directory, limits, 2);
     let mut takeover = registration(3);
-    takeover.permanent_controller_public_key = [2; 32];
+    takeover.permanent_controller_public_key = test_key(2);
     takeover.capabilities[1].can_control = true;
     assert_eq!(
         restored.register_at(takeover, 0),
@@ -180,7 +180,7 @@ fn operator_can_reclaim_empty_registration_across_restart() {
 #[test]
 fn operator_reclamation_refuses_unread_ciphertext() {
     let directory = tempdir().unwrap();
-    CoordinatorJournal::open(directory.path(), [77; 32]).unwrap();
+    CoordinatorJournal::open(directory.path(), &test_key(77)).unwrap();
     let mut store = open_store(&directory, config(), 1);
     let group = store.register_at(registration(3), 0).unwrap();
     store
@@ -229,14 +229,14 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
     let replacements = (0..3)
         .map(|index| CapabilityRegistration {
             capability_id: [(index + 111) as u8; 32],
-            public_key: [(index + 1) as u8; 32],
+            public_key: test_key((index + 1) as u8),
             can_append: true,
             can_read: true,
             can_control: index == 0,
         })
         .collect::<Vec<_>>();
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
         .unwrap();
     let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
     store.revoke_group(&owner, 1, 3).unwrap();

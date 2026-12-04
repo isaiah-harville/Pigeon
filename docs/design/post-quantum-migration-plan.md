@@ -105,13 +105,25 @@ Review-gated (interaction changes, operator reviews before merge): PQ-4, PQ-6, P
 
 ## PQ-5. Relay verifies ML-DSA-65
 
-- [ ] Depends on: PQ-1
-- [ ] Edits: `group/protocol.rs:199`, `:215`, `:281`; `coordinator/store.rs`; replace `ed25519-dalek` with `ml-dsa`
-- [ ] Builds: capability, challenge, and coordinator checks verify ML-DSA-65; a 32-byte key is rejected as an invalid registration
-- [ ] Result: the relay holds no classical verification path
-- [ ] Unit: valid, wrong-key, and truncated signatures for each check; Ed25519 registration rejected
-- [ ] Live: `cargo test --manifest-path pigeon-relay/Cargo.toml` green; Docker image builds; CLI registers against it (after PQ-8)
-- [ ] Perf: verifications per second on one core; baseline Ed25519 on trunk; fails below 5,000/s
+- [x] Depends on: PQ-1
+- [x] Edits: `group/protocol.rs:199`, `:215`, `:281`; `coordinator/store.rs`; replace `ed25519-dalek` with `ml-dsa`
+- [x] Builds: capability, challenge, and coordinator checks verify ML-DSA-65; a 32-byte key is rejected as an invalid registration
+- [x] Result: the relay holds no classical verification path. `cargo tree -p pigeon-relay -e normal` contains no `ed25519-dalek`.
+- [x] Unit: valid, wrong-key, and truncated signatures for each check; Ed25519 registration rejected. Also wrong-domain and Ed25519-size inputs per check, mailbox key/address mismatch, and the cutover of an Ed25519-era state directory.
+- [ ] Live: `cargo test --manifest-path pigeon-relay/Cargo.toml` green; Docker image builds; CLI registers against it (after PQ-8). Tests and image build done; the image cut over an Ed25519-era state directory and restarted cleanly. CLI registration waits for PQ-8.
+- [x] Perf: verifications per second on one core; baseline Ed25519 on trunk; fails below 5,000/s. Measured on an Apple M5 Pro (shared, load average 7 to 12), 20,000 verifications of a 127-byte challenge transcript per run, three runs: ML-DSA-65 17,460 to 17,996/s at the workspace release profile, 16,834 to 17,766/s at the image profile (`opt-level = 3`, LTO), and 6,269 to 6,340/s at the image's former size profile (`opt-level = "z"`), which is why the image now builds at `opt-level = 3` (stripped binary 3.6 MB to 5.8 MB). Ed25519 `verify_strict` baseline 49,206 to 50,851/s (43,032 to 43,321/s at the size profile). Rerun: `cargo test --release -p pigeon-relay verify_throughput -- --ignored --nocapture`.
+
+Mailbox addressing (lead decision, 2026-12-04): a relay mailbox address is
+`SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
+relay and mesh addressing stay 32 bytes. A subscriber proves ownership with an
+`auth` frame carrying the full public key and an ML-DSA-65 signature over the
+relay's nonce; the relay checks the key hashes to the address before verifying
+(`pigeon-relay/src/mailbox/mod.rs`, `verify_ownership`). Every client must adopt
+the same rule: the CLI's `mailbox_address` (plain SHA-256 today) and its `auth`
+frame (PQ-8); the app's `RelayTransport`, `PairwiseRelayProtocol`,
+`GroupInviteRelayProtocol`, `SharedMailboxConfig`, and the extension's
+`MailboxDrainer` (PQ-6). `pigeon-core` exposes invite inbox keys but computes no
+address, so one shared helper there would keep the FFI and CLI from drifting.
 
 ## PQ-6. FFI, Swift facade, app, extension
 

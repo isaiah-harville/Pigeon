@@ -15,11 +15,17 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "tim
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ed25519-dalek.workspace = true
 base64.workspace = true
 hex.workspace = true
+# ML-DSA-65 verification and coordinator signing. Unaudited; see docs/adr/0002.
+ml-dsa.workspace = true
 rand = "0.8"
 sha2.workspace = true
+# The WebSocket upgrade, done by hand so a socket's inbound limit can rise
+# after authentication (see src/socket.rs). Same versions axum uses.
+hyper = "1"
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 # APNs push gateway (official deployment only; runtime-gated via env). HTTP/2 to
 # APNs with an ES256 provider JWT signed by the app's `.p8` key.
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls"] }
@@ -31,6 +37,8 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 tempfile.workspace = true
+# Proves relay-signed coordinator receipts verify in the client core.
+pigeon-core = { path = "../pigeon-core" }
 
 [lints]
 workspace = true

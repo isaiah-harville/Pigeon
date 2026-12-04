@@ -28,7 +28,10 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+use crate::signing::PublicKey;
+
 mod coordinator;
+mod cutover;
 mod group;
 mod group_schema;
 mod mailbox;
@@ -36,6 +39,7 @@ mod mailbox;
 #[cfg(test)]
 pub use coordinator::COORDINATOR_DATABASE;
 pub use coordinator::{CandidateWrite, CoordinatorJournal, LogRecord};
+pub use cutover::run as post_quantum_cutover;
 #[cfg(test)]
 pub use group::GROUP_DATABASE;
 pub use group::{
@@ -63,7 +67,7 @@ impl fmt::Display for DurableError {
             Self::CoordinatorKeyMismatch => write!(
                 formatter,
                 "coordinator signing seed does not match the key that signed the stored \
-                 receipt logs; restore the original PIGEON_COORDINATOR_SIGNING_SEED_HEX"
+                 receipt logs; restore the original PIGEON_COORDINATOR_MLDSA65_SEED_HEX"
             ),
             Self::Corrupt(what) => write!(formatter, "corrupt durable state: {what}"),
         }
@@ -141,6 +145,10 @@ pub(super) fn to_sql(value: u64) -> i64 {
 
 pub(super) fn from_sql(value: i64) -> u64 {
     value as u64
+}
+
+pub(super) fn public_key(bytes: Vec<u8>, what: &'static str) -> Result<PublicKey, DurableError> {
+    PublicKey::from_bytes(&bytes).ok_or(DurableError::Corrupt(what))
 }
 
 pub(super) fn fixed<const N: usize>(

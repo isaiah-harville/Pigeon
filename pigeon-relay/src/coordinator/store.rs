@@ -3,11 +3,12 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::durable::{fail_stop, CandidateWrite, CoordinatorJournal, DurableError, LogRecord};
+use crate::signing::{PublicKey, Signature, SigningKey};
 
+/// The same domain `pigeon-core` verifies receipts under.
 pub const COORDINATOR_RECEIPT_DOMAIN: &[u8] = b"pigeon.relay.coordinator.receipt.v1";
 
 #[derive(Clone, Debug)]
@@ -37,23 +38,18 @@ pub struct CoordinatorReceipt {
     pub prior_receipt_hash: [u8; 32],
     pub claimed_base_epoch: u64,
     pub entry_hash: [u8; 32],
-    pub signature: [u8; 64],
+    pub signature: Signature,
 }
 
 impl CoordinatorReceipt {
-    #[cfg(test)]
-    pub fn verify(&self, key: VerifyingKey) -> bool {
-        let Ok(signature) = ed25519_dalek::Signature::from_slice(&self.signature) else {
-            return false;
-        };
-        key.verify_strict(&self.signing_transcript(), &signature)
-            .is_ok()
+    pub fn verify(&self, key: &PublicKey) -> bool {
+        key.verify(&self.signing_transcript(), &self.signature)
     }
 
     pub fn receipt_hash(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(self.signing_transcript());
-        hasher.update(self.signature);
+        hasher.update(self.signature.as_bytes());
         hasher.finalize().into()
     }
 
@@ -122,7 +118,7 @@ impl Store {
                 &record,
                 &store.config,
                 store.total_bytes,
-                store.signer.verifying_key(),
+                &store.signer.public_key(),
             )?;
             let candidates: VecDeque<CoordinatorCandidate> = record
                 .candidates
@@ -158,8 +154,8 @@ impl Store {
         Ok(store)
     }
 
-    pub fn verifying_key(&self) -> VerifyingKey {
-        self.signer.verifying_key()
+    pub fn public_key(&self) -> PublicKey {
+        self.signer.public_key()
     }
 
     pub fn submit(
@@ -247,7 +243,7 @@ impl Store {
             prior_receipt_hash: log.receipt_head,
             claimed_base_epoch,
             entry_hash,
-            signature: self.signer.sign(&transcript).to_bytes(),
+            signature: self.signer.sign(&transcript),
         };
         log.receipt_head = receipt.receipt_hash();
         // The receipt is signed but not yet visible to anyone: persist it
@@ -339,7 +335,7 @@ fn validate_log(
     record: &LogRecord,
     config: &Config,
     existing_bytes: usize,
-    verifying_key: VerifyingKey,
+    public_key: &PublicKey,
 ) -> Result<(), DurableError> {
     if record.next_sequence == 0 || record.candidates.len() > config.max_candidates_per_log {
         return Err(DurableError::Corrupt("invalid coordinator log bounds"));
@@ -366,10 +362,7 @@ fn validate_log(
             entry_hash: candidate.entry_hash,
             signature: candidate.signature,
         };
-        let signature = ed25519_dalek::Signature::from_bytes(&candidate.signature);
-        if verifying_key
-            .verify_strict(&receipt.signing_transcript(), &signature)
-            .is_err()
+        if !receipt.verify(public_key)
             || prior_sequence.is_some_and(|sequence| candidate.sequence != sequence + 1)
             || prior_hash.is_some_and(|hash| candidate.prior_receipt_hash != hash)
         {

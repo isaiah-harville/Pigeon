@@ -110,28 +110,28 @@ fn atomic_replacement_rotates_all_ids_and_revokes_removed_members() {
     let replacements = vec![
         CapabilityRegistration {
             capability_id: [111; 32],
-            public_key: [1; 32],
+            public_key: test_key(1),
             can_append: true,
             can_read: true,
             can_control: true,
         },
         CapabilityRegistration {
             capability_id: [112; 32],
-            public_key: [2; 32],
+            public_key: test_key(2),
             can_append: true,
             can_read: true,
             can_control: false,
         },
         CapabilityRegistration {
             capability_id: [114; 32],
-            public_key: [4; 32],
+            public_key: test_key(4),
             can_append: true,
             can_read: true,
             can_control: false,
         },
     ];
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
         .unwrap();
 
     for old in [
@@ -154,24 +154,30 @@ fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
     let replacements = (0..3)
         .map(|index| CapabilityRegistration {
             capability_id: [(index + 111) as u8; 32],
-            public_key: [(index + 1) as u8; 32],
+            public_key: test_key((index + 1) as u8),
             can_append: true,
             can_read: true,
             can_control: index == 0,
         })
         .collect::<Vec<_>>();
     store
-        .replace_capabilities(&group.capability(0), 0, 1, [1; 32], replacements.clone())
+        .replace_capabilities(
+            &group.capability(0),
+            0,
+            1,
+            test_key(1),
+            replacements.clone(),
+        )
         .unwrap();
     let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
     assert_eq!(
-        store.replace_capabilities(&owner, 0, 1, [1; 32], replacements.clone()),
+        store.replace_capabilities(&owner, 0, 1, test_key(1), replacements.clone()),
         Err(StoreError::StaleGeneration)
     );
     let mut demoted = replacements;
     demoted[0].can_control = false;
     assert_eq!(
-        store.replace_capabilities(&owner, 1, 2, [1; 32], demoted),
+        store.replace_capabilities(&owner, 1, 2, test_key(1), demoted),
         Err(StoreError::InvalidRegistration)
     );
 }
@@ -193,7 +199,7 @@ fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution(
         Err(StoreError::Unauthorized)
     );
     assert_eq!(
-        store.replace_capabilities(&group.capability(0), 0, 1, [1; 32], vec![]),
+        store.replace_capabilities(&group.capability(0), 0, 1, test_key(1), vec![]),
         Err(StoreError::Unauthorized)
     );
 

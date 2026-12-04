@@ -8,7 +8,8 @@ use tokio::sync::mpsc;
 use super::protocol::ServerMsg;
 use crate::durable::{fail_stop, MailboxEnvelopeRecord, MailboxJournal};
 
-pub const PUBKEY_LEN: usize = 32;
+/// A mailbox address (see `mailbox_address`).
+pub const ADDRESS_BYTES: usize = 32;
 pub const MAX_CIPHERTEXT_LEN: usize = 256 * 1024;
 const MAX_SUBSCRIBERS_PER_MAILBOX: usize = 2;
 
@@ -249,7 +250,7 @@ impl Store {
     }
 }
 
-pub fn parse_address(value: &str) -> Option<[u8; PUBKEY_LEN]> {
+pub fn parse_address(value: &str) -> Option<[u8; ADDRESS_BYTES]> {
     hex::decode(value).ok()?.try_into().ok()
 }
 

@@ -11,21 +11,19 @@ mod tests;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
-use ed25519_dalek::{Signature, VerifyingKey};
+use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use self::protocol::ServerMsg;
 use self::store::{
     has_room_for, is_valid_address, Config, Deposit, Store, StoredEnvelope, Subscriber,
-    MAX_CIPHERTEXT_LEN, PUBKEY_LEN,
+    ADDRESS_BYTES, MAX_CIPHERTEXT_LEN,
 };
 use crate::clock::now;
 use crate::durable::{DurableError, MailboxJournal};
 use crate::push::{self, PushRegistry};
+use crate::signing::{PublicKey, Signature};
 
-const SIG_LEN: usize = 64;
 const MAX_REQUEST_ID_LEN: usize = 128;
 
 #[derive(Clone)]
@@ -224,24 +222,31 @@ pub fn register_push(
     });
 }
 
-pub fn verify_ownership(mailbox_hex: &str, nonce: &[u8], signature_b64: &str) -> bool {
-    let Ok(pk_bytes) = hex::decode(mailbox_hex) else {
-        return false;
-    };
-    let Ok(pk_arr) = <[u8; PUBKEY_LEN]>::try_from(pk_bytes.as_slice()) else {
-        return false;
-    };
-    let Ok(verifying_key) = VerifyingKey::from_bytes(&pk_arr) else {
-        return false;
-    };
+pub const MAILBOX_ADDRESS_DOMAIN: &[u8] = b"pigeon/mailbox-address/v1";
 
-    let Ok(sig_bytes) = B64.decode(signature_b64) else {
-        return false;
-    };
-    let Ok(sig_arr) = <[u8; SIG_LEN]>::try_from(sig_bytes.as_slice()) else {
-        return false;
-    };
-    let signature = Signature::from_bytes(&sig_arr);
+/// A mailbox address: SHA-256 over the domain and the owner's ML-DSA-65 public
+/// key, so addresses stay 32 bytes while keys are 1,952.
+pub fn mailbox_address(public_key: &PublicKey) -> [u8; ADDRESS_BYTES] {
+    let mut hash = Sha256::new();
+    hash.update(MAILBOX_ADDRESS_DOMAIN);
+    hash.update(public_key.as_bytes());
+    hash.finalize().into()
+}
 
-    verifying_key.verify_strict(nonce, &signature).is_ok()
+/// Ownership of `address`: the presented key must hash to the address, and
+/// only then is its signature over the relay's challenge nonce checked.
+pub fn verify_ownership(
+    address: &[u8; ADDRESS_BYTES],
+    public_key_hex: &str,
+    nonce: &[u8],
+    signature_b64: &str,
+) -> bool {
+    let Some(public_key) = PublicKey::from_hex(public_key_hex) else {
+        return false;
+    };
+    if mailbox_address(&public_key) != *address {
+        return false;
+    }
+    Signature::from_base64(signature_b64)
+        .is_some_and(|signature| public_key.verify(nonce, &signature))
 }

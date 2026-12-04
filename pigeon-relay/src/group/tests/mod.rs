@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
-use ed25519_dalek::{Signer, SigningKey};
 use tempfile::tempdir;
 
 use super::protocol::{
@@ -18,6 +15,8 @@ use super::{RegistrationAdmission, RegistrationAttempts};
 use crate::durable::{
     reclaim_empty_group, CoordinatorJournal, DurableError, GroupJournal, GROUP_DATABASE,
 };
+use crate::signing::tests::{encode_signature, test_key};
+use crate::signing::SigningKey;
 
 mod delivery;
 mod durability;
@@ -65,11 +64,11 @@ fn registration(readers: usize) -> GroupRegistration {
     GroupRegistration {
         coordination_id: [9; 32],
         authorization_generation: 0,
-        permanent_controller_public_key: [1; 32],
+        permanent_controller_public_key: test_key(1),
         capabilities: (0..readers)
             .map(|index| CapabilityRegistration {
                 capability_id: [(index + 101) as u8; 32],
-                public_key: [(index + 1) as u8; 32],
+                public_key: test_key((index + 1) as u8),
                 can_append: true,
                 can_read: true,
                 can_control: index == 0,
