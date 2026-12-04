@@ -135,6 +135,7 @@ extension RelayTransport {
     case envelope(Envelope)
     case published(requestID: String)
     case error(message: String, requestID: String?)
+    case pushUnregistered
     case ignored
 
     struct Envelope: Equatable {

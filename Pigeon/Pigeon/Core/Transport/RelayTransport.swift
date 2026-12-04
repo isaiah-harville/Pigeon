@@ -45,6 +45,7 @@ final class RelayTransport: Transport {
   /// with an error that is ignored.
   var pushToken: String?
   private(set) var isEnabled: Bool
+  @ObservationIgnored private let pushStore: PushRegistrationStore
 
   var myRelays: [URL] = []
 
@@ -79,8 +80,9 @@ final class RelayTransport: Transport {
     let sign: (Data) -> Data?
   }
 
-  init(mailbox: MailboxOwner?, enabled: Bool) {
+  init(mailbox: MailboxOwner?, enabled: Bool, pushStore: PushRegistrationStore) {
     self.mailbox = mailbox
+    self.pushStore = pushStore
     isEnabled = enabled
     startPathMonitor()
   }
@@ -219,7 +221,7 @@ extension RelayTransport {
         {
           scheduleDepositRetry()
         }
-      case .ignored:
+      case .pushUnregistered, .ignored:
         break
       }
     }
