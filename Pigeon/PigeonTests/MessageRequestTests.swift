@@ -77,7 +77,7 @@ final class MessageRequestTests: XCTestCase {
 
     XCTAssertEqual(bOnA.requestState, .outgoing)
     XCTAssertTrue(a.canSendMessage(to: bOnA))
-    a.activeChatID = b.memberID
+    a.openConversation(.direct(b.memberID))
     a.reportScreenshotTaken()
     XCTAssertNil(
       b.contacts.first { $0.id == a.memberID },

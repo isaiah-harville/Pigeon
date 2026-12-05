@@ -5,15 +5,20 @@ import Foundation
 final class ChatPresenter {
 
   var banner: InAppBanner?
-  var activeChatID: Data?
+  var activeConversation: ConversationID?
   var isAppActive = true
   var onIncomingNotification: (() -> Void)?
 
   func setAppActive(_ active: Bool) { isAppActive = active }
   func dismissBanner() { banner = nil }
 
-  func notifyIncoming(contactID: Data, title: String, body: String) {
-    guard !(isAppActive && activeChatID == contactID) else { return }
+  func isReading(_ conversation: ConversationID) -> Bool {
+    isAppActive && activeConversation == conversation
+  }
+
+  /// A muted chat raises neither a banner nor a notification.
+  func notifyIncoming(_ conversation: ConversationID, title: String, body: String, muted: Bool) {
+    guard !muted, !isReading(conversation) else { return }
     if isAppActive {
       showBanner(title: title, body: body)
     } else {

@@ -8,10 +8,13 @@
 
 ### Added
 
+- Mute a 1:1 or group chat for 1 hour, 8 hours, 1 week, or always, from the chat's menu or the group's info screen. A muted chat makes no sound and shows no banner while Pigeon runs, and keeps counting unread messages. While Pigeon is not running, the phone still shows the relay's generic alert, because the notification extension cannot tell which chat a message is for ([ADR 0012](docs/adr/0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md)). App 2.1.0.
+- The chat list shows each chat's unread count and a bell for a muted chat. Group messages raise a banner or notification like 1:1 messages. App 2.1.0.
 - `pigeon-core` seals attachments and carries their pointers in messages (#261). `AttachmentSealer` and `AttachmentOpener` seal and open 1 MiB AES-256-GCM chunks, `blob_locator` names a blob, and `PigeonClient::sign_group_blob_put` signs a group relay blob put with the member's capability key. `DirectMessage`, `GroupText`, `SendGroupMessage`, and `GroupMessageReceived` carry up to 10 validated `AttachmentPointer`s, and a message's text may be empty only when it has one. No host sends attachments yet. `pigeon-core` 0.2.7.
 
 ### Changed
 
+- While Pigeon is open and unlocked, it no longer shows the relay's generic "New message" alert on top of its own banner, so each message alerts once. App 2.1.0.
 - Receiving while locked is always on. The "Receive while locked" toggle in Advanced settings is gone, the root identity seed is always `AfterFirstUnlockThisDeviceOnly`, and the notification service extension always spools. An install that had turned it off is rewritten on its next unlocked launch; a failed rewrite shows a diagnostic and retries at the next unlock ([ADR 0010](docs/adr/0010-receiving-while-locked-is-always-on.md)).
 
 ### Fixed

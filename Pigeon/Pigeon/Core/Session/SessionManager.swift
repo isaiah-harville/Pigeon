@@ -15,16 +15,13 @@ final class SessionManager {
   var bluetoothChatIDs: Set<Data> = []
   var activeConversationIDs: Set<Data> = []
   var blockedContacts: [BlockedContact] = []
+  var conversationSettings = ConversationSettingsBook()
   var myName: String = ""
   var log: [String] = []
 
   let presenter = ChatPresenter()
 
   typealias InAppBanner = ChatPresenter.InAppBanner
-  var activeChatID: Data? {
-    get { presenter.activeChatID }
-    set { presenter.activeChatID = newValue }
-  }
   var onIncomingNotification: (() -> Void)? {
     get { presenter.onIncomingNotification }
     set { presenter.onIncomingNotification = newValue }

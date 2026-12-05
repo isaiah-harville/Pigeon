@@ -63,12 +63,19 @@ struct PersistedState: Codable {
   var activeConversationIDs: [String] = []
   var blockedContacts: [PersistedBlockedContact] = []
   var myName: String = ""
+  /// Nil in a store written before chats had settings.
+  var conversationSettings: PersistedConversationSettings?
+}
+
+/// Each chat's settings, keyed by `ConversationID.storageKey`.
+struct PersistedConversationSettings: Codable {
+  var entries: [String: ConversationSettings]
 }
 
 extension PersistedState {
   private enum CodingKeys: String, CodingKey {
     case contacts, conversations, groupConversations, ephemeralContactIDs, bluetoothContactIDs
-    case activeConversationIDs, blockedContacts, myName
+    case activeConversationIDs, blockedContacts, myName, conversationSettings
   }
 
   init(from decoder: Decoder) throws {
@@ -88,6 +95,8 @@ extension PersistedState {
     blockedContacts =
       try values.decodeIfPresent([PersistedBlockedContact].self, forKey: .blockedContacts) ?? []
     myName = try values.decodeIfPresent(String.self, forKey: .myName) ?? ""
+    conversationSettings = try values.decodeIfPresent(
+      PersistedConversationSettings.self, forKey: .conversationSettings)
   }
 }
 

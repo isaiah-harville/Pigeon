@@ -120,6 +120,16 @@ from a later MLS epoch as it can.
 > The notification reveals nothing about who messaged you or what they said.
 > This is a deliberate lock-screen privacy choice.
 
+### Muted chats
+
+You can mute a chat for an hour, eight hours, a week, or until you unmute it.
+The setting stays in the encrypted store on your phone; no relay learns it.
+While Pigeon runs, a muted chat makes no sound and shows no banner, and its
+unread count still grows. While Pigeon is not running, the phone shows the
+relay's generic alert for any message, muted or not, because the notification
+extension never decrypts and so cannot tell which chat a message is for
+([ADR 0012](adr/0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md)).
+
 ### Push wake-ups through APNs
 
 iOS suspends a backgrounded app after a while. To deliver reliably hours later,

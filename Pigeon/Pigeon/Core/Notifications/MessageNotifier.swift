@@ -5,6 +5,11 @@ import UserNotifications
 final class MessageNotifier: NSObject {
   private let center = UNUserNotificationCenter.current()
 
+  /// True while the app is unlocked and in front. It then decrypts each message
+  /// and raises its own banner per chat, honoring mute, so the relay's generic
+  /// alert would only duplicate it.
+  var handlesIncomingItself: () -> Bool = { false }
+
   func start() {
     center.delegate = self
     center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -20,14 +25,21 @@ final class MessageNotifier: NSObject {
       identifier: UUID().uuidString, content: content, trigger: nil)
     center.add(request)
   }
+
+  static func presentation(isRelayPush: Bool, appHandlesIncoming: Bool)
+    -> UNNotificationPresentationOptions
+  {
+    isRelayPush && appHandlesIncoming ? [] : [.banner, .sound, .list]
+  }
 }
 
 extension MessageNotifier: UNUserNotificationCenterDelegate {
   nonisolated func userNotificationCenter(
-    _: UNUserNotificationCenter,
-    willPresent _: UNNotification,
-    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-  ) {
-    completionHandler([.banner, .sound, .list])
+    _: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions {
+    let isRelayPush = notification.request.trigger is UNPushNotificationTrigger
+    return await MainActor.run {
+      Self.presentation(isRelayPush: isRelayPush, appHandlesIncoming: handlesIncomingItself())
+    }
   }
 }

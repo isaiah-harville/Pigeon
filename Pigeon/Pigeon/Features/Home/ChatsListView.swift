@@ -249,6 +249,8 @@ private struct GroupRow: View {
         HStack(spacing: 5) {
           Image(systemName: "lock.shield.fill").font(.caption2).foregroundStyle(.green)
           Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+          Spacer(minLength: 4)
+          ChatRowBadges(conversation: .group(group.groupID))
         }
         if session.groupRelayCapacityLimited.contains(group.groupID) {
           Text("Relay full · retrying")
@@ -322,6 +324,8 @@ private struct ContactRow: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .lineLimit(1)
+      Spacer(minLength: 4)
+      ChatRowBadges(conversation: .direct(contact.id))
     }
   }
 

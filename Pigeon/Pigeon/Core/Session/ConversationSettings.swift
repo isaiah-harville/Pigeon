@@ -1,0 +1,142 @@
+import Foundation
+
+/// Names a chat in the list: a 1:1 chat by the contact's member id, or a group
+/// by its group id.
+nonisolated enum ConversationID: Hashable {
+  case direct(Data)
+  case group(Data)
+
+  /// The key the encrypted store files settings under.
+  var storageKey: String {
+    switch self {
+    case .direct(let id): "direct:" + id.base64EncodedString()
+    case .group(let id): "group:" + id.base64EncodedString()
+    }
+  }
+
+  init?(storageKey: String) {
+    let parts = storageKey.split(separator: ":", maxSplits: 1).map(String.init)
+    guard parts.count == 2, let id = Data(base64Encoded: parts[1]) else { return nil }
+    switch parts[0] {
+    case "direct": self = .direct(id)
+    case "group": self = .group(id)
+    default: return nil
+    }
+  }
+}
+
+nonisolated enum MuteDuration: CaseIterable, Identifiable {
+  case oneHour
+  case eightHours
+  case oneWeek
+  case always
+
+  var id: Self { self }
+
+  var title: String {
+    switch self {
+    case .oneHour: "For 1 Hour"
+    case .eightHours: "For 8 Hours"
+    case .oneWeek: "For 1 Week"
+    case .always: "Always"
+    }
+  }
+
+  func mutedUntil(from now: Date) -> Date {
+    switch self {
+    case .oneHour: now.addingTimeInterval(3_600)
+    case .eightHours: now.addingTimeInterval(8 * 3_600)
+    case .oneWeek: now.addingTimeInterval(7 * 24 * 3_600)
+    case .always: .distantFuture
+    }
+  }
+}
+
+/// What this device remembers about one chat. It lives only in the encrypted
+/// store and never leaves the phone.
+nonisolated struct ConversationSettings: Equatable, Codable {
+  /// `Date.distantFuture` means muted until the user unmutes.
+  var mutedUntil: Date?
+  /// Incoming messages received after this moment count as unread. Nil means
+  /// nothing in the chat has been read.
+  var lastReadAt: Date?
+  var markedUnread = false
+
+  func isMuted(at now: Date) -> Bool {
+    guard let mutedUntil else { return false }
+    return mutedUntil > now
+  }
+
+  func unreadCount(incomingDates: [Date]) -> Int {
+    let unread = incomingDates.count { date in lastReadAt.map { date > $0 } ?? true }
+    return markedUnread ? max(unread, 1) : unread
+  }
+}
+
+nonisolated extension ConversationSettings {
+  private enum CodingKeys: String, CodingKey {
+    case mutedUntil, lastReadAt, markedUnread
+  }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    mutedUntil = try values.decodeIfPresent(Date.self, forKey: .mutedUntil)
+    lastReadAt = try values.decodeIfPresent(Date.self, forKey: .lastReadAt)
+    markedUnread = try values.decodeIfPresent(Bool.self, forKey: .markedUnread) ?? false
+  }
+}
+
+/// Every chat's settings. A chat with no entry is unmuted and wholly unread.
+nonisolated struct ConversationSettingsBook: Equatable {
+  var entries: [ConversationID: ConversationSettings] = [:]
+
+  subscript(id: ConversationID) -> ConversationSettings {
+    entries[id] ?? ConversationSettings()
+  }
+
+  func isMuted(_ id: ConversationID, at now: Date) -> Bool {
+    self[id].isMuted(at: now)
+  }
+
+  mutating func mute(_ id: ConversationID, for duration: MuteDuration, now: Date) {
+    update(id) { $0.mutedUntil = duration.mutedUntil(from: now) }
+  }
+
+  mutating func unmute(_ id: ConversationID) {
+    update(id) { $0.mutedUntil = nil }
+  }
+
+  /// Returns whether anything changed, so a caller saves only when needed.
+  @discardableResult
+  mutating func markRead(_ id: ConversationID, incomingDates: [Date], now: Date) -> Bool {
+    guard self[id].unreadCount(incomingDates: incomingDates) > 0 else { return false }
+    update(id) { settings in
+      settings.lastReadAt = now
+      settings.markedUnread = false
+    }
+    return true
+  }
+
+  mutating func markUnread(_ id: ConversationID) {
+    update(id) { $0.markedUnread = true }
+  }
+
+  mutating func remove(_ id: ConversationID) {
+    entries[id] = nil
+  }
+
+  /// Stores from before read markers existed have no settings at all. Every
+  /// chat in them counts as read up to its newest message, so an upgrade does
+  /// not flag the whole history as unread.
+  mutating func seedReadMarkers(latestIncoming: [ConversationID: Date]) {
+    for (id, date) in latestIncoming where entries[id]?.lastReadAt == nil {
+      update(id) { $0.lastReadAt = date }
+    }
+  }
+
+  private mutating func update(_ id: ConversationID, _ edit: (inout ConversationSettings) -> Void) {
+    var settings = self[id]
+    edit(&settings)
+    entries[id] = settings == ConversationSettings() ? nil : settings
+  }
+}

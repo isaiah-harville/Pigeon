@@ -95,6 +95,7 @@ extension GroupSettingsView {
         groupHeader(group)
         ownerControls(group)
         recoveryControls(group)
+        MuteSettingsSection(conversation: .group(group.groupID))
         membersSection(group)
         GroupInviteSettingsSection(groupID: groupID, group: group)
         securitySection

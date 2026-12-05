@@ -30,6 +30,8 @@ final class SessionPersistence {
     var activeConversationIDs: Set<Data>
     var blockedContacts: [BlockedContact]
     var myName: String
+    /// Nil for a store written before chats had settings.
+    var conversationSettings: ConversationSettingsBook?
     /// Contacts stored before post-quantum Pigeon. They have no member id, so
     /// they cannot be carried forward; the person must share their card again.
     var droppedLegacyContactCount: Int
@@ -44,6 +46,7 @@ final class SessionPersistence {
     var activeConversationIDs: Set<Data> = []
     var blockedContacts: [BlockedContact] = []
     var myName: String
+    var conversationSettings = ConversationSettingsBook()
   }
 
   func attach(_ store: EncryptedStore) throws -> Loaded {
@@ -75,6 +78,7 @@ final class SessionPersistence {
         BlockedContact(id: blocked.id, displayName: blocked.name)
       },
       myName: bulk.myName,
+      conversationSettings: try bulk.conversationSettings.map(Self.decodeConversationSettings),
       droppedLegacyContactCount: bulk.contacts.count - contacts.count)
     self.store = store
     self.cryptoStore = cryptoStore
@@ -148,6 +152,19 @@ final class SessionPersistence {
       loaded[id] = conversation
     }
     return loaded
+  }
+
+  private static func decodeConversationSettings(
+    _ stored: PersistedConversationSettings
+  ) throws -> ConversationSettingsBook {
+    var entries: [ConversationID: ConversationSettings] = [:]
+    for (key, settings) in stored.entries {
+      guard let id = ConversationID(storageKey: key) else {
+        throw SessionPersistenceError.unreadableStore
+      }
+      entries[id] = settings
+    }
+    return ConversationSettingsBook(entries: entries)
   }
 
   private static func decodeIDs(_ stored: [String]) throws -> Set<Data> {
@@ -232,7 +249,12 @@ extension SessionPersistence {
       blockedContacts: snapshot.blockedContacts.map { blocked in
         PersistedBlockedContact(id: blocked.id, name: blocked.displayName)
       },
-      myName: snapshot.myName)
+      myName: snapshot.myName,
+      conversationSettings: PersistedConversationSettings(
+        entries: Dictionary(
+          uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
+            (id.storageKey, settings)
+          })))
     guard transactionStore.save(PersistedStateTransaction(bulk: bulk, crypto: crypto)) else {
       return false
     }

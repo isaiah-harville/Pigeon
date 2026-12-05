@@ -21,7 +21,7 @@ extension SessionManager {
   }
 
   func reportScreenshotTaken() {
-    guard let contactID = activeChatID,
+    guard case .direct(let contactID) = presenter.activeConversation,
       let contact = contacts.first(where: { $0.id == contactID })
     else { return }
     var event = ChatMessage(
