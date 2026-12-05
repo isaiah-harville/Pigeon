@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/pigeon/relay
@@ -45,10 +45,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve image version
-        id: version
-        run: bash .github/scripts/image-version.sh pigeon-relay/Cargo.toml "${{ github.event.before }}" >> "$GITHUB_OUTPUT"
-
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -62,13 +58,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve image version
+        id: version
+        run: bash .github/scripts/image-version.sh pigeon-relay/Cargo.toml "${{ env.IMAGE }}" >> "$GITHUB_OUTPUT"
+
       - name: Image metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
-          # Main always refreshes `latest`. A changed relay package version also
-          # publishes its immutable image tag without requiring a Git tag.
+          # Main always refreshes `latest`. A relay version the registry does not
+          # have yet also gets its immutable tag, without requiring a Git tag.
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=raw,value=v${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.publish_version == 'true' }}

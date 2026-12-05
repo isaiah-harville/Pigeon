@@ -1,38 +1,32 @@
 #!/usr/bin/env bash
-# Prints the image version and whether it changed since a revision, as
-# GitHub Actions step outputs. The version file is a Cargo.toml (its first
-# `version = "..."` line) or a plain VERSION file.
+# Prints the image version and whether its immutable tag still needs
+# publishing, as GitHub Actions step outputs. The tag is published when the
+# registry does not have it yet, so a run that was cancelled or failed before
+# pushing is caught up by the next run on main, and an existing tag is never
+# replaced. The version file is a Cargo.toml (its first `version = "..."`
+# line) or a plain VERSION file. Needs `docker buildx` logged in to the
+# registry.
 #
-# Usage: image-version.sh <version-file> [before-revision]
+# Usage: image-version.sh <version-file> <image>
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-version_file="${1:?usage: image-version.sh <version-file> [before-revision]}"
-before_revision="${2:-}"
+version_file="${1:?usage: image-version.sh <version-file> <image>}"
+image="${2:?usage: image-version.sh <version-file> <image>}"
 
-read_version() {
-  case "$version_file" in
-    *Cargo.toml) sed -nE 's/^version = "([^"]+)"$/\1/p' | head -n 1 ;;
-    *) tr -d '[:space:]' ;;
-  esac
+case "$version_file" in
+  *Cargo.toml) version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$version_file" | head -n 1)" ;;
+  *) version="$(tr -d '[:space:]' < "$version_file")" ;;
+esac
+[[ -n "$version" ]] || {
+  echo "error: no version found in $version_file" >&2
+  exit 1
 }
 
-current_version="$(read_version < "$version_file")"
-publish_version=false
-
-if [[ -z "$before_revision" || "$before_revision" =~ ^0+$ ]]; then
-  publish_version=true
-else
-  git rev-parse --quiet --verify "$before_revision^{commit}" > /dev/null || {
-    echo "error: revision $before_revision is not in this checkout. Check out with fetch-depth: 0." >&2
-    exit 1
-  }
-  previous_version=""
-  if git cat-file -e "$before_revision:$version_file" 2> /dev/null; then
-    previous_version="$(git show "$before_revision:$version_file" | read_version)"
-  fi
-  [[ "$previous_version" != "$current_version" ]] && publish_version=true
+publish_version=true
+if docker buildx imagetools inspect "$image:v$version" > /dev/null 2>&1; then
+  publish_version=false
 fi
 
-printf 'version=%s\npublish_version=%s\n' "$current_version" "$publish_version"
+printf 'version=%s\npublish_version=%s\n' "$version" "$publish_version"
