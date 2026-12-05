@@ -219,7 +219,7 @@ impl Client {
 /// `prefix:key`, or `prefix:sha256-<hex of key>` when that would be longer
 /// than the app's limit. Matches the app's `SessionManager.coreCommandID`, so
 /// a retried step is the same command.
-fn command_id(prefix: &str, key: &str) -> String {
+pub(super) fn command_id(prefix: &str, key: &str) -> String {
     let id = format!("{prefix}:{key}");
     if id.len() <= MAX_COMMAND_ID_BYTES {
         id

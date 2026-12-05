@@ -58,6 +58,21 @@ impl Relay {
             .collect()
     }
 
+    /// How many envelopes wait in the relay's invite and reply inboxes.
+    pub fn invite_envelopes(&self) -> usize {
+        let path = self.state_dir.join("invites.sqlite3");
+        let store = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap_or_else(|error| panic!("open {}: {error}", path.display()));
+        store
+            .query_row("SELECT COUNT(*) FROM envelopes", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .expect("count the invite envelopes") as usize
+    }
+
     /// Kills the relay and starts it again on the same port, state
     /// directory, and coordinator key, as an operator's restart would.
     pub fn restart(&mut self) {

@@ -14,6 +14,7 @@ mod contacts;
 mod events;
 mod group;
 mod group_relay;
+mod invite;
 mod model;
 mod receive;
 mod relays;
@@ -35,7 +36,8 @@ use sha2::{Digest, Sha256};
 
 pub use crate::route::Disposition;
 pub use group::Group;
-pub use model::{ClientError, Deposit, GroupError, Received};
+pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
+pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
 pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};

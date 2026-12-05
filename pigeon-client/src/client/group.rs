@@ -307,7 +307,7 @@ impl Client {
     }
 
     /// The group, if this user is still a member and it is not dissolved.
-    fn active_group(&self, group_id: &str) -> Result<proto::GroupState, ClientError> {
+    pub(super) fn active_group(&self, group_id: &str) -> Result<proto::GroupState, ClientError> {
         let unknown = || GroupError::UnknownGroup(group_id.to_owned());
         let id = hex::decode(group_id).map_err(|_| unknown())?;
         let state = self
@@ -439,7 +439,7 @@ fn change(changed: &proto::GroupPolicyChanged) -> Option<GroupChange> {
 }
 
 /// Hex of the member id of a root key, or `None` when the key does not parse.
-fn member_hex(identity: &[u8]) -> Option<String> {
+pub(super) fn member_hex(identity: &[u8]) -> Option<String> {
     let key = SigningPublicKey::from_bytes(identity).ok()?;
     Some(hex::encode(MemberId::of(&key).as_bytes()))
 }

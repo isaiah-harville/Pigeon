@@ -12,6 +12,7 @@ pub mod directory;
 pub mod event;
 pub mod group_relay;
 pub mod identity;
+mod invite;
 pub mod relay;
 pub mod route;
 pub mod tls;

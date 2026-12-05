@@ -40,7 +40,7 @@ pub(crate) async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
-pub(super) fn received(
+pub(crate) fn received(
     frame: Option<Result<Message, WsError>>,
     last_seen: &mut Instant,
 ) -> Result<Option<ServerFrame>, String> {

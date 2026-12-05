@@ -135,13 +135,14 @@ under `pigeon-core/tests/`.
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, and the groups API in `group.rs`),
+directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
 receives), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
 frames), `group_relay/` (group relay protocol 9 connections: which to open,
 admission work, one session's state, the relay coordinator's key,
-receipts, and candidates, and Welcome drop fetches), `tls.rs` (the
+receipts, and candidates, and Welcome drop fetches), `invite/` (invite and
+reply inboxes over the mailbox protocol: reading and publishing), `tls.rs` (the
 post-quantum rustls provider). Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
@@ -288,7 +289,9 @@ a group over the group relay, a group message sent while the relay is down,
 two admins committing at once in the relay coordinator's order, a commit made
 while the relay is down, a member offline through a capability replacement
 catching up, a fourteen-member group whose Welcome drop is larger than a
-mailbox entry, and its owner restarting while it forms). It skips the groups
+mailbox entry, its owner restarting while it forms, a stranger joining by
+public invite link, a private link with one request approved and one
+declined, and a revoked link whose request never reaches the admin). It skips the groups
 API membership scenario (`group_membership.rs`) until members keep group relay
 access after a commit that follows a post-creation addition.
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a

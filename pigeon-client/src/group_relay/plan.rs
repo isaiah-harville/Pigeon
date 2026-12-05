@@ -56,11 +56,16 @@ impl Target {
     }
 }
 
-/// The group relay endpoint for a relay URL: `https://` or `wss://` with a
-/// host and no credentials or fragment, as `wss://<authority>/group/ws`.
-/// Group relay URLs come from peer-supplied group state, so plain `ws://` is
-/// refused. Matches the app's `GroupRelayEndpoint`.
+/// The group relay endpoint for a relay URL, `wss://<authority>/group/ws`.
 pub fn endpoint(relay_url: &str) -> Option<String> {
+    tls_endpoint(relay_url, "/group/ws")
+}
+
+/// `path` on a relay URL's host: `https://` or `wss://` with a host and no
+/// credentials or fragment, as `wss://<authority><path>`. Group relay URLs
+/// and invite links are peer-supplied, so plain `ws://` is refused. Matches
+/// the app's `GroupRelayEndpoint`.
+pub(crate) fn tls_endpoint(relay_url: &str, path: &str) -> Option<String> {
     let (scheme, rest) = relay_url.split_once("://")?;
     if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "wss")
         || relay_url.contains('#')
@@ -72,7 +77,7 @@ pub fn endpoint(relay_url: &str) -> Option<String> {
     if authority.is_empty() || authority.starts_with(':') || authority.contains('@') {
         return None;
     }
-    Some(format!("wss://{authority}/group/ws"))
+    Some(format!("wss://{authority}{path}"))
 }
 
 /// One outbound item a group relay connection delivers.

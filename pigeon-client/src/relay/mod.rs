@@ -33,6 +33,7 @@ use tokio::time::{interval, timeout};
 
 use crate::client::{Client, ClientError, Deposit, Disposition, Received};
 use crate::group_relay::GroupRelays;
+use crate::invite::InviteRelays;
 
 mod socket;
 pub mod wire;
@@ -40,8 +41,9 @@ pub mod wire;
 mod wire_corpus_tests;
 
 pub use socket::host;
-use socket::received;
-pub(crate) use socket::{back_off, connect, heartbeat, next_frame, open, ping, send, unexpected};
+pub(crate) use socket::{
+    back_off, connect, heartbeat, next_frame, open, ping, received, send, unexpected,
+};
 use wire::{ClientFrame, ServerFrame};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -78,6 +80,7 @@ pub struct Hub {
     online: Arc<Mutex<HashSet<String>>>,
     tls: Arc<ClientConfig>,
     groups: GroupRelays,
+    invites: InviteRelays,
 }
 
 impl Hub {
@@ -94,6 +97,14 @@ impl Hub {
             tls.clone(),
             outbox_changed.clone(),
         );
+        let core_changed = {
+            let (outbox, groups) = (outbox_changed.clone(), groups.clone());
+            Arc::new(move || {
+                outbox.notify_one();
+                groups.kick();
+            })
+        };
+        let invites = InviteRelays::new(client.clone(), updates.clone(), tls.clone(), core_changed);
         Self {
             client,
             updates,
@@ -103,12 +114,14 @@ impl Hub {
             publishers: Arc::default(),
             online: Arc::default(),
             groups,
+            invites,
         }
     }
 
-    /// Starts receiving on our own relays and on each group's relay, and
-    /// draining the outbox.
+    /// Starts receiving on our own relays, each group's relay, and each
+    /// invite inbox, and draining the outbox.
     pub fn start(&self, receive: bool) {
+        self.invites.start(receive);
         if receive {
             self.groups.start();
             let relays = self.client.lock().unwrap().reading_relays();
@@ -121,11 +134,12 @@ impl Hub {
         tokio::spawn(async move { hub.run_outbox().await });
     }
 
-    /// Wakes the outbox and the group relay connections after a local
-    /// command changed what the core wants delivered.
+    /// Wakes the outbox, the group relay connections, and the invite inboxes
+    /// after a local command changed what the core wants delivered.
     pub fn kick(&self) {
         self.outbox_changed.notify_one();
         self.groups.kick();
+        self.invites.kick();
     }
 
     pub fn online_relays(&self) -> Vec<String> {
@@ -252,6 +266,9 @@ impl Hub {
     async fn run_outbox(self) {
         loop {
             self.dispatch_pending();
+            // A group relay change, such as a Welcome deposit, can release an
+            // invite envelope.
+            self.invites.kick();
             let _ = timeout(OUTBOX_SWEEP, self.outbox_changed.notified()).await;
         }
     }

@@ -26,7 +26,7 @@ PR that changes the frame in all three implementations.
 | `Pigeon/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
 
 Files compare as JSON values, so key order and whitespace do not matter.
-The Rust client does not use invite inboxes or push registration, and the
+The Rust client does not use push registration, and the
 app does not send group push registration; those tests say so by name.
 
 ## Fixed values
