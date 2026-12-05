@@ -1,0 +1,5 @@
+{
+  "max_protocol_version": 1,
+  "min_protocol_version": 1,
+  "type": "hello"
+}

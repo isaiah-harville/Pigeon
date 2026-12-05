@@ -16,6 +16,9 @@ mod protocol;
 mod store;
 
 #[cfg(test)]
+mod corpus_tests;
+
+#[cfg(test)]
 mod tests;
 
 pub use store::Service;

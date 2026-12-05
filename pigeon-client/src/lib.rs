@@ -6,6 +6,8 @@
 //! terminal code and keeps no message history; the host does (see [`event`]).
 //! The `pigeon` terminal client is built on it.
 
+#[cfg(feature = "runtime")]
+pub mod attachment;
 pub mod card;
 #[cfg(feature = "runtime")]
 pub mod client;

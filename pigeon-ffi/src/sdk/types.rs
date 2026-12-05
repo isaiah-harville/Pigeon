@@ -293,6 +293,7 @@ impl From<event::EventBody> for EventBody {
                 text,
                 request,
                 link_preview,
+                ..
             } => Self::Message {
                 from: from.into(),
                 message_id,
@@ -324,6 +325,7 @@ impl From<event::EventBody> for EventBody {
                 message_id,
                 text,
                 link_preview,
+                ..
             } => Self::GroupMessage {
                 group_id,
                 from,

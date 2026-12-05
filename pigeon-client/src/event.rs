@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::attachment::Attachment;
+
 /// The contact an event is about, as the directory knew it when the event was
 /// read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,16 +34,20 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventBody {
     /// A text. `request` is true when the sender is not a contact yet and the
-    /// text is their message request.
+    /// text is their message request. The text may be empty when the
+    /// message has attachments, which [`Attachments::fetch`] gets.
+    ///
+    /// [`Attachments::fetch`]: crate::attachment::Attachments::fetch
     Message {
         from: ContactRef,
         message_id: String,
         text: String,
         request: bool,
         link_preview: Option<LinkPreview>,
+        attachments: Vec<Attachment>,
     },
     /// A relay stored an outbound item. For a message, `message_id` is the id
-    /// `send_text` or `send_group_text` returned; other items (receipts, key
+    /// a `send_*` method returned; other items (receipts, key
     /// material) have ids no host has seen and can be acknowledged without
     /// recording anything.
     Sent { message_id: String },
@@ -69,6 +75,7 @@ pub enum EventBody {
         message_id: String,
         text: String,
         link_preview: Option<LinkPreview>,
+        attachments: Vec<Attachment>,
     },
     /// A reaction in a group, as one line of text.
     GroupActivity {

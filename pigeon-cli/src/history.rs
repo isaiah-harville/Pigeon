@@ -274,6 +274,7 @@ mod tests {
             text: "hi".into(),
             request: false,
             link_preview: None,
+            attachments: Vec::new(),
         };
         assert!(history.apply(&body));
         assert!(!history.apply(&body));

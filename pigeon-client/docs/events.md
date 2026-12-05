@@ -45,12 +45,12 @@ string. Use it only for deduplication and `ack`.
 
 | Rust `EventBody` | Swift `EventBody` | Meaning |
 | --- | --- | --- |
-| `Message { from, message_id, text, request, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `link_preview` is the sender's preview of a link in the text, if any. |
-| `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text` or `send_group_text` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
+| `Message { from, message_id, text, request, attachments, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `text` is empty only when `attachments` is not. `link_preview` is the sender's preview of a link in the text, if any. The Swift SDK does not list attachments yet. |
+| `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text`, `send_message`, `send_group_text`, or `send_group_message` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
 | `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message. |
 | `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text, link_preview }` | `.groupMessage` | Another member's text in a group, with the sender's link preview if any. Your own group texts are not reported back. |
+| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
 | `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
 | `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
@@ -64,7 +64,7 @@ the client knew when it read the event. In group events, `from` and `by` are mem
 name where your app has one.
 
 Text in `Message`, `GroupMessage`, and the activity events comes from another
-user. Treat it as untrusted input in your interface.
+user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it as untrusted input in your interface.
 
 ## Link previews
 

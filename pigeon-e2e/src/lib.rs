@@ -8,6 +8,7 @@
 //! The scenarios under `tests/` are `#[ignore]`d because they need a built
 //! relay and uv. `scripts/e2e.sh` builds the relay and runs them.
 
+pub mod attachment;
 mod ca;
 pub mod group;
 mod peer;

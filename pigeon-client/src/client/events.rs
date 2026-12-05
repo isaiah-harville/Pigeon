@@ -4,10 +4,11 @@
 //! The event stream: core events and relay receipts become host [`Event`]s,
 //! and the core forgets each one only after the host acknowledges it.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use pigeon_core::{wire_proto as proto, AttachmentPointer, ClientCommand, MemberId};
 use sha2::{Digest, Sha256};
 
 use super::{derived_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
+use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, Event, EventBody, LinkPreview};
 
@@ -207,6 +208,7 @@ impl Client {
                     text: card::sanitize_message(&message.text),
                     request: contact.relationship == Relationship::IncomingRequest,
                     link_preview: message.link_preview.map(LinkPreview::from_wire),
+                    attachments: attachments(&message.attachments),
                 }))
             }
             Some(Body::Acknowledgement(ack)) => Reading {
@@ -299,6 +301,16 @@ impl Client {
         self.save()?;
         Ok(Some(contact))
     }
+}
+
+/// A message's attachments. The core validated each pointer as the message
+/// arrived, so none is dropped here in practice.
+pub(super) fn attachments(pointers: &[proto::AttachmentPointer]) -> Vec<Attachment> {
+    pointers
+        .iter()
+        .filter_map(|pointer| AttachmentPointer::from_proto(pointer).ok())
+        .map(Attachment::of)
+        .collect()
 }
 
 fn activity(from: ContactRef, id: &str, text: String) -> EventBody {
