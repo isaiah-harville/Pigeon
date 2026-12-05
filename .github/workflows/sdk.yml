@@ -1,0 +1,69 @@
+name: SDK package
+
+# Builds the Swift messaging SDK for distribution, after the end-to-end suite
+# and the Swift SDK's own suite pass against a live relay. Runs only when a
+# maintainer starts it. It uploads the package as a workflow artifact, and
+# attaches the XCFramework zip and its checksum to the GitHub release
+# `sdk-v<version>` only when `attach` is set and that release already exists.
+# It never creates a tag or a release. See docs/RELEASING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      attach:
+        description: "Attach the XCFramework zip and checksum to the existing release sdk-v<Pigeon/PigeonClientSDK/VERSION>"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    uses: ./.github/workflows/e2e.yml
+
+  package:
+    name: Package the Swift SDK
+    needs: e2e
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install protobuf tooling
+        run: brew install protobuf swift-protobuf
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build the SDK and run its suite against a live relay
+        run: scripts/e2e.sh --swift
+
+      - name: Package
+        run: scripts/package-sdk.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PigeonClientSDK
+          path: target/sdk-dist/
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: inputs.attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sdk-v$(tr -d '[:space:]' < Pigeon/PigeonClientSDK/VERSION)"
+          gh release view "$tag" >/dev/null || {
+            echo "error: no GitHub release $tag. Create it, then run this workflow again." >&2
+            exit 1
+          }
+          gh release upload "$tag" \
+            target/sdk-dist/PigeonClientSDKBindings.xcframework.zip \
+            target/sdk-dist/PigeonClientSDKBindings.xcframework.zip.sha256

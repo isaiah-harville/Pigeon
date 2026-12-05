@@ -383,13 +383,13 @@ hold pre-cutover state.
 
 ## C-15. Embedding guide, versioning, packaging
 
-- [ ] Depends on: C-13 and the licensing decision
-- [ ] Edits: `docs/pigeon-client/` (overview, Rust quickstart, Swift quickstart, event contract, trust levels); `zensical.toml` nav; `docs/RELEASING.md` gains `pigeon-client` semver (0.x, a minor bump for each breaking API change) and the relay protocol versions it speaks; `LICENSING.md` states the chosen license
-- [ ] Builds: what an integrator such as Inner Swings needs to start
-- [ ] Result: a reader can embed the SDK from the docs alone
-- [ ] Unit: doc examples compile (`cargo test --doc -p pigeon-client`)
-- [ ] Live: follow the Rust quickstart in a fresh crate outside the workspace against the harness relay. Pass: the quickstart's message arrives.
-- [ ] Perf: n/a
+- [x] Depends on: C-13 and the licensing decision
+- [x] Edits: `docs/pigeon-client/` (overview, Rust quickstart, Swift quickstart, event contract, trust levels); `zensical.toml` nav; `docs/RELEASING.md` gains `pigeon-client` semver (0.x, a minor bump for each breaking API change) and the relay protocol versions it speaks; `LICENSING.md` states the chosen license. As built: the pages live in `pigeon-client/docs/`, symlinked as `docs/pigeon-client`, like the other crates' docs. Every code block is a `pymdownx.snippets` include of `pigeon-client/examples/quickstart.rs` or `Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift`, so no sample exists only in prose. `PigeonClientSDK` has its own version (`Pigeon/PigeonClientSDK/VERSION`, 0.1.0) under the same policy. `LICENSING.md` already stated MPL-2.0 from the relicense and needed no change. Packaging: `scripts/package-sdk.sh` zips the XCFramework, computes its SwiftPM checksum, writes a package whose `binaryTarget` downloads the zip from the release `sdk-v<version>`, and builds a copy against the local zip; `.github/workflows/sdk.yml` runs the E2E suite and `scripts/e2e.sh --swift`, then packages, and attaches to an existing release only when asked. Nothing was published. The package README now points at the guide, and the docs site gains `pigeon-client` rustdoc.
+- [x] Builds: what an integrator such as Inner Swings needs to start
+- [x] Result: a reader can embed the SDK from the docs alone
+- [x] Unit: doc examples compile. The samples are an example and a Swift test rather than doc tests: `cargo clippy --workspace --all-targets` and `cargo test --workspace` build the example, and `swift test` builds the Swift file. `cargo test --doc -p pigeon-client` passes (no doc tests).
+- [x] Live: the Rust quickstart's sections, concatenated into `src/main.rs` of a fresh crate outside the workspace with the guide's `Cargo.toml` (a Git dependency pinned to a commit), ran against the harness relay. Pass: "Bob got "hello, Bob" from Ada", then "Ada saw it delivered". `QuickstartTests` passed under `scripts/e2e.sh --swift` (0.35 s) with the other SDK tests.
+- [x] Perf: n/a
 
 ## C-16. The app routes through `pigeon_client::route`
 
