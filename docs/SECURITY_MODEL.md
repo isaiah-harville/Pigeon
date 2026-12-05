@@ -622,6 +622,46 @@ coordinator binding.
 Recovery restores the authority to coordinate. It doesn't restore a
 connection.
 
+### 5.9 Attachments
+
+Photos, videos, and files are encrypted out of band and named by a pointer in
+the MLS message
+([ADR 0011](adr/0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md),
+[design](design/attachments.md)).
+
+- **Encryption.** Each attachment has a fresh random 256-bit key. The plaintext
+  is split into 1 MiB chunks; the last is zero-padded to a power of two (at
+  least 1 KiB). Chunk `i` of `n` is sealed with AES-256-GCM, nonce `0^32 ||
+  u64be(i)`, associated data `"pigeon/attachment-chunk/v1" || u32be(i) ||
+  u32be(n)`. A fresh key makes counter nonces safe, and binding `n` stops
+  truncation and reordering.
+- **Commitment.** Each sealed chunk is a blob named by
+  `SHA-256("pigeon/attachment-blob/v1" || blob)`. The locators and the key ride
+  in the MLS-authenticated `AttachmentPointer`, so every reader decrypts the
+  same bytes even though AES-GCM is not key-committing.
+- **Bounds.** The core parses each pointer where it enters, from a host command
+  or a decrypted message: at most 100 chunks (100 MiB), 10 attachments and
+  64 KiB of pointers per message, a 16 KiB thumbnail, and bounded type and name
+  strings. Opening checks every locator, tag, chunk length, and padding byte,
+  and fails the whole attachment on any error.
+- **Relay.** Blob protocol 1 on `/blob/ws` stores a blob only if it hashes to
+  its locator. A 1:1 blob is charged to the recipient's mailbox and its sender
+  is anonymous. A group blob needs an ML-DSA-65 signature by a current append
+  capability over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
+  locator || u32be(readers)`. Reads need only the locator. Blobs are deleted
+  after three fetches per reader or after their TTL (30 days by default).
+- **Hosts.** Photos are re-encoded without metadata by default, and videos are
+  transcoded with metadata removed. Hosts decode images with pixel caps and
+  never use a received file name as a path. The app seals received media under
+  the vault key with `completeFileProtectionUntilFirstUserAuthentication` and
+  surfaces a failed save. The notification extension never sees a pointer.
+
+What an attacker gains: a relay, or anyone who can read its disk, learns each
+blob's padded size, its scope, its reader count, and when it was stored and
+fetched. Anyone with a contact's card can fill that contact's blob quota until
+the TTL. A group member, who holds the key, can read the group's attachments,
+as it can read the group's messages.
+
 ---
 
 ## 6. Transport and mesh

@@ -381,6 +381,28 @@ mailbox. Group traffic doesn't use the local mesh, so if that relay can't reach
 enough endorsing admins and the rest of the members, recovery waits. It never
 resets identity state or exposes the control data.
 
+### Photos, videos, and files
+
+A photo or a video is too large for a chat message, so it travels beside the
+message. The sender's app picks a fresh random key for each attachment, splits
+the file into 1 MiB pieces, and encrypts each piece with AES-256-GCM under that
+key. The last piece is padded, so the relay learns only a rough size. Each
+encrypted piece goes to a relay as a blob, named by the SHA-256 hash of its
+bytes.
+
+The chat message then carries a small pointer inside MLS: where the blobs are,
+their hashes, the key, the file's type and size, and a small preview image.
+Only the people in the chat can read the pointer. Each of them fetches the
+blobs, checks every hash, and decrypts. The relay holds only encrypted pieces
+it can't open, and deletes them once every reader has fetched them, or after
+30 days.
+
+Photos are re-encoded before sending, which removes their location and other
+camera details. The sender can choose to keep the location for one message.
+Videos are converted to 1080p with their details removed. Files go as they
+are. The design and its limits are in
+[ADR 0011](adr/0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md).
+
 Continue with [delivery, notifications, attacker limits, and references](DELIVERY_AND_PRIVACY.md).
 
 [aead]: https://web.cs.ucdavis.edu/~rogaway/papers/ad.html

@@ -78,6 +78,23 @@ card and that relay is empty, or for 30 days at most. If the app quits before
 every contact has the card, it finishes on the next launch without sending
 anyone the card twice.
 
+### Photos, videos, and files on the relay
+
+An attachment's encrypted pieces go to a relay the recipient already uses: the
+recipient's own relay in a 1:1 chat, or the group's relay. The recipient never
+connects anywhere new to fetch them. A 1:1 sender stays anonymous, as it does
+for a message. A group sender proves it can post to the group.
+
+The relay sees how many pieces were stored for a mailbox or a group, each
+piece's padded size, and when they were stored and fetched. It never sees the
+file, its name, its type, or the key. It deletes each piece after every
+intended reader has fetched it, or after 30 days. Nearby links carry the
+message and its preview image; the full photo or file needs a relay.
+
+On the phone, received media is encrypted under the same key as your messages
+and saved so it still lands while the phone is locked. It reaches your photo
+library only if you save it there.
+
 ---
 
 ## Step 6. Notifications that reveal nothing
