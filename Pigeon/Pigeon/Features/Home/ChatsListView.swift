@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatsListView: View {
   @Environment(SessionManager.self) private var session
   @Environment(IdentityManager.self) private var identity
+  @Environment(\.scenePhase) private var scenePhase
 
   @State private var showMenu = false
   @State private var showContacts = false
@@ -11,6 +12,8 @@ struct ChatsListView: View {
   @State private var showJoinGroup = false
   @State private var openedChatID: Data?
   @State private var pendingChatID: Data?
+  @State private var sharedLink: SharedLink?
+  @State private var showSharedLink = false
 
   var body: some View {
     NavigationStack {
@@ -38,6 +41,8 @@ struct ChatsListView: View {
     .navigationDestination(item: $openedChatID) { id in
       if let contact = session.contacts.first(where: { $0.id == id }) {
         ChatView(contact: contact)
+      } else if session.groups.contains(where: { $0.groupID == id }) {
+        GroupChatView(groupID: id)
       }
     }
     .sheet(isPresented: $showMenu) { MenuView() }
@@ -53,6 +58,34 @@ struct ChatsListView: View {
         showContacts = false
       }
     }
+    .sheet(isPresented: $showSharedLink, onDismiss: finishSharedLink) {
+      if let sharedLink {
+        SendSharedLinkView(link: sharedLink) { chatID in
+          session.pendingSharedDraft = SharedDraft(chatID: chatID, text: sharedLink.draftText)
+          pendingChatID = chatID
+          showSharedLink = false
+        }
+      }
+    }
+    .onAppear(perform: takeSharedLink)
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { takeSharedLink() }
+    }
+  }
+
+  /// Waits while another sheet is up, so the share stays in the inbox for the
+  /// next activation instead of being taken and lost.
+  private func takeSharedLink() {
+    guard !showSharedLink, !showMenu, !showContacts, !showCreateGroup, !showJoinGroup,
+      let link = SharedLinkInbox.shared?.take()
+    else { return }
+    sharedLink = link
+    showSharedLink = true
+  }
+
+  private func finishSharedLink() {
+    sharedLink = nil
+    openPendingChat()
   }
 
   /// Runs after the contacts sheet fully dismisses so the push lands in the home
@@ -226,7 +259,7 @@ extension ChatsListView {
 
 }
 
-private struct GroupRow: View {
+struct GroupRow: View {
   @Environment(SessionManager.self) private var session
   let group: PigeonGroupState
 
@@ -275,7 +308,7 @@ private struct GroupRow: View {
   }
 }
 
-private struct ContactRow: View {
+struct ContactRow: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
 

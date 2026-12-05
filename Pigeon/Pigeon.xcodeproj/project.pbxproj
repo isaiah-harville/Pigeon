@@ -10,6 +10,7 @@
 		C0FFEE0000000000000000C3 /* PigeonFFI in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000C2 /* PigeonFFI */; };
 		D1150000000000000000001D /* PigeonFFI in Frameworks */ = {isa = PBXBuildFile; productRef = D1150000000000000000001C /* PigeonFFI */; };
 		E5B00000000000000000000C /* PigeonNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E5B000000000000000000001 /* PigeonNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A4E0000000000000000000C /* PigeonShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E00000000000000000001 /* PigeonShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,6 +28,13 @@
 			remoteGlobalIDString = E5B000000000000000000004;
 			remoteInfo = PigeonNotificationService;
 		};
+		5A4E0000000000000000000E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = BFCCC6DD2FE0108E000F4D70 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A4E00000000000000000004;
+			remoteInfo = PigeonShareExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -37,6 +45,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				E5B00000000000000000000C /* PigeonNotificationService.appex in Embed Foundation Extensions */,
+				5A4E0000000000000000000C /* PigeonShareExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -47,6 +56,7 @@
 		BFCCC6E52FE0108F000F4D70 /* Pigeon.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Pigeon.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D11500000000000000000001 /* PigeonTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PigeonTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5B000000000000000000001 /* PigeonNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PigeonNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A4E00000000000000000001 /* PigeonShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PigeonShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -61,6 +71,20 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+			);
+			target = E5B000000000000000000004 /* PigeonNotificationService */;
+		};
+		5A4E0000000000000000000B /* Exceptions for "PigeonShareExtension" folder in "PigeonShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 5A4E00000000000000000004 /* PigeonShareExtension */;
+		};
+		5A4E00000000000000000010 /* Exceptions for "Shared" folder in "PigeonNotificationService" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				SharedLinkSummary.swift,
 			);
 			target = E5B000000000000000000004 /* PigeonNotificationService */;
 		};
@@ -90,7 +114,18 @@
 		};
 		E5B000000000000000000003 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5A4E00000000000000000010 /* Exceptions for "Shared" folder in "PigeonNotificationService" target */,
+			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		5A4E00000000000000000002 /* PigeonShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				5A4E0000000000000000000B /* Exceptions for "PigeonShareExtension" folder in "PigeonShareExtension" target */,
+			);
+			path = PigeonShareExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -119,6 +154,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A4E00000000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -128,6 +170,7 @@
 				BFCCC6E72FE0108F000F4D70 /* Pigeon */,
 				E5B000000000000000000003 /* Shared */,
 				E5B000000000000000000002 /* PigeonNotificationService */,
+				5A4E00000000000000000002 /* PigeonShareExtension */,
 				D11500000000000000000002 /* PigeonTests */,
 				BFCCC6E62FE0108F000F4D70 /* Products */,
 			);
@@ -139,6 +182,7 @@
 				BFCCC6E52FE0108F000F4D70 /* Pigeon.app */,
 				D11500000000000000000001 /* PigeonTests.xctest */,
 				E5B000000000000000000001 /* PigeonNotificationService.appex */,
+				5A4E00000000000000000001 /* PigeonShareExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -159,6 +203,7 @@
 			);
 			dependencies = (
 				E5B00000000000000000000F /* PBXTargetDependency */,
+				5A4E0000000000000000000F /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				BFCCC6E72FE0108F000F4D70 /* Pigeon */,
@@ -217,6 +262,27 @@
 			productReference = E5B000000000000000000001 /* PigeonNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		5A4E00000000000000000004 /* PigeonShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A4E00000000000000000008 /* Build configuration list for PBXNativeTarget "PigeonShareExtension" */;
+			buildPhases = (
+				5A4E00000000000000000005 /* Sources */,
+				5A4E00000000000000000006 /* Frameworks */,
+				5A4E00000000000000000007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A4E00000000000000000002 /* PigeonShareExtension */,
+				E5B000000000000000000003 /* Shared */,
+			);
+			name = PigeonShareExtension;
+			productName = PigeonShareExtension;
+			productReference = 5A4E00000000000000000001 /* PigeonShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -235,6 +301,9 @@
 						TestTargetID = BFCCC6E42FE0108F000F4D70;
 					};
 					E5B000000000000000000004 = {
+						CreatedOnToolsVersion = 26.5;
+					};
+					5A4E00000000000000000004 = {
 						CreatedOnToolsVersion = 26.5;
 					};
 				};
@@ -259,6 +328,7 @@
 				BFCCC6E42FE0108F000F4D70 /* Pigeon */,
 				D11500000000000000000003 /* PigeonTests */,
 				E5B000000000000000000004 /* PigeonNotificationService */,
+				5A4E00000000000000000004 /* PigeonShareExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -279,6 +349,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		E5B000000000000000000007 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A4E00000000000000000007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -309,6 +386,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A4E00000000000000000005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -321,6 +405,11 @@
 			isa = PBXTargetDependency;
 			target = E5B000000000000000000004 /* PigeonNotificationService */;
 			targetProxy = E5B00000000000000000000E /* PBXContainerItemProxy */;
+		};
+		5A4E0000000000000000000F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5A4E00000000000000000004 /* PigeonShareExtension */;
+			targetProxy = 5A4E0000000000000000000E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -482,7 +571,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -537,7 +626,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -623,7 +712,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -655,8 +744,72 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.2.0;
+				MARKETING_VERSION = 2.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5A4E00000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PigeonShareExtension/PigeonShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = PUMV3ZMP9G;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PigeonShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Pigeon;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5A4E0000000000000000000A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = PigeonShareExtension/PigeonShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = PUMV3ZMP9G;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = PigeonShareExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Pigeon;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -704,6 +857,15 @@
 			buildConfigurations = (
 				E5B000000000000000000009 /* Debug */,
 				E5B00000000000000000000A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A4E00000000000000000008 /* Build configuration list for PBXNativeTarget "PigeonShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A4E00000000000000000009 /* Debug */,
+				5A4E0000000000000000000A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

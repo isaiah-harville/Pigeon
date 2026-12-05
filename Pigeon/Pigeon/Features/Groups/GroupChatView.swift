@@ -52,7 +52,10 @@ struct GroupChatView: View {
       if let entryToDelete { session.deleteGroupMessageForMe(entryToDelete.id, in: groupID) }
     }
     .navigationBarTitleDisplayMode(.inline)
-    .onAppear { session.openConversation(.group(groupID)) }
+    .onAppear {
+      session.openConversation(.group(groupID))
+      if let shared = session.takeSharedDraft(for: groupID) { draft = shared }
+    }
     .onDisappear { session.closeConversation(.group(groupID)) }
     .toolbar { toolbar }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }

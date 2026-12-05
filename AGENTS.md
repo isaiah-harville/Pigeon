@@ -105,6 +105,9 @@ deleted; do not reintroduce it.
 - `Pigeon/PigeonNotificationService/` is the notification service extension that
   spools relay ciphertext while the phone is locked; `Pigeon/Shared/` holds the
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
+- `Pigeon/PigeonShareExtension/` is the share extension: it saves one shared
+  web link or text to `SharedLinkInbox` (`Pigeon/Shared/`) for the app's
+  "Send to" sheet, and touches no keys, core state, or network.
 
 
 ### Repository map (where things live)
