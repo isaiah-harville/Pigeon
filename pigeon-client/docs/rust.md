@@ -103,6 +103,33 @@ in person, so each contact starts verified. With `false`, the first message is
 a message request that the other user must accept. Call `hub.kick()` after a
 change, so that the hub delivers it without waiting for its next sweep.
 
+## Send and fetch attachments
+
+`Attachments::new(client, tls)` uploads and fetches photos, videos, and files
+of up to 100 MiB over each relay's `/blob/ws`. Upload first, then send the
+message that carries the attachment:
+
+```rust
+let attachments = Attachments::new(client.clone(), tls.clone());
+let metadata = AttachmentMetadata {
+    media_type: "image/jpeg".into(),
+    file_name: Some("beach.jpg".into()),
+    ..AttachmentMetadata::default()
+};
+let photo = attachments
+    .upload_to_contact(&bob, &mut std::fs::File::open("beach.jpg")?, &metadata)
+    .await?;
+client.lock().unwrap().send_message(&bob, "the beach", &[photo])?;
+hub.kick();
+```
+
+`upload_to_group` and `send_group_message` do the same for a group. A received
+`Message` or `GroupMessage` lists its attachments; `Attachments::fetch` writes
+one's plaintext to a sink. Write to a temporary file and keep it only when
+`fetch` returns `Ok`. `AttachmentError::Missing` means the relay no longer has
+it: it expired after 30 days, or its fetches are used up. Show it as no longer
+available.
+
 ## Next steps
 
 - [The event contract](events.md) lists every event and says how to

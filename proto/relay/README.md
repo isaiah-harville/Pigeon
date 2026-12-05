@@ -11,6 +11,7 @@ too.
 | `mailbox-v6/` | `/ws` | the frames mailbox protocol 6 adds or changes |
 | `group-v9/` | `/group/ws` (group relay, coordinator, Welcome drops) | group relay protocol 9 |
 | `group-v10/` | `/group/ws` | the frames group relay protocol 10 adds or changes |
+| `blob-v1/` | `/blob/ws` (attachment blobs) | blob protocol 1 |
 
 A later directory holds only what its protocol adds or changes: the `hello`
 and `compatible` that choose it, quiet and live publishes and `signal` in
@@ -31,11 +32,14 @@ PR that changes the frame in all three implementations.
 | --- | --- |
 | `pigeon-relay/src/{mailbox,group}/tests/corpus.rs` | every client file parses to the expected message; every server message serializes to its file; the tests name every file |
 | `pigeon-client/src/relay/wire_corpus_tests.rs`, `wire_corpus_live_tests.rs` | the frames the Rust client sends serialize to their files; every server file parses. The client says `hello` in protocol 6 and 10, so it sends neither older `hello` |
+| `pigeon-relay/src/blob/corpus_tests.rs` | every blob client file parses to the expected header; every blob server message serializes to its file |
+| `pigeon-client/src/attachment/wire_corpus_tests.rs` | every blob client file is what the Rust client sends; every blob server file parses |
 | `Pigeon/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
 
 Files compare as JSON values, so key order and whitespace do not matter.
 The Rust client does not use push registration, and the
 app does not send group push registration; those tests say so by name.
+The app does not speak blob protocol 1 yet, so it has no blob corpus test.
 
 ## Fixed values
 
@@ -52,6 +56,8 @@ Large keys and signatures repeat one byte, so their length is visible.
 | coordination id | bytes `00` to `1f`, hex |
 | capability id | `06` repeated 32 bytes, hex |
 | Welcome locator | `2a` repeated 32 bytes, hex |
+| blob locator | `3c` repeated 32 bytes, hex |
+| blob size, readers | `1048592` (one full sealed chunk), `3` |
 | admission solution | `05` repeated 8 bytes, base64 |
 | push token | `a1` repeated 32 bytes, hex |
 | ciphertext, welcome | bytes `01 02 03` (`AQID`) |

@@ -94,10 +94,12 @@ Both stay below 1.0 while the API settles:
 
 Each release states the relay protocols that the client speaks. Today the
 client speaks relay mailbox protocols 5 and 6, which also carry invite
-inboxes, and group relay protocols 9 and 10, and uses quiet and live delivery
-only where the relay chose 6 or 10. Its relay TLS offers only `X25519MLKEM768`. The
-protocol ranges are `MIN_PROTOCOL_VERSION` to `PROTOCOL_VERSION` in
-`pigeon_client::relay::wire` and `pigeon_client::group_relay::wire`.
+inboxes, group relay protocols 9 and 10, and blob protocol 1, and uses quiet
+and live delivery only where the relay chose 6 or 10. Its relay TLS offers only
+`X25519MLKEM768`. The protocol ranges are `MIN_PROTOCOL_VERSION` to
+`PROTOCOL_VERSION` in `pigeon_client::relay::wire` and
+`pigeon_client::group_relay::wire`, and blob protocol 1 is
+`pigeon_client::attachment::wire::PROTOCOL_VERSION`.
 
 ### Packaging the Swift SDK
 

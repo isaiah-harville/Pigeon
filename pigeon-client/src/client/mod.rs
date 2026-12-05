@@ -10,6 +10,7 @@
 //! acknowledged and the relay's copy deleted. A crash between steps replays an
 //! idempotent command instead of losing a message or reusing a ratchet index.
 
+mod attachments;
 mod contacts;
 mod events;
 mod group;

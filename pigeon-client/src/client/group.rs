@@ -14,9 +14,10 @@ use pigeon_core::{
 };
 use prost::Message;
 
-use super::events::Reading;
-use super::send::message_text;
+use super::events::{attachments, Reading};
+use super::send::{message_body, pointers};
 use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
+use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{EventBody, GroupChange, LinkPreview};
 use crate::route;
@@ -138,7 +139,19 @@ impl Client {
     /// Queues a text to the group and returns its message id, which its
     /// `Sent` event names later. The host records the text itself.
     pub fn send_group_text(&mut self, group_id: &str, text: &str) -> Result<String, ClientError> {
-        let text = message_text(text, MAX_GROUP_APPLICATION_BYTES)?;
+        self.send_group_message(group_id, text, &[])
+    }
+
+    /// Queues a text with attachments the group relay already stores (see
+    /// [`crate::attachment`]) and returns its message id. The text may be
+    /// empty when there is an attachment.
+    pub fn send_group_message(
+        &mut self,
+        group_id: &str,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> Result<String, ClientError> {
+        let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, !attachments.is_empty())?;
         let state = self.active_group(group_id)?;
         let command_id = format!("send-group-message:{}", new_uuid());
         let command = proto::ClientCommand {
@@ -151,7 +164,7 @@ impl Client {
                     body: text.as_bytes().to_vec(),
                     reply_to_message_id: String::new(),
                     sender_timestamp_ms: now_ms(),
-                    attachments: Vec::new(),
+                    attachments: pointers(attachments),
                     link_preview: None,
                 },
             )),
@@ -381,6 +394,7 @@ pub(super) fn group_event(
                 message_id: received.message_id,
                 text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
                 link_preview: received.link_preview.map(LinkPreview::from_wire),
+                attachments: attachments(&received.attachments),
             }
         }
         Body::GroupReactionReceived(reaction) if !mine(&reaction.sender_identity) => {

@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Messages that carry attachments, in process: what a sender may send, what
+//! the receiver's host is handed, and where a group's blobs go.
+
+use pigeon_core::{SigningKeypair, SigningPublicKey};
+
+use super::coordinator::{create_group, trio};
+use super::*;
+use crate::attachment::{Attachment, AttachmentError};
+use crate::client::group::group_event;
+
+fn photo(relay_url: &str) -> Attachment {
+    let pointer = proto::AttachmentPointer {
+        relay_url: relay_url.into(),
+        chunk_locators: vec![vec![0x3c; 32]],
+        key: vec![0x11; 32],
+        size: 10,
+        media_type: "image/png".into(),
+        file_name: "dot.png".into(),
+        width: 1,
+        height: 1,
+        thumbnail: vec![0x89, 0x50],
+        ..Default::default()
+    };
+    Attachment::from_bytes(&pointer.encode_to_vec()).unwrap()
+}
+
+fn attachments_of(bodies: &[EventBody]) -> Vec<(String, Vec<Attachment>)> {
+    bodies
+        .iter()
+        .filter_map(|body| match body {
+            EventBody::Message {
+                text, attachments, ..
+            } => Some((text.clone(), attachments.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_photo_with_no_text_reaches_the_recipients_host_with_its_pointer() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let to_bob = alice.resolve("Bob").unwrap();
+    let photo = photo("wss://b.relay.example/ws");
+    alice
+        .send_message(&to_bob, "", std::slice::from_ref(&photo))
+        .unwrap();
+    alice
+        .send_message(&to_bob, "two of them", &[photo.clone(), photo.clone()])
+        .unwrap();
+    let received = deliver(&mut alice, &mut bob);
+    assert_eq!(
+        attachments_of(&received),
+        vec![
+            (String::new(), vec![photo.clone()]),
+            ("two of them".into(), vec![photo.clone(), photo]),
+        ]
+    );
+}
+
+#[test]
+fn a_message_with_neither_text_nor_attachment_is_refused() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, _bob) = paired(a_dir.path(), b_dir.path());
+    let to_bob = alice.resolve("Bob").unwrap();
+    assert!(matches!(
+        alice.send_message(&to_bob, "  ", &[]),
+        Err(ClientError::NotAllowed(_))
+    ));
+    assert!(alice.pending_deposits().unwrap().is_empty());
+}
+
+#[test]
+fn a_message_request_cannot_carry_an_attachment() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let bob = client(b_dir.path(), "Bob", "wss://b.relay.example/ws");
+    let to_bob = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), false)
+        .unwrap();
+    let key_package = alice.pending_deposits().unwrap().len();
+    assert!(matches!(
+        alice.send_message(&to_bob, "hi", &[photo("wss://b.relay.example/ws")]),
+        Err(ClientError::NotAllowed(_))
+    ));
+    assert_eq!(alice.pending_deposits().unwrap().len(), key_package);
+}
+
+#[test]
+fn a_contacts_blobs_go_to_their_mailbox_on_their_card_relays() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (alice, bob) = paired(a_dir.path(), b_dir.path());
+    let to_bob = alice.resolve("Bob").unwrap();
+    let (recipient, relays) = alice.blob_route(&to_bob).unwrap();
+    assert_eq!(recipient, bob.mailbox_address());
+    assert_eq!(relays, vec!["wss://b.relay.example/ws".to_string()]);
+}
+
+#[test]
+fn a_contact_whose_chat_never_opened_has_no_blob_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let alice = client(dir.path(), "Alice", "wss://a.relay.example/ws");
+    let stranger = Contact {
+        member_id: hex::encode([7; 48]),
+        name: "Nobody".into(),
+        relays: vec!["wss://n.relay.example/ws".into()],
+        relationship: Relationship::Contact,
+        trust: TrustLevel::Unverified,
+    };
+    assert!(matches!(
+        alice.blob_route(&stranger),
+        Err(AttachmentError::Client(_) | AttachmentError::NoRelay)
+    ));
+}
+
+#[test]
+fn a_group_blob_is_signed_for_every_other_member_on_the_group_relay() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, mut carol) = trio(&dirs);
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (group_id, coordination_id) = create_group(&mut alice, &mut [&mut bob, &mut carol], &key);
+    let group = hex::encode(group_id);
+
+    let route = alice.group_blob_route(&group).unwrap();
+    assert_eq!(route.readers, 2);
+    assert_eq!(route.relay_url, alice.group(&group).unwrap().relay_url);
+    let authorization = alice
+        .sign_group_blob_put(pigeon_core::GroupId::from_bytes(group_id), [0x3c; 32], 2)
+        .unwrap();
+    assert_eq!(authorization.coordination_id, coordination_id);
+
+    let photo = photo(&route.relay_url);
+    assert!(alice
+        .send_group_message(&group, "", std::slice::from_ref(&photo))
+        .is_ok());
+    assert!(matches!(
+        alice.send_group_message(&group, "", &[]),
+        Err(ClientError::NotAllowed(_))
+    ));
+}
+
+#[test]
+fn another_members_group_photo_reaches_the_host_with_its_pointer() {
+    let me = SigningKeypair::from_seed(&[1; 32]).public_key();
+    let them: SigningPublicKey = SigningKeypair::from_seed(&[2; 32]).public_key();
+    let photo = photo("wss://groups.relay.example/ws");
+    let received = proto::app_event::Body::GroupMessageReceived(proto::GroupMessageReceived {
+        group_id: vec![7; 32],
+        message_id: "0".repeat(32),
+        sender_identity: them.to_vec(),
+        body: Vec::new(),
+        reply_to_message_id: String::new(),
+        epoch: 3,
+        attachments: vec![photo.pointer().to_proto()],
+        link_preview: None,
+    });
+    assert!(matches!(
+        group_event(received, &me),
+        Some(EventBody::GroupMessage { text, attachments, .. })
+            if text.is_empty() && attachments == vec![photo]
+    ));
+}

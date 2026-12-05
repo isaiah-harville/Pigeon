@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use pigeon_client::attachment::Attachments;
 use pigeon_client::card;
 use pigeon_client::client::{Attestation, Client};
 use pigeon_client::directory::Contact;
@@ -399,6 +400,15 @@ impl Peer {
                 self.unclaimed, self.statuses
             ),
         }
+    }
+
+    /// Uploads and fetches over this peer's client and TLS configuration.
+    pub fn attachments(&self) -> Attachments {
+        let client = self
+            .client
+            .clone()
+            .unwrap_or_else(|| panic!("{} has crashed; reopen it first", self.name));
+        Attachments::new(client, self.tls.clone())
     }
 
     /// The relay coordinator's key, read from the group relay the way a

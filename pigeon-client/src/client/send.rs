@@ -5,17 +5,35 @@ use std::collections::HashMap;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{ClientCommand, MemberId};
+use pigeon_core::{wire_proto as proto, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
+use crate::attachment::Attachment;
 use crate::route;
 
 impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
-        let text = message_text(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES)?;
+        self.send_message(contact, text, &[])
+    }
+
+    /// Queues a text with attachments that a relay already stores (see
+    /// [`crate::attachment`]) and returns its message id. The text may be
+    /// empty when there is an attachment. A message request carries no
+    /// attachments: the recipient has not agreed to fetch from this sender.
+    pub fn send_message(
+        &mut self,
+        contact: &Contact,
+        text: &str,
+        attachments: &[Attachment],
+    ) -> Result<String, ClientError> {
+        let text = message_body(
+            text,
+            pigeon_core::MAX_DIRECT_MESSAGE_BYTES,
+            !attachments.is_empty(),
+        )?;
         let current = self
             .find_by_member(&contact.member()?)
             .cloned()
@@ -36,12 +54,36 @@ impl Client {
         let id = new_uuid();
         let now = now_ms();
         let recipient = current.member()?;
-        let command = if current.relationship == Relationship::OutgoingRequest {
-            ClientCommand::send_direct_message_request(&id, recipient, text, now, self.card()?)?
+        let sender_contact_card = if current.relationship == Relationship::OutgoingRequest {
+            if !attachments.is_empty() {
+                return Err(ClientError::NotAllowed(
+                    "attachments can be sent once they accept your message request",
+                ));
+            }
+            self.card()?
         } else {
-            ClientCommand::send_direct_text(&id, recipient, text, "", now)?
+            Vec::new()
         };
-        self.execute(command)?;
+        self.execute_proto(
+            id.clone(),
+            proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
+                recipient_member_id: recipient.as_bytes().to_vec(),
+                application: Some(proto::DirectApplication {
+                    application_id: id.clone(),
+                    body: Some(proto::direct_application::Body::Message(
+                        proto::DirectMessage {
+                            text: text.to_owned(),
+                            reply_snippet: String::new(),
+                            sender_timestamp_ms: now,
+                            attachments: pointers(attachments),
+                            link_preview: None,
+                        },
+                    )),
+                }),
+                local_only: false,
+                sender_contact_card,
+            }),
+        )?;
         Ok(id)
     }
 
@@ -125,15 +167,26 @@ impl Client {
     }
 }
 
-/// `text` trimmed, refused when empty or over half of `max_bytes`, which
-/// leaves the core room for its own encoding.
-pub(super) fn message_text(text: &str, max_bytes: usize) -> Result<&str, ClientError> {
+/// `text` trimmed, refused when over half of `max_bytes`, which leaves the
+/// core room for its own encoding, or when empty with no attachment.
+pub(super) fn message_body(
+    text: &str,
+    max_bytes: usize,
+    has_attachments: bool,
+) -> Result<&str, ClientError> {
     let text = text.trim();
-    if text.is_empty() {
+    if text.is_empty() && !has_attachments {
         return Err(ClientError::NotAllowed("message is empty"));
     }
     if text.len() > max_bytes / 2 {
         return Err(ClientError::NotAllowed("message is too long"));
     }
     Ok(text)
+}
+
+pub(super) fn pointers(attachments: &[Attachment]) -> Vec<proto::AttachmentPointer> {
+    attachments
+        .iter()
+        .map(|attachment| attachment.pointer().to_proto())
+        .collect()
 }
