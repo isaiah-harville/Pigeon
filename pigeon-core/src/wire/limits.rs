@@ -8,6 +8,10 @@ pub(crate) const PAIRWISE_PAYLOAD_VERSION: u32 = 3;
 pub const MAX_DIRECT_MESSAGE_BYTES: usize = 64 * 1024;
 pub const MAX_DIRECT_REACTION_BYTES: usize = 128;
 pub const MAX_DIRECT_RELAY_URLS: usize = 8;
+/// Bounds on a sender-built link preview (ADR 0013).
+pub const MAX_LINK_PREVIEW_URL_BYTES: usize = 2 * 1024;
+pub const MAX_LINK_PREVIEW_TEXT_BYTES: usize = 512;
+pub const MAX_LINK_PREVIEW_DESCRIPTION_BYTES: usize = 1024;
 /// A contact card must fit a level-M QR code with room to spare.
 pub const MAX_CONTACT_CARD_BYTES: usize = 600;
 pub const MEMBER_ID_BYTES: usize = 48;

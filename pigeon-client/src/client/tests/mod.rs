@@ -12,6 +12,7 @@ use crate::vault::{STORES, TEST_COST};
 pub(crate) mod coordinator;
 mod groups;
 mod invites;
+mod link_previews;
 mod moves;
 mod relays;
 mod requests;

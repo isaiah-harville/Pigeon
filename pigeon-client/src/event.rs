@@ -38,6 +38,7 @@ pub enum EventBody {
         message_id: String,
         text: String,
         request: bool,
+        link_preview: Option<LinkPreview>,
     },
     /// A relay stored an outbound item. For a message, `message_id` is the id
     /// `send_text` or `send_group_text` returned; other items (receipts, key
@@ -67,6 +68,7 @@ pub enum EventBody {
         from: String,
         message_id: String,
         text: String,
+        link_preview: Option<LinkPreview>,
     },
     /// A reaction in a group, as one line of text.
     GroupActivity {
@@ -114,6 +116,31 @@ pub enum EventBody {
         previous: ContactRef,
         current: ContactRef,
     },
+}
+
+/// A preview of a link in a message's text, built by the sender's app and
+/// carried inside the encrypted message. The core has checked that `url` is
+/// an http or https link the text shows. Neither the client nor a host
+/// fetches it to build or check a preview: fetching on receipt would tell the
+/// site who got the link and when (ADR 0013).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkPreview {
+    pub url: String,
+    pub title: String,
+    pub site_name: String,
+    pub description: String,
+}
+
+impl LinkPreview {
+    pub(crate) fn from_wire(preview: pigeon_core::wire_proto::LinkPreview) -> Self {
+        let line = |text: &str| crate::card::sanitize_message(text).replace(['\n', '\t'], " ");
+        Self {
+            url: preview.url,
+            title: line(&preview.title),
+            site_name: line(&preview.site_name),
+            description: line(&preview.description),
+        }
+    }
 }
 
 /// What a [`EventBody::GroupChanged`] changed. Member ids are hex.

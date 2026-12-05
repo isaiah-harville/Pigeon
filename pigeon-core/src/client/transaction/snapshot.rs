@@ -177,7 +177,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .map(|inner| crate::client::OutboundItem { inner }),
                 );
                 let applied = match applied {
-                    AppliedPairwise::Payload(applied) => applied,
+                    AppliedPairwise::Payload(applied) => *applied,
                     AppliedPairwise::ChatState => {
                         remember_pairwise_envelope(candidate, envelope_hash);
                         return Ok(());

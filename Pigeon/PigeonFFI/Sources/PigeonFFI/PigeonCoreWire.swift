@@ -219,7 +219,8 @@ extension PigeonGroupMessageReceivedEvent {
     self.init(
       groupID: proto.groupID, messageID: proto.messageID,
       senderIdentity: proto.senderIdentity, body: proto.body,
-      replyToMessageID: proto.replyToMessageID.nilIfEmpty, epoch: proto.epoch)
+      replyToMessageID: proto.replyToMessageID.nilIfEmpty, epoch: proto.epoch,
+      linkPreview: proto.hasLinkPreview ? PigeonLinkPreview(proto: proto.linkPreview) : nil)
   }
 }
 

@@ -180,6 +180,8 @@ final class PigeonCoreFacadeTests: XCTestCase {
     message.body = Data("hello".utf8)
     message.replyToMessageID = "parent"
     message.epoch = 5
+    message.linkPreview.url = "https://pigeon.example"
+    message.linkPreview.title = "Pigeon"
 
     var reaction = Pigeon_Wire_V1_GroupReactionReceived()
     reaction.groupID = Data([1])
@@ -254,7 +256,10 @@ final class PigeonCoreFacadeTests: XCTestCase {
       .groupMessageReceived(
         PigeonGroupMessageReceivedEvent(
           groupID: Data([1]), messageID: "message", senderIdentity: Data([3]),
-          body: Data("hello".utf8), replyToMessageID: "parent", epoch: 5)))
+          body: Data("hello".utf8), replyToMessageID: "parent", epoch: 5,
+          linkPreview: PigeonLinkPreview(
+            url: "https://pigeon.example", title: "Pigeon", siteName: "", description: "",
+            imageAttachmentIndex: nil))))
     XCTAssertEqual(
       events[2].body,
       .groupReactionReceived(

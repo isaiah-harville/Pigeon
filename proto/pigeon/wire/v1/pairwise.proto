@@ -3,6 +3,7 @@ syntax = "proto3";
 package pigeon.wire.v1;
 
 import "pigeon/wire/v1/attachment.proto";
+import "pigeon/wire/v1/link_preview.proto";
 
 // A 1:1 chat is a two-member MLS group on suite 0x0051 (ADR 0004). The
 // envelope carries one of the three MLS objects a chat uses. Nothing in it
@@ -55,6 +56,7 @@ message DirectMessage {
   int64 sender_timestamp_ms = 3;
   // Text may be empty only when there is at least one attachment.
   repeated AttachmentPointer attachments = 4;
+  LinkPreview link_preview = 8;
 }
 
 message DirectApplication {

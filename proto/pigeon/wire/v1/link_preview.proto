@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MPL-2.0
+
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+// A preview of one link in a message's text, built by the sender's app and
+// carried inside the end-to-end encrypted message (ADR 0013). A receiver
+// shows it as sent and never fetches the link.
+message LinkPreview {
+  // An http or https URL that appears in the message text, with or without
+  // its scheme. At most 2 KiB.
+  string url = 1;
+  // At most 512 bytes each.
+  string title = 2;
+  string site_name = 3;
+  // At most 1 KiB.
+  string description = 4;
+  // The index, in the same message's attachments, of an image attachment
+  // that holds the preview's image. Unset for none.
+  optional uint32 image_attachment_index = 5;
+}

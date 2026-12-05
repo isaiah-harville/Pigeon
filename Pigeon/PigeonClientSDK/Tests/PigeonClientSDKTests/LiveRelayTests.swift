@@ -35,7 +35,7 @@ final class LiveRelayTests: XCTestCase {
 
     let hello = try ada.client.sendText(memberId: bobId, text: "hello from Swift")
     let firstMessage = try await bob.expect("Ada's first message") { body in
-      guard case .message(let from, let id, let text, let request) = body else { return false }
+      guard case .message(let from, let id, let text, let request, _) = body else { return false }
       return from.memberId == adaId && id == hello && text == "hello from Swift" && !request
     }
     try await ada.expect("the relay stored Ada's message") { body in
@@ -48,7 +48,7 @@ final class LiveRelayTests: XCTestCase {
     }
     let replyId = try bob.client.sendText(memberId: adaId, text: "hello back")
     let reply = try await ada.expect("Bob's reply") { body in
-      guard case .message(let from, let id, let text, _) = body else { return false }
+      guard case .message(let from, let id, let text, _, _) = body else { return false }
       return from.name == "Bob" && id == replyId && text == "hello back"
     }
     print("SDK 1:1 first message \(firstMessage), reply \(reply)")
@@ -65,7 +65,7 @@ final class LiveRelayTests: XCTestCase {
     }
     _ = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
     try await bob.expect("Ada's group text") { body in
-      guard case .groupMessage(let id, let from, _, let text) = body else { return false }
+      guard case .groupMessage(let id, let from, _, let text, _) = body else { return false }
       return id == group && from == adaId && text == "welcome, Bob"
     }
 
@@ -85,7 +85,7 @@ final class LiveRelayTests: XCTestCase {
     _ = try cy.client.sendGroupText(groupId: group, text: "thanks for the link")
     for member in [ada, bob] {
       try await member.expect("Cy's group text") { body in
-        guard case .groupMessage(let id, let from, _, let text) = body else { return false }
+        guard case .groupMessage(let id, let from, _, let text, _) = body else { return false }
         return id == group && from == cyId && text == "thanks for the link"
       }
     }

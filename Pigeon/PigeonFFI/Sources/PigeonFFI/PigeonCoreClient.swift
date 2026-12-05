@@ -65,19 +65,22 @@ public struct PigeonSendGroupMessage: Equatable, Sendable {
   public let body: Data
   public let replyToMessageID: String?
   public let senderTimestampMilliseconds: Int64
+  public let linkPreview: PigeonLinkPreview?
 
   public init(
     groupID: Data,
     messageID: String,
     body: Data,
     senderTimestampMilliseconds: Int64,
-    replyToMessageID: String? = nil
+    replyToMessageID: String? = nil,
+    linkPreview: PigeonLinkPreview? = nil
   ) {
     self.groupID = groupID
     self.messageID = messageID
     self.body = body
     self.replyToMessageID = replyToMessageID
     self.senderTimestampMilliseconds = senderTimestampMilliseconds
+    self.linkPreview = linkPreview
   }
 }
 
@@ -265,10 +268,11 @@ public struct PigeonGroupMessageReceivedEvent: Equatable, Sendable {
   public let body: Data
   public let replyToMessageID: String?
   public let epoch: UInt64
+  public let linkPreview: PigeonLinkPreview?
 
   public init(
     groupID: Data, messageID: String, senderIdentity: Data, body: Data,
-    replyToMessageID: String?, epoch: UInt64
+    replyToMessageID: String?, epoch: UInt64, linkPreview: PigeonLinkPreview? = nil
   ) {
     self.groupID = groupID
     self.messageID = messageID
@@ -276,6 +280,7 @@ public struct PigeonGroupMessageReceivedEvent: Equatable, Sendable {
     self.body = body
     self.replyToMessageID = replyToMessageID
     self.epoch = epoch
+    self.linkPreview = linkPreview
   }
 
 }

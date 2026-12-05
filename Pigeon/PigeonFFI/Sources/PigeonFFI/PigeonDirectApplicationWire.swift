@@ -21,6 +21,7 @@ extension PigeonDirectApplication {
       message.text = value.text
       message.replySnippet = value.replySnippet ?? ""
       message.senderTimestampMs = value.senderTimestampMilliseconds
+      if let preview = value.linkPreview { message.linkPreview = preview.proto }
       application.message = message
     case .acknowledgement(let messageID):
       var acknowledgement = Pigeon_Wire_V1_DirectAcknowledgement()
@@ -60,7 +61,8 @@ extension PigeonDirectApplication {
       body = .message(
         PigeonDirectMessage(
           text: value.text, senderTimestampMilliseconds: value.senderTimestampMs,
-          replySnippet: value.replySnippet.nilIfEmpty))
+          replySnippet: value.replySnippet.nilIfEmpty,
+          linkPreview: value.hasLinkPreview ? PigeonLinkPreview(proto: value.linkPreview) : nil))
     case .acknowledgement(let value):
       body = .acknowledgement(messageID: value.messageID)
     case .reaction(let value):

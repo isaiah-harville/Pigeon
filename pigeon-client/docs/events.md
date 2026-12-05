@@ -45,12 +45,12 @@ string. Use it only for deduplication and `ack`.
 
 | Rust `EventBody` | Swift `EventBody` | Meaning |
 | --- | --- | --- |
-| `Message { from, message_id, text, request }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. |
+| `Message { from, message_id, text, request, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `link_preview` is the sender's preview of a link in the text, if any. |
 | `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text` or `send_group_text` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
 | `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message. |
 | `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text }` | `.groupMessage` | Another member's text in a group. Your own group texts are not reported back. |
+| `GroupMessage { group_id, from, message_id, text, link_preview }` | `.groupMessage` | Another member's text in a group, with the sender's link preview if any. Your own group texts are not reported back. |
 | `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
 | `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
@@ -65,3 +65,14 @@ name where your app has one.
 
 Text in `Message`, `GroupMessage`, and the activity events comes from another
 user. Treat it as untrusted input in your interface.
+
+## Link previews
+
+A `LinkPreview` has a `url`, `title`, `site_name`, and `description`. The
+sender's app built it and sent it inside the encrypted message
+([ADR 0013](../adr/0013-the-sender-builds-link-previews.md)). The core has
+checked that `url` is an http or https link the text shows. The client never
+fetches the link, and your app must not either: fetching on receipt tells the
+site, and a sender who runs it, who got the link and when. Show the preview as
+it is, next to the URL's real host, because the sender chose the title and
+description.

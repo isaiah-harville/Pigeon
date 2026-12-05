@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::{derived_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
 use crate::card;
-use crate::event::{ContactRef, Event, EventBody};
+use crate::event::{ContactRef, Event, EventBody, LinkPreview};
 
 /// Prefix of the ids of `Sent` events; the rest is the outbound item id.
 const SENT_EVENT: &str = "sent:";
@@ -206,6 +206,7 @@ impl Client {
                     message_id: id.clone(),
                     text: card::sanitize_message(&message.text),
                     request: contact.relationship == Relationship::IncomingRequest,
+                    link_preview: message.link_preview.map(LinkPreview::from_wire),
                 }))
             }
             Some(Body::Acknowledgement(ack)) => Reading {

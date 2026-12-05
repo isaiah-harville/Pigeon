@@ -18,7 +18,7 @@ use super::events::Reading;
 use super::send::message_text;
 use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
 use crate::card;
-use crate::event::{EventBody, GroupChange};
+use crate::event::{EventBody, GroupChange, LinkPreview};
 use crate::route;
 
 /// One group as this device sees it.
@@ -152,6 +152,7 @@ impl Client {
                     reply_to_message_id: String::new(),
                     sender_timestamp_ms: now_ms(),
                     attachments: Vec::new(),
+                    link_preview: None,
                 },
             )),
         };
@@ -379,6 +380,7 @@ pub(super) fn group_event(
                 from: member_hex(&received.sender_identity)?,
                 message_id: received.message_id,
                 text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
+                link_preview: received.link_preview.map(LinkPreview::from_wire),
             }
         }
         Body::GroupReactionReceived(reaction) if !mine(&reaction.sender_identity) => {

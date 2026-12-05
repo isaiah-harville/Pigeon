@@ -141,6 +141,7 @@ if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
     --swift_out="$GENERATED_SWIFT_DIR" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/attachment.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/link_preview.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \

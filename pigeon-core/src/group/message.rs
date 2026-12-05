@@ -7,7 +7,7 @@ use crate::identity::{MemberId, SigningPublicKey};
 use crate::wire::{
     GROUP_ID_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
     MAX_GROUP_CONTENT_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
-    decode_bounded, fixed, proto,
+    decode_bounded, fixed, proto, validate_link_preview,
 };
 
 pub const GROUP_MESSAGE_ID_BYTES: usize = 16;
@@ -32,6 +32,7 @@ pub enum GroupApplication {
         reply_to: Option<GroupMessageId>,
         attachments: Vec<AttachmentPointer>,
         sender_timestamp_ms: i64,
+        link_preview: Option<proto::LinkPreview>,
     },
     Reaction {
         target: GroupMessageId,
@@ -76,6 +77,7 @@ impl GroupApplication {
             reply_to,
             attachments,
             sender_timestamp_ms,
+            link_preview: None,
         }
     }
 
@@ -136,13 +138,14 @@ impl GroupApplication {
                 body,
                 reply_to,
                 attachments,
+                link_preview,
                 ..
             } => {
-                check_text(&body, attachments.len())?;
                 let attachments = attachments
                     .iter()
                     .map(AttachmentPointer::to_proto)
                     .collect::<Vec<_>>();
+                check_text(&body, &attachments, link_preview.as_ref())?;
                 check_message_attachments(&attachments)?;
                 Ok(Body::Text(proto::GroupText {
                     body,
@@ -150,6 +153,7 @@ impl GroupApplication {
                         .map(|id| id.as_bytes().to_vec())
                         .unwrap_or_default(),
                     attachments,
+                    link_preview,
                 }))
             }
             Self::Reaction {
@@ -199,13 +203,14 @@ impl GroupApplication {
         use proto::group_application_content::Body;
         match body {
             Body::Text(text) => {
-                check_text(&text.body, text.attachments.len())?;
+                check_text(&text.body, &text.attachments, text.link_preview.as_ref())?;
                 let reply_to = optional_message_id(&text.reply_to_message_id)?;
                 Ok(Self::Text {
                     attachments: parse_attachments(&text.attachments)?,
                     body: text.body,
                     reply_to,
                     sender_timestamp_ms,
+                    link_preview: text.link_preview,
                 })
             }
             Body::Reaction(reaction) => {
@@ -461,12 +466,23 @@ fn optional_message_id(bytes: &[u8]) -> Result<Option<GroupMessageId>, Error> {
     }
 }
 
-fn check_text(body: &[u8], attachments: usize) -> Result<(), Error> {
+fn check_text(
+    body: &[u8],
+    attachments: &[proto::AttachmentPointer],
+    link_preview: Option<&proto::LinkPreview>,
+) -> Result<(), Error> {
     if body.len() > MAX_GROUP_APPLICATION_BYTES {
         return Err(Error::ResourceLimit("group text bytes"));
     }
-    if body.is_empty() && attachments == 0 {
+    if body.is_empty() && attachments.is_empty() {
         return Err(Error::MalformedBundle);
+    }
+    if let Some(preview) = link_preview {
+        validate_link_preview(
+            preview,
+            std::str::from_utf8(body).map_err(|_| Error::MalformedBundle)?,
+            attachments,
+        )?;
     }
     Ok(())
 }

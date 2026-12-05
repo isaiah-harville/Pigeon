@@ -28,7 +28,7 @@ pub(in crate::client::transaction) enum AppliedPairwise {
     /// A blocked member's KeyPackage was dropped. It is not remembered as
     /// consumed, so the same KeyPackage counts once the member is unblocked.
     Blocked,
-    Payload(InboundPayload),
+    Payload(Box<InboundPayload>),
 }
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -67,7 +67,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::pairwise_envelope::Body::Message(message) => self
                 .stage_receive_message(&message, candidate)
-                .map(AppliedPairwise::Payload),
+                .map(|payload| AppliedPairwise::Payload(Box::new(payload))),
         }
     }
 

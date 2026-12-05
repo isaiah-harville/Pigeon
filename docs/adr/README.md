@@ -19,3 +19,4 @@ Earlier decisions live in
 | [0010](0010-receiving-while-locked-is-always-on.md) | Receiving while locked is always on | Accepted |
 | [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted |
 | [0012](0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md) | Muting a chat is local, and the locked alert stays generic | Accepted |
+| [0013](0013-the-sender-builds-link-previews.md) | The sender builds link previews | Accepted |

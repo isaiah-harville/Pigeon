@@ -7,6 +7,12 @@ final class PigeonDirectApplicationTests: XCTestCase {
   func testTypedBodiesRoundTripThroughProtobuf() throws {
     let bodies: [PigeonDirectApplication.Body] = [
       .message(PigeonDirectMessage(text: "hello", senderTimestampMilliseconds: 1)),
+      .message(
+        PigeonDirectMessage(
+          text: "see https://pigeon.example", senderTimestampMilliseconds: 2,
+          linkPreview: PigeonLinkPreview(
+            url: "https://pigeon.example", title: "Pigeon", siteName: "pigeon.example",
+            description: "Private messages", imageAttachmentIndex: 0))),
       .acknowledgement(messageID: "message"),
       .reaction(messageID: "message", emoji: "🕊️"),
       .reaction(messageID: "message", emoji: nil),
