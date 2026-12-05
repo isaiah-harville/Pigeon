@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-cli"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version.workspace = true
 description = "Terminal Pigeon client: end-to-end-encrypted direct messaging over federated zero-knowledge relays."
@@ -20,9 +20,12 @@ serde.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 rpassword = "7"
+base64.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+pigeon-core = { version = "=0.3.4", path = "../pigeon-core" }
+prost.workspace = true
 
 [lints]
 workspace = true

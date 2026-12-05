@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use pigeon_client::attachment::Attachment;
 use pigeon_client::client::{now_ms, Client};
 use pigeon_client::event::{ContactRef, EventBody};
 use pigeon_client::vault::{Vault, VaultError};
@@ -38,6 +39,14 @@ pub struct HistoryEntry {
     pub delivery: Option<Delivery>,
     #[serde(default)]
     pub system: bool,
+    /// Each pointer holds the key that opens its blobs, so it is kept only
+    /// in this sealed history.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        with = "sealed_pointers"
+    )]
+    pub attachments: Vec<Attachment>,
 }
 
 impl HistoryEntry {
@@ -49,6 +58,14 @@ impl HistoryEntry {
             at_ms: now_ms(),
             delivery: None,
             system: false,
+            attachments: Vec::new(),
+        }
+    }
+
+    pub fn with_attachments(self, attachments: Vec<Attachment>) -> Self {
+        Self {
+            attachments,
+            ..self
         }
     }
 
@@ -92,6 +109,26 @@ impl History {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// Each entry with the number its first received attachment gets. Only
+    /// received attachments are numbered, from 1, in history order, because
+    /// fetching one this user sent would spend the recipient's read.
+    pub fn numbered(&self, member_id: &str) -> impl Iterator<Item = (usize, &HistoryEntry)> {
+        self.of(member_id).iter().scan(1, |next, entry| {
+            let first = *next;
+            if !entry.mine {
+                *next += entry.attachments.len();
+            }
+            Some((first, entry))
+        })
+    }
+
+    /// Received attachment `number`, as [`History::numbered`] counts them.
+    pub fn received_attachment(&self, member_id: &str, number: usize) -> Option<&Attachment> {
+        self.numbered(member_id)
+            .filter(|(_, entry)| !entry.mine)
+            .find_map(|(first, entry)| entry.attachments.get(number.checked_sub(first)?))
+    }
+
     /// Adds something this user did and seals it.
     pub fn record(&mut self, member_id: &str, entry: HistoryEntry) -> Result<()> {
         self.push(member_id, entry);
@@ -104,7 +141,7 @@ impl History {
     pub fn drain(
         &mut self,
         client: &Mutex<Client>,
-        mut show: impl FnMut(&EventBody),
+        mut show: impl FnMut(&EventBody, &History),
     ) -> Result<()> {
         loop {
             let Some(event) = client.lock().unwrap().next_event()? else {
@@ -112,7 +149,7 @@ impl History {
             };
             if self.apply(&event.body) {
                 self.save()?;
-                show(&event.body);
+                show(&event.body, self);
             }
             client.lock().unwrap().ack(&event.id)?;
         }
@@ -125,10 +162,12 @@ impl History {
                 from,
                 message_id,
                 text,
+                attachments,
                 ..
             } => self.push_new(
                 from,
-                HistoryEntry::message(message_id.clone(), false, text.clone()),
+                HistoryEntry::message(message_id.clone(), false, text.clone())
+                    .with_attachments(attachments.clone()),
             ),
             EventBody::Sent { message_id } => self.mark_sent(message_id),
             EventBody::Delivered { to, message_id } => self.mark_delivered(to, message_id),
@@ -239,91 +278,42 @@ impl History {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Pointers sealed as base64 of [`Attachment::to_bytes`], each checked
+/// again on read.
+mod sealed_pointers {
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine as _;
+    use pigeon_client::attachment::Attachment;
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use zeroize::Zeroizing;
 
-    fn ada() -> ContactRef {
-        ContactRef {
-            member_id: "ab".repeat(48),
-            name: "Ada".into(),
-        }
+    pub fn serialize<S: Serializer>(
+        attachments: &[Attachment],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(attachments.iter().map(|attachment| {
+            let bytes = Zeroizing::new(attachment.to_bytes());
+            B64.encode(&*bytes)
+        }))
     }
 
-    fn history(dir: &std::path::Path) -> History {
-        let vault = Vault::create(
-            dir,
-            "pw",
-            pigeon_client::vault::KdfCost {
-                m_cost_kib: 256,
-                t_cost: 1,
-                p_cost: 1,
-            },
-        )
-        .unwrap();
-        History::open(Arc::new(vault)).unwrap()
-    }
-
-    #[test]
-    fn a_redelivered_message_is_recorded_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut history = history(dir.path());
-        let body = EventBody::Message {
-            from: ada(),
-            message_id: "m1".into(),
-            text: "hi".into(),
-            request: false,
-            link_preview: None,
-            attachments: Vec::new(),
-        };
-        assert!(history.apply(&body));
-        assert!(!history.apply(&body));
-        assert_eq!(history.of(&ada().member_id).len(), 1);
-    }
-
-    #[test]
-    fn a_sent_mark_never_lowers_delivered() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut history = history(dir.path());
-        history
-            .record(
-                &ada().member_id,
-                HistoryEntry::message("m1".into(), true, "hi".into()),
-            )
-            .unwrap();
-        let delivered = EventBody::Delivered {
-            to: ada(),
-            message_id: "m1".into(),
-        };
-        assert!(history.apply(&delivered));
-        assert!(!history.apply(&delivered));
-        assert!(!history.apply(&EventBody::Sent {
-            message_id: "m1".into()
-        }));
-        assert_eq!(
-            history.of(&ada().member_id)[0].delivery,
-            Some(Delivery::Delivered)
-        );
-        assert!(!history.apply(&EventBody::Sent {
-            message_id: "a receipt".into()
-        }));
-    }
-
-    #[test]
-    fn history_sealed_under_the_legacy_label_is_read() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut history = history(dir.path());
-        history
-            .record(
-                &ada().member_id,
-                HistoryEntry::message("m1".into(), true, "old".into()),
-            )
-            .unwrap();
-        let bytes = history.vault.load(LABEL).unwrap().unwrap();
-        history.vault.store(LEGACY_LABEL, &bytes).unwrap();
-        std::fs::remove_file(dir.path().join("history.sealed")).unwrap();
-
-        let reopened = History::open(history.vault.clone()).unwrap();
-        assert_eq!(reopened.of(&ada().member_id)[0].text, "old");
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<Attachment>, D::Error> {
+        Vec::<String>::deserialize(deserializer)?
+            .iter()
+            .map(|encoded| {
+                let bytes = Zeroizing::new(
+                    B64.decode(encoded.as_bytes())
+                        .map_err(|_| D::Error::custom("attachment is not base64"))?,
+                );
+                Attachment::from_bytes(&bytes).map_err(D::Error::custom)
+            })
+            .collect()
     }
 }
+
+#[cfg(test)]
+#[path = "history_tests.rs"]
+mod tests;

@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 use pigeon_cli::chat::interactive;
 use pigeon_cli::connect::{flush_outbox, start_hub, start_session};
-use pigeon_cli::display::{format_entry, print_contacts, print_event, print_status, short};
+use pigeon_cli::display::{format_history, print_contacts, print_event, print_status, short};
 use pigeon_cli::history::{History, HistoryEntry};
 use pigeon_cli::Result;
 use pigeon_client::card;
@@ -143,7 +143,7 @@ async fn run(cli: Cli) -> Result<()> {
     let client = Arc::new(Mutex::new(Client::open(vault.clone())?));
     let mut history = History::open(vault)?;
     // Events the last run applied but never recorded land in history first.
-    history.drain(&client, |_| {})?;
+    history.drain(&client, |_, _| {})?;
 
     match command {
         Command::Init { .. } => unreachable!(),
@@ -186,7 +186,7 @@ async fn run(cli: Cli) -> Result<()> {
             )?;
             println!("Accepted {}.", contact.name);
             flush_outbox(&hub).await?;
-            history.drain(&client, |_| {})?;
+            history.drain(&client, |_, _| {})?;
         }
         Command::Safety { contact, verified } => {
             let mut guard = client.lock().unwrap();
@@ -216,12 +216,12 @@ async fn run(cli: Cli) -> Result<()> {
             )?;
             hub.kick();
             flush_outbox(&hub).await?;
-            history.drain(&client, |_| {})?;
+            history.drain(&client, |_, _| {})?;
         }
         Command::History { contact } => {
             let contact = client.lock().unwrap().resolve(&contact)?;
-            for entry in history.of(&contact.member_id) {
-                println!("{}", format_entry(&contact, entry));
+            for line in format_history(&contact, &history, usize::MAX) {
+                println!("{line}");
             }
         }
         Command::Listen => {

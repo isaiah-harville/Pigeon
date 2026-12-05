@@ -8,6 +8,10 @@
 pub mod chat;
 pub mod connect;
 pub mod display;
+pub mod files;
 pub mod history;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[cfg(test)]
+mod test_support;

@@ -3,11 +3,13 @@
 
 //! How contacts, history, and relay events print in the terminal.
 
+use pigeon_client::attachment::Attachment;
 use pigeon_client::client::Client;
 use pigeon_client::directory::{Contact, Relationship, TrustLevel};
 use pigeon_client::event::EventBody;
 
-use crate::history::{Delivery, HistoryEntry};
+use crate::files::{human_size, safe_file_name};
+use crate::history::{Delivery, History, HistoryEntry};
 
 pub fn print_contacts(client: &Client) {
     let contacts = client.contacts();
@@ -37,12 +39,18 @@ pub fn badge(contact: &Contact) -> String {
     }
 }
 
-pub fn format_entry(contact: &Contact, entry: &HistoryEntry) -> String {
-    let who = if entry.mine {
-        "you"
-    } else {
-        contact.name.as_str()
-    };
+/// The last `last` entries of a conversation, with received attachments
+/// numbered as `/save` takes them.
+pub fn format_history(contact: &Contact, history: &History, last: usize) -> Vec<String> {
+    let entries = history.numbered(&contact.member_id).collect::<Vec<_>>();
+    entries[entries.len().saturating_sub(last)..]
+        .iter()
+        .map(|(first, entry)| format_entry(&contact.name, entry, *first))
+        .collect()
+}
+
+fn format_entry(name: &str, entry: &HistoryEntry, first: usize) -> String {
+    let who = if entry.mine { "you" } else { name };
     if entry.system {
         return format!("  · {} {}", who, entry.text);
     }
@@ -51,19 +59,53 @@ pub fn format_entry(contact: &Contact, entry: &HistoryEntry) -> String {
         Some(Delivery::Sent) => " ✓",
         None => "",
     };
-    format!("  {who}: {}{status}", entry.text)
+    let text = if entry.text.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", entry.text)
+    };
+    let mut line = format!("  {who}:{text}{status}");
+    for (offset, attachment) in entry.attachments.iter().enumerate() {
+        let number = (!entry.mine).then_some(first + offset);
+        line.push('\n');
+        line.push_str(&format_attachment(attachment, number));
+    }
+    line
+}
+
+/// `    [3] photo.jpg (image/jpeg, 2.0 MiB)` for a received attachment,
+/// `    sent photo.jpg (...)` for one this user sent.
+pub fn format_attachment(attachment: &Attachment, number: Option<usize>) -> String {
+    let label = match number {
+        Some(number) => format!("[{number}]"),
+        None => "sent".into(),
+    };
+    format!(
+        "    {label} {} ({}, {})",
+        safe_file_name(attachment.file_name()),
+        attachment.media_type(),
+        human_size(attachment.size())
+    )
 }
 
 /// Prints an event that was new to history. A relay storing a message
 /// prints nothing; history shows it as a check mark.
-pub fn print_event(body: &EventBody) {
+pub fn print_event(body: &EventBody, history: &History) {
     match body {
         EventBody::Message {
             from,
-            text,
+            message_id,
             request: false,
             ..
-        } => println!("  {}: {text}", from.name),
+        } => {
+            let line = history
+                .numbered(&from.member_id)
+                .find(|(_, entry)| entry.id == *message_id && !entry.mine)
+                .map(|(first, entry)| format_entry(&from.name, entry, first));
+            if let Some(line) = line {
+                println!("{line}");
+            }
+        }
         EventBody::Message {
             from,
             text,
@@ -106,4 +148,55 @@ pub fn print_status(status: &str) {
 
 pub fn short(identity: &str) -> String {
     identity.chars().take(8).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{ada, attachment, history};
+
+    fn contact() -> Contact {
+        Contact {
+            member_id: ada().member_id,
+            name: "Ada".into(),
+            relays: Vec::new(),
+            relationship: Relationship::Contact,
+            trust: TrustLevel::Unverified,
+        }
+    }
+
+    #[test]
+    fn a_received_attachment_prints_its_number_name_type_and_size() {
+        let line = format_attachment(
+            &attachment("photo.jpg", "image/jpeg", 2 * 1024 * 1024),
+            Some(3),
+        );
+        assert_eq!(line, "    [3] photo.jpg (image/jpeg, 2.0 MiB)");
+    }
+
+    #[test]
+    fn a_sent_attachment_has_no_number_to_save() {
+        let line = format_attachment(&attachment("a.txt", "text/plain", 5), None);
+        assert_eq!(line, "    sent a.txt (text/plain, 5 B)");
+    }
+
+    #[test]
+    fn a_short_history_keeps_numbers_counted_from_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = history(dir.path());
+        let member = ada().member_id;
+        for (id, name) in [("m1", "first.txt"), ("m2", "second.txt")] {
+            history
+                .record(
+                    &member,
+                    HistoryEntry::message(id.into(), false, "here".into())
+                        .with_attachments(vec![attachment(name, "text/plain", 1)]),
+                )
+                .unwrap();
+        }
+
+        let lines = format_history(&contact(), &history, 1);
+
+        assert_eq!(lines, ["  Ada: here\n    [2] second.txt (text/plain, 1 B)"]);
+    }
 }
