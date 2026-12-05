@@ -130,7 +130,7 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
     assert!(group::state(&carol, &group).expect("Carol's group").leaving);
     sees(
         &mut bob,
-        &alice,
+        &carol,
         GroupChange::MemberLeft {
             member: carol_id.clone(),
         },

@@ -62,9 +62,6 @@ if [[ "$swift" == true ]]; then
   echo "==> Swift SDK suite passed in $(($(date +%s) - started)) s"
   exit 0
 fi
-# Skipped until members keep group relay access after a commit that follows
-# a post-creation addition (GitHub issue 232); the fix removes the skip.
-skip=membership_changes_reach_every_member_in_coordinator_order
-echo "==> cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1 --skip $skip"
-cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1 --nocapture --skip "$skip"
+echo "==> cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1"
+cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1 --nocapture
 echo "==> end-to-end suite passed in $(($(date +%s) - started)) s"
