@@ -195,7 +195,11 @@ extension SessionManager {
 
   func groupMemberName(_ identity: Data) -> String {
     if identity == myID { return "You" }
-    return contacts.first { $0.rootIdentity == identity || $0.id == identity }?.displayName
+    if let contact = contacts.first(where: { $0.rootIdentity == identity || $0.id == identity }) {
+      return contact.displayName
+    }
+    let memberID = memberID(forRoot: identity)
+    return blockedContacts.first { $0.id == memberID }?.displayName
       ?? "Member \(identity.prefix(3).hexEncoded)"
   }
 
@@ -279,18 +283,7 @@ extension SessionManager {
   }
 
   func blockContact(_ contact: Contact) {
-    if !blockedContactIDs.contains(contact.id) {
-      blockedContacts.append(BlockedContact(id: contact.id, displayName: contact.displayName))
-    }
-    blockCorePairwiseContact(contact.id)
-    conversationStore.clear(contactID: contact.id)
-    activeConversationIDs.remove(contact.id)
-    ephemeralContactIDs.remove(contact.id)
-    bluetoothChatIDs.remove(contact.id)
-    contacts.removeAll { $0.id == contact.id }
-    conversationSettings.remove(.direct(contact.id))
-    persist()
-    refreshRelay()
+    blockMember(id: contact.id, displayName: contact.displayName)
   }
 
   func unblockContact(id: Data) {

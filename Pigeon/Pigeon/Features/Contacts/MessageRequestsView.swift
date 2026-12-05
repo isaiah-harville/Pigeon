@@ -25,6 +25,7 @@ private struct MessageRequestDetailView: View {
   @Environment(SessionManager.self) private var session
   @Environment(\.dismiss) private var dismiss
   let contactID: Data
+  @State private var confirmBlock = false
 
   private var contact: Contact? { session.contacts.first { $0.id == contactID } }
 
@@ -90,10 +91,11 @@ private struct MessageRequestDetailView: View {
         session.acceptMessageRequest(from: contact)
         dismiss()
       }
-      Button("Block Sender", role: .destructive) {
-        session.blockContact(contact)
-        dismiss()
-      }
+      Button("Block Sender", role: .destructive) { confirmBlock = true }
+    }
+    .blockConfirmation(name: contact.displayName, isPresented: $confirmBlock) {
+      session.blockContact(contact)
+      dismiss()
     }
   }
 }

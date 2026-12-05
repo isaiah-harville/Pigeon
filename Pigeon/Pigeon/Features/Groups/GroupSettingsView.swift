@@ -17,6 +17,7 @@ struct GroupSettingsView: View {
   @State private var recoveryInProgress = false
   @State private var relayChangeInProgress = false
   @State private var recoveryStatusMessage: String?
+  @State private var memberToBlock: Data?
 
   private enum DestructiveAction: String, Identifiable {
     case leave
@@ -84,6 +85,7 @@ struct GroupSettingsView: View {
           : "You will lose access to messages sent after you leave.")
     }
     .sheet(isPresented: $showAddMember) { AddGroupMemberView(groupID: groupID) }
+    .modifier(GroupMemberBlockConfirmation(member: $memberToBlock))
   }
 }
 
@@ -261,29 +263,34 @@ extension GroupSettingsView {
         } else if admin {
           Text("Admin").font(.caption).foregroundStyle(.secondary)
         }
+        GroupMemberBlockedCaption(rootIdentity: identity)
       }
       Spacer()
-      if canManage(identity, in: group) {
-        memberMenu(identity, admin: admin, memberCount: group.memberIdentities.count)
+      if identity != session.myID {
+        memberMenu(identity, admin: admin, group: group)
       }
     }
   }
 
-  private func memberMenu(_ identity: Data, admin: Bool, memberCount: Int) -> some View {
+  private func memberMenu(_ identity: Data, admin: Bool, group: PigeonGroupState) -> some View {
     Menu {
-      if admin {
-        Button("Remove as Admin") { apply(.adminDemoted, subject: identity) }
-      } else {
-        Button("Make Admin") { apply(.adminPromoted, subject: identity) }
-      }
-      if memberCount > 3 {
-        Button("Remove from Group", role: .destructive) {
-          apply(.memberRemoved, subject: identity)
+      if canManage(identity, in: group) {
+        if admin {
+          Button("Remove as Admin") { apply(.adminDemoted, subject: identity) }
+        } else {
+          Button("Make Admin") { apply(.adminPromoted, subject: identity) }
+        }
+        if group.memberIdentities.count > 3 {
+          Button("Remove from Group", role: .destructive) {
+            apply(.memberRemoved, subject: identity)
+          }
         }
       }
+      GroupMemberBlockButton(rootIdentity: identity) { memberToBlock = identity }
     } label: {
       Image(systemName: "ellipsis.circle")
     }
+    .accessibilityLabel("Actions for \(session.groupMemberName(identity))")
   }
 
   private func isOwner(_ group: PigeonGroupState) -> Bool { group.ownerIdentity == session.myID }

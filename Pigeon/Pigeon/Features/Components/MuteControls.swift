@@ -52,9 +52,8 @@ struct MuteSettingsSection: View {
       Text("Notifications")
     } footer: {
       Text(
-        "A muted chat makes no sound and shows no banner but still counts unread messages. "
-          + "While Pigeon is closed, the phone shows one generic alert for any message, "
-          + "because it cannot tell which chat a message is for until you unlock.")
+        "No sound or banner; unread messages still count. While Pigeon is closed, "
+          + "any message shows a generic alert.")
     }
   }
 }
