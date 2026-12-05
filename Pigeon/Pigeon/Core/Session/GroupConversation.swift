@@ -24,7 +24,7 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   let id: String
   let senderIdentity: Data?
   let mine: Bool
-  let content: GroupChatContent
+  var content: GroupChatContent
   let epoch: UInt64
   var date = Date()
   var delivery: GroupDeliverySummary?
@@ -35,6 +35,9 @@ enum GroupChatContent: Equatable, Codable {
   case message(String, replyToMessageID: String?)
   case status(GroupStatusEvent)
   case securityWarning(code: UInt32, evidenceID: Data)
+  /// A message this device deleted. The entry stays so later reactions and
+  /// delivery updates for it still find their target.
+  case deleted
 }
 
 enum GroupStatusEvent: Equatable, Codable {

@@ -9,6 +9,7 @@ struct ChatView: View {
   @State private var showSafetyNumber = false
   @State private var showContactInfo = false
   @State private var confirmBlock = false
+  @State private var messageToDelete: ChatMessage?
   @State private var showRename = false
   @State private var newName = ""
   @State private var replyTarget: ChatMessage?
@@ -27,6 +28,12 @@ struct ChatView: View {
         ChatContactActions(
           contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock)
       )
+      .deleteForMeConfirmation(
+        isPresented: Binding(
+          get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })
+      ) {
+        if let messageToDelete { session.deleteForMe(messageToDelete, in: contact) }
+      }
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
           number: session.safetyNumber(with: contact), name: contact.displayName,
@@ -248,7 +255,8 @@ extension ChatView {
         onReact: { session.toggleReaction($0, for: message, in: contact) },
         onReply: { reply(to: message) },
         onRetry: message.mine && message.pending
-          ? { session.retryDelivery(to: contact) } : nil)
+          ? { session.retryDelivery(to: contact) } : nil,
+        onDelete: session.canDeleteForMe(message) ? { messageToDelete = message } : nil)
     }
   }
 
