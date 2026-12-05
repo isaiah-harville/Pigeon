@@ -183,6 +183,76 @@ impl ClientCommand {
         )
     }
 
+    pub fn send_group_edit(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        target_message_id: impl Into<String>,
+        body: Vec<u8>,
+        sender_timestamp_ms: i64,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendGroupEdit(proto::SendGroupEdit {
+                group_id: group_id.as_bytes().to_vec(),
+                target_message_id: target_message_id.into(),
+                body,
+                sender_timestamp_ms,
+            }),
+        )
+    }
+
+    pub fn send_group_deletion(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        target_message_id: impl Into<String>,
+        sender_timestamp_ms: i64,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendGroupDeletion(proto::SendGroupDeletion {
+                group_id: group_id.as_bytes().to_vec(),
+                target_message_id: target_message_id.into(),
+                sender_timestamp_ms,
+            }),
+        )
+    }
+
+    /// One read receipt for `messages`, each named by its original sender's
+    /// root key and its message id.
+    pub fn send_group_read_receipts(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        messages: Vec<(SigningPublicKey, String)>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendGroupReadReceipts(proto::SendGroupReadReceipts {
+                group_id: group_id.as_bytes().to_vec(),
+                messages: messages
+                    .into_iter()
+                    .map(|(sender, message_id)| proto::GroupReadMessage {
+                        original_sender_identity: sender.to_vec(),
+                        message_id,
+                    })
+                    .collect(),
+            }),
+        )
+    }
+
+    pub fn send_group_typing(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        typing: bool,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendGroupTyping(proto::SendGroupTyping {
+                group_id: group_id.as_bytes().to_vec(),
+                typing,
+            }),
+        )
+    }
+
     pub fn rename_group(
         command_id: impl Into<String>,
         group_id: GroupId,
