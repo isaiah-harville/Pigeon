@@ -56,6 +56,10 @@ impl ClientSnapshot {
     pub fn encode(&self) -> Vec<u8> {
         self.inner.encode_to_vec()
     }
+
+    pub fn into_proto(self) -> proto::ClientSnapshot {
+        self.inner
+    }
 }
 
 impl ClientOutput {

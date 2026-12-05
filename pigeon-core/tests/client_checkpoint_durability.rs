@@ -260,3 +260,47 @@ fn output_is_released_only_after_the_checkpoint_advances() {
         previous_generation + 1
     );
 }
+
+fn reload_with_policy_byte_flipped(
+    owner: &TestClient,
+    flip: Option<usize>,
+) -> TestClient<TestStore> {
+    let mut state = checkpoint(owner);
+    if let Some(index) = flip {
+        state.groups[0].policy[index] ^= 1;
+    }
+    let bytes = state.encode_to_vec();
+    let sealed = pigeon_core::SealedCheckpoint {
+        generation: state.generation,
+        sha256: Sha256::digest(&bytes).into(),
+        bytes,
+    };
+    TestClient::new(TestStore::from_checkpoint(sealed), TestIdentity::new(1)).unwrap()
+}
+
+#[test]
+fn a_tampered_stored_policy_is_refused_on_every_snapshot() {
+    let anchored = create_anchored_group();
+    let policy_len = checkpoint(&anchored.owner).groups[0].policy.len();
+    let intact = reload_with_policy_byte_flipped(&anchored.owner, None);
+    assert_eq!(snapshot(&intact), snapshot(&anchored.owner));
+
+    let tampered = reload_with_policy_byte_flipped(&anchored.owner, Some(policy_len - 1));
+
+    assert!(tampered.snapshot().is_err());
+    assert!(tampered.snapshot().is_err());
+}
+
+#[test]
+fn repeated_snapshots_of_one_generation_are_identical() {
+    let anchored = create_anchored_group();
+
+    let first = snapshot(&anchored.owner);
+    let second = snapshot(&anchored.owner);
+
+    assert_eq!(first, second);
+    assert_eq!(
+        first.checkpoint_generation,
+        anchored.owner.checkpoint_generation()
+    );
+}

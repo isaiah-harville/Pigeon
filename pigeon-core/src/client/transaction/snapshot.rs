@@ -1,3 +1,5 @@
+use std::sync::PoisonError;
+
 use sha2::{Digest, Sha256};
 
 use super::pairwise::AppliedPairwise;
@@ -18,6 +20,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// the checkpoint. Hosts use this to rebuild UI state after a crash or
     /// relaunch; the core checkpoint remains the sole group-state authority.
     pub fn snapshot(&self) -> Result<ClientSnapshot, Error> {
+        let mut cached = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(snapshot) = cached
+            .as_ref()
+            .filter(|snapshot| snapshot.inner.checkpoint_generation == self.state.generation)
+        {
+            return Ok(snapshot.clone());
+        }
+        let snapshot = self.project_snapshot()?;
+        *cached = Some(snapshot.clone());
+        Ok(snapshot)
+    }
+
+    fn project_snapshot(&self) -> Result<ClientSnapshot, Error> {
         let local_identity = self
             .identity
             .ensure_public_key(crate::IdentityPurpose::Root)?;
