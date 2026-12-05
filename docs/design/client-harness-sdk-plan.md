@@ -431,13 +431,11 @@ Recorded 2026-12-04.
   EOF. Both servers tried in the prototype sent EOF.
 - The 369 ms and 196 ms prototype latencies are unexplained, and they come
   from debug builds on loopback.
-- A member whose session is down while a commit is ordered and its
-  capability replacement lands cannot authenticate afterwards: the relay drops
-  the prior capability set at once, and the member cannot learn its new
-  capability id without the commit it can no longer fetch. The C-8b scenarios
-  keep every peer online and caught up before each commit. A fix is a relay
-  protocol decision (for example, keeping superseded capabilities able to read
-  the coordinator log for a TTL, as dissolution already does).
+- Resolved: a member whose session was down while its capability was
+  replaced could not authenticate afterwards. A replaced capability now reads
+  the coordinator log for a bounded time
+  ([ADR 0009](../adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md)), and the scenarios no longer
+  wait for every peer before each commit.
 - Porting the Swift group relay reconcile rules to Rust without losing an edge
   case. C-8a lists each rule and its Rust home; the replacement registration
   on a new coordination id has unit tests only, since no scenario moves a

@@ -44,6 +44,7 @@ pub use cutover::run as post_quantum_cutover;
 pub use group::GROUP_DATABASE;
 pub use group::{
     reclaim_empty_group, CapabilityRecord, GroupAuthorization, GroupJournal, GroupRecord,
+    ReplacedCapabilityRecord,
 };
 pub use mailbox::{MailboxEnvelopeRecord, MailboxJournal};
 

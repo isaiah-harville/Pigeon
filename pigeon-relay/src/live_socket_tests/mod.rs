@@ -15,6 +15,7 @@ use crate::config::RelayConfig;
 mod budget;
 mod group;
 mod mailbox;
+mod replaced;
 mod welcome;
 
 pub(super) fn config(directory: &tempfile::TempDir) -> RelayConfig {

@@ -22,7 +22,7 @@ use rusqlite::{params, Connection, Transaction};
 
 use super::coordinator::{COORDINATOR_DATABASE, COORDINATOR_SCHEMA_VERSION};
 use super::group::{upgrade_legacy_group_schema, GROUP_DATABASE};
-use super::group_schema::GROUP_SCHEMA_VERSION;
+use super::group_schema::POST_QUANTUM_GROUP_SCHEMA_VERSION;
 use super::mailbox::{MAILBOX_DATABASE, MAILBOX_SCHEMA_VERSION};
 use super::{open, DurableError};
 use crate::invite::{INVITE_DATABASE, INVITE_SCHEMA_VERSION};
@@ -64,19 +64,23 @@ pub fn run(dir: &Path) -> Result<Option<CutoverReport>, DurableError> {
 
     if let Some(mut connection) = existing(dir, GROUP_DATABASE)? {
         upgrade_legacy_group_schema(&mut connection)?;
-        ran |= purge(&mut connection, GROUP_SCHEMA_VERSION, |transaction| {
-            report.group_registrations = transaction.execute(
-                "DELETE FROM groups WHERE length(permanent_controller_public_key) != ?1
+        ran |= purge(
+            &mut connection,
+            POST_QUANTUM_GROUP_SCHEMA_VERSION,
+            |transaction| {
+                report.group_registrations = transaction.execute(
+                    "DELETE FROM groups WHERE length(permanent_controller_public_key) != ?1
                     OR coordination_id IN (SELECT coordination_id FROM capabilities
                                            WHERE length(public_key) != ?1)",
-                params![KEY_BYTES],
-            )?;
-            report.retired_groups = transaction.execute(
+                    params![KEY_BYTES],
+                )?;
+                report.retired_groups = transaction.execute(
                 "DELETE FROM retired_groups WHERE length(permanent_controller_public_key) != ?1",
                 params![KEY_BYTES],
             )?;
-            Ok(())
-        })?;
+                Ok(())
+            },
+        )?;
     }
     if let Some(mut connection) = existing(dir, COORDINATOR_DATABASE)? {
         ran |= purge(&mut connection, COORDINATOR_SCHEMA_VERSION, |transaction| {

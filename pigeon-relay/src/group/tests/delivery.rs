@@ -131,7 +131,7 @@ fn atomic_replacement_rotates_all_ids_and_revokes_removed_members() {
         },
     ];
     store
-        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
         .unwrap();
 
     for old in [
@@ -141,9 +141,9 @@ fn atomic_replacement_rotates_all_ids_and_revokes_removed_members() {
     ] {
         assert_eq!(store.fetch(&old, 0), Err(StoreError::Unauthorized));
     }
-    let retained = store.resolve_capability(*group.id(), [112; 32]).unwrap();
+    let retained = store.resolve_capability(*group.id(), [112; 32], 0).unwrap();
     assert_eq!(store.fetch(&retained, 0).unwrap().len(), 1);
-    let joined = store.resolve_capability(*group.id(), [114; 32]).unwrap();
+    let joined = store.resolve_capability(*group.id(), [114; 32], 0).unwrap();
     assert!(store.fetch(&joined, 0).unwrap().is_empty());
 }
 
@@ -167,17 +167,18 @@ fn replacement_rejects_replay_and_cannot_demote_permanent_owner() {
             1,
             test_key(1),
             replacements.clone(),
+            0,
         )
         .unwrap();
-    let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
+    let owner = store.resolve_capability(*group.id(), [111; 32], 0).unwrap();
     assert_eq!(
-        store.replace_capabilities(&owner, 0, 1, test_key(1), replacements.clone()),
+        store.replace_capabilities(&owner, 0, 1, test_key(1), replacements.clone(), 0),
         Err(StoreError::StaleGeneration)
     );
     let mut demoted = replacements;
     demoted[0].can_control = false;
     assert_eq!(
-        store.replace_capabilities(&owner, 1, 2, test_key(1), demoted),
+        store.replace_capabilities(&owner, 1, 2, test_key(1), demoted, 0),
         Err(StoreError::InvalidRegistration)
     );
 }
@@ -197,10 +198,10 @@ fn an_owner_alone_can_admit_a_first_member() {
         .collect::<Vec<_>>();
 
     store
-        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
         .unwrap();
 
-    let joined = store.resolve_capability(*group.id(), [112; 32]).unwrap();
+    let joined = store.resolve_capability(*group.id(), [112; 32], 0).unwrap();
     assert!(store.fetch(&joined, 0).unwrap().is_empty());
 }
 
@@ -221,7 +222,7 @@ fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution(
         Err(StoreError::Unauthorized)
     );
     assert_eq!(
-        store.replace_capabilities(&group.capability(0), 0, 1, test_key(1), vec![]),
+        store.replace_capabilities(&group.capability(0), 0, 1, test_key(1), vec![], 0),
         Err(StoreError::Unauthorized)
     );
 

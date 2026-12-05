@@ -28,6 +28,7 @@ extension GroupRelayProtocol {
     case challenge(Data)
     case registrationChallenge(nonce: Data, difficulty: Int)
     case registered
+    case replaced
     case appended(sequence: UInt64)
     case entries([Entry])
     case wake

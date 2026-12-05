@@ -46,6 +46,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 
 ### Fixed
 
+- A group member whose phone or client was offline while the group changed members, admins, or name can use the group again when it returns. Before, the relay forgot the member's old access as soon as the change landed, and the member could never read the change that gave it new access. The relay now lets replaced access read the group's ordered commits, and nothing else, for one group TTL (`PIGEON_GROUP_REPLACED_CAPABILITY_TTL_SECS`) or 16 later changes ([ADR 0009](docs/adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md)).
 - Turning off push wake-ups, or a new APNs token, now removes the old token from every one of your relays, even one that was offline at the time. The app keeps the removal across relaunches and retries on each connection until the relay confirms it.
 - A nearby device on local Wi-Fi can no longer exhaust memory with oversized frames. The app drops a Multipeer frame larger than one mesh message (256 KiB) before it is queued, and caps the bytes and frames each nearby peer can have waiting.
 - In the `pigeon` terminal client, `✓` appears only once the relay has stored a message. Before, a message was marked `✓` as soon as it was queued, even with no relay reachable.

@@ -273,6 +273,7 @@ mod tests {
             max_entries_per_group: 4,
             max_total_bytes: 4096,
             max_fetch_batch_bytes: 2048,
+            replaced_capability_ttl_secs: 60,
         });
         let registration = GroupRegistration {
             coordination_id: [9; 32],
@@ -329,7 +330,7 @@ mod tests {
             },
         ];
         store
-            .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+            .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
             .unwrap();
         wake_authorized_subscribers(&store, &mut subscribers);
         assert!(removed_rx.try_recv().is_err());
@@ -351,6 +352,7 @@ mod tests {
             max_entries_per_group: 4,
             max_total_bytes: 4096,
             max_fetch_batch_bytes: 1,
+            replaced_capability_ttl_secs: 60,
         });
         let group = store
             .register_at(
@@ -387,6 +389,7 @@ mod tests {
             max_entries_per_group: 600,
             max_total_bytes: 4096,
             max_fetch_batch_bytes: 4096,
+            replaced_capability_ttl_secs: 60,
         };
         let mut store = open_store(&directory, config.clone(), 1);
         let group = store
@@ -417,7 +420,7 @@ mod tests {
 
         let restored = open_store(&directory, config, 2);
         let reader = restored
-            .resolve_capability(*group.id(), group.capability(1).capability_id)
+            .resolve_capability(*group.id(), group.capability(1).capability_id, 0)
             .unwrap();
         let first = batch_entries(
             restored

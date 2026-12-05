@@ -9,6 +9,7 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use super::authentication;
 use super::delivery::{
     batch_candidates, batch_entries, capacity_error, generic_error, malformed_error, ok_or_error,
     prune_subscribers, push_scope, remove_subscriber, wake_and_push_readers, wake_readers,
@@ -18,12 +19,12 @@ use super::ConnectionState;
 use crate::clock::now;
 use crate::coordinator::protocol::CandidateWire;
 use crate::group::protocol::{
-    decode_capability, decode_group_capability, decode_public_key, gate_group_message,
-    registration_transcript, verify_admission_solution, verify_challenge, verify_registration,
-    GroupClientMsg, GroupEntryWire, GroupProtocolGate, GroupServerMsg,
+    decode_capability, decode_public_key, gate_group_message, registration_transcript,
+    verify_admission_solution, verify_registration, GroupClientMsg, GroupEntryWire,
+    GroupProtocolGate, GroupServerMsg,
 };
 use crate::group::store::{GroupCapability, StoreError};
-use crate::group::{RegistrationAttempts, Subscriber};
+use crate::group::RegistrationAttempts;
 use crate::push;
 use crate::socket::{Socket, Upgraded};
 
@@ -31,7 +32,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
     let mut negotiated = false;
-    let mut pending: Option<(GroupCapability, [u8; 32])> = None;
+    let mut pending: authentication::Pending = None;
     let mut authenticated: Option<GroupCapability> = None;
     let mut registration_attempts = RegistrationAttempts::default();
     let mut registration_challenge: Option<([u8; 32], [u8; 32], u64)> = None;
@@ -144,71 +145,24 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 coordination_id,
                 capability_id,
             } => {
-                let capability = decode_group_capability(&coordination_id, &capability_id)
-                    .ok()
-                    .and_then(|(coordination_id, capability_id)| {
-                        state
-                            .service
-                            .store
-                            .lock()
-                            .unwrap()
-                            .resolve_capability(coordination_id, capability_id)
-                    });
-                if capability.is_none() {
-                    reply(&tx, generic_error());
-                    continue;
-                }
-                let mut nonce = [0_u8; 32];
-                rand::thread_rng().fill_bytes(&mut nonce);
-                pending = capability.map(|capability| (capability, nonce));
-                reply(
-                    &tx,
-                    GroupServerMsg::Challenge {
-                        nonce: B64.encode(nonce),
-                    },
+                let response = authentication::challenge(
+                    &state,
+                    &mut pending,
+                    &coordination_id,
+                    &capability_id,
                 );
+                reply(&tx, response);
             }
             GroupClientMsg::Auth { signature } => {
-                let Some((capability, nonce)) = pending.take() else {
-                    reply(&tx, generic_error());
-                    continue;
-                };
-                if !verify_challenge(&capability, &nonce, &signature) {
-                    reply(&tx, generic_error());
-                    continue;
-                }
-                {
-                    let mut store = state.service.store.lock().unwrap();
-                    if let Err(error) = store.activate(&capability, now()) {
-                        reply(
-                            &tx,
-                            if error == StoreError::AtCapacity {
-                                capacity_error()
-                            } else {
-                                generic_error()
-                            },
-                        );
-                        continue;
-                    }
-                    store.touch(capability.coordination_id, now());
-                }
-                remove_subscriber(&state, authenticated.as_ref(), connection_id);
-                if state.service.store.lock().unwrap().can_read(&capability) {
-                    state
-                        .service
-                        .subscribers
-                        .lock()
-                        .unwrap()
-                        .entry(capability.coordination_id)
-                        .or_default()
-                        .push(Subscriber {
-                            connection_id,
-                            capability: capability.clone(),
-                            tx: tx.clone(),
-                        });
-                }
-                authenticated = Some(capability);
-                reply(&tx, GroupServerMsg::Ok);
+                let response = authentication::answer(
+                    &state,
+                    connection_id,
+                    &tx,
+                    &mut pending,
+                    &mut authenticated,
+                    &signature,
+                );
+                reply(&tx, response);
             }
             GroupClientMsg::Append { ciphertext } => {
                 let Some(capability) = authenticated.as_ref() else {
@@ -316,6 +270,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                             new_generation,
                             permanent_controller_public_key,
                             capabilities,
+                            now(),
                         )
                         .map_err(|_| ())
                 });
@@ -438,7 +393,13 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     reply(&tx, generic_error());
                     continue;
                 };
-                if !state.service.store.lock().unwrap().can_read(capability) {
+                if !state
+                    .service
+                    .store
+                    .lock()
+                    .unwrap()
+                    .can_read_coordinator(capability, now())
+                {
                     reply(&tx, generic_error());
                     continue;
                 }

@@ -145,8 +145,9 @@ impl RelayConfig {
                 512 * 1024 * 1024,
             )?,
         };
+        let group_ttl_secs = parse_u64(&mut lookup, "PIGEON_GROUP_TTL_SECS", DEFAULT_TTL_SECS)?;
         let group = GroupConfig {
-            ttl_secs: parse_u64(&mut lookup, "PIGEON_GROUP_TTL_SECS", DEFAULT_TTL_SECS)?,
+            ttl_secs: group_ttl_secs,
             lease_secs: parse_u64(&mut lookup, "PIGEON_GROUP_LEASE_SECS", DEFAULT_TTL_SECS)?,
             max_groups: parse_usize(&mut lookup, "PIGEON_GROUP_MAX_GROUPS", 10_000)?,
             max_capabilities_per_group: parse_usize(
@@ -169,6 +170,11 @@ impl RelayConfig {
                 &mut lookup,
                 "PIGEON_GROUP_MAX_FETCH_BYTES",
                 4 * 1024 * 1024,
+            )?,
+            replaced_capability_ttl_secs: parse_u64(
+                &mut lookup,
+                "PIGEON_GROUP_REPLACED_CAPABILITY_TTL_SECS",
+                group_ttl_secs,
             )?,
         };
         let group_admission_difficulty =

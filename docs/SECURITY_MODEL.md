@@ -487,7 +487,13 @@ ordered sends that replacement; every other member, admins included, waits to
 authenticate with its new capability. The app does not surface the membership event
 until the selected relay confirms that canonical replacement, so a removed
 member's old read/append capability is revoked before the removal is presented
-as complete.
+as complete. A replaced capability can still authenticate, for one group TTL
+or 16 later replacements, whichever ends first, but only to read the
+coordinator log: a member that was offline needs the commit there to learn its
+new capability id. The commits are MLS ciphertext under each epoch's keys, so a
+removed member can read only the commit that removed it; it can see the count,
+size, and timing of later commits until those bounds end
+([ADR 0009](adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md)).
 
 If the selected coordinator is unavailable, any current admin may propose a
 replacement relay/coordinator binding. The proposal commits to the exact group,

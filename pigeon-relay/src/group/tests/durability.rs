@@ -35,7 +35,7 @@ fn inactive_group_reactivates_without_resetting_authorization_or_sequence() {
     drop(store);
     let mut store = open_store(&directory, limits, 14);
     let reader = store
-        .resolve_capability(first.coordination_id, group.capability(1).capability_id)
+        .resolve_capability(first.coordination_id, group.capability(1).capability_id, 0)
         .unwrap();
     store.activate(&reader, 14).unwrap();
     assert_eq!(store.fetch(&reader, 0).unwrap()[0].ciphertext, vec![1]);
@@ -61,11 +61,11 @@ fn removed_capability_cannot_reactivate_inactive_group() {
     replacements[2].capability_id = [104; 32];
     replacements[2].public_key = test_key(4);
     store
-        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
         .unwrap();
     store.expire_at(7);
     assert!(store
-        .resolve_capability(*group.id(), removed.capability_id)
+        .resolve_capability(*group.id(), removed.capability_id, 0)
         .is_none());
     assert_eq!(store.activate(&removed, 7), Err(StoreError::Unauthorized));
     store.activate(&retained, 7).unwrap();
@@ -149,7 +149,7 @@ fn coordinator_activity_keeps_group_authorization_across_restart() {
 
     let restored = open_store(&directory, config(), 62);
     assert!(restored
-        .resolve_capability(*group.id(), group.capability(0).capability_id)
+        .resolve_capability(*group.id(), group.capability(0).capability_id, 0)
         .is_some());
 }
 
@@ -236,16 +236,20 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
         })
         .collect::<Vec<_>>();
     store
-        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements)
+        .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
         .unwrap();
-    let owner = store.resolve_capability(*group.id(), [111; 32]).unwrap();
+    let owner = store.resolve_capability(*group.id(), [111; 32], 0).unwrap();
     store.revoke_group(&owner, 1, 3).unwrap();
     drop(store);
 
     let mut restored = open_store(&directory, config(), 4);
-    let reader = restored.resolve_capability(*group.id(), [112; 32]).unwrap();
+    let reader = restored
+        .resolve_capability(*group.id(), [112; 32], 0)
+        .unwrap();
     assert!(restored.fetch(&reader, 0).unwrap().is_empty());
-    let unread = restored.resolve_capability(*group.id(), [113; 32]).unwrap();
+    let unread = restored
+        .resolve_capability(*group.id(), [113; 32], 0)
+        .unwrap();
     assert_eq!(restored.fetch(&unread, 0).unwrap().len(), 1);
     assert_eq!(
         restored.append(&owner, b"rejected".to_vec(), 4),
@@ -255,7 +259,9 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
     restored.expire_at(64);
     drop(restored);
     let mut expired = open_store(&directory, config(), 64);
-    assert!(expired.resolve_capability(*group.id(), [112; 32]).is_none());
+    assert!(expired
+        .resolve_capability(*group.id(), [112; 32], 0)
+        .is_none());
     assert_eq!(
         expired.register_at(registration(3), 0),
         Err(StoreError::AlreadyRegistered)

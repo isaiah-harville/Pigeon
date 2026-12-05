@@ -113,6 +113,56 @@ final class GroupRelayConnectionTests: XCTestCase {
     XCTAssertTrue(second.queue.isEmpty)
   }
 
+  func testOnlyTheReplacedAnswerOpensACatchUpSession() {
+    XCTAssertEqual(GroupRelayAccess(authentication: .ok), .full)
+    XCTAssertEqual(GroupRelayAccess(authentication: .replaced), .catchUp)
+    XCTAssertNil(GroupRelayAccess(authentication: .error("unauthorized")))
+    XCTAssertNil(GroupRelayAccess(authentication: .wake))
+  }
+
+  func testReplacedCapabilityReadsOnlyTheCoordinatorLogAndKeepsQueuedEffects() throws {
+    let connection = GroupRelayConnection(group: group(coordinatorSequence: 7))
+    let append = GroupRelayOperation.effect(
+      GroupRelayEffect(
+        id: "append",
+        action: .append(
+          PigeonGroupRelayAppend(
+            coordinationID: connection.group.coordinationID, ciphertext: Data([1])))))
+    connection.queue = [append]
+    connection.access = .catchUp
+    let transport = GroupRelayTransport(signer: { _, _ in Data() })
+    var applied: [UInt64] = []
+    transport.onCoordinatorCandidate = { receipt, _, _ in
+      applied.append(receipt.sequence)
+      return true
+    }
+
+    connection.awaiting = connection.takeNext()
+    XCTAssertEqual(connection.awaiting, .fetchCoordinator(7))
+    try transport.handle(.coordinatorCandidates([candidate(sequence: 8)]), for: connection)
+    XCTAssertEqual(applied, [8])
+    connection.awaiting = connection.takeNext()
+    XCTAssertEqual(connection.awaiting, .fetchCoordinator(8))
+    XCTAssertThrowsError(
+      try transport.handle(.coordinatorCandidates([]), for: connection),
+      "an empty log reconnects to read it again")
+    XCTAssertNil(connection.takeNext(), "no message fetch and no append")
+    XCTAssertEqual(connection.queue, [append])
+
+    connection.access = .full
+    connection.fetchedAfterConnect = true
+    XCTAssertEqual(connection.takeNext(), append)
+  }
+
+  private func candidate(sequence: UInt64) -> GroupRelayProtocol.CoordinatorCandidate {
+    GroupRelayProtocol.CoordinatorCandidate(
+      receipt: GroupRelayProtocol.CoordinatorReceipt(
+        coordinationID: Data(repeating: 3, count: 32), sequence: sequence,
+        priorReceiptHash: Data(repeating: 0, count: 32), claimedBaseEpoch: 9,
+        entryHash: Data(repeating: 0, count: 32), signature: Data([1])),
+      candidate: Data([2]), timestamp: 1)
+  }
+
   private func group(coordinatorSequence: UInt64) -> PigeonGroupState {
     PigeonGroupState(
       groupID: Data(repeating: 1, count: 32),

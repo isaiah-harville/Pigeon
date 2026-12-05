@@ -16,6 +16,7 @@ extension GroupRelayProtocol {
       else { return .ignored }
       return .registrationChallenge(nonce: nonce, difficulty: difficulty)
     case "registered": return .registered
+    case "replaced": return .replaced
     case "appended": return uint64(object["sequence"]).map(ServerFrame.appended) ?? .ignored
     case "entries": return entries(object["entries"])
     case "wake": return .wake

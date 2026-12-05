@@ -89,12 +89,24 @@ struct Authorization {
     confirmed: bool,
 }
 
+/// What the relay lets an authenticated session do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// The group's current capability: everything it was granted.
+    Full,
+    /// A capability the relay replaced: coordinator fetches only, until the
+    /// core applies the commit that names this device's new capability and
+    /// the reconcile loop reopens the connection with it.
+    CatchUp,
+}
+
 #[derive(Debug)]
 pub struct Connection {
     pub target: Target,
     queue: VecDeque<Operation>,
     awaiting: Option<Operation>,
     ready: bool,
+    access: Access,
     fetched_after_connect: bool,
     needs_message_fetch: bool,
     needs_coordinator_fetch: bool,
@@ -108,6 +120,7 @@ impl Connection {
             queue: VecDeque::new(),
             awaiting: None,
             ready: false,
+            access: Access::Full,
             fetched_after_connect: false,
             needs_message_fetch: false,
             needs_coordinator_fetch: false,
@@ -182,10 +195,16 @@ impl Connection {
         self.authorization.confirmed = true;
     }
 
-    /// The session authenticated; the first request is a message fetch.
-    pub fn connected(&mut self) {
+    /// The session authenticated; the first request is a message fetch, or
+    /// a coordinator fetch when catching up.
+    pub fn connected(&mut self, access: Access) {
         self.ready = true;
+        self.access = access;
         self.fetched_after_connect = false;
+    }
+
+    pub fn catching_up(&self) -> bool {
+        self.access == Access::CatchUp
     }
 
     /// The session ended. The request in flight goes back to the front of
@@ -205,6 +224,9 @@ impl Connection {
         if !self.ready || self.awaiting.is_some() {
             return None;
         }
+        if self.catching_up() {
+            return self.next_catch_up();
+        }
         if self.queue.is_empty() {
             let after_connect = !self.fetched_after_connect;
             self.fetched_after_connect = true;
@@ -218,6 +240,22 @@ impl Connection {
             }
         }
         let operation = self.queue.pop_front()?;
+        self.awaiting = Some(operation.clone());
+        Some(operation)
+    }
+
+    /// The next coordinator fetch of a catch-up session. Queued effects wait
+    /// for a session with the current capability.
+    fn next_catch_up(&mut self) -> Option<Operation> {
+        let operation = if std::mem::replace(&mut self.fetched_after_connect, true) {
+            let index = self
+                .queue
+                .iter()
+                .position(|operation| matches!(operation, Operation::FetchCoordinator(_)))?;
+            self.queue.remove(index)?
+        } else {
+            Operation::FetchCoordinator(self.target.coordinator_sequence)
+        };
         self.awaiting = Some(operation.clone());
         Some(operation)
     }
@@ -313,7 +351,8 @@ impl Connection {
             | ServerFrame::Incompatible { .. }
             | ServerFrame::Challenge { .. }
             | ServerFrame::RegistrationChallenge { .. }
-            | ServerFrame::Registered => Ok(Step::Nothing),
+            | ServerFrame::Registered
+            | ServerFrame::Replaced => Ok(Step::Nothing),
             ServerFrame::WelcomeDrop { .. } | ServerFrame::WelcomeMissing { .. } => {
                 Err(self.unexpected(frame.kind()))
             }

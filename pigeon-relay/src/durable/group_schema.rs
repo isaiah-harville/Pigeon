@@ -5,7 +5,10 @@
 
 /// Version 6 is the post-quantum cutover (see `cutover`): the tables are
 /// unchanged, but every capability and controller key is ML-DSA-65.
-pub(super) const GROUP_SCHEMA_VERSION: i64 = 6;
+pub(super) const POST_QUANTUM_GROUP_SCHEMA_VERSION: i64 = 6;
+
+/// Version 7 keeps replaced capabilities.
+pub(super) const GROUP_SCHEMA_VERSION: i64 = 7;
 
 pub(super) const GROUP_SCHEMA: &str = "
     CREATE TABLE groups (
@@ -30,6 +33,15 @@ pub(super) const GROUP_SCHEMA: &str = "
         cursor INTEGER NOT NULL,
         PRIMARY KEY (coordination_id, capability_id)
     ) WITHOUT ROWID;
+    CREATE TABLE replaced_capabilities (
+        coordination_id BLOB NOT NULL
+            REFERENCES groups(coordination_id) ON DELETE CASCADE,
+        capability_id BLOB NOT NULL,
+        public_key BLOB NOT NULL,
+        replaced_at INTEGER NOT NULL,
+        replaced_generation INTEGER NOT NULL,
+        PRIMARY KEY (coordination_id, capability_id)
+    ) WITHOUT ROWID;
     CREATE TABLE entries (
         coordination_id BLOB NOT NULL
             REFERENCES groups(coordination_id) ON DELETE CASCADE,
@@ -47,8 +59,9 @@ pub(super) const GROUP_SCHEMA: &str = "
 ";
 
 /// In-place upgrades for databases created by earlier relays, applied in order.
-/// Each entry upgrades `user_version` from its first element to the next one.
-/// Deployed databases depend on every step, so none is ever removed.
+/// Each entry upgrades `user_version` from its first element to the next one;
+/// `cutover` moves version 5 to 6. Deployed databases depend on every step, so
+/// none is ever removed.
 pub(super) const GROUP_UPGRADES: &[(i64, &str)] = &[
     (
         1,
@@ -75,16 +88,73 @@ pub(super) const GROUP_UPGRADES: &[(i64, &str)] = &[
          ALTER TABLE groups ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0;
          UPDATE groups SET last_activity_at = unixepoch();",
     ),
+    (
+        6,
+        "CREATE TABLE replaced_capabilities (
+            coordination_id BLOB NOT NULL
+                REFERENCES groups(coordination_id) ON DELETE CASCADE,
+            capability_id BLOB NOT NULL,
+            public_key BLOB NOT NULL,
+            replaced_at INTEGER NOT NULL,
+            replaced_generation INTEGER NOT NULL,
+            PRIMARY KEY (coordination_id, capability_id)
+        ) WITHOUT ROWID;",
+    ),
 ];
+
+/// The schema as of version 6, before replaced capabilities were kept.
+#[cfg(test)]
+pub(super) fn post_quantum_schema() -> String {
+    let start = GROUP_SCHEMA
+        .find("CREATE TABLE replaced_capabilities")
+        .unwrap();
+    let end = start + GROUP_SCHEMA[start..].find("WITHOUT ROWID;").unwrap() + 14;
+    format!("{}{}", &GROUP_SCHEMA[..start], &GROUP_SCHEMA[end..])
+}
 
 #[cfg(test)]
 mod tests {
     use rusqlite::{params, Connection};
     use tempfile::tempdir;
 
-    use super::GROUP_SCHEMA;
+    use super::{post_quantum_schema, GROUP_SCHEMA, GROUP_SCHEMA_VERSION};
     use crate::durable::group::upgrade_legacy_group_schema;
-    use crate::durable::GROUP_DATABASE;
+    use crate::durable::{GroupJournal, GROUP_DATABASE};
+
+    #[test]
+    fn a_post_quantum_database_gains_replaced_capabilities_and_keeps_its_groups() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join(GROUP_DATABASE);
+        let connection = Connection::open(&path).unwrap();
+        connection.execute_batch(&post_quantum_schema()).unwrap();
+        connection
+            .execute(
+                "INSERT INTO groups (coordination_id, permanent_controller_public_key,
+                     authorization_generation, next_sequence, revoked_at, registered_at,
+                     coordinator_active, last_activity_at)
+                 VALUES (?1, ?2, 3, 1, NULL, 1, 0, 1)",
+                params![[9_u8; 32].as_slice(), [1_u8; 32].as_slice()],
+            )
+            .unwrap();
+        connection.pragma_update(None, "user_version", 6).unwrap();
+        drop(connection);
+
+        drop(GroupJournal::open(directory.path()).unwrap());
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, GROUP_SCHEMA_VERSION);
+        let (groups, replaced): (i64, i64) = connection
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM groups),
+                        (SELECT COUNT(*) FROM replaced_capabilities)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((groups, replaced), (1, 0));
+    }
 
     #[test]
     fn legacy_group_migration_preserves_existing_authorization() {

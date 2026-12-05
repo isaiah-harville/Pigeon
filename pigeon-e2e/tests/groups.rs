@@ -142,17 +142,15 @@ fn a_group_message_sent_while_the_relay_is_down_arrives_after_it_restarts() {
 }
 
 /// Alice promotes Bob through the coordinator, so the group has two admins.
+/// Only the admins wait for each commit; Carol catches up on her own.
 fn two_admins(world: &World) -> ([Peer; 3], Group) {
     let ([alice, bob, carol], group) = birds(world);
-    group::settled(
-        &[&alice, &bob, &carol],
-        group,
-        "the creation's receipt",
-        |state| state.coordinator_sequence == 1,
-    );
+    group::settled(&[&alice], group, "the creation's receipt", |state| {
+        state.coordinator_sequence == 1
+    });
     group::promote(&alice, group, &bob, 1);
     alice.kick();
-    group::settled(&[&alice, &bob, &carol], group, "Bob's promotion", |state| {
+    group::settled(&[&alice, &bob], group, "Bob's promotion", |state| {
         group::is_admin(state, &bob)
     });
     ([alice, bob, carol], group)
@@ -175,7 +173,7 @@ fn two_admins_commit_at_once_and_every_peer_ends_on_one_order_with_both_changes(
     );
     alice.kick();
     bob.kick();
-    let ordered = group::settled(&peers, group, "the coordinator's order", |state| {
+    let ordered = group::settled(&[&alice, &bob], group, "the coordinator's order", |state| {
         state.policy_revision > before.policy_revision
     });
     let renamed = ordered.name == "Swifts";
@@ -236,5 +234,57 @@ fn a_commit_made_while_the_relay_is_down_is_ordered_after_it_restarts() {
     alice.kick();
     group::settled(&peers, group, "a rename on the restarted relay", |state| {
         state.name == "Swifts"
+    });
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_member_offline_through_a_capability_replacement_catches_up_and_messages_both_ways() {
+    let world = World::start();
+    let ([mut alice, mut bob, mut carol], group) = birds(&world);
+    group::settled(
+        &[&alice, &bob, &carol],
+        group,
+        "the creation's receipt",
+        |state| state.coordinator_sequence == 1,
+    );
+
+    carol.go_offline();
+    group::rename(&alice, group, "Swifts", 1);
+    alice.kick();
+    group::settled(
+        &[&alice, &bob],
+        group,
+        "the rename while Carol is away",
+        |state| state.name == "Swifts",
+    );
+    alice.wait_until("the relay holds the rename's capabilities", |client| {
+        !group::control_pending(client)
+    });
+
+    let returned = Instant::now();
+    carol.go_online();
+    group::settled(
+        &[&alice, &bob, &carol],
+        group,
+        "Carol catching up on the rename",
+        |state| state.name == "Swifts",
+    );
+    eprintln!(
+        "a member back after a capability replacement caught up in {:?}",
+        returned.elapsed()
+    );
+
+    let carol_id = carol.member_id();
+    group::send(&carol, group, "back again");
+    for peer in [&mut alice, &mut bob] {
+        peer.expect("Carol's message after catching up", |b| {
+            is_text(b, &carol_id, "back again")
+        });
+    }
+    let alice_id = alice.member_id();
+    group::send(&alice, group, "welcome back");
+    carol.expect("Alice's message after Carol caught up", |b| {
+        is_text(b, &alice_id, "welcome back")
     });
 }

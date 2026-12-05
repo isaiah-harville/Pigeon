@@ -154,6 +154,7 @@ mod tests {
                 max_entries_per_group: 8,
                 max_total_bytes: 1024,
                 max_fetch_batch_bytes: 512,
+                replaced_capability_ttl_secs: 60,
             },
             group_admission_difficulty: 18,
             invite: invite::Config {

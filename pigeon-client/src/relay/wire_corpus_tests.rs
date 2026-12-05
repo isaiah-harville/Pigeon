@@ -282,6 +282,7 @@ mod group {
                 },
             ),
             ("server-registered", ServerFrame::Registered),
+            ("server-replaced", ServerFrame::Replaced),
             ("server-appended", ServerFrame::Appended { sequence: 42 }),
             (
                 "server-entries",

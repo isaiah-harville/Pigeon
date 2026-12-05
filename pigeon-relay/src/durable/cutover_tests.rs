@@ -8,7 +8,7 @@ use tempfile::tempdir;
 
 use super::{run, CutoverReport};
 use crate::durable::coordinator::COORDINATOR_SCHEMA;
-use crate::durable::group_schema::GROUP_SCHEMA;
+use crate::durable::group_schema::post_quantum_schema;
 use crate::durable::mailbox::MAILBOX_SCHEMA;
 use crate::durable::{
     CoordinatorJournal, DurableError, GroupJournal, MailboxJournal, COORDINATOR_DATABASE,
@@ -53,7 +53,7 @@ fn insert_group(connection: &Connection, id: u8, controller: &[u8], capability: 
 /// A state directory exactly as a pre-ML-DSA relay leaves it: Ed25519 keys,
 /// 64-byte receipt signatures, and envelopes addressed to Ed25519 keys.
 fn classical_state(dir: &Path) {
-    let groups = create(dir, GROUP_DATABASE, GROUP_SCHEMA, 5);
+    let groups = create(dir, GROUP_DATABASE, &post_quantum_schema(), 5);
     insert_group(&groups, 1, &[1; 32], &[1; 32]);
     insert_group(&groups, 2, &[2; 32], &[2; 32]);
     groups

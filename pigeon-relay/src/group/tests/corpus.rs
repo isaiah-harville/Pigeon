@@ -187,6 +187,7 @@ fn server_frames() -> Vec<(&'static str, GroupServerMsg)> {
         ),
         ("server-wake", GroupServerMsg::Wake),
         ("server-ok", GroupServerMsg::Ok),
+        ("server-replaced", GroupServerMsg::Replaced),
         (
             "server-error",
             GroupServerMsg::Error {
