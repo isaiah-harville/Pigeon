@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Changing relays. The new card goes to every contact inside their chat,
+//! and a dropped relay is read until nothing can still arrive there.
+
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use sha2::{Digest, Sha256};
+
+use super::{derived_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
+use crate::card;
+use crate::directory::{Contact, DroppedRelay};
+
+/// How long a dropped relay is read at most: the relay's default envelope
+/// lifetime (`PIGEON_RELAY_TTL_SECS` in `pigeon-relay`), after which it has
+/// deleted anything left for this mailbox.
+pub const DROPPED_RELAY_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
+
+impl Client {
+    /// Replaces the relays this user reads and advertises, and sends the new
+    /// card to every contact. A relay that is dropped stays readable (see
+    /// [`Client::reading_relays`]) until contacts have the new card and it
+    /// has nothing left. The change reaches the hub the next time it starts.
+    pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), ClientError> {
+        validate_relays(&relays)?;
+        if relays == self.directory.relays {
+            return Ok(());
+        }
+        let now = now_ms();
+        let previous = std::mem::replace(&mut self.directory.relays, relays);
+        self.directory
+            .dropped
+            .retain(|dropped| !self.directory.relays.contains(&dropped.url));
+        for url in previous {
+            if !self.directory.relays.contains(&url)
+                && !self.directory.dropped.iter().any(|d| d.url == url)
+            {
+                self.directory.dropped.push(DroppedRelay {
+                    url,
+                    dropped_at_ms: now,
+                    awaiting: Vec::new(),
+                });
+            }
+        }
+        self.directory.unannounced_move = true;
+        self.save()?;
+        self.announce_move()
+    }
+
+    /// Sends the current card to every contact, if a relay change has not
+    /// been announced yet. Command ids derive from the card and the contact,
+    /// so finishing an announcement a crash interrupted sends nothing twice.
+    pub(super) fn announce_move(&mut self) -> Result<(), ClientError> {
+        if !self.directory.unannounced_move {
+            return Ok(());
+        }
+        let card = self.card()?;
+        let issued_at_ms = u64::try_from(now_ms()).unwrap_or_default();
+        let card_digest = Sha256::digest(&card);
+        let contacts: Vec<Contact> = self
+            .directory
+            .contacts
+            .iter()
+            .filter(|contact| contact.relationship == Relationship::Contact)
+            .cloned()
+            .collect();
+        let mut awaiting = Vec::new();
+        for contact in contacts {
+            let member = contact.member()?;
+            let id = derived_uuid(
+                &[b"card-update:".as_slice(), &card_digest, member.as_bytes()].concat(),
+            );
+            self.execute(ClientCommand::send_direct_contact_card_update(
+                &id,
+                member,
+                card.clone(),
+                issued_at_ms,
+            )?)?;
+            awaiting.push(id);
+        }
+        for dropped in &mut self.directory.dropped {
+            dropped.awaiting = awaiting.clone();
+        }
+        self.directory.unannounced_move = false;
+        self.save()
+    }
+
+    /// The relays to read: the advertised ones, then any dropped relay that
+    /// may still hold mail.
+    pub fn reading_relays(&self) -> Vec<String> {
+        let now = now_ms();
+        let mut relays = self.directory.relays.clone();
+        relays.extend(
+            self.directory
+                .dropped
+                .iter()
+                .filter(|dropped| now < dropped.dropped_at_ms + DROPPED_RELAY_TTL_MS)
+                .map(|dropped| dropped.url.clone()),
+        );
+        relays
+    }
+
+    /// Whether `url` is one of [`Client::reading_relays`].
+    pub fn is_reading(&self, url: &str) -> bool {
+        self.reading_relays().iter().any(|relay| relay == url)
+    }
+
+    /// Whether `url` is a dropped relay still being read.
+    pub fn is_draining(&self, url: &str) -> bool {
+        !self.directory.relays.iter().any(|relay| relay == url) && self.is_reading(url)
+    }
+
+    /// The hub reports that a dropped relay had nothing for this mailbox.
+    /// Returns whether to stop reading it: every contact has acknowledged
+    /// the card that left it out, or it is past its lifetime, or it is no
+    /// longer dropped.
+    pub fn relay_drained(&mut self, url: &str) -> Result<bool, ClientError> {
+        if !self.is_draining(url) {
+            self.directory.dropped.retain(|dropped| dropped.url != url);
+            self.save()?;
+            return Ok(true);
+        }
+        let done = self
+            .directory
+            .dropped
+            .iter()
+            .any(|dropped| dropped.url == url && dropped.awaiting.is_empty());
+        if done {
+            self.directory.dropped.retain(|dropped| dropped.url != url);
+            self.save()?;
+        }
+        Ok(done)
+    }
+
+    /// Notes a delivery receipt. Returns whether it was for a card update,
+    /// which a host never sent and so is not told about.
+    pub(super) fn card_update_delivered(&mut self, message_id: &str) -> Result<bool, ClientError> {
+        let mut found = false;
+        for dropped in &mut self.directory.dropped {
+            let before = dropped.awaiting.len();
+            dropped.awaiting.retain(|id| id != message_id);
+            found |= dropped.awaiting.len() != before;
+        }
+        if found {
+            self.save()?;
+        }
+        Ok(found)
+    }
+
+    /// Applies a contact's card update the way a re-added card is applied:
+    /// only where to deliver changes. Returns the line for the host, or
+    /// `None` for a card that names someone other than the sender.
+    pub(super) fn apply_card_update(
+        &mut self,
+        sender: &MemberId,
+        contact: &Contact,
+        update: &proto::DirectContactCardUpdate,
+    ) -> Result<Option<String>, ClientError> {
+        let Ok(card) = card::verify(&update.contact_card) else {
+            return Ok(None);
+        };
+        if card.member_id != *sender {
+            return Ok(None);
+        }
+        let applied = self
+            .directory
+            .card_updates
+            .get(&contact.member_id)
+            .copied()
+            .unwrap_or_default();
+        if update.issued_at_ms > applied {
+            self.refresh_relays(contact.clone(), &card)?;
+            self.directory
+                .card_updates
+                .insert(contact.member_id.clone(), update.issued_at_ms);
+            self.save()?;
+        }
+        Ok(Some(format!(
+            "changed relays: {}",
+            card.relay_urls.join(", ")
+        )))
+    }
+}

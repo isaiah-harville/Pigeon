@@ -247,6 +247,18 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 "contact card bytes",
             )?;
             check_bytes(register.relay_url.len(), MAX_RELAY_URL_BYTES, "relay url")?;
+            check_count(
+                register.own_relay_urls.len(),
+                MAX_DIRECT_RELAY_URLS,
+                "own relay urls",
+            )?;
+            if !register
+                .own_relay_urls
+                .iter()
+                .all(|url| crate::identity::is_relay_url(url))
+            {
+                return Err(Error::MalformedBundle);
+            }
             if register.contact_card.is_empty() {
                 return Err(Error::MalformedBundle);
             }
@@ -380,6 +392,12 @@ pub(crate) fn validate_direct_application(
         }
         proto::direct_application::Body::ScreenshotNotice(_)
         | proto::direct_application::Body::ContactAcceptance(_) => Ok(()),
+        proto::direct_application::Body::ContactCardUpdate(update) => {
+            if update.contact_card.is_empty() {
+                return Err(Error::MalformedBundle);
+            }
+            crate::identity::ContactCard::decode(&update.contact_card).map(|_| ())
+        }
         proto::direct_application::Body::RelayRecommendation(recommendation) => {
             if recommendation.relay_urls.is_empty() {
                 return Err(Error::MalformedBundle);

@@ -278,13 +278,14 @@ property or a model to make it pass.
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
 `pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts,
 redelivery after a crash, a relay restart with deposits in flight, peers on
-different relays, a card with two relays while one is down, a user moving
-relays, the classical-only TLS hint, three peers messaging in a group over
-the group relay, a group message sent while the relay is down, two admins
-committing at once in the relay coordinator's order, a commit made while
-the relay is down, a member offline through a capability replacement catching
-up, and a fourteen-member group whose Welcome drop is larger
-than a mailbox entry).
+different relays, a card with two relays while one is down, first contact
+across relays, a user moving relays, a move announced in the chat, a message
+left on a dropped relay, the classical-only TLS hint, three peers messaging in
+a group over the group relay, a group message sent while the relay is down,
+two admins committing at once in the relay coordinator's order, a commit made
+while the relay is down, a member offline through a capability replacement
+catching up, and a fourteen-member group whose Welcome drop is larger than a
+mailbox entry).
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's

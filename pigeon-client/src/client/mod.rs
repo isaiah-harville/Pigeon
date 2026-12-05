@@ -17,6 +17,7 @@ mod group_relay;
 mod harness;
 mod model;
 mod receive;
+mod relays;
 mod send;
 #[cfg(test)]
 mod tests;
@@ -75,7 +76,9 @@ impl Client {
     pub fn open(vault: Arc<Vault>) -> Result<Self, ClientError> {
         let identity = CliIdentity::load(&vault)?;
         let directory = Directory::load(&vault)?;
-        Self::assemble(vault, identity, directory)
+        let mut client = Self::assemble(vault, identity, directory)?;
+        client.announce_move()?;
+        Ok(client)
     }
 
     fn assemble(
@@ -119,12 +122,6 @@ impl Client {
 
     pub fn relays(&self) -> &[String] {
         &self.directory.relays
-    }
-
-    pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), ClientError> {
-        validate_relays(&relays)?;
-        self.directory.relays = relays;
-        self.save()
     }
 
     pub fn contacts(&self) -> &[Contact] {
@@ -212,16 +209,19 @@ impl Client {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
         // A fresh id each time: after a block or decline the same card must
         // register again and send a fresh KeyPackage, not replay the first.
-        self.execute(ClientCommand::register_pairwise_contact_with_relationship(
+        self.execute_proto(
             format!("register-pairwise-contact:{}", new_uuid()),
-            card.encoded.clone(),
-            relay_url,
-            match relationship {
-                Relationship::Contact => proto::PairwiseRelationship::Contact,
-                Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
-                Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
-            },
-        )?)
+            proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
+                contact_card: card.encoded.clone(),
+                relay_url,
+                relationship: match relationship {
+                    Relationship::Contact => proto::PairwiseRelationship::Contact,
+                    Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
+                    Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
+                } as i32,
+                own_relay_urls: self.directory.relays.clone(),
+            }),
+        )
     }
 
     /// Resolves a contact by name prefix (case-insensitive) or member id hex prefix.

@@ -146,6 +146,27 @@ pub struct Directory {
     pub accounts: Vec<AccountBinding>,
     #[serde(default)]
     pub key_changes: Vec<KeyChange>,
+    /// Relays this user stopped advertising that may still hold mail.
+    #[serde(default)]
+    pub dropped: Vec<DroppedRelay>,
+    /// The relays changed and contacts have not all been sent the new card.
+    #[serde(default)]
+    pub unannounced_move: bool,
+    /// Per contact (member id hex), `issued_at_ms` of the newest card update
+    /// applied, so an older one that arrives later does not move them back.
+    #[serde(default)]
+    pub card_updates: std::collections::BTreeMap<String, u64>,
+}
+
+/// A relay this user dropped. It is read until it is empty and every contact
+/// has acknowledged the card that left it out, or until the relay would have
+/// expired anything left on it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DroppedRelay {
+    pub url: String,
+    pub dropped_at_ms: i64,
+    /// Ids of the card updates whose delivery receipts are still owed.
+    pub awaiting: Vec<String>,
 }
 
 impl Directory {

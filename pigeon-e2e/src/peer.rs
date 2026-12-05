@@ -134,7 +134,8 @@ impl Peer {
     }
 
     /// Replaces the relays this peer reads its mailbox on and advertises on
-    /// its card. They take effect the next time it goes online.
+    /// its card, and announces them to its contacts. They take effect the
+    /// next time it goes online.
     pub fn set_relays(&self, relays: &[String]) {
         self.client()
             .set_relays(relays.to_vec())
@@ -302,10 +303,12 @@ impl Peer {
         }
     }
 
-    /// Waits for a status line and returns it.
+    /// Waits for a status line and returns it. Events are recorded and
+    /// acknowledged meanwhile, as a host does.
     pub fn expect_status(&mut self, what: &str, matches: impl Fn(&str) -> bool) -> String {
         let started = Instant::now();
         loop {
+            self.drain();
             if let Some(index) = self.statuses.iter().position(|status| matches(status)) {
                 return self.statuses.remove(index).unwrap();
             }
@@ -370,6 +373,10 @@ impl Peer {
             .unwrap_or_else(|| panic!("{name} is offline; it cannot receive {what}"));
         let remaining = DEADLINE.saturating_sub(started.elapsed());
         match runtime.block_on(async { tokio::time::timeout(remaining, updates.recv()).await }) {
+            Ok(Some(_)) if remaining.is_zero() => panic!(
+                "{name}: no {what} within {DEADLINE:?} while updates kept arriving; statuses: {:?}",
+                self.statuses
+            ),
             Ok(Some(Update::Status(status))) => self.statuses.push_back(status),
             Ok(Some(Update::EventsReady)) => {}
             Ok(None) | Err(_) => panic!(

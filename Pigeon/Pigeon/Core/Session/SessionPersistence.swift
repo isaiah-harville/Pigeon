@@ -98,7 +98,8 @@ final class SessionPersistence {
       requestState: contact.requestState,
       introductionSent: contact.introductionSent ? 1 : 0,
       introductionReceived: contact.introductionReceived ? 1 : 0,
-      requestCreatedAt: contact.requestCreatedAt?.timeIntervalSince1970)
+      requestCreatedAt: contact.requestCreatedAt?.timeIntervalSince1970,
+      cardIssuedAt: contact.cardIssuedAt)
   }
 
   /// A contact stored before post-quantum Pigeon has no card and is left out;
@@ -118,7 +119,8 @@ final class SessionPersistence {
         requestState: persisted.requestState ?? .none,
         introductionSent: persisted.introductionSent == 1,
         introductionReceived: persisted.introductionReceived == 1,
-        requestCreatedAt: persisted.requestCreatedAt.map(Date.init(timeIntervalSince1970:)))
+        requestCreatedAt: persisted.requestCreatedAt.map(Date.init(timeIntervalSince1970:)),
+        cardIssuedAt: persisted.cardIssuedAt ?? 0)
     }
   }
 

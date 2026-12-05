@@ -30,6 +30,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Some(index) => {
                 let contact = &mut candidate.pairwise_contacts[index];
                 contact.relay_url = relay_url;
+                contact.own_relay_urls = register.own_relay_urls.clone();
                 if contact.identity.is_empty() {
                     contact.mailbox_address = card.mailbox_address().to_vec();
                 }
@@ -43,6 +44,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         member_id: card.member_id().as_bytes().to_vec(),
                         mailbox_address: card.mailbox_address().to_vec(),
                         relay_url,
+                        own_relay_urls: register.own_relay_urls.clone(),
                         relationship: register.relationship,
                         key_package_floor,
                         ..Default::default()

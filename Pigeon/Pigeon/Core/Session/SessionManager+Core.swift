@@ -150,7 +150,8 @@ extension SessionManager {
           PigeonRegisterPairwiseContact(
             contactCard: contact.card.encoded,
             relayURL: relayURL,
-            relationship: contact.requestState == .outgoing ? .outgoingRequest : .contact))))
+            relationship: contact.requestState == .outgoing ? .outgoingRequest : .contact,
+            ownRelayURLs: relayURLs.prefix(4).map(\.absoluteString)))))
   }
 
   func setCorePairwiseRelationship(

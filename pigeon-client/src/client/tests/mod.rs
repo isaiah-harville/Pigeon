@@ -10,6 +10,8 @@ use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
 mod coordinator;
+mod moves;
+mod relays;
 mod requests;
 mod trust;
 mod welcome;

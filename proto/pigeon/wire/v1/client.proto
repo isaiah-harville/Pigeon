@@ -45,6 +45,10 @@ message RegisterPairwiseContact {
   bytes contact_card = 1;
   string relay_url = 2;
   PairwiseRelationship relationship = 3;
+  // The relays this client reads its own mailbox on. The KeyPackage carries
+  // them as routing hints, so a contact who has never seen this client's card
+  // can answer. When empty, the KeyPackage names relay_url instead.
+  repeated string own_relay_urls = 4;
 }
 
 // Contacts are named by member id (48 bytes): it is known from the card,
@@ -319,6 +323,9 @@ message PairwiseContactState {
   bytes member_id = 5;
   // True once the two-member MLS group exists on this side.
   bool established = 6;
+  // Where chat objects for this contact are delivered: the card's mailbox
+  // address until the root key is known, then the one derived from it.
+  bytes mailbox_address = 7;
 }
 
 message GroupState {

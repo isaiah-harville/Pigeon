@@ -95,6 +95,8 @@ extension SessionManager {
     case .screenshotNotice, .contactAcceptance, .relayRecommendation:
       try absorbDirectSystemApplication(application, from: contact)
       return true
+    case .contactCardUpdate(let card, let issuedAt):
+      return try absorbContactCardUpdate(card, issuedAt: issuedAt, from: contact)
     }
   }
 
