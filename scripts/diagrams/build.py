@@ -495,7 +495,7 @@ def locked() -> Scene:
     s = Scene("pigeon_05_locked_delivery")
     s.title(
         "Receiving while locked",
-        "Always on. Three paths, and none of them loses a message.",
+        "Always on, not a setting. Three paths, and none of them loses a message.",
     )
     cols = [
         (
@@ -523,7 +523,7 @@ def locked() -> Scene:
             ],
         ),
         (
-            "App not running: push wake-up",
+            "App not running: push wake-up (on by default)",
             [
                 ("Relay asks APNs for a blank push to an opaque token", "apple"),
                 (
