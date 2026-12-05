@@ -11,7 +11,7 @@ use super::{config, start, Socket};
 use crate::app::{self, AppState};
 use crate::group::protocol::{
     challenge_transcript, registration_transcript, verify_admission_solution,
-    GROUP_PROTOCOL_VERSION,
+    GROUP_PROTOCOL_MIN_VERSION,
 };
 use crate::group::store::{CapabilityRegistration, GroupRegistration};
 use crate::limits::{MAX_GROUP_ITEM_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
@@ -25,8 +25,8 @@ impl Socket {
         Self::connect_path(
             address,
             "/group/ws",
-            GROUP_PROTOCOL_VERSION,
-            GROUP_PROTOCOL_VERSION,
+            GROUP_PROTOCOL_MIN_VERSION,
+            GROUP_PROTOCOL_MIN_VERSION,
         )
     }
 

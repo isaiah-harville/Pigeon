@@ -20,6 +20,7 @@ mod invite;
 mod limits;
 mod mailbox;
 mod push;
+mod signal;
 mod signing;
 mod socket;
 mod socket_admission;

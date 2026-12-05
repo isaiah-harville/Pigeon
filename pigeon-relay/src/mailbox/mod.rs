@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use self::protocol::ServerMsg;
+use self::protocol::{Delivery, ServerMsg};
 use self::store::{
     has_room_for, is_valid_address, Config, Deposit, Store, StoredEnvelope, Subscriber,
     ADDRESS_BYTES, MAX_CIPHERTEXT_LEN,
@@ -25,6 +25,15 @@ use crate::push::{self, PushRegistry};
 use crate::signing::{PublicKey, Signature};
 
 const MAX_REQUEST_ID_LEN: usize = 128;
+
+/// One `publish` request: whom it is for, the opaque ciphertext, the client's
+/// request id, and what the relay may do with it.
+pub struct Publication {
+    pub recipient: String,
+    pub ciphertext: String,
+    pub request_id: Option<String>,
+    pub delivery: Option<Delivery>,
+}
 
 #[derive(Clone)]
 pub struct Service {
@@ -58,10 +67,14 @@ impl Service {
         message_ids: &AtomicU64,
         push_registry: &Arc<PushRegistry>,
         tx: &mpsc::Sender<ServerMsg>,
-        recipient: String,
-        ciphertext: String,
-        request_id: Option<String>,
+        publication: Publication,
     ) {
+        let Publication {
+            recipient,
+            ciphertext,
+            request_id,
+            delivery,
+        } = publication;
         if !is_valid_request_id(request_id.as_deref()) {
             send_error(tx, "invalid request id", None);
             return;
@@ -76,6 +89,15 @@ impl Service {
         }
 
         let id = format!("{:016x}", message_ids.fetch_add(1, Ordering::Relaxed));
+        if delivery == Some(Delivery::Live) {
+            self.store
+                .lock()
+                .unwrap()
+                .signal(&recipient, &ServerMsg::Signal { ciphertext });
+            let _ = tx.try_send(ServerMsg::Published { id, request_id });
+            return;
+        }
+
         let envelope = StoredEnvelope {
             id: id.clone(),
             ciphertext,
@@ -105,7 +127,9 @@ impl Service {
         });
         drop(store);
 
-        push::notify_deposit(push_registry.clone(), recipient);
+        if delivery.is_none() {
+            push::notify_deposit(push_registry.clone(), recipient);
+        }
 
         let _ = tx.try_send(ServerMsg::Published { id, request_id });
     }
@@ -116,8 +140,9 @@ impl Service {
         mailbox: &str,
         conn_id: u64,
         tx: mpsc::Sender<ServerMsg>,
+        signals: bool,
     ) -> bool {
-        if !self.register_subscriber(mailbox, conn_id, tx) {
+        if !self.register_subscriber(mailbox, conn_id, tx, signals) {
             return false;
         }
         if let Some(previous) = previous {
@@ -133,13 +158,18 @@ impl Service {
         mailbox: &str,
         conn_id: u64,
         tx: mpsc::Sender<ServerMsg>,
+        signals: bool,
     ) -> bool {
         let mut store = self.store.lock().unwrap();
         let subscribers = store.subscribers_mut(mailbox);
         if !has_room_for(subscribers, conn_id) {
             return false;
         }
-        subscribers.push(Subscriber { conn_id, tx });
+        subscribers.push(Subscriber {
+            conn_id,
+            tx,
+            signals,
+        });
         true
     }
 

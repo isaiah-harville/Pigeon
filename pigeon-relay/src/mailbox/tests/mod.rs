@@ -16,7 +16,7 @@ use super::protocol::{
 };
 use crate::mailbox::{
     challenge_transcript, mailbox_address, register_push, unregister_push, verify_ownership,
-    Service, PUSH_UNREGISTERED,
+    Publication, Service, PUSH_UNREGISTERED,
 };
 use crate::push::PushRegistry;
 use crate::signing::tests::encode_signature;
@@ -74,9 +74,12 @@ fn publish(state: &TestState, tx: &mpsc::Sender<ServerMsg>, recipient: String, c
         &state.message_ids,
         &state.push,
         tx,
-        recipient,
-        ciphertext,
-        None,
+        Publication {
+            recipient,
+            ciphertext,
+            request_id: None,
+            delivery: None,
+        },
     );
 }
 
