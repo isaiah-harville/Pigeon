@@ -6,9 +6,10 @@
 //!
 //! [`route`] turns one outbound item into the delivery [`Action`] a transport
 //! performs, or says why no transport serves it ([`Unroutable`]). An
-//! unroutable item stays pending in the core, exactly as the iOS app leaves it.
-//! [`inbound`] and [`failure_disposition`] decide whether a relay copy of an
-//! inbound frame may be deleted.
+//! unroutable item stays pending in the core. [`inbound`] and
+//! [`failure_disposition`] decide whether a relay copy of an inbound frame may
+//! be deleted. The iOS app calls [`route`] and [`failure_disposition`] through
+//! `pigeon-ffi`.
 
 mod group;
 mod inbound;

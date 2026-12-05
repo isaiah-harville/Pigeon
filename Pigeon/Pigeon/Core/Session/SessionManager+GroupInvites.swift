@@ -111,18 +111,7 @@ extension SessionManager {
         return .init(relayURL: relayURL, inbox: join.replyAddress, address: address)
       }
     let subscriptions = issuerSubscriptions + joinSubscriptions
-    let effects = snapshot.pendingOutbound
-    let outbound: [GroupInviteRelayTransport.Outbound] = effects.compactMap { item in
-      switch item.kind {
-      case .groupInviteRequest, .groupInviteReply, .groupInviteMaterial: break
-      default: return nil
-      }
-      guard let relayURL = URL(string: item.relayURL),
-        let destination = try? mailboxAddress(publicKey: item.destination)
-      else { return nil }
-      return .init(
-        id: item.id, relayURL: relayURL, destination: destination, ciphertext: item.payload)
-    }
+    let outbound = snapshot.pendingOutbound.compactMap(GroupInviteRelayTransport.Outbound.init)
     groupInviteRelay.reconfigure(subscriptions: subscriptions, outbound: outbound)
   }
 

@@ -393,13 +393,13 @@ hold pre-cutover state.
 
 ## C-16. The app routes through `pigeon_client::route`
 
-- [ ] Depends on: C-6, C-7
-- [ ] Edits: `pigeon-ffi` exposes `route` and `disposition`; the app replaces `PigeonCoreWire.relayAction()`, `welcomeFetch()`, and its disposition table with them; the app's transports stay Swift
-- [ ] Builds: the first piece of the app on the shared crate
-- [ ] Result: no user-visible change; one routing implementation across CLI, harness, SDK, and app
-- [ ] Unit: the existing `PigeonTests` routing and protocol tests pass unchanged against the FFI router
-- [ ] Live: `scripts/live-relay-test.sh` (opt-in, local, simulator) passes its three tests. Recorded in the PR as an operator-run check, since the harness cannot run it.
-- [ ] Perf: n/a (one FFI call per outbound item on a network-bound path)
+- [x] Depends on: C-6, C-7
+- [x] Edits: `pigeon-ffi/src/route.rs` exposes `route_outbound_item` and `pairwise_failure_disposition`; `pigeon-client` gains a default `runtime` feature, off in the app's build, so the app links `route` without tokio, rustls, or the vault. `PigeonCoreWire.relayAction()`, `welcomeFetch()`, invite envelopes, and `TransportMessageDisposition(pairwiseFailure:)` call them; the transports stay Swift
+- [x] Builds: the first piece of the app on the shared crate
+- [ ] Result: no user-visible change. Group relay items, Welcome fetches, invite envelopes, and the refused 1:1 frame table have one implementation. 1:1 relay deposits and their nearby leg stay Swift: the app sends a 1:1 item to its contact's card relays even when the core-chosen relay URL is unusable, where `route` returns no relay leg, so moving them changes behavior and needs its own decision
+- [x] Unit: the existing `PigeonTests` and `PigeonFFITests` routing and protocol tests pass unchanged against the FFI router, plus pin tests written and passed against the Swift router first (`PigeonOutboundRoutingTests`, `GroupOutboundRoutingTests`) and `pigeon-ffi/src/route.rs` tests
+- [x] Live: `scripts/live-relay-test.sh` passes its seven tests on a simulator
+- [x] Perf: n/a (one FFI call per outbound item on a network-bound path)
 
 ## Operator decisions
 

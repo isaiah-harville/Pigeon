@@ -25,6 +25,9 @@ pub use contact::{
 /// envelope), wrapping `pigeon-mesh`. Carries opaque bytes only — no crypto.
 mod mesh;
 
+/// Outbound routing and inbound dispositions from `pigeon_client::route`.
+mod route;
+
 /// The embeddable messaging SDK over `pigeon-client`.
 #[cfg(feature = "sdk")]
 pub mod sdk;

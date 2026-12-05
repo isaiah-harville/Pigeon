@@ -40,4 +40,10 @@ extension PigeonCoreOutboundKind {
     case .unknown(let raw): throw PigeonCoreWireError.invalidOutboundKind(raw)
     }
   }
+
+  /// The raw `OutboundKind`, including one this build does not name.
+  var wireValue: Int32 {
+    if case .unknown(let raw) = self { return Int32(truncatingIfNeeded: raw) }
+    return Int32((try? proto().rawValue) ?? 0)
+  }
 }

@@ -7,13 +7,22 @@
 //! The `pigeon` terminal client is built on it.
 
 pub mod card;
+#[cfg(feature = "runtime")]
 pub mod client;
+#[cfg(feature = "runtime")]
 pub mod directory;
+#[cfg(feature = "runtime")]
 pub mod event;
+#[cfg(feature = "runtime")]
 pub mod group_relay;
+#[cfg(feature = "runtime")]
 pub mod identity;
+#[cfg(feature = "runtime")]
 mod invite;
+#[cfg(feature = "runtime")]
 pub mod relay;
 pub mod route;
+#[cfg(feature = "runtime")]
 pub mod tls;
+#[cfg(feature = "runtime")]
 pub mod vault;

@@ -1,8 +1,5 @@
 import Foundation
 
-/// The largest group `pigeon-core` builds (`MAX_GROUP_MEMBERS`).
-public let pigeonMaximumGroupMembers = 128
-
 /// One Welcome to store on the group relay as a drop, for `readers` members.
 public struct PigeonGroupWelcomeDeposit: Equatable, Sendable {
   public let coordinationID: Data
@@ -30,26 +27,14 @@ public struct PigeonGroupWelcomeFetch: Equatable, Sendable {
 }
 
 extension PigeonCoreOutboundItem {
-  func decodeWelcomeDeposit() throws -> PigeonCoreRelayAction {
-    let value = try Pigeon_Wire_V1_GroupWelcomeDrop(serializedBytes: payload)
-    guard value.version == 1, value.locator.count == 32, !value.welcome.isEmpty,
-      (1...pigeonMaximumGroupMembers).contains(Int(value.readers))
-    else {
-      throw PigeonCoreWireError.malformedRelayAction
-    }
-    return .welcomeDeposit(
-      PigeonGroupWelcomeDeposit(
-        coordinationID: destination, locator: value.locator, welcome: value.welcome,
-        readers: value.readers))
-  }
-
   /// The Welcome drop a `groupWelcomeFetch` item asks the host to fetch.
   public func welcomeFetch() throws -> PigeonGroupWelcomeFetch {
-    guard kind == .groupWelcomeFetch, destination.count == 32, let url = URL(string: relayURL)
+    guard case .welcomeFetch(let relayURL, let locator) = try route(),
+      let url = URL(string: relayURL)
     else {
       throw PigeonCoreWireError.malformedRelayAction
     }
-    return PigeonGroupWelcomeFetch(locator: destination, relayURL: url)
+    return PigeonGroupWelcomeFetch(locator: locator, relayURL: url)
   }
 }
 
