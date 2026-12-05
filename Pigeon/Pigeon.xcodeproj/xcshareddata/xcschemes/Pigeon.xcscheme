@@ -11,7 +11,7 @@
             ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
             <ActionContent
                title = "Run Script"
-               scriptText = "set -euo pipefail&#10;cd &quot;${SRCROOT}/..&quot;&#10;bash pigeon-ffi/build-xcframework.sh&#10;">
+               scriptText = "set -euo pipefail&#10;cd &quot;${SRCROOT}/..&quot;&#10;# Xcode exports every build setting to this action. Start the script from a&#10;# clean environment so cargo, xcrun, and the nested xcodebuild see only what a&#10;# Terminal build sees.&#10;exec env -i HOME=&quot;$HOME&quot; PATH=&quot;$PATH&quot; TMPDIR=&quot;${TMPDIR:-/tmp}&quot; ${DEVELOPER_DIR:+&quot;DEVELOPER_DIR=$DEVELOPER_DIR&quot;} ${CARGO_HOME:+&quot;CARGO_HOME=$CARGO_HOME&quot;} ${RUSTUP_HOME:+&quot;RUSTUP_HOME=$RUSTUP_HOME&quot;} bash pigeon-ffi/build-xcframework.sh&#10;">
                <EnvironmentBuildable>
                   <BuildableReference
                      BuildableIdentifier = "primary"

@@ -10,6 +10,10 @@
 
 - Receiving while locked is always on. The "Receive while locked" toggle in Advanced settings is gone, the root identity seed is always `AfterFirstUnlockThisDeviceOnly`, and the notification service extension always spools. An install that had turned it off is rewritten on its next unlocked launch; a failed rewrite shows a diagnostic and retries at the next unlock ([ADR 0010](docs/adr/0010-receiving-while-locked-is-always-on.md)).
 
+### Fixed
+
+- The iOS build has no compiler, protoc, or tool warnings. The notification service extension hands iOS its alert exactly once under a lock instead of capturing itself across a task, and `group.proto` no longer imports `identity.proto` it does not use. The Xcode scheme builds the XCFramework from a clean environment, so `cargo`, `xcrun`, and `xcodebuild` no longer warn about Xcode's build settings. App 2.0.1, `pigeon-core` 0.2.5.
+
 ## [2.0.0] - 2026-12-05 (beta)
 
 This is the post-quantum release. Every asymmetric primitive Pigeon controls is

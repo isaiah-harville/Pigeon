@@ -96,7 +96,7 @@ struct IdentityMoveArchive: Codable {
     else { throw IdentityMoveArchiveError.invalidArchive }
   }
 
-  private static func isRelayURL(_ value: String) -> Bool {
+  nonisolated private static func isRelayURL(_ value: String) -> Bool {
     guard let url = URL(string: value),
       let scheme = url.scheme?.lowercased(),
       scheme == "ws" || scheme == "wss",
