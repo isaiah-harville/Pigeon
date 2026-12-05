@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
+import "pigeon/wire/v1/attachment.proto";
+
 // The full policy a client stores. Each member's keys are a GroupMemberKeys
 // whose group id is group_id and whose intended creator is owner_identity, so
 // neither is repeated per member.
@@ -79,6 +81,7 @@ message GroupMessageReceived {
   bytes body = 4;
   string reply_to_message_id = 5;
   uint64 epoch = 6;
+  repeated AttachmentPointer attachments = 7;
 }
 
 message GroupReactionReceived {
@@ -295,8 +298,10 @@ message GroupApplicationContent {
 }
 
 message GroupText {
+  // Empty only when there is at least one attachment.
   bytes body = 1;
   bytes reply_to_message_id = 2;
+  repeated AttachmentPointer attachments = 3;
 }
 
 message GroupReaction {

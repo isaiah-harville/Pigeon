@@ -4,8 +4,8 @@ use super::pairwise::AppliedPairwise;
 use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
-use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
-use crate::identity::{IdentityPurpose, SecureIdentity, Signature};
+use crate::group::{PigeonGroupPolicy, relay_capability_id};
+use crate::identity::{IdentityPurpose, SecureIdentity};
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -129,53 +129,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 group_invite_joins: self.group_invite_join_snapshot()?,
             },
         })
-    }
-
-    /// Signs the relay's group-capability challenge inside the identity/core
-    /// boundary. The host supplies only the authenticated group id and nonce;
-    /// it never constructs the signed transcript or handles the private key.
-    pub fn sign_group_relay_challenge(
-        &self,
-        group_id: crate::GroupId,
-        nonce: [u8; 32],
-    ) -> Result<Signature, Error> {
-        let stored = self
-            .state
-            .groups
-            .iter()
-            .find(|stored| stored.group_id.as_slice() == group_id.as_bytes())
-            .ok_or(Error::InvalidKey)?;
-        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let policy_capability = policy
-            .member_capability_key(local_identity)
-            .ok_or(Error::InvalidKey)?;
-        let signing_capability = self
-            .identity
-            .ensure_public_key(IdentityPurpose::GroupCapability(*group_id.as_bytes()))?;
-        if policy_capability != signing_capability {
-            return Err(Error::InvalidSignature);
-        }
-        let capability_id = pending_active_capability_id(&self.state, policy.group_id())
-            .map(<[u8; 32]>::try_from)
-            .transpose()
-            .map_err(|_| Error::Serialization)?
-            .unwrap_or_else(|| {
-                relay_capability_id(
-                    *policy.group_id().as_bytes(),
-                    policy.coordination_id(),
-                    stored.epoch,
-                    policy.revision(),
-                    policy.roster_hash(),
-                    policy_capability,
-                )
-            });
-        self.identity
-            .sign(
-                IdentityPurpose::GroupCapability(*group_id.as_bytes()),
-                &group_relay_challenge_transcript(policy.coordination_id(), capability_id, nonce),
-            )
-            .map_err(Error::from)
     }
 
     /// This client's member id, the commitment its contact card carries.

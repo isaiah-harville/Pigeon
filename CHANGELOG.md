@@ -6,6 +6,10 @@
 
 - Deploy relay image `v0.6.0` with app 2.0.0, the terminal client 0.2.0, and `pigeon-client` 0.1.1. It is the 2.0.0 relay; the 0.5.5 version that release named was never published because the release gate's end-to-end suite failed, so the newest published tag was `v0.5.4`, which 2.0.0 clients cannot use. The steps under 2.0.0's **For relay operators** apply.
 
+### Added
+
+- `pigeon-core` seals attachments and carries their pointers in messages (#261). `AttachmentSealer` and `AttachmentOpener` seal and open 1 MiB AES-256-GCM chunks, `blob_locator` names a blob, and `PigeonClient::sign_group_blob_put` signs a group relay blob put with the member's capability key. `DirectMessage`, `GroupText`, `SendGroupMessage`, and `GroupMessageReceived` carry up to 10 validated `AttachmentPointer`s, and a message's text may be empty only when it has one. No host sends attachments yet. `pigeon-core` 0.2.7.
+
 ### Changed
 
 - Receiving while locked is always on. The "Receive while locked" toggle in Advanced settings is gone, the root identity seed is always `AfterFirstUnlockThisDeviceOnly`, and the notification service extension always spools. An install that had turned it off is rewritten on its next unlocked launch; a failed rewrite shows a diagnostic and retries at the next unlock ([ADR 0010](docs/adr/0010-receiving-while-locked-is-always-on.md)).

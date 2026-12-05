@@ -69,6 +69,7 @@ fn oversized_direct_message_is_rejected_before_crypto_state_changes() {
                             text: "x".repeat(MAX_DIRECT_MESSAGE_BYTES + 1),
                             reply_snippet: String::new(),
                             sender_timestamp_ms: 1,
+                            attachments: Vec::new(),
                         },
                     )),
                 }),

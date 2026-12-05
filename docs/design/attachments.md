@@ -122,7 +122,8 @@ Rules:
   ML-DSA-65 over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
   locator || u32be(readers)`. The relay checks the capability is in the
   group's current set with `can_append`, the same lookup an append uses, else
-  `unauthorized`. The signature names the content-addressed locator, so a
+  `unauthorized`. The core's `PigeonClient::sign_group_blob_put` makes this
+  signature, with the empty ML-DSA context like every Pigeon signature. The signature names the content-addressed locator, so a
   replay can only store the same bytes again.
 - Storing a locator that is already stored replies `stored` and charges
   nothing, so a retry after a lost reply is safe.

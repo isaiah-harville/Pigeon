@@ -8,6 +8,7 @@ mod group_policy;
 mod group_recovery;
 mod group_welcome;
 mod pairwise;
+mod relay_signing;
 mod snapshot;
 mod verified_policies;
 

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+// Where an attachment's encrypted blobs are and how to open them. It rides
+// inside MLS in a DirectMessage or GroupText, so it is encrypted and
+// authenticated like the text. See docs/design/attachments.md.
+message AttachmentPointer {
+  string relay_url = 1;               // wss:// URL of the relay holding the blobs
+  repeated bytes chunk_locators = 2;  // 32 bytes each, in chunk order, 1..=100
+  bytes key = 3;                      // 32 bytes
+  uint64 size = 4;                    // plaintext bytes before padding
+  string media_type = 5;              // MIME type, e.g. image/jpeg
+  string file_name = 6;               // optional, display only
+  uint32 width = 7;                   // pixels, 0 when not an image or video
+  uint32 height = 8;
+  uint32 duration_ms = 9;             // 0 when not a video or audio clip
+  bytes thumbnail = 10;               // optional JPEG, at most 16 KiB
+}

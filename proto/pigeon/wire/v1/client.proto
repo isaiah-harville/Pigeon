@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
+import "pigeon/wire/v1/attachment.proto";
 import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
 import "pigeon/wire/v1/identity.proto";
@@ -148,6 +149,8 @@ message SendGroupMessage {
   bytes body = 3;
   string reply_to_message_id = 4;
   int64 sender_timestamp_ms = 5;
+  // The body may be empty only when there is at least one attachment.
+  repeated AttachmentPointer attachments = 6;
 }
 
 message ApplyInbound {

@@ -118,6 +118,10 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 MAX_STABLE_ID_BYTES,
                 "reply id",
             )?;
+            if send.body.is_empty() && send.attachments.is_empty() {
+                return Err(Error::MalformedBundle);
+            }
+            crate::attachment::parse_attachments(&send.attachments)?;
         }
         proto::client_command::Body::ApplyInbound(inbound) => {
             if inbound.now_ms < 0 {
@@ -353,9 +357,12 @@ pub(crate) fn validate_direct_application(
     )?;
     match application.body.as_ref().ok_or(Error::MalformedBundle)? {
         proto::direct_application::Body::Message(message) => {
-            if message.text.is_empty() || message.sender_timestamp_ms < 0 {
+            if (message.text.is_empty() && message.attachments.is_empty())
+                || message.sender_timestamp_ms < 0
+            {
                 return Err(Error::MalformedBundle);
             }
+            crate::attachment::parse_attachments(&message.attachments)?;
             check_bytes(
                 message.reply_snippet.len(),
                 MAX_STABLE_ID_BYTES,

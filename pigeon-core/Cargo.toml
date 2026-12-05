@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-core"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 rust-version.workspace = true
 description = "Pigeon's end-to-end-encrypted messaging core: groups and 1:1 chats on MLS suite 0x0051, with an ML-DSA-65 root key bound to every MLS leaf."
@@ -24,6 +24,10 @@ ml-dsa.workspace = true
 zeroize.workspace = true
 # OS entropy for in-core ML-DSA seeds.
 getrandom.workspace = true
+# AES-256-GCM for attachment chunks (docs/design/attachments.md). The exact
+# version openmls_rust_crypto already compiles in, so the lockfile gains no
+# package.
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
 # RFC 9420 group messaging. Keep the complete crate family exact so a routine
 # dependency resolution cannot silently change Pigeon's cryptographic protocol
 # implementation. The only draft feature enabled is the post-quantum
