@@ -36,3 +36,21 @@ all = { level = "warn", priority = -1 }
 # Keep release artifacts small when building from the repository workspace. The
 # relay image also builds this workspace with the root Cargo.lock.
 strip = true
+
+[profile.sdk]
+# PigeonClientSDK (`build-xcframework.sh --sdk`). Whole-program LTO and size
+# optimization cut what the SDK adds to a linked app by a third; see
+# docs/design/client-harness-sdk-plan.md, C-13 Perf, and
+# scripts/measure-sdk-size.sh.
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+
+# Argon2id stretches the vault passphrase on every open and runs about 40%
+# slower at opt-level "z".
+[profile.sdk.package.argon2]
+opt-level = 3
+
+[profile.sdk.package.blake2]
+opt-level = 3
