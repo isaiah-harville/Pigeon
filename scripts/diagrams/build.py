@@ -149,7 +149,7 @@ def transports() -> Scene:
         0,
         450,
         "Couriers see ciphertext, its size and timing, and the routing metadata they need. "
-        "None of them holds a key or can forge a message.",
+        "None of them holds a message key or can forge a message.",
         16,
         MUTED,
         width=1270,
@@ -181,7 +181,7 @@ def relay() -> Scene:
         "public",
     )
     q.msg("a", "r", "Deposit: opaque MLS ciphertext for Bob's address")
-    q.note(["r"], "Stores the envelope up to 30 days. Holds no keys.", "relay")
+    q.note(["r"], "Stores the envelope up to 30 days. Holds no message keys.", "relay")
     q.msg("r", "b", "Envelope")
     q.note(["b"], "Decrypt, record, and save durably", "private")
     q.msg("b", "r", "Ack: the relay deletes its copy")
