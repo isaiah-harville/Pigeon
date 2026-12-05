@@ -22,6 +22,16 @@ pub struct CapabilityRecord {
     pub cursor: u64,
 }
 
+/// A capability a replacement retired, kept so it can still read the
+/// coordinator log for a bounded time.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReplacedCapabilityRecord {
+    pub capability_id: [u8; 32],
+    pub public_key: PublicKey,
+    pub replaced_at: u64,
+    pub replaced_generation: u64,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EntryRecord {
     pub sequence: u64,
@@ -40,6 +50,7 @@ pub struct GroupRecord {
     pub last_activity_at: u64,
     pub coordinator_active: bool,
     pub capabilities: Vec<CapabilityRecord>,
+    pub replaced: Vec<ReplacedCapabilityRecord>,
     pub entries: Vec<EntryRecord>,
 }
 
@@ -52,6 +63,7 @@ pub struct GroupAuthorization<'a> {
     pub last_activity_at: u64,
     pub coordinator_active: bool,
     pub capabilities: &'a [CapabilityRecord],
+    pub replaced: &'a [ReplacedCapabilityRecord],
     pub first_live_sequence: u64,
 }
 
@@ -71,6 +83,7 @@ fn group_from_row(row: &Row<'_>) -> Result<GroupRecord, DurableError> {
         coordinator_active: row.get(6)?,
         last_activity_at: from_sql(row.get(7)?),
         capabilities: Vec::new(),
+        replaced: Vec::new(),
         entries: Vec::new(),
     })
 }
@@ -123,6 +136,19 @@ impl GroupJournal {
                 can_read: row.get(3)?,
                 can_control: row.get(4)?,
                 cursor: from_sql(row.get(5)?),
+            });
+        }
+        let mut replaced = self.connection.prepare_cached(
+            "SELECT capability_id, public_key, replaced_at, replaced_generation
+                 FROM replaced_capabilities WHERE coordination_id = ?1",
+        )?;
+        let mut rows = replaced.query(params![group.coordination_id.as_slice()])?;
+        while let Some(row) = rows.next()? {
+            group.replaced.push(ReplacedCapabilityRecord {
+                capability_id: fixed(row.get(0)?, "replaced capability id")?,
+                public_key: public_key(row.get(1)?, "replaced capability key")?,
+                replaced_at: from_sql(row.get(2)?),
+                replaced_generation: from_sql(row.get(3)?),
             });
         }
         let mut entries = self.connection.prepare_cached(
@@ -315,6 +341,26 @@ impl GroupJournal {
                     capability.can_read,
                     capability.can_control,
                     to_sql(capability.cursor),
+                ])?;
+            }
+        }
+        transaction.execute(
+            "DELETE FROM replaced_capabilities WHERE coordination_id = ?1",
+            params![coordination_id.as_slice()],
+        )?;
+        {
+            let mut insert = transaction.prepare_cached(
+                "INSERT INTO replaced_capabilities (coordination_id, capability_id, public_key,
+                                                    replaced_at, replaced_generation)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for replaced in group.replaced {
+                insert.execute(params![
+                    coordination_id.as_slice(),
+                    replaced.capability_id.as_slice(),
+                    replaced.public_key.as_bytes().as_slice(),
+                    to_sql(replaced.replaced_at),
+                    to_sql(replaced.replaced_generation),
                 ])?;
             }
         }

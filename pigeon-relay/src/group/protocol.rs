@@ -105,6 +105,9 @@ pub enum GroupServerMsg {
         difficulty: u8,
     },
     Registered,
+    /// The capability authenticated was replaced: this session may only
+    /// read the coordinator log.
+    Replaced,
     Appended {
         sequence: u64,
     },

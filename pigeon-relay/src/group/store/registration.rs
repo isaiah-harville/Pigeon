@@ -8,7 +8,10 @@ use super::{
     CapabilityState, Config, GroupRegistration, RegisteredGroup, Store, StoreError, StoredGroup,
     GROUP_ID_BYTES,
 };
-use crate::durable::{fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal};
+use crate::durable::{
+    fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal,
+    ReplacedCapabilityRecord,
+};
 
 impl Store {
     pub fn durable(
@@ -73,6 +76,16 @@ impl Store {
                 cursor: state.cursor,
             })
             .collect::<Vec<_>>();
+        let replaced = group
+            .replaced
+            .iter()
+            .map(|(capability_id, replaced)| ReplacedCapabilityRecord {
+                capability_id: *capability_id,
+                public_key: replaced.public_key,
+                replaced_at: replaced.replaced_at,
+                replaced_generation: replaced.replaced_generation,
+            })
+            .collect::<Vec<_>>();
         let authorization = GroupAuthorization {
             permanent_controller_public_key: group.permanent_controller_public_key,
             authorization_generation: group.authorization_generation,
@@ -82,6 +95,7 @@ impl Store {
             last_activity_at: group.last_activity_at,
             coordinator_active: group.coordinator_active,
             capabilities: &capabilities,
+            replaced: &replaced,
             first_live_sequence: group
                 .entries
                 .front()
@@ -208,6 +222,7 @@ impl Store {
             registration.coordination_id,
             StoredGroup {
                 capabilities,
+                replaced: HashMap::new(),
                 permanent_controller_public_key: registration.permanent_controller_public_key,
                 authorization_generation: registration.authorization_generation,
                 entries: VecDeque::new(),

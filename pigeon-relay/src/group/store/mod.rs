@@ -12,6 +12,11 @@ pub const CAPABILITY_ID_BYTES: usize = 32;
 mod delivery;
 mod maintenance;
 mod registration;
+mod replaced;
+
+use replaced::ReplacedCapability;
+#[cfg(test)]
+pub use replaced::REPLACED_GENERATIONS;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -23,6 +28,9 @@ pub struct Config {
     pub max_entries_per_group: usize,
     pub max_total_bytes: usize,
     pub max_fetch_batch_bytes: usize,
+    /// How long a capability a replacement retired may still read the
+    /// coordinator log.
+    pub replaced_capability_ttl_secs: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -107,6 +115,7 @@ struct CapabilityState {
 #[derive(Debug)]
 struct StoredGroup {
     capabilities: HashMap<[u8; CAPABILITY_ID_BYTES], CapabilityState>,
+    replaced: HashMap<[u8; CAPABILITY_ID_BYTES], ReplacedCapability>,
     permanent_controller_public_key: PublicKey,
     authorization_generation: u64,
     entries: VecDeque<GroupEntry>,
@@ -132,6 +141,20 @@ impl StoredGroup {
                             can_read: capability.can_read,
                             can_control: capability.can_control,
                             cursor: capability.cursor,
+                        },
+                    )
+                })
+                .collect(),
+            replaced: record
+                .replaced
+                .into_iter()
+                .map(|capability| {
+                    (
+                        capability.capability_id,
+                        ReplacedCapability {
+                            public_key: capability.public_key,
+                            replaced_at: capability.replaced_at,
+                            replaced_generation: capability.replaced_generation,
                         },
                     )
                 })

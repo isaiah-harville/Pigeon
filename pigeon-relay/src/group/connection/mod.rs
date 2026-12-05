@@ -17,6 +17,7 @@ use crate::push::PushRegistry;
 use crate::socket::{FrameLimits, SocketLimits};
 use crate::welcome;
 
+mod authentication;
 mod delivery;
 mod session;
 mod welcome_drop;

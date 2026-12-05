@@ -102,6 +102,7 @@ names the variable when a value is invalid.
 | `PIGEON_RELAY_MAX_MAILBOXES` | `10000` | Maximum pairwise mailboxes held at once. |
 | `PIGEON_RELAY_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on stored pairwise ciphertext. |
 | `PIGEON_GROUP_TTL_SECS` | `2592000` (30 days) | Lifetime of group ciphertext, and the read grace period after a group is dissolved. |
+| `PIGEON_GROUP_REPLACED_CAPABILITY_TTL_SECS` | value of `PIGEON_GROUP_TTL_SECS` | How long a member capability that a membership change replaced can still read the group's coordinator log, and nothing else, so a member that was offline can learn its new capability. It also ends after 16 later replacements. |
 | `PIGEON_GROUP_LEASE_SECS` | `2592000` (30 days) | Idle time before a group leaves active capacity. Its authorization and unexpired entries stay on disk. |
 | `PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS` | `18` | Leading zero bits of SHA-256 proof of work required to register a new group, from 1 to 28. Benchmark on supported phones before you raise it. |
 | `PIGEON_GROUP_MAX_GROUPS` | `10000` | Maximum active groups. Inactive authorization stays on disk. |

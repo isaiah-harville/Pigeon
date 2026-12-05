@@ -139,6 +139,7 @@ impl Store {
         new_generation: u64,
         permanent_controller_public_key: PublicKey,
         replacements: Vec<CapabilityRegistration>,
+        now: u64,
     ) -> Result<(), StoreError> {
         let group = self
             .groups
@@ -205,8 +206,9 @@ impl Store {
                 )
             })
             .collect();
-        group.capabilities = next;
+        let previous = std::mem::replace(&mut group.capabilities, next);
         group.authorization_generation = new_generation;
+        group.retire(previous, now, &self.config);
         self.total_bytes = self.total_bytes.saturating_sub(group.collect_garbage());
         self.persist_authorization(controller.coordination_id);
         Ok(())
@@ -242,10 +244,13 @@ impl Store {
         Ok(())
     }
 
+    /// The capability to challenge for `capability_id`: a current one, a
+    /// replaced one within its bounds, or one of an inactive group.
     pub fn resolve_capability(
         &self,
         coordination_id: [u8; GROUP_ID_BYTES],
         capability_id: [u8; CAPABILITY_ID_BYTES],
+        now: u64,
     ) -> Option<GroupCapability> {
         self.groups
             .get(&coordination_id)
@@ -255,6 +260,7 @@ impl Store {
                 capability_id,
                 public_key: state.public_key,
             })
+            .or_else(|| self.replaced_capability(coordination_id, capability_id, now))
             .or_else(|| {
                 self.journal
                     .inactive_capability(&coordination_id, &capability_id)
@@ -282,6 +288,7 @@ impl Store {
                 .capabilities
                 .get(&capability.capability_id)
                 .is_some_and(|state| state.public_key == capability.public_key)
+                || self.is_replaced(capability, now)
             {
                 Ok(())
             } else {

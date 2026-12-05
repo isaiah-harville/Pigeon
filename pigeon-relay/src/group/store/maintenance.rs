@@ -58,6 +58,14 @@ impl Store {
         for id in expired {
             self.groups.remove(&id);
         }
+        let pruned = self
+            .groups
+            .iter_mut()
+            .filter_map(|(id, group)| group.prune_replaced(now, &self.config).then_some(*id))
+            .collect::<Vec<_>>();
+        for id in pruned {
+            self.persist_authorization(id);
+        }
         let inactive = self
             .groups
             .iter()
@@ -133,6 +141,14 @@ pub(super) fn validate_record(
         })
     {
         return Err(DurableError::Corrupt("invalid group capabilities"));
+    }
+    if record.replaced.len() > config.max_capabilities_per_group
+        || record
+            .replaced
+            .iter()
+            .any(|replaced| unique_ids.contains(&replaced.capability_id))
+    {
+        return Err(DurableError::Corrupt("invalid replaced capabilities"));
     }
     let mut prior = 0;
     let mut bytes = existing_bytes;

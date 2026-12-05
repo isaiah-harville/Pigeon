@@ -155,7 +155,7 @@ async fn backlog_over_512_is_fetchable_across_live_socket_pages() {
         .store
         .lock()
         .unwrap()
-        .resolve_capability(GROUP_ID, [1; 32])
+        .resolve_capability(GROUP_ID, [1; 32], 0)
         .unwrap();
     for sequence in 1..=513_u16 {
         state
@@ -193,7 +193,7 @@ async fn malformed_client_frame_does_not_hide_following_valid_fetch() {
         .store
         .lock()
         .unwrap()
-        .resolve_capability(GROUP_ID, [1; 32])
+        .resolve_capability(GROUP_ID, [1; 32], 0)
         .unwrap();
     state
         .group

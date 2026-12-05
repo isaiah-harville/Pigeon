@@ -23,6 +23,7 @@ mod delivery;
 mod durability;
 mod protocol;
 mod registration;
+mod replaced;
 
 fn config() -> Config {
     Config {
@@ -34,6 +35,7 @@ fn config() -> Config {
         max_entries_per_group: 4,
         max_total_bytes: 4096,
         max_fetch_batch_bytes: 2048,
+        replaced_capability_ttl_secs: 60,
     }
 }
 

@@ -282,7 +282,8 @@ different relays, a card with two relays while one is down, a user moving
 relays, the classical-only TLS hint, three peers messaging in a group over
 the group relay, a group message sent while the relay is down, two admins
 committing at once in the relay coordinator's order, a commit made while
-the relay is down, and a fourteen-member group whose Welcome drop is larger
+the relay is down, a member offline through a capability replacement catching
+up, and a fourteen-member group whose Welcome drop is larger
 than a mailbox entry).
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
