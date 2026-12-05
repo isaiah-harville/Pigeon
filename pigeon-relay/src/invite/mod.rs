@@ -142,6 +142,7 @@ impl Service {
         subscribers.push(Subscriber {
             conn_id: connection_id,
             tx,
+            signals: false,
         });
         true
     }

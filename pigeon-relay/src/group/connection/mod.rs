@@ -19,6 +19,7 @@ use crate::welcome;
 
 mod authentication;
 mod delivery;
+mod live;
 mod session;
 mod welcome_drop;
 

@@ -9,7 +9,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_MIN_VERSION: u32 = 5;
-pub const PROTOCOL_MAX_VERSION: u32 = 5;
+pub const PROTOCOL_MAX_VERSION: u32 = 6;
+/// The first protocol whose `publish` takes a `delivery`.
+pub const DELIVERY_PROTOCOL_VERSION: u32 = 6;
 pub const RELAY_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn select_protocol(client_min: u32, client_max: u32) -> Option<u32> {
@@ -26,16 +28,17 @@ pub enum ProtocolGate {
     Proceed(ClientMsg),
 }
 
-pub fn gate_protocol_message(message: ClientMsg, negotiated: &mut bool) -> ProtocolGate {
+/// `negotiated` is the session's protocol once `hello` has chosen one.
+pub fn gate_protocol_message(message: ClientMsg, negotiated: &mut Option<u32>) -> ProtocolGate {
     match message {
         ClientMsg::Hello {
             min_protocol_version,
             max_protocol_version,
-        } if !*negotiated => {
+        } if negotiated.is_none() => {
             if let Some(protocol_version) =
                 select_protocol(min_protocol_version, max_protocol_version)
             {
-                *negotiated = true;
+                *negotiated = Some(protocol_version);
                 ProtocolGate::Reply(ServerMsg::Compatible {
                     protocol_version,
                     relay_version: RELAY_VERSION.into(),
@@ -54,12 +57,24 @@ pub fn gate_protocol_message(message: ClientMsg, negotiated: &mut bool) -> Proto
             message: "protocol already negotiated".into(),
             request_id: None,
         }),
-        other if *negotiated => ProtocolGate::Proceed(other),
+        other if negotiated.is_some() => ProtocolGate::Proceed(other),
         _ => ProtocolGate::Reply(ServerMsg::Error {
             message: "protocol negotiation required".into(),
             request_id: None,
         }),
     }
+}
+
+/// What the relay does with a protocol 6 `publish` (ADR 0012). Without one,
+/// it stores the entry and may push.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// Stored like any entry, but never a push.
+    Quiet,
+    /// Never stored or pushed: handed to the recipient's open protocol 6
+    /// subscribers as a `signal`.
+    Live,
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq)]
@@ -77,6 +92,7 @@ pub enum ClientMsg {
         recipient: String,
         ciphertext: String,
         request_id: Option<String>,
+        delivery: Option<Delivery>,
     },
     /// Durable encrypted request to a shareable invite inbox.
     InvitePublish {
@@ -131,7 +147,13 @@ pub enum ServerMsg {
         ciphertext: String,
         ts: u64,
     },
-    /// Confirms a `publish` was stored.
+    /// A `live` publish for an authenticated protocol 6 subscriber. It has no
+    /// id: it was never stored and is never acknowledged.
+    Signal {
+        ciphertext: String,
+    },
+    /// Confirms a `publish` was stored, or for a `live` publish, handed to
+    /// whoever was subscribed (perhaps no one).
     Published {
         id: String,
         #[serde(skip_serializing_if = "Option::is_none")]

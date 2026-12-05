@@ -76,6 +76,8 @@ pub struct Subscriber {
     pub connection_id: u64,
     pub capability: GroupCapability,
     pub tx: mpsc::Sender<GroupServerMsg>,
+    /// The session negotiated protocol 10, so it reads `signal` frames.
+    pub signals: bool,
 }
 
 #[cfg(test)]

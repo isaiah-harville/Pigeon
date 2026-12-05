@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use super::maintenance::validate_record;
 use super::{
-    AppendReceipt, CapabilityRegistration, CapabilityState, GroupCapability, GroupEntry, Store,
-    StoreError, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES,
+    AppendReceipt, CapabilityRegistration, CapabilityState, Config, GroupCapability, GroupEntry,
+    Store, StoreError, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES,
 };
 use crate::durable::fail_stop;
 use crate::signing::PublicKey;
@@ -350,6 +350,10 @@ impl Store {
                 self.persist_authorization(*coordination_id);
             }
         }
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
     }
 
     pub fn can_read(&self, capability: &GroupCapability) -> bool {

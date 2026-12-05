@@ -85,6 +85,8 @@ pub struct PushRegistry {
     last_push: Mutex<HashMap<String, Instant>>,
     min_interval: Duration,
     gateway: Option<ApnsGateway>,
+    #[cfg(test)]
+    notified: Mutex<Vec<String>>,
 }
 
 impl PushRegistry {
@@ -94,11 +96,19 @@ impl PushRegistry {
             last_push: Mutex::new(HashMap::new()),
             min_interval,
             gateway,
+            #[cfg(test)]
+            notified: Mutex::default(),
         }
     }
 
     pub fn enabled(&self) -> bool {
         self.gateway.is_some()
+    }
+
+    /// Every mailbox or group scope a deposit asked to wake, gateway or not.
+    #[cfg(test)]
+    pub fn notified(&self) -> Vec<String> {
+        self.notified.lock().unwrap().clone()
     }
 
     /// The caller must already have verified that the connection owns
@@ -156,6 +166,8 @@ impl PushRegistry {
 }
 
 pub fn notify_deposit(registry: Arc<PushRegistry>, mailbox: String) {
+    #[cfg(test)]
+    registry.notified.lock().unwrap().push(mailbox.clone());
     if !registry.enabled() {
         return;
     }

@@ -4,6 +4,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
@@ -11,15 +12,19 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use rand::RngCore;
 
-use super::protocol::{gate_protocol_message, ClientMsg, ProtocolGate, ServerMsg};
+use super::protocol::{
+    gate_protocol_message, ClientMsg, Delivery, ProtocolGate, ServerMsg, DELIVERY_PROTOCOL_VERSION,
+};
 use super::store::{parse_address, ADDRESS_BYTES};
 use super::{
-    is_valid_request_id, register_push, send_error, unregister_push, verify_ownership, Service,
+    is_valid_request_id, register_push, send_error, unregister_push, verify_ownership, Publication,
+    Service,
 };
 use crate::app::AppState;
 use crate::invite;
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;
 use crate::push::PushRegistry;
+use crate::signal::SignalBudget;
 use crate::socket::{FrameLimits, Socket, SocketLimits, Upgraded};
 
 /// Publishing is anonymous, so a mailbox socket needs the same limit before
@@ -83,7 +88,8 @@ async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr
 
     let mut pending_challenge: Option<PendingChallenge> = None;
     let mut authenticated: Option<Subscription> = None;
-    let mut negotiated = false;
+    let mut negotiated = None;
+    let mut signals = SignalBudget::default();
 
     while let Some(text) = socket.next_text(authenticated.is_some()).await {
         let Ok(cmsg) = serde_json::from_str::<ClientMsg>(&text) else {
@@ -105,14 +111,30 @@ async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr
                 recipient,
                 ciphertext,
                 request_id,
+                delivery,
             } => {
+                if !is_valid_request_id(request_id.as_deref()) {
+                    send_error(&tx, "invalid request id", None);
+                    continue;
+                }
+                if delivery.is_some() && negotiated < Some(DELIVERY_PROTOCOL_VERSION) {
+                    send_error(&tx, "delivery requires mailbox protocol 6", request_id);
+                    continue;
+                }
+                if delivery == Some(Delivery::Live) && !signals.admit(Instant::now()) {
+                    send_error(&tx, "live publish rate exceeded", request_id);
+                    continue;
+                }
                 state.service.publish(
                     &state.message_ids,
                     &state.push,
                     &tx,
-                    recipient,
-                    ciphertext,
-                    request_id,
+                    Publication {
+                        recipient,
+                        ciphertext,
+                        request_id,
+                        delivery,
+                    },
                 );
             }
             ClientMsg::InvitePublish {
@@ -210,6 +232,7 @@ async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr
                         &subscription.mailbox,
                         conn_id,
                         tx.clone(),
+                        negotiated >= Some(DELIVERY_PROTOCOL_VERSION),
                     );
                     let _ = tx.try_send(ServerMsg::Ok {
                         detail: "authenticated".into(),

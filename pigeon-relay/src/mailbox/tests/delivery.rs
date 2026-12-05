@@ -11,9 +11,12 @@ fn publish_receipt_echoes_request_id_after_storage() {
         &state.message_ids,
         &state.push,
         &tx,
-        "aa".repeat(32),
-        "ciphertext".into(),
-        Some("request-42".into()),
+        Publication {
+            recipient: "aa".repeat(32),
+            ciphertext: "ciphertext".into(),
+            request_id: Some("request-42".into()),
+            delivery: None,
+        },
     );
     assert!(
         matches!(rx.try_recv().unwrap(), ServerMsg::Published { request_id: Some(value), .. } if value == "request-42")
@@ -28,9 +31,12 @@ fn publish_error_echoes_valid_request_id_without_storing() {
         &state.message_ids,
         &state.push,
         &tx,
-        "bad".into(),
-        "ciphertext".into(),
-        Some("request-43".into()),
+        Publication {
+            recipient: "bad".into(),
+            ciphertext: "ciphertext".into(),
+            request_id: Some("request-43".into()),
+            delivery: None,
+        },
     );
     assert!(
         matches!(rx.try_recv().unwrap(), ServerMsg::Error { request_id: Some(value), .. } if value == "request-43")
@@ -39,9 +45,12 @@ fn publish_error_echoes_valid_request_id_without_storing() {
         &state.message_ids,
         &state.push,
         &tx,
-        "aa".repeat(32),
-        "ciphertext".into(),
-        Some("x".repeat(129)),
+        Publication {
+            recipient: "aa".repeat(32),
+            ciphertext: "ciphertext".into(),
+            request_id: Some("x".repeat(129)),
+            delivery: None,
+        },
     );
     assert!(matches!(
         rx.try_recv().unwrap(),
@@ -97,7 +106,7 @@ fn publish_fans_out_live_and_still_queues() {
     let st = state(3600, 100);
     let (ptx, _prx) = channel();
     let (stx, mut srx) = channel();
-    st.mailbox.register_subscriber(&addr(1), 7, stx);
+    st.mailbox.register_subscriber(&addr(1), 7, stx, false);
     publish(&st, &ptx, addr(1), "Y2lwaGVy".into());
     assert!(matches!(
         srx.try_recv().unwrap(),
