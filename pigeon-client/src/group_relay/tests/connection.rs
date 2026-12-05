@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use super::super::connection::{Connection, Operation, Resync, Step};
-use super::super::wire::{Entry, ServerFrame};
+use super::super::wire::{Candidate, Entry, Receipt, ServerFrame};
 use super::*;
 
 fn connection() -> Connection {
@@ -27,6 +27,54 @@ fn entries(sequences: &[u64]) -> ServerFrame {
             })
             .collect(),
     }
+}
+
+fn receipt(sequence: u64) -> Receipt {
+    Receipt {
+        coordination_id: [11; 32],
+        sequence,
+        prior_receipt_hash: [0; 32],
+        claimed_base_epoch: 1,
+        entry_hash: [0; 32],
+        signature: Vec::new(),
+    }
+}
+
+fn candidates(sequences: &[u64]) -> ServerFrame {
+    ServerFrame::CoordinatorCandidates {
+        candidates: sequences
+            .iter()
+            .map(|sequence| Candidate {
+                receipt: receipt(*sequence),
+                candidate: vec![1],
+                timestamp: 0,
+            })
+            .collect(),
+    }
+}
+
+fn submit(item: &str) -> Effect {
+    Effect {
+        id: item.into(),
+        action: EffectAction::Submit {
+            claimed_base_epoch: 1,
+            candidate: item.as_bytes().to_vec(),
+        },
+    }
+}
+
+/// Answers the coordinator fetch in flight with an empty page.
+fn no_candidates(connection: &mut Connection, after: u64) {
+    assert_eq!(connection.next(), Some(Operation::FetchCoordinator(after)));
+    let step = connection.on_frame(candidates(&[])).unwrap();
+    assert_eq!(
+        step,
+        Step::Candidates {
+            candidates: Vec::new(),
+            fetch: None
+        }
+    );
+    connection.candidates_applied(None);
 }
 
 /// Applies a page the way the session does: each entry in order, stopping at
@@ -69,10 +117,15 @@ fn the_cursor_advances_only_after_the_core_applied_every_entry() {
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     let step = connection.on_frame(entries(&[4, 5, 6])).unwrap();
     assert!(!apply(&mut connection, step, |sequence| sequence != 5));
-    assert_eq!(connection.next(), None, "no advance after a failed apply");
+    assert_eq!(
+        connection.next(),
+        Some(Operation::FetchCoordinator(0)),
+        "no advance after a failed apply"
+    );
 
     connection.disconnected();
     connection.connected();
+    no_candidates(&mut connection, 0);
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     let step = connection.on_frame(entries(&[4, 5, 6])).unwrap();
     assert!(apply(&mut connection, step, |_| true));
@@ -84,6 +137,7 @@ fn the_cursor_advances_only_after_the_core_applied_every_entry() {
         Ok(Step::Apply(Vec::new()))
     );
     connection.applied(None);
+    no_candidates(&mut connection, 0);
     assert_eq!(connection.next(), None, "an empty page ends the fetch");
 }
 
@@ -104,7 +158,7 @@ fn a_reconnect_resends_the_request_in_flight_and_then_fetches_from_the_relay_cur
         .unwrap();
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     assert_eq!(
-        Operation::FetchMessages.frame(),
+        Operation::FetchMessages.frame(0),
         super::super::wire::ClientFrame::Fetch { after_cursor: 0 }
     );
 }
@@ -124,10 +178,11 @@ fn an_effect_the_core_did_not_acknowledge_is_sent_again_on_the_next_session() {
 }
 
 #[test]
-fn a_wake_fetches_once_the_queue_is_empty() {
+fn a_wake_fetches_messages_and_coordinator_candidates_once_the_queue_is_empty() {
     let mut connection = connected(Vec::new());
     connection.next();
     connection.on_frame(entries(&[])).unwrap();
+    no_candidates(&mut connection, 0);
     connection.sync(None, vec![append("a")]);
     assert_eq!(connection.on_frame(ServerFrame::Wake), Ok(Step::Nothing));
     assert_eq!(connection.next(), Some(Operation::Effect(append("a"))));
@@ -136,7 +191,87 @@ fn a_wake_fetches_once_the_queue_is_empty() {
         .unwrap();
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     connection.on_frame(entries(&[])).unwrap();
+    no_candidates(&mut connection, 0);
     assert_eq!(connection.next(), None);
+}
+
+#[test]
+fn coordinator_fetches_read_after_the_groups_sequence_then_after_each_page() {
+    let mut target = target(1, 11, 1, 1);
+    target.coordinator_sequence = 5;
+    let mut connection = Connection::new(target, true);
+    connection.connected();
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
+    connection.on_frame(entries(&[])).unwrap();
+    assert_eq!(connection.next(), Some(Operation::FetchCoordinator(5)));
+    let Ok(Step::Candidates {
+        candidates: page,
+        fetch: None,
+    }) = connection.on_frame(candidates(&[6, 7]))
+    else {
+        panic!("candidates did not answer the coordinator fetch");
+    };
+    assert_eq!(page.len(), 2);
+    connection.candidates_applied(Some(7));
+    no_candidates(&mut connection, 7);
+    assert_eq!(connection.next(), None);
+}
+
+#[test]
+fn the_cores_coordinator_fetch_is_answered_with_the_page_it_read() {
+    let fetch = Effect {
+        id: "fetch".into(),
+        action: EffectAction::FetchCoordinator,
+    };
+    let mut connection = connected(vec![fetch.clone()]);
+    assert_eq!(connection.next(), Some(Operation::Effect(fetch.clone())));
+    assert_eq!(
+        connection.on_frame(candidates(&[3])),
+        Ok(Step::Candidates {
+            candidates: match candidates(&[3]) {
+                ServerFrame::CoordinatorCandidates { candidates } => candidates,
+                _ => unreachable!(),
+            },
+            fetch: Some(fetch),
+        })
+    );
+}
+
+#[test]
+fn a_submission_is_answered_by_its_receipt_and_sent_again_if_the_core_refused_it() {
+    let mut connection = connected(vec![submit("s")]);
+    assert_eq!(connection.next(), Some(Operation::Effect(submit("s"))));
+    let step = connection.on_frame(ServerFrame::CoordinatorReceipt {
+        receipt: receipt(2),
+    });
+    assert_eq!(
+        step,
+        Ok(Step::Receipt {
+            effect: submit("s"),
+            receipt: receipt(2)
+        })
+    );
+    connection.restore(submit("s"));
+    connection.disconnected();
+    connection.connected();
+    assert_eq!(connection.next(), Some(Operation::Effect(submit("s"))));
+}
+
+#[test]
+fn coordinator_answers_to_requests_not_in_flight_reconnect() {
+    let mut connection = connected(vec![append("a")]);
+    connection.next();
+    assert!(connection
+        .on_frame(ServerFrame::CoordinatorReceipt {
+            receipt: receipt(2)
+        })
+        .is_err());
+    assert!(connection.on_frame(candidates(&[2])).is_err());
+    assert_eq!(
+        connection.on_frame(ServerFrame::Appended { sequence: 1 }),
+        Ok(Step::Delivered(append("a"))),
+        "the request in flight is still the append"
+    );
 }
 
 #[test]

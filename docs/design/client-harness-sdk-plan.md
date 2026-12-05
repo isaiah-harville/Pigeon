@@ -299,13 +299,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-8b. Coordinator
 
-- [ ] Depends on: C-8a
-- [ ] Edits: coordinator key fetch, candidate submit, candidate fetch, relay-signed receipts into the core
-- [ ] Builds: commits ordered by the relay coordinator, as the app does
-- [ ] Result: membership changes land in one agreed order for all members
-- [ ] Unit: a receipt signed by the wrong coordinator key is refused; two competing candidates resolve to the same one on every peer
-- [ ] Live: harness scenario where two admins commit at once. Pass: all peers end on the same epoch and policy revision, and the losing change is retried and lands.
-- [ ] Perf: n/a beyond C-8a's latency gate
+- [x] Depends on: C-8a
+- [x] Edits: coordinator key fetch, candidate submit, candidate fetch, relay-signed receipts into the core. As built: `group_relay/coordinator.rs` (the anonymous key fetch, a submission's receipt, a page of candidates), the coordinator frames in `wire.rs`, submit and fetch effects in `plan.rs`, and coordinator fetches in `connection.rs`: after connecting and after a `wake`, after the group's coordinator sequence, then after each page's last sequence; a replacement registration's connection reads the new coordination id's log from sequence 0. The harness creates groups with the relay's real coordinator key. Two fixes the live scenario needed: a receipt that does not follow the core's last one (another admin's candidate was ordered first) is no longer an error that resubmits forever; the submission is acknowledged and the candidates are fetched. And in `pigeon-core`, only the admin whose commit was ordered sends the relay its new capabilities; every admin did, the relay refused all but the first, and the others could not authenticate again.
+- [x] Builds: commits ordered by the relay coordinator, as the app does
+- [x] Result: membership changes land in one agreed order for all members
+- [x] Unit: `a_receipt_signed_by_another_key_than_the_groups_coordinator_is_refused` and `two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer` (three in-process clients, this test as the coordinator), plus connection tests for fetch scheduling and the group corpus's coordinator frames. In the core, `only_the_committing_admin_moves_the_relay_to_a_commits_capabilities` fails before the fix.
+- [x] Live: `two_admins_commit_at_once_and_every_peer_ends_on_one_order_with_both_changes`: Alice renames and Bob promotes Carol on the same epoch; exactly one lands first, every peer ends on the same epoch, revision, and coordinator sequence; the harness retries the losing change, as a host would, and it lands. The core retries only invitee batches by itself. `a_commit_made_while_the_relay_is_down_is_ordered_after_it_restarts` covers a relay restart mid-sequence.
+- [x] Perf: n/a beyond C-8a's latency gate
 
 ## C-8c. Welcome drops
 
@@ -431,6 +431,13 @@ Recorded 2026-12-04.
   EOF. Both servers tried in the prototype sent EOF.
 - The 369 ms and 196 ms prototype latencies are unexplained, and they come
   from debug builds on loopback.
+- A member whose session is down while a commit is ordered and its
+  capability replacement lands cannot authenticate afterwards: the relay drops
+  the prior capability set at once, and the member cannot learn its new
+  capability id without the commit it can no longer fetch. The C-8b scenarios
+  keep every peer online and caught up before each commit. A fix is a relay
+  protocol decision (for example, keeping superseded capabilities able to read
+  the coordinator log for a TTL, as dissolution already does).
 - Porting the Swift group relay reconcile rules to Rust without losing an edge
   case. C-8a lists each rule and its Rust home; the replacement registration
   on a new coordination id has unit tests only, since no scenario moves a

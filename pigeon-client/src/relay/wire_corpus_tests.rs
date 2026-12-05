@@ -150,7 +150,7 @@ mod group {
 
     use super::{corpus, uncovered, GROUP};
     use crate::group_relay::plan::{Control, EffectAction};
-    use crate::group_relay::wire::{parse, ClientFrame, Entry, ServerFrame};
+    use crate::group_relay::wire::{parse, Candidate, ClientFrame, Entry, Receipt, ServerFrame};
 
     fn capabilities() -> Vec<proto::GroupRelayCapability> {
         vec![proto::GroupRelayCapability {
@@ -180,7 +180,7 @@ mod group {
             ("client-hello", ClientFrame::hello()),
             (
                 "client-register",
-                EffectAction::Register(registration()).frame(),
+                EffectAction::Register(registration()).frame(0),
             ),
             (
                 "client-register-admitted",
@@ -191,7 +191,10 @@ mod group {
                 ClientFrame::authenticate(&coordination_id, &[0x06; 32]),
             ),
             ("client-auth", ClientFrame::auth(&[0x08; SIGNATURE_BYTES])),
-            ("client-append", EffectAction::Append(vec![1, 2, 3]).frame()),
+            (
+                "client-append",
+                EffectAction::Append(vec![1, 2, 3]).frame(0),
+            ),
             ("client-fetch", ClientFrame::Fetch { after_cursor: 41 }),
             ("client-advance", ClientFrame::Advance { sequence: 42 }),
             (
@@ -202,16 +205,40 @@ mod group {
                     permanent_controller_public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
                     capabilities: capabilities(),
                 })
-                .frame(),
+                .frame(0),
             ),
             (
                 "client-revoke_group",
                 EffectAction::Control(Control::Revoke {
                     expected_generation: 4,
                 })
-                .frame(),
+                .frame(0),
+            ),
+            ("client-coordinator_key", ClientFrame::CoordinatorKey),
+            (
+                "client-coordinator_submit",
+                EffectAction::Submit {
+                    claimed_base_epoch: 6,
+                    candidate: vec![5, 6],
+                }
+                .frame(0),
+            ),
+            (
+                "client-coordinator_fetch",
+                EffectAction::FetchCoordinator.frame(12),
             ),
         ]
+    }
+
+    fn receipt() -> Receipt {
+        Receipt {
+            coordination_id: std::array::from_fn(|index| index as u8),
+            sequence: 7,
+            prior_receipt_hash: [0x33; 32],
+            claimed_base_epoch: 6,
+            entry_hash: [0x44; 32],
+            signature: vec![0x08; SIGNATURE_BYTES],
+        }
     }
 
     fn server_frames() -> Vec<(&'static str, ServerFrame)> {
@@ -262,11 +289,31 @@ mod group {
                     message: "unauthorized".into(),
                 },
             ),
+            (
+                "server-coordinator_key",
+                ServerFrame::CoordinatorKey {
+                    public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
+                },
+            ),
+            (
+                "server-coordinator_receipt",
+                ServerFrame::CoordinatorReceipt { receipt: receipt() },
+            ),
+            (
+                "server-coordinator_candidates",
+                ServerFrame::CoordinatorCandidates {
+                    candidates: vec![Candidate {
+                        receipt: receipt(),
+                        candidate: vec![5, 6],
+                        timestamp: 1_700_000_000,
+                    }],
+                },
+            ),
         ]
     }
 
     #[test]
-    fn the_client_covers_every_group_frame_but_the_coordinator_welcome_drops_and_push() {
+    fn the_client_covers_every_group_frame_but_welcome_drops_and_push() {
         let covered = client_frames()
             .into_iter()
             .map(|(name, _)| name)
@@ -274,16 +321,10 @@ mod group {
         assert_eq!(
             uncovered(GROUP, covered),
             [
-                "client-coordinator_fetch",
-                "client-coordinator_key",
-                "client-coordinator_submit",
                 "client-deposit_welcome",
                 "client-fetch_welcome",
                 "client-register_push",
                 "client-unregister_push",
-                "server-coordinator_candidates",
-                "server-coordinator_key",
-                "server-coordinator_receipt",
                 "server-welcome_deposited",
                 "server-welcome_drop",
                 "server-welcome_missing",

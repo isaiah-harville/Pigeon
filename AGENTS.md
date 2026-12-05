@@ -139,8 +139,9 @@ and directory-vouched contacts in `trust.rs`), `event.rs` (the events a host
 receives), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
 frames), `group_relay/` (group relay protocol 9 connections: which to open,
-admission work, and one session's state), `tls.rs` (the post-quantum rustls
-provider). Behavioral tests live in each module.
+admission work, one session's state, and the relay coordinator's key,
+receipts, and candidates), `tls.rs` (the post-quantum rustls provider).
+Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `history.rs` (message history: records each
@@ -279,7 +280,9 @@ property or a model to make it pass.
 redelivery after a crash, a relay restart with deposits in flight, peers on
 different relays, a card with two relays while one is down, a user moving
 relays, the classical-only TLS hint, three peers messaging in a group over
-the group relay, and a group message sent while the relay is down).
+the group relay, a group message sent while the relay is down, two admins
+committing at once in the relay coordinator's order, and a commit made while
+the relay is down).
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's

@@ -16,6 +16,7 @@ use tokio::time::timeout;
 
 use super::admission;
 use super::connection::{Connection, Resync, Step};
+use super::coordinator;
 use super::plan::{Effect, EffectAction};
 use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
 use super::{Reconciled, Shared};
@@ -81,24 +82,7 @@ async fn serve(
         wire::MAX_FRAME_BYTES,
     )
     .await?;
-    send(&mut socket, &ClientFrame::hello()).await?;
-    match handshake_frame(&mut socket).await? {
-        ServerFrame::Compatible {
-            protocol_version: PROTOCOL_VERSION,
-            ..
-        } => {}
-        ServerFrame::Compatible {
-            protocol_version, ..
-        }
-        | ServerFrame::Incompatible {
-            protocol_version, ..
-        } => {
-            return Err(format!(
-                "group relay speaks protocol {protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
-            ))
-        }
-        other => return Err(unexpected("compatible", &other)),
-    }
+    hello(&mut socket).await?;
     let registration = connection.take_registration();
     if let Some(effect) = &registration {
         register(&mut socket, connection, effect, shared).await?;
@@ -115,7 +99,8 @@ async fn serve(
     let mut last_seen = Instant::now();
     loop {
         if let Some(operation) = connection.next() {
-            send(&mut socket, &operation.frame()).await?;
+            let frame = operation.frame(connection.target.coordinator_sequence);
+            send(&mut socket, &frame).await?;
         }
         tokio::select! {
             _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
@@ -133,6 +118,26 @@ async fn serve(
                 }
             }
         }
+    }
+}
+
+/// Sends `hello` and requires protocol 9.
+pub(super) async fn hello(socket: &mut Socket) -> Result<(), String> {
+    send(socket, &ClientFrame::hello()).await?;
+    match handshake_frame(socket).await? {
+        ServerFrame::Compatible {
+            protocol_version: PROTOCOL_VERSION,
+            ..
+        } => Ok(()),
+        ServerFrame::Compatible {
+            protocol_version, ..
+        }
+        | ServerFrame::Incompatible {
+            protocol_version, ..
+        } => Err(format!(
+            "group relay speaks protocol {protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
+        )),
+        other => Err(unexpected("compatible", &other)),
     }
 }
 
@@ -168,11 +173,25 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
         Step::Delivered(effect) => delivered(shared, &effect).inspect_err(|_| {
             connection.restore(effect.clone());
         }),
+        Step::Receipt { effect, receipt } => {
+            coordinator::ordered(connection, shared, &effect, &receipt).inspect_err(|_| {
+                connection.restore(effect.clone());
+            })
+        }
+        Step::Candidates { candidates, fetch } => {
+            coordinator::apply_page(connection, shared, &candidates, fetch.as_ref()).inspect_err(
+                |_| {
+                    if let Some(effect) = &fetch {
+                        connection.restore(effect.clone());
+                    }
+                },
+            )
+        }
     }
 }
 
 /// Acknowledges an item the relay stored.
-fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> {
+pub(super) fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> {
     shared
         .client
         .lock()
@@ -256,7 +275,17 @@ async fn authenticate(
         ServerFrame::Ok => {}
         other => return Err(unexpected("ok", &other)),
     }
+    confirm_authorization(connection, shared)
+}
+
+/// Tells the core, once per session that needs it, that the relay accepted
+/// this connection's capability.
+pub(super) fn confirm_authorization(
+    connection: &mut Connection,
+    shared: &Shared,
+) -> Result<(), String> {
     if connection.needs_confirmation() {
+        let target = &connection.target;
         shared
             .client
             .lock()
@@ -282,14 +311,14 @@ fn refused(wanted: &str, frame: &ServerFrame, connection: &Connection, shared: &
     unexpected(wanted, frame)
 }
 
-fn unexpected(wanted: &str, frame: &ServerFrame) -> String {
+pub(super) fn unexpected(wanted: &str, frame: &ServerFrame) -> String {
     match frame {
         ServerFrame::Error { message } => format!("expected {wanted}, group relay said {message}"),
         other => format!("expected {wanted}, group relay sent {}", other.kind()),
     }
 }
 
-async fn send(socket: &mut Socket, frame: &ClientFrame) -> Result<(), String> {
+pub(super) async fn send(socket: &mut Socket, frame: &ClientFrame) -> Result<(), String> {
     socket
         .send(frame.to_message())
         .await
@@ -298,7 +327,7 @@ async fn send(socket: &mut Socket, frame: &ClientFrame) -> Result<(), String> {
 
 /// The next handshake frame within the handshake deadline. A `wake` is
 /// skipped: the first fetch after authentication reads everything anyway.
-async fn handshake_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
+pub(super) async fn handshake_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
     let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());

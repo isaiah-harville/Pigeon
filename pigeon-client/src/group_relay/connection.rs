@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 
 use super::plan::{Effect, EffectAction, Target};
-use super::wire::{ClientFrame, Entry, ServerFrame};
+use super::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame};
 
 /// One request to the relay.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,16 +18,23 @@ pub enum Operation {
     FetchMessages,
     /// Moves the relay's cursor past entries the core has durably applied.
     Advance(u64),
+    /// Coordinator candidates after this sequence.
+    FetchCoordinator(u64),
 }
 
 impl Operation {
-    pub fn frame(&self) -> ClientFrame {
+    /// The request's frame. A coordinator fetch the core asked for reads
+    /// after `coordinator_sequence`, the group's sequence when it is sent.
+    pub fn frame(&self, coordinator_sequence: u64) -> ClientFrame {
         match self {
-            Self::Effect(effect) => effect.action.frame(),
+            Self::Effect(effect) => effect.action.frame(coordinator_sequence),
             // The relay reads from the later of this and its stored cursor.
             Self::FetchMessages => ClientFrame::Fetch { after_cursor: 0 },
             Self::Advance(sequence) => ClientFrame::Advance {
                 sequence: *sequence,
+            },
+            Self::FetchCoordinator(sequence) => ClientFrame::CoordinatorFetch {
+                after_sequence: *sequence,
             },
         }
     }
@@ -43,6 +50,21 @@ pub enum Step {
     /// The relay stored this effect: acknowledge it to the core, or hand it
     /// back with [`Connection::restore`] if that fails.
     Delivered(Effect),
+    /// The coordinator ordered this submission: apply the receipt with the
+    /// submitted candidate to the core, then acknowledge the effect. If
+    /// either fails, hand the effect back with [`Connection::restore`].
+    Receipt {
+        effect: Effect,
+        receipt: Receipt,
+    },
+    /// Apply these coordinator candidates to the core in order, then
+    /// acknowledge `fetch` when the core asked for it and call
+    /// [`Connection::candidates_applied`]. If any step fails, hand `fetch`
+    /// back with [`Connection::restore`].
+    Candidates {
+        candidates: Vec<Candidate>,
+        fetch: Option<Effect>,
+    },
 }
 
 /// A frame the connection did not expect: the session reconnects.
@@ -75,6 +97,7 @@ pub struct Connection {
     ready: bool,
     fetched_after_connect: bool,
     needs_message_fetch: bool,
+    needs_coordinator_fetch: bool,
     authorization: Authorization,
 }
 
@@ -87,6 +110,7 @@ impl Connection {
             ready: false,
             fetched_after_connect: false,
             needs_message_fetch: false,
+            needs_coordinator_fetch: false,
             authorization: Authorization {
                 required: confirms_authorization,
                 confirmed: false,
@@ -175,18 +199,22 @@ impl Connection {
 
     /// The next request to send, which becomes the one in flight, or `None`
     /// while one is in flight or before authentication. With nothing queued,
-    /// a fetch follows a new session or a `wake`.
+    /// a message fetch and a coordinator fetch follow a new session or a
+    /// `wake`.
     pub fn next(&mut self) -> Option<Operation> {
         if !self.ready || self.awaiting.is_some() {
             return None;
         }
         if self.queue.is_empty() {
-            if !self.fetched_after_connect {
-                self.fetched_after_connect = true;
+            let after_connect = !self.fetched_after_connect;
+            self.fetched_after_connect = true;
+            if after_connect || std::mem::take(&mut self.needs_message_fetch) {
                 self.queue.push_back(Operation::FetchMessages);
-            } else if self.needs_message_fetch {
-                self.needs_message_fetch = false;
-                self.queue.push_back(Operation::FetchMessages);
+            }
+            if after_connect || std::mem::take(&mut self.needs_coordinator_fetch) {
+                self.queue.push_back(Operation::FetchCoordinator(
+                    self.target.coordinator_sequence,
+                ));
             }
         }
         let operation = self.queue.pop_front()?;
@@ -199,6 +227,7 @@ impl Connection {
         match frame {
             ServerFrame::Wake => {
                 self.needs_message_fetch = true;
+                self.needs_coordinator_fetch = true;
                 Ok(Step::Nothing)
             }
             ServerFrame::Entries { entries } => match self.awaiting {
@@ -233,10 +262,42 @@ impl Connection {
                     Err(self.unexpected("ok"))
                 }
             },
+            ServerFrame::CoordinatorReceipt { receipt } => match self.awaiting.take() {
+                Some(Operation::Effect(
+                    effect @ Effect {
+                        action: EffectAction::Submit { .. },
+                        ..
+                    },
+                )) => Ok(Step::Receipt { effect, receipt }),
+                other => {
+                    self.awaiting = other;
+                    Err(self.unexpected("coordinator_receipt"))
+                }
+            },
+            ServerFrame::CoordinatorCandidates { candidates } => match self.awaiting.take() {
+                Some(Operation::FetchCoordinator(_)) => Ok(Step::Candidates {
+                    candidates,
+                    fetch: None,
+                }),
+                Some(Operation::Effect(
+                    effect @ Effect {
+                        action: EffectAction::FetchCoordinator,
+                        ..
+                    },
+                )) => Ok(Step::Candidates {
+                    candidates,
+                    fetch: Some(effect),
+                }),
+                other => {
+                    self.awaiting = other;
+                    Err(self.unexpected("coordinator_candidates"))
+                }
+            },
             ServerFrame::Error { message } => Err(Unexpected(format!(
                 "group relay refused a request: {message}"
             ))),
-            ServerFrame::Compatible { .. }
+            ServerFrame::CoordinatorKey { .. }
+            | ServerFrame::Compatible { .. }
             | ServerFrame::Incompatible { .. }
             | ServerFrame::Challenge { .. }
             | ServerFrame::RegistrationChallenge { .. }
@@ -253,6 +314,14 @@ impl Connection {
         }
     }
 
+    /// The core applied every candidate of the last coordinator page: fetch
+    /// the next page after its last sequence, ahead of the queue.
+    pub fn candidates_applied(&mut self, last_sequence: Option<u64>) {
+        if let Some(sequence) = last_sequence {
+            self.queue.push_front(Operation::FetchCoordinator(sequence));
+        }
+    }
+
     /// Hands back an effect the core could not acknowledge, as the request in
     /// flight, so the next session sends it again.
     pub fn restore(&mut self, effect: Effect) {
@@ -264,10 +333,13 @@ impl Connection {
             None => "nothing",
             Some(Operation::FetchMessages) => "a fetch",
             Some(Operation::Advance(_)) => "an advance",
+            Some(Operation::FetchCoordinator(_)) => "a coordinator fetch",
             Some(Operation::Effect(effect)) => match effect.action {
                 EffectAction::Append(_) => "an append",
                 EffectAction::Register(_) => "a registration",
                 EffectAction::Control(_) => "a capability change",
+                EffectAction::Submit { .. } => "a coordinator submission",
+                EffectAction::FetchCoordinator => "a coordinator fetch",
             },
         };
         Unexpected(format!(

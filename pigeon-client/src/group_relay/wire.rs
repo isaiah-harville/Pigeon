@@ -10,7 +10,7 @@
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::wire_proto as proto;
+use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -89,6 +89,15 @@ pub enum ClientFrame {
     RevokeGroup {
         expected_generation: u64,
     },
+    /// Asks for the relay coordinator's public key; needs no authentication.
+    CoordinatorKey,
+    CoordinatorSubmit {
+        claimed_base_epoch: u64,
+        candidate: String,
+    },
+    CoordinatorFetch {
+        after_sequence: u64,
+    },
 }
 
 impl ClientFrame {
@@ -136,6 +145,13 @@ impl ClientFrame {
         }
     }
 
+    pub fn coordinator_submit(claimed_base_epoch: u64, candidate: &[u8]) -> Self {
+        Self::CoordinatorSubmit {
+            claimed_base_epoch,
+            candidate: B64.encode(candidate),
+        }
+    }
+
     pub fn to_message(&self) -> Message {
         Message::Text(serde_json::to_string(self).expect("client frames always serialize"))
     }
@@ -147,6 +163,31 @@ pub struct Entry {
     pub sequence: u64,
     #[serde(deserialize_with = "base64")]
     pub ciphertext: Vec<u8>,
+    pub timestamp: u64,
+}
+
+/// The relay coordinator's signed statement that it placed a candidate at
+/// `sequence` in the group's order. Only the core checks the signature.
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Receipt {
+    #[serde(deserialize_with = "hex32")]
+    pub coordination_id: [u8; 32],
+    pub sequence: u64,
+    #[serde(deserialize_with = "hex32")]
+    pub prior_receipt_hash: [u8; 32],
+    pub claimed_base_epoch: u64,
+    #[serde(deserialize_with = "hex32")]
+    pub entry_hash: [u8; 32],
+    #[serde(deserialize_with = "signature")]
+    pub signature: Vec<u8>,
+}
+
+/// One ordered commit candidate and its receipt.
+#[derive(Deserialize, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub receipt: Receipt,
+    #[serde(deserialize_with = "base64")]
+    pub candidate: Vec<u8>,
     pub timestamp: u64,
 }
 
@@ -187,6 +228,17 @@ pub enum ServerFrame {
         #[serde(deserialize_with = "untrusted_text")]
         message: String,
     },
+    CoordinatorKey {
+        #[serde(deserialize_with = "coordinator_key")]
+        public_key: Vec<u8>,
+    },
+    CoordinatorReceipt {
+        receipt: Receipt,
+    },
+    CoordinatorCandidates {
+        #[serde(deserialize_with = "candidates")]
+        candidates: Vec<Candidate>,
+    },
 }
 
 impl ServerFrame {
@@ -202,6 +254,9 @@ impl ServerFrame {
             Self::Wake => "wake",
             Self::Ok => "ok",
             Self::Error { .. } => "error",
+            Self::CoordinatorKey { .. } => "coordinator_key",
+            Self::CoordinatorReceipt { .. } => "coordinator_receipt",
+            Self::CoordinatorCandidates { .. } => "coordinator_candidates",
         }
     }
 }
@@ -245,11 +300,46 @@ fn base64<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Erro
 }
 
 fn entries<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Entry>, D::Error> {
-    let entries = Vec::<Entry>::deserialize(deserializer)?;
-    if entries.len() <= MAX_ENTRIES {
-        Ok(entries)
+    bounded(Vec::<Entry>::deserialize(deserializer)?)
+}
+
+fn candidates<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Candidate>, D::Error> {
+    bounded(Vec::<Candidate>::deserialize(deserializer)?)
+}
+
+fn bounded<T, E: serde::de::Error>(page: Vec<T>) -> Result<Vec<T>, E> {
+    if page.len() <= MAX_ENTRIES {
+        Ok(page)
     } else {
-        Err(serde::de::Error::custom("more than 512 entries"))
+        Err(E::custom("more than 512 entries"))
+    }
+}
+
+fn hex_bytes<'de, D: Deserializer<'de>>(
+    deserializer: D,
+    length: usize,
+) -> Result<Vec<u8>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    hex::decode(text)
+        .ok()
+        .filter(|bytes| bytes.len() == length)
+        .ok_or_else(|| serde::de::Error::custom(format!("expected {length} hex bytes")))
+}
+
+fn hex32<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Error> {
+    hex_bytes(deserializer, 32).map(|bytes| bytes.try_into().expect("length checked"))
+}
+
+fn coordinator_key<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    hex_bytes(deserializer, SIGNING_PUBLIC_KEY_BYTES)
+}
+
+fn signature<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    let bytes = base64(deserializer)?;
+    if bytes.len() == SIGNATURE_BYTES {
+        Ok(bytes)
+    } else {
+        Err(serde::de::Error::custom("signature has the wrong length"))
     }
 }
 
