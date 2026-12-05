@@ -17,12 +17,7 @@ extension PigeonDirectApplication {
     application.applicationID = id
     switch body {
     case .message(let value):
-      var message = Pigeon_Wire_V1_DirectMessage()
-      message.text = value.text
-      message.replySnippet = value.replySnippet ?? ""
-      message.senderTimestampMs = value.senderTimestampMilliseconds
-      if let preview = value.linkPreview { message.linkPreview = preview.proto }
-      application.message = message
+      application.message = value.proto
     case .acknowledgement(let messageID):
       var acknowledgement = Pigeon_Wire_V1_DirectAcknowledgement()
       acknowledgement.messageID = messageID
@@ -50,8 +45,34 @@ extension PigeonDirectApplication {
       application.relayRecommendation = recommendation
     case .contactCardUpdate(let card, let issuedAt):
       application.contactCardUpdate = .init(card: card, issuedAt: issuedAt)
+    case .edit, .deletion, .readReceipt, .typing:
+      encodeChange(into: &application)
     }
     return application
+  }
+
+  private func encodeChange(into application: inout Pigeon_Wire_V1_DirectApplication) {
+    switch body {
+    case .edit(let messageID, let text):
+      var edit = Pigeon_Wire_V1_DirectEdit()
+      edit.messageID = messageID
+      edit.text = text
+      application.edit = edit
+    case .deletion(let messageID):
+      var deletion = Pigeon_Wire_V1_DirectDeletion()
+      deletion.messageID = messageID
+      application.deletion = deletion
+    case .readReceipt(let messageIDs):
+      var receipt = Pigeon_Wire_V1_DirectReadReceipt()
+      receipt.messageIds = messageIDs
+      application.readReceipt = receipt
+    case .typing(let isTyping):
+      var typing = Pigeon_Wire_V1_DirectTyping()
+      typing.typing = isTyping
+      application.typing = typing
+    default:
+      break
+    }
   }
 
   init(proto: Pigeon_Wire_V1_DirectApplication) throws {
@@ -79,7 +100,15 @@ extension PigeonDirectApplication {
       body = .relayRecommendation(urls: value.relayUrls)
     case .contactCardUpdate(let value):
       body = .contactCardUpdate(card: value.contactCard, issuedAtMilliseconds: value.issuedAtMs)
-    case .edit, .deletion, .readReceipt, .typing, nil:
+    case .edit(let value):
+      body = .edit(messageID: value.messageID, text: value.text)
+    case .deletion(let value):
+      body = .deletion(messageID: value.messageID)
+    case .readReceipt(let value):
+      body = .readReceipt(messageIDs: value.messageIds)
+    case .typing(let value):
+      body = .typing(isTyping: value.typing)
+    case nil:
       throw PigeonCoreWireError.missingEventBody
     }
   }
@@ -101,6 +130,17 @@ extension PigeonDirectTransportMode {
     case .local: return .local
     case .unknown(let raw): throw PigeonCoreWireError.invalidDirectTransportMode(raw)
     }
+  }
+}
+
+extension PigeonDirectMessage {
+  var proto: Pigeon_Wire_V1_DirectMessage {
+    var message = Pigeon_Wire_V1_DirectMessage()
+    message.text = text
+    message.replySnippet = replySnippet ?? ""
+    message.senderTimestampMs = senderTimestampMilliseconds
+    if let preview = linkPreview { message.linkPreview = preview.proto }
+    return message
   }
 }
 

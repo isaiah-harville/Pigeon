@@ -377,6 +377,10 @@ extension SessionManager {
     case .groupDeliveryChanged(let value): value.groupID
     case .groupSecurityWarning(let value): value.groupID
     case .groupInviteeNotAdded(let value): value.groupID
+    case .groupMessageEdited(let value): value.groupID
+    case .groupMessageDeleted(let value): value.groupID
+    case .groupMessagesRead(let value): value.groupID
+    case .groupTypingChanged(let value): value.groupID
     case .directApplicationReceived: nil
     }
   }

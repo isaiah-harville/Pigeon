@@ -17,6 +17,7 @@ mod client;
 mod error;
 mod group;
 mod identity;
+mod message_change;
 mod pairwise;
 mod storage;
 mod wire;
@@ -51,6 +52,10 @@ pub use identity::{
     KeyPackagePool, MemberId, MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES,
     SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair,
     SigningPublicKey, mailbox_address, mailbox_challenge_transcript, safety_number,
+};
+pub use message_change::{
+    DELETE_WINDOW_MS, EDIT_WINDOW_MS, MAX_KEPT_EDIT_VERSIONS, MAX_READ_RECEIPT_IDS, MessageChange,
+    MessageChangeRefusal, OriginalMessage, check_message_change,
 };
 pub use storage::{
     MemoryStateStore, SealedCheckpoint, StateStore, StorageError, TransactionalOpenMlsStorage,

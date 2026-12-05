@@ -97,6 +97,8 @@ extension SessionManager {
       return true
     case .contactCardUpdate(let card, let issuedAt):
       return try absorbContactCardUpdate(card, issuedAt: issuedAt, from: contact)
+    case .edit, .deletion, .readReceipt, .typing:
+      return false
     }
   }
 

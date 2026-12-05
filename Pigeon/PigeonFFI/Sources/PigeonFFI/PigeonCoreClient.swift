@@ -4,6 +4,11 @@ public struct PigeonCoreCommand: Equatable, Sendable {
   public enum Body: Equatable, Sendable {
     case createGroup(PigeonCreateGroup)
     case sendGroupMessage(PigeonSendGroupMessage)
+    case sendGroupEdit(PigeonSendGroupEdit)
+    case sendGroupDeletion(PigeonSendGroupDeletion)
+    case sendGroupReadReceipts(PigeonSendGroupReadReceipts)
+    /// Queues a live item; the host drops it if no live path is open.
+    case sendGroupTyping(groupID: Data, typing: Bool)
     case applyInbound(PigeonApplyInbound)
     case changeGroupPolicy(PigeonChangeGroupPolicy)
     case acknowledgeEffects(PigeonAcknowledgeEffects)
@@ -195,32 +200,15 @@ public struct PigeonCoreSnapshot: Equatable, Sendable {
   }
 }
 
-public struct PigeonCoreOutboundItem: Equatable, Sendable {
-  public let id: String
-  public let kind: PigeonCoreOutboundKind
-  public let relayURL: String
-  public let destination: Data
-  public let payload: Data
-  public let localOnly: Bool
-
-  public init(
-    id: String, kind: PigeonCoreOutboundKind, relayURL: String,
-    destination: Data, payload: Data, localOnly: Bool = false
-  ) {
-    self.id = id
-    self.kind = kind
-    self.relayURL = relayURL
-    self.destination = destination
-    self.payload = payload
-    self.localOnly = localOnly
-  }
-}
-
 public struct PigeonCoreEvent: Equatable, Sendable {
   public enum Body: Equatable, Sendable {
     case groupCreated(PigeonGroupCreatedEvent)
     case groupMessageReceived(PigeonGroupMessageReceivedEvent)
     case groupReactionReceived(PigeonGroupReactionReceivedEvent)
+    case groupMessageEdited(PigeonGroupMessageEditedEvent)
+    case groupMessageDeleted(PigeonGroupMessageDeletedEvent)
+    case groupMessagesRead(PigeonGroupMessagesReadEvent)
+    case groupTypingChanged(PigeonGroupTypingChangedEvent)
     case groupPolicyChanged(PigeonGroupPolicyChangedEvent)
     case groupDeliveryChanged(PigeonGroupDeliveryChangedEvent)
     case groupSecurityWarning(PigeonGroupSecurityWarningEvent)
