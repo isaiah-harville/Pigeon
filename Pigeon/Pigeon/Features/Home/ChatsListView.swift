@@ -14,6 +14,7 @@ struct ChatsListView: View {
   @State private var pendingChatID: Data?
   @State private var sharedLink: SharedLink?
   @State private var showSharedLink = false
+  @State private var pendingDeletion: ConversationID?
 
   var body: some View {
     NavigationStack {
@@ -163,9 +164,11 @@ extension ChatsListView {
       PendingGroupInvitesSection()
       groupRows
       chatRows
+      ArchivedChatsRow()
     }
     .listStyle(.plain)
     .contentMargins(.bottom, 88, for: .scrollContent)
+    .modifier(ChatDeletionConfirmation(pending: $pendingDeletion))
   }
 
   private var activeGroups: [PigeonGroupState] {
@@ -174,15 +177,18 @@ extension ChatsListView {
 
   @ViewBuilder
   private var groupRows: some View {
-    if !activeGroups.isEmpty {
+    if !session.listedGroups.isEmpty {
       Section("Groups") {
-        ForEach(activeGroups, id: \.groupID) { group in
+        ForEach(session.listedGroups, id: \.groupID) { group in
           NavigationLink {
             GroupChatView(groupID: group.groupID)
           } label: {
             GroupRow(group: group)
           }
           .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+          .chatRowActions(.group(group.groupID), deleteTitle: "Clear History") {
+            pendingDeletion = .group(group.groupID)
+          }
         }
       }
     }
@@ -206,7 +212,7 @@ extension ChatsListView {
   /// A plain list renders unsectioned rows as part of the section above them.
   @ViewBuilder
   private var chatRows: some View {
-    if activeGroups.isEmpty || session.chatContacts.isEmpty {
+    if session.listedGroups.isEmpty || session.listedChatContacts.isEmpty {
       directChatRows
     } else {
       Section("Chats") { directChatRows }
@@ -214,19 +220,15 @@ extension ChatsListView {
   }
 
   private var directChatRows: some View {
-    ForEach(session.chatContacts) { contact in
+    ForEach(session.listedChatContacts) { contact in
       NavigationLink {
         ChatView(contact: contact)
       } label: {
         ContactRow(contact: contact)
       }
       .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-      .swipeActions(edge: .trailing) {
-        Button(role: .destructive) {
-          session.deleteConversation(with: contact)
-        } label: {
-          Label("Delete", systemImage: "trash")
-        }
+      .chatRowActions(.direct(contact.id), deleteTitle: "Delete Chat") {
+        pendingDeletion = .direct(contact.id)
       }
     }
   }
@@ -264,7 +266,7 @@ struct GroupRow: View {
   let group: PigeonGroupState
 
   private var latest: GroupChatEntry? {
-    session.groupConversations[group.groupID]?.messages.last
+    session.groupConversations[group.groupID]?.visibleMessages.last
   }
 
   var body: some View {

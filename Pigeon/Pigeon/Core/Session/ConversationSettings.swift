@@ -61,6 +61,9 @@ nonisolated struct ConversationSettings: Equatable, Codable {
   /// nothing in the chat has been read.
   var lastReadAt: Date?
   var markedUnread = false
+  var pinned = false
+  /// Kept out of the main chat list until a new message arrives unmuted.
+  var archived = false
 
   func isMuted(at now: Date) -> Bool {
     guard let mutedUntil else { return false }
@@ -75,7 +78,7 @@ nonisolated struct ConversationSettings: Equatable, Codable {
 
 nonisolated extension ConversationSettings {
   private enum CodingKeys: String, CodingKey {
-    case mutedUntil, lastReadAt, markedUnread
+    case mutedUntil, lastReadAt, markedUnread, pinned, archived
   }
 
   init(from decoder: Decoder) throws {
@@ -83,6 +86,8 @@ nonisolated extension ConversationSettings {
     mutedUntil = try values.decodeIfPresent(Date.self, forKey: .mutedUntil)
     lastReadAt = try values.decodeIfPresent(Date.self, forKey: .lastReadAt)
     markedUnread = try values.decodeIfPresent(Bool.self, forKey: .markedUnread) ?? false
+    pinned = try values.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+    archived = try values.decodeIfPresent(Bool.self, forKey: .archived) ?? false
   }
 }
 
@@ -119,6 +124,14 @@ nonisolated struct ConversationSettingsBook: Equatable {
 
   mutating func markUnread(_ id: ConversationID) {
     update(id) { $0.markedUnread = true }
+  }
+
+  mutating func setPinned(_ pinned: Bool, _ id: ConversationID) {
+    update(id) { $0.pinned = pinned }
+  }
+
+  mutating func setArchived(_ archived: Bool, _ id: ConversationID) {
+    update(id) { $0.archived = archived }
   }
 
   mutating func remove(_ id: ConversationID) {

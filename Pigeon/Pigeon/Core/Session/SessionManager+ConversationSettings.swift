@@ -50,8 +50,12 @@ extension SessionManager {
   }
 
   /// Called after an incoming message is durably recorded. A chat on screen is
-  /// read at once; any other raises a banner or notification unless muted.
+  /// read at once; any other raises a banner or notification unless muted. An
+  /// archived chat returns to the list unless it is muted.
   func announceIncoming(_ conversation: ConversationID, title: String, body: String) {
+    if isArchived(conversation), !isMuted(conversation) {
+      setArchived(false, conversation)
+    }
     if presenter.isReading(conversation) {
       markRead(conversation)
       return
