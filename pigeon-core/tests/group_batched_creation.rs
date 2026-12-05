@@ -10,8 +10,8 @@
 mod common;
 
 use common::flock::{Flock, OVER_BUDGET, invitee_identity};
-use common::{TestStore, checkpoint, outbound, snapshot};
-use pigeon_core::{ClientCommand, GroupId, MAX_GROUP_MEMBERS, SealedCheckpoint, wire_proto};
+use common::{TestStore, checkpoint, dissolve, outbound, snapshot};
+use pigeon_core::{ClientCommand, MAX_GROUP_MEMBERS, SealedCheckpoint, wire_proto};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
@@ -268,16 +268,4 @@ fn dissolving_the_group_stops_adding_pending_invitees() {
     assert!(group.pending_invitee_identities.is_empty());
     assert_eq!(group.member_identities.len(), OVER_BUDGET + 1 - pending);
     assert!((OVER_BUDGET - pending..OVER_BUDGET).all(|index| !flock.has_joined(index)));
-}
-
-fn dissolve(command_id: String, group_id: GroupId) -> ClientCommand {
-    let rename = ClientCommand::rename_group(command_id, group_id, "unused").unwrap();
-    let mut command = wire_proto::ClientCommand::decode(rename.encode().as_slice()).unwrap();
-    let Some(wire_proto::client_command::Body::ChangeGroupPolicy(change)) = &mut command.body
-    else {
-        panic!("expected a policy change");
-    };
-    change.kind = wire_proto::GroupPolicyChangeKind::Dissolved as i32;
-    change.string_value.clear();
-    ClientCommand::decode(&command.encode_to_vec()).unwrap()
 }

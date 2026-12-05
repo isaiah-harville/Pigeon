@@ -347,3 +347,16 @@ pub fn apply_candidate<S: StateStore>(
         .execute(ClientCommand::apply_group_coordinator_candidate(command_id, candidate).unwrap())
         .unwrap()
 }
+
+/// An admin's command dissolving `group_id`.
+pub fn dissolve(command_id: String, group_id: GroupId) -> ClientCommand {
+    let rename = ClientCommand::rename_group(command_id, group_id, "unused").unwrap();
+    let mut command = wire_proto::ClientCommand::decode(rename.encode().as_slice()).unwrap();
+    let Some(wire_proto::client_command::Body::ChangeGroupPolicy(change)) = &mut command.body
+    else {
+        panic!("expected a policy change");
+    };
+    change.kind = wire_proto::GroupPolicyChangeKind::Dissolved as i32;
+    change.string_value.clear();
+    ClientCommand::decode(&command.encode_to_vec()).unwrap()
+}
