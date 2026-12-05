@@ -3,6 +3,8 @@
 
 //! The client side of the golden relay frames in `proto/relay/mailbox-v5/`
 //! and `proto/relay/group-v9/`, which the relay and the app test against too.
+//! The client says `hello` in protocol 6 and 10, so those frames are checked
+//! in `wire_corpus_live_tests`.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,13 +21,13 @@ const ENVELOPE_ID: &str = "0123456789abcdef0123456789abcdef";
 const MAILBOX: &str = "mailbox-v5";
 const GROUP: &str = "group-v9";
 
-fn corpus_dir(protocol: &str) -> PathBuf {
+pub(super) fn corpus_dir(protocol: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../proto/relay")
         .join(protocol)
 }
 
-fn corpus(protocol: &str, name: &str) -> String {
+pub(super) fn corpus(protocol: &str, name: &str) -> String {
     let path = corpus_dir(protocol).join(format!("{name}.json"));
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
@@ -34,7 +36,6 @@ fn client_frames() -> Vec<(&'static str, ClientFrame<'static>)> {
     let public_key = SigningPublicKey::from_bytes(&[0x07; SIGNING_PUBLIC_KEY_BYTES]).unwrap();
     let signature = Signature::from_bytes(&[0x08; SIGNATURE_BYTES]).unwrap();
     vec![
-        ("client-hello", ClientFrame::hello()),
         ("client-subscribe", ClientFrame::subscribe(&[0xab; 32])),
         ("client-auth", ClientFrame::auth(&public_key, &signature)),
         ("client-ack", ClientFrame::Ack { id: ENVELOPE_ID }),
@@ -44,6 +45,7 @@ fn client_frames() -> Vec<(&'static str, ClientFrame<'static>)> {
                 recipient: hex::encode([0xcd; 32]),
                 ciphertext: "AQID",
                 request_id: REQUEST_ID,
+                delivery: None,
             },
         ),
         (
@@ -105,14 +107,18 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
 }
 
 #[test]
-fn the_client_covers_every_mailbox_frame_but_push() {
+fn the_client_covers_every_mailbox_frame_but_push_and_the_v5_hello() {
     let covered = client_frames()
         .into_iter()
         .map(|(name, _)| name)
         .chain(server_frames().into_iter().map(|(name, _)| name));
     assert_eq!(
         uncovered(MAILBOX, covered),
-        ["client-register_push", "client-unregister_push"]
+        [
+            "client-hello",
+            "client-register_push",
+            "client-unregister_push"
+        ]
     );
 }
 
@@ -137,7 +143,7 @@ fn corpus_mailbox_server_frames_parse_to_their_frames() {
 }
 
 /// Every file in `protocol`'s corpus that `covered` does not name.
-fn uncovered<'a>(protocol: &str, covered: impl Iterator<Item = &'a str>) -> Vec<String> {
+pub(super) fn uncovered<'a>(protocol: &str, covered: impl Iterator<Item = &'a str>) -> Vec<String> {
     let corpus: BTreeSet<String> = std::fs::read_dir(corpus_dir(protocol))
         .unwrap()
         .map(|entry| {
@@ -186,10 +192,9 @@ mod group {
     fn client_frames() -> Vec<(&'static str, ClientFrame)> {
         let coordination_id: [u8; 32] = std::array::from_fn(|index| index as u8);
         vec![
-            ("client-hello", ClientFrame::hello()),
             (
                 "client-register",
-                EffectAction::Register(registration()).frame(0),
+                EffectAction::Register(registration()).frame(0, false),
             ),
             (
                 "client-register-admitted",
@@ -202,7 +207,11 @@ mod group {
             ("client-auth", ClientFrame::auth(&[0x08; SIGNATURE_BYTES])),
             (
                 "client-append",
-                EffectAction::Append(vec![1, 2, 3]).frame(0),
+                EffectAction::Append {
+                    ciphertext: vec![1, 2, 3],
+                    delivery: proto::OutboundDelivery::Unspecified,
+                }
+                .frame(0, false),
             ),
             ("client-fetch", ClientFrame::Fetch { after_cursor: 41 }),
             ("client-advance", ClientFrame::Advance { sequence: 42 }),
@@ -214,14 +223,14 @@ mod group {
                     permanent_controller_public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
                     capabilities: capabilities(),
                 })
-                .frame(0),
+                .frame(0, false),
             ),
             (
                 "client-revoke_group",
                 EffectAction::Control(Control::Revoke {
                     expected_generation: 4,
                 })
-                .frame(0),
+                .frame(0, false),
             ),
             ("client-coordinator_key", ClientFrame::CoordinatorKey),
             (
@@ -230,11 +239,11 @@ mod group {
                     claimed_base_epoch: 6,
                     candidate: vec![5, 6],
                 }
-                .frame(0),
+                .frame(0, false),
             ),
             (
                 "client-coordinator_fetch",
-                EffectAction::FetchCoordinator.frame(12),
+                EffectAction::FetchCoordinator.frame(12, false),
             ),
             (
                 "client-deposit_welcome",
@@ -243,7 +252,7 @@ mod group {
                     welcome: vec![1, 2, 3],
                     readers: 13,
                 }
-                .frame(0),
+                .frame(0, false),
             ),
             ("client-fetch_welcome", ClientFrame::fetch_welcome(&LOCATOR)),
         ]
@@ -348,14 +357,18 @@ mod group {
     }
 
     #[test]
-    fn the_client_covers_every_group_frame_but_push() {
+    fn the_client_covers_every_group_frame_but_push_and_the_v9_hello() {
         let covered = client_frames()
             .into_iter()
             .map(|(name, _)| name)
             .chain(server_frames().into_iter().map(|(name, _)| name));
         assert_eq!(
             uncovered(GROUP, covered),
-            ["client-register_push", "client-unregister_push",]
+            [
+                "client-hello",
+                "client-register_push",
+                "client-unregister_push"
+            ]
         );
     }
 

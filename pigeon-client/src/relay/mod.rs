@@ -38,6 +38,8 @@ use crate::invite::InviteRelays;
 mod socket;
 pub mod wire;
 #[cfg(test)]
+mod wire_corpus_live_tests;
+#[cfg(test)]
 mod wire_corpus_tests;
 
 pub use socket::host;

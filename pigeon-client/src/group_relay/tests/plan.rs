@@ -190,7 +190,9 @@ fn every_group_relay_item_but_unframed_controls_is_queued_in_core_order() {
         capabilities: vec![capability(1, 1)],
         ..Default::default()
     };
-    let pending = |item: &str, action: Action| Pending::of(item.into(), action).unwrap();
+    let pending = |item: &str, action: Action| {
+        Pending::of(item.into(), proto::OutboundDelivery::Unspecified, action).unwrap()
+    };
     let view = View {
         groups: vec![group(1, 11, 1, 1)],
         pending: vec![
@@ -261,6 +263,7 @@ fn a_welcome_deposit_alone_keeps_a_connection_open_and_is_queued() {
         groups: Vec::new(),
         pending: vec![Pending::of(
             "deposit".into(),
+            proto::OutboundDelivery::Unspecified,
             Action::WelcomeDeposit {
                 coordination_id: [11; 32],
                 locator: [2; 32],
@@ -281,6 +284,7 @@ fn the_cores_coordinator_fetch_reads_after_the_groups_sequence_when_it_is_sent()
         groups: vec![group(1, 11, 1, 1)],
         pending: vec![Pending::of(
             "fetch".into(),
+            proto::OutboundDelivery::Unspecified,
             Action::CoordinatorFetch {
                 coordination_id: [11; 32],
                 group_id: [1; 32],
@@ -294,7 +298,7 @@ fn the_cores_coordinator_fetch_reads_after_the_groups_sequence_when_it_is_sent()
     let effect = &plan.effects[&[11; 32]][0];
     assert_eq!(effect.action, EffectAction::FetchCoordinator);
     assert_eq!(
-        effect.action.frame(4),
+        effect.action.frame(4, false),
         ClientFrame::CoordinatorFetch { after_sequence: 4 }
     );
 }
@@ -305,7 +309,14 @@ fn items_for_other_transports_are_not_group_relay_items() {
         relay_url: RELAY.into(),
         locator: [1; 32],
     };
-    assert_eq!(Pending::of("fetch".into(), fetch.clone()), None);
+    assert_eq!(
+        Pending::of(
+            "fetch".into(),
+            proto::OutboundDelivery::Unspecified,
+            fetch.clone()
+        ),
+        None
+    );
     assert_eq!(
         Fetch::of("fetch".into(), &fetch),
         Some(Fetch {
