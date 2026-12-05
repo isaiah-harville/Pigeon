@@ -8,11 +8,19 @@ too.
 | Directory | Endpoint | Protocol |
 | --- | --- | --- |
 | `mailbox-v5/` | `/ws` (pairwise mailboxes and invite inboxes) | mailbox protocol 5 |
+| `mailbox-v6/` | `/ws` | the frames mailbox protocol 6 adds or changes |
 | `group-v9/` | `/group/ws` (group relay, coordinator, Welcome drops) | group relay protocol 9 |
+| `group-v10/` | `/group/ws` | the frames group relay protocol 10 adds or changes |
+
+A later directory holds only what its protocol adds or changes: the `hello`
+and `compatible` that choose it, quiet and live publishes and `signal` in
+`mailbox-v6/`, and quiet appends and `signal` in `group-v10/`. Every other
+frame is the same as in the version before.
 
 A file is named for its direction and its `type`: `client-*.json` is sent by a
 client, `server-*.json` by the relay. `client-register-admitted.json` is the
-`register` frame with an admission solution.
+`register` frame with an admission solution, and `client-publish-quiet.json`
+and `client-publish-live.json` are `publish` with each `delivery`.
 
 The corpus is the contract and is maintained by hand. Change a file in the same
 PR that changes the frame in all three implementations.
@@ -22,7 +30,7 @@ PR that changes the frame in all three implementations.
 | Test | Checks |
 | --- | --- |
 | `pigeon-relay/src/{mailbox,group}/tests/corpus.rs` | every client file parses to the expected message; every server message serializes to its file; the tests name every file |
-| `pigeon-client/src/relay/wire_corpus_tests.rs` | the mailbox frames the Rust client sends serialize to their files; every server file parses |
+| `pigeon-client/src/relay/wire_corpus_tests.rs`, `wire_corpus_live_tests.rs` | the frames the Rust client sends serialize to their files; every server file parses. The client says `hello` in protocol 6 and 10, so it sends neither older `hello` |
 | `Pigeon/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
 
 Files compare as JSON values, so key order and whitespace do not matter.

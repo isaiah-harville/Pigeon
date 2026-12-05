@@ -120,8 +120,8 @@ candidate bodies stay opaque.
 Every WebSocket must negotiate the relay protocol before any mailbox operation:
 
 ```json
-{ "type": "hello", "min_protocol_version": 5, "max_protocol_version": 5 }
-← { "type": "compatible", "protocol_version": 5, "relay_version": "0.6.0", "min_protocol_version": 5, "max_protocol_version": 5 }
+{ "type": "hello", "min_protocol_version": 5, "max_protocol_version": 6 }
+← { "type": "compatible", "protocol_version": 6, "relay_version": "0.8.0", "min_protocol_version": 5, "max_protocol_version": 6 }
 ```
 
 The relay selects the highest version in both ranges. If the ranges do not
@@ -134,9 +134,10 @@ A mailbox address is 32 bytes, written as hex:
 ownership, a client presents the full public key and an ML-DSA-65 signature
 over `"pigeon/mailbox-challenge/v1" || nonce`. The `nonce` is the 32 bytes of
 the `challenge` frame. The relay checks that the key hashes to the address
-before it checks the signature. Protocol version 5 is the only version.
-Ed25519-era clients (versions 2 and 3) and clients that sign the raw nonce
-(version 4) receive `incompatible`.
+before it checks the signature. The relay speaks protocol versions 5 and 6;
+version 6 adds quiet and live publishes (below). Ed25519-era clients
+(versions 2 and 3) and clients that sign the raw nonce (version 4) receive
+`incompatible`.
 
 Shareable invite inboxes use the same addresses. An anonymous sender sends
 `invite_publish` with a pseudonymous mailbox address as `recipient`, opaque
@@ -156,6 +157,32 @@ relay.
 { "type": "publish", "recipient": "<hex mailbox address>", "ciphertext": "<base64>", "request_id": "<sender nonce>" }
 → { "type": "published", "id": "<id>", "request_id": "<sender nonce>" }
 ```
+
+**Quiet and live publishes (protocol 6).** A `publish` may carry a `delivery`
+([ADR 0014](../docs/adr/0014-message-changes-and-presence-ride-in-mls.md)):
+
+```json
+{ "type": "publish", "recipient": "<hex>", "ciphertext": "<base64>", "request_id": "<id>", "delivery": "quiet" }
+→ { "type": "published", "id": "<id>", "request_id": "<id>" }
+{ "type": "publish", "recipient": "<hex>", "ciphertext": "<base64>", "request_id": "<id>", "delivery": "live" }
+→ { "type": "published", "id": "<id>", "request_id": "<id>" }
+← { "type": "signal", "ciphertext": "<base64>" }   // to each open protocol 6 subscriber
+```
+
+- `quiet` stores the entry like any other but sends no push wake-up. Clients
+  use it for edits, deletes, and read receipts.
+- `live` stores nothing and sends no push. The relay hands the ciphertext to
+  the recipient's authenticated protocol 6 subscriptions as a `signal`, which
+  has no id and is never acknowledged. A protocol 5 subscription gets nothing.
+  The sender gets the same `published` reply whether or not anyone was
+  subscribed, so the relay is not a presence oracle. Clients use it for typing
+  indicators.
+- Both have the same ciphertext limits as an ordinary publish. A connection may
+  send 20 `live` publishes per 10 seconds; past that it gets
+  `error { "message": "live publish rate exceeded" }`.
+- On a protocol 5 connection, any `delivery` gets
+  `error { "message": "delivery requires mailbox protocol 6" }`, and nothing is
+  stored. An unknown `delivery` value is a malformed message.
 
 **Read your mailbox.** The recipient must prove that it holds the mailbox key.
 
@@ -189,7 +216,8 @@ holder of a mailbox's private key can drain it. A depositor needs only the
 address. The relay sees the public key when its owner subscribes. Delivery is
 at least once, and the recipient's messaging core drops duplicates.
 
-Group connections negotiate protocol version 9 separately. They authenticate a
+Group connections negotiate protocol version 9 or 10 separately, and the
+relay chooses the highest both speak. They authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
 controller keys are hex ML-DSA-65 public keys. Registration and coordinator
 signatures are base64. A group frame holds one item of up to 4.25 MiB, which is
@@ -234,6 +262,29 @@ sees only a relay that no longer recognizes the group.
 On the official deployment, the relay wakes group readers that have a
 registered push token for new mailbox entries, new coordinator receipts, and
 dissolution.
+
+### Quiet appends and signals (protocol 10)
+
+```json
+{ "type": "hello", "min_protocol_version": 9, "max_protocol_version": 10 }
+← { "type": "compatible", "protocol_version": 10, "relay_version": "0.8.0" }
+{ "type": "append", "ciphertext": "<base64>", "quiet": true }
+← { "type": "appended", "sequence": 42 }
+{ "type": "signal", "ciphertext": "<base64>" }
+← { "type": "ok" }
+← { "type": "signal", "ciphertext": "<base64>" }   // on the group's other protocol 10 sessions
+```
+
+- `quiet: true` stores the entry and wakes open readers with `wake`, but sends
+  no push.
+- `signal` needs an authenticated capability that can append. The relay hands
+  the ciphertext to the group's other open, read-capable, protocol 10
+  sessions. It never stores, pushes, or logs it, and the sender always gets
+  `ok`, whoever is connected. It has the same size limit as `append`. A
+  connection may send 20 signals per 10 seconds; past that it gets
+  `error { "message": "signal rate exceeded" }`.
+- On a protocol 9 connection, `quiet` (even `false`) and `signal` get
+  `error { "message": "quiet and signal require group relay protocol 10" }`.
 
 ### Welcome drops
 
