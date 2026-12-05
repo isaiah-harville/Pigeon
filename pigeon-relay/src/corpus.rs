@@ -5,10 +5,13 @@
 //! the app all test against these files; their README lists the fixed values.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::signing::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};
@@ -42,6 +45,35 @@ pub fn assert_covers(corpus: &BTreeMap<String, Value>, names: impl IntoIterator<
     let mut names: Vec<String> = names.into_iter().collect();
     names.sort();
     assert_eq!(corpus.keys().cloned().collect::<Vec<_>>(), names);
+}
+
+/// Checks one protocol directory against its tables: they name exactly its
+/// files, each client file parses to its message, and each server message
+/// serializes to its file.
+pub fn assert_corpus<C, S>(protocol: &str, client: Vec<(&str, C)>, server: Vec<(&str, S)>)
+where
+    C: DeserializeOwned + PartialEq + Debug,
+    S: Serialize,
+{
+    let corpus = frames(protocol);
+    let names = client
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(server.iter().map(|(name, _)| *name))
+        .map(String::from);
+    assert_covers(&corpus, names);
+    for (name, expected) in client {
+        let parsed: C = serde_json::from_value(corpus[name].clone())
+            .unwrap_or_else(|error| panic!("{protocol}/{name}: {error}"));
+        assert_eq!(parsed, expected, "{protocol}/{name}");
+    }
+    for (name, message) in server {
+        assert_eq!(
+            serde_json::to_value(&message).unwrap(),
+            corpus[name],
+            "{protocol}/{name}"
+        );
+    }
 }
 
 pub fn hex_of(byte: u8, count: usize) -> String {

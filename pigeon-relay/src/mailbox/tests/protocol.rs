@@ -13,6 +13,9 @@ fn protocol_negotiation_selects_the_highest_overlap() {
         select_protocol(PROTOCOL_MIN_VERSION, PROTOCOL_MIN_VERSION),
         Some(5)
     );
+    assert_eq!(select_protocol(5, 6), Some(6));
+    assert_eq!(select_protocol(6, 9), Some(6));
+    assert_eq!(select_protocol(7, 9), None);
 }
 
 #[test]
@@ -61,7 +64,7 @@ fn incompatible_frame_identifies_the_relay_release_and_protocol_range() {
 
 #[test]
 fn mailbox_operations_are_rejected_until_protocol_negotiation_succeeds() {
-    let mut negotiated = false;
+    let mut negotiated = None;
     let publish: ClientMsg =
         serde_json::from_str(r#"{"type":"publish","recipient":"00","ciphertext":"Y2lwaGVy"}"#)
             .unwrap();
@@ -70,7 +73,7 @@ fn mailbox_operations_are_rejected_until_protocol_negotiation_succeeds() {
         gate_protocol_message(publish, &mut negotiated),
         ProtocolGate::Reply(ServerMsg::Error { .. })
     ));
-    assert!(!negotiated);
+    assert_eq!(negotiated, None);
 
     let incompatible: ClientMsg = serde_json::from_str(
         r#"{"type":"hello","min_protocol_version":1,"max_protocol_version":1}"#,
@@ -80,12 +83,12 @@ fn mailbox_operations_are_rejected_until_protocol_negotiation_succeeds() {
         gate_protocol_message(incompatible, &mut negotiated),
         ProtocolGate::Reply(ServerMsg::Incompatible { .. })
     ));
-    assert!(!negotiated);
+    assert_eq!(negotiated, None);
 }
 
 #[test]
 fn compatible_hello_unlocks_mailbox_operations() {
-    let mut negotiated = false;
+    let mut negotiated = None;
     let hello: ClientMsg = serde_json::from_str(
         r#"{"type":"hello","min_protocol_version":5,"max_protocol_version":5}"#,
     )
@@ -97,7 +100,7 @@ fn compatible_hello_unlocks_mailbox_operations() {
             ..
         })
     ));
-    assert!(negotiated);
+    assert_eq!(negotiated, Some(5));
 
     let auth: ClientMsg =
         serde_json::from_str(r#"{"type":"auth","public_key":"00","signature":"c2ln"}"#).unwrap();
