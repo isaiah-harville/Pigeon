@@ -154,6 +154,28 @@ final class GroupRelayConnectionTests: XCTestCase {
     XCTAssertEqual(connection.takeNext(), append)
   }
 
+  func testARefusedReceiptThatFollowsTheCoreKeepsTheSubmission() throws {
+    let connection = GroupRelayConnection(group: group(coordinatorSequence: 7))
+    let effect = GroupRelayEffect(
+      id: "rename",
+      action: .coordinatorSubmission(
+        PigeonGroupCoordinatorSubmission(
+          coordinationID: connection.group.coordinationID, claimedBaseEpoch: 9,
+          candidate: Data([2]))))
+    connection.awaiting = .effect(effect)
+    let transport = GroupRelayTransport(signer: { _, _ in Data() })
+    transport.onCoordinatorCandidate = { _, _, _ in false }
+    transport.onEffectDelivered = { _ in
+      XCTFail("forgot a submission whose receipt the core refused")
+      return true
+    }
+
+    XCTAssertThrowsError(
+      try transport.handle(.coordinatorReceipt(candidate(sequence: 8).receipt), for: connection))
+    XCTAssertEqual(connection.awaiting, .effect(effect))
+    XCTAssertTrue(connection.queue.isEmpty)
+  }
+
   private func candidate(sequence: UInt64) -> GroupRelayProtocol.CoordinatorCandidate {
     GroupRelayProtocol.CoordinatorCandidate(
       receipt: GroupRelayProtocol.CoordinatorReceipt(

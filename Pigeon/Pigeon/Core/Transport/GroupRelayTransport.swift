@@ -365,7 +365,10 @@ extension GroupRelayTransport {
     let accepted =
       onCoordinatorCandidate?(
         receipt.publicValue, submission.candidate, "\(effect.id):receipt") == true
-    guard accepted else { throw RelayError.protocolError }
+    guard accepted else {
+      try fetchCandidatesOrderedFirst(before: receipt, submitted: effect, for: connection)
+      return
+    }
     guard
       connection.confirmAuthorizationIfRequired({
         onAuthenticated?(connection.group.groupID, connection.group.capabilityID) == true
@@ -378,6 +381,27 @@ extension GroupRelayTransport {
       connection.awaiting = .effect(effect)
       throw RelayError.protocolError
     }
+  }
+
+  /// When another admin's candidate was ordered first, the receipt does not
+  /// follow the core's last one and the core refuses it. The relay has stored
+  /// the submission, so the core forgets it, and the session fetches every
+  /// candidate after the core's last receipt, this one included, next.
+  private func fetchCandidatesOrderedFirst(
+    before receipt: GroupRelayProtocol.CoordinatorReceipt,
+    submitted effect: GroupRelayEffect,
+    for connection: Connection
+  ) throws {
+    let last = connection.group.coordinatorSequence
+    guard receipt.sequence > last, receipt.sequence - last > 1 else {
+      throw RelayError.protocolError
+    }
+    connection.awaiting = nil
+    guard onEffectDelivered?(effect.id) == true else {
+      connection.awaiting = .effect(effect)
+      throw RelayError.protocolError
+    }
+    connection.queue.insert(.fetchCoordinator(last), at: 0)
   }
 
   private func completeCoordinatorFetch(
