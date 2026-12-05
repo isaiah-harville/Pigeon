@@ -33,6 +33,8 @@ rustc-ice-*.txt
 ## IS tracked.
 Pigeon/PigeonFFI/PigeonFFIBindings.xcframework/
 Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/
+Pigeon/PigeonClientSDK/PigeonClientSDKBindings.xcframework/
+Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/Generated/
 
 ## User settings
 xcuserdata/

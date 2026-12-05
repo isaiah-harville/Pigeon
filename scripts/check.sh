@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The repository check: Rust formatting, lints, tests, file length, and the
 # classical-crypto bans (Swift CryptoKit and cargo-deny).
-# With --all (macOS only), also rebuilds the FFI XCFramework, runs the Swift
-# FFI tests, and compiles the iOS app for a generic device.
+# With --all (macOS only), also rebuilds both FFI XCFrameworks (the app's and
+# the messaging SDK's), runs their Swift tests, and compiles the iOS app for a
+# generic device.
 #
 # Usage: scripts/check.sh [--all]
 set -euo pipefail
@@ -32,6 +33,8 @@ step() {
 step cargo fmt --all --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
+step cargo clippy --locked -p pigeon-ffi --features sdk --all-targets -- -D warnings
+step cargo test --locked -p pigeon-ffi --features sdk
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
@@ -47,6 +50,8 @@ step cargo deny check advisories bans licenses sources
 if [[ "$all" == true ]]; then
   step bash pigeon-ffi/build-xcframework.sh
   step swift test --package-path Pigeon/PigeonFFI
+  step bash pigeon-ffi/build-xcframework.sh --sdk
+  step swift test --package-path Pigeon/PigeonClientSDK
   step xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 fi
