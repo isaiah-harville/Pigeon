@@ -17,7 +17,8 @@ final class PairwiseInboundFailureTests: XCTestCase {
 
   func testFailuresOfThisDeviceKeepTheRelayCopyForRetry() {
     let transient: [PigeonError] = [
-      .Entropy, .Serialization, .Persistence, .Identity, .GroupPolicy, .Mls,
+      .FutureEpochBufferFull, .Entropy, .Serialization, .Persistence, .Identity, .GroupPolicy,
+      .Mls,
     ]
     for error in transient {
       XCTAssertEqual(

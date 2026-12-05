@@ -43,6 +43,9 @@ pub enum PigeonError {
     Decryption,
     Serialization,
     ResourceLimit,
+    /// An MLS group buffered as many future-epoch messages as it holds. The
+    /// buffer drains once the missing epoch arrives, so the frame is retried.
+    FutureEpochBufferFull,
     UnsupportedVersion,
     Persistence,
     Identity,
@@ -63,6 +66,7 @@ impl std::fmt::Display for PigeonError {
             PigeonError::Decryption => "ciphertext did not authenticate",
             PigeonError::Serialization => "state serialization failed",
             PigeonError::ResourceLimit => "resource limit exceeded",
+            PigeonError::FutureEpochBufferFull => "future-epoch group message buffer is full",
             PigeonError::UnsupportedVersion => "unsupported protocol version",
             PigeonError::Persistence => "checkpoint persistence failed",
             PigeonError::Identity => "secure identity operation failed",
@@ -89,7 +93,7 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::Decryption => PigeonError::Decryption,
             CoreError::Serialization => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
-            CoreError::FutureEpochBufferFull => PigeonError::ResourceLimit,
+            CoreError::FutureEpochBufferFull => PigeonError::FutureEpochBufferFull,
             CoreError::UnsupportedVersion { .. } | CoreError::UnsupportedCiphersuite(_) => {
                 PigeonError::UnsupportedVersion
             }
