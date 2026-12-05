@@ -16,7 +16,7 @@ use super::plan::endpoint;
 use super::session::{handshake_frame, hello, send, unexpected};
 use super::wire::{self, ClientFrame, ServerFrame};
 use super::Shared;
-use crate::relay::{back_off, host, open, Update, INITIAL_BACKOFF};
+use crate::relay::{back_off, host, open, INITIAL_BACKOFF};
 use crate::route::Action;
 
 /// A Welcome drop the core asks this device to fetch.
@@ -105,9 +105,7 @@ async fn run(fetch: Fetch, shared: Shared) {
                     .unwrap()
                     .settle_welcome_fetch(&fetch.item_id, welcome);
                 match settled {
-                    Settled::Joined => {
-                        let _ = shared.updates.send(Update::EventsReady);
-                    }
+                    Settled::Joined => {}
                     Settled::Missing => shared.status(format!(
                         "group relay {relay} no longer has a group invitation for this device; ask to be added again"
                     )),

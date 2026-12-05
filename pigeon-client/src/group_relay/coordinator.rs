@@ -18,7 +18,7 @@ use super::plan::{endpoint, Effect, EffectAction};
 use super::session::{confirm_authorization, delivered, handshake_frame, hello, send, unexpected};
 use super::wire::{self, Candidate, ClientFrame, Receipt, ServerFrame};
 use super::Shared;
-use crate::relay::{open, Update};
+use crate::relay::open;
 
 /// The relay coordinator's ML-DSA-65 public key, asked for anonymously. A
 /// group created on `relay_url` binds it into its policy, so the core
@@ -109,7 +109,6 @@ pub(super) fn apply_page(
         .map(|candidate| candidate.receipt.sequence);
     connection.candidates_applied(last);
     if last.is_some() {
-        let _ = shared.updates.send(Update::EventsReady);
         shared.core_changed();
     }
     Ok(())

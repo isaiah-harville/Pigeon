@@ -77,9 +77,13 @@ struct Shared {
 }
 
 impl Shared {
+    /// Wakes the reconcile loop, the 1:1 outbox, and the host. Any core
+    /// change can release events, such as a group change the core held
+    /// until the relay accepted this device's new capability.
     fn core_changed(&self) {
         self.changed.notify_one();
         self.outbox.notify_one();
+        let _ = self.updates.send(Update::EventsReady);
     }
 
     fn status(&self, message: String) {
