@@ -293,6 +293,18 @@ impl Connection {
                     Err(self.unexpected("coordinator_candidates"))
                 }
             },
+            ServerFrame::WelcomeDeposited { locator } => match self.awaiting.take() {
+                Some(Operation::Effect(
+                    effect @ Effect {
+                        action: EffectAction::DepositWelcome { locator: sent, .. },
+                        ..
+                    },
+                )) if sent == locator => Ok(Step::Delivered(effect)),
+                other => {
+                    self.awaiting = other;
+                    Err(self.unexpected("welcome_deposited"))
+                }
+            },
             ServerFrame::Error { message } => Err(Unexpected(format!(
                 "group relay refused a request: {message}"
             ))),
@@ -302,6 +314,9 @@ impl Connection {
             | ServerFrame::Challenge { .. }
             | ServerFrame::RegistrationChallenge { .. }
             | ServerFrame::Registered => Ok(Step::Nothing),
+            ServerFrame::WelcomeDrop { .. } | ServerFrame::WelcomeMissing { .. } => {
+                Err(self.unexpected(frame.kind()))
+            }
         }
     }
 
@@ -340,6 +355,7 @@ impl Connection {
                 EffectAction::Control(_) => "a capability change",
                 EffectAction::Submit { .. } => "a coordinator submission",
                 EffectAction::FetchCoordinator => "a coordinator fetch",
+                EffectAction::DepositWelcome { .. } => "a Welcome deposit",
             },
         };
         Unexpected(format!(

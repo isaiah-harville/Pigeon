@@ -309,13 +309,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-8c. Welcome drops
 
-- [ ] Depends on: C-8a
-- [ ] Edits: deposit and fetch Welcome drops (ADR 0005); a fetched Welcome is applied as an inbound `GROUP_WELCOME`; a missing drop settles the fetch item
-- [ ] Builds: groups larger than a mailbox entry can form over the relay
-- [ ] Result: a new member joins from a locator notice
-- [ ] Unit: a fetched drop whose hash does not match the notice is refused; `WelcomeMissing` acks the fetch and reports it
-- [ ] Live: covered by C-9's 13-member scenario
-- [ ] Perf: n/a here; C-9 measures formation time
+- [x] Depends on: C-8a
+- [x] Edits: deposit and fetch Welcome drops (ADR 0005); a fetched Welcome is applied as an inbound `GROUP_WELCOME`; a missing drop settles the fetch item. As built: `group_relay/welcome.rs` ports the app's `GroupWelcomeFetcher` (one task per pending fetch item, each fetch on its own short-lived unauthenticated socket with the group frame limit, backoff on failure); a Welcome deposit is one more effect on the group's authenticated connection, delivered when the relay answers `welcome_deposited` for its locator. `Client::settle_welcome_fetch` matches the app's `settleWelcomeFetch`: the core checks the hash (`pigeon/welcome-drop/v1`); bytes it refuses, and a drop the relay no longer has, end the fetch with a status line; a persistence, entropy, or serialization failure keeps it. The harness no longer carries the drop. The Welcome drop frames join the client's half of the group frame corpus.
+- [x] Builds: groups larger than a mailbox entry can form over the relay
+- [x] Result: a new member joins from a locator notice
+- [x] Unit: `a_fetched_drop_whose_hash_does_not_match_the_notice_is_refused`, `a_drop_the_relay_no_longer_has_ends_the_fetch_and_is_reported`, `a_fetched_drop_joins_the_group_and_ends_the_fetch` (two in-process clients through the core), plus connection tests for the deposit confirmation and the wire and corpus tests for the five frames.
+- [x] Live: covered by C-9's 13-member scenario. Also here: `a_group_whose_welcome_exceeds_a_mailbox_entry_forms_over_the_relay`, an owner and 13 members formed through `pigeon-client` over the relay. The relay holds one drop of about 288 KB, over a mailbox entry's 262,144 base64 characters, and every member receives the owner's group message. The relay admits 32 sockets per address and every harness peer connects from loopback, so the members keep their mailboxes on a second relay.
+- [x] Perf: n/a here; C-9 measures formation time
 
 ## C-9. Groups API
 

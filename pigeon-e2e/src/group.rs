@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Groups created through the core directly, with the harness carrying the
-//! Welcome drop that the group relay will carry once the client deposits and
-//! fetches drops itself. Everything else travels over real relays: the join
-//! material and notices in 1:1 chats, and registration, authentication, and
-//! messages on the group relay.
+//! Groups created through the core directly, until the client has a groups
+//! API. Everything else travels over real relays: the join material and
+//! locator notices in 1:1 chats; registration, authentication, the Welcome
+//! drop, and messages on the group relay.
 
 use std::time::{Duration, Instant};
 
@@ -39,29 +38,11 @@ pub fn create(owner: &mut Peer, members: &mut [&mut Peer], relay_url: &str) -> G
         .expect("create group command"),
     );
     owner.kick();
-    let (item_id, welcome) = owner.wait_for_item(
-        "the Welcome drop, after every member's join material arrived",
-        proto::OutboundKind::GroupWelcomeDrop,
-    );
-    let welcome = proto::GroupWelcomeDrop::decode(welcome.as_slice())
-        .expect("a Welcome drop")
-        .welcome;
-    owner.core(
-        ClientCommand::acknowledge_effects("e2e-welcome-deposited", vec![item_id], Vec::new())
-            .expect("acknowledge command"),
-    );
-    owner.kick();
-    for member in members.iter_mut() {
-        member.wait_for_item(
-            "the Welcome notice and its fetch",
-            proto::OutboundKind::GroupWelcomeFetch,
-        );
-        member.core(
-            ClientCommand::apply_group_welcome_drop("e2e-welcome-fetched", welcome.clone())
-                .expect("Welcome drop command"),
-        );
-        member.kick();
-    }
+    owner.wait_until("every member's join material arrived", |client| {
+        client
+            .core_snapshot()
+            .is_ok_and(|snapshot| !snapshot.groups.is_empty())
+    });
     let group: Group = owner.client().core_snapshot().expect("snapshot").groups[0]
         .group_id
         .as_slice()

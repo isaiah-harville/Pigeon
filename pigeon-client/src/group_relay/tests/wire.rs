@@ -58,6 +58,10 @@ fn malformed_frames_and_frames_this_client_does_not_use_are_refused() {
         json!({"type": "coordinator_candidates", "candidates": vec![candidate.clone(); 513]}),
         json!({"type": "coordinator_candidates", "candidates": [{"receipt": good(), "candidate": "not base64!", "timestamp": 1}]}),
         json!({"type": "welcome_drop", "locator": "2a", "welcome": "AQID"}),
+        json!({"type": "welcome_drop", "locator": "2a".repeat(32), "welcome": ""}),
+        json!({"type": "welcome_drop", "locator": "2a".repeat(32), "welcome": "not base64!"}),
+        json!({"type": "welcome_missing", "locator": "zz".repeat(32)}),
+        json!({"type": "welcome_deposited", "locator": "2a".repeat(33)}),
         json!({"type": "something_new"}),
         json!(["not", "an", "object"]),
     ] {

@@ -98,6 +98,14 @@ pub enum ClientFrame {
     CoordinatorFetch {
         after_sequence: u64,
     },
+    DepositWelcome {
+        locator: String,
+        welcome: String,
+        readers: u32,
+    },
+    FetchWelcome {
+        locator: String,
+    },
 }
 
 impl ClientFrame {
@@ -149,6 +157,20 @@ impl ClientFrame {
         Self::CoordinatorSubmit {
             claimed_base_epoch,
             candidate: B64.encode(candidate),
+        }
+    }
+
+    pub fn deposit_welcome(locator: &[u8; 32], welcome: &[u8], readers: u32) -> Self {
+        Self::DepositWelcome {
+            locator: hex::encode(locator),
+            welcome: B64.encode(welcome),
+            readers,
+        }
+    }
+
+    pub fn fetch_welcome(locator: &[u8; 32]) -> Self {
+        Self::FetchWelcome {
+            locator: hex::encode(locator),
         }
     }
 
@@ -239,6 +261,20 @@ pub enum ServerFrame {
         #[serde(deserialize_with = "candidates")]
         candidates: Vec<Candidate>,
     },
+    WelcomeDeposited {
+        #[serde(deserialize_with = "locator")]
+        locator: [u8; 32],
+    },
+    WelcomeDrop {
+        #[serde(deserialize_with = "locator")]
+        locator: [u8; 32],
+        #[serde(deserialize_with = "welcome")]
+        welcome: Vec<u8>,
+    },
+    WelcomeMissing {
+        #[serde(deserialize_with = "locator")]
+        locator: [u8; 32],
+    },
 }
 
 impl ServerFrame {
@@ -257,6 +293,9 @@ impl ServerFrame {
             Self::CoordinatorKey { .. } => "coordinator_key",
             Self::CoordinatorReceipt { .. } => "coordinator_receipt",
             Self::CoordinatorCandidates { .. } => "coordinator_candidates",
+            Self::WelcomeDeposited { .. } => "welcome_deposited",
+            Self::WelcomeDrop { .. } => "welcome_drop",
+            Self::WelcomeMissing { .. } => "welcome_missing",
         }
     }
 }
@@ -280,6 +319,23 @@ fn nonce<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Erro
         .ok()
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or_else(|| serde::de::Error::custom("nonce must be 32 base64 bytes"))
+}
+
+fn locator<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Error> {
+    let text = String::deserialize(deserializer)?;
+    hex::decode(text)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| serde::de::Error::custom("locator must be 32 hex bytes"))
+}
+
+fn welcome<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+    let welcome = base64(deserializer)?;
+    if welcome.is_empty() {
+        Err(serde::de::Error::custom("welcome drop is empty"))
+    } else {
+        Ok(welcome)
+    }
 }
 
 fn difficulty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {

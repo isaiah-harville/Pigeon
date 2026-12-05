@@ -371,3 +371,51 @@ fn handshake_frames_after_authentication_are_ignored() {
         assert_eq!(connection.on_frame(frame), Ok(Step::Nothing));
     }
 }
+
+fn deposit(item: &str, locator: u8) -> Effect {
+    Effect {
+        id: item.into(),
+        action: EffectAction::DepositWelcome {
+            locator: [locator; 32],
+            welcome: vec![1, 2, 3],
+            readers: 13,
+        },
+    }
+}
+
+#[test]
+fn a_welcome_deposit_is_delivered_when_the_relay_confirms_its_locator() {
+    let mut connection = connected(vec![deposit("w", 7)]);
+    assert_eq!(connection.next(), Some(Operation::Effect(deposit("w", 7))));
+    let step = connection
+        .on_frame(ServerFrame::WelcomeDeposited { locator: [7; 32] })
+        .unwrap();
+    assert_eq!(step, Step::Delivered(deposit("w", 7)));
+}
+
+#[test]
+fn a_confirmation_for_another_locator_leaves_the_deposit_to_send_again() {
+    let mut connection = connected(vec![deposit("w", 7)]);
+    connection.next();
+    assert!(connection
+        .on_frame(ServerFrame::WelcomeDeposited { locator: [8; 32] })
+        .is_err());
+    connection.disconnected();
+    connection.connected();
+    assert_eq!(connection.next(), Some(Operation::Effect(deposit("w", 7))));
+}
+
+#[test]
+fn a_fetched_drop_on_an_authenticated_connection_is_unexpected() {
+    let mut connection = connected(Vec::new());
+    connection.next();
+    for frame in [
+        ServerFrame::WelcomeDrop {
+            locator: [7; 32],
+            welcome: vec![1],
+        },
+        ServerFrame::WelcomeMissing { locator: [7; 32] },
+    ] {
+        assert!(connection.on_frame(frame).is_err());
+    }
+}

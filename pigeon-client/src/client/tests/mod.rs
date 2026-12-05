@@ -12,6 +12,7 @@ use crate::vault::{STORES, TEST_COST};
 mod coordinator;
 mod requests;
 mod trust;
+mod welcome;
 
 fn client(dir: &Path, name: &str, relay: &str) -> Client {
     let vault = Vault::create(dir, "pw", TEST_COST).unwrap();

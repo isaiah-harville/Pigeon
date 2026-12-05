@@ -7,6 +7,7 @@ use pigeon_core::wire_proto as proto;
 
 use super::super::plan::{endpoint, plan, Control, EffectAction, Opening, Pending, Plan, View};
 use super::super::wire::ClientFrame;
+use super::super::Fetch;
 use super::*;
 
 fn open(targets: &[Target]) -> HashMap<[u8; 32], Target> {
@@ -178,7 +179,7 @@ fn a_registration_for_the_groups_own_coordination_id_goes_to_its_connection() {
 }
 
 #[test]
-fn every_group_relay_item_but_welcome_deposits_and_unframed_controls_is_queued_in_core_order() {
+fn every_group_relay_item_but_unframed_controls_is_queued_in_core_order() {
     let control = |kind: proto::GroupRelayControlKind| proto::GroupRelayControl {
         version: 2,
         coordination_id: vec![11; 32],
@@ -229,7 +230,7 @@ fn every_group_relay_item_but_welcome_deposits_and_unframed_controls_is_queued_i
     let plan = plan(&view, &HashMap::new());
     assert_eq!(
         effect_ids(&plan, 11),
-        ["a", "submit", "replace", "revoke", "b"]
+        ["a", "submit", "deposit", "replace", "revoke", "b"]
     );
     assert_eq!(
         plan.effects[&[11; 32]][1].action,
@@ -239,7 +240,15 @@ fn every_group_relay_item_but_welcome_deposits_and_unframed_controls_is_queued_i
         }
     );
     assert_eq!(
-        plan.effects[&[11; 32]][3].action,
+        plan.effects[&[11; 32]][2].action,
+        EffectAction::DepositWelcome {
+            locator: [2; 32],
+            welcome: vec![1],
+            readers: 1,
+        }
+    );
+    assert_eq!(
+        plan.effects[&[11; 32]][4].action,
         EffectAction::Control(Control::Revoke {
             expected_generation: 3
         })
@@ -247,7 +256,7 @@ fn every_group_relay_item_but_welcome_deposits_and_unframed_controls_is_queued_i
 }
 
 #[test]
-fn a_welcome_deposit_alone_keeps_a_connection_open_without_being_queued() {
+fn a_welcome_deposit_alone_keeps_a_connection_open_and_is_queued() {
     let view = View {
         groups: Vec::new(),
         pending: vec![Pending::of(
@@ -263,7 +272,7 @@ fn a_welcome_deposit_alone_keeps_a_connection_open_without_being_queued() {
     };
     let plan = plan(&view, &open(&[target(1, 11, 1, 1)]));
     assert!(plan.close.is_empty());
-    assert_eq!(effect_ids(&plan, 11), Vec::<&str>::new());
+    assert_eq!(effect_ids(&plan, 11), ["deposit"]);
 }
 
 #[test]
@@ -296,7 +305,16 @@ fn items_for_other_transports_are_not_group_relay_items() {
         relay_url: RELAY.into(),
         locator: [1; 32],
     };
-    assert_eq!(Pending::of("fetch".into(), fetch), None);
+    assert_eq!(Pending::of("fetch".into(), fetch.clone()), None);
+    assert_eq!(
+        Fetch::of("fetch".into(), &fetch),
+        Some(Fetch {
+            item_id: "fetch".into(),
+            relay_url: RELAY.into(),
+            endpoint: "wss://relay.example/group/ws".into(),
+            locator: [1; 32],
+        })
+    );
 }
 
 #[test]

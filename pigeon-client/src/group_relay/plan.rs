@@ -98,6 +98,12 @@ pub enum EffectAction {
     /// The core is missing coordinator receipts: fetch them after the
     /// connection's coordinator sequence.
     FetchCoordinator,
+    /// A Welcome stored once for `readers` new members (ADR 0005).
+    DepositWelcome {
+        locator: [u8; 32],
+        welcome: Vec<u8>,
+        readers: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +167,11 @@ impl EffectAction {
             Self::FetchCoordinator => ClientFrame::CoordinatorFetch {
                 after_sequence: coordinator_sequence,
             },
+            Self::DepositWelcome {
+                locator,
+                welcome,
+                readers,
+            } => ClientFrame::deposit_welcome(locator, welcome, *readers),
         }
     }
 }
@@ -204,8 +215,7 @@ impl Pending {
         })
     }
 
-    /// The effect this connection delivers for the item. Welcome deposits
-    /// keep their group's connection open but are not sent yet.
+    /// The effect this connection delivers for the item.
     fn effect(&self) -> Option<Effect> {
         let action = match &self.action {
             Action::GroupAppend { ciphertext, .. } => EffectAction::Append(ciphertext.clone()),
@@ -222,6 +232,16 @@ impl Pending {
                 candidate: candidate.clone(),
             },
             Action::CoordinatorFetch { .. } => EffectAction::FetchCoordinator,
+            Action::WelcomeDeposit {
+                locator,
+                welcome,
+                readers,
+                ..
+            } => EffectAction::DepositWelcome {
+                locator: *locator,
+                welcome: welcome.clone(),
+                readers: *readers,
+            },
             _ => return None,
         };
         Some(Effect {

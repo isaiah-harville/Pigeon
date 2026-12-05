@@ -21,9 +21,9 @@
 //! * **Order:** commit candidates go to the relay coordinator, and its
 //!   signed receipts, for this device's submissions and fetched for everyone
 //!   else's, go to the core, which verifies them ([`coordinator`]).
-//!
-//! Welcome drop items keep a group's connection open but are not sent here
-//! yet.
+//! * **Welcome drops (ADR 0005):** an admin deposits a Welcome on its
+//!   group's authenticated connection; a new member fetches it by locator on
+//!   a short-lived unauthenticated socket ([`welcome`]).
 
 mod admission;
 mod connection;
@@ -32,6 +32,7 @@ pub(crate) mod plan;
 mod session;
 #[cfg(test)]
 mod tests;
+mod welcome;
 pub mod wire;
 
 use std::collections::HashMap;
@@ -47,6 +48,8 @@ use crate::relay::{Update, OUTBOX_SWEEP};
 use connection::Connection;
 pub use coordinator::coordinator_key;
 use plan::{Effect, Target};
+use welcome::WelcomeFetches;
+pub(crate) use welcome::{Fetch, Settled};
 
 /// What a reconcile sends a running connection: the group's target when the
 /// connection was kept, and every effect the core holds for it.
@@ -88,6 +91,7 @@ impl Shared {
 pub(crate) struct GroupRelays {
     shared: Shared,
     connections: Arc<Mutex<HashMap<[u8; 32], Handle>>>,
+    welcomes: WelcomeFetches,
 }
 
 impl GroupRelays {
@@ -97,14 +101,16 @@ impl GroupRelays {
         tls: Arc<ClientConfig>,
         outbox: Arc<Notify>,
     ) -> Self {
+        let shared = Shared {
+            client,
+            updates,
+            tls,
+            changed: Arc::new(Notify::new()),
+            outbox,
+        };
         Self {
-            shared: Shared {
-                client,
-                updates,
-                tls,
-                changed: Arc::new(Notify::new()),
-                outbox,
-            },
+            welcomes: WelcomeFetches::new(shared.clone()),
+            shared,
             connections: Arc::default(),
         }
     }
@@ -126,14 +132,15 @@ impl GroupRelays {
     }
 
     fn reconcile(&self) {
-        let view = match self.shared.client.lock().unwrap().group_relay_view() {
-            Ok(view) => view,
+        let (view, fetches) = match self.shared.client.lock().unwrap().group_relay_work() {
+            Ok(work) => work,
             Err(error) => {
                 self.shared
                     .status(format!("group relays unavailable: {error}"));
                 return;
             }
         };
+        self.welcomes.reconcile(fetches);
         let mut connections = self.connections.lock().unwrap();
         let open: HashMap<_, _> = connections
             .iter()
