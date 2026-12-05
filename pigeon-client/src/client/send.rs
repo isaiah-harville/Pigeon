@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::collections::HashMap;
-
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use pigeon_core::{ClientCommand, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
-use crate::{card, route};
+use crate::route;
 
 impl Client {
     /// Queues a text and returns its message id, which `Sent` and
@@ -55,11 +53,11 @@ impl Client {
     }
 
     /// Everything the core still wants deposited on a relay mailbox, as
-    /// [`route::route`] decides, that no relay has stored yet. Re-derived
-    /// from the durable snapshot each time, so a crash or a lost receipt
-    /// simply means the item is deposited again (the recipient deduplicates).
-    /// This client has no nearby links, so an item routed only to them stays
-    /// pending.
+    /// [`route::pairwise_deliveries`] decides, that no relay has stored yet.
+    /// Re-derived from the durable snapshot each time, so a crash or a lost
+    /// receipt simply means the item is deposited again (the recipient
+    /// deduplicates). This client has no nearby links, so an item with no
+    /// relay stays pending.
     ///
     /// An item for a contact whose card lists several relays yields one
     /// deposit per relay, as the app sends it, so one relay being down does
@@ -67,88 +65,47 @@ impl Client {
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
         let me = self.mailbox_address().to_vec();
         let snapshot = self.snapshot()?;
-        let advertised = self.advertised_relays(&snapshot);
-        Ok(snapshot
+        let contacts: Vec<_> = snapshot
+            .pairwise_contacts
+            .iter()
+            .map(|state| route::PairwiseContact {
+                mailbox_address: state.mailbox_address.clone(),
+                opened: !state.identity.is_empty(),
+                card_relays: MemberId::from_bytes(&state.member_id)
+                    .ok()
+                    .and_then(|member| self.find_by_member(&member))
+                    .map(|contact| contact.relays.clone())
+                    .unwrap_or_default(),
+            })
+            .collect();
+        let pending: Vec<_> = snapshot
             .pending_outbound
             .into_iter()
             .filter(|item| !self.is_stored(&item.item_id))
-            .flat_map(|item| {
-                let Ok(route::Action::Pairwise(pairwise)) = route::route(&item) else {
-                    return Vec::new();
-                };
-                let Some(routed) = pairwise.links.relay_url() else {
-                    return Vec::new();
-                };
-                let relays = match advertised.get(&pairwise.recipient) {
-                    Some(relays) if !relays.is_empty() => relays.clone(),
-                    _ => vec![routed.to_owned()],
-                };
+            .collect();
+        Ok(route::pairwise_deliveries(&pending, &contacts)
+            .into_iter()
+            .flat_map(|delivery| {
+                let recipient = delivery.pairwise.recipient;
                 let envelope = SessionEnvelope::new(
                     EnvelopeType::Pairwise,
                     me.clone(),
-                    pairwise.recipient.to_vec(),
-                    pairwise.payload,
+                    recipient.to_vec(),
+                    delivery.pairwise.payload,
                 );
                 // One hop: an addressed relay delivery must not be re-flooded
                 // onto the recipient's nearby links.
                 let packet = MeshPacket::new(MeshPacket::random_id(), 1, envelope.encode());
                 let frame = B64.encode(packet.encode());
-                relays
-                    .into_iter()
-                    .map(|relay_url| Deposit {
-                        item_id: item.item_id.clone(),
-                        relay_url,
-                        recipient: pairwise.recipient,
-                        frame: frame.clone(),
-                    })
-                    .collect()
+                let item_id = delivery.item_id;
+                delivery.relays.into_iter().map(move |relay_url| Deposit {
+                    item_id: item_id.clone(),
+                    relay_url,
+                    recipient,
+                    frame: frame.clone(),
+                })
             })
             .collect())
-    }
-
-    /// The relays on each contact's latest card, keyed by the mailbox the
-    /// core delivers that contact's chat objects to. Before the chat opens
-    /// that is the mailbox address on the card, which nothing has
-    /// authenticated yet; a card that claims a mailbox another contact's
-    /// root key owns, or that a second unopened card also claims, is left
-    /// out, so its items keep the relay the core named.
-    fn advertised_relays(
-        &self,
-        snapshot: &proto::ClientSnapshot,
-    ) -> HashMap<[u8; 32], Vec<String>> {
-        let mut authenticated = HashMap::new();
-        let mut claimed: HashMap<[u8; 32], Option<Vec<String>>> = HashMap::new();
-        for state in &snapshot.pairwise_contacts {
-            let Ok(address) = <[u8; 32]>::try_from(state.mailbox_address.as_slice()) else {
-                continue;
-            };
-            let Some(contact) = MemberId::from_bytes(&state.member_id)
-                .ok()
-                .and_then(|member| self.find_by_member(&member))
-            else {
-                continue;
-            };
-            let relays: Vec<String> = contact
-                .relays
-                .iter()
-                .filter(|url| card::is_valid_relay_url(url))
-                .cloned()
-                .collect();
-            if state.identity.is_empty() {
-                claimed
-                    .entry(address)
-                    .and_modify(|entry| *entry = None)
-                    .or_insert(Some(relays));
-            } else {
-                authenticated.insert(address, relays);
-            }
-        }
-        for (address, relays) in claimed {
-            if let Some(relays) = relays {
-                authenticated.entry(address).or_insert(relays);
-            }
-        }
-        authenticated
     }
 
     /// Records the relay's durable-storage receipt for an outbound item. The

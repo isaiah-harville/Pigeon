@@ -124,7 +124,7 @@ fn a_chat_message_goes_to_the_relay_mailbox_only() {
             recipient: ID,
             payload: chat_message(),
             links: PairwiseLinks::Relay {
-                relay_url: RELAY.into()
+                relay_url: Some(RELAY.into())
             },
         }))
     );
@@ -136,7 +136,7 @@ fn a_key_package_or_welcome_also_goes_nearby_when_reachable() {
         assert_eq!(
             links(&item(Kind::Pairwise, &ID, payload)),
             PairwiseLinks::RelayAndNearbyIfReachable {
-                relay_url: RELAY.into()
+                relay_url: Some(RELAY.into())
             }
         );
     }
@@ -157,11 +157,14 @@ fn local_only_wins_over_a_valid_relay_and_a_chat_opener() {
 fn a_chat_opener_with_an_unusable_relay_still_goes_nearby() {
     let mut opener = item(Kind::Pairwise, &ID, chat_welcome());
     opener.relay_url = "https://relay.example/ws".into();
-    assert_eq!(links(&opener), PairwiseLinks::NearbyIfReachable);
+    assert_eq!(
+        links(&opener),
+        PairwiseLinks::RelayAndNearbyIfReachable { relay_url: None }
+    );
 }
 
 #[test]
-fn a_chat_message_with_an_unusable_relay_is_unroutable() {
+fn a_chat_message_with_an_unusable_relay_still_routes_without_the_core_relay() {
     for url in [
         "",
         "https://relay.example/ws",
@@ -171,7 +174,11 @@ fn a_chat_message_with_an_unusable_relay_is_unroutable() {
     ] {
         let mut message = item(Kind::Pairwise, &ID, chat_message());
         message.relay_url = url.into();
-        assert_eq!(route(&message), Err(Unroutable::RelayUrl), "{url}");
+        assert_eq!(
+            links(&message),
+            PairwiseLinks::Relay { relay_url: None },
+            "{url}"
+        );
     }
 }
 
@@ -182,7 +189,7 @@ fn plain_ws_relays_serve_pairwise_mail() {
     assert_eq!(
         links(&message),
         PairwiseLinks::Relay {
-            relay_url: "ws://127.0.0.1:8080/ws".into()
+            relay_url: Some("ws://127.0.0.1:8080/ws".into())
         }
     );
 }
@@ -192,7 +199,7 @@ fn a_payload_that_is_not_an_envelope_routes_as_a_plain_message() {
     assert_eq!(
         links(&item(Kind::Pairwise, &ID, vec![0xFF, 0xFF])),
         PairwiseLinks::Relay {
-            relay_url: RELAY.into()
+            relay_url: Some(RELAY.into())
         }
     );
 }

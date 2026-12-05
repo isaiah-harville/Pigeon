@@ -63,9 +63,8 @@ pub enum OutboundRoute {
 /// Mirrors [`pigeon_client::route::PairwiseLinks`].
 #[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum RoutedPairwiseLinks {
-    Relay { relay_url: String },
-    RelayAndNearbyIfReachable { relay_url: String },
-    NearbyIfReachable,
+    Relay { relay_url: Option<String> },
+    RelayAndNearbyIfReachable { relay_url: Option<String> },
     NearbyOnly,
 }
 
@@ -196,7 +195,6 @@ impl From<Action> for OutboundRoute {
                     PairwiseLinks::RelayAndNearbyIfReachable { relay_url } => {
                         RoutedPairwiseLinks::RelayAndNearbyIfReachable { relay_url }
                     }
-                    PairwiseLinks::NearbyIfReachable => RoutedPairwiseLinks::NearbyIfReachable,
                     PairwiseLinks::NearbyOnly => RoutedPairwiseLinks::NearbyOnly,
                 },
             },
