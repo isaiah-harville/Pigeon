@@ -188,6 +188,8 @@ impl Vault {
 
     /// Reads and authenticates `<label>.sealed`; `None` if it does not exist.
     pub fn load(&self, label: &str) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
+        #[cfg(test)]
+        LOADS.with(|count| count.set(count.get() + 1));
         let bytes = match fs::read(self.path(label)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -311,6 +313,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
 thread_local! {
     /// Sealed writes made on this thread, for tests that bound them.
     pub(crate) static STORES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Sealed reads made on this thread, for tests that bound them.
+    pub(crate) static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

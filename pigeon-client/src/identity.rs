@@ -156,11 +156,20 @@ impl SecureIdentity for CliIdentity {
 /// vault. `replace` returns only after the new generation is durable.
 pub struct SealedCheckpointStore {
     vault: Arc<Vault>,
+    /// The generation this store last wrote. The vault's lock and the one
+    /// `Client` that owns this store make it the checkpoint's only writer, so
+    /// `replace` checks its expected generation against this instead of
+    /// unsealing the whole previous checkpoint. Any failure clears it, and
+    /// the next `replace` reads the vault again.
+    written: Option<u64>,
 }
 
 impl SealedCheckpointStore {
     pub fn new(vault: Arc<Vault>) -> Self {
-        Self { vault }
+        Self {
+            vault,
+            written: None,
+        }
     }
 
     fn read(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
@@ -198,7 +207,10 @@ impl StateStore for SealedCheckpointStore {
         expected_generation: u64,
         next: SealedCheckpoint,
     ) -> Result<(), StorageError> {
-        let current = self.read()?.map_or(0, |checkpoint| checkpoint.generation);
+        let current = match self.written.take() {
+            Some(generation) => generation,
+            None => self.read()?.map_or(0, |checkpoint| checkpoint.generation),
+        };
         if current != expected_generation {
             return Err(StorageError::Conflict);
         }
@@ -208,7 +220,9 @@ impl StateStore for SealedCheckpointStore {
         plain.extend_from_slice(&next.bytes);
         self.vault
             .store(CHECKPOINT_LABEL, &plain)
-            .map_err(|_| StorageError::Unavailable)
+            .map_err(|_| StorageError::Unavailable)?;
+        self.written = Some(next.generation);
+        Ok(())
     }
 }
 
@@ -288,5 +302,62 @@ mod tests {
         store.replace(0, checkpoint.clone()).unwrap();
         assert_eq!(store.load().unwrap().unwrap().generation, 1);
         assert_eq!(store.replace(0, checkpoint), Err(StorageError::Conflict));
+    }
+
+    fn checkpoint(generation: u64) -> SealedCheckpoint {
+        let bytes = format!("state {generation}").into_bytes();
+        SealedCheckpoint {
+            generation,
+            sha256: Sha256::digest(&bytes).into(),
+            bytes,
+        }
+    }
+
+    #[test]
+    fn successive_commits_do_not_unseal_the_previous_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Arc::new(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
+        let mut store = SealedCheckpointStore::new(vault);
+        store.replace(0, checkpoint(1)).unwrap();
+
+        let before = crate::vault::LOADS.with(|count| count.get());
+        for generation in 2..=10 {
+            store
+                .replace(generation - 1, checkpoint(generation))
+                .unwrap();
+        }
+
+        assert_eq!(crate::vault::LOADS.with(|count| count.get()), before);
+        assert_eq!(store.load().unwrap().unwrap(), checkpoint(10));
+    }
+
+    #[test]
+    fn a_stale_generation_is_refused_without_rereading_and_after_a_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Arc::new(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
+        let mut store = SealedCheckpointStore::new(vault);
+        store.replace(0, checkpoint(1)).unwrap();
+        store.replace(1, checkpoint(2)).unwrap();
+
+        assert_eq!(store.replace(1, checkpoint(2)), Err(StorageError::Conflict));
+        assert_eq!(store.replace(1, checkpoint(2)), Err(StorageError::Conflict));
+        store.replace(2, checkpoint(3)).unwrap();
+        assert_eq!(store.load().unwrap().unwrap(), checkpoint(3));
+    }
+
+    #[test]
+    fn a_reopened_store_reads_the_generation_from_the_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let vault = Arc::new(Vault::create(dir.path(), "pw", TEST_COST).unwrap());
+            let mut store = SealedCheckpointStore::new(vault);
+            store.replace(0, checkpoint(1)).unwrap();
+            store.replace(1, checkpoint(2)).unwrap();
+        }
+        let vault = Arc::new(Vault::open(dir.path(), "pw").unwrap());
+        let mut store = SealedCheckpointStore::new(vault);
+
+        assert_eq!(store.replace(0, checkpoint(1)), Err(StorageError::Conflict));
+        store.replace(2, checkpoint(3)).unwrap();
     }
 }
