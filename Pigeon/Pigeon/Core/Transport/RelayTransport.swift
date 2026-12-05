@@ -49,6 +49,11 @@ final class RelayTransport: Transport {
   @ObservationIgnored let pushStore: PushRegistrationStore
 
   var myRelays: [URL] = []
+  /// Relays this device dropped that may still hold mail. They are read, but
+  /// not advertised and not registered for push.
+  private(set) var drainingRelays: [URL] = []
+  /// Asked when a dropped relay looks empty; true stops reading it.
+  var onDrained: ((URL) -> Bool)?
 
   private let urlSession = URLSession(configuration: .default)
   var connections: [URL: Connection] = [:]
@@ -70,6 +75,10 @@ final class RelayTransport: Transport {
     var socket: URLSessionWebSocketTask?
     var task: Task<Void, Never>?
     var ready = false
+    var lastEnvelope = ContinuousClock.now
+    /// Envelopes this subscription received but did not acknowledge, which
+    /// the relay still holds.
+    var unacknowledged = 0
     /// Tokens whose `unregister_push` this socket sent and the relay has not
     /// yet answered. The relay answers frames in order.
     var unansweredPushRemovals: [String] = []
@@ -94,14 +103,18 @@ final class RelayTransport: Transport {
 
   deinit { pathMonitor.cancel() }
 
-  func reconfigure(_ myRelays: [URL]) {
+  /// Reads `myRelays` and the dropped relays in `draining`, and keeps
+  /// publish-only connections to contacts' relays.
+  func reconfigure(_ myRelays: [URL], draining: [URL]) {
     self.myRelays = myRelays
+    drainingRelays = draining.filter { !myRelays.contains($0) }
     guard isEnabled else {
       refreshLinkState()
       return
     }
+    let reading = myRelays + drainingRelays
     let contactRelays = myRelays.isEmpty ? [] : recipients().flatMap { relaysForRecipient($0) }
-    let wanted = Self.wantedConnections(myRelays: myRelays, contactRelays: contactRelays)
+    let wanted = Self.wantedConnections(myRelays: reading, contactRelays: contactRelays)
     let previousIncompatible = incompatibleRelayURLs
     incompatibleRelayURLs = Self.retainedIncompatibleRelays(
       current: incompatibleRelayURLs, wanted: wanted)
@@ -112,7 +125,7 @@ final class RelayTransport: Transport {
       connections[url] = nil
     }
     for url in wanted {
-      let shouldAuth = myRelays.contains(url)
+      let shouldAuth = reading.contains(url)
       let retryCompatibility = incompatibleRelayURLs.contains(url)
       if let existing = connections[url] {
         if existing.authenticate == shouldAuth && !retryCompatibility { continue }
@@ -133,20 +146,19 @@ final class RelayTransport: Transport {
   func refreshConnections() {
     guard isEnabled else { return }
     guard !connections.isEmpty || !myRelays.isEmpty else { return }
-    let configuredRelays = myRelays
     for connection in connections.values {
       connection.task?.cancel()
       connection.socket?.cancel(with: .goingAway, reason: nil)
     }
     connections.removeAll()
-    reconfigure(configuredRelays)
+    reconfigure(myRelays, draining: drainingRelays)
   }
 
   func setEnabled(_ enabled: Bool) {
     guard isEnabled != enabled else { return }
     isEnabled = enabled
     if enabled {
-      reconfigure(myRelays)
+      reconfigure(myRelays, draining: drainingRelays)
     } else {
       for connection in connections.values {
         connection.task?.cancel()
@@ -209,12 +221,14 @@ extension RelayTransport {
 
     let heartbeat = Task { [weak self] in await self?.keepAlive(socket) }
     defer { heartbeat.cancel() }
+    let drainWatch = startDrainWatch(url, connection)
+    defer { drainWatch?.cancel() }
 
     while !Task.isCancelled {
       let message = try await receive(socket)
       switch Self.classifyInbound(message) {
       case .envelope(let envelope):
-        consume(envelope, from: url, over: socket)
+        consume(envelope, from: url, over: connection, socket: socket)
       case .published(let requestID):
         confirmDeposit(requestID: requestID)
       case .error(_, let requestID):
@@ -241,13 +255,17 @@ extension RelayTransport {
   }
 
   private func consume(
-    _ envelope: InboundFrame.Envelope, from url: URL, over socket: URLSessionWebSocketTask
+    _ envelope: InboundFrame.Envelope, from url: URL, over connection: Connection,
+    socket: URLSessionWebSocketTask
   ) {
     let disposition =
       onMessage?(envelope.ciphertext, "relay:\(host(url))") ?? .retryAfterRestart
+    connection.lastEnvelope = .now
     // Delete only after the session layer confirms both message and ratchet are durable.
     if Self.shouldAcknowledge(disposition) {
       send(socket, MailboxProtocol.ackFrame(id: envelope.id))
+    } else {
+      connection.unacknowledged += 1
     }
   }
 

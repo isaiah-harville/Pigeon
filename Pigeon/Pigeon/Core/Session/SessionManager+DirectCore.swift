@@ -156,7 +156,7 @@ extension SessionManager {
   }
 
   private func absorbDirectAcknowledgement(_ messageID: String, from contact: Contact) throws {
-    guard let id = UUID(uuidString: messageID) else { return }
+    guard !noteCardUpdateDelivered(messageID), let id = UUID(uuidString: messageID) else { return }
     conversationStore.setDelivery(.delivered, messageID: id, contactID: contact.id)
     guard persist() else { throw PlatformError.Unavailable }
   }

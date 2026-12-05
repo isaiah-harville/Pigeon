@@ -4,19 +4,52 @@ import PigeonFFI
 extension SessionManager {
   /// Sends this device's card to every contact inside their chat, so they
   /// deliver to the relays it reads now. MLS authenticates the sender, and the
-  /// core refuses a card that does not name this device.
+  /// core refuses a card that does not name this device. Dropped relays then
+  /// wait for every update's receipt; if one could not be sent, nothing says
+  /// who may still deposit on them, and they are read for their lifetime.
   func announceRelayMove() {
     guard let card = myCard else { return }
     let issuedAt = UInt64(Date().timeIntervalSince1970 * 1_000)
+    var sent: Set<String> = []
+    var complete = true
     for contact in contacts where contact.requestState == .none {
+      let id = UUID()
       do {
         try sendDirectCoreApplication(
           .contactCardUpdate(card: card.card.encoded, issuedAtMilliseconds: issuedAt),
-          id: UUID(), to: contact)
+          id: id, to: contact)
+        sent.insert(id.uuidString)
       } catch {
         note(.persistenceFailed)
+        complete = false
       }
     }
+    var dropped = RelaySettings.droppedRelays
+    guard complete, !dropped.relays.isEmpty else { return }
+    dropped.announced(sent)
+    RelaySettings.droppedRelays = dropped
+  }
+
+  /// The dropped relays still worth reading.
+  var drainingRelayURLs: [URL] { RelaySettings.droppedRelays.reading(now: Date()) }
+
+  /// Notes a delivery receipt. Returns whether it was for a card update,
+  /// which has no message in any chat.
+  func noteCardUpdateDelivered(_ messageID: String) -> Bool {
+    var dropped = RelaySettings.droppedRelays
+    guard dropped.delivered(messageID) else { return false }
+    RelaySettings.droppedRelays = dropped
+    return true
+  }
+
+  /// A dropped relay had nothing left for this mailbox. Returns whether to
+  /// stop reading it.
+  func relayDrained(_ url: URL) -> Bool {
+    var dropped = RelaySettings.droppedRelays
+    guard dropped.drained(url, now: Date()) else { return false }
+    RelaySettings.droppedRelays = dropped
+    publishSpoolConfiguration()
+    return true
   }
 
   /// Applies a contact's newer card the way re-adding it would: only where to

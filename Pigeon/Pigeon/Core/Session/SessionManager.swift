@@ -116,7 +116,9 @@ final class SessionManager {
         self?.relayURLs = RelayTransport.advertisedRelays(
           configured: RelaySettings.urls(), excluding: incompatible)
       }
-      relay.reconfigure(RelaySettings.urls())
+      relay.onDrained = { [weak self] url in self?.relayDrained(url) ?? false }
+      relay.reconfigure(
+        RelaySettings.urls(), draining: RelaySettings.droppedRelays.reading(now: Date()))
     }
     self.mesh.onMessage = { [weak self] data, channel in
       self?.handleInbound(data, channel: channel) ?? .retryAfterRestart
@@ -177,7 +179,7 @@ final class SessionManager {
   }
 
   func refreshRelay() {
-    relay?.reconfigure(RelaySettings.urls())
+    relay?.reconfigure(RelaySettings.urls(), draining: drainingRelayURLs)
     publishSpoolConfiguration()
   }
 

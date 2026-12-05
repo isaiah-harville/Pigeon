@@ -22,7 +22,7 @@ final class PushRegistrationTests: XCTestCase {
 
   private func launchRelay() -> RelayTransport {
     let relay = RelayTransport(mailbox: nil, enabled: false, pushStore: store)
-    relay.reconfigure([official, backup])
+    relay.reconfigure([official, backup], draining: [])
     return relay
   }
 

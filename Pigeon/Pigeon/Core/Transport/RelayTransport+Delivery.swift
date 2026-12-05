@@ -96,16 +96,20 @@ extension RelayTransport {
     guard old != token else { return }
     pushRegistrations.replace(current: token, relays: myRelays)
     pushStore.save(pushRegistrations)
-    for connection in connections.values where connection.authenticate && connection.ready {
+    for (url, connection) in connections where connection.authenticate && connection.ready {
       guard let socket = connection.socket else { continue }
       if let old { requestPushRemoval(of: old, over: connection, socket: socket) }
-      if let token { send(socket, MailboxProtocol.registerPushFrame(token: token)) }
+      if let token, myRelays.contains(url) {
+        send(socket, MailboxProtocol.registerPushFrame(token: token))
+      }
     }
   }
 
+  /// A dropped relay that is only being drained gets no push registration.
   func syncPushRegistration(
     over connection: Connection, socket: URLSessionWebSocketTask, relay: URL
   ) {
+    guard myRelays.contains(relay) else { return }
     for token in pushRegistrations.removals(pendingAt: relay) {
       requestPushRemoval(of: token, over: connection, socket: socket)
     }

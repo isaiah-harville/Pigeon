@@ -126,6 +126,9 @@ extension SessionManager {
     transport.onEffectDelivered = { [weak self] itemID in
       self?.acknowledgeCoreOutbound(itemID) ?? false
     }
+    transport.cardRelays = { [weak self] memberID in
+      self?.contacts.first { $0.id == memberID }?.relayURLs ?? []
+    }
     return transport
   }
 

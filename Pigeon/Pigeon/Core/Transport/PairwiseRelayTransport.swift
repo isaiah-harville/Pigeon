@@ -20,6 +20,7 @@ struct PairwiseRelayEffect: Equatable {
 struct PairwiseRelayDeliveryQueue {
   static let window = 16
   static let maximumRefusalBackoff: Duration = .seconds(300)
+  static let settledMemory = 4 * window
 
   private struct Parked {
     let effect: PairwiseRelayEffect
@@ -29,6 +30,7 @@ struct PairwiseRelayDeliveryQueue {
   private var queued: [PairwiseRelayEffect] = []
   private var parked: [Parked] = []
   private var refusals: [String: Int] = [:]
+  private var settled: [String] = []
   private(set) var inFlight: [(effect: PairwiseRelayEffect, sentAt: ContinuousClock.Instant)] = []
 
   var isEmpty: Bool { queued.isEmpty && parked.isEmpty && inFlight.isEmpty }
@@ -39,6 +41,7 @@ struct PairwiseRelayDeliveryQueue {
     let desiredIDs = Set(desired.map(\.id))
     queued.removeAll { !desiredIDs.contains($0.id) }
     parked.removeAll { !desiredIDs.contains($0.effect.id) }
+    settle(inFlight.filter { !desiredIDs.contains($0.effect.id) })
     inFlight.removeAll { !desiredIDs.contains($0.effect.id) }
     refusals = refusals.filter { desiredIDs.contains($0.key) }
     let known = Set(queued.map(\.id))
@@ -69,13 +72,26 @@ struct PairwiseRelayDeliveryQueue {
     return inFlight.first { $0.effect.requestID == requestID }?.effect.id
   }
 
-  func hasSettled(requestID _: String) -> Bool { false }
+  /// Whether `requestID` names a deposit this queue stopped waiting on: the
+  /// core acknowledged it, often on another relay's receipt, so a late answer
+  /// for it from this relay changes nothing.
+  func hasSettled(requestID: String) -> Bool {
+    settled.contains(requestID)
+  }
 
   /// Forgets an item the core acknowledged. Acknowledging reconciles the
   /// queue, so the item may already be gone.
   mutating func confirm(id: String) {
+    settle(inFlight.filter { $0.effect.id == id })
     inFlight.removeAll { $0.effect.id == id }
     refusals[id] = nil
+  }
+
+  private mutating func settle(
+    _ deposits: [(effect: PairwiseRelayEffect, sentAt: ContinuousClock.Instant)]
+  ) {
+    settled.append(contentsOf: deposits.map(\.effect.requestID))
+    settled.removeFirst(max(0, settled.count - Self.settledMemory))
   }
 
   mutating func refuse(requestID: String, now: ContinuousClock.Instant) -> Bool {
@@ -231,15 +247,18 @@ extension PairwiseRelayTransport {
     while !Task.isCancelled {
       switch PairwiseRelayProtocol.classify(try await receive(over: socket)) {
       case .published(let requestID):
-        guard let id = connection.queue.inFlightID(requestID: requestID),
-          onEffectDelivered?(id) == true
-        else {
+        if let id = connection.queue.inFlightID(requestID: requestID) {
+          guard onEffectDelivered?(id) == true else { throw RelayError.protocolError }
+          connection.queue.confirm(id: id)
+        } else if requestID.map(connection.queue.hasSettled) != true {
           throw RelayError.protocolError
         }
-        connection.queue.confirm(id: id)
         sendNext(connection)
       case .refused(let requestID):
-        guard let requestID, connection.queue.refuse(requestID: requestID, now: .now) else {
+        guard let requestID,
+          connection.queue.refuse(requestID: requestID, now: .now)
+            || connection.queue.hasSettled(requestID: requestID)
+        else {
           throw RelayError.protocolError
         }
         sendNext(connection)
