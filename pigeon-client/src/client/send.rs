@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
+use std::collections::HashMap;
+
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use pigeon_core::{ClientCommand, MemberId};
@@ -83,6 +85,10 @@ impl Client {
             .into_iter()
             .filter(|item| !self.is_stored(&item.item_id))
             .collect();
+        let deliveries: HashMap<_, _> = pending
+            .iter()
+            .map(|item| (item.item_id.clone(), item.delivery()))
+            .collect();
         Ok(route::pairwise_deliveries(&pending, &contacts)
             .into_iter()
             .flat_map(|delivery| {
@@ -98,19 +104,22 @@ impl Client {
                 let packet = MeshPacket::new(MeshPacket::random_id(), 1, envelope.encode());
                 let frame = B64.encode(packet.encode());
                 let item_id = delivery.item_id;
+                let carried = deliveries.get(&item_id).copied().unwrap_or_default();
                 delivery.relays.into_iter().map(move |relay_url| Deposit {
                     item_id: item_id.clone(),
                     relay_url,
                     recipient,
                     frame: frame.clone(),
+                    delivery: carried,
                 })
             })
             .collect())
     }
 
-    /// Records the relay's durable-storage receipt for an outbound item. The
-    /// host learns it from a `Sent` event; the core forgets the item only
-    /// when the host acknowledges that event.
+    /// Records the relay's durable-storage receipt for an outbound item, or
+    /// that a live item was sent once or could not be. The host learns it
+    /// from a `Sent` event; the core forgets the item only when the host
+    /// acknowledges that event.
     pub fn deposit_confirmed(&mut self, item_id: &str) {
         self.mark_stored(item_id, item_id.to_owned());
     }

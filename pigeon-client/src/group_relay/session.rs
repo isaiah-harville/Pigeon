@@ -18,7 +18,7 @@ use super::admission;
 use super::connection::{Access, Connection, Resync, Step};
 use super::coordinator;
 use super::plan::{Effect, EffectAction};
-use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
+use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use super::{Reconciled, Shared};
 use crate::client::Disposition;
 use crate::relay::{
@@ -44,6 +44,7 @@ pub(super) async fn supervise(
         while let Ok(reconciled) = reconciles.try_recv() {
             connection.sync(reconciled.target, reconciled.effects);
         }
+        retire(&mut connection, &shared);
         let mut authenticated = false;
         let ended = serve(
             &mut connection,
@@ -53,6 +54,7 @@ pub(super) async fn supervise(
         )
         .await;
         connection.disconnected();
+        retire(&mut connection, &shared);
         match ended {
             Ok(End::Closed) => return,
             Ok(End::Handshake) => continue,
@@ -82,7 +84,8 @@ async fn serve(
         wire::MAX_FRAME_BYTES,
     )
     .await?;
-    hello(&mut socket).await?;
+    let protocol = hello(&mut socket).await?;
+    connection.negotiated(protocol);
     let registration = connection.take_registration();
     if let Some(effect) = &registration {
         register(&mut socket, connection, effect, shared).await?;
@@ -98,9 +101,10 @@ async fn serve(
     let mut heartbeat = heartbeat();
     let mut last_seen = Instant::now();
     loop {
-        if let Some(operation) = connection.next() {
-            let frame = operation.frame(connection.target.coordinator_sequence);
-            send(&mut socket, &frame).await?;
+        let next = connection.next();
+        retire(connection, shared);
+        if let Some(operation) = next {
+            send(&mut socket, &connection.frame(&operation)).await?;
         }
         tokio::select! {
             _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
@@ -121,23 +125,33 @@ async fn serve(
     }
 }
 
-/// Sends `hello` and requires protocol 9.
-pub(super) async fn hello(socket: &mut Socket) -> Result<(), String> {
+/// Sends `hello` and returns the protocol the relay chose, 9 or 10.
+pub(super) async fn hello(socket: &mut Socket) -> Result<u32, String> {
     send(socket, &ClientFrame::hello()).await?;
     match handshake_frame(socket).await? {
         ServerFrame::Compatible {
-            protocol_version: PROTOCOL_VERSION,
-            ..
-        } => Ok(()),
+            protocol_version, ..
+        } if (MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&protocol_version) => {
+            Ok(protocol_version)
+        }
         ServerFrame::Compatible {
             protocol_version, ..
         }
         | ServerFrame::Incompatible {
             protocol_version, ..
         } => Err(format!(
-            "group relay speaks protocol {protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
+            "group relay speaks protocol {protocol_version}, this client {MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}; one of them needs updating"
         )),
         other => Err(unexpected("compatible", &other)),
+    }
+}
+
+/// Acknowledges every live item the connection retired unsent.
+fn retire(connection: &mut Connection, shared: &Shared) {
+    for effect in connection.take_retired() {
+        if let Err(error) = delivered(shared, &effect) {
+            shared.status(error);
+        }
     }
 }
 
@@ -147,6 +161,16 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
         .map_err(|unexpected| unexpected.0)?
     {
         Step::Nothing => Ok(()),
+        Step::Signal(ciphertext) => {
+            let coordination_id = connection.target.coordination_id;
+            shared
+                .client
+                .lock()
+                .unwrap()
+                .apply_group_signal(&coordination_id, ciphertext);
+            shared.core_changed();
+            Ok(())
+        }
         Step::Apply(entries) => {
             let last = entries.last().map(|entry| entry.sequence);
             let coordination_id = connection.target.coordination_id;
@@ -336,7 +360,8 @@ pub(super) async fn send(socket: &mut Socket, frame: &ClientFrame) -> Result<(),
 }
 
 /// The next handshake frame within the handshake deadline. A `wake` is
-/// skipped: the first fetch after authentication reads everything anyway.
+/// skipped: the first fetch after authentication reads everything anyway. So
+/// is a `signal`, which can reach a session before its `ok`.
 pub(super) async fn handshake_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
     let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
     loop {
@@ -347,7 +372,7 @@ pub(super) async fn handshake_frame(socket: &mut Socket) -> Result<ServerFrame, 
             .ok_or("connection closed")?
             .map_err(|e| e.to_string())?;
         match wire::parse(&frame)? {
-            Some(ServerFrame::Wake) | None => {}
+            Some(ServerFrame::Wake | ServerFrame::Signal { .. }) | None => {}
             Some(frame) => return Ok(frame),
         }
     }

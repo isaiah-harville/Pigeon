@@ -4,11 +4,15 @@
 //! One group relay connection's state, without I/O: the queue of work, the
 //! one request in flight, and what each relay frame means for them. Ported
 //! from the app's `GroupRelayConnection` and `GroupRelayTransport.handle`.
+//!
+//! A live item (typing) is sent at most once, as a `signal` on a protocol 10
+//! session that is authenticated when it is queued. Otherwise it is retired
+//! unsent ([`Connection::take_retired`]), so it never arrives late.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use super::plan::{Effect, EffectAction, Target};
-use super::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame};
+use super::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame, PROTOCOL_VERSION};
 
 /// One request to the relay.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,11 +27,12 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// The request's frame. A coordinator fetch the core asked for reads
-    /// after `coordinator_sequence`, the group's sequence when it is sent.
-    pub fn frame(&self, coordinator_sequence: u64) -> ClientFrame {
+    /// The request's frame on a protocol 10 (`quiet_and_live`) or 9 session.
+    /// A coordinator fetch the core asked for reads after
+    /// `coordinator_sequence`, the group's sequence when it is sent.
+    pub fn frame(&self, coordinator_sequence: u64, quiet_and_live: bool) -> ClientFrame {
         match self {
-            Self::Effect(effect) => effect.action.frame(coordinator_sequence),
+            Self::Effect(effect) => effect.action.frame(coordinator_sequence, quiet_and_live),
             // The relay reads from the later of this and its stored cursor.
             Self::FetchMessages => ClientFrame::Fetch { after_cursor: 0 },
             Self::Advance(sequence) => ClientFrame::Advance {
@@ -47,9 +52,13 @@ pub enum Step {
     /// Apply these entries to the core in order, then call
     /// [`Connection::applied`].
     Apply(Vec<Entry>),
-    /// The relay stored this effect: acknowledge it to the core, or hand it
-    /// back with [`Connection::restore`] if that fails.
+    /// The relay stored this effect, or took or refused a live one:
+    /// acknowledge it to the core, or hand it back with
+    /// [`Connection::restore`] if that fails.
     Delivered(Effect),
+    /// Another session's `signal`: apply it to the core. Nothing on the
+    /// relay waits for the outcome.
+    Signal(Vec<u8>),
     /// The coordinator ordered this submission: apply the receipt with the
     /// submitted candidate to the core, then acknowledge the effect. If
     /// either fails, hand the effect back with [`Connection::restore`].
@@ -111,6 +120,11 @@ pub struct Connection {
     needs_message_fetch: bool,
     needs_coordinator_fetch: bool,
     authorization: Authorization,
+    quiet_and_live: bool,
+    /// Live items to acknowledge to the core unsent.
+    retired: Vec<Effect>,
+    /// Live items sent or retired, so a later sync does not queue them again.
+    spent: HashSet<String>,
 }
 
 impl Connection {
@@ -128,6 +142,41 @@ impl Connection {
                 required: confirms_authorization,
                 confirmed: false,
             },
+            quiet_and_live: false,
+            retired: Vec::new(),
+            spent: HashSet::new(),
+        }
+    }
+
+    /// The session's hello chose `protocol`.
+    pub fn negotiated(&mut self, protocol: u32) {
+        self.quiet_and_live = protocol >= PROTOCOL_VERSION;
+    }
+
+    /// The frame for `operation` on this session.
+    pub fn frame(&self, operation: &Operation) -> ClientFrame {
+        operation.frame(self.target.coordinator_sequence, self.quiet_and_live)
+    }
+
+    /// Live items retired unsent since the last call. Acknowledge each to the
+    /// core as delivered.
+    pub fn take_retired(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.retired)
+    }
+
+    /// Moves every queued live item to [`Connection::take_retired`].
+    fn retire_live(&mut self) {
+        let (live, kept) = std::mem::take(&mut self.queue)
+            .into_iter()
+            .partition::<VecDeque<_>, _>(
+                |operation| matches!(operation, Operation::Effect(effect) if effect.is_live()),
+            );
+        self.queue = kept;
+        for operation in live {
+            if let Operation::Effect(effect) = operation {
+                self.spent.insert(effect.id.clone());
+                self.retired.push(effect);
+            }
         }
     }
 
@@ -144,15 +193,20 @@ impl Connection {
             Operation::Effect(effect) => pending.iter().any(|item| item.id == effect.id),
             _ => true,
         });
+        self.spent
+            .retain(|id| pending.iter().any(|effect| effect.id == *id));
         let mut resync = Resync::No;
         for effect in pending {
-            if self.contains(&effect.id) {
+            if self.contains(&effect.id) || self.spent.contains(&effect.id) {
                 continue;
             }
             if self.ready && matches!(effect.action, EffectAction::Register(_)) {
                 resync = Resync::Handshake;
             }
             self.queue.push_back(Operation::Effect(effect));
+        }
+        if !self.ready {
+            self.retire_live();
         }
         resync
     }
@@ -208,12 +262,14 @@ impl Connection {
     }
 
     /// The session ended. The request in flight goes back to the front of
-    /// the queue, to be sent again on the next session.
+    /// the queue, to be sent again on the next session; live items are
+    /// retired instead.
     pub fn disconnected(&mut self) {
         self.ready = false;
         if let Some(operation) = self.awaiting.take() {
             self.queue.push_front(operation);
         }
+        self.retire_live();
     }
 
     /// The next request to send, which becomes the one in flight, or `None`
@@ -223,6 +279,9 @@ impl Connection {
     pub fn next(&mut self) -> Option<Operation> {
         if !self.ready || self.awaiting.is_some() {
             return None;
+        }
+        if !self.quiet_and_live || self.catching_up() {
+            self.retire_live();
         }
         if self.catching_up() {
             return self.next_catch_up();
@@ -240,6 +299,11 @@ impl Connection {
             }
         }
         let operation = self.queue.pop_front()?;
+        if let Operation::Effect(effect) = &operation {
+            if effect.is_live() {
+                self.spent.insert(effect.id.clone());
+            }
+        }
         self.awaiting = Some(operation.clone());
         Some(operation)
     }
@@ -278,15 +342,16 @@ impl Connection {
             ServerFrame::Appended { .. } => match self.awaiting.take() {
                 Some(Operation::Effect(
                     effect @ Effect {
-                        action: EffectAction::Append(_),
+                        action: EffectAction::Append { .. },
                         ..
                     },
-                )) => Ok(Step::Delivered(effect)),
+                )) if !effect.is_live() => Ok(Step::Delivered(effect)),
                 other => {
                     self.awaiting = other;
                     Err(self.unexpected("appended"))
                 }
             },
+            ServerFrame::Signal { ciphertext } => Ok(Step::Signal(ciphertext)),
             ServerFrame::Ok => match self.awaiting.take() {
                 Some(Operation::Effect(
                     effect @ Effect {
@@ -294,6 +359,7 @@ impl Connection {
                         ..
                     },
                 )) => Ok(Step::Delivered(effect)),
+                Some(Operation::Effect(effect)) if effect.is_live() => Ok(Step::Delivered(effect)),
                 Some(Operation::Advance(_)) => Ok(Step::Nothing),
                 other => {
                     self.awaiting = other;
@@ -343,6 +409,13 @@ impl Connection {
                     Err(self.unexpected("welcome_deposited"))
                 }
             },
+            ServerFrame::Error { .. } if matches!(&self.awaiting, Some(Operation::Effect(effect)) if effect.is_live()) =>
+            {
+                let Some(Operation::Effect(effect)) = self.awaiting.take() else {
+                    unreachable!("the guard matched a live effect");
+                };
+                Ok(Step::Delivered(effect))
+            }
             ServerFrame::Error { message } => Err(Unexpected(format!(
                 "group relay refused a request: {message}"
             ))),
@@ -389,7 +462,8 @@ impl Connection {
             Some(Operation::Advance(_)) => "an advance",
             Some(Operation::FetchCoordinator(_)) => "a coordinator fetch",
             Some(Operation::Effect(effect)) => match effect.action {
-                EffectAction::Append(_) => "an append",
+                EffectAction::Append { .. } if effect.is_live() => "a signal",
+                EffectAction::Append { .. } => "an append",
                 EffectAction::Register(_) => "a registration",
                 EffectAction::Control(_) => "a capability change",
                 EffectAction::Submit { .. } => "a coordinator submission",

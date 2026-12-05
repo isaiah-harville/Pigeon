@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Group relay protocol 9 frames, the JSON the relay speaks on `/group/ws`
-//! (`pigeon-relay/src/group/protocol.rs`). The golden files in
-//! `proto/relay/group-v9/` are the contract. Outbound frames are built from
+//! Group relay protocol 9 and 10 frames, the JSON the relay speaks on
+//! `/group/ws` (`pigeon-relay/src/group/protocol.rs`). The golden files in
+//! `proto/relay/group-v9/` and `group-v10/` are the contract. Outbound frames are built from
 //! typed values; an inbound frame is parsed and checked here, and one that is
 //! malformed or that this client does not use is an error, as in the app's
 //! `GroupRelaySocket`.
@@ -16,7 +16,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::card;
 
-pub const PROTOCOL_VERSION: u32 = 9;
+/// The oldest protocol this client speaks; a relay on it gets no quiet
+/// appends or signals.
+pub const MIN_PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// The relay's largest group frame (`MAX_GROUP_FRAME_BYTES`): a base64 MLS
 /// object of up to 4 MiB plus a 256 KiB envelope, and 64 KiB of JSON.
@@ -71,7 +74,14 @@ pub enum ClientFrame {
     Auth {
         signature: String,
     },
+    /// `quiet` only on a protocol 10 session.
     Append {
+        ciphertext: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        quiet: Option<bool>,
+    },
+    /// Protocol 10: for the group's other open sessions, never stored.
+    Signal {
         ciphertext: String,
     },
     Fetch {
@@ -111,7 +121,7 @@ pub enum ClientFrame {
 impl ClientFrame {
     pub fn hello() -> Self {
         Self::Hello {
-            min_protocol_version: PROTOCOL_VERSION,
+            min_protocol_version: MIN_PROTOCOL_VERSION,
             max_protocol_version: PROTOCOL_VERSION,
         }
     }
@@ -149,6 +159,20 @@ impl ClientFrame {
 
     pub fn append(ciphertext: &[u8]) -> Self {
         Self::Append {
+            ciphertext: B64.encode(ciphertext),
+            quiet: None,
+        }
+    }
+
+    pub fn append_quiet(ciphertext: &[u8]) -> Self {
+        Self::Append {
+            ciphertext: B64.encode(ciphertext),
+            quiet: Some(true),
+        }
+    }
+
+    pub fn signal(ciphertext: &[u8]) -> Self {
+        Self::Signal {
             ciphertext: B64.encode(ciphertext),
         }
     }
@@ -248,6 +272,11 @@ pub enum ServerFrame {
         entries: Vec<Entry>,
     },
     Wake,
+    /// Another session's `signal`: not in the log, never acknowledged.
+    Signal {
+        #[serde(deserialize_with = "base64")]
+        ciphertext: Vec<u8>,
+    },
     Ok,
     Error {
         #[serde(deserialize_with = "untrusted_text")]
@@ -292,6 +321,7 @@ impl ServerFrame {
             Self::Appended { .. } => "appended",
             Self::Entries { .. } => "entries",
             Self::Wake => "wake",
+            Self::Signal { .. } => "signal",
             Self::Ok => "ok",
             Self::Error { .. } => "error",
             Self::CoordinatorKey { .. } => "coordinator_key",

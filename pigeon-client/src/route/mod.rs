@@ -6,11 +6,14 @@
 //!
 //! [`route`] turns one outbound item into the delivery [`Action`] a transport
 //! performs, or says why no transport serves it ([`Unroutable`]). An
-//! unroutable item stays pending in the core. [`pairwise_deliveries`] picks
+//! unroutable item stays pending in the core. [`relay_delivery`] says
+//! whether an item is stored, stored quietly, sent live, or retired on one
+//! relay connection. [`pairwise_deliveries`] picks
 //! the relays for every 1:1 item in a snapshot. [`inbound`] and
 //! [`failure_disposition`] decide whether a relay copy of an inbound frame may
 //! be deleted. The iOS app calls these through `pigeon-ffi`.
 
+mod delivery;
 mod group;
 mod inbound;
 mod outbound;
@@ -18,6 +21,7 @@ mod pairwise;
 #[cfg(test)]
 mod tests;
 
+pub use delivery::{relay_delivery, RelayDelivery, RelayLink};
 pub use inbound::{failure_disposition, inbound, InboundPairwise};
 pub use outbound::route;
 pub use pairwise::{pairwise_deliveries, PairwiseContact, PairwiseDelivery};
