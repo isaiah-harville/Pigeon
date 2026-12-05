@@ -9,7 +9,7 @@ use super::*;
 use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
-mod coordinator;
+pub(crate) mod coordinator;
 mod groups;
 mod invites;
 mod moves;
@@ -34,7 +34,7 @@ fn decode(deposit: &Deposit) -> Vec<u8> {
 }
 
 /// A host that keeps every event it is handed and acknowledges it.
-fn drain(client: &mut Client) -> Vec<EventBody> {
+pub(crate) fn drain(client: &mut Client) -> Vec<EventBody> {
     let mut bodies = Vec::new();
     while let Some(event) = client.next_event().unwrap() {
         client.ack(&event.id).unwrap();
@@ -73,7 +73,7 @@ fn settle(a: &mut Client, b: &mut Client) -> Vec<EventBody> {
 }
 
 /// Alice and Bob swapped cards in person and finished their first exchange.
-fn paired(a_dir: &Path, b_dir: &Path) -> (Client, Client) {
+pub(crate) fn paired(a_dir: &Path, b_dir: &Path) -> (Client, Client) {
     let mut alice = client(a_dir, "Alice", "wss://a.relay.example/ws");
     let mut bob = client(b_dir, "Bob", "wss://b.relay.example/ws");
     alice

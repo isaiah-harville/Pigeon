@@ -4,6 +4,7 @@
 mod admission;
 mod connection;
 mod plan;
+mod session;
 mod wire;
 
 use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
