@@ -12,6 +12,12 @@ extension SessionManager {
     activeConversationIDs = loaded.activeConversationIDs
     blockedContacts = loaded.blockedContacts
     myName = loaded.myName
+    if let settings = loaded.conversationSettings {
+      conversationSettings = settings
+    } else {
+      conversationSettings = ConversationSettingsBook()
+      conversationSettings.seedReadMarkers(latestIncoming: latestIncomingDates())
+    }
     if loaded.droppedLegacyContactCount > 0 { note(.legacyContactsDropped) }
     markUnlockedAfterRestore()
     isPersistenceHealthy = true
@@ -143,6 +149,7 @@ extension SessionManager {
       bluetoothChatIDs: bluetoothChatIDs,
       activeConversationIDs: activeConversationIDs,
       blockedContacts: blockedContacts,
-      myName: myName)
+      myName: myName,
+      conversationSettings: conversationSettings)
   }
 }

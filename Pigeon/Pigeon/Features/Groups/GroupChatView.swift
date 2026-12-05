@@ -35,6 +35,8 @@ struct GroupChatView: View {
       composer
     }
     .navigationBarTitleDisplayMode(.inline)
+    .onAppear { session.openConversation(.group(groupID)) }
+    .onDisappear { session.closeConversation(.group(groupID)) }
     .toolbar { toolbar }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }
     .alert("Message Not Sent", isPresented: errorBinding) {

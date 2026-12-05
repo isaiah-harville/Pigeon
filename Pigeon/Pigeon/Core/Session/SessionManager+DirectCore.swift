@@ -205,8 +205,8 @@ extension SessionManager {
       let sentAt = Date(timeIntervalSince1970: Double(value.senderTimestampMilliseconds) / 1_000)
       message.sentAt = min(sentAt, message.date)
       guard record(message, for: contact.id) else { throw PlatformError.Unavailable }
-      presenter.notifyIncoming(
-        contactID: contact.id,
+      announceIncoming(
+        .direct(contact.id),
         title: contact.requestState == .incoming ? "Message Request" : contact.displayName,
         body: contact.requestState == .incoming ? "New message request" : message.text)
     }

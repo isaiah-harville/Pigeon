@@ -136,6 +136,9 @@ enum StartupBootstrap {
     // This cannot depend on view lifecycle: BLE or relay may relaunch the app.
     notifier.start()
     session.onIncomingNotification = { notifier.notifyIncomingMessage() }
+    notifier.handlesIncomingItself = { [weak session] in
+      session.map { $0.isUnlocked && $0.isAppActive } ?? false
+    }
     #if os(iOS)
       RemoteNotificationManager.shared.onToken = { [weak session] token in
         session?.relay?.setPushToken(token)

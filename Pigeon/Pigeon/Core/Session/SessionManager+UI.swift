@@ -24,6 +24,7 @@ extension SessionManager {
       }
     }
     if active {
+      readActiveConversation()
       preloadGroupSigningKeys()
       drainMailboxSpool()
     }
@@ -287,6 +288,7 @@ extension SessionManager {
     ephemeralContactIDs.remove(contact.id)
     bluetoothChatIDs.remove(contact.id)
     contacts.removeAll { $0.id == contact.id }
+    conversationSettings.remove(.direct(contact.id))
     persist()
     refreshRelay()
   }
@@ -329,6 +331,7 @@ extension SessionManager {
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     contacts.removeAll { $0.id == contact.id }
+    conversationSettings.remove(.direct(contact.id))
     persist()
     refreshRelay()
   }

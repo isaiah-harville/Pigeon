@@ -18,8 +18,8 @@ struct ChatView: View {
   var body: some View {
     chatLayout
       .navigationBarTitleDisplayMode(.inline)
-      .onAppear { session.activeChatID = contact.id }
-      .onDisappear { if session.activeChatID == contact.id { session.activeChatID = nil } }
+      .onAppear { session.openConversation(.direct(contact.id)) }
+      .onDisappear { session.closeConversation(.direct(contact.id)) }
       .toolbar { chatToolbar }
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
@@ -155,6 +155,9 @@ extension ChatView {
           Label("Ephemeral Chat", systemImage: "clock.arrow.circlepath")
         }
       }
+    }
+    Section("Notifications") {
+      MuteMenu(conversation: .direct(contact.id))
     }
     Section("Contact") {
       Button {
