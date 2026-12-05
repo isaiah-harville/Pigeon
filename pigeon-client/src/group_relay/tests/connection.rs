@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use super::super::connection::{Connection, Operation, Resync, Step};
+use super::super::connection::{Access, Connection, Operation, Resync, Step};
 use super::super::wire::{Candidate, Entry, Receipt, ServerFrame};
 use super::*;
 
@@ -12,7 +12,7 @@ fn connection() -> Connection {
 fn connected(effects: Vec<Effect>) -> Connection {
     let mut connection = connection();
     connection.sync(None, effects);
-    connection.connected();
+    connection.connected(Access::Full);
     connection
 }
 
@@ -124,7 +124,7 @@ fn the_cursor_advances_only_after_the_core_applied_every_entry() {
     );
 
     connection.disconnected();
-    connection.connected();
+    connection.connected(Access::Full);
     no_candidates(&mut connection, 0);
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     let step = connection.on_frame(entries(&[4, 5, 6])).unwrap();
@@ -147,7 +147,7 @@ fn a_reconnect_resends_the_request_in_flight_and_then_fetches_from_the_relay_cur
     assert_eq!(connection.next(), Some(Operation::Effect(append("a"))));
     connection.disconnected();
     assert_eq!(connection.next(), None);
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::Effect(append("a"))));
     connection
         .on_frame(ServerFrame::Appended { sequence: 1 })
@@ -173,7 +173,7 @@ fn an_effect_the_core_did_not_acknowledge_is_sent_again_on_the_next_session() {
     };
     connection.restore(effect);
     connection.disconnected();
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::Effect(append("a"))));
 }
 
@@ -200,7 +200,7 @@ fn coordinator_fetches_read_after_the_groups_sequence_then_after_each_page() {
     let mut target = target(1, 11, 1, 1);
     target.coordinator_sequence = 5;
     let mut connection = Connection::new(target, true);
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     connection.on_frame(entries(&[])).unwrap();
     assert_eq!(connection.next(), Some(Operation::FetchCoordinator(5)));
@@ -253,7 +253,7 @@ fn a_submission_is_answered_by_its_receipt_and_sent_again_if_the_core_refused_it
     );
     connection.restore(submit("s"));
     connection.disconnected();
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::Effect(submit("s"))));
 }
 
@@ -279,7 +279,7 @@ fn a_reconcile_drops_effects_the_core_forgot_and_adds_new_ones_once() {
     let mut connection = connection();
     connection.sync(None, vec![append("a"), append("b")]);
     connection.sync(None, vec![append("b"), append("c"), append("c")]);
-    connection.connected();
+    connection.connected(Access::Full);
     let mut sent = Vec::new();
     while let Some(Operation::Effect(effect)) = connection.next() {
         sent.push(effect.id.clone());
@@ -297,7 +297,7 @@ fn a_registration_runs_before_authentication_and_returns_to_the_queue_if_the_ses
     assert_eq!(connection.take_registration(), Some(register("r", 11)));
     connection.disconnected();
     assert_eq!(connection.take_registration(), Some(register("r", 11)));
-    connection.connected();
+    connection.connected(Access::Full);
     connection.registered();
     assert_eq!(connection.next(), Some(Operation::Effect(append("a"))));
 }
@@ -349,7 +349,7 @@ fn a_frame_for_a_request_not_in_flight_ends_the_session() {
         })
         .is_err());
     connection.disconnected();
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     assert_eq!(
         connection.on_frame(entries(&[])),
@@ -401,7 +401,7 @@ fn a_confirmation_for_another_locator_leaves_the_deposit_to_send_again() {
         .on_frame(ServerFrame::WelcomeDeposited { locator: [8; 32] })
         .is_err());
     connection.disconnected();
-    connection.connected();
+    connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::Effect(deposit("w", 7))));
 }
 
@@ -418,4 +418,30 @@ fn a_fetched_drop_on_an_authenticated_connection_is_unexpected() {
     ] {
         assert!(connection.on_frame(frame).is_err());
     }
+}
+
+#[test]
+fn a_replaced_capability_reads_only_the_coordinator_log_and_holds_queued_effects() {
+    let mut connection = connection();
+    connection.sync(None, vec![append("a")]);
+    connection.connected(Access::CatchUp);
+    let from = connection.target.coordinator_sequence;
+    assert_eq!(connection.next(), Some(Operation::FetchCoordinator(from)));
+    let page = connection.on_frame(candidates(&[from + 1])).unwrap();
+    assert!(matches!(page, Step::Candidates { fetch: None, .. }));
+    connection.candidates_applied(Some(from + 1));
+    assert_eq!(
+        connection.next(),
+        Some(Operation::FetchCoordinator(from + 1))
+    );
+    connection.on_frame(candidates(&[])).unwrap();
+    assert_eq!(connection.next(), None, "no message fetch and no append");
+
+    connection.disconnected();
+    connection.connected(Access::Full);
+    assert_eq!(
+        connection.next(),
+        Some(Operation::Effect(append("a"))),
+        "the current capability's session sends what the catch-up held"
+    );
 }

@@ -15,7 +15,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::timeout;
 
 use super::admission;
-use super::connection::{Connection, Resync, Step};
+use super::connection::{Access, Connection, Resync, Step};
 use super::coordinator;
 use super::plan::{Effect, EffectAction};
 use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
@@ -87,8 +87,8 @@ async fn serve(
     if let Some(effect) = &registration {
         register(&mut socket, connection, effect, shared).await?;
     }
-    authenticate(&mut socket, connection, shared).await?;
-    connection.connected();
+    let access = authenticate(&mut socket, connection, shared).await?;
+    connection.connected(access);
     *authenticated = true;
     if let Some(effect) = registration {
         delivered(shared, &effect)?;
@@ -185,7 +185,15 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
                         connection.restore(effect.clone());
                     }
                 },
-            )
+            )?;
+            if connection.catching_up() && candidates.is_empty() {
+                return Err(
+                    "the relay replaced this device's group capability and its coordinator log \
+                     holds no newer commit yet; trying again"
+                        .into(),
+                );
+            }
+            Ok(())
         }
     }
 }
@@ -253,7 +261,7 @@ async fn authenticate(
     socket: &mut Socket,
     connection: &mut Connection,
     shared: &Shared,
-) -> Result<(), String> {
+) -> Result<Access, String> {
     let target = &connection.target;
     send(
         socket,
@@ -272,10 +280,13 @@ async fn authenticate(
         .map_err(|error| format!("cannot sign the group relay challenge: {error}"))?;
     send(socket, &ClientFrame::auth(signature.as_bytes())).await?;
     match handshake_frame(socket).await? {
-        ServerFrame::Ok => {}
-        other => return Err(unexpected("ok", &other)),
+        ServerFrame::Ok => {
+            confirm_authorization(connection, shared)?;
+            Ok(Access::Full)
+        }
+        ServerFrame::Replaced => Ok(Access::CatchUp),
+        other => Err(unexpected("ok", &other)),
     }
-    confirm_authorization(connection, shared)
 }
 
 /// Tells the core, once per session that needs it, that the relay accepted

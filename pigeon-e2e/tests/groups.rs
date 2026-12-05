@@ -142,17 +142,15 @@ fn a_group_message_sent_while_the_relay_is_down_arrives_after_it_restarts() {
 }
 
 /// Alice promotes Bob through the coordinator, so the group has two admins.
+/// Only the admins wait for each commit; Carol catches up on her own.
 fn two_admins(world: &World) -> ([Peer; 3], Group) {
     let ([alice, bob, carol], group) = birds(world);
-    group::settled(
-        &[&alice, &bob, &carol],
-        group,
-        "the creation's receipt",
-        |state| state.coordinator_sequence == 1,
-    );
+    group::settled(&[&alice], group, "the creation's receipt", |state| {
+        state.coordinator_sequence == 1
+    });
     group::promote(&alice, group, &bob, 1);
     alice.kick();
-    group::settled(&[&alice, &bob, &carol], group, "Bob's promotion", |state| {
+    group::settled(&[&alice, &bob], group, "Bob's promotion", |state| {
         group::is_admin(state, &bob)
     });
     ([alice, bob, carol], group)
@@ -175,7 +173,7 @@ fn two_admins_commit_at_once_and_every_peer_ends_on_one_order_with_both_changes(
     );
     alice.kick();
     bob.kick();
-    let ordered = group::settled(&peers, group, "the coordinator's order", |state| {
+    let ordered = group::settled(&[&alice, &bob], group, "the coordinator's order", |state| {
         state.policy_revision > before.policy_revision
     });
     let renamed = ordered.name == "Swifts";

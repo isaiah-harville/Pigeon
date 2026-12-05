@@ -237,6 +237,9 @@ pub enum ServerFrame {
         difficulty: u8,
     },
     Registered,
+    /// The relay replaced the capability this session authenticated with:
+    /// it may only read the coordinator log.
+    Replaced,
     Appended {
         sequence: u64,
     },
@@ -285,6 +288,7 @@ impl ServerFrame {
             Self::Challenge { .. } => "challenge",
             Self::RegistrationChallenge { .. } => "registration_challenge",
             Self::Registered => "registered",
+            Self::Replaced => "replaced",
             Self::Appended { .. } => "appended",
             Self::Entries { .. } => "entries",
             Self::Wake => "wake",
