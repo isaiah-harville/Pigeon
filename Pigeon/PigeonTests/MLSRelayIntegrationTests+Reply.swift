@@ -25,13 +25,14 @@ extension MLSRelayIntegrationTests {
       owner: owner.manager, members: [bob.manager, carol.manager], coordinator: TestCoordinator())
     let group = try XCTUnwrap(owner.manager.groups.first)
     try relay(
-      owner.manager.sendGroupMessage("Lunch?", in: group, replyToMessageID: nil),
+      owner.manager.sendGroupMessage("Lunch?", in: group, replyToMessageID: nil, linkPreview: nil),
       to: bob.manager, id: "reply-1")
     let question = try XCTUnwrap(bob.manager.groupConversations[group.groupID]?.messages.last)
 
     let bobGroup = try XCTUnwrap(bob.manager.groups.first)
     try relay(
-      bob.manager.sendGroupMessage("Yes, noon", in: bobGroup, replyToMessageID: question.id),
+      bob.manager.sendGroupMessage(
+        "Yes, noon", in: bobGroup, replyToMessageID: question.id, linkPreview: nil),
       to: owner.manager, id: "reply-2")
 
     let answer = try XCTUnwrap(owner.manager.groupConversations[group.groupID]?.messages.last)

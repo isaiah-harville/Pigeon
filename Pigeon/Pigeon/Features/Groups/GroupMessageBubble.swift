@@ -42,8 +42,7 @@ struct GroupMessageBubble: View {
           text: session.groupQuote(replyToMessageID, in: groupID) ?? "Message unavailable",
           mine: entry.mine)
       }
-      Text(text)
-        .foregroundStyle(entry.mine ? .white : .primary)
+      LinkedMessageBody(text: text, mine: entry.mine, linkPreview: entry.linkPreview)
     }
     .messageBubble(mine: entry.mine)
     .contextMenu {
@@ -51,6 +50,7 @@ struct GroupMessageBubble: View {
         Label("Reply", systemImage: "arrowshape.turn.up.left")
       }
       MessageCopyButton(text: text)
+      MessageLinkMenu(text: text)
       Button(role: .destructive, action: onDelete) {
         Label("Delete for Me", systemImage: "trash")
       }

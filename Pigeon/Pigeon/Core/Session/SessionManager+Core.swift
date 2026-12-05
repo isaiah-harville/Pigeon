@@ -66,7 +66,8 @@ extension SessionManager {
   func sendGroupMessage(
     _ text: String,
     in group: PigeonGroupState,
-    replyToMessageID: String?
+    replyToMessageID: String?,
+    linkPreview: PigeonLinkPreview?
   ) throws -> PigeonCoreOutput {
     let body = Data(text.utf8)
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -85,7 +86,7 @@ extension SessionManager {
             messageID: commandID,
             body: body,
             senderTimestampMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000),
-            replyToMessageID: replyToMessageID))))
+            replyToMessageID: replyToMessageID, linkPreview: linkPreview))))
   }
 
   @discardableResult

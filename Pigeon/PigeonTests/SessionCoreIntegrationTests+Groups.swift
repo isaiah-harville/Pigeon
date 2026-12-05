@@ -118,7 +118,8 @@ extension SessionCoreIntegrationTests {
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
-        "   \n", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil)
+        "   \n", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil, linkPreview: nil
+      )
     ) { error in
       XCTAssertEqual(error as? SessionManager.GroupMessagingError, .invalidMessage)
     }
@@ -130,7 +131,8 @@ extension SessionCoreIntegrationTests {
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
-        "hello", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil)
+        "hello", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil, linkPreview: nil
+      )
     ) { error in
       XCTAssertEqual(error as? SessionManager.GroupMessagingError, .inactiveGroup)
     }

@@ -137,7 +137,7 @@ final class LiveRelayTests: XCTestCase {
       b.groups.first?.memberIdentities.contains(b.myID) == true
     }
     let group = try XCTUnwrap(a.groups.first)
-    try a.sendGroupMessage("probe", in: group, replyToMessageID: nil)
+    try a.sendGroupMessage("probe", in: group, replyToMessageID: nil, linkPreview: nil)
     try await waitUntil("Bob receives a group message") {
       self.groupTexts(b, group.groupID).contains("probe")
     }
@@ -182,12 +182,14 @@ final class LiveRelayTests: XCTestCase {
     try await join(c, through: link, group: group)
 
     let carolGroup = try XCTUnwrap(c.groups.first { $0.groupID == group.groupID })
-    try c.sendGroupMessage("hello from Carol", in: carolGroup, replyToMessageID: nil)
+    try c.sendGroupMessage(
+      "hello from Carol", in: carolGroup, replyToMessageID: nil, linkPreview: nil)
     try await waitUntil("Alice receives Carol's group message") {
       self.groupTexts(a, group.groupID).contains("hello from Carol")
     }
     let aliceGroup = try XCTUnwrap(a.groups.first { $0.groupID == group.groupID })
-    try a.sendGroupMessage("welcome, Carol", in: aliceGroup, replyToMessageID: nil)
+    try a.sendGroupMessage(
+      "welcome, Carol", in: aliceGroup, replyToMessageID: nil, linkPreview: nil)
     try await waitUntil("Carol receives Alice's group message") {
       self.groupTexts(c, group.groupID).contains("welcome, Carol")
     }
@@ -223,7 +225,8 @@ final class LiveRelayTests: XCTestCase {
     }
     let last = try XCTUnwrap(members.last)
     let lastGroup = try XCTUnwrap(last.groups.first)
-    try last.sendGroupMessage("the thirteenth member", in: lastGroup, replyToMessageID: nil)
+    try last.sendGroupMessage(
+      "the thirteenth member", in: lastGroup, replyToMessageID: nil, linkPreview: nil)
     try await waitUntil("Alice receives the last member's group message") {
       self.groupTexts(a, group.groupID).contains("the thirteenth member")
     }

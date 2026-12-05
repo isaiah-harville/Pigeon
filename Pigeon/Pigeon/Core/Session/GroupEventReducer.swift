@@ -95,13 +95,14 @@ enum GroupEventReducer {
       throw GroupEventReductionError.invalidMessageBody
     }
     if !conversation.messages.contains(where: { $0.id == event.messageID }) {
-      conversation.messages.append(
-        GroupChatEntry(
-          id: event.messageID,
-          senderIdentity: event.senderIdentity,
-          mine: event.senderIdentity == localIdentity,
-          content: .message(text, replyToMessageID: event.replyToMessageID),
-          epoch: event.epoch))
+      var entry = GroupChatEntry(
+        id: event.messageID,
+        senderIdentity: event.senderIdentity,
+        mine: event.senderIdentity == localIdentity,
+        content: .message(text, replyToMessageID: event.replyToMessageID),
+        epoch: event.epoch)
+      entry.linkPreview = event.linkPreview?.cleanedForDisplay
+      conversation.messages.append(entry)
     }
   }
 

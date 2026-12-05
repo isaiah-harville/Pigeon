@@ -181,10 +181,13 @@ final class SessionManager {
   }
 
   func send(_ text: String, to contact: Contact) {
-    send(text, replySnippet: nil, to: contact)
+    send(text, replySnippet: nil, linkPreview: nil, to: contact)
   }
 
-  func send(_ text: String, replySnippet: String?, to contact: Contact) {
+  func send(
+    _ text: String, replySnippet: String?, linkPreview: PigeonLinkPreview?,
+    to contact: Contact
+  ) {
     guard canSendMessage(to: contact) else { return }
     guard let contactIndex = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     if contacts[contactIndex].requestState == .outgoing {
@@ -192,6 +195,7 @@ final class SessionManager {
     }
     var message = ChatMessage(mine: true, text: text, pending: true)
     message.replySnippet = replySnippet
+    message.linkPreview = linkPreview
     message.transport = outboundChannel(for: contact)
     guard record(message, for: contact.id) else { return }
     armDeliveryDeadline(messageID: message.id, contactID: contact.id)

@@ -132,6 +132,9 @@ App `Core/`:
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
 - `Core/Diagnostics/` — `DiagnosticEvent`.
+- `Core/Links/` — link detection (`MessageLinks`, `LinkHost`), Pigeon's own
+  links (`PigeonLink`), and the sender's bounded preview fetch
+  (`LinkPreviewFetcher`, `LinkPreviewMetadata`, `LinkPreviewDraft`).
 
 App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`,
 `IdentityUpgradeView`), `Home/` (`ChatsListView`, `MenuView`,
@@ -273,6 +276,12 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   socket must accept only small frames until it authenticates and then charge
   larger ones to the relay-wide inbound byte budget. The handshake checks
   mirror axum's, and tungstenite still derives the accept key and parses frames.
+- The app's link preview fetch and `<head>` meta-tag reader are deliberately
+  hand-rolled (`Pigeon/Pigeon/Core/Links/`). LinkPresentation's
+  `LPMetadataProvider` cannot turn off cookies or bound the bytes and
+  redirects it follows, and the sender's fetch must be anonymous and bounded
+  ([ADR 0013](docs/adr/0013-the-sender-builds-link-previews.md)). Only the
+  sender ever fetches; never add a fetch on the receive path.
 - Avoid broad refactors while changing cryptographic or identity code.
 - Use `rg` for search and read nearby code before editing.
 

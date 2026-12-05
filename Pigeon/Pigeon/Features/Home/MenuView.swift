@@ -6,6 +6,7 @@ struct MenuView: View {
   @Environment(\.dismiss) private var dismiss
 
   @AppStorage("pigeon.appearance") private var appearanceValue = AppAppearance.system.rawValue
+  @AppStorage(LinkPreviewSettings.key) private var linkPreviewsEnabled = true
 
   var body: some View {
     NavigationStack {
@@ -21,6 +22,7 @@ struct MenuView: View {
       identityCardSection
       connectivitySection
       appearanceSection
+      linkPreviewSection
       advancedSection
       activitySection
       linksSection
@@ -118,6 +120,20 @@ struct MenuView: View {
         }
       }
       .pickerStyle(.segmented)
+    }
+  }
+
+  private var linkPreviewSection: some View {
+    Section {
+      Toggle(isOn: $linkPreviewsEnabled) {
+        Label("Link Previews", systemImage: "link")
+      }
+    } header: {
+      Text("Privacy")
+    } footer: {
+      Text(
+        "When you send a link, your phone loads the page without cookies and sends its title "
+          + "and description inside the encrypted message. The people you message never load it.")
     }
   }
 
