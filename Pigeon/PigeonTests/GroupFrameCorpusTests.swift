@@ -47,7 +47,8 @@ final class GroupFrameCorpusTests: XCTestCase {
       "client-replace_capabilities", "client-revoke_group", "client-coordinator_key",
       "client-coordinator_submit", "client-coordinator_fetch", "client-deposit_welcome",
       "client-fetch_welcome", "server-compatible", "server-incompatible", "server-challenge",
-      "server-registration_challenge", "server-registered", "server-appended", "server-entries",
+      "server-registration_challenge", "server-registered", "server-replaced", "server-appended",
+      "server-entries",
       "server-wake", "server-ok", "server-error", "server-coordinator_key",
       "server-coordinator_receipt", "server-coordinator_candidates", "server-welcome_deposited",
       "server-welcome_drop", "server-welcome_missing",
@@ -124,6 +125,7 @@ final class GroupFrameCorpusTests: XCTestCase {
         .registrationChallenge(nonce: Data(repeating: 0x0a, count: 32), difficulty: 18)
       ),
       ("server-registered", .registered),
+      ("server-replaced", .replaced),
       ("server-appended", .appended(sequence: 42)),
       (
         "server-entries",

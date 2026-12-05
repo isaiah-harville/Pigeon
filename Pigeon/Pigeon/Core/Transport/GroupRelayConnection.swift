@@ -31,6 +31,24 @@ struct GroupRelayEffect: Equatable {
   let action: PigeonCoreRelayAction
 }
 
+/// What the relay lets an authenticated session do.
+enum GroupRelayAccess: Equatable {
+  /// The group's current capability.
+  case full
+  /// A capability the relay replaced: coordinator fetches only, until the
+  /// core applies the commit that names this device's new capability and
+  /// `reconfigure` reopens the connection with it.
+  case catchUp
+
+  init?(authentication response: GroupRelayProtocol.ServerFrame) {
+    switch response {
+    case .ok: self = .full
+    case .replaced: self = .catchUp
+    default: return nil
+    }
+  }
+}
+
 enum GroupRelayOperation: Equatable {
   case effect(GroupRelayEffect)
   case fetchMessages
@@ -45,6 +63,7 @@ final class GroupRelayConnection {
   var queue: [GroupRelayOperation] = []
   var awaiting: GroupRelayOperation?
   var ready = false
+  var access = GroupRelayAccess.full
   var fetchedAfterConnect = false
   var needsMessageFetch = false
   var needsCoordinatorFetch = false
@@ -90,6 +109,26 @@ final class GroupRelayConnection {
       needsCoordinatorFetch = false
       queue.append(.fetchCoordinator(group.coordinatorSequence))
     }
+  }
+
+  /// The next request to send, if any. A catch-up session sends coordinator
+  /// fetches only; queued effects wait for the current capability's session.
+  func takeNext() -> GroupRelayOperation? {
+    guard access == .catchUp else {
+      scheduleFetchesIfNeeded()
+      return queue.isEmpty ? nil : queue.removeFirst()
+    }
+    if !fetchedAfterConnect {
+      fetchedAfterConnect = true
+      return .fetchCoordinator(group.coordinatorSequence)
+    }
+    guard
+      let index = queue.firstIndex(where: { operation in
+        if case .fetchCoordinator = operation { return true }
+        return false
+      })
+    else { return nil }
+    return queue.remove(at: index)
   }
 
   func takeRegistration() -> GroupRelayEffect? {

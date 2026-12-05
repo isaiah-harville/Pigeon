@@ -248,13 +248,16 @@ extension GroupRelayTransport {
     }
     let signature = try signer(connection.group.groupID, nonce)
     try await RelaySocket.send(GroupRelayProtocol.auth(signature: signature), over: socket)
-    guard case .ok = try await GroupRelaySocket.receive(over: socket) else {
-      throw RelayError.handshake
-    }
     guard
-      connection.confirmAuthorizationIfRequired({
-        onAuthenticated?(connection.group.groupID, connection.group.capabilityID) == true
-      })
+      let access = GroupRelayAccess(
+        authentication: try await GroupRelaySocket.receive(over: socket))
+    else { throw RelayError.handshake }
+    connection.access = access
+    guard
+      access == .catchUp
+        || connection.confirmAuthorizationIfRequired({
+          onAuthenticated?(connection.group.groupID, connection.group.capabilityID) == true
+        })
     else {
       throw RelayError.protocolError
     }
@@ -288,7 +291,7 @@ extension GroupRelayTransport {
     case .welcomeDrop, .welcomeMissing:
       throw RelayError.protocolError
     case .compatible, .incompatible, .challenge, .registrationChallenge, .registered,
-      .coordinatorKey:
+      .replaced, .coordinatorKey:
       break
     }
     sendNext(connection)
@@ -405,6 +408,10 @@ extension GroupRelayTransport {
     connection.awaiting = nil
     if let last = candidates.last?.receipt.sequence {
       connection.queue.insert(.fetchCoordinator(last), at: 0)
+    } else if connection.access == .catchUp {
+      // The log holds no commit that replaces this capability yet:
+      // reconnect after the backoff and read it again.
+      throw RelayError.protocolError
     }
   }
 }
@@ -415,9 +422,7 @@ extension GroupRelayTransport {
       connection.awaiting == nil,
       let socket = connection.socket
     else { return }
-    connection.scheduleFetchesIfNeeded()
-    guard !connection.queue.isEmpty else { return }
-    let operation = connection.queue.removeFirst()
+    guard let operation = connection.takeNext() else { return }
     connection.awaiting = operation
     Task { [weak self, weak connection] in
       do {
