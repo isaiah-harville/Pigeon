@@ -9,10 +9,16 @@ first_contact	first-message-stays-secret	property	not (event(SentFirstMessage(
 first_contact	owner-reply-stays-secret	property	not (event(SentReply(
 first_contact	adder-accepts-only-the-owners-messages	property	event(ReceivedFromCreator(
 first_contact	owner-accepts-only-the-adders-messages	property	event(ReceivedFromJoiner(
+first_contact	card-update-names-its-sender	property	event(AppliedCardUpdate(
 first_contact	sanity-adder-receives-a-reply	sanity	not event(ReceivedFromCreator(
 first_contact	sanity-owner-receives-a-message	sanity	not event(ReceivedFromJoiner(
+first_contact	sanity-card-update-applies	sanity	not event(AppliedCardUpdate(
 mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	property	inj-event(Granted(
 mailbox_ownership	challenge-answer-names-the-relay	gap	event(Granted(
 mailbox_ownership	sanity-owner-opens-its-mailbox	sanity	not event(Granted(
 welcome_drop	member-joins-only-a-noticed-welcome	property	inj-event(JoinedGroup(
 welcome_drop	sanity-member-joins	sanity	not event(JoinedGroup(
+group_capability	relay-grants-a-capability-only-to-its-key-holder	property	inj-event(Authenticated(
+group_capability	replaced-capability-reads-only-the-coordinator-log	property	event(MessageAccess(
+group_capability	sanity-member-keeps-access-after-replacement	sanity	not event(MessageAccess(
+group_capability	sanity-replaced-capability-reads-the-coordinator-log	sanity	not event(ReplacedRead(

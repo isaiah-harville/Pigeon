@@ -160,7 +160,7 @@ members). Scenarios live in `pigeon-e2e/tests/`.
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
 
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
-and Welcome drops, with `properties.tsv` (expected results) and `mutants.tsv`
+Welcome drops, and group relay capabilities, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
@@ -274,7 +274,8 @@ scripts/verify-protocols.sh                            # ProVerif models in form
 builds ProVerif from source and needs OCaml (`brew install ocaml` or
 `sudo apt-get install ocaml`); CI runs it in the `Formal` workflow. Run it,
 and follow `.claude/skills/verify-protocols/SKILL.md`, when you change
-first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
+first-contact, relay mailbox ownership, Welcome drop, or group relay
+capability code. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the

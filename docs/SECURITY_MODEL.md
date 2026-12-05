@@ -45,10 +45,12 @@ device; there is nothing to register with a central Pigeon service.
   readable.
 
 Pigeon's own protocol steps on top of MLS have symbolic models in
-[`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md): first contact (§5.7), relay mailbox ownership (§6.1), and
-Welcome drops (§5.8). ProVerif proves their authentication, secrecy, and replay
-properties against an attacker who controls every relay, assuming ML-KEM-768
-and ML-DSA-65 are secure. The models do not cover MLS, the primitives, or the
+[`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md): first contact and card updates (§5.7), relay mailbox
+ownership (§6.1), Welcome drops (§5.8), and group relay capabilities across a
+replacement (§5.8). ProVerif proves their authentication, secrecy, and replay
+properties against an attacker who controls the network and every relay (for
+group capabilities, the network and a removed member), assuming ML-KEM-768 and
+ML-DSA-65 are secure. The models do not cover MLS, the primitives, or the
 Rust and Swift code. `scripts/verify-protocols.sh` runs them.
 
 ## 2. Non-Goals (current prototype)
