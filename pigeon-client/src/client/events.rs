@@ -94,9 +94,12 @@ impl Client {
 
     /// Marks an outbound item as stored by its relay. It stays pending in the
     /// core, but is not deposited again, until the host acknowledges the
-    /// `Sent` event for it; a crash before that deposits it again.
+    /// `Sent` event for it; a crash before that deposits it again. Another
+    /// relay's receipt for an item whose `Sent` event was already
+    /// acknowledged is ignored, so the host is not handed it again.
     pub(super) fn mark_stored(&mut self, item_id: &str) {
-        if !self.stored.iter().any(|stored| stored == item_id) {
+        let sent = format!("{SENT_EVENT}{item_id}");
+        if !self.acked.contains(&sent) && !self.stored.iter().any(|stored| stored == item_id) {
             self.stored.push(item_id.to_owned());
         }
     }

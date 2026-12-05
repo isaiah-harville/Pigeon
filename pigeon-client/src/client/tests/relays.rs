@@ -74,3 +74,27 @@ fn a_card_claiming_a_contacts_mailbox_does_not_redirect_their_messages() {
         "{relays:?}"
     );
 }
+
+#[test]
+fn a_second_relays_receipt_after_the_sent_event_was_acknowledged_is_ignored() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = two_relay_client(b_dir.path(), "Bob");
+    alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+    let contact = alice.resolve("Bob").unwrap();
+
+    let id = alice.send_text(&contact, "to both").unwrap();
+    alice.deposit_confirmed(&id);
+    let sent = drain(&mut alice);
+    assert!(sent.contains(&EventBody::Sent {
+        message_id: id.clone()
+    }));
+
+    alice.deposit_confirmed(&id);
+    assert_eq!(alice.next_event().unwrap(), None);
+}
