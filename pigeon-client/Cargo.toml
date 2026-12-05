@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-client"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."

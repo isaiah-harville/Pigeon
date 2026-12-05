@@ -717,6 +717,12 @@ Pigeon keeps the trust cost low:
   endpoints, timing, message sizes, and that some sender is delivering to
   mailbox address X. Sealed-sender addressing, padding, and routing over Tor to
   hide IP addresses are planned, not implemented.
+  - It also sees each item's delivery class
+    ([ADR 0012](adr/0012-message-changes-and-presence-ride-in-mls.md)): a
+    `quiet` entry is probably an edit, delete, or read receipt, and a `live`
+    publish or group `signal` is probably typing. It never stores a live item
+    and answers the sender the same way whether or not the recipient is
+    connected, so a sender can't use it to learn who is online.
 - **What the relay stores.** The relay journals each 1:1 envelope to local
   SQLite before it replies `published`, and senders retire their copy on that
   reply. It deletes the envelope on acknowledgement, expiry, or eviction. It
@@ -773,8 +779,8 @@ Pigeon keeps the trust cost low:
   malformed, or non-overlapping range fails closed. An incompatible relay is
   left out of delivery, reachability, and new contact cards, but stays visible
   in settings for diagnosis. This version is independent of the app and relay
-  release versions. Relay 0.6.0 accepts only mailbox protocol 5 and group
-  relay protocol 9. A malicious relay can lie about its range, so negotiation
+  release versions. Relay 0.7.0 accepts mailbox protocols 5 and 6 and group
+  relay protocols 9 and 10. A malicious relay can lie about its range, so negotiation
   prevents accidental incompatibility but adds no trust and doesn't weaken
   end-to-end authentication.
 

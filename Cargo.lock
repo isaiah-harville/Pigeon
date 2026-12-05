@@ -2340,7 +2340,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-client"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2423,7 +2423,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-relay"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
