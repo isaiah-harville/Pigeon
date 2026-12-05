@@ -411,6 +411,10 @@ pub(super) fn group_event(
         Body::GroupMessageReceived(_)
         | Body::GroupReactionReceived(_)
         | Body::GroupDeliveryChanged(_)
+        | Body::GroupMessageEdited(_)
+        | Body::GroupMessageDeleted(_)
+        | Body::GroupMessagesRead(_)
+        | Body::GroupTypingChanged(_)
         | Body::DirectApplicationReceived(_) => return None,
     })
 }

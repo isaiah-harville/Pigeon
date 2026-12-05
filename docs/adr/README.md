@@ -18,3 +18,4 @@ Earlier decisions live in
 | [0009](0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md) | Replaced capabilities read the coordinator log for a bounded time | Accepted |
 | [0010](0010-receiving-while-locked-is-always-on.md) | Receiving while locked is always on | Accepted |
 | [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted |
+| [0012](0012-message-changes-and-presence-ride-in-mls.md) | Edits, deletes, read receipts, and typing ride in MLS | Accepted |

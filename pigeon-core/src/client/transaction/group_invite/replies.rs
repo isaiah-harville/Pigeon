@@ -316,6 +316,7 @@ pub(super) fn invite_outbound(
             destination: destination.to_vec(),
             payload,
             local_only: false,
+            ..Default::default()
         },
     }
 }
@@ -354,6 +355,7 @@ pub(in crate::client::transaction) fn invite_welcome_item(
                     destination: intent.reply_address().to_vec(),
                     payload: inbox.seal_welcome(&ticket, &intent, notice)?,
                     local_only: false,
+                    ..Default::default()
                 },
             }));
         }

@@ -30,6 +30,10 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
     }
 
     match command.body.as_ref().ok_or(Error::MalformedBundle)? {
+        proto::client_command::Body::SendGroupEdit(_)
+        | proto::client_command::Body::SendGroupDeletion(_)
+        | proto::client_command::Body::SendGroupReadReceipts(_)
+        | proto::client_command::Body::SendGroupTyping(_) => return Err(Error::MalformedBundle),
         proto::client_command::Body::CreateGroupInvite(value) => {
             check_exact_group_id(&value.group_id)?;
             if !matches!(
@@ -356,6 +360,10 @@ pub(crate) fn validate_direct_application(
         "direct application id",
     )?;
     match application.body.as_ref().ok_or(Error::MalformedBundle)? {
+        proto::direct_application::Body::Edit(_)
+        | proto::direct_application::Body::Deletion(_)
+        | proto::direct_application::Body::ReadReceipt(_)
+        | proto::direct_application::Body::Typing(_) => Err(Error::MalformedBundle),
         proto::direct_application::Body::Message(message) => {
             if (message.text.is_empty() && message.attachments.is_empty())
                 || message.sender_timestamp_ms < 0

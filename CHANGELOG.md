@@ -8,6 +8,7 @@
 
 ### Added
 
+- The wire format for edits, deletes for everyone, read receipts, and typing indicators in 1:1 chats and groups (#278, [ADR 0012](docs/adr/0012-message-changes-and-presence-ride-in-mls.md)). `DirectApplication` and `GroupApplicationContent` gain an edit, a deletion, a read receipt, and a typing body; `OutboundItem.delivery` marks items a relay should store without a push (`QUIET`) or never store (`LIVE`). The core refuses the new kinds until it implements them. `pigeon-core` 0.2.8.
 - `pigeon-core` seals attachments and carries their pointers in messages (#261). `AttachmentSealer` and `AttachmentOpener` seal and open 1 MiB AES-256-GCM chunks, `blob_locator` names a blob, and `PigeonClient::sign_group_blob_put` signs a group relay blob put with the member's capability key. `DirectMessage`, `GroupText`, `SendGroupMessage`, and `GroupMessageReceived` carry up to 10 validated `AttachmentPointer`s, and a message's text may be empty only when it has one. No host sends attachments yet. `pigeon-core` 0.2.7.
 
 ### Changed

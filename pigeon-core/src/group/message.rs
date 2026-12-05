@@ -198,6 +198,9 @@ impl GroupApplication {
     ) -> Result<Self, Error> {
         use proto::group_application_content::Body;
         match body {
+            Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_) => {
+                Err(Error::MalformedBundle)
+            }
             Body::Text(text) => {
                 check_text(&text.body, text.attachments.len())?;
                 let reply_to = optional_message_id(&text.reply_to_message_id)?;

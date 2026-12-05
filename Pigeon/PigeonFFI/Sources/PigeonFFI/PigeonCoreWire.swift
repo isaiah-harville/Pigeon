@@ -199,7 +199,7 @@ extension PigeonCoreEvent {
           senderMemberID: event.senderMemberID,
           application: try PigeonDirectApplication(proto: event.application),
           senderContactCard: event.senderContactCard))
-    case nil:
+    case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead, .groupTypingChanged, nil:
       throw PigeonCoreWireError.missingEventBody
     }
   }

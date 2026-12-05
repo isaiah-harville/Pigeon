@@ -41,6 +41,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let mut candidate = self.state.clone();
         let mut output = ClientOutput::empty(candidate.generation + 1);
         match command.inner.body.as_ref().ok_or(Error::MalformedBundle)? {
+            proto::client_command::Body::SendGroupEdit(_)
+            | proto::client_command::Body::SendGroupDeletion(_)
+            | proto::client_command::Body::SendGroupReadReceipts(_)
+            | proto::client_command::Body::SendGroupTyping(_) => {
+                return Err(Error::MalformedBundle);
+            }
             proto::client_command::Body::CreateGroupInvite(value) => {
                 self.stage_create_group_invite(value, &mut candidate)?
             }

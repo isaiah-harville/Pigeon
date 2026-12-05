@@ -93,6 +93,42 @@ message GroupReactionReceived {
   uint64 epoch = 6;
 }
 
+// Another member's edit of a message. The host applies it only after
+// check_message_change accepts it against the original.
+message GroupMessageEdited {
+  bytes group_id = 1;
+  string message_id = 2;
+  bytes sender_identity = 3;
+  string target_message_id = 4;
+  bytes body = 5;
+  uint64 epoch = 6;
+}
+
+// Another member's delete-for-everyone. The host applies it only after
+// check_message_change accepts it against the original.
+message GroupMessageDeleted {
+  bytes group_id = 1;
+  string message_id = 2;
+  bytes sender_identity = 3;
+  string target_message_id = 4;
+  uint64 epoch = 5;
+}
+
+// A member displayed these messages, all sent by this device.
+message GroupMessagesRead {
+  bytes group_id = 1;
+  bytes reader_identity = 2;
+  repeated string message_ids = 3;
+  uint64 epoch = 4;
+}
+
+// A member started or stopped typing. Never history and never a notification.
+message GroupTypingChanged {
+  bytes group_id = 1;
+  bytes sender_identity = 2;
+  bool typing = 3;
+}
+
 message GroupPolicyChanged {
   GroupPolicyChangeKind kind = 1;
   bytes group_id = 2;
@@ -294,6 +330,10 @@ message GroupApplicationContent {
     GroupReaction reaction = 11;
     GroupAcknowledgement acknowledgement = 12;
     GroupRecoveryControl recovery_control = 13;
+    GroupEdit edit = 14;
+    GroupDeletion deletion = 15;
+    GroupReadReceipt read_receipt = 16;
+    GroupTyping typing = 17;
   }
 }
 
@@ -307,6 +347,32 @@ message GroupText {
 message GroupReaction {
   bytes target_message_id = 1;
   string reaction = 2;
+}
+
+// The full new text of a message the sender sent earlier. Attachments never
+// change. Members accept it only from the original's sender, within 15 minutes
+// of when they received the original (ADR 0012).
+message GroupEdit {
+  bytes target_message_id = 1;
+  // Empty only when the original has an attachment.
+  bytes body = 2;
+}
+
+// Deletes a message for everyone. Members accept it only from the original's
+// sender, within 24 hours of when they received the original.
+message GroupDeletion {
+  bytes target_message_id = 1;
+}
+
+// The sender displayed these messages, 1 to MAX_GROUP_ACKNOWLEDGEMENT_BATCH of
+// them. Each member keeps only the entries naming its own messages.
+message GroupReadReceipt {
+  repeated GroupAcknowledgedMessage messages = 1;
+}
+
+// Sent only as a group relay signal or over nearby links; never stored.
+message GroupTyping {
+  bool typing = 1;
 }
 
 // Delivery receipts for up to MAX_GROUP_ACKNOWLEDGEMENT_BATCH received messages.

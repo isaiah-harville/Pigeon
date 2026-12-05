@@ -56,6 +56,7 @@ pub fn route_pairwise_items(
             destination: item.destination,
             payload: item.payload,
             local_only: item.local_only,
+            ..Default::default()
         })
         .collect();
     let contacts: Vec<_> = contacts

@@ -83,6 +83,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         destination: engine.policy().coordination_id().to_vec(),
                         payload: ciphertext.encode(),
                         local_only: false,
+                        ..Default::default()
                     },
                 });
             }
