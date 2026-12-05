@@ -150,6 +150,23 @@ impl History {
             ),
             // The terminal client has no group chats.
             EventBody::GroupMessage { .. } => false,
+            EventBody::DirectoryKeyChanged {
+                directory,
+                account,
+                previous,
+                current,
+            } => self.push_new(
+                current,
+                HistoryEntry::system(
+                    format!("key-changed:{directory}:{account}:{}", previous.member_id),
+                    false,
+                    format!(
+                        "was added because {directory} now gives {account} this key; \
+                         the chat with {} is unchanged",
+                        previous.name
+                    ),
+                ),
+            ),
         }
     }
 

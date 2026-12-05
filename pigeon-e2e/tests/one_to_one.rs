@@ -4,7 +4,7 @@
 //! 1:1 scenarios over a real relay and a real post-quantum TLS proxy.
 
 use pigeon_client::client::Disposition;
-use pigeon_client::directory::Relationship;
+use pigeon_client::directory::{Relationship, TrustLevel};
 use pigeon_client::event::EventBody;
 use pigeon_e2e::scenario::{
     copies, delivery, is_delivered, is_message, pair, wait_until_delivered, Delivery,
@@ -39,7 +39,10 @@ fn peers_paired_by_card_message_both_ways_with_receipts_and_equal_safety_numbers
     assert_eq!(delivery(&mut alice, &hello), Some(Delivery::Delivered));
     assert_eq!(delivery(&mut bob, &hi), Some(Delivery::Delivered));
     assert_eq!(alice.safety_number("Bob"), bob.safety_number("Alice"));
-    assert!(alice.contact("Bob").verified && bob.contact("Alice").verified);
+    assert!(
+        alice.contact("Bob").trust == TrustLevel::VerifiedInPerson
+            && bob.contact("Alice").trust == TrustLevel::VerifiedInPerson
+    );
     eprintln!("latency: first message {first:?} (KeyPackage, Welcome, message), reply {reply:?}");
 }
 
@@ -62,7 +65,7 @@ fn a_message_request_is_accepted_and_then_both_sides_talk() {
         bob.contact("Alice").relationship,
         Relationship::IncomingRequest
     );
-    assert!(!bob.contact("Alice").verified);
+    assert_eq!(bob.contact("Alice").trust, TrustLevel::Unverified);
 
     bob.accept("Alice");
     alice.expect(

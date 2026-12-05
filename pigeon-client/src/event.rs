@@ -11,9 +11,11 @@
 //! acknowledging it gets the same event, with the same id, after it reopens,
 //! so a host records an event durably and deduplicates by `id`.
 
+use serde::{Deserialize, Serialize};
+
 /// The contact an event is about, as the directory knew it when the event was
 /// read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactRef {
     /// Hex of the contact's member id; the key a host files history under.
     pub member_id: String,
@@ -61,5 +63,16 @@ pub enum EventBody {
         from: ContactRef,
         activity_id: String,
         text: String,
+    },
+    /// The host's key directory `directory` now maps `account` to a different
+    /// member id. `current` is a new, separate contact, vouched by the
+    /// directory and nothing more; `previous` and its chat are unchanged. A
+    /// host shows this prominently: it is what a server swapping in its own
+    /// key looks like, as well as a reinstall.
+    DirectoryKeyChanged {
+        directory: String,
+        account: String,
+        previous: ContactRef,
+        current: ContactRef,
     },
 }

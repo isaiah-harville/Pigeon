@@ -7,7 +7,7 @@
 use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
 use sha2::{Digest, Sha256};
 
-use super::{derived_uuid, Client, ClientError, Contact, Relationship};
+use super::{derived_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
 use crate::card;
 use crate::event::{ContactRef, Event, EventBody};
 
@@ -35,6 +35,17 @@ impl Client {
     /// with nothing for a host (another device's UI toggles, a sender that
     /// cannot be identified) are settled here without reaching the host.
     pub fn next_event(&mut self) -> Result<Option<Event>, ClientError> {
+        if let Some(change) = self.directory.key_changes.first() {
+            return Ok(Some(Event {
+                id: change.event_id.clone(),
+                body: EventBody::DirectoryKeyChanged {
+                    directory: change.directory.clone(),
+                    account: change.account.clone(),
+                    previous: change.previous.clone(),
+                    current: change.current.clone(),
+                },
+            }));
+        }
         for event in self.snapshot()?.pending_events {
             let id = event.event_id.clone();
             let reading = self.read(event)?;
@@ -56,6 +67,10 @@ impl Client {
     /// core to forget the event. Acknowledging an id twice is a no-op.
     pub fn ack(&mut self, id: &str) -> Result<(), ClientError> {
         if self.acked.contains(id) {
+            return Ok(());
+        }
+        if self.forget_key_change(id)? {
+            self.acked.insert(id.to_owned());
             return Ok(());
         }
         if let Some(item) = id.strip_prefix(SENT_EVENT) {
@@ -252,7 +267,7 @@ impl Client {
             name: card.name,
             relays: card.relay_urls,
             relationship: Relationship::IncomingRequest,
-            verified: false,
+            trust: TrustLevel::Unverified,
         };
         self.directory.contacts.push(contact.clone());
         self.save()?;

@@ -4,7 +4,7 @@
 //! How contacts, history, and relay events print in the terminal.
 
 use pigeon_client::client::Client;
-use pigeon_client::directory::{Contact, Relationship};
+use pigeon_client::directory::{Contact, Relationship, TrustLevel};
 use pigeon_client::event::EventBody;
 
 use crate::history::{Delivery, HistoryEntry};
@@ -25,12 +25,15 @@ pub fn print_contacts(client: &Client) {
     }
 }
 
-pub fn badge(contact: &Contact) -> &'static str {
-    match (contact.relationship, contact.verified) {
-        (Relationship::IncomingRequest, _) => "[request]",
-        (Relationship::OutgoingRequest, _) => "[awaiting acceptance]",
-        (Relationship::Contact, true) => "[verified]",
-        (Relationship::Contact, false) => "[not verified]",
+pub fn badge(contact: &Contact) -> String {
+    match (contact.relationship, &contact.trust) {
+        (Relationship::IncomingRequest, _) => "[request]".into(),
+        (Relationship::OutgoingRequest, _) => "[awaiting acceptance]".into(),
+        (Relationship::Contact, TrustLevel::VerifiedInPerson) => "[verified]".into(),
+        (Relationship::Contact, TrustLevel::DirectoryVouched { directory, .. }) => {
+            format!("[vouched by {directory}]")
+        }
+        (Relationship::Contact, TrustLevel::Unverified) => "[not verified]".into(),
     }
 }
 
@@ -74,6 +77,19 @@ pub fn print_event(body: &EventBody) {
         EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
         EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
         EventBody::Sent { .. } | EventBody::GroupMessage { .. } => {}
+        EventBody::DirectoryKeyChanged {
+            directory,
+            account,
+            previous,
+            current,
+        } => println!(
+            "  ! {directory} now gives {account} a different key: {} ({}) is a new contact, \
+             and {} ({}) is unchanged. Compare safety numbers before trusting the new one.",
+            current.name,
+            short(&current.member_id),
+            previous.name,
+            short(&previous.member_id)
+        ),
     }
 }
 

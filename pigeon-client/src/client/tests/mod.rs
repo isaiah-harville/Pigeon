@@ -10,6 +10,7 @@ use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
 mod requests;
+mod trust;
 
 fn client(dir: &Path, name: &str, relay: &str) -> Client {
     let vault = Vault::create(dir, "pw", TEST_COST).unwrap();
@@ -450,7 +451,7 @@ fn a_newer_card_moves_delivery_to_its_relays_and_keeps_trust() {
         refreshed.relays,
         vec!["wss://new.relay.example/ws".to_string()]
     );
-    assert!(refreshed.verified);
+    assert_eq!(refreshed.trust, TrustLevel::VerifiedInPerson);
     assert_eq!(refreshed.relationship, Relationship::Contact);
     assert_eq!(alice.contacts().len(), 1);
 

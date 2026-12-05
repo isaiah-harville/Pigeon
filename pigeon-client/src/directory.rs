@@ -2,14 +2,16 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! The contact directory: this user's display name and relays, and per
-//! contact a name, relay hints, relationship, and whether the safety number
-//! was compared, plus the members this user blocked. It is sealed under its
-//! own vault label. Message history is not here; it belongs to the host.
+//! contact a name, relay hints, relationship, and trust level, plus the
+//! members this user blocked, the accounts host key directories vouched for,
+//! and key changes the host has not acknowledged. It is sealed under its own
+//! vault label. Message history is not here; it belongs to the host.
 
 use pigeon_core::{Error as CoreError, MemberId};
 use serde::{Deserialize, Serialize};
 
 use crate::client::ClientError;
+use crate::event::ContactRef;
 use crate::vault::{Vault, VaultError};
 
 const LABEL: &str = "directory";
@@ -24,15 +26,79 @@ pub enum Relationship {
     IncomingRequest,
 }
 
+/// Why this user believes a contact's key is theirs. A level only rises,
+/// and only through a deliberate step: a host vouching, or the user marking
+/// the safety number compared. See ADR 0008.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum TrustLevel {
+    /// A card from a link, or a stranger's message request.
+    Unverified,
+    /// A host's key directory mapped `account` to this member id. It is as
+    /// strong as the host's server, so a host shows "vouched by <directory>".
+    DirectoryVouched { directory: String, account: String },
+    /// A mutual QR swap, or a safety number compared and marked.
+    VerifiedInPerson,
+}
+
+impl TrustLevel {
+    fn rank(&self) -> u8 {
+        match self {
+            Self::Unverified => 0,
+            Self::DirectoryVouched { .. } => 1,
+            Self::VerifiedInPerson => 2,
+        }
+    }
+
+    /// The higher of the two levels; on a tie, the current one.
+    pub(crate) fn raised_to(self, other: Self) -> Self {
+        if other.rank() > self.rank() {
+            other
+        } else {
+            self
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "StoredContact")]
 pub struct Contact {
     /// Hex of the contact's 48-byte member id.
     pub member_id: String,
     pub name: String,
     pub relays: Vec<String>,
     pub relationship: Relationship,
+    pub trust: TrustLevel,
+}
+
+/// A contact as sealed by any build: before trust levels, a directory held
+/// `verified: bool`, set by an in-person swap or a compared safety number.
+#[derive(Deserialize)]
+struct StoredContact {
+    member_id: String,
+    name: String,
+    relays: Vec<String>,
+    relationship: Relationship,
     #[serde(default)]
-    pub verified: bool,
+    trust: Option<TrustLevel>,
+    #[serde(default)]
+    verified: bool,
+}
+
+impl From<StoredContact> for Contact {
+    fn from(stored: StoredContact) -> Self {
+        let trust = stored.trust.unwrap_or(if stored.verified {
+            TrustLevel::VerifiedInPerson
+        } else {
+            TrustLevel::Unverified
+        });
+        Self {
+            member_id: stored.member_id,
+            name: stored.name,
+            relays: stored.relays,
+            relationship: stored.relationship,
+            trust,
+        }
+    }
 }
 
 impl Contact {
@@ -50,6 +116,25 @@ pub struct Blocked {
     pub name: String,
 }
 
+/// The member a host key directory last vouched for under an account.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountBinding {
+    pub directory: String,
+    pub account: String,
+    pub member: ContactRef,
+}
+
+/// A host key directory mapped an account to a different member id than
+/// before. Kept until the host acknowledges its event.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KeyChange {
+    pub event_id: String,
+    pub directory: String,
+    pub account: String,
+    pub previous: ContactRef,
+    pub current: ContactRef,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Directory {
     pub name: String,
@@ -57,6 +142,10 @@ pub struct Directory {
     pub contacts: Vec<Contact>,
     #[serde(default)]
     pub blocked: Vec<Blocked>,
+    #[serde(default)]
+    pub accounts: Vec<AccountBinding>,
+    #[serde(default)]
+    pub key_changes: Vec<KeyChange>,
 }
 
 impl Directory {

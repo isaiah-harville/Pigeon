@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use pigeon_client::card;
-use pigeon_client::client::Client;
+use pigeon_client::client::{Attestation, Client};
 use pigeon_client::directory::Contact;
 use pigeon_client::event::{Event, EventBody};
 use pigeon_client::relay::{Hub, Update};
@@ -170,6 +170,18 @@ impl Peer {
             .client()
             .add_contact(card, mutual)
             .expect("add contact");
+        self.kick();
+        contact
+    }
+
+    /// Adds the contact a host key directory vouched for: `card` is what the
+    /// directory `directory` holds for `account`.
+    pub fn vouch(&self, card: &[u8], directory: &str, account: &str) -> Contact {
+        let attestation = Attestation::new(card, directory, account).expect("attestation");
+        let contact = self
+            .client()
+            .add_vouched_contact(&attestation)
+            .expect("add vouched contact");
         self.kick();
         contact
     }

@@ -134,12 +134,13 @@ under `pigeon-core/tests/`.
 
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
-`client/` (sending, receiving, and the acked event stream over
-`pigeon-core`), `event.rs` (the events a host receives), `directory.rs` (the
-sealed contact directory), `route/` (the pure routing table), `relay/` (the
-relay hub and typed mailbox frames), `group_relay/` (group relay protocol 9
-connections: which to open, admission work, and one session's state), `tls.rs`
-(the post-quantum rustls provider). Behavioral tests live in each module.
+`client/` (sending, receiving, the acked event stream over `pigeon-core`,
+and directory-vouched contacts in `trust.rs`), `event.rs` (the events a host
+receives), `directory.rs` (the sealed contact directory and trust levels),
+`route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
+frames), `group_relay/` (group relay protocol 9 connections: which to open,
+admission work, and one session's state), `tls.rs` (the post-quantum rustls
+provider). Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `history.rs` (message history: records each
@@ -274,7 +275,7 @@ first-contact, relay mailbox ownership, or Welcome drop code. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
-`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, delivery receipts,
+`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts,
 redelivery after a crash, a relay restart with deposits in flight, peers on
 different relays, a card with two relays while one is down, a user moving
 relays, the classical-only TLS hint, three peers messaging in a group over

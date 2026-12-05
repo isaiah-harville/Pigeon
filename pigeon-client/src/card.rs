@@ -119,7 +119,7 @@ pub fn is_valid_relay_url(url: &str) -> bool {
 pub fn sanitize_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .filter(|c| !c.is_control() && !matches!(*c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'))
+        .filter(|c| !rewrites_display(*c))
         .scan(0, |bytes, c| {
             *bytes += c.len_utf8();
             (*bytes <= MAX_NAME_BYTES).then_some(c)
@@ -131,6 +131,13 @@ pub fn sanitize_name(name: &str) -> String {
     } else {
         trimmed.to_owned()
     }
+}
+
+/// Control characters and bidi overrides or marks, which can rewrite a
+/// terminal or make one name look like another.
+pub fn rewrites_display(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
 /// Message text is untrusted: keep newlines and tabs, drop every other control

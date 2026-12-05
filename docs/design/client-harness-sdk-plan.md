@@ -187,7 +187,7 @@ C-7 (independent, from main) ─────────────────
 | C-11 | Message requests and blocking API | C-5 | `pigeon-client/src/client/contacts.rs`, `pigeon-e2e/tests/requests.rs` |
 | C-12 | Relay restart, multiple relays, and relay change scenarios | C-4 | `pigeon-e2e/tests/relays.rs` |
 | C-13 | UniFFI bindings and the Swift SDK package | C-9, C-10, C-11, C-14 | `pigeon-ffi/src/sdk/**`, `pigeon-ffi/build-xcframework.sh`, `Pigeon/PigeonClientSDK/**` (new), `scripts/e2e.sh` |
-| C-14 | Directory-vouched contacts and trust levels (ADR 0007) | C-5 | `pigeon-client/src/directory.rs`, `docs/adr/0007-*`, `pigeon-e2e/tests/trust.rs` |
+| C-14 | Directory-vouched contacts and trust levels (ADR 0008) | C-5 | `pigeon-client/src/directory.rs`, `docs/adr/0008-*`, `pigeon-e2e/tests/trust.rs` |
 | C-15 | Embedding guide, versioning, packaging | C-13, licensing decision | `docs/pigeon-client/**`, `zensical.toml`, `docs/RELEASING.md`, `LICENSING.md` |
 | C-16 | The app routes through `pigeon_client::route` | C-6, C-7 | `pigeon-ffi/src/route.rs`, `Pigeon/PigeonFFI/Sources/PigeonFFI/PigeonCoreWire.swift`, `Pigeon/Pigeon/Core/Transport/*` |
 
@@ -373,13 +373,13 @@ hold pre-cutover state.
 
 ## C-14. Directory-vouched contacts and trust levels
 
-- [ ] Depends on: C-5
-- [ ] Edits: ADR 0007; `TrustLevel`; `Introduction::Directory(attestation)` takes card bytes, a directory name, and an account id; `DirectoryKeyChanged` event; trust stored in the contact directory
-- [ ] Builds: the identity-trust hook for host key directories
-- [ ] Result: a host can add contacts from its own account system, and the user can still see that this is weaker than a QR swap
-- [ ] Unit: a vouched contact starts at `DirectoryVouched`; only `mark_verified` reaches `VerifiedInPerson`; a remapped account produces `DirectoryKeyChanged` and a second contact, and the first keeps its level; the safety number is identical on both sides at every level
-- [ ] Live: harness scenario where a fake directory maps two accounts. Pass: the peers chat; the levels are reported as above; after a remap the old chat is unchanged and the new member id is a separate contact.
-- [ ] Perf: n/a (the directory lookup is the host's)
+- [x] Depends on: C-5
+- [x] Edits: ADR 0007; `TrustLevel`; `Introduction::Directory(attestation)` takes card bytes, a directory name, and an account id; `DirectoryKeyChanged` event; trust stored in the contact directory. As built: the ADR is 0008 (0007 became the MPL relicense). The entry point is `Client::add_vouched_contact(&Attestation)`, with `Attestation::new(card, directory, account)` parsing the card and refusing an empty, oversized, or unprintable directory name or account id; `add_contact` keeps its signature, so no `Introduction` enum. `Contact::verified` became `Contact::trust`, and a directory sealed with `verified` reads as before. The directory also keeps which member each directory account named and the key changes the host has not acknowledged. Vouching accepts a request already waiting from that member and refuses a blocked member. The CLI shows `[vouched by <directory>]` and prints a key change; it has no directory of its own.
+- [x] Builds: the identity-trust hook for host key directories
+- [x] Result: a host can add contacts from its own account system, and the user can still see that this is weaker than a QR swap
+- [x] Unit: a vouched contact starts at `DirectoryVouched`; only `mark_verified` reaches `VerifiedInPerson`; a remapped account produces `DirectoryKeyChanged` and a second contact, and the first keeps its level; the safety number is identical on both sides at every level. In `pigeon-client/src/client/tests/trust.rs`: `vouched_contacts_message_each_other_without_a_request`, `only_a_compared_safety_number_makes_a_vouched_contact_verified_in_person` (re-vouching and re-adding the card in person leave it vouched; after `mark_verified`, vouching again keeps `VerifiedInPerson`, also after reopen), `a_remapped_account_adds_a_second_contact_and_a_key_change_event` (the event survives reopen until acked, a second ack is a no-op, the same key again raises nothing), `vouching_for_a_waiting_requester_accepts_their_request`, `a_directory_cannot_vouch_for_a_blocked_member`, `an_attestation_must_name_a_printable_directory_and_account`, `a_contact_sealed_before_trust_levels_keeps_its_verification`. Registering vouched contacts as requests, or dropping the key change, fails two of them.
+- [x] Live: harness scenario where a fake directory maps two accounts. Pass: the peers chat; the levels are reported as above; after a remap the old chat is unchanged and the new member id is a separate contact. `pigeon-e2e/tests/trust.rs`: `vouched_contacts_chat_without_a_request_and_report_their_level` (Bob's first message from Alice has `request: false`), `comparing_safety_numbers_upgrades_a_vouched_contact_and_it_never_falls_back`, and `a_remapped_account_is_a_separate_contact_and_a_loud_event` (the directory maps Bob's account to Mallory's card: Alice's host gets `DirectoryKeyChanged`, the verified Bob contact is unchanged, Alice's next message reaches Bob and not Mallory).
+- [x] Perf: n/a (the directory lookup is the host's)
 
 ## C-15. Embedding guide, versioning, packaging
 

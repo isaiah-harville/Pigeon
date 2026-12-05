@@ -22,6 +22,12 @@ pub enum ClientError {
     /// waiting requests is reached.
     RequestsFull,
     NotAllowed(&'static str),
+    /// A host key directory's attestation named an empty, oversized, or
+    /// unprintable directory name or account id.
+    InvalidAttestation {
+        field: &'static str,
+        max_bytes: usize,
+    },
 }
 
 impl ClientError {
@@ -53,6 +59,11 @@ impl std::fmt::Display for ClientError {
                  accept, decline, or block some to make room",
             ),
             Self::NotAllowed(why) => f.write_str(why),
+            Self::InvalidAttestation { field, max_bytes } => write!(
+                f,
+                "the directory's {field} must be 1 to {max_bytes} bytes, with no control \
+                 characters, bidi marks, or leading or trailing spaces"
+            ),
         }
     }
 }

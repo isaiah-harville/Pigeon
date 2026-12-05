@@ -18,6 +18,7 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 
 ### Added
 
+- An app that embeds `pigeon-client` and has its own accounts can add a contact from its key directory with `add_vouched_contact`. Such contacts message each other without a request and are marked vouched by that directory, not verified in person, until the safety number is compared. A directory that later gives an account a different key adds a separate contact and a `DirectoryKeyChanged` event; the old contact and chat stay as they were ([ADR 0008](docs/adr/0008-directory-vouched-contacts-carry-their-own-trust-level.md)).
 - On first launch after the update, an iPhone with a classical identity shows a full-screen notice before anything else runs. It lists what is erased (contacts, chats, history, groups, display name) and what is kept (relay list, app settings). The reset runs only after **Create New Identity**, a second confirmation, and device-owner authentication. **Not Now** pauses with nothing deleted.
 - A group's Welcome is stored once on the group relay as a Welcome drop, and each new member gets a small notice to fetch it ([ADR 0005](docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)). Groups of 13 or more can form over relays, and people who join through an invite link join.
 - `deny.toml` bans classical asymmetric crates as direct dependencies, and `scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and `P256`. Both run in `scripts/check.sh` and CI.
