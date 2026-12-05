@@ -25,6 +25,10 @@ pub use contact::{
 /// envelope), wrapping `pigeon-mesh`. Carries opaque bytes only — no crypto.
 mod mesh;
 
+/// The embeddable messaging SDK over `pigeon-client`.
+#[cfg(feature = "sdk")]
+pub mod sdk;
+
 /// Everything the FFI can fail with. Mirrors [`pigeon_core::Error`] plus the
 /// serialization and persistence boundaries owned by this crate.
 #[derive(Debug, uniffi::Error)]

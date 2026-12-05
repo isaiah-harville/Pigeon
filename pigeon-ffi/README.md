@@ -42,3 +42,18 @@ are arm64), so the script builds arm64 slices only — no x86_64.
 cargo test                                  # Rust-side FFI seam round-trip
 swift test --package-path ../Pigeon/PigeonFFI # same, through the generated Swift
 ```
+
+## The messaging SDK product
+
+The `sdk` feature adds `src/sdk/`: bindings for
+[`pigeon-client`](../pigeon-client) (`MessagingClient`, its records, and
+`MessagingError`), for apps that embed Pigeon without the Pigeon app. The
+app's XCFramework is built without it. `build-xcframework.sh --sdk` builds the
+second product into `../Pigeon/PigeonClientSDK/`; see that package's README
+for the host contract.
+
+```sh
+cargo test --features sdk                         # the SDK seam, no relay
+bash build-xcframework.sh --sdk
+swift test --package-path ../Pigeon/PigeonClientSDK
+```

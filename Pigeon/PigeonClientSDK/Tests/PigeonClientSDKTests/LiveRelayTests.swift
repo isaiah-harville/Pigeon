@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+import Foundation
+import PigeonClientSDK
+import XCTest
+
+/// Three SDK clients against a real pigeon-relay behind the harness's
+/// X25519MLKEM768 TLS proxy. `scripts/e2e.sh --swift` starts the relay and
+/// sets `PIGEON_SDK_RELAY_URL` and `PIGEON_SDK_RELAY_CA`; without them the
+/// test is skipped.
+final class LiveRelayTests: XCTestCase {
+  private static let week: Int64 = 7 * 24 * 60 * 60 * 1000
+
+  func testTwoClientsChatOneToOneAndInAGroupThatAThirdJoinsByLink() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let relay = environment["PIGEON_SDK_RELAY_URL"],
+      let relayCA = environment["PIGEON_SDK_RELAY_CA"]
+    else {
+      throw XCTSkip("set PIGEON_SDK_RELAY_URL and PIGEON_SDK_RELAY_CA; scripts/e2e.sh --swift does")
+    }
+    let home = try temporaryHome()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let host = { (name: String) in
+      try Host(name: name, home: home, relays: [relay], relayCA: relayCA)
+    }
+    let ada = try host("Ada")
+    let bob = try host("Bob")
+    let (adaId, bobId) = (ada.memberId, bob.memberId)
+
+    _ = try ada.client.addContact(card: bob.client.cardQrPayload(), mutual: true)
+    _ = try bob.client.addContact(card: ada.client.cardQrPayload(), mutual: true)
+    try await ada.goOnline()
+    try await bob.goOnline()
+
+    let hello = try ada.client.sendText(memberId: bobId, text: "hello from Swift")
+    let firstMessage = try await bob.expect("Ada's first message") { body in
+      guard case .message(let from, let id, let text, let request) = body else { return false }
+      return from.memberId == adaId && id == hello && text == "hello from Swift" && !request
+    }
+    try await ada.expect("the relay stored Ada's message") { body in
+      if case .sent(let id) = body { return id == hello }
+      return false
+    }
+    try await ada.expect("Bob's delivery receipt") { body in
+      if case .delivered(let to, let id) = body { return to.memberId == bobId && id == hello }
+      return false
+    }
+    let replyId = try bob.client.sendText(memberId: adaId, text: "hello back")
+    let reply = try await ada.expect("Bob's reply") { body in
+      guard case .message(let from, let id, let text, _) = body else { return false }
+      return from.name == "Bob" && id == replyId && text == "hello back"
+    }
+    print("SDK 1:1 first message \(firstMessage), reply \(reply)")
+
+    try await ada.client.createGroup(name: "Birds", memberIds: [bobId], relayUrl: relay)
+    try await ada.expect("the group Ada created") { body in
+      guard case .groupCreated(_, let name, let owner) = body else { return false }
+      return name == "Birds" && owner == adaId
+    }
+    let group = try XCTUnwrap(ada.client.groups().first?.groupId)
+    try await bob.expect("Bob joined the group") { body in
+      if case .groupCreated(let id, _, _) = body { return id == group }
+      return false
+    }
+    _ = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
+    try await bob.expect("Ada's group text") { body in
+      guard case .groupMessage(let id, let from, _, let text) = body else { return false }
+      return id == group && from == adaId && text == "welcome, Bob"
+    }
+
+    let invite = try ada.client.createInvite(
+      groupId: group, mode: .public,
+      expiresAtMs: Int64(Date().timeIntervalSince1970 * 1000) + Self.week)
+    XCTAssertEqual(invite.groupId, group)
+    let cy = try host("Cy")
+    let cyId = cy.memberId
+    try await cy.goOnline()
+    let asked = try cy.client.join(link: invite.link)
+    XCTAssertEqual(asked.progress, .pending)
+    let linkJoin = try await cy.expect("Cy joined by link") { body in
+      if case .groupCreated(let id, _, _) = body { return id == group }
+      return false
+    }
+    _ = try cy.client.sendGroupText(groupId: group, text: "thanks for the link")
+    for member in [ada, bob] {
+      try await member.expect("Cy's group text") { body in
+        guard case .groupMessage(let id, let from, _, let text) = body else { return false }
+        return id == group && from == cyId && text == "thanks for the link"
+      }
+    }
+    print("SDK join by link to joined \(linkJoin)")
+
+    let members = try Set(ada.client.group(groupId: group).members)
+    XCTAssertEqual(members, [adaId, bobId, cyId])
+    XCTAssertEqual(try cy.client.joins().first?.progress, .joined)
+    XCTAssertTrue(cy.client.contacts().isEmpty, "a member by link is not a contact")
+  }
+}
