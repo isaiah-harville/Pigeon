@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! WebSocket plumbing shared by the mailbox (`/ws`) and group (`/group/ws`)
-//! endpoints: admission, the upgrade, per-connection and relay-wide inbound
-//! limits, the bounded writer task, and the handshake deadline.
+//! WebSocket plumbing shared by the mailbox (`/ws`), group (`/group/ws`), and
+//! blob (`/blob/ws`) endpoints: admission, the upgrade, per-connection and
+//! relay-wide inbound limits, the bounded writer task, and the handshake
+//! deadline.
 //!
 //! The upgrade is done here rather than through axum's `WebSocketUpgrade`
 //! because axum fixes a socket's message limit at upgrade time. A group socket
@@ -25,7 +26,7 @@ use tokio::sync::{mpsc, Semaphore};
 use tokio::task::JoinHandle;
 use tokio::time::{timeout_at, Duration, Instant};
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-use tokio_tungstenite::tungstenite::Message;
+pub use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use crate::app::SUBSCRIBER_CHANNEL_CAPACITY;
@@ -45,6 +46,11 @@ type Stream = WebSocketStream<LimitedRead<TokioIo<hyper::upgrade::Upgraded>>>;
 pub struct FrameLimits {
     pub before_auth: usize,
     pub after_auth: usize,
+}
+
+pub enum Frame {
+    Text(String),
+    Binary(Vec<u8>),
 }
 
 /// An upgraded connection, not yet split into its reader and writer.
@@ -132,14 +138,26 @@ pub struct Socket {
 
 impl Socket {
     pub fn split<M: Serialize + Send + 'static>(upgraded: Upgraded) -> (Self, mpsc::Sender<M>) {
+        Self::split_encoded(upgraded, SUBSCRIBER_CHANNEL_CAPACITY, |message: M| {
+            serde_json::to_string(&message).ok().map(Message::Text)
+        })
+    }
+
+    /// Like `split`, for a socket that also sends binary frames: `encode`
+    /// turns each queued item into a frame, and at most `capacity` items wait.
+    pub fn split_encoded<M: Send + 'static>(
+        upgraded: Upgraded,
+        capacity: usize,
+        encode: fn(M) -> Option<Message>,
+    ) -> (Self, mpsc::Sender<M>) {
         let (mut socket_tx, rx) = upgraded.stream.split();
-        let (tx, mut outbound) = mpsc::channel::<M>(SUBSCRIBER_CHANNEL_CAPACITY);
+        let (tx, mut outbound) = mpsc::channel::<M>(capacity);
         let writer = tokio::spawn(async move {
             while let Some(message) = outbound.recv().await {
-                let Ok(text) = serde_json::to_string(&message) else {
+                let Some(frame) = encode(message) else {
                     continue;
                 };
-                if socket_tx.send(Message::Text(text)).await.is_err() {
+                if socket_tx.send(frame).await.is_err() {
                     break;
                 }
             }
@@ -162,14 +180,28 @@ impl Socket {
     /// previous frame when it asks for the next, so its bytes are released
     /// then.
     pub async fn next_text(&mut self, authenticated: bool) -> Option<String> {
-        self.budget.set_limit(if authenticated {
+        let limit = if authenticated {
             self.limits.after_auth
         } else {
             self.limits.before_auth
-        });
+        };
+        loop {
+            if let Frame::Text(text) = self.next_frame(limit, authenticated).await? {
+                return Some(text);
+            }
+        }
+    }
+
+    /// Returns the next text or binary frame, skipping control frames, on the
+    /// same terms as `next_text`. `limit` caps the raw bytes of this message,
+    /// frame header included; bytes above the pre-authentication limit come
+    /// from the relay-wide budget. The handshake deadline applies until
+    /// `past_handshake`.
+    pub async fn next_frame(&mut self, limit: usize, past_handshake: bool) -> Option<Frame> {
+        self.budget.set_limit(limit);
         loop {
             self.budget.release();
-            let next = if authenticated {
+            let next = if past_handshake {
                 self.rx.next().await
             } else {
                 timeout_at(self.handshake_deadline, self.rx.next())
@@ -177,7 +209,8 @@ impl Socket {
                     .ok()?
             };
             match next? {
-                Ok(Message::Text(text)) => return Some(text),
+                Ok(Message::Text(text)) => return Some(Frame::Text(text)),
+                Ok(Message::Binary(bytes)) => return Some(Frame::Binary(bytes)),
                 Ok(Message::Close(_)) | Err(_) => return None,
                 Ok(_) => {}
             }

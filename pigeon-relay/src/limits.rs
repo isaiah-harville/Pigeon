@@ -57,6 +57,13 @@ pub const DEFAULT_INVITE_ENTRY_BYTES: usize = (64 * 1024_usize).div_ceil(3) * 4;
 /// request ID, and field names.
 pub const MAX_MAILBOX_FRAME_BYTES: usize = MAX_CIPHERTEXT_LEN + 1024;
 
+/// One attachment blob: a sealed 1 MiB chunk plus its 16-byte AES-GCM tag.
+pub const MAX_BLOB_BYTES: usize = 1024 * 1024 + 16;
+
+/// A `/blob/ws` text frame. The largest, a `put_group`, carries a base64
+/// ML-DSA-65 signature and four hex fields.
+pub const MAX_BLOB_TEXT_FRAME_BYTES: usize = 16 * 1024;
+
 const _: () = assert!(MAX_AUTH_FRAME_BYTES <= MAX_MAILBOX_FRAME_BYTES);
 const _: () = assert!(MAX_AUTH_FRAME_BYTES <= MAX_GROUP_PRE_AUTH_FRAME_BYTES);
 const _: () = assert!(MAX_GROUP_PRE_AUTH_FRAME_BYTES <= MAX_GROUP_FRAME_BYTES);
@@ -133,6 +140,20 @@ mod tests {
             "admission_solution": B64.encode([0_u8; 8]),
         });
         assert!(serde_json::to_vec(&frame).unwrap().len() <= MAX_GROUP_PRE_AUTH_FRAME_BYTES);
+    }
+
+    #[test]
+    fn largest_put_group_fits_one_blob_text_frame() {
+        let put = serde_json::json!({
+            "type": "put_group",
+            "locator": "00".repeat(32),
+            "coordination_id": "00".repeat(32),
+            "capability_id": "00".repeat(32),
+            "readers": u32::MAX,
+            "signature": B64.encode([0_u8; SIGNATURE_BYTES]),
+            "size": u64::MAX,
+        });
+        assert!(serde_json::to_vec(&put).unwrap().len() <= MAX_BLOB_TEXT_FRAME_BYTES);
     }
 
     #[test]

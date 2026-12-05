@@ -181,3 +181,52 @@ fn inbound_budget_defaults_to_256_mib_and_must_hold_one_group_frame() {
     .unwrap();
     assert_eq!(config.max_inbound_bytes, MAX_GROUP_FRAME_BYTES);
 }
+
+#[test]
+fn blob_settings_default_to_30_days_1_gib_per_scope_and_10_gib_in_all() {
+    let config = RelayConfig::from_lookup(|_| None).unwrap();
+    assert_eq!(config.blob.ttl_secs, 30 * 24 * 3600);
+    assert_eq!(config.blob.max_scope_bytes, 1024 * 1024 * 1024);
+    assert_eq!(config.blob.max_total_bytes, 10 * 1024 * 1024 * 1024);
+    assert_eq!(config.blob.max_blobs_per_scope, 4096);
+}
+
+#[test]
+fn blob_bounds_reject_unbounded_or_unfillable_settings() {
+    for (variable, value, named) in [
+        (
+            "PIGEON_RELAY_BLOB_TTL_SECS",
+            "31536001",
+            "PIGEON_RELAY_BLOB_TTL_SECS",
+        ),
+        (
+            "PIGEON_RELAY_BLOB_TTL_SECS",
+            "0",
+            "PIGEON_RELAY_BLOB_TTL_SECS",
+        ),
+        (
+            "PIGEON_RELAY_BLOB_SCOPE_BYTES",
+            "1048591",
+            "PIGEON_RELAY_BLOB_SCOPE_BYTES",
+        ),
+        (
+            "PIGEON_RELAY_BLOB_TOTAL_BYTES",
+            "1048576",
+            "PIGEON_RELAY_BLOB_SCOPE_BYTES",
+        ),
+        (
+            "PIGEON_RELAY_BLOB_TOTAL_BYTES",
+            "lots",
+            "PIGEON_RELAY_BLOB_TOTAL_BYTES",
+        ),
+    ] {
+        let error = RelayConfig::from_lookup(|key| (key == variable).then(|| value.to_string()))
+            .unwrap_err();
+        assert_eq!(error.variable(), named, "{variable}={value}");
+    }
+    let config = RelayConfig::from_lookup(|key| {
+        (key == "PIGEON_RELAY_BLOB_SCOPE_BYTES").then(|| "1048592".to_string())
+    })
+    .unwrap();
+    assert_eq!(config.blob.max_scope_bytes, 1_048_592);
+}

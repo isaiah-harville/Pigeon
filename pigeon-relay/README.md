@@ -265,6 +265,39 @@ reader. The relay deletes it after the last fetch or when
 gets `welcome_missing`. A connection may send at most four `fetch_welcome`
 messages.
 
+### Attachment blobs
+
+`GET /blob/ws` carries encrypted attachment chunks (blob protocol 1,
+[design](../docs/design/attachments.md)). Text frames are JSON of at most
+16 KiB. A blob travels in the binary frame right after its `put_mailbox`,
+`put_group`, or `blob` frame, at most 1,048,592 bytes.
+
+```json
+{ "type": "hello", "min_protocol_version": 1, "max_protocol_version": 1 }
+{ "type": "put_mailbox", "locator": "<64 hex>", "recipient": "<64 hex>", "size": 1048592 }
+{ "type": "put_group", "locator": "<64 hex>", "coordination_id": "<64 hex>", "capability_id": "<64 hex>", "readers": 3, "signature": "<base64>", "size": 1048592 }
+← { "type": "stored", "locator": "<64 hex>" }
+{ "type": "get", "locator": "<64 hex>" }
+← { "type": "blob", "locator": "<64 hex>", "size": 1048592 }
+← { "type": "missing", "locator": "<64 hex>" }
+← { "type": "error", "locator": "<64 hex>", "reason": "rejected" }
+```
+
+The locator is `SHA-256("pigeon/attachment-blob/v1" || blob)`; a blob that is
+empty, too large, a different length from `size`, or hashes elsewhere is
+`rejected`. `put_mailbox` needs no authentication and has one reader.
+`put_group` carries an ML-DSA-65 signature (empty context) by a current
+appending capability over `"pigeon/blob-put/v1" || coordination_id ||
+capability_id || locator || u32be(readers)`, else `unauthorized`; `readers`
+is 1 to 128. Storing a stored locator replies `stored` and charges nothing.
+Each `get` spends a fetch, and a blob is deleted after three fetches per reader
+or at `PIGEON_RELAY_BLOB_TTL_SECS`. A full scope or relay answers `at_capacity`.
+A frame the relay cannot parse, a request before `hello`, a binary frame with
+no put before it, or a text frame where a blob belongs gets
+`error { "reason": "protocol" }`; every text frame and every stray binary
+frame gets exactly one reply, in order. A frame over its limit closes the
+connection.
+
 ## Develop
 
 ```sh

@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::blob::Config as BlobConfig;
 use crate::coordinator::store::Config as CoordinatorConfig;
 use crate::group::store::Config as GroupConfig;
 use crate::invite::Config as InviteConfig;
@@ -17,9 +18,11 @@ use crate::signing::SEED_BYTES;
 use crate::welcome::Config as WelcomeConfig;
 
 mod apns;
+mod blob;
 
 use self::apns::apns_config;
 pub use self::apns::{ApnsConfig, ApnsKey};
+use self::blob::blob_config;
 
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
 const WITHIN_ONE_ITEM: &str = "must not exceed one MLS object plus its envelope (4.25 MiB)";
@@ -39,6 +42,7 @@ pub struct RelayConfig {
     pub invite: InviteConfig,
     pub coordinator: CoordinatorConfig,
     pub welcome: WelcomeConfig,
+    pub blob: BlobConfig,
     pub apns: Option<ApnsConfig>,
     pub apns_min_interval: Duration,
     pub coordinator_signing_seed: Option<[u8; SEED_BYTES]>,
@@ -58,6 +62,7 @@ impl fmt::Debug for RelayConfig {
             .field("invite", &self.invite)
             .field("coordinator", &self.coordinator)
             .field("welcome", &self.welcome)
+            .field("blob", &self.blob)
             .field("apns_configured", &self.apns.is_some())
             .field("apns_min_interval", &self.apns_min_interval)
             .field("state_dir", &self.state_dir)
@@ -358,6 +363,7 @@ impl RelayConfig {
             WITHIN_TOTAL,
         )?;
 
+        let blob = blob_config(&mut lookup)?;
         let apns = apns_config(&mut lookup);
         let apns_min_interval =
             Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
@@ -392,6 +398,7 @@ impl RelayConfig {
             invite,
             coordinator,
             welcome,
+            blob,
             apns,
             apns_min_interval,
             coordinator_signing_seed,

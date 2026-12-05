@@ -144,6 +144,20 @@ refuses to start and names the variable.
 A per-item size limit must not exceed its total-byte ceiling. A fetch limit
 must not exceed its ceiling either.
 
+### Attachment blobs
+
+Photos, videos, and files reach the relay as encrypted blobs of at most 1 MiB
+over `/blob/ws`, stored in `blobs.sqlite3`. A blob is charged to a scope: the
+recipient's mailbox for a 1:1 attachment, the group for a group one. Each scope
+holds at most 4,096 blobs. A full scope or relay refuses new blobs and never
+evicts stored ones.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PIGEON_RELAY_BLOB_TTL_SECS` | `2592000` (30 days) | How long a blob is kept if its readers have not fetched it. At most one year. |
+| `PIGEON_RELAY_BLOB_SCOPE_BYTES` | `1073741824` (1 GiB) | Maximum blob bytes one mailbox or group holds at once. At least one blob (1048592 bytes) and at most `PIGEON_RELAY_BLOB_TOTAL_BYTES`. |
+| `PIGEON_RELAY_BLOB_TOTAL_BYTES` | `10737418240` (10 GiB) | Hard ceiling on stored blobs. Budget this much disk. |
+
 The official relay also runs an APNs push gateway, configured by the variables
 below. A self-hosted relay leaves them unset and never sends pushes. The
 gateway starts only when the team ID, the key ID, the topic, and one of the two
