@@ -32,6 +32,10 @@ struct IdentityMoveStage {
     let scopedAccounts: [String]
     /// Absent from a payload staged by a build before it.
     let droppedRelays: DroppedRelays?
+    // swiftlint:disable discouraged_optional_collection
+    /// Absent from a payload staged by a build before it.
+    let disabledRelayURLs: [String]?
+    // swiftlint:enable discouraged_optional_collection
   }
 
   private static let rootAccount = "identity-move.stage.root"
@@ -80,7 +84,7 @@ struct IdentityMoveStage {
     let payload = Payload(
       checkpoint: archive.checkpoint, appState: archive.appState,
       relayURLs: archive.relayURLs, scopedAccounts: archive.scopedKeySeeds.keys.sorted(),
-      droppedRelays: archive.droppedRelays)
+      droppedRelays: archive.droppedRelays, disabledRelayURLs: archive.disabledRelayURLs)
     do {
       try rootStore.set(archive.rootSeed, accessibility: .whenUnlocked)
       try vaultStore.set(keyData, accessibility: .whenUnlocked)
@@ -147,8 +151,8 @@ struct IdentityMoveStage {
     try promotePayload(payload, key: key)
     try promoteKeys(payload.scopedAccounts, root: root, vaultKey: keyData)
     RelaySettings.setEntries(
-      payload.relayURLs.compactMap(URL.init(string:))
-        .map { RelayEntry(url: $0, enabled: true) })
+      Self.relayEntries(
+        enabled: payload.relayURLs, disabled: payload.disabledRelayURLs ?? []))
     RelaySettings.droppedRelays = payload.droppedRelays ?? DroppedRelays()
     CoreCheckpointStore.markCheckpointCreated()
     IdentityManager.markContainerInitialized()
@@ -233,6 +237,13 @@ struct IdentityMoveStage {
 }
 
 extension IdentityMoveStage {
+  /// The relay list the moved identity starts with on this phone.
+  static func relayEntries(enabled: [String], disabled: [String]) -> [RelayEntry] {
+    let urls = { (strings: [String]) in strings.compactMap(URL.init(string:)) }
+    return urls(enabled).map { RelayEntry(url: $0, enabled: true) }
+      + urls(disabled).map { RelayEntry(url: $0, enabled: false) }
+  }
+
   init(markerURL: URL, rootStore: any KeyStore, vaultStore: any KeyStore) {
     self.markerURL = markerURL
     self.rootStore = rootStore

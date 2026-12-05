@@ -13,6 +13,7 @@ struct IdentityMoveArchive: Codable {
   static let version: UInt32 = 2
   static let maximumEncodedBytes = 96 * 1024 * 1024
   static let maximumDroppedRelays = 64
+  static let maximumDisabledRelays = 64
 
   let formatVersion: UInt32
   let transferID: UUID
@@ -26,11 +27,17 @@ struct IdentityMoveArchive: Codable {
   /// and any relay change still owed to contacts is announced from it. An
   /// archive from a build before this field has none, and decodes as nil.
   let droppedRelays: DroppedRelays?
+  // swiftlint:disable discouraged_optional_collection
+  /// Relays in the old phone's list that the user turned off, so the new
+  /// phone keeps them off instead of turning the recommended relay back on.
+  /// An archive from a build before this field decodes it as nil.
+  let disabledRelayURLs: [String]?
+  // swiftlint:enable discouraged_optional_collection
 
   init(
     transferID: UUID, rootSeed: Data, scopedKeySeeds: [String: Data],
     checkpoint: PersistedCoreCheckpoint, appState: PersistedState,
-    relayURLs: [String], droppedRelays: DroppedRelays
+    relayURLs: [String], disabledRelayURLs: [String], droppedRelays: DroppedRelays
   ) throws {
     var state = appState
     state.conversations.removeAll()
@@ -47,6 +54,7 @@ struct IdentityMoveArchive: Codable {
     self.appState = state
     self.relayURLs = relayURLs
     self.droppedRelays = droppedRelays
+    self.disabledRelayURLs = disabledRelayURLs
     try validate()
   }
 
@@ -82,7 +90,9 @@ struct IdentityMoveArchive: Codable {
       relayURLs.count <= 8,
       relayURLs.allSatisfy(Self.isRelayURL),
       (droppedRelays?.relays.count ?? 0) <= Self.maximumDroppedRelays,
-      (droppedRelays?.relays ?? []).allSatisfy({ Self.isRelayURL($0.url.absoluteString) })
+      (droppedRelays?.relays ?? []).allSatisfy({ Self.isRelayURL($0.url.absoluteString) }),
+      (disabledRelayURLs?.count ?? 0) <= Self.maximumDisabledRelays,
+      (disabledRelayURLs ?? []).allSatisfy(Self.isRelayURL)
     else { throw IdentityMoveArchiveError.invalidArchive }
   }
 

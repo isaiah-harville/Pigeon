@@ -105,4 +105,99 @@ extension SessionCoreIntegrationTests {
     XCTAssertEqual(moved.droppedRelays, RelaySettings.droppedRelays)
     XCTAssertEqual(moved.droppedRelays?.reading(now: Date()), [old])
   }
+  private func pairedWithAcceptingPeer(
+    _ manager: SessionManager, seed: UInt8
+  ) throws -> CorePeerFixture {
+    let peer = try makeCorePeer(seedByte: seed)
+    _ = try manager.establishChat(with: peer)
+    _ = try peer.client.execute(
+      PigeonCoreCommand(
+        id: "peer-accepts",
+        body: .setPairwiseRelationship(
+          PigeonSetPairwiseRelationship(
+            memberID: try XCTUnwrap(manager.myMemberID), relationship: .contact))))
+    return peer
+  }
+
+  private func twoRelays() throws -> (kept: URL, broken: URL) {
+    let kept = try XCTUnwrap(URL(string: "wss://kept.relay.invalid/ws"))
+    let broken = try XCTUnwrap(URL(string: "wss://broken.relay.invalid/ws"))
+    RelaySettings.setEntries([
+      RelayEntry(url: kept, enabled: true),
+      RelayEntry(url: broken, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+    ])
+    return (kept, broken)
+  }
+
+  func testARelayFoundIncompatibleIsAnnouncedToContacts() throws {
+    let restore = preservingRelaySettings()
+    defer { restore() }
+    let (kept, broken) = try twoRelays()
+    let fixture = try makeFixture()
+    defer { wipeStoreFamily(fixture.store) }
+    let manager = SessionManager(identity: fixture.manager.identity)
+    defer { manager.relay?.setEnabled(false) }
+    try manager.attachStore(fixture.store)
+    let peer = try pairedWithAcceptingPeer(manager, seed: 78)
+    let core = try XCTUnwrap(manager.coreClient)
+    let before = Set(try core.stateSnapshot().pendingOutbound.map(\.id))
+
+    try XCTUnwrap(manager.relay).onCompatibilityChange?([broken])
+
+    let sent = try core.stateSnapshot().pendingOutbound.filter { !before.contains($0.id) }
+    XCTAssertEqual(manager.relayURLs, [kept])
+    XCTAssertEqual(
+      try cardUpdates(sent, to: peer, label: "incompatible"), [kept.absoluteString],
+      "contacts stop delivering to a relay this device no longer advertises")
+  }
+
+  func testARelayFoundIncompatibleBeforeTheStoreLoadsIsAnnouncedOnceItLoads() throws {
+    let restore = preservingRelaySettings()
+    defer { restore() }
+    let (kept, broken) = try twoRelays()
+    let fixture = try makeFixture()
+    defer { wipeStoreFamily(fixture.store) }
+    try fixture.manager.attachStore(fixture.store)
+    let peer = try pairedWithAcceptingPeer(fixture.manager, seed: 79)
+    let before = Set(
+      try XCTUnwrap(fixture.manager.coreClient).stateSnapshot().pendingOutbound.map(\.id))
+
+    let relaunched = SessionManager(identity: fixture.manager.identity)
+    defer { relaunched.relay?.setEnabled(false) }
+    try XCTUnwrap(relaunched.relay).onCompatibilityChange?([broken])
+    try relaunched.attachStore(fixture.store)
+
+    let sent = try XCTUnwrap(relaunched.coreClient).stateSnapshot().pendingOutbound
+      .filter { !before.contains($0.id) }
+    XCTAssertEqual(
+      try cardUpdates(sent, to: peer, label: "cold-incompatible"), [kept.absoluteString],
+      "a change seen while locked waits for the contacts to load")
+  }
+  func testIdentityMoveKeepsTheRelaysTheUserTurnedOff() throws {
+    let restore = preservingRelaySettings()
+    defer { restore() }
+    let mine = try XCTUnwrap(URL(string: "wss://mine.relay.example/ws"))
+    let off = try XCTUnwrap(URL(string: "wss://off.relay.example/ws"))
+    let entries = [
+      RelayEntry(url: mine, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+      RelayEntry(url: off, enabled: false),
+    ]
+    RelaySettings.setEntries(entries)
+    let fixture = try makeFixture()
+    defer { wipeStoreFamily(fixture.store) }
+    try fixture.manager.attachStore(fixture.store)
+    let archive = try fixture.manager.prepareIdentityMoveArchive(transferID: UUID())
+    defer { fixture.manager.cancelIdentityMove() }
+    let moved = try IdentityMoveArchive.decode(archive.encode())
+    for key in Self.relayKeys { UserDefaults.standard.removeObject(forKey: key) }
+
+    RelaySettings.setEntries(
+      IdentityMoveStage.relayEntries(
+        enabled: moved.relayURLs, disabled: moved.disabledRelayURLs ?? []))
+
+    XCTAssertEqual(Set(RelaySettings.entries()), Set(entries))
+    XCTAssertEqual(RelaySettings.urls(), [mine])
+  }
 }

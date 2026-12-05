@@ -113,8 +113,7 @@ final class SessionManager {
         self?.relayEligibleContact(key)?.preferredRelayURL
       }
       relay.onCompatibilityChange = { [weak self] incompatible in
-        self?.relayURLs = RelayTransport.advertisedRelays(
-          configured: RelaySettings.urls(), excluding: incompatible)
+        self?.advertiseRelays(excluding: incompatible)
       }
       relay.onDrained = { [weak self] url in self?.relayDrained(url) ?? false }
       relay.reconfigure(
@@ -276,6 +275,8 @@ extension SessionManager {
         checkpoint: persisted,
         appState: persistence.exportIdentityMoveState(),
         relayURLs: RelaySettings.urls().map(\.absoluteString),
+        disabledRelayURLs: RelaySettings.entries().filter { !$0.enabled }
+          .map(\.url.absoluteString),
         droppedRelays: RelaySettings.droppedRelays)
     } catch {
       cancelIdentityMove()
