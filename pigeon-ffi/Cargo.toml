@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-ffi"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "MPL-2.0"
 description = "UniFFI bindings exposing pigeon-core and pigeon-mesh to Swift."
@@ -18,14 +18,14 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
-pigeon-core = { version = "=0.2.7", path = "../pigeon-core" }
+pigeon-core = { version = "=0.3.0", path = "../pigeon-core" }
 # The transport-agnostic mesh core, surfaced to Swift through this same bridge
 # so the app links one XCFramework. pigeon-mesh stays binding-free itself.
 pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
 uniffi = { version = "0.31", features = ["cli"] }
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
-pigeon-client = { version = "=0.1.1", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.2.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"], optional = true }
 hex = { workspace = true, optional = true }
 

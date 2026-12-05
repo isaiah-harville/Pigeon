@@ -6,6 +6,7 @@ import "pigeon/wire/v1/attachment.proto";
 import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
 import "pigeon/wire/v1/identity.proto";
+import "pigeon/wire/v1/link_preview.proto";
 import "pigeon/wire/v1/pairwise.proto";
 
 message ClientCommand {
@@ -151,6 +152,7 @@ message SendGroupMessage {
   int64 sender_timestamp_ms = 5;
   // The body may be empty only when there is at least one attachment.
   repeated AttachmentPointer attachments = 6;
+  LinkPreview link_preview = 7;
 }
 
 message ApplyInbound {

@@ -13,6 +13,7 @@
 
 mod error;
 mod groups;
+mod link_preview;
 mod types;
 
 use std::path::Path;
@@ -28,6 +29,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
 pub use error::MessagingError;
+pub use link_preview::LinkPreview;
 pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Event, EventBody, Group, GroupChange, Invite,
     InviteJoin, InviteMode, InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,

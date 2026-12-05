@@ -7,6 +7,8 @@
 use pigeon_client::client;
 use pigeon_client::{directory, event, relay};
 
+use super::LinkPreview;
+
 /// Where the client keeps its sealed vault and how it reaches relays.
 #[derive(uniffi::Record)]
 pub struct MessagingConfig {
@@ -75,6 +77,7 @@ pub enum EventBody {
         message_id: String,
         text: String,
         request: bool,
+        link_preview: Option<LinkPreview>,
     },
     Sent {
         message_id: String,
@@ -97,6 +100,7 @@ pub enum EventBody {
         from: String,
         message_id: String,
         text: String,
+        link_preview: Option<LinkPreview>,
     },
     GroupActivity {
         group_id: String,
@@ -288,11 +292,13 @@ impl From<event::EventBody> for EventBody {
                 message_id,
                 text,
                 request,
+                link_preview,
             } => Self::Message {
                 from: from.into(),
                 message_id,
                 text,
                 request,
+                link_preview: link_preview.map(Into::into),
             },
             B::Sent { message_id } => Self::Sent { message_id },
             B::Delivered { to, message_id } => Self::Delivered {
@@ -317,11 +323,13 @@ impl From<event::EventBody> for EventBody {
                 from,
                 message_id,
                 text,
+                link_preview,
             } => Self::GroupMessage {
                 group_id,
                 from,
                 message_id,
                 text,
+                link_preview: link_preview.map(Into::into),
             },
             B::GroupActivity {
                 group_id,

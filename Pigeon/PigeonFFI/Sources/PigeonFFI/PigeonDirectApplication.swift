@@ -47,14 +47,16 @@ public struct PigeonDirectMessage: Equatable, Sendable {
   public let text: String
   public let replySnippet: String?
   public let senderTimestampMilliseconds: Int64
+  public let linkPreview: PigeonLinkPreview?
 
   public init(
     text: String, senderTimestampMilliseconds: Int64,
-    replySnippet: String? = nil
+    replySnippet: String? = nil, linkPreview: PigeonLinkPreview? = nil
   ) {
     self.text = text
     self.replySnippet = replySnippet
     self.senderTimestampMilliseconds = senderTimestampMilliseconds
+    self.linkPreview = linkPreview
   }
 }
 

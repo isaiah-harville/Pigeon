@@ -273,6 +273,7 @@ mod tests {
             message_id: "m1".into(),
             text: "hi".into(),
             request: false,
+            link_preview: None,
         };
         assert!(history.apply(&body));
         assert!(!history.apply(&body));

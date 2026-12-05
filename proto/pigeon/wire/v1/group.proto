@@ -3,6 +3,7 @@ syntax = "proto3";
 package pigeon.wire.v1;
 
 import "pigeon/wire/v1/attachment.proto";
+import "pigeon/wire/v1/link_preview.proto";
 
 // The full policy a client stores. Each member's keys are a GroupMemberKeys
 // whose group id is group_id and whose intended creator is owner_identity, so
@@ -82,6 +83,7 @@ message GroupMessageReceived {
   string reply_to_message_id = 5;
   uint64 epoch = 6;
   repeated AttachmentPointer attachments = 7;
+  LinkPreview link_preview = 8;
 }
 
 message GroupReactionReceived {
@@ -302,6 +304,7 @@ message GroupText {
   bytes body = 1;
   bytes reply_to_message_id = 2;
   repeated AttachmentPointer attachments = 3;
+  LinkPreview link_preview = 8;
 }
 
 message GroupReaction {

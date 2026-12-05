@@ -13,7 +13,7 @@ name = "pigeon"
 path = "src/main.rs"
 
 [dependencies]
-pigeon-client = { version = "=0.1.1", path = "../pigeon-client" }
+pigeon-client = { version = "=0.2.0", path = "../pigeon-client" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "time", "signal"] }
 zeroize.workspace = true
 serde.workspace = true

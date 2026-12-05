@@ -1,10 +1,12 @@
 mod limits;
+mod link_preview;
 
 use prost::Message;
 
 use crate::Error;
 
 pub use limits::*;
+pub(crate) use link_preview::validate_link_preview;
 
 #[allow(dead_code)]
 pub mod proto {
@@ -122,6 +124,10 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::MalformedBundle);
             }
             crate::attachment::parse_attachments(&send.attachments)?;
+            if let Some(preview) = &send.link_preview {
+                let text = std::str::from_utf8(&send.body).map_err(|_| Error::MalformedBundle)?;
+                validate_link_preview(preview, text, &send.attachments)?;
+            }
         }
         proto::client_command::Body::ApplyInbound(inbound) => {
             if inbound.now_ms < 0 {
@@ -372,7 +378,13 @@ pub(crate) fn validate_direct_application(
                 message.text.len(),
                 MAX_DIRECT_MESSAGE_BYTES,
                 "direct message text",
-            )
+            )?;
+            match &message.link_preview {
+                Some(preview) => {
+                    validate_link_preview(preview, &message.text, &message.attachments)
+                }
+                None => Ok(()),
+            }
         }
         proto::direct_application::Body::Acknowledgement(acknowledgement) => {
             validate_referenced_message_id(&acknowledgement.message_id)

@@ -70,6 +70,7 @@ fn oversized_direct_message_is_rejected_before_crypto_state_changes() {
                             reply_snippet: String::new(),
                             sender_timestamp_ms: 1,
                             attachments: Vec::new(),
+                            link_preview: None,
                         },
                     )),
                 }),

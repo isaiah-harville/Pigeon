@@ -146,6 +146,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 body,
                 reply_to,
                 attachments,
+                link_preview,
                 ..
             } => {
                 output.events.push(AppEvent {
@@ -163,6 +164,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                     .unwrap_or_default(),
                                 epoch: received.epoch(),
                                 attachments: attachments.iter().map(|a| a.to_proto()).collect(),
+                                link_preview: link_preview.clone(),
                             },
                         )),
                     },
@@ -380,12 +382,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let ciphertext = engine.encrypt_application(
             &self.identity,
             &mut mls_storage,
-            GroupApplication::text(
-                send.body.clone(),
+            GroupApplication::Text {
+                body: send.body.clone(),
                 reply_to,
-                crate::attachment::parse_attachments(&send.attachments)?,
-                send.sender_timestamp_ms,
-            ),
+                attachments: crate::attachment::parse_attachments(&send.attachments)?,
+                sender_timestamp_ms: send.sender_timestamp_ms,
+                link_preview: send.link_preview.clone(),
+            },
         )?;
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         let intended_identities = engine
@@ -450,6 +453,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             .unwrap_or_default(),
                         epoch: ciphertext.epoch(),
                         attachments: send.attachments.clone(),
+                        link_preview: send.link_preview.clone(),
                     },
                 )),
             },

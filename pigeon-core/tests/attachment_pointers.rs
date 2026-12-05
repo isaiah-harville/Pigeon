@@ -27,6 +27,7 @@ fn group_send(
                 reply_to_message_id: String::new(),
                 sender_timestamp_ms: 1,
                 attachments,
+                link_preview: None,
             },
         )),
     };
@@ -51,6 +52,7 @@ fn direct_send(
                             reply_snippet: String::new(),
                             sender_timestamp_ms: 1,
                             attachments,
+                            link_preview: None,
                         },
                     )),
                 }),
