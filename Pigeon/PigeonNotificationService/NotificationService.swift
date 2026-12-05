@@ -10,32 +10,25 @@ final class NotificationService: UNNotificationServiceExtension {
   /// iOS allows roughly 30 seconds; leave headroom to deliver the alert.
   private static let drainBudget: Duration = .seconds(20)
 
-  private var contentHandler: ((UNNotificationContent) -> Void)?
-  private var content: UNNotificationContent?
+  private var delivery: AlertDelivery?
   private var work: Task<Void, Never>?
 
   override func didReceive(
     _ request: UNNotificationRequest,
     withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
   ) {
-    self.contentHandler = contentHandler
-    content = request.content
+    let delivery = AlertDelivery(content: request.content, handler: contentHandler)
+    self.delivery = delivery
     let deadline = ContinuousClock.now + Self.drainBudget
-    work = Task { [weak self] in
+    work = Task {
       await Self.drain(until: deadline)
-      await MainActor.run { self?.finish() }
+      delivery.deliver()
     }
   }
 
   override func serviceExtensionTimeWillExpire() {
     work?.cancel()
-    finish()
-  }
-
-  private func finish() {
-    guard let contentHandler, let content else { return }
-    self.contentHandler = nil
-    contentHandler(content)
+    delivery?.deliver()
   }
 
   private static func drain(until deadline: ContinuousClock.Instant) async {
@@ -45,5 +38,27 @@ final class NotificationService: UNNotificationServiceExtension {
       let key = SharedIdentityKey.load()
     else { return }
     _ = await MailboxDrainer(spool: spool, config: config, signingKey: key).drain(until: deadline)
+  }
+}
+
+/// Hands the alert to iOS once, from the drain task or the expiry callback,
+/// whichever comes first. Apple's content handler may be called from any
+/// thread, and the request's content is immutable; the lock guards the handler.
+private final class AlertDelivery: @unchecked Sendable {
+  private let lock = NSLock()
+  private let content: UNNotificationContent
+  private var handler: ((UNNotificationContent) -> Void)?
+
+  init(content: UNNotificationContent, handler: @escaping (UNNotificationContent) -> Void) {
+    self.content = content
+    self.handler = handler
+  }
+
+  func deliver() {
+    let handler = lock.withLock {
+      defer { self.handler = nil }
+      return self.handler
+    }
+    handler?(content)
   }
 }

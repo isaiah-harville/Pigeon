@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
-import "pigeon/wire/v1/identity.proto";
-
 // The full policy a client stores. Each member's keys are a GroupMemberKeys
 // whose group id is group_id and whose intended creator is owner_identity, so
 // neither is repeated per member.
