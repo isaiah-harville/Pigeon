@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The quick reactions at the top of a message's context menu. Choosing the
-/// reaction already set removes it.
+/// The quick reactions at the top of a message's context menu.
 struct QuickReactions: View {
   private static let reactions = ["👍", "❤️", "😂"]
 
