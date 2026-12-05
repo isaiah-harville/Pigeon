@@ -10,7 +10,7 @@ import XCTest
 /// `scripts/live-relay-test.sh` starts a relay behind TLS and sets it.
 @MainActor
 final class LiveRelayTests: XCTestCase {
-  private var relayURL: URL!
+  var relayURL: URL!
   private var savedRelayURLs: [String]?
   private var savedDisabledRelays: [String]?
   private var savedDroppedRelays: Data?
@@ -391,7 +391,7 @@ extension LiveRelayTests {
     }
   }
 
-  private func launch(_ name: String) throws -> SessionManager {
+  func launch(_ name: String) throws -> SessionManager {
     let seed = randomSeed()
     let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
     let manager = SessionManager(identity: identity)
@@ -406,7 +406,7 @@ extension LiveRelayTests {
     return manager
   }
 
-  private func pair(requester: SessionManager, accepter: SessionManager) async throws {
+  func pair(requester: SessionManager, accepter: SessionManager) async throws {
     let link = try XCTUnwrap(accepter.myCard?.shareURL?.absoluteString)
     let card = try XCTUnwrap(ContactCard(scanned: link))
     XCTAssertTrue(requester.addContact(card, admission: .outgoingRequest))
@@ -421,6 +421,11 @@ extension LiveRelayTests {
     try await waitUntil("the requester sees the acceptance") {
       requester.contacts.contains { $0.id == accepter.myMemberID && $0.requestState == .none }
     }
+  }
+
+  /// `waitUntil` with its default timeout, for tests in other files.
+  func eventually(_ what: String, _ condition: @escaping () -> Bool) async throws {
+    try await waitUntil(what, condition)
   }
 
   private func waitUntil(
@@ -440,14 +445,14 @@ extension LiveRelayTests {
     (try? manager.coreClient?.stateSnapshot().pendingOutbound) ?? []
   }
 
-  private func texts(_ manager: SessionManager, from peer: SessionManager) -> [String] {
+  func texts(_ manager: SessionManager, from peer: SessionManager) -> [String] {
     guard let contact = manager.contacts.first(where: { $0.id == peer.myMemberID }) else {
       return []
     }
     return manager.messages(with: contact).filter { !$0.system }.map(\.text)
   }
 
-  private func groupTexts(_ manager: SessionManager, _ groupID: Data) -> [String] {
+  func groupTexts(_ manager: SessionManager, _ groupID: Data) -> [String] {
     (manager.groupConversations[groupID]?.messages ?? []).compactMap { message in
       if case .message(let text, _) = message.content { return text }
       return nil
