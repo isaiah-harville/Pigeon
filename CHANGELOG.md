@@ -5,6 +5,7 @@
 ### For relay operators
 
 - Deploy relay image `v0.6.0` with app 2.0.0, the terminal client 0.2.0, and `pigeon-client` 0.1.1. It is the 2.0.0 relay; the 0.5.5 version that release named was never published because the release gate's end-to-end suite failed, so the newest published tag was `v0.5.4`, which 2.0.0 clients cannot use. The steps under 2.0.0's **For relay operators** apply.
+- Relay 0.7.0 adds blob protocol 1 on `/blob/ws` for encrypted attachments, stored in `blobs.sqlite3` in the state directory. Budget disk for `PIGEON_RELAY_BLOB_TOTAL_BYTES` (default 10 GiB); `PIGEON_RELAY_BLOB_SCOPE_BYTES` (default 1 GiB) and `PIGEON_RELAY_BLOB_TTL_SECS` (default 30 days) are in [Host a relay](docs/host-a-relay.md). Clients need it to send photos, videos, and files (#261).
 
 ### Added
 
