@@ -69,6 +69,8 @@ struct PairwiseRelayDeliveryQueue {
     return inFlight.first { $0.effect.requestID == requestID }?.effect.id
   }
 
+  func hasSettled(requestID _: String) -> Bool { false }
+
   /// Forgets an item the core acknowledged. Acknowledging reconciles the
   /// queue, so the item may already be gone.
   mutating func confirm(id: String) {
@@ -98,6 +100,7 @@ struct PairwiseRelayDeliveryQueue {
 @MainActor
 final class PairwiseRelayTransport {
   var onEffectDelivered: ((String) -> Bool)?
+  var cardRelays: (Data) -> [URL] = { _ in [] }
 
   private let sender: Data
   private let session: URLSession
@@ -131,17 +134,12 @@ final class PairwiseRelayTransport {
   }
 
   func reconfigure(snapshot: PigeonCoreSnapshot) {
-    let effects = snapshot.pendingOutbound.compactMap { item in
-      item.localOnly ? nil : effect(item)
-    }
-    let effectsByRelay = Dictionary(grouping: effects) { routedEffect in
-      routedEffect.relay
-    }
+    let effectsByRelay = Self.deposits(for: snapshot, cardRelays: cardRelays)
     for (url, connection) in connections where effectsByRelay[url] == nil {
       stop(connection)
       connections[url] = nil
     }
-    for (url, values) in effectsByRelay {
+    for (url, effects) in effectsByRelay {
       let connection: Connection
       if let existing = connections[url] {
         connection = existing
@@ -150,33 +148,13 @@ final class PairwiseRelayTransport {
         connections[url] = connection
         start(connection)
       }
-      connection.queue.reconcile(values.map(\.effect))
+      connection.queue.reconcile(effects)
       sendNext(connection)
     }
   }
 }
 
 extension PairwiseRelayTransport {
-  private struct RoutedEffect {
-    let relay: URL
-    let effect: PairwiseRelayEffect
-  }
-
-  private func effect(_ item: PigeonCoreOutboundItem) -> RoutedEffect? {
-    guard item.kind == .pairwise,
-      item.destination.count == 32,
-      !item.payload.isEmpty,
-      let relay = URL(string: item.relayURL),
-      let scheme = relay.scheme?.lowercased(),
-      scheme == "ws" || scheme == "wss",
-      relay.host?.isEmpty == false
-    else { return nil }
-    return RoutedEffect(
-      relay: relay,
-      effect: PairwiseRelayEffect(
-        id: item.id, recipient: item.destination, payload: item.payload))
-  }
-
   static let receiptTimeout: Duration = .seconds(20)
   static let watchdogInterval: Duration = .seconds(5)
   static let pingInterval: Duration = .seconds(30)

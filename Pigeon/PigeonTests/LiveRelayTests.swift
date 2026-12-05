@@ -13,6 +13,7 @@ final class LiveRelayTests: XCTestCase {
   private var relayURL: URL!
   private var savedRelayURLs: [String]?
   private var savedDisabledRelays: [String]?
+  private var savedDroppedRelays: Data?
   private var stores: [EncryptedStore] = []
 
   override func setUp() async throws {
@@ -24,6 +25,8 @@ final class LiveRelayTests: XCTestCase {
     relayURL = url
     savedRelayURLs = UserDefaults.standard.stringArray(forKey: "pigeon.relay.urls")
     savedDisabledRelays = UserDefaults.standard.stringArray(forKey: "pigeon.relay.disabled")
+    savedDroppedRelays = UserDefaults.standard.data(forKey: "pigeon.relay.dropped")
+    UserDefaults.standard.removeObject(forKey: "pigeon.relay.dropped")
     RelaySettings.setEntries([
       RelayEntry(url: url, enabled: true),
       RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
@@ -37,6 +40,66 @@ final class LiveRelayTests: XCTestCase {
     PushRegistrationStore.standard.save(PushRegistrations())
     UserDefaults.standard.set(savedRelayURLs, forKey: "pigeon.relay.urls")
     UserDefaults.standard.set(savedDisabledRelays, forKey: "pigeon.relay.disabled")
+    UserDefaults.standard.set(savedDroppedRelays, forKey: "pigeon.relay.dropped")
+  }
+
+  /// Bob drops the relay Alice's message waits on. He keeps reading it until
+  /// Alice acknowledges his move, then stops.
+  func testAMessageLeftOnADroppedRelayIsReadAfterTheMove() async throws {
+    let secondRelay = try secondRelayURL()
+    let a = try launch("Alice")
+    let b = try launch("Bob")
+    try await waitUntil("both mailboxes authenticated") {
+      a.relay?.linkState == .online && b.relay?.linkState == .online
+    }
+    try await pair(requester: b, accepter: a)
+    let bobRelay = try XCTUnwrap(b.relay)
+
+    bobRelay.setEnabled(false)
+    a.send("left on the old relay", to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
+    try await waitUntil("the old relay stores Alice's message") {
+      (try? a.coreClient?.stateSnapshot().pendingOutbound.isEmpty) == true
+    }
+    b.setRelayEntries([
+      RelayEntry(url: secondRelay, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+    ])
+    bobRelay.setEnabled(true)
+
+    try await waitUntil("Bob reads the message on the relay he dropped") {
+      self.texts(b, from: a).contains("left on the old relay")
+    }
+    try await waitUntil("Bob stops reading the dropped relay once Alice has his new card") {
+      bobRelay.connections[self.relayURL]?.authenticate != true
+    }
+    XCTAssertEqual(
+      a.contacts.first { $0.id == b.myMemberID }?.relayURLs, [secondRelay],
+      "Alice delivers to Bob's new relay")
+  }
+
+  /// Bob's card lists a relay that is down first. Alice's first contact and
+  /// her messages still reach him through the relay that is up.
+  func testACardWhoseFirstRelayIsDownIsReachedThroughItsSecond() async throws {
+    let down = try XCTUnwrap(URL(string: "wss://localhost:1/ws"))
+    let a = try launch("Alice")
+    RelaySettings.setEntries([
+      RelayEntry(url: down, enabled: true),
+      RelayEntry(url: relayURL, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+    ])
+    let b = try launch("Bob")
+    XCTAssertEqual(b.myCard?.relayURLs, [down, relayURL])
+    try await waitUntil("both mailboxes authenticated") {
+      a.relay?.linkState == .online && b.relay?.linkState == .online
+    }
+
+    try await pair(requester: a, accepter: b)
+
+    let bobOnAlice = try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID })
+    a.send("past the relay that is down", to: bobOnAlice)
+    try await waitUntil("Bob receives Alice's message") {
+      self.texts(b, from: a).contains("past the relay that is down")
+    }
   }
 
   func testPairChatAndGroupOverTheRelay() async throws {
@@ -202,6 +265,15 @@ final class LiveRelayTests: XCTestCase {
 }
 
 extension LiveRelayTests {
+  private func secondRelayURL() throws -> URL {
+    guard let value = ProcessInfo.processInfo.environment["PIGEON_LIVE_SECOND_RELAY_URL"],
+      let url = URL(string: value)
+    else {
+      throw XCTSkip("PIGEON_LIVE_SECOND_RELAY_URL is not set. Run scripts/live-relay-test.sh.")
+    }
+    return url
+  }
+
   private func openGroup(on admin: SessionManager) async throws -> PigeonGroupState {
     try await admin.createGroup(name: "Open birds", memberIDs: [], relayURL: relayURL)
     let group = try XCTUnwrap(admin.groups.first)

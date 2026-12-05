@@ -33,7 +33,8 @@ extension PigeonPairwiseContactState {
       relationship: PigeonPairwiseRelationship(proto: proto.relationship),
       introductionReceived: proto.introductionReceived,
       introductionSent: proto.introductionSent,
-      established: proto.established)
+      established: proto.established,
+      mailboxAddress: proto.mailboxAddress)
   }
 }
 

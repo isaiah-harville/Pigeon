@@ -74,6 +74,7 @@ final class PigeonDirectApplicationTests: XCTestCase {
     contact.relationship = .incomingRequest
     contact.introductionReceived = true
     contact.established = true
+    contact.mailboxAddress = Data(repeating: 6, count: 32)
     var snapshot = Pigeon_Wire_V1_ClientSnapshot()
     snapshot.checkpointGeneration = 9
     snapshot.pairwiseContacts = [contact]
@@ -86,7 +87,7 @@ final class PigeonDirectApplicationTests: XCTestCase {
         PigeonPairwiseContactState(
           identity: Data(repeating: 4, count: 32), memberID: Data(repeating: 5, count: 48),
           relationship: .incomingRequest, introductionReceived: true, introductionSent: false,
-          established: true)
+          established: true, mailboxAddress: Data(repeating: 6, count: 32))
       ])
   }
 }

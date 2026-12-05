@@ -39,10 +39,14 @@ public struct PigeonPairwiseContactState: Equatable, Sendable {
   public let introductionSent: Bool
   /// True once the two-member MLS group exists on this side.
   public let established: Bool
+  /// Where the core delivers this contact's chat objects: the card's mailbox
+  /// address until the root key is known, then the one derived from it.
+  public let mailboxAddress: Data
 
   public init(
     identity: Data, memberID: Data, relationship: PigeonPairwiseRelationship,
-    introductionReceived: Bool, introductionSent: Bool, established: Bool
+    introductionReceived: Bool, introductionSent: Bool, established: Bool,
+    mailboxAddress: Data = Data()
   ) {
     self.identity = identity
     self.memberID = memberID
@@ -50,6 +54,7 @@ public struct PigeonPairwiseContactState: Equatable, Sendable {
     self.introductionReceived = introductionReceived
     self.introductionSent = introductionSent
     self.established = established
+    self.mailboxAddress = mailboxAddress
   }
 }
 
