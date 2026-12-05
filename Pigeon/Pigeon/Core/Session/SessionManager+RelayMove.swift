@@ -1,19 +1,22 @@
+import CryptoKit
 import Foundation
 import PigeonFFI
 
 extension SessionManager {
   /// Sends this device's card to every contact inside their chat, so they
-  /// deliver to the relays it reads now. MLS authenticates the sender, and the
-  /// core refuses a card that does not name this device. Dropped relays then
-  /// wait for every update's receipt; if one could not be sent, nothing says
-  /// who may still deposit on them, and they are read for their lifetime.
+  /// deliver to the relays it reads now, if the newest relay change has not
+  /// been announced yet. MLS authenticates the sender, and the core refuses a
+  /// card that does not name this device. Dropped relays then wait for every
+  /// update's receipt; until every update is sent, nothing says who may still
+  /// deposit on them, so a failed send leaves the change pending for the next
+  /// launch.
   func announceRelayMove() {
-    guard let card = myCard else { return }
+    guard let move = RelaySettings.droppedRelays.pendingMove, let card = myCard else { return }
     let issuedAt = UInt64(Date().timeIntervalSince1970 * 1_000)
     var sent: Set<String> = []
     var complete = true
     for contact in contacts where contact.requestState == .none {
-      let id = UUID()
+      let id = Self.cardUpdateID(move: move, contact: contact.id)
       do {
         try sendDirectCoreApplication(
           .contactCardUpdate(card: card.card.encoded, issuedAtMilliseconds: issuedAt),
@@ -24,10 +27,21 @@ extension SessionManager {
         complete = false
       }
     }
+    guard complete else { return }
     var dropped = RelaySettings.droppedRelays
-    guard complete, !dropped.relays.isEmpty else { return }
     dropped.announced(sent)
     RelaySettings.droppedRelays = dropped
+  }
+
+  /// The same for every attempt at announcing `move`, so the core, which
+  /// applies a command id once, drops a repeat for a contact already sent it.
+  private static func cardUpdateID(move: UUID, contact: Data) -> UUID {
+    let digest = SHA256.hash(
+      data: Data("pigeon/card-update-id/v1".utf8) + Data(move.uuidString.utf8) + contact)
+    var bytes = Array(digest.prefix(16))
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    return bytes.withUnsafeBufferPointer { NSUUID(uuidBytes: $0.baseAddress) as UUID }
   }
 
   /// The dropped relays still worth reading.

@@ -174,6 +174,7 @@ final class SessionManager {
     preloadGroupSigningKeys()
     publishSpoolConfiguration()
     drainMailboxSpool()
+    announceRelayMove()
     expireStaleDeliveries(now: Date())
     reconcileDeliveryStatuses(now: Date())
   }
@@ -274,7 +275,8 @@ extension SessionManager {
         scopedKeySeeds: CoreIdentityProvider.exportStoredScopedKeys(),
         checkpoint: persisted,
         appState: persistence.exportIdentityMoveState(),
-        relayURLs: RelaySettings.urls().map(\.absoluteString))
+        relayURLs: RelaySettings.urls().map(\.absoluteString),
+        droppedRelays: RelaySettings.droppedRelays)
     } catch {
       cancelIdentityMove()
       throw error
