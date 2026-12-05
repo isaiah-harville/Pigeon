@@ -5,7 +5,7 @@ mod contacts;
 mod inbound;
 mod outbound;
 
-pub(super) use inbound::is_addressed_group_control;
+pub(super) use inbound::{AppliedPairwise, is_addressed_group_control};
 pub(super) use outbound::is_contact;
 
 use prost::Message;

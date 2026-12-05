@@ -21,15 +21,24 @@ pub(in crate::client::transaction) struct InboundPayload {
     pub(in crate::client::transaction) suppress_direct_event: bool,
 }
 
+/// What applying a pairwise envelope did.
+pub(in crate::client::transaction) enum AppliedPairwise {
+    /// A KeyPackage or Welcome changed chat state.
+    ChatState,
+    /// A blocked member's KeyPackage was dropped. It is not remembered as
+    /// consumed, so the same KeyPackage counts once the member is unblocked.
+    Blocked,
+    Payload(InboundPayload),
+}
+
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    /// Applies a pairwise envelope. A KeyPackage or Welcome changes chat state
-    /// and returns `None`; a chat message returns its payload.
+    /// Applies a pairwise envelope.
     pub(in crate::client::transaction) fn stage_apply_pairwise(
         &self,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         outbound: &mut Vec<proto::OutboundItem>,
-    ) -> Result<Option<InboundPayload>, Error> {
+    ) -> Result<AppliedPairwise, Error> {
         let envelope: proto::PairwiseEnvelope = decode_bounded(
             &inbound.payload,
             crate::MAX_MLS_OBJECT_BYTES,
@@ -44,16 +53,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         match envelope.body.ok_or(Error::MalformedBundle)? {
             proto::pairwise_envelope::Body::KeyPackage(request) => {
-                outbound.extend(self.stage_receive_key_package(&request, candidate)?);
-                Ok(None)
+                match self.stage_receive_key_package(&request, candidate)? {
+                    Some(items) => {
+                        outbound.extend(items);
+                        Ok(AppliedPairwise::ChatState)
+                    }
+                    None => Ok(AppliedPairwise::Blocked),
+                }
             }
             proto::pairwise_envelope::Body::Welcome(welcome) => {
                 outbound.extend(self.stage_receive_welcome(&welcome, candidate)?);
-                Ok(None)
+                Ok(AppliedPairwise::ChatState)
             }
-            proto::pairwise_envelope::Body::Message(message) => {
-                self.stage_receive_message(&message, candidate).map(Some)
-            }
+            proto::pairwise_envelope::Body::Message(message) => self
+                .stage_receive_message(&message, candidate)
+                .map(AppliedPairwise::Payload),
         }
     }
 
@@ -61,13 +75,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// is not a contact becomes an incoming request. A KeyPackage no newer
     /// than the newest one seen from the sender is a replay and is refused.
     /// When both sides sent KeyPackages before either chat existed, the side
-    /// with the lower member id creates the chat and the other waits for its
-    /// Welcome. A blocked member's KeyPackage is dropped without a trace.
+    /// with the lower member id creates the chat. The other sends its
+    /// outstanding KeyPackage again and waits for the Welcome, so the chat
+    /// opens even if the first copy never reached the peer. A blocked
+    /// member's KeyPackage is dropped without a trace and returns `None`.
     fn stage_receive_key_package(
         &self,
         request: &proto::PairwiseKeyPackage,
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<Vec<proto::OutboundItem>, Error> {
+    ) -> Result<Option<Vec<proto::OutboundItem>>, Error> {
         let local = local_member(&self.identity)?;
         let peer = PeerKeyPackage::parse(&request.key_package, local)?;
         if request.relay_urls.len() > MAX_DIRECT_RELAY_URLS
@@ -77,7 +93,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let member = peer.member_id();
         if is_blocked(candidate, member) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let index = match contact_index(candidate, &member) {
             Some(index) => index,
@@ -98,7 +114,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let crossing = contact.group_id.is_empty() && !contact.pending_key_package_ref.is_empty();
         if crossing && local > member {
-            return Ok(Vec::new());
+            return with_mls(candidate, |storage, candidate| {
+                Ok(Some(vec![self.stage_key_package_again(
+                    storage,
+                    candidate,
+                    index,
+                    &request.key_package,
+                )?]))
+            });
         }
         with_mls(candidate, |storage, candidate| {
             let contact = &mut candidate.pairwise_contacts[index];
@@ -118,7 +141,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 false,
             )];
             items.extend(self.flush_queued(storage, candidate, index)?);
-            Ok(items)
+            Ok(Some(items))
         })
     }
 

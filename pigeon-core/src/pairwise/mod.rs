@@ -76,6 +76,32 @@ pub(crate) fn issue_key_package<I: SecureIdentity>(
     })
 }
 
+/// The TLS bytes of an issued KeyPackage whose private keys are still held,
+/// or `None` once it has expired or its keys are gone.
+pub(crate) fn outstanding_key_package(
+    storage: &TransactionalOpenMlsStorage,
+    reference: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let reference =
+        KeyPackageRef::tls_deserialize_exact(reference).map_err(|_| Error::Serialization)?;
+    let bundle: Option<KeyPackageBundle> = storage
+        .provider()
+        .storage()
+        .key_package(&reference)
+        .map_err(|_| Error::Mls("read KeyPackage"))?;
+    let Some(bundle) = bundle else {
+        return Ok(None);
+    };
+    let key_package = bundle.key_package();
+    if key_package.life_time().validate().is_err() {
+        return Ok(None);
+    }
+    key_package
+        .tls_serialize_detached()
+        .map(Some)
+        .map_err(|_| Error::Serialization)
+}
+
 /// Forgets an issued KeyPackage's private keys.
 pub(crate) fn delete_key_package(
     storage: &TransactionalOpenMlsStorage,
@@ -365,88 +391,4 @@ fn load(storage: &TransactionalOpenMlsStorage, group_id: PigeonGroupId) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::identity::{IdentityError, IdentityPurpose, Signature, SigningKeypair};
-
-    struct Keys {
-        root: SigningKeypair,
-        mls: SigningKeypair,
-    }
-
-    impl Keys {
-        fn new(seed: u8) -> Self {
-            Self {
-                root: SigningKeypair::from_seed(&[seed; 32]),
-                mls: SigningKeypair::from_seed(&[seed.wrapping_add(100); 32]),
-            }
-        }
-
-        fn member(&self) -> MemberId {
-            MemberId::of(&self.root.public_key())
-        }
-
-        fn key(&self, purpose: &IdentityPurpose) -> Result<&SigningKeypair, IdentityError> {
-            match purpose {
-                IdentityPurpose::Root => Ok(&self.root),
-                IdentityPurpose::Mls => Ok(&self.mls),
-                _ => Err(IdentityError::Unavailable),
-            }
-        }
-    }
-
-    impl SecureIdentity for Keys {
-        fn ensure_public_key(
-            &self,
-            purpose: IdentityPurpose,
-        ) -> Result<SigningPublicKey, IdentityError> {
-            Ok(self.key(&purpose)?.public_key())
-        }
-
-        fn sign(
-            &self,
-            purpose: IdentityPurpose,
-            message: &[u8],
-        ) -> Result<Signature, IdentityError> {
-            Ok(self.key(&purpose)?.sign(message))
-        }
-    }
-
-    #[test]
-    fn a_welcome_from_anyone_but_the_expected_peer_is_refused() {
-        let (alice, bob, carol) = (Keys::new(1), Keys::new(2), Keys::new(3));
-        let alice_storage = TransactionalOpenMlsStorage::new();
-        let issued = issue_key_package(&alice, &alice_storage, bob.member()).unwrap();
-        // Carol intercepts the KeyPackage meant for Bob and, skipping the
-        // check that it names her, builds a chat from it.
-        let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
-        let key_package = KeyPackageIn::tls_deserialize_exact(&issued.tls_bytes)
-            .unwrap()
-            .validate(provider.crypto(), ProtocolVersion::Mls10)
-            .unwrap();
-        let intercepted = PeerKeyPackage {
-            key_package,
-            root: alice.root.public_key(),
-            issued_at_ms: 1,
-        };
-        let carol_storage = TransactionalOpenMlsStorage::new();
-        let (_, welcome) = create(&carol, &carol_storage, &intercepted).unwrap();
-        let welcome = PairwiseWelcome::parse(&welcome).unwrap();
-        assert!(welcome.is_for(&issued.reference));
-
-        let joined = join(&alice, &alice_storage, welcome, bob.member());
-        assert!(matches!(joined, Err(Error::InvalidSignature)));
-    }
-
-    #[test]
-    fn a_key_package_for_another_member_is_refused() {
-        let (alice, bob, carol) = (Keys::new(1), Keys::new(2), Keys::new(3));
-        let issued =
-            issue_key_package(&alice, &TransactionalOpenMlsStorage::new(), bob.member()).unwrap();
-        assert!(PeerKeyPackage::parse(&issued.tls_bytes, bob.member()).is_ok());
-        assert!(matches!(
-            PeerKeyPackage::parse(&issued.tls_bytes, carol.member()),
-            Err(Error::InvalidSignature)
-        ));
-    }
-}
+mod tests;

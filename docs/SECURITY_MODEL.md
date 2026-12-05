@@ -354,7 +354,14 @@ key, so the chat takes one round trip:
    her as peer. Her queued messages then go out.
 
 If both sides send a KeyPackage and neither has a chat, the side with the lower
-member id creates the chat. The other side waits for its Welcome.
+member id creates the chat. The other side sends its outstanding KeyPackage
+again, or a fresh one if it has expired, and waits for the Welcome. The copy
+opens the chat when the first never arrived, for instance because the lower
+side had blocked the sender then and dropped it. A lower side that already
+created the chat from the first copy ignores the second as already consumed,
+and the issue-time floor refuses it if its bytes differ. A blocked
+member's KeyPackage is not recorded as consumed, so the same KeyPackage counts
+once that member is unblocked.
 
 **Attacker model.**
 - **The relay learns who starts a chat with whom.** A KeyPackage holds the

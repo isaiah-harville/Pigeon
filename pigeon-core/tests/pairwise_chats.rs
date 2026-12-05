@@ -156,11 +156,36 @@ fn crossing_key_packages_converge_on_the_chat_the_lower_member_id_creates() {
     let from_bob = pump(&mut bob, "bob-in", &to_bob);
     let from_alice = pump(&mut alice, "alice-in", &to_alice);
     let alice_is_lower = member(1) < member(2);
-    assert_eq!(from_alice.len(), usize::from(alice_is_lower));
-    assert_eq!(from_bob.len(), usize::from(!alice_is_lower));
+    let (welcome, again) = if alice_is_lower {
+        (&from_alice, &from_bob)
+    } else {
+        (&from_bob, &from_alice)
+    };
+    assert!(welcome.len() == 1 && is_welcome(&welcome[0]));
+    assert!(
+        again.len() == 1 && is_key_package(&again[0]),
+        "the higher side sends its outstanding KeyPackage again"
+    );
+    assert_eq!(again, if alice_is_lower { &to_alice } else { &to_bob });
 
-    pump(&mut alice, "alice-welcome", &from_bob);
-    pump(&mut bob, "bob-welcome", &from_alice);
+    let (lower, higher) = if alice_is_lower {
+        (&mut alice, &mut bob)
+    } else {
+        (&mut bob, &mut alice)
+    };
+    pump(higher, "higher-welcome", welcome);
+    let chat = chat_id(lower, member(if alice_is_lower { 2 } else { 1 }));
+    let ignored = apply(lower, "lower-again", &again[0]).unwrap();
+    assert!(
+        envelopes(&ignored).is_empty(),
+        "the lower side already used that KeyPackage and ignores the copy"
+    );
+    let refused = apply(lower, "lower-again-reencoded", &replayed(&again[0]));
+    assert!(matches!(refused, Err(Error::InvalidSignature)));
+    assert_eq!(
+        chat_id(lower, member(if alice_is_lower { 2 } else { 1 })),
+        chat
+    );
     assert_eq!(chat_id(&alice, member(2)), chat_id(&bob, member(1)));
     assert_chat_works(&mut alice, &mut bob, "after-glare");
 }

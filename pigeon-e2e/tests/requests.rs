@@ -31,8 +31,14 @@ fn from_named(events: &[Event], name: &str) -> usize {
 
 /// `from` adds Bob's card without meeting him and sends `text` as a request.
 fn request_bob(from: &mut Peer, bob: &Peer, text: &str) {
-    from.add(&bob.card(), false);
-    from.send("Bob", text);
+    request(from, bob, "Bob", text);
+}
+
+/// `from` adds `to`'s card, which names them `to_name`, and sends `text` as
+/// a request.
+fn request(from: &mut Peer, to: &Peer, to_name: &str, text: &str) {
+    from.add(&to.card(), false);
+    from.send(to_name, text);
 }
 
 /// Asserts the relay holds nothing more for `peer`, who must be offline.
@@ -128,4 +134,71 @@ fn bob_unblocks_mallory_by_adding_her_card_and_they_chat() {
     bob.expect("Mallory's reply", |b| is_message(b, "Mallory", "thanks"));
     mallory.expect("Bob's receipt", |b| is_delivered(b, "Bob"));
     assert_eq!(mallory.safety_number("Bob"), bob.safety_number("Mallory"));
+}
+
+/// The blocked member asks again while blocked, so her fresh KeyPackage is
+/// dropped. The blocking member then unblocks her by adding her card. The
+/// chat must open whichever of them has the lower member id.
+fn unblock_after_a_dropped_request(blocked_id_is_higher: bool) {
+    let world = World::start();
+    let ann = world.peer("Ann");
+    let ben = world.peer("Ben");
+    let ann_is_lower = ann.member_id() < ben.member_id();
+    let ((mut bob, bob_name), (mut mallory, mallory_name)) = if ann_is_lower == blocked_id_is_higher
+    {
+        ((ann, "Ann"), (ben, "Ben"))
+    } else {
+        ((ben, "Ben"), (ann, "Ann"))
+    };
+    assert_eq!(mallory.member_id() > bob.member_id(), blocked_id_is_higher);
+    let mut carol = world.peer("Carol");
+    mallory.go_online();
+    bob.go_online();
+    carol.go_online();
+
+    request(&mut mallory, &bob, bob_name, "hello");
+    bob.expect("the first request", |b| {
+        is_request(b, mallory_name, "hello")
+    });
+    bob.block(mallory_name);
+    mallory.block(bob_name);
+    request(&mut mallory, &bob, bob_name, "after the block");
+    mallory.wait_until("the relay stored the fresh KeyPackage", |client| {
+        client
+            .pending_deposits()
+            .is_ok_and(|deposits| deposits.is_empty())
+    });
+    request(&mut carol, &bob, bob_name, "hi from Carol");
+    bob.expect("Carol's request, behind the dropped KeyPackage", |b| {
+        is_request(b, "Carol", "hi from Carol")
+    });
+
+    bob.add(&mallory.card(), true);
+    assert!(bob.client().blocked().is_empty());
+    bob.expect("the request sent while blocked", |b| {
+        is_message(b, mallory_name, "after the block")
+    });
+    bob.send(mallory_name, "you are back");
+    mallory.expect("the unblocking message", |b| {
+        is_message(b, bob_name, "you are back")
+    });
+    mallory.send(bob_name, "thanks");
+    bob.expect("the reply", |b| is_message(b, mallory_name, "thanks"));
+    mallory.expect("the receipt", |b| is_delivered(b, bob_name));
+    assert_eq!(
+        mallory.safety_number(bob_name),
+        bob.safety_number(mallory_name)
+    );
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn unblocking_by_card_after_a_dropped_request_opens_the_chat_when_the_blocked_id_is_higher() {
+    unblock_after_a_dropped_request(true);
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn unblocking_by_card_after_a_dropped_request_opens_the_chat_when_the_blocked_id_is_lower() {
+    unblock_after_a_dropped_request(false);
 }
