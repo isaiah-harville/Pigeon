@@ -133,6 +133,17 @@ extension PigeonDirectTransportMode {
   }
 }
 
+extension PigeonDirectMessage {
+  var proto: Pigeon_Wire_V1_DirectMessage {
+    var message = Pigeon_Wire_V1_DirectMessage()
+    message.text = text
+    message.replySnippet = replySnippet ?? ""
+    message.senderTimestampMs = senderTimestampMilliseconds
+    if let preview = linkPreview { message.linkPreview = preview.proto }
+    return message
+  }
+}
+
 extension String {
   var nilIfEmpty: String? { isEmpty ? nil : self }
 }
