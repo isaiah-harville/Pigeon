@@ -1,0 +1,1003 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://github.com/isaiah-harville/Pigeon/blob/main/scripts/diagrams/build.py",
+  "elements": [
+    {
+      "id": "pigeon_03_transports-text-1",
+      "type": "text",
+      "x": 0,
+      "y": -110,
+      "width": 384.0,
+      "height": 40.0,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 462482854,
+      "version": 1,
+      "versionNonce": 928963340,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "One lock, three couriers",
+      "originalText": "One lock, three couriers",
+      "fontSize": 32,
+      "fontFamily": 5,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "containerId": null,
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-text-2",
+      "type": "text",
+      "x": 0,
+      "y": -62,
+      "width": 576.0,
+      "height": 22.5,
+      "angle": 0,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2034403335,
+      "version": 1,
+      "versionNonce": 1111842324,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "The same MLS ciphertext travels over whatever link is available.",
+      "originalText": "The same MLS ciphertext travels over whatever link is available.",
+      "fontSize": 18,
+      "fontFamily": 5,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "containerId": null,
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-3",
+      "type": "rectangle",
+      "x": 0,
+      "y": 160,
+      "width": 220,
+      "height": 80,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#a5d8ff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 1015900156,
+      "version": 1,
+      "versionNonce": 2145995969,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-4",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-15",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-4",
+      "type": "text",
+      "x": 45.0,
+      "y": 187.5,
+      "width": 130.0,
+      "height": 25.0,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 508726795,
+      "version": 1,
+      "versionNonce": 50926311,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Alice's phone",
+      "originalText": "Alice's phone",
+      "fontSize": 20,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-3",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-5",
+      "type": "rectangle",
+      "x": 290,
+      "y": 160,
+      "width": 230,
+      "height": 80,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#ffc9c9",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 638281759,
+      "version": 1,
+      "versionNonce": 592942469,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-6",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-15",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-17",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-19",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-21",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-6",
+      "type": "text",
+      "x": 342.0,
+      "y": 177.5,
+      "width": 126.0,
+      "height": 45.0,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1941678034,
+      "version": 1,
+      "versionNonce": 1152787217,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "MLS ciphertext\nAES-256-GCM",
+      "originalText": "MLS ciphertext\nAES-256-GCM",
+      "fontSize": 18,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-5",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-7",
+      "type": "rectangle",
+      "x": 620,
+      "y": 0,
+      "width": 330,
+      "height": 93.8,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#e9ecef",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 1544242145,
+      "version": 1,
+      "versionNonce": 1115543147,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-8",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-17",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-18",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-8",
+      "type": "text",
+      "x": 649.0,
+      "y": 15.0,
+      "width": 272.0,
+      "height": 63.8,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 711494603,
+      "version": 1,
+      "versionNonce": 1408027450,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Bluetooth LE mesh\nnearby; other phones forward the\nbox",
+      "originalText": "Bluetooth LE mesh\nnearby; other phones forward the\nbox",
+      "fontSize": 17,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-7",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-9",
+      "type": "rectangle",
+      "x": 620,
+      "y": 160,
+      "width": 330,
+      "height": 72.5,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#e9ecef",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 1102256037,
+      "version": 1,
+      "versionNonce": 1889126509,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-10",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-19",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-20",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-10",
+      "type": "text",
+      "x": 666.0,
+      "y": 175.0,
+      "width": 238.0,
+      "height": 42.5,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2077915966,
+      "version": 1,
+      "versionNonce": 660546789,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Local Wi-Fi\nsame network, more bandwidth",
+      "originalText": "Local Wi-Fi\nsame network, more bandwidth",
+      "fontSize": 17,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-9",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-11",
+      "type": "rectangle",
+      "x": 620,
+      "y": 310,
+      "width": 330,
+      "height": 72.5,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#e9ecef",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 1327484447,
+      "version": 1,
+      "versionNonce": 1337731981,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-12",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-21",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-22",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-12",
+      "type": "text",
+      "x": 653.2,
+      "y": 325.0,
+      "width": 263.5,
+      "height": 42.5,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1752253679,
+      "version": 1,
+      "versionNonce": 863885696,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Relay mailbox\nfar apart; stores until fetched",
+      "originalText": "Relay mailbox\nfar apart; stores until fetched",
+      "fontSize": 17,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-11",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-rectangle-13",
+      "type": "rectangle",
+      "x": 1050,
+      "y": 160,
+      "width": 220,
+      "height": 80,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#a5d8ff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 3
+      },
+      "seed": 322645472,
+      "version": 1,
+      "versionNonce": 69784687,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "pigeon_03_transports-text-14",
+          "type": "text"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-18",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-20",
+          "type": "arrow"
+        },
+        {
+          "id": "pigeon_03_transports-arrow-22",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "pigeon_03_transports-text-14",
+      "type": "text",
+      "x": 1105.0,
+      "y": 187.5,
+      "width": 110.0,
+      "height": 25.0,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2056930470,
+      "version": 1,
+      "versionNonce": 366559065,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Bob's phone",
+      "originalText": "Bob's phone",
+      "fontSize": 20,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "middle",
+      "containerId": "pigeon_03_transports-rectangle-13",
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-arrow-15",
+      "type": "arrow",
+      "x": 220,
+      "y": 200.0,
+      "width": 70,
+      "height": 0.0,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 337986190,
+      "version": 1,
+      "versionNonce": 1546303030,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          70,
+          0.0
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-3",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-5",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-text-16",
+      "type": "text",
+      "x": 227.0,
+      "y": 166.0,
+      "width": 56.0,
+      "height": 20.0,
+      "angle": 0,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 108144691,
+      "version": 1,
+      "versionNonce": 1897607240,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "encrypt",
+      "originalText": "encrypt",
+      "fontSize": 16,
+      "fontFamily": 5,
+      "textAlign": "center",
+      "verticalAlign": "top",
+      "containerId": null,
+      "lineHeight": 1.25,
+      "autoResize": true
+    },
+    {
+      "id": "pigeon_03_transports-arrow-17",
+      "type": "arrow",
+      "x": 520,
+      "y": 200.0,
+      "width": 100,
+      "height": 153.1,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 233905216,
+      "version": 1,
+      "versionNonce": 143309788,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          -153.1
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-5",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-7",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-arrow-18",
+      "type": "arrow",
+      "x": 950,
+      "y": 46.9,
+      "width": 100,
+      "height": 153.1,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 1955263393,
+      "version": 1,
+      "versionNonce": 1859167893,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          153.1
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-7",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-13",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-arrow-19",
+      "type": "arrow",
+      "x": 520,
+      "y": 200.0,
+      "width": 100,
+      "height": 3.8,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 992968476,
+      "version": 1,
+      "versionNonce": 463928159,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          -3.8
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-5",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-9",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-arrow-20",
+      "type": "arrow",
+      "x": 950,
+      "y": 196.2,
+      "width": 100,
+      "height": 3.8,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 1381485542,
+      "version": 1,
+      "versionNonce": 1137619873,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          3.8
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-9",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-13",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-arrow-21",
+      "type": "arrow",
+      "x": 520,
+      "y": 200.0,
+      "width": 100,
+      "height": 146.2,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 920611320,
+      "version": 1,
+      "versionNonce": 697187219,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          146.2
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-5",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-11",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-arrow-22",
+      "type": "arrow",
+      "x": 950,
+      "y": 346.2,
+      "width": 100,
+      "height": 146.2,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": {
+        "type": 2
+      },
+      "seed": 1606655207,
+      "version": 1,
+      "versionNonce": 721448383,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "points": [
+        [
+          0,
+          0.0
+        ],
+        [
+          100,
+          -146.2
+        ]
+      ],
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "pigeon_03_transports-rectangle-11",
+        "focus": 0,
+        "gap": 6
+      },
+      "endBinding": {
+        "elementId": "pigeon_03_transports-rectangle-13",
+        "focus": 0,
+        "gap": 6
+      },
+      "startArrowhead": null,
+      "endArrowhead": "arrow",
+      "elbowed": false
+    },
+    {
+      "id": "pigeon_03_transports-text-23",
+      "type": "text",
+      "x": 0,
+      "y": 450,
+      "width": 1040.0,
+      "height": 20.0,
+      "angle": 0,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 208574482,
+      "version": 1,
+      "versionNonce": 1831347589,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1,
+      "link": null,
+      "locked": false,
+      "text": "Couriers see ciphertext, its size and timing, and the routing metadata they need. None of them holds a key or can forge a message.",
+      "originalText": "Couriers see ciphertext, its size and timing, and the routing metadata they need. None of them holds a key or can forge a message.",
+      "fontSize": 16,
+      "fontFamily": 5,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "containerId": null,
+      "lineHeight": 1.25,
+      "autoResize": true
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff",
+    "gridSize": null
+  },
+  "files": {}
+}

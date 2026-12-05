@@ -8,12 +8,9 @@ Everything above produces **ciphertext** — the locked box. It then travels ove
 whatever connection is available; multiple transports can run at once, and none
 can read the box.
 
+![One lock, three couriers: Bluetooth LE mesh, local Wi-Fi, and a relay mailbox](diagrams/pigeon_03_transports.svg)
+
 ### Bluetooth LE mesh — when you're nearby
-
-![Bluetooth LE mesh](diagrams/pigeon_02_bluetooth.svg)
-
-*A 1:1 chat opened with an MLS KeyPackage and Welcome, then an encrypted message
-over Bluetooth, with no server.*
 
 In range, two phones talk directly with no internet or account. If a peer is just
 out of range, nearby Pigeon devices forward the still-locked box onward — a
@@ -23,16 +20,12 @@ internet is absent or untrusted.
 
 ### Local Wi-Fi — same lock, more bandwidth
 
-![Local Wi-Fi](diagrams/pigeon_03_wifi.svg)
-
-*Identical end-to-end crypto to Bluetooth; only the link layer changes.*
-
-Devices on the same network can use this transport. The diagram is deliberately
-the *same* as Bluetooth apart from the courier. The LAN carries only ciphertext.
+Devices on the same network can use this transport. The encryption is the same
+as over Bluetooth; only the link changes. The LAN carries only ciphertext.
 
 ### Relay — when you're far apart *(zero-knowledge)*
 
-![Federated relay](diagrams/pigeon_04_relay.svg)
+![The relay mailbox: challenge-response to read, deposit, store, deliver, and delete after acknowledgement](diagrams/pigeon_04_relay.svg)
 
 *A blind mailbox: it stores opaque ciphertext addressed by a digest of a public
 key and never sees content or private keys.*
@@ -63,6 +56,16 @@ some mailbox address, its size, and timing. That's not nothing, which is why rel
 self-host. Reducing this metadata further (padding, sealed-sender addressing,
 optional Tor) is on the [Roadmap](ROADMAP.md).
 
+### Changing relays
+
+![Changing relays: your new card goes to each contact inside the encrypted chat](diagrams/pigeon_10_relay_move.svg)
+
+When you change relays, Pigeon sends your new card to each contact inside the
+encrypted chat. A contact's app accepts it only if it names you, takes the new
+relays, and keeps your name and verification. Your phone keeps reading the old
+relay until every contact has the card and that relay is empty, or for 30 days
+at most.
+
 ---
 
 ## Step 6 — Notifications without leaking
@@ -73,7 +76,7 @@ Face ID while the phone is asleep in your pocket. The design threads this needle
 
 ### Today: notify now, decrypt at unlock
 
-![Notifications while locked](diagrams/pigeon_05_notifications.svg)
+![Receiving while locked: the running app, a locked relaunch, and a push wake-up](diagrams/pigeon_05_locked_delivery.svg)
 
 *A running app persists normally through screen lock; a cold background relaunch
 buffers ciphertext without acknowledging it until the vault can open.*
@@ -101,8 +104,6 @@ for a retry.
 > a deliberate lock-screen privacy choice.
 
 ### Push wake-ups via APNs
-
-![Notifications with APNs push](diagrams/pigeon_06_notifications_apns.svg)
 
 *A content-free push wakes the phone; the message itself never travels through
 Apple.*
