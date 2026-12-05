@@ -155,6 +155,50 @@ final class LiveRelayTests: XCTestCase {
       self.groupTexts(a, group.groupID).contains("the thirteenth member")
     }
   }
+
+  /// Alice (the owner) renames the group while Bob (an admin) promotes
+  /// Carol, both on one epoch. The relay orders one first; the other admin's
+  /// receipt skips it, and that admin takes the first commit from the log
+  /// instead of resubmitting.
+  func testTwoAdminsCommittingAtOnceEndOnTheCommitOrderedFirst() async throws {
+    let a = try launch("Alice")
+    let b = try launch("Bob")
+    let c = try launch("Carol")
+    try await waitUntil("every mailbox authenticated") {
+      [a, b, c].allSatisfy { $0.relay?.linkState == .online }
+    }
+    try await pair(requester: b, accepter: a)
+    try await pair(requester: c, accepter: a)
+    try await a.createGroup(
+      name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID), try XCTUnwrap(c.myMemberID)],
+      relayURL: relayURL)
+    try await waitUntil("Bob and Carol join the group") {
+      [b, c].allSatisfy { $0.groups.first?.memberIdentities.contains($0.myID) == true }
+    }
+    try a.changeGroupPolicy(
+      .adminPromoted, in: try XCTUnwrap(a.groups.first), subjectIdentity: b.myID,
+      stringValue: "", boolValue: false)
+    try await waitUntil("Bob sees his promotion") {
+      b.groups.first?.adminIdentities.contains(b.myID) == true
+    }
+
+    try a.changeGroupPolicy(
+      .nameChanged, in: try XCTUnwrap(a.groups.first), subjectIdentity: Data(),
+      stringValue: "Swifts", boolValue: false)
+    try b.changeGroupPolicy(
+      .adminPromoted, in: try XCTUnwrap(b.groups.first), subjectIdentity: c.myID,
+      stringValue: "", boolValue: false)
+
+    try await waitUntil("both admins end on the commit ordered first") {
+      guard let first = a.groups.first, let second = b.groups.first else { return false }
+      let renamed = first.name == "Swifts"
+      let promoted = first.adminIdentities.contains(c.myID)
+      return renamed != promoted && first.name == second.name
+        && first.adminIdentities == second.adminIdentities
+        && first.coordinatorSequence == second.coordinatorSequence
+        && first.epoch == second.epoch
+    }
+  }
 }
 
 extension LiveRelayTests {

@@ -21,7 +21,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
   func testGroupRelayAuthorizationConfirmsForANewGroup() throws {
     let owner = try launch(seed: 74)
     defer { wipeStoreFamily(owner.store) }
-    let coordinator = try MLDSA65.PrivateKey()
+    let coordinator = try TestCoordinator()
     try owner.manager.executeCore(
       PigeonCoreCommand(
         id: "create-solo-relay-group",
@@ -29,7 +29,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
           PigeonCreateGroup(
             name: "Solo", memberIdentities: [],
             relayURL: "wss://relay.example/ws", meshEnabled: false,
-            coordinatorPublicKey: coordinator.publicKey.rawRepresentation))))
+            coordinatorPublicKey: coordinator.publicKey))))
     let group = try XCTUnwrap(owner.manager.groups.first)
 
     XCTAssertTrue(
@@ -44,7 +44,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
   func testRelayReceiptForAnEffectWithTheLongestCommandIDIsApplied() throws {
     let owner = try launch(seed: 75)
     defer { wipeStoreFamily(owner.store) }
-    let coordinator = try MLDSA65.PrivateKey()
+    let coordinator = try TestCoordinator()
     try owner.manager.executeCore(
       PigeonCoreCommand(
         id: "create-solo-group",
@@ -52,7 +52,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
           PigeonCreateGroup(
             name: "Solo", memberIdentities: [],
             relayURL: "wss://relay.example/ws", meshEnabled: false,
-            coordinatorPublicKey: coordinator.publicKey.rawRepresentation))))
+            coordinatorPublicKey: coordinator.publicKey))))
     let group = try XCTUnwrap(owner.manager.groups.first)
     let longestCommandID =
       "rename:" + String(repeating: "a", count: SessionManager.maximumCoreCommandIDBytes - 7)
@@ -73,7 +73,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
 
     XCTAssertTrue(
       owner.manager.consumeCoordinatorCandidate(
-        try signedReceipt(for: submission, key: coordinator), candidate: submission.candidate,
+        try coordinator.order(submission).publicValue, candidate: submission.candidate,
         requestID: "\(item.id):receipt"))
     XCTAssertEqual(owner.manager.groups.first?.name, "Renamed")
   }
@@ -98,93 +98,9 @@ final class MLSRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(bob.store)
       wipeStoreFamily(carol.store)
     }
-    let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
-    let coordinator = try MLDSA65.PrivateKey()
-    for peer in [bob.manager, carol.manager] {
-      try addContact(peer, to: owner.manager, relayURL: relayURL)
-      try addContact(owner.manager, to: peer, relayURL: relayURL)
-      try settle(owner.manager, peer)
-    }
-
-    let created = try owner.manager.executeCore(
-      PigeonCoreCommand(
-        id: "create-mls-relay-group",
-        body: .createGroup(
-          PigeonCreateGroup(
-            name: "Birds", memberIdentities: [bob.manager.myID, carol.manager.myID],
-            relayURL: relayURL.absoluteString, meshEnabled: false,
-            coordinatorPublicKey: coordinator.publicKey.rawRepresentation))))
-    XCTAssertEqual(created.outbound.filter { $0.kind == .pairwise }.count, 2)
-    for peer in [bob.manager, carol.manager] {
-      let request = try XCTUnwrap(
-        created.outbound.first {
-          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
-        })
-      try peer.executeCore(
-        PigeonCoreCommand(
-          id: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")",
-          body: .applyInbound(
-            PigeonApplyInbound(
-              kind: .pairwise, payload: request.payload,
-              requestID: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")"))))
-      let material = try XCTUnwrap(
-        try peer.coreClient?.stateSnapshot().pendingOutbound.first {
-          $0.kind == .pairwise && $0.destination == owner.manager.myMailboxAddress
-        })
-      XCTAssertEqual(
-        owner.manager.consumePairwiseMessage(
-          material.payload, requestID: "join-material-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
-        .consumed)
-    }
-
-    let ownerSnapshot = try XCTUnwrap(owner.manager.coreClient).stateSnapshot()
-    let submissionItem = try XCTUnwrap(
-      ownerSnapshot.pendingOutbound.first {
-        $0.kind == .groupCoordinator
-      })
-    guard case .coordinatorSubmission(let submission) = try submissionItem.relayAction() else {
-      return XCTFail("Expected coordinator submission")
-    }
-    let receipt = try signedReceipt(for: submission, key: coordinator)
-    XCTAssertTrue(
-      owner.manager.consumeCoordinatorCandidate(
-        receipt, candidate: submission.candidate, requestID: "initial-coordinator"))
-
-    let dropItem = try XCTUnwrap(
-      try XCTUnwrap(owner.manager.coreClient).stateSnapshot().pendingOutbound.first {
-        $0.kind == .groupWelcomeDrop
-      })
-    guard case .welcomeDeposit(let deposit) = try dropItem.relayAction() else {
-      return XCTFail("Expected a Welcome deposit")
-    }
-    XCTAssertEqual(deposit.readers, 2)
-    XCTAssertTrue(owner.manager.acknowledgeCoreOutbound(dropItem.id))
-    let welcomed = try XCTUnwrap(owner.manager.coreClient).stateSnapshot()
-    for peer in [bob.manager, carol.manager] {
-      let notice = try XCTUnwrap(
-        welcomed.pendingOutbound.first {
-          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
-            && $0.id
-              != created.outbound.first {
-                $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
-              }?.id
-        })
-      XCTAssertLessThan(notice.payload.count, 16 * 1024)
-      XCTAssertEqual(
-        peer.consumePairwiseMessage(
-          notice.payload, requestID: "notice-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
-        .consumed)
-      let fetch = try XCTUnwrap(
-        try peer.coreClient?.stateSnapshot().pendingOutbound.first {
-          $0.kind == .groupWelcomeFetch
-        })
-      XCTAssertEqual(try fetch.welcomeFetch().locator, deposit.locator)
-      XCTAssertTrue(peer.settleWelcomeFetch(fetch.id, welcome: deposit.welcome))
-      XCTAssertTrue(
-        peer.consumeCoordinatorCandidate(
-          receipt, candidate: submission.candidate,
-          requestID: "initial-coordinator-\(peer.myMailboxAddress?.hexEncoded ?? "")"))
-    }
+    let coordinator = try TestCoordinator()
+    try formGroup(
+      owner: owner.manager, members: [bob.manager, carol.manager], coordinator: coordinator)
 
     let group = try XCTUnwrap(owner.manager.groups.first)
     let sent = try owner.manager.sendGroupMessage(
@@ -218,7 +134,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
       }.count, 1)
   }
 
-  private func launch(seed: UInt8) throws -> (manager: SessionManager, store: EncryptedStore) {
+  func launch(seed: UInt8) throws -> (manager: SessionManager, store: EncryptedStore) {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: seed, count: 32)))
     let manager = SessionManager(
@@ -267,22 +183,112 @@ final class MLSRelayIntegrationTests: XCTestCase {
     XCTFail("envelopes kept flowing")
   }
 
-  private func signedReceipt(
-    for submission: PigeonGroupCoordinatorSubmission, key: MLDSA65.PrivateKey
-  ) throws -> PigeonCoordinatorReceipt {
-    let entryHash = Data(SHA256.hash(data: submission.candidate))
-    var transcript = Data("pigeon.relay.coordinator.receipt.v1".utf8)
-    transcript.append(submission.coordinationID)
-    var sequence = UInt64(1).bigEndian
-    withUnsafeBytes(of: &sequence) { transcript.append(contentsOf: $0) }
-    transcript.append(Data(repeating: 0, count: 32))
-    var epoch = submission.claimedBaseEpoch.bigEndian
-    withUnsafeBytes(of: &epoch) { transcript.append(contentsOf: $0) }
-    transcript.append(entryHash)
-    return PigeonCoordinatorReceipt(
-      coordinationID: submission.coordinationID, sequence: 1,
-      priorReceiptHash: Data(repeating: 0, count: 32),
-      claimedBaseEpoch: submission.claimedBaseEpoch, entryHash: entryHash,
-      signature: try key.signature(for: transcript))
+  /// `owner` pairs with each of `members` and creates a relay group of them
+  /// all, ordered by `coordinator`. Each member joins through the Welcome
+  /// drop and applies the creation's receipt, as the relay would carry it.
+  @discardableResult
+  func formGroup(
+    owner: SessionManager, members: [SessionManager], coordinator: TestCoordinator
+  ) throws -> PigeonGroupState {
+    let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
+    for peer in members {
+      try addContact(peer, to: owner, relayURL: relayURL)
+      try addContact(owner, to: peer, relayURL: relayURL)
+      try settle(owner, peer)
+    }
+
+    let created = try owner.executeCore(
+      PigeonCoreCommand(
+        id: "create-mls-relay-group",
+        body: .createGroup(
+          PigeonCreateGroup(
+            name: "Birds", memberIdentities: members.map(\.myID),
+            relayURL: relayURL.absoluteString, meshEnabled: false,
+            coordinatorPublicKey: coordinator.publicKey))))
+    XCTAssertEqual(created.outbound.filter { $0.kind == .pairwise }.count, members.count)
+    for peer in members {
+      let request = try XCTUnwrap(
+        created.outbound.first {
+          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
+        })
+      try peer.executeCore(
+        PigeonCoreCommand(
+          id: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")",
+          body: .applyInbound(
+            PigeonApplyInbound(
+              kind: .pairwise, payload: request.payload,
+              requestID: "join-request-\(peer.myMailboxAddress?.hexEncoded ?? "")"))))
+      let material = try XCTUnwrap(
+        try peer.coreClient?.stateSnapshot().pendingOutbound.first {
+          $0.kind == .pairwise && $0.destination == owner.myMailboxAddress
+        })
+      XCTAssertEqual(
+        owner.consumePairwiseMessage(
+          material.payload, requestID: "join-material-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
+        .consumed)
+    }
+
+    let (receipt, submission) = try order(owner, through: coordinator)
+
+    let dropItem = try XCTUnwrap(
+      try XCTUnwrap(owner.coreClient).stateSnapshot().pendingOutbound.first {
+        $0.kind == .groupWelcomeDrop
+      })
+    guard case .welcomeDeposit(let deposit) = try dropItem.relayAction() else {
+      XCTFail("Expected a Welcome deposit")
+      throw RelayError.protocolError
+    }
+    XCTAssertEqual(Int(deposit.readers), members.count)
+    XCTAssertTrue(owner.acknowledgeCoreOutbound(dropItem.id))
+    let welcomed = try XCTUnwrap(owner.coreClient).stateSnapshot()
+    for peer in members {
+      let notice = try XCTUnwrap(
+        welcomed.pendingOutbound.first {
+          $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
+            && $0.id
+              != created.outbound.first {
+                $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
+              }?.id
+        })
+      XCTAssertLessThan(notice.payload.count, 16 * 1024)
+      XCTAssertEqual(
+        peer.consumePairwiseMessage(
+          notice.payload, requestID: "notice-\(peer.myMailboxAddress?.hexEncoded ?? "")"),
+        .consumed)
+      let fetch = try XCTUnwrap(
+        try peer.coreClient?.stateSnapshot().pendingOutbound.first {
+          $0.kind == .groupWelcomeFetch
+        })
+      XCTAssertEqual(try fetch.welcomeFetch().locator, deposit.locator)
+      XCTAssertTrue(peer.settleWelcomeFetch(fetch.id, welcome: deposit.welcome))
+      XCTAssertTrue(
+        peer.consumeCoordinatorCandidate(
+          receipt.publicValue, candidate: submission.candidate,
+          requestID: "creation-\(peer.myMailboxAddress?.hexEncoded ?? "")"))
+    }
+    return try XCTUnwrap(owner.groups.first)
+  }
+
+  /// `coordinator` orders `submitter`'s pending coordinator submission, and
+  /// the submitter applies its receipt and forgets the submission, as its
+  /// relay session would.
+  @discardableResult
+  func order(
+    _ submitter: SessionManager, through coordinator: TestCoordinator
+  ) throws -> (GroupRelayProtocol.CoordinatorReceipt, PigeonGroupCoordinatorSubmission) {
+    let item = try XCTUnwrap(
+      try XCTUnwrap(submitter.coreClient).stateSnapshot().pendingOutbound.first {
+        $0.kind == .groupCoordinator
+      })
+    guard case .coordinatorSubmission(let submission) = try item.relayAction() else {
+      XCTFail("Expected a coordinator submission")
+      throw RelayError.protocolError
+    }
+    let receipt = try coordinator.order(submission)
+    XCTAssertTrue(
+      submitter.consumeCoordinatorCandidate(
+        receipt.publicValue, candidate: submission.candidate, requestID: "\(item.id):receipt"))
+    XCTAssertTrue(submitter.acknowledgeCoreOutbound(item.id))
+    return (receipt, submission)
   }
 }
