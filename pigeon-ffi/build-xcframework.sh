@@ -145,6 +145,7 @@ if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
     "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/message_change.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/client.proto"
 fi
 
