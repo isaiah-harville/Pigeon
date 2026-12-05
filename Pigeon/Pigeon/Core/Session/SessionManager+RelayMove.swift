@@ -3,15 +3,32 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
+  /// Advertises the configured relays this build can use. Any change, from
+  /// the user or from a relay found incompatible, is a move contacts must
+  /// hear about, or they keep delivering to a relay this device left out.
+  func advertiseRelays(excluding incompatible: Set<URL>) {
+    let advertised = RelayTransport.advertisedRelays(
+      configured: RelaySettings.urls(), excluding: incompatible)
+    if advertised != relayURLs {
+      relayURLs = advertised
+      var dropped = RelaySettings.droppedRelays
+      dropped.moved()
+      RelaySettings.droppedRelays = dropped
+    }
+    announceRelayMove()
+  }
+
   /// Sends this device's card to every contact inside their chat, so they
   /// deliver to the relays it reads now, if the newest relay change has not
   /// been announced yet. MLS authenticates the sender, and the core refuses a
   /// card that does not name this device. Dropped relays then wait for every
   /// update's receipt; until every update is sent, nothing says who may still
   /// deposit on them, so a failed send leaves the change pending for the next
-  /// launch.
+  /// launch. Before the store loads there are no contacts to send to, so
+  /// the change waits for `attachStore`.
   func announceRelayMove() {
-    guard let move = RelaySettings.droppedRelays.pendingMove, let card = myCard else { return }
+    guard isUnlocked, let move = RelaySettings.droppedRelays.pendingMove, let card = myCard
+    else { return }
     let issuedAt = UInt64(Date().timeIntervalSince1970 * 1_000)
     var sent: Set<String> = []
     var complete = true

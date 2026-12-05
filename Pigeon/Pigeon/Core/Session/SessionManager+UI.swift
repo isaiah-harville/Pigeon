@@ -42,15 +42,10 @@ extension SessionManager {
   func setRelayEntries(_ entries: [RelayEntry]) {
     let previous = RelaySettings.urls()
     RelaySettings.setEntries(entries)
-    let configured = RelaySettings.urls()
     var dropped = RelaySettings.droppedRelays
-    dropped.change(from: previous, to: configured, now: Date())
-    let advertised = relayURLs
-    relayURLs = RelayTransport.advertisedRelays(
-      configured: configured, excluding: relay?.incompatibleRelayURLs ?? [])
-    if relayURLs != advertised { dropped.moved() }
+    dropped.change(from: previous, to: RelaySettings.urls(), now: Date())
     RelaySettings.droppedRelays = dropped
-    announceRelayMove()
+    advertiseRelays(excluding: relay?.incompatibleRelayURLs ?? [])
     refreshRelay()
   }
 

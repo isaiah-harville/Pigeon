@@ -193,7 +193,9 @@ extension SessionCoreIntegrationTests {
     let moved = try IdentityMoveArchive.decode(archive.encode())
     for key in Self.relayKeys { UserDefaults.standard.removeObject(forKey: key) }
 
-    RelaySettings.setEntries(IdentityMoveStage.relayEntries(enabled: moved.relayURLs))
+    RelaySettings.setEntries(
+      IdentityMoveStage.relayEntries(
+        enabled: moved.relayURLs, disabled: moved.disabledRelayURLs ?? []))
 
     XCTAssertEqual(Set(RelaySettings.entries()), Set(entries))
     XCTAssertEqual(RelaySettings.urls(), [mine])
