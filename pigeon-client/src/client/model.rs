@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::Error as CoreError;
+use pigeon_core::{Error as CoreError, PolicyError};
 
 use crate::card;
 use crate::route::{self, Disposition};
@@ -9,6 +9,11 @@ use crate::vault::VaultError;
 
 /// The core's name for its cap on waiting incoming message requests.
 const REQUEST_CAP: &str = "incoming message requests";
+/// The core's refusals while a group change of this device's is unordered.
+const GROUP_BUSY: [&str; 2] = [
+    "group mutation already pending",
+    "group leave already pending",
+];
 
 #[derive(Debug)]
 pub enum ClientError {
@@ -22,6 +27,7 @@ pub enum ClientError {
     /// waiting requests is reached.
     RequestsFull,
     NotAllowed(&'static str),
+    Group(GroupError),
     /// A host key directory's attestation named an empty, oversized, or
     /// unprintable directory name or account id.
     InvalidAttestation {
@@ -59,6 +65,7 @@ impl std::fmt::Display for ClientError {
                  accept, decline, or block some to make room",
             ),
             Self::NotAllowed(why) => f.write_str(why),
+            Self::Group(error) => write!(f, "{error}"),
             Self::InvalidAttestation { field, max_bytes } => write!(
                 f,
                 "the directory's {field} must be 1 to {max_bytes} bytes, with no control \
@@ -80,8 +87,107 @@ impl From<CoreError> for ClientError {
     fn from(error: CoreError) -> Self {
         match error {
             CoreError::ResourceLimit(REQUEST_CAP) => Self::RequestsFull,
+            CoreError::GroupPolicy(PolicyError::InvalidName) => {
+                Self::Group(GroupError::InvalidName)
+            }
+            CoreError::GroupPolicy(PolicyError::InvalidRelay) => {
+                Self::Group(GroupError::InvalidRelay)
+            }
+            CoreError::GroupPolicy(PolicyError::InvalidRoster) => {
+                Self::Group(GroupError::RosterRefused)
+            }
+            CoreError::GroupPolicy(PolicyError::Unauthorized) => {
+                Self::Group(GroupError::NotPermitted)
+            }
+            CoreError::GroupPolicy(PolicyError::Terminal) => Self::Group(GroupError::Inactive),
+            CoreError::Mls(operation) if GROUP_BUSY.contains(&operation) => {
+                Self::Group(GroupError::Busy)
+            }
             error => Self::Core(error),
         }
+    }
+}
+
+/// A group request the client or the core refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GroupError {
+    InvalidName,
+    InvalidRelay,
+    /// A group holds at most `max` members, its creator included.
+    TooManyMembers {
+        max: usize,
+    },
+    /// The contact is listed twice.
+    DuplicateMember(String),
+    /// The contact is already in the group.
+    AlreadyMember(String),
+    /// The group's policy refused the roster change.
+    RosterRefused,
+    /// Only a mutual contact can join a group; the name says who is not one.
+    NotAContact(String),
+    /// The contact's chat has not opened yet, so nothing can reach them.
+    NoChat(String),
+    /// No group with this id (hex) is on this device.
+    UnknownGroup(String),
+    /// The member id (hex) is not in the group.
+    UnknownMember(String),
+    /// This user's role in the group does not allow the change.
+    NotPermitted,
+    /// The group is dissolved, or this user is no longer in it.
+    Inactive,
+    /// Another change this device made to the group waits for the relay
+    /// coordinator to order it.
+    Busy,
+    /// Leaving needs another admin to commit the departure, and a 1:1 chat
+    /// with one to reach them.
+    NoOtherAdmin,
+}
+
+impl std::fmt::Display for GroupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidName => f.write_str(
+                "a group name is 1 to 64 characters (at most 256 bytes) in Unicode NFC, with \
+                 single spaces, no leading or trailing space, and no control characters",
+            ),
+            Self::InvalidRelay => f.write_str(
+                "the group relay URL must start with wss:// or https:// and be at most 2048 bytes",
+            ),
+            Self::TooManyMembers { max } => {
+                write!(f, "a group holds at most {max} members, you included")
+            }
+            Self::DuplicateMember(name) => write!(f, "{name} is listed twice"),
+            Self::AlreadyMember(name) => write!(f, "{name} is already in this group"),
+            Self::RosterRefused => {
+                f.write_str("the group's policy does not allow that membership change")
+            }
+            Self::NotAContact(name) => write!(
+                f,
+                "{name} is not a contact yet; only accepted contacts can join a group"
+            ),
+            Self::NoChat(name) => write!(
+                f,
+                "the chat with {name} has not opened yet; wait for their first message"
+            ),
+            Self::UnknownGroup(id) => write!(f, "no group on this device has id {id}"),
+            Self::UnknownMember(id) => write!(f, "{id} is not a member of this group"),
+            Self::NotPermitted => f.write_str("only a group admin can make that change"),
+            Self::Inactive => f.write_str("this group is dissolved or you are no longer in it"),
+            Self::Busy => f.write_str(
+                "your previous change to this group is still being ordered; try again after its \
+                 GroupChanged event",
+            ),
+            Self::NoOtherAdmin => f.write_str(
+                "leaving needs another admin you have a chat with; promote a contact to admin \
+                 first, or dissolve the group",
+            ),
+        }
+    }
+}
+
+impl From<GroupError> for ClientError {
+    fn from(error: GroupError) -> Self {
+        Self::Group(error)
     }
 }
 

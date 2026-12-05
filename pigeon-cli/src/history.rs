@@ -149,7 +149,12 @@ impl History {
                 HistoryEntry::system(activity_id.clone(), false, text.clone()),
             ),
             // The terminal client has no group chats.
-            EventBody::GroupMessage { .. } => false,
+            EventBody::GroupCreated { .. }
+            | EventBody::GroupMessage { .. }
+            | EventBody::GroupActivity { .. }
+            | EventBody::GroupChanged { .. }
+            | EventBody::GroupInviteeNotAdded { .. }
+            | EventBody::GroupSecurityWarning { .. } => false,
             EventBody::DirectoryKeyChanged {
                 directory,
                 account,

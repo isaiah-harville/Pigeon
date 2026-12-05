@@ -23,12 +23,16 @@ const MAX_COMMAND_ID_BYTES: usize = 128;
 
 impl Client {
     /// The groups and the pending group relay items, routed, and the Welcome
-    /// drops to fetch.
+    /// drops to fetch. A group text the relay stored stays pending until the
+    /// host acknowledges its `Sent` event, and is not appended again.
     pub(crate) fn group_relay_work(&self) -> Result<(View, Vec<Fetch>), ClientError> {
         let snapshot = self.snapshot()?;
         let mut pending = Vec::new();
         let mut fetches = Vec::new();
         for item in snapshot.pending_outbound {
+            if self.is_stored(&item.item_id) {
+                continue;
+            }
             let Ok(action) = route::route(&item) else {
                 continue;
             };
@@ -160,9 +164,28 @@ impl Client {
             .ok_or(ClientError::NotAllowed("this device is not in that group"))
     }
 
-    /// The relay stored a group relay item: the core forgets it.
+    /// The relay stored a group relay item. A group application message
+    /// becomes a `Sent` event naming its message id, and the core forgets it
+    /// when the host acknowledges that event, as for a 1:1 message; the core
+    /// forgets any other item now.
     pub(crate) fn group_item_delivered(&mut self, item_id: &str) -> Result<(), ClientError> {
-        self.forget_outbound(item_id)
+        let message = self
+            .snapshot()?
+            .pending_outbound
+            .into_iter()
+            .find(|item| {
+                item.item_id == item_id && item.kind == proto::OutboundKind::GroupMessage as i32
+            })
+            .and_then(|item| {
+                proto::GroupApplicationCiphertext::decode(item.payload.as_slice()).ok()
+            });
+        match message {
+            Some(ciphertext) => {
+                self.mark_stored(item_id, hex::encode(ciphertext.message_id));
+                Ok(())
+            }
+            None => self.forget_outbound(item_id),
+        }
     }
 
     /// Signs the relay's capability challenge inside the core.

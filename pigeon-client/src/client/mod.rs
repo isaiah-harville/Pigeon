@@ -12,9 +12,8 @@
 
 mod contacts;
 mod events;
+mod group;
 mod group_relay;
-#[cfg(feature = "harness")]
-mod harness;
 mod model;
 mod receive;
 mod relays;
@@ -35,7 +34,8 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 pub use crate::route::Disposition;
-pub use model::{ClientError, Deposit, Received};
+pub use group::Group;
+pub use model::{ClientError, Deposit, GroupError, Received};
 pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
@@ -48,9 +48,9 @@ pub struct Client {
     identity: CliIdentity,
     core: PigeonClient<SealedCheckpointStore, CliIdentity>,
     directory: Directory,
-    /// Outbound item ids a relay has stored, oldest first, each waiting for
+    /// Outbound items a relay has stored, oldest first, each waiting for
     /// the host to acknowledge its `Sent` event before the core forgets it.
-    stored: Vec<String>,
+    stored: Vec<events::Stored>,
     /// Event ids acknowledged in this session, so a repeated `ack` is a no-op.
     acked: HashSet<String>,
 }

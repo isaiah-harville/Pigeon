@@ -4,7 +4,7 @@
 //! Coordinator receipts through the client into the core, with this test as
 //! the relay coordinator: it signs each submission in the order it chooses.
 
-use pigeon_core::{coordinator_receipt_transcript, GroupId, SigningKeypair};
+use pigeon_core::{coordinator_receipt_transcript, SigningKeypair};
 
 use super::*;
 use crate::group_relay::wire::Receipt;
@@ -98,7 +98,10 @@ fn group(client: &Client) -> proto::GroupState {
     client.snapshot().unwrap().groups.remove(0)
 }
 
-fn pending_item(client: &Client, kind: proto::OutboundKind) -> Option<proto::OutboundItem> {
+pub(super) fn pending_item(
+    client: &Client,
+    kind: proto::OutboundKind,
+) -> Option<proto::OutboundItem> {
     client
         .snapshot()
         .unwrap()
@@ -141,26 +144,17 @@ fn exchange(owner: &mut Client, members: &mut [&mut Client]) {
 /// `owner` creates a group of itself and `members`, each a paired contact,
 /// with `coordinator` as its relay coordinator, and carries the Welcome drop
 /// to each member as the relay would. Returns the group and coordination ids.
-fn create_group(
+pub(super) fn create_group(
     owner: &mut Client,
     members: &mut [&mut Client],
     coordinator: &SigningKeypair,
 ) -> ([u8; 32], [u8; 32]) {
+    let contacts: Vec<_> = members
+        .iter()
+        .map(|member| owner.resolve(member.name()).unwrap())
+        .collect();
     owner
-        .execute(
-            ClientCommand::create_group(
-                "create",
-                "Birds",
-                members
-                    .iter()
-                    .map(|member| member.public_identity())
-                    .collect(),
-                GROUP_RELAY,
-                coordinator.public_key(),
-                false,
-            )
-            .unwrap(),
-        )
+        .create_group("Birds", &contacts, GROUP_RELAY, coordinator.public_key())
         .unwrap();
     exchange(owner, members);
     let drop = pending_item(owner, proto::OutboundKind::GroupWelcomeDrop)
@@ -206,7 +200,7 @@ fn a_receipt_signed_by_another_key_than_the_groups_coordinator_is_refused() {
 }
 
 /// Alice and Bob, and Alice and Carol, swapped cards in person.
-fn trio(dirs: &[tempfile::TempDir; 3]) -> (Client, Client, Client) {
+pub(super) fn trio(dirs: &[tempfile::TempDir; 3]) -> (Client, Client, Client) {
     let (mut alice, bob) = paired(dirs[0].path(), dirs[1].path());
     let mut carol = client(dirs[2].path(), "Carol", "wss://c.relay.example/ws");
     alice
@@ -243,26 +237,17 @@ fn two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer() 
         }
         peers[submitter].forget_outbound(&item).unwrap();
     };
-    let group_id = GroupId::from_bytes(group_id);
+    let group_id = hex::encode(group_id);
     let mut peers = [&mut alice, &mut bob, &mut carol];
     order(&mut coordinator, &mut peers, 0, "created");
-    peers[0]
-        .execute(
-            ClientCommand::promote_group_admin("promote-bob", group_id, peers[1].public_identity())
-                .unwrap(),
-        )
-        .unwrap();
+    let bob_id = hex::encode(peers[1].member_id().as_bytes());
+    peers[0].promote_group_admin(&group_id, &bob_id).unwrap();
     order(&mut coordinator, &mut peers, 0, "promote-bob");
 
     let carol_identity = peers[2].public_identity();
-    peers[0]
-        .execute(ClientCommand::rename_group("alice-renames", group_id, "Swifts").unwrap())
-        .unwrap();
-    peers[1]
-        .execute(
-            ClientCommand::promote_group_admin("bob-promotes", group_id, carol_identity).unwrap(),
-        )
-        .unwrap();
+    let carol_id = hex::encode(peers[2].member_id().as_bytes());
+    peers[0].rename_group(&group_id, "Swifts").unwrap();
+    peers[1].promote_group_admin(&group_id, &carol_id).unwrap();
     let base = |peer: &Client| submission(peer).1.claimed_base_epoch;
     assert_eq!(base(peers[0]), base(peers[1]), "both commit on one epoch");
     order(&mut coordinator, &mut peers, 1, "bob-first");
@@ -280,9 +265,7 @@ fn two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer() 
         assert_eq!(state.coordinator_sequence, 4);
     }
 
-    peers[0]
-        .execute(ClientCommand::rename_group("alice-retries", group_id, "Swifts").unwrap())
-        .unwrap();
+    peers[0].rename_group(&group_id, "Swifts").unwrap();
     order(&mut coordinator, &mut peers, 0, "alice-retries");
     let states = peers.each_ref().map(|peer| group(peer));
     for state in &states {

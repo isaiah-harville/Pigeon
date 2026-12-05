@@ -20,18 +20,9 @@ fn item(client: &Client, kind: proto::OutboundKind) -> Option<proto::OutboundIte
 /// her locator notice. Returns Bob's fetch item id and the drop's bytes.
 fn invited(alice: &mut Client, bob: &mut Client) -> (String, Vec<u8>) {
     let coordinator = SigningKeypair::from_seed(&[0x61; 32]).public_key();
+    let contact = alice.resolve(bob.name()).unwrap();
     alice
-        .execute(
-            ClientCommand::create_group(
-                "create",
-                "Birds",
-                vec![bob.public_identity()],
-                "https://relay.example",
-                coordinator,
-                false,
-            )
-            .unwrap(),
-        )
+        .create_group("Birds", &[contact], "https://relay.example", coordinator)
         .unwrap();
     settle(alice, bob);
     let drop = item(alice, proto::OutboundKind::GroupWelcomeDrop).expect("a Welcome drop");

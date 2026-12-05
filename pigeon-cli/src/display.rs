@@ -76,7 +76,14 @@ pub fn print_event(body: &EventBody) {
         EventBody::Delivered { to, .. } => println!("  · delivered to {}", to.name),
         EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
         EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
-        EventBody::Sent { .. } | EventBody::GroupMessage { .. } => {}
+        // The terminal client has no group chats.
+        EventBody::Sent { .. }
+        | EventBody::GroupCreated { .. }
+        | EventBody::GroupMessage { .. }
+        | EventBody::GroupActivity { .. }
+        | EventBody::GroupChanged { .. }
+        | EventBody::GroupInviteeNotAdded { .. }
+        | EventBody::GroupSecurityWarning { .. } => {}
         EventBody::DirectoryKeyChanged {
             directory,
             account,

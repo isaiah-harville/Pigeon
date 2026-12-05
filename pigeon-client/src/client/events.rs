@@ -4,7 +4,7 @@
 //! The event stream: core events and relay receipts become host [`Event`]s,
 //! and the core forgets each one only after the host acknowledges it.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, SigningPublicKey};
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
 use sha2::{Digest, Sha256};
 
 use super::{derived_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
@@ -14,18 +14,31 @@ use crate::event::{ContactRef, Event, EventBody};
 /// Prefix of the ids of `Sent` events; the rest is the outbound item id.
 const SENT_EVENT: &str = "sent:";
 
+/// An outbound item a relay stored, and the message id its `Sent` event names.
+pub(super) struct Stored {
+    item_id: String,
+    message_id: String,
+}
+
 /// What one core event means: something for the host, a delivery receipt
 /// owed to the sender once it is recorded, or neither.
-struct Reading {
+pub(super) struct Reading {
     body: Option<EventBody>,
     receipt: Option<(MemberId, String)>,
 }
 
 impl Reading {
-    const NOTHING: Self = Self {
+    pub(super) const NOTHING: Self = Self {
         body: None,
         receipt: None,
     };
+
+    pub(super) fn of(body: EventBody) -> Self {
+        Self {
+            body: Some(body),
+            receipt: None,
+        }
+    }
 }
 
 impl Client {
@@ -54,10 +67,10 @@ impl Client {
                 None => self.settle(&id, reading.receipt)?,
             }
         }
-        Ok(self.stored.first().map(|item| Event {
-            id: format!("{SENT_EVENT}{item}"),
+        Ok(self.stored.first().map(|stored| Event {
+            id: format!("{SENT_EVENT}{}", stored.item_id),
             body: EventBody::Sent {
-                message_id: item.clone(),
+                message_id: stored.message_id.clone(),
             },
         }))
     }
@@ -74,9 +87,8 @@ impl Client {
             return Ok(());
         }
         if let Some(item) = id.strip_prefix(SENT_EVENT) {
-            if let Some(index) = self.stored.iter().position(|stored| stored == item) {
-                let item = self.stored[index].clone();
-                self.forget_outbound(&item)?;
+            if let Some(index) = self.stored.iter().position(|stored| stored.item_id == item) {
+                self.forget_outbound(item)?;
                 self.stored.remove(index);
                 self.acked.insert(id.to_owned());
                 return Ok(());
@@ -97,15 +109,18 @@ impl Client {
     /// `Sent` event for it; a crash before that deposits it again. Another
     /// relay's receipt for an item whose `Sent` event was already
     /// acknowledged is ignored, so the host is not handed it again.
-    pub(super) fn mark_stored(&mut self, item_id: &str) {
+    pub(super) fn mark_stored(&mut self, item_id: &str, message_id: String) {
         let sent = format!("{SENT_EVENT}{item_id}");
-        if !self.acked.contains(&sent) && !self.stored.iter().any(|stored| stored == item_id) {
-            self.stored.push(item_id.to_owned());
+        if !self.acked.contains(&sent) && !self.is_stored(item_id) {
+            self.stored.push(Stored {
+                item_id: item_id.to_owned(),
+                message_id,
+            });
         }
     }
 
     pub(super) fn is_stored(&self, item_id: &str) -> bool {
-        self.stored.iter().any(|stored| stored == item_id)
+        self.stored.iter().any(|stored| stored.item_id == item_id)
     }
 
     /// Settles, without a receipt, every pending event `member` sent.
@@ -160,10 +175,8 @@ impl Client {
     fn read(&mut self, event: proto::AppEvent) -> Result<Reading, ClientError> {
         let received = match event.body {
             Some(proto::app_event::Body::DirectApplicationReceived(received)) => received,
-            Some(proto::app_event::Body::GroupMessageReceived(received)) => {
-                return Ok(group_message(received))
-            }
-            _ => return Ok(Reading::NOTHING),
+            Some(group_event) => return Ok(self.read_group_event(group_event)),
+            None => return Ok(Reading::NOTHING),
         };
         let Ok(sender) = MemberId::from_bytes(&received.sender_member_id) else {
             return Ok(Reading::NOTHING);
@@ -283,22 +296,6 @@ impl Client {
         self.directory.contacts.push(contact.clone());
         self.save()?;
         Ok(Some(contact))
-    }
-}
-
-/// A group text, or nothing when its sender's key does not parse.
-fn group_message(received: proto::GroupMessageReceived) -> Reading {
-    let Ok(sender) = SigningPublicKey::from_bytes(&received.sender_identity) else {
-        return Reading::NOTHING;
-    };
-    Reading {
-        body: Some(EventBody::GroupMessage {
-            group_id: hex::encode(&received.group_id),
-            from: hex::encode(MemberId::of(&sender).as_bytes()),
-            message_id: received.message_id,
-            text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
-        }),
-        receipt: None,
     }
 }
 
