@@ -4,8 +4,9 @@
 //! TLS to relays. Message content never depends on it, but the relay
 //! connection carries metadata, so the key exchange is the hybrid
 //! `X25519MLKEM768` group and nothing else: client TLS stacks offer no
-//! ML-KEM-only group, and a classical group is not a fallback (ADR 0002). A
-//! relay whose TLS endpoint cannot negotiate it is refused.
+//! ML-KEM-only group, and a classical group is not a fallback (ADR 0002). The
+//! group exists only in TLS 1.3, so TLS 1.2 is not built in. A relay whose
+//! TLS endpoint cannot negotiate it is refused.
 //!
 //! A relay's certificate must chain to a WebPKI root or to an extra root the
 //! host configured, such as a self-hoster's private CA. Extra roots are added
@@ -62,7 +63,7 @@ pub fn client_config(roots: &TlsRoots) -> Result<Arc<ClientConfig>, String> {
         TlsRoots::WebPkiPlus(extra) => extra.as_slice(),
     };
     let config = ClientConfig::builder_with_provider(Arc::new(provider()))
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|error| format!("relay TLS configuration: {error}"))?
         .with_root_certificates(root_store(extra)?)
         .with_no_client_auth();
@@ -132,6 +133,7 @@ pub fn no_post_quantum_group(host: &str, error: &WsError) -> Option<String> {
                 tls,
                 rustls::Error::AlertReceived(AlertDescription::HandshakeFailure)
                     | rustls::Error::AlertReceived(AlertDescription::InsufficientSecurity)
+                    | rustls::Error::AlertReceived(AlertDescription::ProtocolVersion)
             )
         });
     refused.then(|| {
@@ -269,6 +271,18 @@ OfICIQCIVgE80PHIQzDGlqrF5o1ljhwbvBWYsDVFPODQqvt8qg==
         .unwrap();
         assert!(message.contains("relay.example.com does not offer post-quantum TLS"));
         assert!(message.contains("docs/host-a-relay.md"));
+    }
+
+    #[test]
+    fn a_relay_without_tls_1_3_is_reported_as_missing_post_quantum_tls() {
+        let message = no_post_quantum_group(
+            "relay.example.com",
+            &tls_error(rustls::Error::AlertReceived(
+                AlertDescription::ProtocolVersion,
+            )),
+        )
+        .unwrap();
+        assert!(message.contains("relay.example.com does not offer post-quantum TLS"));
     }
 
     #[test]
