@@ -16,3 +16,4 @@ never edited; a new record supersedes them. Earlier decisions live in
 | [0008](0008-directory-vouched-contacts-carry-their-own-trust-level.md) | Directory-vouched contacts carry their own trust level | Accepted |
 | [0009](0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md) | Replaced capabilities read the coordinator log for a bounded time | Accepted |
 | [0010](0010-receiving-while-locked-is-always-on.md) | Receiving while locked is always on | Accepted |
+| [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted |
