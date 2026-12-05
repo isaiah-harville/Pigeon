@@ -221,6 +221,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     destination: prior.coordination_id().to_vec(),
                     payload: ciphertext.encode(),
                     local_only: false,
+                    ..Default::default()
                 },
             });
         }
@@ -255,6 +256,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     destination: prior.coordination_id().to_vec(),
                     payload: control.encode(),
                     local_only: false,
+                    ..Default::default()
                 },
             });
         } else if engine.policy().members().contains(&local_identity)

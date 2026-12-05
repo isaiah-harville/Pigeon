@@ -7,6 +7,7 @@ import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
 import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/link_preview.proto";
+import "pigeon/wire/v1/message_change.proto";
 import "pigeon/wire/v1/pairwise.proto";
 
 message ClientCommand {
@@ -37,6 +38,10 @@ message ClientCommand {
     ApplyGroupInviteReply apply_group_invite_reply = 31;
     RefreshGroupInvites refresh_group_invites = 32;
     UnblockPairwiseContact unblock_pairwise_contact = 33;
+    SendGroupEdit send_group_edit = 34;
+    SendGroupDeletion send_group_deletion = 35;
+    SendGroupReadReceipts send_group_read_receipts = 36;
+    SendGroupTyping send_group_typing = 37;
   }
 }
 
@@ -215,6 +220,10 @@ message AppEvent {
     GroupReactionReceived group_reaction_received = 25;
     DirectApplicationReceived direct_application_received = 26;
     GroupInviteeNotAdded group_invitee_not_added = 27;
+    GroupMessageEdited group_message_edited = 28;
+    GroupMessageDeleted group_message_deleted = 29;
+    GroupMessagesRead group_messages_read = 30;
+    GroupTypingChanged group_typing_changed = 31;
   }
 }
 
@@ -251,6 +260,7 @@ message OutboundItem {
   bytes destination = 4;
   bytes payload = 5;
   bool local_only = 6;
+  OutboundDelivery delivery = 7;
 }
 
 message ClientOutput {

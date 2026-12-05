@@ -65,6 +65,7 @@ fn envelope_item(
         }
         .encode_to_vec(),
         local_only,
+        ..Default::default()
     }
 }
 

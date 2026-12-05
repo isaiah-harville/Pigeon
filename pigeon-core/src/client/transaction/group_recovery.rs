@@ -355,6 +355,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: pending.next_policy().coordination_id().to_vec(),
                 payload: registration.encode(),
                 local_only: false,
+                ..Default::default()
             },
         });
         output.outbound.push(OutboundItem {
@@ -370,6 +371,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
                 .encode_to_vec(),
                 local_only: false,
+                ..Default::default()
             },
         });
         Ok(())
@@ -406,6 +408,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: engine.policy().coordination_id().to_vec(),
                 payload: ciphertext.encode(),
                 local_only: false,
+                ..Default::default()
             },
         });
         Ok(())

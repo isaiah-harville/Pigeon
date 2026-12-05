@@ -148,6 +148,7 @@ pub fn route_outbound_item(
         destination,
         payload,
         local_only,
+        ..Default::default()
     };
     route::route(&item)
         .map(OutboundRoute::from)
