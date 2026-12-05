@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Packages the Swift messaging SDK for distribution, from the XCFramework that
-# `pigeon-ffi/build-xcframework.sh --sdk` built. Writes to target/sdk-dist/:
+# `pigeon-ffi/build-xcframework.sh --sdk` built with the size-tuned `sdk`
+# Cargo profile. Writes to target/sdk-dist/:
 #
 #   PigeonClientSDKBindings.xcframework.zip         the release asset
 #   PigeonClientSDKBindings.xcframework.zip.sha256  its SwiftPM checksum

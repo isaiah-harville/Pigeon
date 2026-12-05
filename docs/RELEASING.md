@@ -85,8 +85,11 @@ and TLS with `X25519MLKEM768` only. The constants are
 ### Packaging the Swift SDK
 
 The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
-maintainer starts it. It runs the end-to-end suite and the Swift SDK suite
-against a live relay. Then `scripts/package-sdk.sh` writes
+maintainer starts it. It runs the end-to-end suite, builds the SDK with
+`pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
+live relay. `--sdk` builds with the workspace's `sdk` Cargo profile (fat LTO,
+optimized for size), so the zip holds the size-tuned libraries.
+`scripts/measure-sdk-size.sh` measures what the SDK adds to an app. Then `scripts/package-sdk.sh` writes
 `target/sdk-dist/`:
 
 - `PigeonClientSDKBindings.xcframework.zip`, the release asset.

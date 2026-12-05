@@ -42,7 +42,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Build the SDK and run its suite against a live relay
+      - name: Build the SDK with the size-tuned sdk profile
+        run: bash pigeon-ffi/build-xcframework.sh --sdk
+
+      - name: Run the SDK suite against a live relay
         run: scripts/e2e.sh --swift
 
       - name: Package
