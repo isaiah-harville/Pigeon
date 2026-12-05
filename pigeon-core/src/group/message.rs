@@ -100,7 +100,6 @@ impl GroupApplication {
         }
     }
 
-    /// An empty reaction removes the sender's earlier one.
     pub fn reaction(
         target: GroupMessageId,
         reaction: impl Into<String>,
