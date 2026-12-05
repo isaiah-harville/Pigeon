@@ -190,3 +190,101 @@ fn adding_a_blocked_members_card_unblocks_them() {
     ));
     assert_eq!(pump(&mut bob, "bob-in", &key_package).len(), 1);
 }
+
+/// The clients of `chatting` as the one that blocks and the one blocked.
+fn roles(clients: (Client, Client), blocker_seed: u8) -> (Client, Client) {
+    let (alice, bob) = clients;
+    if blocker_seed == 1 {
+        (alice, bob)
+    } else {
+        (bob, alice)
+    }
+}
+
+/// The blocked member removes and re-adds the blocker, whose core drops her
+/// KeyPackage. The blocker then unblocks her by adding her card. Returns
+/// both clients and the KeyPackage the unblock sent her.
+fn unblocked_after_a_dropped_re_add(blocker_seed: u8) -> (Client, Client, Vec<Vec<u8>>) {
+    let blocked_seed = 3 - blocker_seed;
+    let (mut blocker, mut blocked) = roles(chatting(), blocker_seed);
+    blocker
+        .execute(ClientCommand::block_pairwise_contact("block", member(blocked_seed)).unwrap())
+        .unwrap();
+    remove(&mut blocked, "blocked-removes", blocker_seed);
+    let dropped = envelopes(&register(
+        &mut blocked,
+        "blocked-re-adds",
+        card(&blocker, "Blocker"),
+        wire_proto::PairwiseRelationship::Contact,
+    ));
+    assert!(pump(&mut blocker, "blocker-drops", &dropped).is_empty());
+    let unblock = envelopes(&register(
+        &mut blocker,
+        "blocker-unblocks",
+        card(&blocked, "Blocked"),
+        wire_proto::PairwiseRelationship::Contact,
+    ));
+    (blocker, blocked, unblock)
+}
+
+/// Delivers `to_second` and every reply back and forth until both are quiet.
+fn settle(first: &mut Client, second: &mut Client, to_second: Vec<Vec<u8>>) {
+    let mut to_second = to_second;
+    for round in 0..4 {
+        let to_first = pump(second, &format!("second-{round}"), &to_second);
+        to_second = pump(first, &format!("first-{round}"), &to_first);
+        if to_second.is_empty() {
+            return;
+        }
+    }
+    panic!("the clients kept exchanging envelopes");
+}
+
+#[test]
+fn unblocking_by_card_opens_the_chat_whichever_member_id_is_lower() {
+    for blocker_seed in [1, 2] {
+        let blocked_seed = 3 - blocker_seed;
+        let (mut blocker, mut blocked, unblock) = unblocked_after_a_dropped_re_add(blocker_seed);
+        settle(&mut blocker, &mut blocked, unblock);
+        let lower = if member(blocked_seed) < member(blocker_seed) {
+            "blocked"
+        } else {
+            "blocking"
+        };
+        assert!(
+            !chat_id(&blocked, member(blocker_seed)).is_empty(),
+            "no chat opened when the {lower} member has the lower id"
+        );
+        assert_eq!(
+            chat_id(&blocked, member(blocker_seed)),
+            chat_id(&blocker, member(blocked_seed))
+        );
+        let (mut alice, mut bob) = roles((blocker, blocked), blocker_seed);
+        assert_chat_works(&mut alice, &mut bob, &format!("unblocked-{blocker_seed}"));
+    }
+}
+
+#[test]
+fn a_member_blocked_again_before_the_chat_opens_cannot_open_it() {
+    for blocker_seed in [1, 2] {
+        let blocked_seed = 3 - blocker_seed;
+        let (mut blocker, mut blocked, unblock) = unblocked_after_a_dropped_re_add(blocker_seed);
+        blocker
+            .execute(
+                ClientCommand::block_pairwise_contact("block-again", member(blocked_seed)).unwrap(),
+            )
+            .unwrap();
+        let replies = pump(&mut blocked, "blocked-in", &unblock);
+        assert_eq!(replies.len(), 1);
+        if let Ok(output) = apply(&mut blocker, "blocker-drops-again", &replies[0]) {
+            assert!(envelopes(&output).is_empty());
+        }
+        assert!(
+            !common::snapshot(&blocker)
+                .pairwise_contacts
+                .iter()
+                .any(|contact| contact.member_id == member(blocked_seed).as_bytes()),
+            "a member blocked again opens no chat and no request"
+        );
+    }
+}
