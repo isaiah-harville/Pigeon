@@ -49,12 +49,15 @@ APPLE_BUILD_DIR="$BUILD_DIR/apple-$APPLE_DEPLOYMENT_TARGET"
 case "${1:-}" in
   "")
     FEATURES=()
+    PROFILE="release"
     PRODUCT="PigeonFFIBindings"
     PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonFFI"
     SWIFT_TARGET="PigeonFFI"
     ;;
   --sdk)
     FEATURES=(--features sdk)
+    # Fat LTO and size optimization; see [profile.sdk] in the workspace Cargo.toml.
+    PROFILE="sdk"
     PRODUCT="PigeonClientSDKBindings"
     PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonClientSDK"
     SWIFT_TARGET="PigeonClientSDK"
@@ -81,22 +84,22 @@ MAC_TARGET="aarch64-apple-darwin"
 echo "==> Ensuring Rust targets are installed"
 rustup target add "$DEVICE_TARGET" "$SIM_TARGET" "$MAC_TARGET"
 
-echo "==> Building release static libs (symbols stripped via the release profile)"
+echo "==> Building $PROFILE static libs (symbols stripped via the release profile)"
 for target in "$DEVICE_TARGET" "$SIM_TARGET" "$MAC_TARGET"; do
   if [[ "$target" == "$MAC_TARGET" ]]; then
     MACOSX_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --release --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
+      cargo build --locked --profile "$PROFILE" --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
   else
     IPHONEOS_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --release --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
+      cargo build --locked --profile "$PROFILE" --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
   fi
 done
 
-DEVICE_LIB="$APPLE_BUILD_DIR/$DEVICE_TARGET/release/$LIB_NAME"
-SIM_LIB="$APPLE_BUILD_DIR/$SIM_TARGET/release/$LIB_NAME"
-MAC_LIB="$APPLE_BUILD_DIR/$MAC_TARGET/release/$LIB_NAME"
+DEVICE_LIB="$APPLE_BUILD_DIR/$DEVICE_TARGET/$PROFILE/$LIB_NAME"
+SIM_LIB="$APPLE_BUILD_DIR/$SIM_TARGET/$PROFILE/$LIB_NAME"
+MAC_LIB="$APPLE_BUILD_DIR/$MAC_TARGET/$PROFILE/$LIB_NAME"
 
 echo "==> Generating Swift bindings + C headers (matched generator)"
 # --library mode reads the namespace/metadata straight from the built dylib so
