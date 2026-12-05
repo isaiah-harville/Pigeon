@@ -1,0 +1,66 @@
+# The event contract
+
+Everything the client tells your app arrives as an event. Delivery is at least
+once: your app can see the same event more than once, and it never misses one.
+
+## Record, then acknowledge
+
+1. Call `next_event` (Swift: `nextEvent()`). It returns the oldest event that
+   your app has not acknowledged, or nothing.
+2. Store the event durably in your own store, keyed by its `id`. If the store
+   already has that `id`, skip the write.
+3. Call `ack` with the event's `id`.
+
+Until you call `ack`, `next_event` returns the same event with the same `id`.
+That stays true after a crash and after the client is reopened from its vault.
+Only after `ack` does the client send the sender's delivery receipt and let the
+core forget the event. A second `ack` of the same `id` does nothing.
+
+If your app acknowledges an event before it is stored, a crash between the two
+loses the event: the core has forgotten it and the sender has a receipt for it.
+If your app stores without deduplicating, a crash between the store and the
+`ack` shows the event twice.
+
+In Swift, `drainEvents` runs these steps for every pending event. It stops at
+the first event that your `record` closure throws on, and leaves that event
+pending.
+
+## When to look for events
+
+The relay connections report `EventsReady` (Swift: `.eventsReady`) when new
+events may be waiting. Drain the events each time. Also drain once right after
+you open the client: events that were pending when the app last stopped do not
+produce a new `EventsReady`.
+
+`Status` (Swift: `.status`) updates are lines about relay connectivity, for
+logs and diagnostics. They are not events and need no acknowledgement.
+
+## Ids
+
+Member, group, and request ids are lowercase hex. An event's `id` is an opaque
+string. Use it only for deduplication and `ack`.
+
+## Events
+
+| Rust `EventBody` | Swift `EventBody` | Meaning |
+| --- | --- | --- |
+| `Message { from, message_id, text, request }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. |
+| `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text` or `send_group_text` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
+| `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message. |
+| `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
+| `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
+| `GroupMessage { group_id, from, message_id, text }` | `.groupMessage` | Another member's text in a group. Your own group texts are not reported back. |
+| `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
+| `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
+| `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
+| `GroupSecurityWarning { group_id, code, evidence }` | `.groupSecurityWarning` | The core refused coordinator evidence for the group. Code 1 is a coordinator fork, and code 2 is a rejected coordinator entry. Show it prominently. |
+| `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, or a shared relay from a contact, as one line of text. |
+| `DirectoryKeyChanged { directory, account, previous, current }` | `.directoryKeyChanged` | Your key directory now maps an account to a different identity. See [trust levels](trust.md#when-a-directory-changes-a-key). |
+
+`from`, `to`, `by`, `previous`, and `current` in the 1:1 events are a
+`ContactRef`: the contact's member id and the name the client knew when it read
+the event. In group events, `from` and `by` are member ids. Show a contact's
+name where your app has one.
+
+Text in `Message`, `GroupMessage`, and the activity events comes from another
+user. Treat it as untrusted input in your interface.

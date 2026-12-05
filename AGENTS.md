@@ -65,8 +65,13 @@ deleted; do not reintroduce it.
 - `Pigeon/PigeonClientSDK/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
-  `MessagingClient`. Its README states the host contract and that iOS
-  background suspension of the client's tokio runtime is unsolved.
+  `MessagingClient`. The embedding guide (`pigeon-client/docs/`, published
+  as "Embed Pigeon") states the host contract and that iOS background
+  suspension of the client's tokio runtime is unsolved. Its code samples come
+  from `pigeon-client/examples/quickstart.rs` and the SDK's
+  `QuickstartTests.swift`, so they compile in `scripts/check.sh`.
+  `scripts/package-sdk.sh` builds the release zip and package
+  (`docs/RELEASING.md`).
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
@@ -175,7 +180,7 @@ property and what it does not cover.
 Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` and `pigeon-client/src/`
 (per-module), `pigeon-ffi/src/` and `pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
 needs `--features sdk`), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
-`Pigeon/PigeonClientSDK/Tests/` (SDK from Swift; its live test runs under
+`Pigeon/PigeonClientSDK/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`),
 and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
 `docs/HOW_IT_WORKS.md`, `docs/ROADMAP.md`.
@@ -275,7 +280,7 @@ cargo test --manifest-path pigeon-ffi/Cargo.toml       # FFI seam
 bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + XCFramework
 swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
 bash pigeon-ffi/build-xcframework.sh --sdk             # the messaging SDK's XCFramework
-swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live test skipped)
+swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live tests skipped)
 scripts/e2e.sh --swift                                 # the SDK from Swift against a real relay
 scripts/measure-sdk-size.sh                            # bytes each XCFramework adds to a linked iOS app
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'

@@ -6,7 +6,15 @@ repo_url = "https://github.com/isaiah-harville/Pigeon"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "public"
-watch = ["Pigeon/docs", "pigeon-core/docs", "pigeon-mesh/docs", "pigeon-relay/docs"]
+watch = [
+  "Pigeon/docs",
+  "pigeon-client/docs",
+  "pigeon-client/examples",
+  "Pigeon/PigeonClientSDK/Tests",
+  "pigeon-core/docs",
+  "pigeon-mesh/docs",
+  "pigeon-relay/docs",
+]
 
 nav = [
   { "Overview" = "index.md" },
@@ -22,6 +30,13 @@ nav = [
     { "Overview" = "pigeon-app/index.md" },
     { "Apple Export Compliance" = "pigeon-app/APPLE_EXPORT_COMPLIANCE.md" },
     { "Contributing" = "pigeon-app/CONTRIBUTING.md" },
+  ] },
+  { "Embed Pigeon" = [
+    { "Overview" = "pigeon-client/index.md" },
+    { "Rust Quickstart" = "pigeon-client/rust.md" },
+    { "Swift Quickstart" = "pigeon-client/swift.md" },
+    { "Event Contract" = "pigeon-client/events.md" },
+    { "Trust Levels" = "pigeon-client/trust.md" },
   ] },
   { "pigeon-core" = [
     { "Overview" = "pigeon-core/index.md" },
@@ -73,3 +88,4 @@ toggle.name = "Switch to dark mode"
 admonition = {}
 toc.permalink = true
 pymdownx.superfences = {}
+pymdownx.snippets = { base_path = ["."], check_paths = true }

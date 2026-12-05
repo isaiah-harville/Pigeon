@@ -21,6 +21,8 @@ component manifests and are changed in normal reviewed pull requests:
 | Messaging core | `pigeon-core/Cargo.toml` |
 | Mesh library | `pigeon-mesh/Cargo.toml` |
 | Terminal client | `pigeon-cli/Cargo.toml` |
+| Client library | `pigeon-client/Cargo.toml` |
+| Swift messaging SDK | `Pigeon/PigeonClientSDK/VERSION` |
 
 All versions use semantic versioning. The release-version workflow
 requires a version bump whenever component code, protocol, packaging, or
@@ -47,9 +49,67 @@ its build consumes the canonical protobuf schema from the workspace-level
 internal Apple build bridge rather than an independently released component;
 Cargo requires its manifest version, but Pigeon does not tag or enforce that
 version. `pigeon-cli` is installed from source with `cargo install --path
-pigeon-cli`; it and `pigeon-client`, the library it is built on, depend on
-`pigeon-core`, so neither can be published to crates.io either. `pigeon-relay` is distributed as a container. Both are explicitly
-excluded from crates.io publication.
+pigeon-cli`. It and `pigeon-client`, the library it is built on, depend on
+`pigeon-core`, so neither can be published to crates.io either. Embedders
+depend on `pigeon-client` from Git, pinned to a commit. `pigeon-relay` is
+distributed as a container. Both `pigeon-cli` and `pigeon-relay` are
+explicitly excluded from crates.io publication.
+
+## Embedding SDK
+
+The embedding SDK is two products with one policy: the `pigeon-client` crate
+and the `PigeonClientSDK` Swift package. Each has its own version, in
+`pigeon-client/Cargo.toml` and `Pigeon/PigeonClientSDK/VERSION`. The embedding
+guide is [Embed Pigeon in your app](pigeon-client/index.md).
+
+Both stay below 1.0 while the API settles:
+
+- Bump the minor version (0.1.x to 0.2.0) for a breaking change to the public
+  API. Breaking changes include a removed or renamed item, a changed
+  signature, a new required argument, a new variant in a public enum that
+  callers match on, such as `EventBody`, and a changed meaning of an event or
+  error.
+- Bump the patch version (0.1.1 to 0.1.2) for anything else that changes what
+  ships: a fix, a new function, or a dependency update.
+- Bump the minor version when the client stops speaking a relay protocol
+  version, because the embedder must then upgrade its relays too.
+- Bump `PigeonClientSDK` whenever the `pigeon-client` version it wraps changes,
+  by at least the same kind of bump.
+
+A release states the relay protocols the client speaks. Today these are relay
+mailbox protocol 5, which also carries invite inboxes, group relay protocol 9,
+and TLS with `X25519MLKEM768` only. The constants are
+`pigeon_client::relay::wire::PROTOCOL_VERSION` and
+`pigeon_client::group_relay::wire::PROTOCOL_VERSION`.
+
+### Packaging the Swift SDK
+
+The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
+maintainer starts it. It runs the end-to-end suite, builds the SDK with
+`pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
+live relay. `--sdk` builds with the workspace's `sdk` Cargo profile (fat LTO,
+optimized for size), so the zip holds the size-tuned libraries.
+`scripts/measure-sdk-size.sh` measures what the SDK adds to an app. Then `scripts/package-sdk.sh` writes
+`target/sdk-dist/`:
+
+- `PigeonClientSDKBindings.xcframework.zip`, the release asset.
+- `PigeonClientSDKBindings.xcframework.zip.sha256`, its SwiftPM checksum.
+- `PigeonClientSDK/`, the Swift package that apps add. Its `Package.swift`
+  downloads the zip from the GitHub release `sdk-v<version>` and checks the
+  checksum.
+
+The script builds a copy of that package against the local zip before it
+finishes. The workflow uploads `target/sdk-dist/` as a workflow artifact. With
+`attach` set, it also uploads the zip and the checksum to the release
+`sdk-v<version>`. The release must already exist. The workflow never creates
+a tag or a release, and it never replaces an asset that is already there.
+
+To package locally on a Mac, run:
+
+```sh
+bash pigeon-ffi/build-xcframework.sh --sdk
+scripts/package-sdk.sh
+```
 
 ## iOS 1.4 release gates
 

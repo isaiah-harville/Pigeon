@@ -14,5 +14,7 @@ The project is pre-release and not independently audited.
 - [Terminal Client](terminal-client.md) to install and use `pigeon`, the
   command-line client for any machine.
 - [Host a Relay](host-a-relay.md) to run your own zero-knowledge relay.
-- [API Reference](api-reference.md) for generated pigeon-core, pigeon-mesh, and pigeon-relay
-  API docs.
+- [Embed Pigeon in your app](pigeon-client/index.md) to add Pigeon messaging
+  to a Rust or Swift app.
+- [API Reference](api-reference.md) for generated pigeon-client, pigeon-core,
+  pigeon-mesh, and pigeon-relay API docs.
