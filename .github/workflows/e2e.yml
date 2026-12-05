@@ -22,7 +22,7 @@ jobs:
   e2e:
     name: End-to-end suite
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +39,8 @@ jobs:
       - name: Build the relay and the harness
         run: cargo build --locked -p pigeon-relay -p pigeon-e2e --tests
 
+      # The suite is CPU-bound in a debug build. Passing runs on a GitHub
+      # runner took 320-540 s.
       - name: Run the suite
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: scripts/e2e.sh

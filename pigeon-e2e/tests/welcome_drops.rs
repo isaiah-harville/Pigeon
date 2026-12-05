@@ -11,22 +11,24 @@ use std::time::{Duration, Instant};
 use pigeon_client::event::{EventBody, GroupChange};
 use pigeon_client::relay::wire::MAX_CIPHERTEXT_CHARS;
 use pigeon_e2e::group::{self, copies, created, is_text, GroupId};
-use pigeon_e2e::{Peer, World};
+use pigeon_e2e::{own_cpu_time, Peer, World};
 
 /// New members besides the owner: enough that the group's Welcome is larger
 /// than a relay mailbox entry, so no 1:1 chat could carry it.
 const JOINERS: usize = 13;
 
 /// How long the owner may take to build the group after its members
-/// answered: in a debug build it takes most of the 25 s formation.
-const FORMING: Duration = Duration::from_secs(120);
+/// answered. The work is CPU-bound and runs in a debug build: about 20 s on
+/// an Apple M5 Pro, and formation as a whole took up to 95 s on a GitHub
+/// runner.
+const FORMING: Duration = Duration::from_secs(240);
 
-/// `thirteen_members_join_without_a_welcome_in_any_chat` in
-/// `pigeon-core/tests/group_batched_creation.rs` in a debug build on an
-/// Apple M5 Pro, the slowest of three runs: thirteen contacts and the same
-/// formation, every message carried in process. Formation over the relay,
-/// without the contacts, may take three times as long.
-const IN_PROCESS_FORMATION: Duration = Duration::from_millis(27_260);
+/// Formation over the relay may take at most this many times the CPU time
+/// the peers spent on it; the rest is time spent waiting on sockets, the
+/// relay, and the proxy. Both sides are measured in the same run, so a
+/// slower or busier machine moves them together. On an Apple M5 Pro the
+/// peers spend about twice the wall time in CPU, spread over its cores.
+const MAX_WALL_PER_CPU: f64 = 1.5;
 
 /// The owner sends a group text, and every member records it once.
 fn everyone_hears_the_owner(owner: &Peer, members: &mut [Peer], group: &str) {
@@ -84,12 +86,14 @@ fn a_group_whose_welcome_exceeds_a_mailbox_entry_forms_over_the_relay() {
     let mailboxes = world.another_relay("members");
     let (mut owner, mut members) = group::flock(&world, &mailboxes, JOINERS);
 
+    let cpu_before = own_cpu_time();
     let started = Instant::now();
     let mut joiners: Vec<&mut Peer> = members.iter_mut().collect();
     let group = group::create(&mut owner, &mut joiners, &world.relay_url());
     let formation = started.elapsed();
+    let cpu = own_cpu_time() - cpu_before;
     eprintln!(
-        "a group of {} formed over the relay in {formation:?}; in process: {IN_PROCESS_FORMATION:?}",
+        "a group of {} formed over the relay in {formation:?}; the peers spent {cpu:?} of CPU",
         JOINERS + 1,
     );
 
@@ -107,9 +111,9 @@ fn a_group_whose_welcome_exceeds_a_mailbox_entry_forms_over_the_relay() {
     everyone_joined_once(&mut owner, &mut members, &group);
     everyone_hears_the_owner(&owner, &mut members, &group);
     assert!(
-        formation <= IN_PROCESS_FORMATION * 3,
-        "formation over the relay took {formation:?}, over three times in process \
-         ({IN_PROCESS_FORMATION:?})"
+        formation.as_secs_f64() <= cpu.as_secs_f64() * MAX_WALL_PER_CPU,
+        "formation over the relay took {formation:?}, over {MAX_WALL_PER_CPU} times the \
+         {cpu:?} of CPU the peers spent on it, so most of it was spent waiting"
     );
 }
 
