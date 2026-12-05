@@ -7,6 +7,8 @@ struct ChatView: View {
 
   @State private var draft = ""
   @State private var showSafetyNumber = false
+  @State private var showContactInfo = false
+  @State private var confirmBlock = false
   @State private var showRename = false
   @State private var newName = ""
   @State private var replyTarget: ChatMessage?
@@ -21,6 +23,10 @@ struct ChatView: View {
       .onAppear { session.openConversation(.direct(contact.id)) }
       .onDisappear { session.closeConversation(.direct(contact.id)) }
       .toolbar { chatToolbar }
+      .modifier(
+        ChatContactActions(
+          contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock)
+      )
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
           number: session.safetyNumber(with: contact), name: contact.displayName,
@@ -110,7 +116,7 @@ extension ChatView {
   private var chatToolbar: some ToolbarContent {
     ToolbarItem(placement: .principal) {
       Button {
-        showSafetyNumber = true
+        showContactInfo = true
       } label: {
         HStack(spacing: 5) {
           Text(contact.displayName)
@@ -120,7 +126,7 @@ extension ChatView {
         }
       }
       .buttonStyle(.plain)
-      .accessibilityHint("Shows safety number")
+      .accessibilityHint("Shows contact info")
     }
     ToolbarItem(placement: .primaryAction) {
       Menu {
@@ -171,6 +177,8 @@ extension ChatView {
       } label: {
         Label("Safety Number", systemImage: "checkmark.shield")
       }
+      ChatContactMenuItems(
+        contact: contact, showInfo: $showContactInfo, confirmBlock: $confirmBlock)
     }
   }
 
