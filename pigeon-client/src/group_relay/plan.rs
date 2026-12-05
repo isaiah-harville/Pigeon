@@ -23,6 +23,9 @@ pub struct Target {
     pub endpoint: String,
     pub capability_public_key: Vec<u8>,
     pub capability_id: [u8; 32],
+    /// The last coordinator receipt the core applied; coordinator fetches
+    /// read after it.
+    pub coordinator_sequence: u64,
 }
 
 impl Target {
@@ -39,6 +42,7 @@ impl Target {
             endpoint: endpoint(&group.relay_url)?,
             relay_url: group.relay_url.clone(),
             capability_public_key: group.capability_public_key.clone(),
+            coordinator_sequence: group.coordinator_sequence,
         })
     }
 
@@ -86,6 +90,14 @@ pub enum EffectAction {
     /// A `replace_capabilities` or `revoke_group` frame. The relay has no
     /// frame for the other control kinds.
     Control(Control),
+    /// A commit candidate for the relay coordinator to order.
+    Submit {
+        claimed_base_epoch: u64,
+        candidate: Vec<u8>,
+    },
+    /// The core is missing coordinator receipts: fetch them after the
+    /// connection's coordinator sequence.
+    FetchCoordinator,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,7 +132,9 @@ impl Control {
 }
 
 impl EffectAction {
-    pub fn frame(&self) -> ClientFrame {
+    /// The frame that delivers this effect. A coordinator fetch reads after
+    /// `coordinator_sequence`, the group's sequence when it is sent.
+    pub fn frame(&self, coordinator_sequence: u64) -> ClientFrame {
         match self {
             Self::Append(ciphertext) => ClientFrame::append(ciphertext),
             Self::Register(registration) => ClientFrame::register(registration, None),
@@ -139,6 +153,13 @@ impl EffectAction {
                 expected_generation,
             }) => ClientFrame::RevokeGroup {
                 expected_generation: *expected_generation,
+            },
+            Self::Submit {
+                claimed_base_epoch,
+                candidate,
+            } => ClientFrame::coordinator_submit(*claimed_base_epoch, candidate),
+            Self::FetchCoordinator => ClientFrame::CoordinatorFetch {
+                after_sequence: coordinator_sequence,
             },
         }
     }
@@ -183,9 +204,8 @@ impl Pending {
         })
     }
 
-    /// The effect this connection delivers for the item. Coordinator items
-    /// and Welcome deposits keep their group's connection open but are not
-    /// sent yet.
+    /// The effect this connection delivers for the item. Welcome deposits
+    /// keep their group's connection open but are not sent yet.
     fn effect(&self) -> Option<Effect> {
         let action = match &self.action {
             Action::GroupAppend { ciphertext, .. } => EffectAction::Append(ciphertext.clone()),
@@ -193,6 +213,15 @@ impl Pending {
                 EffectAction::Register(registration.clone())
             }
             Action::GroupControl(control) => EffectAction::Control(Control::of(control)?),
+            Action::CoordinatorSubmit {
+                claimed_base_epoch,
+                candidate,
+                ..
+            } => EffectAction::Submit {
+                claimed_base_epoch: *claimed_base_epoch,
+                candidate: candidate.clone(),
+            },
+            Action::CoordinatorFetch { .. } => EffectAction::FetchCoordinator,
             _ => return None,
         };
         Some(Effect {
@@ -292,6 +321,8 @@ pub fn plan(view: &View, open: &HashMap<[u8; 32], Target>) -> Plan {
 /// capability key of one of this device's groups, moves that group to a new
 /// coordination id (and perhaps a new relay): the connection that registers
 /// it authenticates with that key under the registration's capability id.
+/// The new coordination id has a coordinator log of its own, read from the
+/// start.
 fn replacement(item: &Pending, groups: &[proto::GroupState]) -> Option<Target> {
     let Action::GroupRegistration {
         relay_url,
@@ -314,6 +345,7 @@ fn replacement(item: &Pending, groups: &[proto::GroupState]) -> Option<Target> {
         relay_url: relay_url.clone(),
         capability_public_key: source.capability_public_key.clone(),
         capability_id: capability.capability_id.as_slice().try_into().ok()?,
+        coordinator_sequence: 0,
     })
 }
 

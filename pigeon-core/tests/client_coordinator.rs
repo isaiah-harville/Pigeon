@@ -2,7 +2,7 @@ mod common;
 
 use common::fixtures::{create_anchored_group, create_group_with_dave};
 use common::{
-    apply_candidate, coordinator_candidate, coordinator_submission, event, receipt_hash,
+    apply_candidate, coordinator_candidate, coordinator_submission, event, outbound, receipt_hash,
     sequence_submission, snapshot,
 };
 use pigeon_core::{ClientCommand, GroupMutationCandidate, wire_proto};
@@ -175,4 +175,38 @@ fn relay_challenge_signature_is_bound_to_the_authenticated_group_capability() {
     transcript.extend_from_slice(&nonce);
 
     capability_key.verify(&transcript, &signature).unwrap();
+}
+
+#[test]
+fn only_the_committing_admin_moves_the_relay_to_a_commits_capabilities() {
+    let group = create_group_with_dave();
+    let mut owner = group.owner;
+    let mut dave = group.dave;
+    let dave_identity = common::TestIdentity::new(4).root_public();
+    let control = wire_proto::OutboundKind::GroupRelayControl as i32;
+
+    let staged = owner
+        .execute(
+            ClientCommand::promote_group_admin("promote-dave", group.group_id, dave_identity)
+                .unwrap(),
+        )
+        .unwrap();
+    let promoted = sequence_submission(&staged, 3, group.receipt_head, group.coordination_id);
+    let merged = apply_candidate(&mut owner, "owner-merges-promotion", promoted.clone());
+    assert!(outbound(&merged).iter().any(|item| item.kind == control));
+    apply_candidate(&mut dave, "dave-observes-promotion", promoted.clone());
+
+    let staged = owner
+        .execute(ClientCommand::rename_group("rename", group.group_id, "Renamed").unwrap())
+        .unwrap();
+    let renamed = sequence_submission(&staged, 4, receipt_hash(&promoted), group.coordination_id);
+    let observed = apply_candidate(&mut dave, "admin-dave-observes-rename", renamed);
+
+    assert!(
+        outbound(&observed).iter().all(|item| item.kind != control),
+        "an admin that did not commit sent its own copy of the capability change"
+    );
+    let state = &snapshot(&dave).groups[0];
+    assert_eq!(state.name, "Renamed");
+    assert!(state.admin_identities.contains(&dave_identity.to_vec()));
 }

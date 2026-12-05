@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use pigeon_core::wire_proto as proto;
 
 use super::super::plan::{endpoint, plan, Control, EffectAction, Opening, Pending, Plan, View};
+use super::super::wire::ClientFrame;
 use super::*;
 
 fn open(targets: &[Target]) -> HashMap<[u8; 32], Target> {
@@ -120,8 +121,10 @@ fn a_changed_capability_or_relay_reopens_the_connection() {
 fn a_registration_on_a_new_coordination_id_opens_a_replacement_connection() {
     let mut moved = registration(21, vec![capability(5, 5), capability(1, 7)]);
     moved.authorization_generation = 4;
+    let mut source = group(1, 11, 1, 1);
+    source.coordinator_sequence = 9;
     let view = View {
-        groups: vec![group(1, 11, 1, 1)],
+        groups: vec![source.clone()],
         pending: vec![
             pending_registration("move", "https://new.example/x?y", moved),
             pending_append("after the move", 21),
@@ -135,8 +138,12 @@ fn a_registration_on_a_new_coordination_id_opens_a_replacement_connection() {
     assert_eq!(replacement.capability_public_key, vec![1; 1952]);
     assert_eq!(replacement.relay_url, "https://new.example/x?y");
     assert_eq!(replacement.endpoint, "wss://new.example/group/ws");
+    assert_eq!(
+        replacement.coordinator_sequence, 0,
+        "the new coordination id's coordinator log is read from its start"
+    );
     assert_eq!(effect_ids(&plan, 21), ["move", "after the move"]);
-    assert_eq!(plan.keep, [target(1, 11, 1, 1)]);
+    assert_eq!(plan.keep, [Target::of(&source).unwrap()]);
 }
 
 #[test]
@@ -171,7 +178,7 @@ fn a_registration_for_the_groups_own_coordination_id_goes_to_its_connection() {
 }
 
 #[test]
-fn only_appends_registrations_and_relay_frames_for_controls_are_queued_in_core_order() {
+fn every_group_relay_item_but_welcome_deposits_and_unframed_controls_is_queued_in_core_order() {
     let control = |kind: proto::GroupRelayControlKind| proto::GroupRelayControl {
         version: 2,
         coordination_id: vec![11; 32],
@@ -220,9 +227,19 @@ fn only_appends_registrations_and_relay_frames_for_controls_are_queued_in_core_o
         ],
     };
     let plan = plan(&view, &HashMap::new());
-    assert_eq!(effect_ids(&plan, 11), ["a", "replace", "revoke", "b"]);
     assert_eq!(
-        plan.effects[&[11; 32]][2].action,
+        effect_ids(&plan, 11),
+        ["a", "submit", "replace", "revoke", "b"]
+    );
+    assert_eq!(
+        plan.effects[&[11; 32]][1].action,
+        EffectAction::Submit {
+            claimed_base_epoch: 1,
+            candidate: vec![1]
+        }
+    );
+    assert_eq!(
+        plan.effects[&[11; 32]][3].action,
         EffectAction::Control(Control::Revoke {
             expected_generation: 3
         })
@@ -230,9 +247,29 @@ fn only_appends_registrations_and_relay_frames_for_controls_are_queued_in_core_o
 }
 
 #[test]
-fn coordinator_and_welcome_items_alone_keep_a_connection_open() {
+fn a_welcome_deposit_alone_keeps_a_connection_open_without_being_queued() {
     let view = View {
         groups: Vec::new(),
+        pending: vec![Pending::of(
+            "deposit".into(),
+            Action::WelcomeDeposit {
+                coordination_id: [11; 32],
+                locator: [2; 32],
+                welcome: vec![1],
+                readers: 1,
+            },
+        )
+        .unwrap()],
+    };
+    let plan = plan(&view, &open(&[target(1, 11, 1, 1)]));
+    assert!(plan.close.is_empty());
+    assert_eq!(effect_ids(&plan, 11), Vec::<&str>::new());
+}
+
+#[test]
+fn the_cores_coordinator_fetch_reads_after_the_groups_sequence_when_it_is_sent() {
+    let view = View {
+        groups: vec![group(1, 11, 1, 1)],
         pending: vec![Pending::of(
             "fetch".into(),
             Action::CoordinatorFetch {
@@ -244,9 +281,13 @@ fn coordinator_and_welcome_items_alone_keep_a_connection_open() {
         )
         .unwrap()],
     };
-    let plan = plan(&view, &open(&[target(1, 11, 1, 1)]));
-    assert!(plan.close.is_empty());
-    assert_eq!(effect_ids(&plan, 11), Vec::<&str>::new());
+    let plan = plan(&view, &HashMap::new());
+    let effect = &plan.effects[&[11; 32]][0];
+    assert_eq!(effect.action, EffectAction::FetchCoordinator);
+    assert_eq!(
+        effect.action.frame(4),
+        ClientFrame::CoordinatorFetch { after_sequence: 4 }
+    );
 }
 
 #[test]

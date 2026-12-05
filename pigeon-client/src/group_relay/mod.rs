@@ -18,11 +18,16 @@
 //!   cursor advances past them only after all of them were applied, so a crash
 //!   or failure fetches them again from the relay's cursor.
 //!
-//! Coordinator and Welcome drop items keep a group's connection open but are
-//! not sent here yet.
+//! * **Order:** commit candidates go to the relay coordinator, and its
+//!   signed receipts, for this device's submissions and fetched for everyone
+//!   else's, go to the core, which verifies them ([`coordinator`]).
+//!
+//! Welcome drop items keep a group's connection open but are not sent here
+//! yet.
 
 mod admission;
 mod connection;
+mod coordinator;
 pub(crate) mod plan;
 mod session;
 #[cfg(test)]
@@ -40,6 +45,7 @@ use tokio::time::timeout;
 use crate::client::Client;
 use crate::relay::{Update, OUTBOX_SWEEP};
 use connection::Connection;
+pub use coordinator::coordinator_key;
 use plan::{Effect, Target};
 
 /// What a reconcile sends a running connection: the group's target when the

@@ -9,6 +9,7 @@ use super::*;
 use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
+mod coordinator;
 mod requests;
 mod trust;
 

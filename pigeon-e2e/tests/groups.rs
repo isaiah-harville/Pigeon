@@ -140,3 +140,101 @@ fn a_group_message_sent_while_the_relay_is_down_arrives_after_it_restarts() {
     }
     everyone_sends(&mut peers, group, "after");
 }
+
+/// Alice promotes Bob through the coordinator, so the group has two admins.
+fn two_admins(world: &World) -> ([Peer; 3], Group) {
+    let ([alice, bob, carol], group) = birds(world);
+    group::settled(
+        &[&alice, &bob, &carol],
+        group,
+        "the creation's receipt",
+        |state| state.coordinator_sequence == 1,
+    );
+    group::promote(&alice, group, &bob, 1);
+    alice.kick();
+    group::settled(&[&alice, &bob, &carol], group, "Bob's promotion", |state| {
+        group::is_admin(state, &bob)
+    });
+    ([alice, bob, carol], group)
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn two_admins_commit_at_once_and_every_peer_ends_on_one_order_with_both_changes() {
+    let world = World::start();
+    let ([alice, bob, carol], group) = two_admins(&world);
+    let peers = [&alice, &bob, &carol];
+    let before = group::state(&alice, group).expect("Alice's group");
+
+    group::rename(&alice, group, "Swifts", 1);
+    group::promote(&bob, group, &carol, 1);
+    assert_eq!(
+        group::submitted_on(&alice),
+        group::submitted_on(&bob),
+        "both admins commit on the same epoch"
+    );
+    alice.kick();
+    bob.kick();
+    let ordered = group::settled(&peers, group, "the coordinator's order", |state| {
+        state.policy_revision > before.policy_revision
+    });
+    let renamed = ordered.name == "Swifts";
+    let promoted = group::is_admin(&ordered, &carol);
+    assert!(
+        renamed != promoted,
+        "exactly one of two commits on one epoch lands (renamed {renamed}, promoted {promoted})"
+    );
+    assert_eq!(ordered.policy_revision, before.policy_revision + 1);
+
+    if renamed {
+        group::promote(&bob, group, &carol, 2);
+        bob.kick();
+    } else {
+        group::rename(&alice, group, "Swifts", 2);
+        alice.kick();
+    }
+    let both = group::settled(&peers, group, "the losing change, retried", |state| {
+        state.name == "Swifts" && group::is_admin(state, &carol)
+    });
+    assert_eq!(both.policy_revision, before.policy_revision + 2);
+    eprintln!(
+        "coordinator: {} landed first; epoch {} revision {} on every peer",
+        if renamed {
+            "the rename"
+        } else {
+            "the promotion"
+        },
+        both.epoch,
+        both.policy_revision
+    );
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_commit_made_while_the_relay_is_down_is_ordered_after_it_restarts() {
+    let mut world = World::start();
+    let ([alice, bob, carol], group) = two_admins(&world);
+    let peers = [&alice, &bob, &carol];
+
+    world.relay.kill();
+    group::promote(&bob, group, &carol, 1);
+    bob.kick();
+    let restarted = Instant::now();
+    world.relay.resume();
+    group::settled(
+        &peers,
+        group,
+        "Carol's promotion after the restart",
+        |state| group::is_admin(state, &carol),
+    );
+    eprintln!(
+        "relay restart to a commit ordered on every peer: {:?}",
+        restarted.elapsed()
+    );
+
+    group::rename(&alice, group, "Swifts", 1);
+    alice.kick();
+    group::settled(&peers, group, "a rename on the restarted relay", |state| {
+        state.name == "Swifts"
+    });
+}

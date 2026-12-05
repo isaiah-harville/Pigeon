@@ -13,7 +13,7 @@ use pigeon_client::event::{Event, EventBody};
 use pigeon_client::relay::{Hub, Update};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
-use pigeon_core::{wire_proto as proto, ClientCommand};
+use pigeon_core::{wire_proto as proto, ClientCommand, SigningPublicKey};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -377,6 +377,20 @@ impl Peer {
                 self.unclaimed, self.statuses
             ),
         }
+    }
+
+    /// The relay coordinator's key, read from the group relay the way a
+    /// client reads it before creating a group there.
+    pub fn coordinator_key(&self, relay_url: &str) -> SigningPublicKey {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start a runtime");
+        runtime
+            .block_on(pigeon_client::group_relay::coordinator_key(
+                relay_url, &self.tls,
+            ))
+            .unwrap_or_else(|error| panic!("{}: no coordinator key: {error}", self.name))
     }
 
     /// Runs one core command directly, as group creation does until the
