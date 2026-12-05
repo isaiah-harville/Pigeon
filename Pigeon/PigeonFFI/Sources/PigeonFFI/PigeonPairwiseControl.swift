@@ -86,20 +86,6 @@ public struct PigeonSendPairwiseControl: Equatable, Sendable {
   }
 }
 
-extension PigeonCoreOutboundItem {
-  /// True for a KeyPackage or Welcome: the objects that open a 1:1 chat. The
-  /// core marks them for the relay, so a local-only chat must carry them itself.
-  public var opensPairwiseChat: Bool {
-    guard kind == .pairwise,
-      let envelope = try? Pigeon_Wire_V1_PairwiseEnvelope(serializedBytes: payload)
-    else { return false }
-    switch envelope.body {
-    case .keyPackage, .welcome: return true
-    case .message, nil: return false
-    }
-  }
-}
-
 extension PigeonRegisterPairwiseContact {
   func proto() throws -> Pigeon_Wire_V1_RegisterPairwiseContact {
     var body = Pigeon_Wire_V1_RegisterPairwiseContact()

@@ -52,7 +52,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
             PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
       ).outbound.first)
     XCTAssertFalse(keyPackage.localOnly, "the core addresses a KeyPackage to the relay")
-    XCTAssertTrue(keyPackage.opensPairwiseChat)
+    XCTAssertTrue(routesAsChatOpener(keyPackage))
     var sentItemIDs: Set<String> = []
 
     let overRelay = PairwiseMeshBridge.outboundEnvelopes(

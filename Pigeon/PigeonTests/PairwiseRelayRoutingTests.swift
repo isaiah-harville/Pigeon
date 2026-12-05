@@ -174,7 +174,7 @@ final class PairwiseRelayRoutingTests: XCTestCase {
           body: .registerPairwiseContact(
             PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
       ).outbound.first)
-    XCTAssertTrue(keyPackage.opensPairwiseChat)
+    XCTAssertTrue(routesAsChatOpener(keyPackage))
     return keyPackage.payload
   }
 
