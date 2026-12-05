@@ -40,6 +40,24 @@ impl Relay {
         self.port
     }
 
+    /// The size in bytes of each Welcome drop the relay holds.
+    pub fn welcome_drops(&self) -> Vec<usize> {
+        let path = self.state_dir.join("welcome_drops.sqlite3");
+        let store = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap_or_else(|error| panic!("open {}: {error}", path.display()));
+        let mut query = store
+            .prepare("SELECT LENGTH(welcome) FROM drops")
+            .expect("query the Welcome drops");
+        query
+            .query_map([], |row| row.get::<_, i64>(0))
+            .expect("read the Welcome drops")
+            .map(|size| size.expect("a drop size") as usize)
+            .collect()
+    }
+
     /// Kills the relay and starts it again on the same port, state
     /// directory, and coordinator key, as an operator's restart would.
     pub fn restart(&mut self) {

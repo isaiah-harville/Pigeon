@@ -5,32 +5,81 @@
 //! `SessionManager` asks it: apply an entry before the relay cursor moves,
 //! apply a coordinator receipt, acknowledge an item once the relay stored
 //! it, and sign and confirm the relay's capability challenge inside the core.
+//! A fetched Welcome drop is applied as the app's
+//! `SessionManager.settleWelcomeFetch` does.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, GroupId, Signature};
+use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, GroupId, Signature};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
 use super::{now_ms, Client, ClientError, Disposition};
 use crate::group_relay::plan::{Pending, View};
 use crate::group_relay::wire::Receipt;
+use crate::group_relay::{Fetch, Settled};
 use crate::route;
 
 /// The longest command id the app sends; longer ones are hashed.
 const MAX_COMMAND_ID_BYTES: usize = 128;
 
 impl Client {
-    /// The groups and the pending group relay items, routed.
-    pub(crate) fn group_relay_view(&self) -> Result<View, ClientError> {
+    /// The groups and the pending group relay items, routed, and the Welcome
+    /// drops to fetch.
+    pub(crate) fn group_relay_work(&self) -> Result<(View, Vec<Fetch>), ClientError> {
         let snapshot = self.snapshot()?;
-        let pending = snapshot
-            .pending_outbound
-            .into_iter()
-            .filter_map(|item| Pending::of(item.item_id.clone(), route::route(&item).ok()?))
-            .collect();
-        Ok(View {
+        let mut pending = Vec::new();
+        let mut fetches = Vec::new();
+        for item in snapshot.pending_outbound {
+            let Ok(action) = route::route(&item) else {
+                continue;
+            };
+            if let Some(fetch) = Fetch::of(item.item_id.clone(), &action) {
+                fetches.push(fetch);
+            } else if let Some(group_item) = Pending::of(item.item_id, action) {
+                pending.push(group_item);
+            }
+        }
+        let view = View {
             groups: snapshot.groups,
             pending,
-        })
+        };
+        Ok((view, fetches))
+    }
+
+    /// Hands the core a fetched Welcome drop, or ends the fetch when the
+    /// relay no longer has it. Bytes the core refuses, including bytes whose
+    /// hash is not the one the locator notice names, can never join this
+    /// device, so that fetch ends too; a local failure keeps it.
+    pub(crate) fn settle_welcome_fetch(
+        &mut self,
+        item_id: &str,
+        welcome: Option<Vec<u8>>,
+    ) -> Settled {
+        let Some(welcome) = welcome else {
+            return match self.forget_outbound(item_id) {
+                Ok(()) => Settled::Missing,
+                Err(error) => Settled::Retry(error.to_string()),
+            };
+        };
+        let request_id = command_id("welcome-drop", item_id);
+        let applied = self.execute_proto(
+            request_id.clone(),
+            proto::client_command::Body::ApplyInbound(proto::ApplyInbound {
+                kind: proto::OutboundKind::GroupWelcome as i32,
+                payload: welcome,
+                request_id,
+                now_ms: now_ms(),
+            }),
+        );
+        match applied {
+            Ok(()) => Settled::Joined,
+            Err(ClientError::Core(
+                error @ (CoreError::Persistence(_) | CoreError::Entropy | CoreError::Serialization),
+            )) => Settled::Retry(error.to_string()),
+            Err(refused) => match self.forget_outbound(item_id) {
+                Ok(()) => Settled::Refused(refused.to_string()),
+                Err(error) => Settled::Retry(error.to_string()),
+            },
+        }
     }
 
     /// Applies one group log entry. An entry the core accepted or rejected

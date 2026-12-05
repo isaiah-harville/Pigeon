@@ -2394,6 +2394,7 @@ dependencies = [
  "pigeon-core",
  "prost",
  "rcgen",
+ "rusqlite",
  "tempfile",
  "tokio",
  "tokio-tungstenite",

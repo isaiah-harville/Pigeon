@@ -13,7 +13,7 @@ use pigeon_client::event::{Event, EventBody};
 use pigeon_client::relay::{Hub, Update};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
-use pigeon_core::{wire_proto as proto, ClientCommand, SigningPublicKey};
+use pigeon_core::{ClientCommand, SigningPublicKey};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -399,30 +399,6 @@ impl Peer {
         self.client()
             .execute_core(command)
             .unwrap_or_else(|error| panic!("{}: core command failed: {error}", self.name));
-    }
-
-    /// Waits until the core holds an outbound item of `kind` and returns its
-    /// id and payload. Events are recorded and acknowledged meanwhile, as a
-    /// running host does, so stored items are retired.
-    pub fn wait_for_item(&mut self, what: &str, kind: proto::OutboundKind) -> (String, Vec<u8>) {
-        let started = Instant::now();
-        loop {
-            self.drain();
-            let item = self
-                .client()
-                .core_snapshot()
-                .expect("snapshot")
-                .pending_outbound
-                .into_iter()
-                .find(|item| item.kind == kind as i32);
-            if let Some(item) = item {
-                return (item.item_id, item.payload);
-            }
-            if started.elapsed() > DEADLINE {
-                panic!("{}: {what} did not happen within {DEADLINE:?}", self.name);
-            }
-            std::thread::sleep(POLL);
-        }
     }
 
     /// Hex of this peer's member id, as events name senders.

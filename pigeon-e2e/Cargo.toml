@@ -24,6 +24,9 @@ tempfile.workspace = true
 # so no key is ever committed. aws-lc-rs is already the rustls provider; ring
 # is banned outside rustls (deny.toml).
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+# Reads the relay's Welcome drop store, so a scenario can show how many drops
+# a group made and how large they are. The relay already builds this version.
+rusqlite = { version = "0.41", features = ["bundled"] }
 
 [lints]
 workspace = true

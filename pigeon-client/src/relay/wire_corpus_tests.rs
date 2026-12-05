@@ -152,6 +152,8 @@ mod group {
     use crate::group_relay::plan::{Control, EffectAction};
     use crate::group_relay::wire::{parse, Candidate, ClientFrame, Entry, Receipt, ServerFrame};
 
+    const LOCATOR: [u8; 32] = [0x2a; 32];
+
     fn capabilities() -> Vec<proto::GroupRelayCapability> {
         vec![proto::GroupRelayCapability {
             public_key: vec![0x07; SIGNING_PUBLIC_KEY_BYTES],
@@ -227,6 +229,16 @@ mod group {
                 "client-coordinator_fetch",
                 EffectAction::FetchCoordinator.frame(12),
             ),
+            (
+                "client-deposit_welcome",
+                EffectAction::DepositWelcome {
+                    locator: LOCATOR,
+                    welcome: vec![1, 2, 3],
+                    readers: 13,
+                }
+                .frame(0),
+            ),
+            ("client-fetch_welcome", ClientFrame::fetch_welcome(&LOCATOR)),
         ]
     }
 
@@ -309,26 +321,33 @@ mod group {
                     }],
                 },
             ),
+            (
+                "server-welcome_deposited",
+                ServerFrame::WelcomeDeposited { locator: LOCATOR },
+            ),
+            (
+                "server-welcome_drop",
+                ServerFrame::WelcomeDrop {
+                    locator: LOCATOR,
+                    welcome: vec![1, 2, 3],
+                },
+            ),
+            (
+                "server-welcome_missing",
+                ServerFrame::WelcomeMissing { locator: LOCATOR },
+            ),
         ]
     }
 
     #[test]
-    fn the_client_covers_every_group_frame_but_welcome_drops_and_push() {
+    fn the_client_covers_every_group_frame_but_push() {
         let covered = client_frames()
             .into_iter()
             .map(|(name, _)| name)
             .chain(server_frames().into_iter().map(|(name, _)| name));
         assert_eq!(
             uncovered(GROUP, covered),
-            [
-                "client-deposit_welcome",
-                "client-fetch_welcome",
-                "client-register_push",
-                "client-unregister_push",
-                "server-welcome_deposited",
-                "server-welcome_drop",
-                "server-welcome_missing",
-            ]
+            ["client-register_push", "client-unregister_push",]
         );
     }
 
