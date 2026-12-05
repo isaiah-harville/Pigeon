@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- An idle `pigeon-client` host or app uses less CPU. Each snapshot used to verify every group member's ML-DSA-65 key binding again; the core now verifies a stored group policy once per process and reuses it until the policy's bytes change. A snapshot of a 14-member group takes 0.29 ms instead of 0.95 ms in release builds. `pigeon-core` 0.2.6.
 - The iOS build has no compiler, protoc, or tool warnings. The notification service extension hands iOS its alert exactly once under a lock instead of capturing itself across a task, and `group.proto` no longer imports `identity.proto` it does not use. The Xcode scheme builds the XCFramework from a clean environment, so `cargo`, `xcrun`, and `xcodebuild` no longer warn about Xcode's build settings. App 2.0.1, `pigeon-core` 0.2.5.
 
 ## [2.0.0] - 2026-12-05 (beta)

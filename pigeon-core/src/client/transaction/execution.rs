@@ -23,6 +23,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             store,
             identity,
             state,
+            verified_policies: Default::default(),
         })
     }
 

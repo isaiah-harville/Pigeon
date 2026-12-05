@@ -21,12 +21,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let local_identity = self
             .identity
             .ensure_public_key(crate::IdentityPurpose::Root)?;
+        let policies = self.verified_policies.resolve(
+            self.state
+                .groups
+                .iter()
+                .map(|stored| stored.policy.as_slice()),
+            PigeonGroupPolicy::decode,
+        )?;
         let groups = self
             .state
             .groups
             .iter()
-            .map(|stored| {
-                let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+            .zip(policies)
+            .map(|(stored, policy)| {
                 let coordinator_sequence = crate::group::CoordinatorChain::decode(
                     &stored.coordinator_chain,
                     policy.coordination_id(),
