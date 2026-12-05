@@ -1,4 +1,4 @@
-//! Join requests, join material, Welcome notices, and leave proposals are
+//! Join requests, join material, and Welcome notices are
 //! addressed to a member's root key and travel only inside a 1:1 chat. A
 //! control for someone with no chat could never be delivered, so the core
 //! must not keep one in the checkpoint, where it would count against the
@@ -8,13 +8,9 @@ mod common;
 
 use common::fixtures::register_pairwise_peers;
 use common::fixtures::{create_group_with_dave, group_clients};
-use common::{
-    COORDINATOR, TestClient, TestIdentity, TestStore, apply_candidate, checkpoint, outbound,
-    sequence_submission, snapshot,
-};
+use common::{COORDINATOR, TestClient, TestIdentity, TestStore, checkpoint};
 use pigeon_core::{
-    ClientCommand, Error, GroupId, GroupJoinRequest, MemberId, MemoryStateStore, SealedCheckpoint,
-    wire_proto,
+    ClientCommand, Error, GroupId, GroupJoinRequest, MemoryStateStore, SealedCheckpoint, wire_proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -32,8 +28,7 @@ fn held_controls<S: pigeon_core::StateStore>(
                 wire_proto::OutboundKind::try_from(item.kind),
                 Ok(wire_proto::OutboundKind::GroupJoinRequest
                     | wire_proto::OutboundKind::GroupJoinMaterial
-                    | wire_proto::OutboundKind::GroupWelcome
-                    | wire_proto::OutboundKind::GroupLeaveProposal)
+                    | wire_proto::OutboundKind::GroupWelcome)
             )
         })
         .collect()
@@ -98,59 +93,6 @@ fn adding_someone_who_is_not_a_contact_is_refused_and_later_adds_still_work() {
 }
 
 #[test]
-fn a_leave_reaches_only_the_admins_the_leaver_has_a_chat_with() {
-    let group = create_group_with_dave();
-    let mut owner = group.owner;
-    let mut dave = group.dave;
-    let promoted = owner
-        .execute(
-            ClientCommand::promote_group_admin(
-                "promote-bob",
-                group.group_id,
-                TestIdentity::new(2).root_public(),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    let canonical = sequence_submission(&promoted, 3, group.receipt_head, group.coordination_id);
-    apply_candidate(&mut owner, "owner-merges-promotion", canonical.clone());
-    apply_candidate(&mut dave, "dave-merges-promotion", canonical);
-
-    let left = dave
-        .execute(ClientCommand::leave_group("dave-leaves", group.group_id).unwrap())
-        .unwrap();
-
-    let sent = outbound(&left);
-    assert_eq!(sent.len(), 1, "one proposal, to the owner");
-    assert_eq!(sent[0].kind, wire_proto::OutboundKind::Pairwise as i32);
-    assert_eq!(
-        sent[0].destination,
-        pigeon_core::mailbox_address(&TestIdentity::new(1).root_public())
-    );
-    assert_eq!(held_bytes(&dave), 0, "{:?}", held_controls(&dave));
-}
-
-#[test]
-fn leaving_without_a_chat_with_any_admin_is_refused() {
-    let group = create_group_with_dave();
-    let mut dave = group.dave;
-    dave.execute(
-        ClientCommand::remove_pairwise_contact(
-            "dave-removes-owner",
-            MemberId::of(&TestIdentity::new(1).root_public()),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-
-    let result = dave.execute(ClientCommand::leave_group("dave-leaves", group.group_id).unwrap());
-
-    assert!(matches!(result, Err(Error::InvalidKey)), "{result:?}");
-    assert_eq!(held_bytes(&dave), 0);
-    assert!(!snapshot(&dave).groups[0].local_leave_pending);
-}
-
-#[test]
 fn join_material_is_issued_only_to_the_contact_that_asked_for_it() {
     let [mut owner, mut bob, _] = group_clients(MemoryStateStore::default(), [1, 2, 3]);
     let strangers_request = GroupJoinRequest::create(
@@ -185,8 +127,8 @@ fn a_control_an_older_core_held_for_a_stranger_is_dropped_on_the_next_command() 
     let group = create_group_with_dave();
     let mut state = checkpoint(&group.dave);
     state.pending_outbound.push(wire_proto::OutboundItem {
-        item_id: "older-leave-proposal".to_owned(),
-        kind: wire_proto::OutboundKind::GroupLeaveProposal as i32,
+        item_id: "older-join-request".to_owned(),
+        kind: wire_proto::OutboundKind::GroupJoinRequest as i32,
         relay_url: "https://relay.example".to_owned(),
         destination: TestIdentity::new(STRANGER).root_public().to_vec(),
         payload: vec![1; 7_000],

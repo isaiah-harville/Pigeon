@@ -1,18 +1,18 @@
 mod common;
 
 use common::fixtures::{
-    create_anchored_group, create_group, create_group_with_dave, group_clients,
-    receive_pairwise_control, register_pairwise_peers,
+    create_anchored_group, create_group, group_clients, receive_pairwise_control,
+    register_pairwise_peers,
 };
 use common::welcome::{deposit_welcome, join_from_notice};
 use common::{
-    COORDINATOR, TestClient, TestIdentity, apply_candidate, checkpoint, coordinator_submission,
-    decode_outbound, event, outbound, outbound_of, receipt_hash, sequence_submission, snapshot,
+    COORDINATOR, TestClient, TestIdentity, apply_candidate, checkpoint, decode_outbound, event,
+    outbound, outbound_of, receipt_hash, sequence_submission, snapshot,
 };
 use pigeon_core::{
-    ClientCommand, ClientOutput, Error, GroupId, GroupJoinMaterial, GroupMutationCandidate,
-    GroupRelayControl, GroupRelayControlKind, GroupRelayRegistration, MemoryStateStore,
-    TransactionalOpenMlsStorage, wire_proto,
+    ClientCommand, ClientOutput, Error, GroupId, GroupJoinMaterial, GroupRelayControl,
+    GroupRelayControlKind, GroupRelayRegistration, MemoryStateStore, TransactionalOpenMlsStorage,
+    wire_proto,
 };
 
 fn acknowledge_relay_control(
@@ -41,17 +41,6 @@ fn grants_dave(control: &GroupRelayControl) -> bool {
         .capabilities()
         .iter()
         .any(|capability| capability.public_key() == TestIdentity::new(4).capability_public())
-}
-
-fn clear_pending_effects(client: &mut TestClient, command_id: &str) {
-    let pending = snapshot(client)
-        .pending_outbound
-        .into_iter()
-        .map(|item| item.item_id)
-        .collect();
-    client
-        .execute(ClientCommand::acknowledge_effects(command_id, pending, Vec::new()).unwrap())
-        .unwrap();
 }
 
 #[test]
@@ -254,78 +243,6 @@ fn membership_changes_release_relay_controls_and_welcome_only_after_canonical_me
         change.kind,
         wire_proto::GroupPolicyChangeKind::MemberRemoved as i32
     );
-}
-
-#[test]
-fn ordinary_member_leave_is_committed_by_an_online_admin() {
-    let group = create_group_with_dave();
-    let mut owner = group.owner;
-    let mut dave = group.dave;
-    clear_pending_effects(&mut owner, "clear-owner-fixture-effects");
-    clear_pending_effects(&mut dave, "clear-dave-fixture-effects");
-    let owner_card = owner.contact_card("Owner", Vec::new()).unwrap();
-    let dave_card = dave.contact_card("Dave", Vec::new()).unwrap();
-    owner
-        .execute(
-            ClientCommand::register_pairwise_contact(
-                "owner-registers-dave",
-                dave_card,
-                "https://dave-relay.example",
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    dave.execute(
-        ClientCommand::register_pairwise_contact(
-            "dave-registers-owner",
-            owner_card,
-            "https://owner-relay.example",
-        )
-        .unwrap(),
-    )
-    .unwrap();
-
-    let proposed = dave
-        .execute(ClientCommand::leave_group("dave-leaves", group.group_id).unwrap())
-        .unwrap();
-    assert!(proposed.events.is_empty());
-    assert_eq!(proposed.outbound.len(), 1);
-    let proposal = decode_outbound(&proposed.outbound[0]);
-    assert_eq!(proposal.kind, wire_proto::OutboundKind::Pairwise as i32);
-    assert_eq!(
-        proposal.destination,
-        pigeon_core::mailbox_address(&TestIdentity::new(1).root_public())
-    );
-    assert!(snapshot(&dave).groups[0].local_leave_pending);
-
-    let staged = owner
-        .execute(
-            ClientCommand::apply_pairwise_control("owner-commits-leave", proposal.payload).unwrap(),
-        )
-        .unwrap();
-    assert!(staged.events.is_empty());
-    assert_eq!(staged.outbound.len(), 1);
-    let submission = coordinator_submission(&staged);
-    let mutation = GroupMutationCandidate::decode(&submission.candidate).unwrap();
-    assert_eq!(mutation.proposals().len(), 1);
-
-    let canonical =
-        common::coordinator_candidate(&submission, 3, group.receipt_head, group.coordination_id);
-    let merged = apply_candidate(&mut owner, "merge-dave-leave", canonical.clone());
-    assert!(merged.events.is_empty());
-    let (revoke, change) =
-        acknowledge_relay_control(&mut owner, "ack-leave-relay-control", &merged);
-    assert_eq!(revoke.kind(), GroupRelayControlKind::ReplaceAll);
-    assert!(!grants_dave(&revoke));
-    assert_eq!(
-        change.kind,
-        wire_proto::GroupPolicyChangeKind::MemberLeft as i32
-    );
-    assert_eq!(change.subject_identity, TestIdentity::new(4).root_public());
-    let departed = apply_candidate(&mut dave, "observe-own-leave", canonical);
-    assert_eq!(departed.events.len(), 1);
-    assert!(departed.outbound.is_empty());
-    assert!(!snapshot(&dave).groups[0].local_leave_pending);
 }
 
 #[test]

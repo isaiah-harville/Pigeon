@@ -140,8 +140,7 @@ pub enum GroupError {
     /// Another change this device made to the group waits for the relay
     /// coordinator to order it.
     Busy,
-    /// Leaving needs another admin to commit the departure, and a 1:1 chat
-    /// with one to reach them.
+    /// Leaving needs another admin to commit the departure.
     NoOtherAdmin,
 }
 
@@ -180,8 +179,8 @@ impl std::fmt::Display for GroupError {
                  GroupChanged event",
             ),
             Self::NoOtherAdmin => f.write_str(
-                "leaving needs another admin you have a chat with; promote a contact to admin \
-                 first, or dissolve the group",
+                "leaving needs another admin to commit it; promote a member to admin first, or \
+                 dissolve the group",
             ),
         }
     }

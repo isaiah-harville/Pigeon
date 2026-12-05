@@ -462,13 +462,16 @@ validate receipts, MLS commits, and policy transitions. A malicious coordinator
 can delay, drop, replay, or withhold progress, but should not be able to forge a
 valid transition or decrypt content. Control messages inside the members' 1:1
 chats carry join requests, join material, and Welcome locator notices before a new member can authenticate to
-the group mailbox. They also carry a member's signed leave proposal to current
-admins, allowing any online admin to commit the leave without owner availability.
-The core rejects signed addressed controls received outside their
-authenticated pairwise wrapper. It refuses a command that would address a
-control to someone with no 1:1 chat, sends a leave proposal only to the
-admins the leaver has a chat with, and issues join material only to the
-contact that signed the request. Normal group messages are encrypted once
+the group mailbox. A member's leave travels in the group instead: its MLS
+self-remove proposal, signed by its leaf and encrypted to the group's epoch, is
+a group mailbox entry, so any online admin can commit the leave without owner
+availability and without a 1:1 chat with the leaver. The departing member is
+the proposal's authenticated MLS sender, never a field the entry claims. The
+relay sees from the clear MLS header that the entry is a proposal rather than an
+application message. The core rejects signed addressed controls received
+outside their authenticated pairwise wrapper. It refuses a command that would
+address a control to someone with no 1:1 chat, and issues join material only to
+the contact that signed the request. Normal group messages are encrypted once
 with MLS, not fanned out.
 
 Clients persist a coordinator receipt sequence independently from the group

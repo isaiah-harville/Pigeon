@@ -176,17 +176,18 @@ fn ordinary_member_leave_requires_their_signed_proposal_and_another_committer() 
     assert!(
         carol
             .group
-            .stage_leave_candidate(&carol.identity, &mut carol.storage, dave_root, &tampered)
+            .stage_leave_candidate(&carol.identity, &mut carol.storage, &tampered)
             .is_err()
     );
     let leave = alice
         .group
-        .stage_leave_candidate(&alice.identity, &mut alice.storage, dave_root, &proposal)
+        .stage_leave_candidate(&alice.identity, &mut alice.storage, &proposal)
         .unwrap();
-    let canonical = GroupMutationCandidate::new(vec![proposal], leave.commit().to_vec()).unwrap();
+    let canonical =
+        GroupMutationCandidate::new(vec![proposal.clone()], leave.commit().to_vec()).unwrap();
     let event = alice
         .group
-        .merge_canonical_candidate(&mut alice.storage, &canonical)
+        .merge_canonical_candidate(&mut alice.storage, &canonical, &[])
         .unwrap();
     assert_eq!(event.kind, PolicyEventKind::MemberLeft);
     assert_eq!(event.actor, dave_root);
@@ -194,16 +195,16 @@ fn ordinary_member_leave_requires_their_signed_proposal_and_another_committer() 
     assert_eq!(
         carol
             .group
-            .merge_canonical_candidate(&mut carol.storage, &canonical)
+            .merge_canonical_candidate(&mut carol.storage, &canonical, &[])
             .unwrap(),
         event
     );
-    for member in [&mut bob, &mut dave] {
-        member
-            .group
-            .merge_canonical_candidate(&mut member.storage, &canonical)
-            .unwrap();
-    }
+    bob.group
+        .merge_canonical_candidate(&mut bob.storage, &canonical, &[])
+        .unwrap();
+    dave.group
+        .merge_canonical_candidate(&mut dave.storage, &canonical, &[proposal])
+        .unwrap();
     assert_eq!(alice.group.policy().members().len(), 3);
 }
 
@@ -285,7 +286,7 @@ fn canonical_remote_commit_replaces_a_losing_local_candidate() {
 
     let event = bob
         .group
-        .merge_canonical_candidate(&mut bob.storage, &canonical)
+        .merge_canonical_candidate(&mut bob.storage, &canonical, &[])
         .unwrap();
 
     assert_eq!(event.kind, PolicyEventKind::AdminPromoted);

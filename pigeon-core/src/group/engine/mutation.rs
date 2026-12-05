@@ -8,9 +8,10 @@ use super::roster::{
     policy_from_context, require_own_leaf, verify_group_policy,
 };
 use crate::Error;
+use crate::group::message::GROUP_MESSAGE_ID_BYTES;
 use crate::group::{
-    GroupAction, GroupId, GroupMutationCandidate, PendingMutation, PigeonGroupPolicy, PolicyEvent,
-    RecoveryCertificate,
+    GroupAction, GroupCiphertext, GroupId, GroupMessageId, GroupMutationCandidate, PendingMutation,
+    PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
 use crate::identity::{MemberId, PlatformMlsSigner, SecureIdentity, SigningPublicKey};
 use crate::storage::TransactionalOpenMlsStorage;
@@ -78,11 +79,30 @@ impl GroupEngine {
             .map_err(|_| Error::Serialization)
     }
 
+    /// The member's self-remove proposal wrapped as a group relay entry, so
+    /// it reaches every admin through the group itself.
+    pub(crate) fn leave_entry<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+    ) -> Result<GroupCiphertext, Error> {
+        let proposal = self.propose_leave(identity, storage)?;
+        let mut message_id = [0_u8; GROUP_MESSAGE_ID_BYTES];
+        getrandom::getrandom(&mut message_id).map_err(|_| Error::Entropy)?;
+        Ok(GroupCiphertext::new(
+            self.group_id,
+            self.epoch,
+            GroupMessageId::from_bytes(message_id),
+            proposal,
+        ))
+    }
+
+    /// Stages the commit for a member's self-remove proposal. The departing
+    /// member is the proposal's authenticated sender.
     pub fn stage_leave_candidate<I: SecureIdentity>(
         &mut self,
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
-        departing: SigningPublicKey,
         proposal: &[u8],
     ) -> Result<PendingMutation, Error> {
         if self.pending.is_some() {
@@ -92,19 +112,17 @@ impl GroupEngine {
             return Err(Error::ResourceLimit("MLS proposal bytes"));
         }
         let committer = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
-        let action = GroupAction::Leave {
-            actor: departing,
-            committer,
-        };
         let signer = PlatformMlsSigner(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
         if group.has_pending_proposals() {
             return Err(Error::Mls("unrelated proposal already pending"));
         }
-        if queue_self_remove(&mut group, provider, proposal, &self.policy)? != departing {
-            return Err(Error::InvalidSignature);
-        }
+        let departing = queue_self_remove(&mut group, provider, proposal, &self.policy)?;
+        let action = GroupAction::Leave {
+            actor: departing,
+            committer,
+        };
         let (candidate, event) = self.policy.apply(&action)?;
         let bundle = group
             .commit_builder()
@@ -135,15 +153,21 @@ impl GroupEngine {
         commit: &[u8],
     ) -> Result<PolicyEvent, Error> {
         let candidate = GroupMutationCandidate::new(Vec::new(), commit.to_vec())?;
-        self.merge_canonical_candidate(storage, &candidate)
+        self.merge_canonical_candidate(storage, &candidate, &[])
     }
 
+    /// Merges the coordinator's canonical candidate. `held_proposals` are
+    /// the proposals already in this member's MLS proposal store: its own
+    /// pending self-remove, or the one its losing commit queued. A member
+    /// cannot process those messages a second time, so a candidate carrying
+    /// exactly them is merged against the store as it is.
     pub fn merge_canonical_candidate(
         &mut self,
         storage: &mut TransactionalOpenMlsStorage,
         candidate: &GroupMutationCandidate,
+        held_proposals: &[Vec<u8>],
     ) -> Result<PolicyEvent, Error> {
-        self.merge_candidate(storage, candidate, None)
+        self.merge_candidate(storage, candidate, None, held_proposals)
     }
 
     pub fn merge_recovery_candidate(
@@ -152,8 +176,14 @@ impl GroupEngine {
         candidate: &GroupMutationCandidate,
         certificate: &RecoveryCertificate,
         receipt_head: [u8; 32],
+        held_proposals: &[Vec<u8>],
     ) -> Result<PolicyEvent, Error> {
-        self.merge_candidate(storage, candidate, Some((certificate, receipt_head)))
+        self.merge_candidate(
+            storage,
+            candidate,
+            Some((certificate, receipt_head)),
+            held_proposals,
+        )
     }
 
     fn merge_candidate(
@@ -161,6 +191,7 @@ impl GroupEngine {
         storage: &mut TransactionalOpenMlsStorage,
         candidate: &GroupMutationCandidate,
         recovery: Option<(&RecoveryCertificate, [u8; 32])>,
+        held_proposals: &[Vec<u8>],
     ) -> Result<PolicyEvent, Error> {
         match (candidate.recovery_certificate(), recovery) {
             (Some(encoded), Some((certificate, receipt_head)))
@@ -175,7 +206,6 @@ impl GroupEngine {
         }
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        let mut discarded_local_commit = false;
         if let Some(pending) = self.pending.take() {
             if pending.commit == candidate.commit() {
                 group
@@ -189,10 +219,9 @@ impl GroupEngine {
             group
                 .clear_pending_commit(provider.storage())
                 .map_err(|_| Error::Mls("discard non-canonical local commit"))?;
-            discarded_local_commit = true;
         }
 
-        if discarded_local_commit || !group.has_pending_proposals() {
+        if candidate.proposals().is_empty() || candidate.proposals() != held_proposals {
             group
                 .clear_pending_proposals(provider.storage())
                 .map_err(|_| Error::Mls("clear non-canonical proposals"))?;
@@ -351,6 +380,15 @@ fn queue_self_remove(
         .store_pending_proposal(provider.storage(), *queued)
         .map_err(|_| Error::Mls("store self-remove proposal"))?;
     Ok(proposer)
+}
+
+/// Whether a group relay entry carries an MLS proposal rather than an
+/// application message. The content type is in the clear MLS header.
+pub(crate) fn carries_proposal(ciphertext: &GroupCiphertext) -> bool {
+    MlsMessageIn::tls_deserialize_exact(ciphertext.ciphertext())
+        .ok()
+        .and_then(|message| message.try_into_protocol_message().ok())
+        .is_some_and(|message| message.content_type() == ContentType::Proposal)
 }
 
 pub(super) fn load_group(

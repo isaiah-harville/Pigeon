@@ -94,7 +94,7 @@ impl MessagingClient {
         self.change(|client| client.rename_group(&group_id, &name))
     }
 
-    /// Asks the other admins to remove this user. Needs a chat with one.
+    /// Asks the other admins, through the group, to remove this user.
     pub fn leave_group(&self, group_id: String) -> Result<(), MessagingError> {
         self.change(|client| client.leave_group(&group_id))
     }

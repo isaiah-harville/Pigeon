@@ -130,7 +130,6 @@ public enum PigeonCoreOutboundKind: Equatable, Sendable {
   case groupWelcome
   case groupRelayRegistration
   case groupRelayControl
-  case groupLeaveProposal
   case groupInviteRequest
   case groupInviteReply
   case groupInviteMaterial

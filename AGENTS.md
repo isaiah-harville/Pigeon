@@ -304,7 +304,8 @@ while the relay is down, a member offline through a capability replacement
 catching up, a fourteen-member group whose Welcome drop is larger than a
 mailbox entry, its owner restarting while it forms, a stranger joining by
 public invite link, a private link with one request approved and one
-declined, and a revoked link whose request never reaches the admin). It skips the groups
+declined, a revoked link whose request never reaches the admin, and a member
+who joined by link leaving with no 1:1 chat to an admin). It skips the groups
 API membership scenario (`group_membership.rs`) until members keep group relay
 access after a commit that follows a post-creation addition.
 It needs cargo and uv, not Xcode, and takes seconds once built.

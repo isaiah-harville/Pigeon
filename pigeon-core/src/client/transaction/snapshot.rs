@@ -292,10 +292,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                     output,
                                 )
                             }
-                            proto::OutboundKind::GroupLeaveProposal => self
-                                .stage_apply_group_leave_proposal(
-                                    command_id, &inner, candidate, output,
-                                ),
                             _ => Err(Error::MalformedBundle),
                         }?;
                     }
@@ -303,9 +299,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 remember_pairwise_envelope(candidate, envelope_hash);
                 Ok(())
             }
-            proto::OutboundKind::GroupJoinRequest
-            | proto::OutboundKind::GroupJoinMaterial
-            | proto::OutboundKind::GroupLeaveProposal => Err(Error::InvalidSignature),
+            proto::OutboundKind::GroupJoinRequest | proto::OutboundKind::GroupJoinMaterial => {
+                Err(Error::InvalidSignature)
+            }
             proto::OutboundKind::GroupWelcome => {
                 self.stage_apply_group_welcome(command_id, inbound, candidate, output)
             }

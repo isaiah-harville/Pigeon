@@ -12,7 +12,6 @@ extension PigeonCoreOutboundKind {
     case .groupWelcome: self = .groupWelcome
     case .groupRelayRegistration: self = .groupRelayRegistration
     case .groupRelayControl: self = .groupRelayControl
-    case .groupLeaveProposal: self = .groupLeaveProposal
     case .groupInviteRequest: self = .groupInviteRequest
     case .groupInviteReply: self = .groupInviteReply
     case .groupInviteMaterial: self = .groupInviteMaterial
@@ -33,7 +32,6 @@ extension PigeonCoreOutboundKind {
     case .groupWelcome: return .groupWelcome
     case .groupRelayRegistration: return .groupRelayRegistration
     case .groupRelayControl: return .groupRelayControl
-    case .groupLeaveProposal: return .groupLeaveProposal
     case .groupInviteRequest: return .groupInviteRequest
     case .groupInviteReply: return .groupInviteReply
     case .groupInviteMaterial: return .groupInviteMaterial
