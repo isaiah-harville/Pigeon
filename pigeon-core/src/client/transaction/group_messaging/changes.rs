@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Edits, deletions, read receipts, and typing in groups (ADR 0012). Each is
+//! Edits, deletions, read receipts, and typing in groups (ADR 0014). Each is
 //! one MLS application message with no delivery ledger. The core does not
 //! judge edits and deletions: the events name the authenticated sender, and
 //! hosts check them against the original with `check_message_change`.

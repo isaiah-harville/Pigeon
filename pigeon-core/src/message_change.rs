@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Who may edit or delete a message, and until when (ADR 0012). The core
+//! Who may edit or delete a message, and until when (ADR 0014). The core
 //! keeps no history, so hosts call [`check_message_change`] before applying a
 //! received edit or deletion, and to decide whether to offer one.
 

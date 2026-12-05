@@ -28,6 +28,8 @@ enum GroupEventReducer {
           id: event.id, senderIdentity: nil, mine: false,
           content: .status(.inviteeNotAdded(subject: value.inviteeIdentity, reason: value.reason)),
           epoch: value.epoch))
+    case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead, .groupTypingChanged:
+      break
     case .directApplicationReceived:
       throw GroupEventReductionError.unsupportedEvent
     }

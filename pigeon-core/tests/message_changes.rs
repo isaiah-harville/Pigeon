@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Edits, deletes for everyone, read receipts, and typing in groups and 1:1
-//! chats (ADR 0012).
+//! chats (ADR 0014).
 
 mod common;
 
