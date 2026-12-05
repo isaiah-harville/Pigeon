@@ -2,13 +2,12 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use crate::corpus::{
-    assert_covers, frames, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT,
-    ENVELOPE_ID, RELAY_VERSION, REQUEST_ID, TIMESTAMP,
+    assert_corpus, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT, ENVELOPE_ID,
+    RELAY_VERSION, REQUEST_ID, TIMESTAMP,
 };
 
 use super::{ClientMsg, ServerMsg};
-
-const PROTOCOL: &str = "mailbox-v5";
+use crate::mailbox::protocol::Delivery;
 
 fn client_frames() -> Vec<(&'static str, ClientMsg)> {
     vec![
@@ -25,6 +24,7 @@ fn client_frames() -> Vec<(&'static str, ClientMsg)> {
                 recipient: hex_of(0xcd, 32),
                 ciphertext: CIPHERTEXT.into(),
                 request_id: Some(REQUEST_ID.into()),
+                delivery: None,
             },
         ),
         (
@@ -126,34 +126,52 @@ fn server_frames() -> Vec<(&'static str, ServerMsg)> {
     ]
 }
 
-#[test]
-fn the_corpus_holds_every_mailbox_frame_the_tests_name() {
-    let names = client_frames()
-        .into_iter()
-        .map(|(name, _)| name)
-        .chain(server_frames().into_iter().map(|(name, _)| name))
-        .map(String::from);
-    assert_covers(&frames(PROTOCOL), names);
+fn v6_client_frames() -> Vec<(&'static str, ClientMsg)> {
+    let publish = |delivery| ClientMsg::Publish {
+        recipient: hex_of(0xcd, 32),
+        ciphertext: CIPHERTEXT.into(),
+        request_id: Some(REQUEST_ID.into()),
+        delivery: Some(delivery),
+    };
+    vec![
+        (
+            "client-hello",
+            ClientMsg::Hello {
+                min_protocol_version: 5,
+                max_protocol_version: 6,
+            },
+        ),
+        ("client-publish-quiet", publish(Delivery::Quiet)),
+        ("client-publish-live", publish(Delivery::Live)),
+    ]
+}
+
+fn v6_server_frames() -> Vec<(&'static str, ServerMsg)> {
+    vec![
+        (
+            "server-compatible",
+            ServerMsg::Compatible {
+                protocol_version: 6,
+                relay_version: RELAY_VERSION.into(),
+                min_protocol_version: 5,
+                max_protocol_version: 6,
+            },
+        ),
+        (
+            "server-signal",
+            ServerMsg::Signal {
+                ciphertext: CIPHERTEXT.into(),
+            },
+        ),
+    ]
 }
 
 #[test]
-fn client_frames_in_the_corpus_parse_to_their_messages() {
-    let corpus = frames(PROTOCOL);
-    for (name, expected) in client_frames() {
-        let parsed: ClientMsg = serde_json::from_value(corpus[name].clone())
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert_eq!(parsed, expected, "{name}");
-    }
+fn the_mailbox_v5_corpus_matches_the_relay_frames() {
+    assert_corpus("mailbox-v5", client_frames(), server_frames());
 }
 
 #[test]
-fn server_frames_serialize_to_the_corpus() {
-    let corpus = frames(PROTOCOL);
-    for (name, message) in server_frames() {
-        assert_eq!(
-            serde_json::to_value(&message).unwrap(),
-            corpus[name],
-            "{name}"
-        );
-    }
+fn the_mailbox_v6_corpus_matches_the_frames_protocol_6_adds() {
+    assert_corpus("mailbox-v6", v6_client_frames(), v6_server_frames());
 }
