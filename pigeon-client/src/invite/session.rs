@@ -43,7 +43,7 @@ pub(super) async fn read(inbox: Inbox, shared: Shared) {
 }
 
 async fn serve_inbox(inbox: &Inbox, shared: &Shared) -> Result<(), String> {
-    let mut socket = connect(&inbox.endpoint, &shared.tls).await?;
+    let (mut socket, _) = connect(&inbox.endpoint, &shared.tls).await?;
     send(&mut socket, &ClientFrame::invite_subscribe(&inbox.address)).await?;
     let nonce = match next_frame(&mut socket).await? {
         ServerFrame::Challenge { nonce } => nonce,
@@ -143,7 +143,7 @@ async fn serve_publisher(
     shared: &Shared,
     stored: &mut HashSet<String>,
 ) -> Result<(), String> {
-    let mut socket = connect(endpoint, &shared.tls).await?;
+    let (mut socket, _) = connect(endpoint, &shared.tls).await?;
     let mut heartbeat = heartbeat();
     let mut last_seen = Instant::now();
     let mut awaiting: Option<(String, tokio::time::Instant)> = None;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{Error as CoreError, PolicyError};
+use pigeon_core::{wire_proto as proto, Error as CoreError, PolicyError};
 
 use crate::card;
 use crate::route::{self, Disposition};
@@ -268,6 +268,9 @@ pub struct Deposit {
     /// The relay `ciphertext` field: a one-hop mesh packet around the session
     /// envelope, base64-encoded, exactly as the iOS app deposits it.
     pub frame: String,
+    /// What the relay may do with it: [`route::relay_delivery`] decides how
+    /// each relay connection carries it.
+    pub delivery: proto::OutboundDelivery,
 }
 
 /// What applying one relay frame did.

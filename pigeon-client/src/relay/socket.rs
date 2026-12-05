@@ -14,7 +14,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::Connector;
 
-use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
+use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use super::{Socket, HANDSHAKE_TIMEOUT, IDLE_LIMIT, MAX_BACKOFF, PING_EVERY};
 use crate::tls;
 
@@ -52,21 +52,38 @@ pub(crate) fn received(
 }
 
 /// Opens a socket that refuses frames larger than any the relay sends, and
-/// negotiates the mailbox protocol.
-pub(crate) async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<Socket, String> {
+/// negotiates the mailbox protocol. Returns the socket and the protocol the
+/// relay chose.
+pub(crate) async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<(Socket, u32), String> {
     let mut socket = open(url, tls, wire::MAX_FRAME_BYTES).await?;
     send(&mut socket, &ClientFrame::hello()).await?;
     match next_frame(&mut socket).await? {
-        ServerFrame::Compatible {
-            protocol_version: PROTOCOL_VERSION,
-        } => Ok(socket),
+        ServerFrame::Compatible { protocol_version }
+            if (MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&protocol_version) =>
+        {
+            Ok((socket, protocol_version))
+        }
+        ServerFrame::Compatible { protocol_version } => Err(format!(
+            "relay chose protocol {protocol_version}, which this client ({MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}) did not offer"
+        )),
         ServerFrame::Incompatible {
             min_protocol_version,
             max_protocol_version,
         } => Err(format!(
-            "relay speaks protocol {min_protocol_version}–{max_protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
+            "relay speaks protocol {min_protocol_version}–{max_protocol_version}, this client {MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}; one of them needs updating"
         )),
         other => Err(unexpected("compatible", other)),
+    }
+}
+
+/// Reads the next frame that is not a `signal`: one can reach a new
+/// subscription before the relay's `ok`.
+pub(crate) async fn next_reply(socket: &mut Socket) -> Result<ServerFrame, String> {
+    loop {
+        match next_frame(socket).await? {
+            ServerFrame::Signal { .. } => {}
+            frame => return Ok(frame),
+        }
     }
 }
 
