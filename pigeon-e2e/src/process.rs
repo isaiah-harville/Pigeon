@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::DEADLINE;
 
@@ -105,4 +105,55 @@ pub fn free_port() -> u16 {
         .and_then(|listener| listener.local_addr())
         .expect("bind an ephemeral loopback port")
         .port()
+}
+
+/// The CPU time this process has used across all its threads, as `ps`
+/// reports it: to the second on Linux, to the hundredth on macOS.
+pub fn own_cpu_time() -> Duration {
+    let output = Command::new("ps")
+        .args(["-o", "time=", "-p", &std::process::id().to_string()])
+        .output()
+        .expect("run ps for this process's CPU time");
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_cpu_time(text.trim())
+        .unwrap_or_else(|| panic!("ps printed a CPU time that is not [[dd-]hh:]mm:ss: {text:?}"))
+}
+
+/// `ps`'s `[[dd-]hh:]mm:ss[.ff]` CPU time.
+fn parse_cpu_time(text: &str) -> Option<Duration> {
+    let (days, clock) = match text.split_once('-') {
+        Some((days, clock)) => (days.parse::<u64>().ok()?, clock),
+        None => (0, text),
+    };
+    let mut fields = clock.rsplit(':');
+    let seconds: f64 = fields.next()?.parse().ok()?;
+    let mut minutes = 0;
+    for (place, field) in fields.enumerate() {
+        let value: u64 = field.parse().ok()?;
+        minutes += match place {
+            0 => value,
+            1 => value * 60,
+            _ => return None,
+        };
+    }
+    Some(Duration::from_secs(days * 86_400 + minutes * 60) + Duration::from_secs_f64(seconds))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_time_reads_linux_and_macos_ps_formats() {
+        assert_eq!(parse_cpu_time("00:01:35"), Some(Duration::from_secs(95)));
+        assert_eq!(
+            parse_cpu_time("1-02:00:01"),
+            Some(Duration::from_secs(93_601))
+        );
+        assert_eq!(
+            parse_cpu_time("1:02.50"),
+            Some(Duration::from_millis(62_500))
+        );
+        assert_eq!(parse_cpu_time("not a time"), None);
+    }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### For relay operators
+
+- Deploy relay image `v0.6.0` with app 2.0.0, the terminal client 0.2.0, and `pigeon-client` 0.1.1. It is the 2.0.0 relay; the 0.5.5 version that release named was never published because the release gate's end-to-end suite failed, so the newest published tag was `v0.5.4`, which 2.0.0 clients cannot use. The steps under 2.0.0's **For relay operators** apply.
+
 ## [2.0.0] - 2026-12-05 (beta)
 
 This is the post-quantum release. Every asymmetric primitive Pigeon controls is
