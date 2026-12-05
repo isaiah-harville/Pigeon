@@ -28,6 +28,7 @@ uniffi = { version = "0.31", features = ["cli"] }
 pigeon-client = { version = "=0.5.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"], optional = true }
 hex = { workspace = true, optional = true }
+prost.workspace = true
 
 [features]
 # The embeddable messaging SDK: bindings for pigeon-client, built as a second
@@ -40,7 +41,6 @@ name = "sdk"
 required-features = ["sdk"]
 
 [dev-dependencies]
-prost.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use pigeon_core::{
     ClientCommand, GroupId, IdentityError, IdentityPurpose, PigeonClient, SealedCheckpoint,
-    SecureIdentity, Signature, SigningPublicKey, StateStore, StorageError,
+    SecureIdentity, Signature, SigningPublicKey, StateStore, StorageError, BLOB_LOCATOR_BYTES,
 };
 
 use crate::PigeonError;
@@ -30,6 +30,16 @@ pub struct Checkpoint {
     /// Opaque core state. The host must seal these bytes before durable storage.
     pub bytes: Vec<u8>,
     pub sha256: Vec<u8>,
+}
+
+/// What `put_group` on `/blob/ws` carries besides the blob: the group's
+/// coordination id, the uploader's capability id, and the ML-DSA-65
+/// signature over the blob-put transcript.
+#[derive(Clone, Debug, Eq, PartialEq, uniffi::Record)]
+pub struct BlobPutAuthorizationView {
+    pub coordination_id: Vec<u8>,
+    pub capability_id: Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, uniffi::Error)]
@@ -187,6 +197,29 @@ impl FfiClient {
             .client()?
             .sign_group_relay_challenge(group_id, nonce)?
             .to_vec())
+    }
+
+    /// Authorizes storing the blob named `locator` on the group relay for
+    /// `readers` members, signed by this member's group capability key inside
+    /// the core.
+    pub fn sign_group_blob_put(
+        &self,
+        group_id: Vec<u8>,
+        locator: Vec<u8>,
+        readers: u32,
+    ) -> Result<BlobPutAuthorizationView, PigeonError> {
+        let group_id =
+            GroupId::from_bytes(group_id.try_into().map_err(|_| PigeonError::InvalidKey)?);
+        let locator: [u8; BLOB_LOCATOR_BYTES] =
+            locator.try_into().map_err(|_| PigeonError::InvalidKey)?;
+        let authorization = self
+            .client()?
+            .sign_group_blob_put(group_id, locator, readers)?;
+        Ok(BlobPutAuthorizationView {
+            coordination_id: authorization.coordination_id.to_vec(),
+            capability_id: authorization.capability_id.to_vec(),
+            signature: authorization.signature.as_bytes().to_vec(),
+        })
     }
 
     /// Signs a nonce with the short-lived invite or reply mailbox key held in

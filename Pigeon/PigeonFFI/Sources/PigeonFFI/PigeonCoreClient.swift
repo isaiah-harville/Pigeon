@@ -72,6 +72,7 @@ public struct PigeonSendGroupMessage: Equatable, Sendable {
   public let replyToMessageID: String?
   public let senderTimestampMilliseconds: Int64
   public let linkPreview: PigeonLinkPreview?
+  public let attachments: [PigeonAttachmentPointer]
 
   public init(
     groupID: Data,
@@ -79,7 +80,8 @@ public struct PigeonSendGroupMessage: Equatable, Sendable {
     body: Data,
     senderTimestampMilliseconds: Int64,
     replyToMessageID: String? = nil,
-    linkPreview: PigeonLinkPreview? = nil
+    linkPreview: PigeonLinkPreview? = nil,
+    attachments: [PigeonAttachmentPointer] = []
   ) {
     self.groupID = groupID
     self.messageID = messageID
@@ -87,6 +89,7 @@ public struct PigeonSendGroupMessage: Equatable, Sendable {
     self.replyToMessageID = replyToMessageID
     self.senderTimestampMilliseconds = senderTimestampMilliseconds
     self.linkPreview = linkPreview
+    self.attachments = attachments
   }
 }
 
@@ -258,10 +261,12 @@ public struct PigeonGroupMessageReceivedEvent: Equatable, Sendable {
   public let replyToMessageID: String?
   public let epoch: UInt64
   public let linkPreview: PigeonLinkPreview?
+  public let attachments: [PigeonAttachmentPointer]
 
   public init(
     groupID: Data, messageID: String, senderIdentity: Data, body: Data,
-    replyToMessageID: String?, epoch: UInt64, linkPreview: PigeonLinkPreview? = nil
+    replyToMessageID: String?, epoch: UInt64, linkPreview: PigeonLinkPreview? = nil,
+    attachments: [PigeonAttachmentPointer] = []
   ) {
     self.groupID = groupID
     self.messageID = messageID
@@ -270,6 +275,7 @@ public struct PigeonGroupMessageReceivedEvent: Equatable, Sendable {
     self.replyToMessageID = replyToMessageID
     self.epoch = epoch
     self.linkPreview = linkPreview
+    self.attachments = attachments
   }
 
 }

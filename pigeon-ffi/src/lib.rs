@@ -10,8 +10,15 @@ uniffi::setup_scaffolding!();
 
 mod client;
 pub use client::{
-    Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
-    PlatformError, PlatformIdentity,
+    BlobPutAuthorizationView, Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind,
+    IdentityPurposeRequest, PlatformError, PlatformIdentity,
+};
+
+/// Attachment chunk sealing and opening, and pointer encoding.
+mod attachment;
+pub use attachment::{
+    attachment_limits, AttachmentDescription, AttachmentLimits, FfiAttachmentOpener,
+    FfiAttachmentSealer, SealedAttachmentChunk,
 };
 
 /// Contact cards, member ids, mailbox addresses, and safety numbers.

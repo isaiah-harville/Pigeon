@@ -110,6 +110,7 @@ extension PigeonSendGroupMessage {
     body.replyToMessageID = replyToMessageID ?? ""
     body.senderTimestampMs = senderTimestampMilliseconds
     if let linkPreview { body.linkPreview = linkPreview.proto }
+    body.attachments = attachments.map(\.proto)
     return body
   }
 }
