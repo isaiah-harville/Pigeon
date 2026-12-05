@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 pigeon-client = { version = "=0.3.0", path = "../pigeon-client" }
 # The coordinator key type a group is created with.
-pigeon-core = { version = "=0.3.3", path = "../pigeon-core" }
+pigeon-core = { version = "=0.3.4", path = "../pigeon-core" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 futures-util.workspace = true
