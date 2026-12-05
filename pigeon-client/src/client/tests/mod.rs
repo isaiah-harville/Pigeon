@@ -11,6 +11,7 @@ use crate::vault::{STORES, TEST_COST};
 
 mod coordinator;
 mod groups;
+mod invites;
 mod moves;
 mod relays;
 mod requests;

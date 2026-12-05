@@ -9,20 +9,20 @@ use pigeon_core::{coordinator_receipt_transcript, SigningKeypair};
 use super::*;
 use crate::group_relay::wire::Receipt;
 
-const GROUP_RELAY: &str = "wss://groups.relay.example/ws";
+pub(super) const GROUP_RELAY: &str = "wss://groups.relay.example/ws";
 
 /// The relay coordinator: its key and the head of the receipt chain it has
 /// signed so far.
-struct Coordinator {
-    key: SigningKeypair,
-    coordination_id: [u8; 32],
-    sequence: u64,
-    head: [u8; 32],
+pub(super) struct Coordinator {
+    pub(super) key: SigningKeypair,
+    pub(super) coordination_id: [u8; 32],
+    pub(super) sequence: u64,
+    pub(super) head: [u8; 32],
 }
 
 impl Coordinator {
     /// Orders `submission` next and returns its receipt.
-    fn order(&mut self, submission: &proto::GroupCoordinatorSubmission) -> Receipt {
+    pub(super) fn order(&mut self, submission: &proto::GroupCoordinatorSubmission) -> Receipt {
         let receipt = sign(
             &self.key,
             self.coordination_id,
@@ -82,7 +82,7 @@ fn receipt_hash(receipt: &Receipt) -> [u8; 32] {
 }
 
 /// The core's pending coordinator submission, taken out of the snapshot.
-fn submission(client: &Client) -> (String, proto::GroupCoordinatorSubmission) {
+pub(super) fn submission(client: &Client) -> (String, proto::GroupCoordinatorSubmission) {
     let item = client
         .snapshot()
         .unwrap()
@@ -94,7 +94,7 @@ fn submission(client: &Client) -> (String, proto::GroupCoordinatorSubmission) {
     (item.item_id, submission)
 }
 
-fn group(client: &Client) -> proto::GroupState {
+pub(super) fn group(client: &Client) -> proto::GroupState {
     client.snapshot().unwrap().groups.remove(0)
 }
 

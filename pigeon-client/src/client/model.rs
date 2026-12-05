@@ -28,6 +28,7 @@ pub enum ClientError {
     RequestsFull,
     NotAllowed(&'static str),
     Group(GroupError),
+    Invite(InviteError),
     /// A host key directory's attestation named an empty, oversized, or
     /// unprintable directory name or account id.
     InvalidAttestation {
@@ -66,6 +67,7 @@ impl std::fmt::Display for ClientError {
             ),
             Self::NotAllowed(why) => f.write_str(why),
             Self::Group(error) => write!(f, "{error}"),
+            Self::Invite(error) => write!(f, "{error}"),
             Self::InvalidAttestation { field, max_bytes } => write!(
                 f,
                 "the directory's {field} must be 1 to {max_bytes} bytes, with no control \
@@ -188,6 +190,67 @@ impl std::fmt::Display for GroupError {
 impl From<GroupError> for ClientError {
     fn from(error: GroupError) -> Self {
         Self::Group(error)
+    }
+}
+
+/// An invite link request the client or the core refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum InviteError {
+    /// The text is not a Pigeon group invite link.
+    InvalidLink,
+    /// The link's expiry has passed.
+    Expired,
+    /// This device holds no live invite for the link: it was revoked, or it
+    /// expired, or another device made it.
+    UnknownInvite,
+    /// No request to join with this id (hex) waits on the invite.
+    UnknownRequest(String),
+    /// The request was already answered.
+    AlreadyDecided,
+    /// This device is already in the group the link is for.
+    AlreadyMember,
+    /// This device already asked to join with this link.
+    AlreadyAsked,
+    /// An invite lasts at most `max_days` days from now.
+    InvalidExpiry { max_days: i64 },
+    /// The core's cap on live invites or on joins in progress is reached.
+    TooMany(&'static str),
+}
+
+impl std::fmt::Display for InviteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidLink => f.write_str(
+                "that is not a Pigeon group invite link; one starts with \
+                 https://pigeonwire.app/group#ticket=",
+            ),
+            Self::Expired => {
+                f.write_str("this invite link has expired; ask a group admin for a new one")
+            }
+            Self::UnknownInvite => f.write_str(
+                "this device has no live invite for that link; it was revoked or has expired",
+            ),
+            Self::UnknownRequest(id) => write!(f, "no request to join has id {id}"),
+            Self::AlreadyDecided => f.write_str("that request to join was already answered"),
+            Self::AlreadyMember => f.write_str("you are already in this group"),
+            Self::AlreadyAsked => {
+                f.write_str("you already asked to join with this link; wait for an admin to answer")
+            }
+            Self::InvalidExpiry { max_days } => write!(
+                f,
+                "an invite must expire after now and within {max_days} days"
+            ),
+            Self::TooMany(what) => write!(
+                f,
+                "too many {what}; revoke an invite or wait for a join to finish"
+            ),
+        }
+    }
+}
+
+impl From<InviteError> for ClientError {
+    fn from(error: InviteError) -> Self {
+        Self::Invite(error)
     }
 }
 

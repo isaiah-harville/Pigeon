@@ -51,6 +51,18 @@ pub enum ClientFrame<'a> {
         ciphertext: &'a str,
         request_id: &'a str,
     },
+    /// A sealed group invite envelope for an invite or reply inbox. The
+    /// request id is the core's outbound item id, a UUID.
+    InvitePublish {
+        recipient: String,
+        ciphertext: &'a str,
+        request_id: &'a str,
+    },
+    /// Reads an invite or reply inbox; the relay then challenges for the
+    /// inbox key, as for `subscribe`.
+    InviteSubscribe {
+        mailbox: String,
+    },
 }
 
 impl ClientFrame<'_> {
@@ -63,6 +75,12 @@ impl ClientFrame<'_> {
 
     pub fn subscribe(mailbox: &[u8; 32]) -> Self {
         Self::Subscribe {
+            mailbox: hex::encode(mailbox),
+        }
+    }
+
+    pub fn invite_subscribe(mailbox: &[u8; 32]) -> Self {
+        Self::InviteSubscribe {
             mailbox: hex::encode(mailbox),
         }
     }

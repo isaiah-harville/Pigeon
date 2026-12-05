@@ -46,6 +46,18 @@ fn client_frames() -> Vec<(&'static str, ClientFrame<'static>)> {
                 request_id: REQUEST_ID,
             },
         ),
+        (
+            "client-invite_publish",
+            ClientFrame::InvitePublish {
+                recipient: hex::encode([0xcd; 32]),
+                ciphertext: "AQID",
+                request_id: REQUEST_ID,
+            },
+        ),
+        (
+            "client-invite_subscribe",
+            ClientFrame::invite_subscribe(&[0xab; 32]),
+        ),
     ]
 }
 
@@ -93,19 +105,14 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
 }
 
 #[test]
-fn the_client_covers_every_mailbox_frame_but_invites_and_push() {
+fn the_client_covers_every_mailbox_frame_but_push() {
     let covered = client_frames()
         .into_iter()
         .map(|(name, _)| name)
         .chain(server_frames().into_iter().map(|(name, _)| name));
     assert_eq!(
         uncovered(MAILBOX, covered),
-        [
-            "client-invite_publish",
-            "client-invite_subscribe",
-            "client-register_push",
-            "client-unregister_push",
-        ]
+        ["client-register_push", "client-unregister_push"]
     );
 }
 
