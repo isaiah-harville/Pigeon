@@ -168,6 +168,7 @@ pub fn pairwise_failure_disposition(error: PigeonError) -> InboundDisposition {
         PigeonError::Decryption => CoreError::Decryption,
         PigeonError::Serialization => CoreError::Serialization,
         PigeonError::ResourceLimit => CoreError::ResourceLimit("ffi"),
+        PigeonError::FutureEpochBufferFull => CoreError::FutureEpochBufferFull,
         PigeonError::UnsupportedVersion => CoreError::UnsupportedVersion {
             kind: "ffi",
             version: 0,
@@ -406,33 +407,36 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_one_to_one_frame_is_released_only_when_it_can_never_apply() {
-        use PigeonError::*;
+    fn a_refused_one_to_one_frame_keeps_the_disposition_of_the_core_error_behind_it() {
         for error in [
-            InvalidKey,
-            InvalidSignature,
-            MalformedBundle,
-            Decryption,
-            ResourceLimit,
-            UnsupportedVersion,
-            LegacyContactCard,
+            CoreError::InvalidKey,
+            CoreError::InvalidSignature,
+            CoreError::MalformedBundle,
+            CoreError::Decryption,
+            CoreError::LegacyContactCard,
+            CoreError::ResourceLimit("inbox"),
+            CoreError::UnsupportedVersion {
+                kind: "envelope",
+                version: 9,
+            },
+            CoreError::UnsupportedCiphersuite(1),
+            CoreError::FutureEpochBufferFull,
+            CoreError::Entropy,
+            CoreError::Serialization,
+            CoreError::Persistence(StorageError::Unavailable),
+            CoreError::Identity(IdentityError::SigningFailed),
+            CoreError::GroupPolicy(PolicyError::Unauthorized),
+            CoreError::Mls("merge"),
         ] {
+            let expected = match route::failure_disposition(&error) {
+                Disposition::Consumed => InboundDisposition::Consumed,
+                Disposition::Retry => InboundDisposition::Retry,
+            };
+            let description = format!("{error:?}");
             assert_eq!(
-                pairwise_failure_disposition(error),
-                InboundDisposition::Consumed
-            );
-        }
-        for error in [
-            Entropy,
-            Serialization,
-            Persistence,
-            Identity,
-            GroupPolicy,
-            Mls,
-        ] {
-            assert_eq!(
-                pairwise_failure_disposition(error),
-                InboundDisposition::Retry
+                pairwise_failure_disposition(PigeonError::from(error)),
+                expected,
+                "{description}"
             );
         }
     }
