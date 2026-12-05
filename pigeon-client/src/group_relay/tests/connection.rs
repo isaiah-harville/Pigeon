@@ -158,7 +158,7 @@ fn a_reconnect_resends_the_request_in_flight_and_then_fetches_from_the_relay_cur
         .unwrap();
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
     assert_eq!(
-        Operation::FetchMessages.frame(0),
+        Operation::FetchMessages.frame(0, false),
         super::super::wire::ClientFrame::Fetch { after_cursor: 0 }
     );
 }

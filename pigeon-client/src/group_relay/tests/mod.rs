@@ -3,6 +3,7 @@
 
 mod admission;
 mod connection;
+mod live;
 mod plan;
 mod session;
 mod wire;
@@ -63,6 +64,7 @@ fn pending_registration(
 ) -> Pending {
     Pending::of(
         item.into(),
+        proto::OutboundDelivery::Unspecified,
         Action::GroupRegistration {
             relay_url: relay_url.into(),
             registration,
@@ -74,6 +76,7 @@ fn pending_registration(
 fn pending_append(item: &str, coordination_id: u8) -> Pending {
     Pending::of(
         item.into(),
+        proto::OutboundDelivery::Unspecified,
         Action::GroupAppend {
             coordination_id: [coordination_id; 32],
             ciphertext: item.as_bytes().to_vec(),
@@ -85,7 +88,10 @@ fn pending_append(item: &str, coordination_id: u8) -> Pending {
 fn append(item: &str) -> Effect {
     Effect {
         id: item.into(),
-        action: EffectAction::Append(item.as_bytes().to_vec()),
+        action: EffectAction::Append {
+            ciphertext: item.as_bytes().to_vec(),
+            delivery: proto::OutboundDelivery::Unspecified,
+        },
     }
 }
 

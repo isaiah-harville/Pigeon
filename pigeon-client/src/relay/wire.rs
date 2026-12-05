@@ -234,7 +234,7 @@ mod tests {
         let signature = key.sign(b"nonce");
         assert_eq!(
             client(ClientFrame::hello()),
-            json!({"type": "hello", "min_protocol_version": 5, "max_protocol_version": 5})
+            json!({"type": "hello", "min_protocol_version": 5, "max_protocol_version": 6})
         );
         assert_eq!(
             client(ClientFrame::subscribe(&[0xab; 32])),
@@ -253,6 +253,7 @@ mod tests {
                 recipient: "cd".repeat(32),
                 ciphertext: "AAAA",
                 request_id: "item-1",
+                delivery: None,
             }),
             json!({"type": "publish", "recipient": "cd".repeat(32), "ciphertext": "AAAA", "request_id": "item-1"})
         );

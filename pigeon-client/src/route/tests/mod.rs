@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
+mod delivery;
 mod group;
 mod inbound;
 mod outbound;
