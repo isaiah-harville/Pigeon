@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-cli"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version.workspace = true
 description = "Terminal Pigeon client: end-to-end-encrypted direct messaging over federated zero-knowledge relays."

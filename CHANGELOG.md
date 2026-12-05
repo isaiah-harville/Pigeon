@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [2.0.0] - 2026-12-05 (beta)
 
 This is the post-quantum release. Every asymmetric primitive Pigeon controls is
 now ML-KEM-768 or ML-DSA-65, with no classical component
@@ -66,6 +66,14 @@ a clean break: nothing in it talks to an earlier app, terminal client, or relay.
 - The app and its notification service extension answer a relay's mailbox challenge only when the nonce is exactly 32 bytes, as the terminal client and relay already require. Any other nonce closes the connection and nothing is signed.
 - You can leave a group without a 1:1 chat with any of its admins, including a group you joined by invite link. The leave travels through the group relay, and any admin who is online commits it. Before, a leave went only to admins you had a chat with, and with none it was refused. A leave still waiting when the group changes is sent again, so it is not lost. Two members leaving at once, or two admins committing the same leave, no longer leave a member unable to apply the group's next change.
 - Creating a group with, or adding, someone who is not a contact is refused. Before, the join controls for them were kept undelivered in the core's saved state, where they counted against its pending-work limit for good; the next command now drops any such leftovers.
+
+### Beta status
+
+- The post-quantum release has not been checked on physical iPhones yet: QR scanning, locked-device delivery (running app, cold relaunch, and the notification extension), BLE delivery time, extension memory while spooling a large commit, and ML-DSA-65 timing. See the release checklist in `docs/design/post-quantum-migration-plan.md`.
+- `ml-dsa` (RustCrypto) is unaudited and has not yet been run against the NIST ACVP vectors. The MLS suite `0x0051` code points are provisional.
+- Pigeon has not received an independent security audit. This beta is not a production-secure release.
+
+**Relay:** 0.5.5 · **Terminal client:** `pigeon-cli` 0.2.0 · **Embedding SDK:** `pigeon-client` 0.1.1 and `PigeonClientSDK` 0.1.0, not yet published.
 
 ## [1.5.2] - 2026-11-26 (beta)
 

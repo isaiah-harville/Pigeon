@@ -275,7 +275,6 @@ Every box still open above, and what closes it:
 - PQ-7 Result and Live: group traffic over BLE, which the app does not send at all today; two devices in airplane mode exchange a 1:1 message.
 - PQ-7 Perf: time to deliver a 3.4 KB message over one BLE hop (limit 1.5 s).
 - PQ-8 Builds and Result: a CLI-to-app exchange over a relay.
-- PQ-9: a clean `cargo deny check advisories`.
 
 ## Unproven
 

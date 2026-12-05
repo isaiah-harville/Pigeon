@@ -111,6 +111,20 @@ bash pigeon-ffi/build-xcframework.sh --sdk
 scripts/package-sdk.sh
 ```
 
+## iOS 2.0 release gates
+
+2.0 is the post-quantum clean break. Before distributing it through TestFlight
+or the App Store, close the device items in the release checklist of
+[the post-quantum migration plan](design/post-quantum-migration-plan.md#release-checklist)
+on two physical iPhones, and repeat the 1.4 gates below, which still apply:
+
+- Scan a v4 QR code and verify the contact end to end.
+- Verify locked-device delivery on all three paths: running app, cold relaunch
+  while locked, and the notification extension spool.
+- Measure ML-DSA-65 sign and verify time, one BLE hop for a 3.4 KB message, and
+  the notification extension's memory peak while spooling a large commit.
+- Exchange a message between the terminal client and the app over a relay.
+
 ## iOS 1.4 release gates
 
 Before distributing the group-chat and device-move build, record a passing
