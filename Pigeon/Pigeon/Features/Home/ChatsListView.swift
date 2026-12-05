@@ -15,6 +15,7 @@ struct ChatsListView: View {
   @State private var sharedLink: SharedLink?
   @State private var showSharedLink = false
   @State private var pendingDeletion: ConversationID?
+  @State private var searchText = ""
 
   var body: some View {
     NavigationStack {
@@ -24,7 +25,9 @@ struct ChatsListView: View {
 
   private var content: some View {
     Group {
-      if session.chatContacts.isEmpty && session.incomingMessageRequests.isEmpty
+      if !searchText.isEmpty {
+        SearchResultsView(query: searchText)
+      } else if session.chatContacts.isEmpty && session.incomingMessageRequests.isEmpty
         && activeGroups.isEmpty
       {
         emptyState
@@ -37,6 +40,7 @@ struct ChatsListView: View {
     }
     .navigationTitle("Pigeon")
     .navigationBarTitleDisplayMode(.inline)
+    .searchable(text: $searchText, prompt: "Search chats and messages")
     .refreshable { await session.refreshChats() }
     .toolbar { toolbarContent }
     .navigationDestination(item: $openedChatID) { id in
