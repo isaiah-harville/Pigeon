@@ -26,23 +26,23 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use rustls::ClientConfig;
 use tokio::sync::{mpsc, Notify};
-use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
-use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
-use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::Connector;
+use tokio::time::{interval, timeout};
 
 use crate::client::{Client, ClientError, Deposit, Disposition, Received};
 use crate::group_relay::GroupRelays;
-use crate::tls;
 
+mod socket;
 pub mod wire;
 #[cfg(test)]
 mod wire_corpus_tests;
 
-use wire::{ClientFrame, ServerFrame, PROTOCOL_VERSION};
+pub use socket::host;
+use socket::received;
+pub(crate) use socket::{back_off, connect, heartbeat, next_frame, open, ping, send, unexpected};
+use wire::{ClientFrame, ServerFrame};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
@@ -370,39 +370,6 @@ fn in_flight_key(deposit: &Deposit) -> (String, String) {
     (deposit.item_id.clone(), deposit.relay_url.clone())
 }
 
-pub(crate) async fn back_off(delay: &mut Duration) {
-    sleep(*delay).await;
-    *delay = (*delay * 2).min(MAX_BACKOFF);
-}
-
-pub(crate) fn heartbeat() -> Interval {
-    let mut heartbeat = interval(PING_EVERY);
-    heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    heartbeat
-}
-
-/// Pings the relay, or gives up on a connection that has gone quiet.
-pub(crate) async fn ping(socket: &mut Socket, last_seen: Instant) -> Result<(), String> {
-    if last_seen.elapsed() > IDLE_LIMIT {
-        return Err("relay stopped responding".into());
-    }
-    socket
-        .send(Message::Ping(Vec::new()))
-        .await
-        .map_err(|e| e.to_string())
-}
-
-fn received(
-    frame: Option<Result<Message, WsError>>,
-    last_seen: &mut Instant,
-) -> Result<Option<ServerFrame>, String> {
-    let frame = frame
-        .ok_or("connection closed")?
-        .map_err(|e| e.to_string())?;
-    *last_seen = Instant::now();
-    wire::parse(&frame)
-}
-
 async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
     let frame = ClientFrame::Publish {
         recipient: hex::encode(deposit.recipient),
@@ -410,86 +377,4 @@ async fn publish(socket: &mut Socket, deposit: &Deposit) -> Result<(), String> {
         request_id: &deposit.item_id,
     };
     send(socket, &frame).await
-}
-
-/// Opens a socket that refuses frames larger than any the relay sends, and
-/// negotiates the mailbox protocol.
-async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<Socket, String> {
-    let mut socket = open(url, tls, wire::MAX_FRAME_BYTES).await?;
-    send(&mut socket, &ClientFrame::hello()).await?;
-    match next_frame(&mut socket).await? {
-        ServerFrame::Compatible {
-            protocol_version: PROTOCOL_VERSION,
-        } => Ok(socket),
-        ServerFrame::Incompatible {
-            min_protocol_version,
-            max_protocol_version,
-        } => Err(format!(
-            "relay speaks protocol {min_protocol_version}–{max_protocol_version}, this client {PROTOCOL_VERSION}; one of them needs updating"
-        )),
-        other => Err(unexpected("compatible", other)),
-    }
-}
-
-/// Opens a TLS WebSocket that refuses frames over `max_frame_bytes`.
-pub(crate) async fn open(
-    url: &str,
-    tls: &Arc<ClientConfig>,
-    max_frame_bytes: usize,
-) -> Result<Socket, String> {
-    let config = WebSocketConfig {
-        max_message_size: Some(max_frame_bytes),
-        max_frame_size: Some(max_frame_bytes),
-        ..WebSocketConfig::default()
-    };
-    let (socket, _) = timeout(
-        HANDSHAKE_TIMEOUT,
-        tokio_tungstenite::connect_async_tls_with_config(
-            url,
-            Some(config),
-            false,
-            Some(Connector::Rustls(tls.clone())),
-        ),
-    )
-    .await
-    .map_err(|_| "connection timed out".to_string())?
-    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
-    Ok(socket)
-}
-
-async fn send(socket: &mut Socket, frame: &ClientFrame<'_>) -> Result<(), String> {
-    socket
-        .send(frame.to_message())
-        .await
-        .map_err(|e| e.to_string())
-}
-
-fn unexpected(wanted: &str, frame: ServerFrame) -> String {
-    match frame {
-        ServerFrame::Error { message, .. } => format!("expected {wanted}, relay said {message}"),
-        other => format!("expected {wanted}, relay sent {}", other.kind()),
-    }
-}
-
-/// Reads the next relay frame within the handshake deadline.
-async fn next_frame(socket: &mut Socket) -> Result<ServerFrame, String> {
-    let deadline = Instant::now() + HANDSHAKE_TIMEOUT;
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let frame = timeout(remaining, socket.next())
-            .await
-            .map_err(|_| "relay did not answer".to_string())?
-            .ok_or("connection closed")?
-            .map_err(|e| e.to_string())?;
-        if let Some(frame) = wire::parse(&frame)? {
-            return Ok(frame);
-        }
-    }
-}
-
-pub fn host(url: &str) -> &str {
-    url.split("://")
-        .nth(1)
-        .and_then(|rest| rest.split(['/', '?', '#']).next())
-        .unwrap_or(url)
 }
