@@ -560,6 +560,15 @@ Pigeon keeps the trust cost minimal:
   it (a DoS), but it cannot read content or affect trust, which rest on the
   member id and MLS. Reading a mailbox still requires proving ownership of its
   key (a signed challenge), so a relay cannot hand your mailbox to anyone else.
+  A client deposits each 1:1 item on every relay on the recipient's latest
+  card. Until a chat opens, a card's mailbox address is only a claim, so a card
+  that claims a mailbox an opened chat owns, or that another unopened card also
+  claims, does not choose that mailbox's relays.
+- **A dropped relay is read for a while.** After you remove a relay, your app
+  or client keeps authenticating to it and reading your mailbox there until
+  every contact has acknowledged your new card and the relay has nothing left,
+  or for 30 days at most (the relay's default storage time). Until then that
+  relay keeps seeing your connections. The notification extension reads it too.
 - **Mailbox addresses are key digests.** A pairwise or invite mailbox address is
   `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
   relay and mesh addressing keep their size while keys grow to 1,952 bytes. To

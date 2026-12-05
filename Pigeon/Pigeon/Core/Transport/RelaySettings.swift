@@ -14,6 +14,7 @@ enum RelaySettings {
   private static let key = "pigeon.relay.urls"
   private static let disabledKey = "pigeon.relay.disabled"
   private static let pushKey = "pigeon.relay.push"
+  private static let droppedKey = "pigeon.relay.dropped"
 
   /// APNs push wake-ups are on unless the user opts out. When on, the app binds
   /// its device token to its mailbox on the official relay so a suspended app is
@@ -47,6 +48,21 @@ enum RelaySettings {
     UserDefaults.standard.set(entries.map(\.url.absoluteString), forKey: key)
     let disabled = entries.filter { !$0.enabled }.map(\.url.absoluteString)
     UserDefaults.standard.set(disabled, forKey: disabledKey)
+  }
+
+  /// Holds relay URLs, times, and the random ids of card updates, none of them
+  /// secret. It sits beside the relay list so a relaunch while locked still
+  /// reads the dropped relays.
+  static var droppedRelays: DroppedRelays {
+    get {
+      guard let data = UserDefaults.standard.data(forKey: droppedKey) else {
+        return DroppedRelays()
+      }
+      return (try? JSONDecoder().decode(DroppedRelays.self, from: data)) ?? DroppedRelays()
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: droppedKey)
+    }
   }
 
   static func isValidEndpoint(_ string: String) -> Bool {

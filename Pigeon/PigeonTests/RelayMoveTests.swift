@@ -102,4 +102,61 @@ extension SessionCoreIntegrationTests {
     }
     XCTAssertEqual(try PigeonContactCard(decoding: card).memberID, fixture.manager.myMemberID)
   }
+
+  func testADroppedRelayIsLetGoOnceEveryContactAcknowledgesTheMove() throws {
+    let keys = ["pigeon.relay.urls", "pigeon.relay.disabled", "pigeon.relay.dropped"]
+    let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+    defer { for (key, value) in zip(keys, saved) { UserDefaults.standard.set(value, forKey: key) } }
+    UserDefaults.standard.removeObject(forKey: "pigeon.relay.dropped")
+    let old = try XCTUnwrap(URL(string: "wss://old.relay.example/ws"))
+    let new = try XCTUnwrap(URL(string: "wss://new.relay.example/ws"))
+    RelaySettings.setEntries([
+      RelayEntry(url: old, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+    ])
+    let fixture = try makeFixture()
+    defer { wipeStoreFamily(fixture.store) }
+    try fixture.manager.attachStore(fixture.store)
+    let peer = try makeCorePeer(seedByte: 75)
+    let contact = try fixture.manager.establishChat(with: peer)
+    _ = try peer.client.execute(
+      PigeonCoreCommand(
+        id: "peer-accepts",
+        body: .setPairwiseRelationship(
+          PigeonSetPairwiseRelationship(
+            memberID: try XCTUnwrap(fixture.manager.myMemberID), relationship: .contact))))
+    let core = try XCTUnwrap(fixture.manager.coreClient)
+    let pending = try core.stateSnapshot().pendingOutbound.count
+
+    fixture.manager.setRelayEntries([
+      RelayEntry(url: new, enabled: true),
+      RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
+    ])
+
+    XCTAssertEqual(fixture.manager.drainingRelayURLs, [old])
+    XCTAssertFalse(fixture.manager.relayDrained(old), "the contact may still deposit there")
+    let sent = try core.stateSnapshot().pendingOutbound
+    XCTAssertEqual(sent.count, pending + 1, "the move goes to the contact")
+    try peer.receive(Array(sent.suffix(1)), label: "move")
+    let updateID = try XCTUnwrap(
+      peer.client.stateSnapshot().pendingEvents.compactMap { event -> String? in
+        guard case .directApplicationReceived(let received) = event.body,
+          case .contactCardUpdate = received.application.body
+        else { return nil }
+        return received.application.id
+      }.last)
+
+    try fixture.manager.absorbCoreEvents([
+      PigeonCoreEvent(
+        id: "move-receipt",
+        body: .directApplicationReceived(
+          PigeonDirectApplicationReceivedEvent(
+            senderIdentity: peer.identity.rootPublicKey, senderMemberID: contact.id,
+            application: PigeonDirectApplication(
+              id: UUID().uuidString, body: .acknowledgement(messageID: updateID)))))
+    ])
+
+    XCTAssertTrue(fixture.manager.relayDrained(old))
+    XCTAssertEqual(fixture.manager.drainingRelayURLs, [])
+  }
 }

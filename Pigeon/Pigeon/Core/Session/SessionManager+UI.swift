@@ -40,16 +40,17 @@ extension SessionManager {
   var blockedContactIDs: Set<Data> { Set(blockedContacts.map(\.id)) }
 
   func setRelayEntries(_ entries: [RelayEntry]) {
+    let previous = RelaySettings.urls()
     RelaySettings.setEntries(entries)
     let configured = RelaySettings.urls()
+    RelaySettings.droppedRelays.change(from: previous, to: configured, now: Date())
     let advertised = relayURLs
     relayURLs = RelayTransport.advertisedRelays(
       configured: configured, excluding: relay?.incompatibleRelayURLs ?? [])
-    relay?.reconfigure(configured)
-    publishSpoolConfiguration()
     if relayURLs != advertised {
       announceRelayMove()
     }
+    refreshRelay()
   }
 
   var status: TransportStatus { mesh.status }
@@ -102,6 +103,7 @@ extension SessionManager {
           try identity.replaceIdentity(with: identitySeed)
         },
         rotateVault: replaceVault)
+      RelaySettings.droppedRelays = DroppedRelays()
       isPersistenceHealthy = false
     } catch CleanSlateError.wipeFailed {
       // A multi-file deletion can fail after removing only part of the store.
