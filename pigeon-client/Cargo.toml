@@ -6,6 +6,12 @@ rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."
 license = "MPL-2.0"
 repository = "https://github.com/isaiah-harville/Pigeon"
+homepage = "https://docs.pigeonwire.app/pigeon-client/"
+documentation = "https://docs.pigeonwire.app/api/pigeon-client/doc/pigeon_client/"
+readme = "docs/index.md"
+keywords = ["messaging", "e2ee", "mls", "post-quantum", "relay"]
+categories = ["cryptography", "network-programming"]
+# Not publishable while pigeon-core builds from the workspace's proto/ directory.
 publish = false
 
 [dependencies]

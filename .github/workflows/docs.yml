@@ -25,6 +25,11 @@ on:
       - "pigeon-relay/docs/**"
       - "pigeon-core/src/**"
       - "pigeon-core/docs/**"
+      - "pigeon-client/Cargo.toml"
+      - "pigeon-client/src/**"
+      - "pigeon-client/docs/**"
+      - "pigeon-client/examples/**"
+      - "Pigeon/PigeonClientSDK/Tests/**"
       - "CONTRIBUTING.md"
       - "README.md"
       - "zensical.toml"
@@ -98,6 +103,16 @@ jobs:
             --target-dir "$RUNNER_TEMP/pigeon-core-docs"
           mkdir -p "$PWD/public/api/pigeon-core"
           cp -R "$RUNNER_TEMP/pigeon-core-docs/doc" "$PWD/public/api/pigeon-core/doc"
+
+      - name: Build pigeon-client API docs
+        run: |
+          rm -rf "$RUNNER_TEMP/pigeon-client-docs" "$PWD/public/api/pigeon-client"
+          cargo doc \
+            -p pigeon-client \
+            --no-deps \
+            --target-dir "$RUNNER_TEMP/pigeon-client-docs"
+          mkdir -p "$PWD/public/api/pigeon-client"
+          cp -R "$RUNNER_TEMP/pigeon-client-docs/doc" "$PWD/public/api/pigeon-client/doc"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,0 +1,111 @@
+# Rust quickstart
+
+In this guide, you run two Pigeon users, Ada and Bob, in one program. They swap
+contact cards, Ada sends Bob a message through a relay, and Ada sees Bob's
+delivery receipt. The code is
+[`pigeon-client/examples/quickstart.rs`](https://github.com/isaiah-harville/Pigeon/blob/main/pigeon-client/examples/quickstart.rs).
+The repository's check command compiles it, and the steps below were run
+against a real relay.
+
+You need Rust and the `wss://` URL of a Pigeon relay. The repository builds
+and tests with Rust 1.100.0, the version in its `rust-toolchain.toml`. Older
+compilers are not tested. To run your own relay, see
+[Host a Relay](../host-a-relay.md).
+
+## Add the dependency
+
+`pigeon-client` is not on crates.io yet. Depend on it from Git, pinned to a
+commit:
+
+```toml
+[dependencies]
+pigeon-client = { git = "https://github.com/isaiah-harville/Pigeon", rev = "<commit>" }
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+Replace `<commit>` with the commit you tested against.
+
+## Run the example
+
+From a checkout of the Pigeon repository:
+
+```sh
+PIGEON_RELAY_URL=wss://relay.example/ws cargo run -p pigeon-client --example quickstart
+```
+
+If the relay's certificate chains to a private CA, also set `PIGEON_RELAY_CA`
+to the CA's root certificate in PEM form.
+
+You should see Bob record Ada's message, then Ada record the delivery receipt:
+
+```text
+Bob got "hello, Bob" from Ada
+...
+Ada saw it delivered
+```
+
+Each `recorded` line before them is one event that a user recorded and then
+acknowledged. Some are `Sent` events for key material, which an app can
+acknowledge without showing anything.
+
+## Open or create the user's vault
+
+Each user has a vault directory and a passphrase. The first run creates an
+identity in an empty directory. Later runs open it.
+
+```rust
+--8<-- "pigeon-client/examples/quickstart.rs:imports"
+
+--8<-- "pigeon-client/examples/quickstart.rs:open"
+```
+
+`KdfCost::default()` stretches the passphrase with Argon2id (64 MiB, 3
+passes). `Client::open` fails with `ClientError::Vault(VaultError::Unseal)`
+when the passphrase is wrong, and `Vault::open` fails with `VaultError::Busy`
+when another client has the directory open.
+
+## Connect to the relays
+
+A `Hub` connects to the user's relays, each group's relay, and each invite
+inbox. It runs on the current tokio runtime and shares the `Client` with your
+app through a mutex.
+
+```rust
+--8<-- "pigeon-client/examples/quickstart.rs:online"
+```
+
+`tls::client_config` builds the TLS settings that every relay connection uses.
+It trusts the WebPKI roots, plus the roots in a PEM file if you pass
+`TlsRoots::with_pem_file`.
+
+## Record events, then acknowledge them
+
+The client returns the oldest event that your app has not acknowledged. Record
+it in your own store, then call `ack` with its id. Wait on the hub's updates
+when there is no event.
+
+```rust
+--8<-- "pigeon-client/examples/quickstart.rs:events"
+```
+
+A real app writes `record` to its database. Never acknowledge an event before
+it is stored. See [the event contract](events.md) for why, and for every event
+type.
+
+## Swap cards and send
+
+```rust
+--8<-- "pigeon-client/examples/quickstart.rs:main"
+```
+
+`add_contact` with `mutual` set to `true` means that both users swapped cards
+in person, so each contact starts verified. With `false`, the first message is
+a message request that the other user must accept. Call `hub.kick()` after a
+change, so that the hub delivers it without waiting for its next sweep.
+
+## Next steps
+
+- [The event contract](events.md): every event, and how to deduplicate.
+- [Trust levels](trust.md): what to show next to each contact.
+- The [API reference](../api-reference.md) lists groups, invite links,
+  requests, blocking, and relay changes.
