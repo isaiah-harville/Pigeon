@@ -1,7 +1,7 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use super::MAX_BUFFERED_GROUP_MESSAGES;
+use super::{MAX_BUFFERED_GROUP_MESSAGES, record_processed};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
@@ -142,7 +142,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &ciphertext_hash,
         );
         match received.application() {
-            GroupApplication::Text { body, reply_to, .. } => {
+            GroupApplication::Text {
+                body,
+                reply_to,
+                attachments,
+                ..
+            } => {
                 output.events.push(AppEvent {
                     inner: proto::AppEvent {
                         version: PROTOCOL_VERSION,
@@ -157,6 +162,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                     .map(|id| encode_message_id(id.as_bytes()))
                                     .unwrap_or_default(),
                                 epoch: received.epoch(),
+                                attachments: attachments.iter().map(|a| a.to_proto()).collect(),
                             },
                         )),
                     },
@@ -374,7 +380,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let ciphertext = engine.encrypt_application(
             &self.identity,
             &mut mls_storage,
-            GroupApplication::text(send.body.clone(), reply_to, send.sender_timestamp_ms),
+            GroupApplication::text(
+                send.body.clone(),
+                reply_to,
+                crate::attachment::parse_attachments(&send.attachments)?,
+                send.sender_timestamp_ms,
+            ),
         )?;
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         let intended_identities = engine
@@ -438,6 +449,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             .map(|id| encode_message_id(id.as_bytes()))
                             .unwrap_or_default(),
                         epoch: ciphertext.epoch(),
+                        attachments: send.attachments.clone(),
                     },
                 )),
             },
@@ -471,24 +483,4 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
-}
-
-/// Remembers a group relay entry so a second copy of it changes nothing.
-fn record_processed(
-    candidate: &mut proto::ClientCheckpoint,
-    ciphertext: &crate::GroupCiphertext,
-    sender_identity: &[u8],
-    ciphertext_hash: &[u8],
-) {
-    if candidate.processed_group_messages.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
-        candidate.processed_group_messages.remove(0);
-    }
-    candidate
-        .processed_group_messages
-        .push(proto::ProcessedGroupMessage {
-            group_id: ciphertext.group_id().as_bytes().to_vec(),
-            message_id: ciphertext.message_id().as_bytes().to_vec(),
-            sender_identity: sender_identity.to_vec(),
-            ciphertext_hash: ciphertext_hash.to_vec(),
-        });
 }

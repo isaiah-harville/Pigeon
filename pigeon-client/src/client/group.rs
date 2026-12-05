@@ -151,6 +151,7 @@ impl Client {
                     body: text.as_bytes().to_vec(),
                     reply_to_message_id: String::new(),
                     sender_timestamp_ms: now_ms(),
+                    attachments: Vec::new(),
                 },
             )),
         };

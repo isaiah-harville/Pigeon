@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod attachment;
 pub mod chat;
 pub mod fixtures;
 pub mod flock;

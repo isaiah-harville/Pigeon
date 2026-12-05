@@ -135,6 +135,7 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
             body: b"hello".to_vec(),
             reply_to_message_id: String::new(),
             epoch: 3,
+            attachments: Vec::new(),
         })
     };
     assert_eq!(group_event(text(&me), &me), None);

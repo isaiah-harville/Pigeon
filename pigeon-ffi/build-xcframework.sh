@@ -139,6 +139,7 @@ if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
   protoc \
     --proto_path="$CRATE_DIR/../proto" \
     --swift_out="$GENERATED_SWIFT_DIR" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/attachment.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
     "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \

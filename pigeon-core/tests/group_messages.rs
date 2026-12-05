@@ -13,7 +13,7 @@ fn send(sender: &mut EngineMember, body: &[u8], sent_at: i64) -> GroupCiphertext
         .encrypt_application(
             &sender.identity,
             &mut sender.storage,
-            GroupApplication::text(body.to_vec(), None, sent_at),
+            GroupApplication::text(body.to_vec(), None, Vec::new(), sent_at),
         )
         .unwrap()
 }

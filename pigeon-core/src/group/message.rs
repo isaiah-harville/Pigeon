@@ -2,6 +2,7 @@ use prost::Message;
 
 use super::GroupId;
 use crate::Error;
+use crate::attachment::{AttachmentPointer, check_message_attachments, parse_attachments};
 use crate::identity::{MemberId, SigningPublicKey};
 use crate::wire::{
     GROUP_ID_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
@@ -29,6 +30,7 @@ pub enum GroupApplication {
     Text {
         body: Vec<u8>,
         reply_to: Option<GroupMessageId>,
+        attachments: Vec<AttachmentPointer>,
         sender_timestamp_ms: i64,
     },
     Reaction {
@@ -61,10 +63,18 @@ pub enum RecoveryControlKind {
 }
 
 impl GroupApplication {
-    pub fn text(body: Vec<u8>, reply_to: Option<GroupMessageId>, sender_timestamp_ms: i64) -> Self {
+    /// A chat message. `body` may be empty only when there is at least one
+    /// attachment.
+    pub fn text(
+        body: Vec<u8>,
+        reply_to: Option<GroupMessageId>,
+        attachments: Vec<AttachmentPointer>,
+        sender_timestamp_ms: i64,
+    ) -> Self {
         Self::Text {
             body,
             reply_to,
+            attachments,
             sender_timestamp_ms,
         }
     }
@@ -122,15 +132,24 @@ impl GroupApplication {
     fn into_proto(self) -> Result<proto::group_application_content::Body, Error> {
         use proto::group_application_content::Body;
         match self {
-            Self::Text { body, reply_to, .. } => {
-                if body.len() > MAX_GROUP_APPLICATION_BYTES {
-                    return Err(Error::ResourceLimit("group text bytes"));
-                }
+            Self::Text {
+                body,
+                reply_to,
+                attachments,
+                ..
+            } => {
+                check_text(&body, attachments.len())?;
+                let attachments = attachments
+                    .iter()
+                    .map(AttachmentPointer::to_proto)
+                    .collect::<Vec<_>>();
+                check_message_attachments(&attachments)?;
                 Ok(Body::Text(proto::GroupText {
                     body,
                     reply_to_message_id: reply_to
                         .map(|id| id.as_bytes().to_vec())
                         .unwrap_or_default(),
+                    attachments,
                 }))
             }
             Self::Reaction {
@@ -180,11 +199,10 @@ impl GroupApplication {
         use proto::group_application_content::Body;
         match body {
             Body::Text(text) => {
-                if text.body.len() > MAX_GROUP_APPLICATION_BYTES {
-                    return Err(Error::ResourceLimit("group text bytes"));
-                }
+                check_text(&text.body, text.attachments.len())?;
                 let reply_to = optional_message_id(&text.reply_to_message_id)?;
                 Ok(Self::Text {
+                    attachments: parse_attachments(&text.attachments)?,
                     body: text.body,
                     reply_to,
                     sender_timestamp_ms,
@@ -441,6 +459,16 @@ fn optional_message_id(bytes: &[u8]) -> Result<Option<GroupMessageId>, Error> {
     } else {
         message_id(bytes).map(Some)
     }
+}
+
+fn check_text(body: &[u8], attachments: usize) -> Result<(), Error> {
+    if body.len() > MAX_GROUP_APPLICATION_BYTES {
+        return Err(Error::ResourceLimit("group text bytes"));
+    }
+    if body.is_empty() && attachments == 0 {
+        return Err(Error::MalformedBundle);
+    }
+    Ok(())
 }
 
 fn check_acknowledgement_batch(len: usize) -> Result<(), Error> {

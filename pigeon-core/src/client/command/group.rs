@@ -177,6 +177,7 @@ impl ClientCommand {
                 body,
                 reply_to_message_id: reply_to_message_id.into(),
                 sender_timestamp_ms: 0,
+                attachments: Vec::new(),
             }),
         )
     }

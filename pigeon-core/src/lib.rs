@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+mod attachment;
 mod client;
 mod error;
 mod group;
@@ -20,6 +21,13 @@ mod pairwise;
 mod storage;
 mod wire;
 
+pub use attachment::{
+    AEAD_TAG_BYTES, ATTACHMENT_KEY_BYTES, AttachmentOpener, AttachmentPointer, AttachmentSealer,
+    BLOB_LOCATOR_BYTES, BlobPutAuthorization, CHUNK_BYTES, MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENT_POINTERS_BYTES, MAX_ATTACHMENTS_PER_MESSAGE,
+    MAX_BLOB_BYTES, MAX_FILE_NAME_BYTES, MAX_MEDIA_TYPE_BYTES, MAX_THUMBNAIL_BYTES, blob_locator,
+    blob_put_transcript,
+};
 pub use client::{
     AppEvent, ClientCommand, ClientOutput, ClientSnapshot, GroupMessageOutcome, OutboundItem,
     PigeonClient,
