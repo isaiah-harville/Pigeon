@@ -168,8 +168,14 @@ private struct MediaAttachmentTile: View {
       case .uploadFailed, .fetchFailed, .saveFailed:
         StatusCapsule(text: "Retry", systemImage: "arrow.clockwise")
       case .missing:
-        Color.black.opacity(0.35)
-        StatusCapsule(text: "No longer available", systemImage: "clock.badge.xmark")
+        Color.black.opacity(0.45)
+        VStack(spacing: 4) {
+          Image(systemName: "clock.badge.xmark")
+          Text("No longer available").multilineTextAlignment(.center)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.white)
+        .padding(8)
       case .remote where attachment.kind == .video:
         StatusCapsule(text: Self.sizeText(attachment.size), systemImage: "arrow.down")
       default:
