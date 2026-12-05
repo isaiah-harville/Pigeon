@@ -24,6 +24,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             identity,
             state,
             verified_policies: Default::default(),
+            snapshot: Default::default(),
         })
     }
 

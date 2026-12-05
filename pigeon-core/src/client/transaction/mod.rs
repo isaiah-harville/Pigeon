@@ -14,6 +14,9 @@ mod verified_policies;
 
 use snapshot::is_rejected_sequenced_input;
 
+use std::sync::Mutex;
+
+use crate::client::ClientSnapshot;
 use crate::group::PigeonGroupPolicy;
 use crate::wire::proto;
 
@@ -24,4 +27,8 @@ pub struct PigeonClient<S, I> {
     identity: I,
     state: proto::ClientCheckpoint,
     verified_policies: verified_policies::VerifiedPolicies<PigeonGroupPolicy>,
+    /// The snapshot of `state`. `execute` is the only place `state` changes,
+    /// always to a new generation, so a snapshot taken at the current
+    /// generation is still exact.
+    snapshot: Mutex<Option<ClientSnapshot>>,
 }

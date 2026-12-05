@@ -28,8 +28,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, PigeonClient, Signature,
-    SigningPublicKey,
+    wire_proto as proto, ClientCommand, MemberId, PigeonClient, Signature, SigningPublicKey,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -248,9 +247,7 @@ impl Client {
     }
 
     fn snapshot(&self) -> Result<proto::ClientSnapshot, ClientError> {
-        let encoded = self.core.snapshot()?.encode();
-        proto::ClientSnapshot::decode(encoded.as_slice())
-            .map_err(|_| ClientError::Core(CoreError::Serialization))
+        Ok(self.core.snapshot()?.into_proto())
     }
 
     fn execute(&mut self, command: ClientCommand) -> Result<(), ClientError> {

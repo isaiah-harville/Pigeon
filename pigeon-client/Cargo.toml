@@ -15,7 +15,7 @@ categories = ["cryptography", "network-programming"]
 publish = false
 
 [dependencies]
-pigeon-core = { version = "=0.3.0", path = "../pigeon-core" }
+pigeon-core = { version = "=0.3.1", path = "../pigeon-core" }
 pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
 prost.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "net", "sync", "time"], optional = true }
