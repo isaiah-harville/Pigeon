@@ -18,13 +18,6 @@ enum StartupBootstrap {
       let protectedDataAvailable = true
     #endif
 
-    let backgroundDeliveryEnabled = BackgroundDelivery.isEnabled
-    guard
-      StartupPolicy.shouldAttemptIdentityLoad(
-        protectedDataAvailable: protectedDataAvailable,
-        backgroundDeliveryEnabled: backgroundDeliveryEnabled)
-    else { return waitingForUnlock() }
-
     do {
       try resumeCleanSlateIfNeeded()
     } catch {
@@ -42,9 +35,7 @@ enum StartupBootstrap {
       return installationResult
     }
 
-    return createServices(
-      protectedDataAvailable: protectedDataAvailable,
-      backgroundDeliveryEnabled: backgroundDeliveryEnabled)
+    return createServices(protectedDataAvailable: protectedDataAvailable)
   }
 
   private static func recoverPendingMove(protectedDataAvailable: Bool) -> StartupResult? {
@@ -108,21 +99,23 @@ enum StartupBootstrap {
     }
   }
 
-  private static func createServices(
-    protectedDataAvailable: Bool, backgroundDeliveryEnabled: Bool
-  ) -> StartupResult {
+  private static func createServices(protectedDataAvailable: Bool) -> StartupResult {
     do {
       let identity = try IdentityManager(
         creationPolicy: StartupPolicy.identityCreationPolicy(
           protectedDataAvailable: protectedDataAvailable))
       let mode = StartupPolicy.mode(
-        protectedDataAvailable: protectedDataAvailable,
-        backgroundDeliveryEnabled: backgroundDeliveryEnabled,
-        identityReadable: true)
+        protectedDataAvailable: protectedDataAvailable, identityReadable: true)
       guard mode != .waitForUnlock else { return waitingForUnlock() }
-      return StartupResult(
-        services: makeServices(identity: identity),
-        errorMessage: nil)
+      let services = makeServices(identity: identity)
+      if protectedDataAvailable {
+        do {
+          try LockedDeliveryMigration.run(identity: identity)
+        } catch {
+          services.session.note(.lockedDeliveryMigrationFailed)
+        }
+      }
+      return StartupResult(services: services, errorMessage: nil)
     } catch {
       if !protectedDataAvailable { return waitingForUnlock() }
       return StartupResult(
@@ -147,10 +140,20 @@ enum StartupBootstrap {
       RemoteNotificationManager.shared.onToken = { [weak session] token in
         session?.relay?.setPushToken(token)
       }
-      if RelaySettings.pushEnabled { RemoteNotificationManager.shared.enable() }
+      startPushWakeups()
     #endif
     return AppServices(identity: identity, session: session, notifier: notifier)
   }
+
+  #if os(iOS)
+    static func startPushWakeups() {
+      startPushWakeups(defaults: .standard) { RemoteNotificationManager.shared.enable() }
+    }
+
+    static func startPushWakeups(defaults: UserDefaults, enable: () -> Void) {
+      if RelaySettings.isPushEnabled(in: defaults) { enable() }
+    }
+  #endif
 
   static func resumeCleanSlateIfNeeded() throws {
     let recovery = CleanSlateRecovery()

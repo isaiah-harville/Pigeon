@@ -40,7 +40,6 @@ final class NotificationService: UNNotificationServiceExtension {
 
   private static func drain(until deadline: ContinuousClock.Instant) async {
     guard let config = SharedMailboxConfig.load(),
-      config.backgroundDeliveryEnabled,
       !config.relayURLs.isEmpty,
       let spool = MailboxSpool.shared,
       let key = SharedIdentityKey.load()

@@ -127,8 +127,8 @@ final class SessionManager {
 
   /// Signs with the ML-DSA-65 root directly, not through the core client: a
   /// cold relaunch while locked must authenticate before the vault, and so
-  /// the core, can load. The root seed's accessibility follows Background
-  /// Delivery, like every key on the locked receive path.
+  /// the core, can load. The root seed is `afterFirstUnlock`, like every key on
+  /// the locked receive path.
   private static func mailboxOwner(_ identity: IdentityManager) -> RelayTransport.MailboxOwner? {
     let publicKey = identity.publicKey
     guard let address = try? mailboxAddress(publicKey: publicKey) else { return nil }

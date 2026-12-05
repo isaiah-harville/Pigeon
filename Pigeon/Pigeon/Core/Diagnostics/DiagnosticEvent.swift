@@ -6,7 +6,7 @@ import Foundation
 enum DiagnosticEvent: CaseIterable {
   case coreUnavailable
   case refreshingChats
-  case backgroundSettingFailed
+  case lockedDeliveryMigrationFailed
   case manualRetry
   case persistenceFailed
   case ownIdentityScanned
@@ -18,7 +18,8 @@ enum DiagnosticEvent: CaseIterable {
     switch self {
     case .coreUnavailable: "Message core not loaded; message kept until it is"
     case .refreshingChats: "Refreshing chats"
-    case .backgroundSettingFailed: "Background-delivery setting failed"
+    case .lockedDeliveryMigrationFailed:
+      "Receive-while-locked upgrade failed; retrying at next unlock"
     case .manualRetry: "Manual delivery retry"
     case .persistenceFailed: "Encrypted-store save failed"
     case .ownIdentityScanned: "Own identity code rejected"
@@ -30,7 +31,8 @@ enum DiagnosticEvent: CaseIterable {
 
   var isReleaseVisible: Bool {
     switch self {
-    case .coreUnavailable, .backgroundSettingFailed, .persistenceFailed, .legacyContactsDropped:
+    case .coreUnavailable, .lockedDeliveryMigrationFailed, .persistenceFailed,
+      .legacyContactsDropped:
       true
     default:
       false

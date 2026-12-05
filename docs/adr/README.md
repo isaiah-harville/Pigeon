@@ -15,3 +15,4 @@ never edited; a new record supersedes them. Earlier decisions live in
 | [0007](0007-the-sdk-path-is-mpl-2-0.md) | The SDK path is MPL-2.0 | Accepted (amends the license note in [0006](0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)) |
 | [0008](0008-directory-vouched-contacts-carry-their-own-trust-level.md) | Directory-vouched contacts carry their own trust level | Accepted |
 | [0009](0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md) | Replaced capabilities read the coordinator log for a bounded time | Accepted |
+| [0010](0010-receiving-while-locked-is-always-on.md) | Receiving while locked is always on | Accepted |

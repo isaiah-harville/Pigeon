@@ -20,8 +20,16 @@ enum RelaySettings {
   /// its device token to its mailbox on the official relay so a suspended app is
   /// woken to drain it. See docs/SECURITY_MODEL.md §6.1 for the privacy tradeoff.
   static var pushEnabled: Bool {
-    get { UserDefaults.standard.object(forKey: pushKey) as? Bool ?? true }
-    set { UserDefaults.standard.set(newValue, forKey: pushKey) }
+    get { isPushEnabled(in: .standard) }
+    set { setPushEnabled(newValue, in: .standard) }
+  }
+
+  static func isPushEnabled(in defaults: UserDefaults) -> Bool {
+    defaults.object(forKey: pushKey) as? Bool ?? true
+  }
+
+  static func setPushEnabled(_ enabled: Bool, in defaults: UserDefaults) {
+    defaults.set(enabled, forKey: pushKey)
   }
 
   static var recommendedURL: URL {

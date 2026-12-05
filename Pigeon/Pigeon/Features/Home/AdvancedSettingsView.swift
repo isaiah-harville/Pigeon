@@ -6,7 +6,6 @@ struct AdvancedSettingsView: View {
   @Environment(\.cleanSlateAction) private var cleanSlateAction
   @Environment(\.identityMoveAction) private var identityMoveAction
 
-  @State private var receiveWhileLocked = true
   @State private var connectivityEnabled = true
   @State private var showCleanSlateConfirmation = false
   @State private var cleanSlateRunning = false
@@ -17,7 +16,6 @@ struct AdvancedSettingsView: View {
   var body: some View {
     List {
       faradaySection
-      lockedDeliverySection
       pendingSendersSection
       blockedContactsSection
       cleanSlateSection
@@ -26,7 +24,6 @@ struct AdvancedSettingsView: View {
     .navigationTitle("Advanced Settings")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
-      receiveWhileLocked = session.backgroundDeliveryEnabled
       connectivityEnabled = session.connectivityEnabled
     }
     .confirmationDialog(
@@ -80,23 +77,6 @@ struct AdvancedSettingsView: View {
       Text(
         "On allows Bluetooth, local Wi-Fi, and internet relays. "
           + "Turn it off to stop all connectivity.")
-    }
-  }
-
-  private var lockedDeliverySection: some View {
-    Section {
-      Toggle(isOn: $receiveWhileLocked) {
-        Label("Receive while locked", systemImage: "bell.badge")
-      }
-      .onChange(of: receiveWhileLocked) { _, enabled in
-        if !session.setBackgroundDeliveryEnabled(enabled) {
-          receiveWhileLocked = session.backgroundDeliveryEnabled
-        }
-      }
-    } footer: {
-      Text(
-        "Allows Pigeon to relaunch for new messages while your device is locked. "
-          + "Notifications never include message content.")
     }
   }
 

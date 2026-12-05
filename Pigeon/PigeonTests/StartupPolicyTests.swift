@@ -94,46 +94,23 @@ final class StartupPolicyTests: XCTestCase {
     XCTAssertEqual(
       StartupPolicy.identityCreationPolicy(protectedDataAvailable: true),
       .allowCreation)
-    XCTAssertTrue(
-      StartupPolicy.shouldAttemptIdentityLoad(
-        protectedDataAvailable: true, backgroundDeliveryEnabled: false))
     XCTAssertEqual(
-      StartupPolicy.mode(
-        protectedDataAvailable: true, backgroundDeliveryEnabled: false,
-        identityReadable: true),
+      StartupPolicy.mode(protectedDataAvailable: true, identityReadable: true),
       .unlocked)
   }
 
-  func testLockedAfterFirstUnlockStartsTransportOnlyWhenOptedIn() {
-    XCTAssertTrue(
-      StartupPolicy.shouldAttemptIdentityLoad(
-        protectedDataAvailable: false, backgroundDeliveryEnabled: true))
+  func testLockedStartupWithAReadableIdentityStartsTransportOnly() {
     XCTAssertEqual(
-      StartupPolicy.mode(
-        protectedDataAvailable: false, backgroundDeliveryEnabled: true,
-        identityReadable: true),
+      StartupPolicy.mode(protectedDataAvailable: false, identityReadable: true),
       .lockedTransportOnly)
   }
 
-  func testLockedBeforeFirstUnlockWaitsWhenIdentityIsUnreadable() {
+  func testLockedStartupWaitsWhenIdentityIsUnreadable() {
     XCTAssertEqual(
       StartupPolicy.identityCreationPolicy(protectedDataAvailable: false),
       .existingOnly)
     XCTAssertEqual(
-      StartupPolicy.mode(
-        protectedDataAvailable: false, backgroundDeliveryEnabled: true,
-        identityReadable: false),
-      .waitForUnlock)
-  }
-
-  func testLockedOptOutDoesNotAttemptIdentityLoad() {
-    XCTAssertFalse(
-      StartupPolicy.shouldAttemptIdentityLoad(
-        protectedDataAvailable: false, backgroundDeliveryEnabled: false))
-    XCTAssertEqual(
-      StartupPolicy.mode(
-        protectedDataAvailable: false, backgroundDeliveryEnabled: false,
-        identityReadable: true),
+      StartupPolicy.mode(protectedDataAvailable: false, identityReadable: false),
       .waitForUnlock)
   }
 
