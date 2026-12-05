@@ -85,6 +85,11 @@ extension SessionCoreIntegrationTests {
           PigeonSetPairwiseRelationship(memberID: myMemberID, relationship: .contact))))
     let core = try XCTUnwrap(fixture.manager.coreClient)
     let pending = try core.stateSnapshot().pendingOutbound.count
+    let saved = UserDefaults.standard.object(forKey: "pigeon.relay.dropped")
+    defer { UserDefaults.standard.set(saved, forKey: "pigeon.relay.dropped") }
+    var dropped = DroppedRelays()
+    dropped.moved()
+    RelaySettings.droppedRelays = dropped
 
     fixture.manager.announceRelayMove()
 
@@ -101,6 +106,7 @@ extension SessionCoreIntegrationTests {
       return XCTFail("the peer did not receive a card update: \(update)")
     }
     XCTAssertEqual(try PigeonContactCard(decoding: card).memberID, fixture.manager.myMemberID)
+    XCTAssertNil(RelaySettings.droppedRelays.pendingMove)
   }
 
   func testADroppedRelayIsLetGoOnceEveryContactAcknowledgesTheMove() throws {

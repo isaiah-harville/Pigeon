@@ -30,6 +30,8 @@ struct IdentityMoveStage {
     let appState: PersistedState
     let relayURLs: [String]
     let scopedAccounts: [String]
+    /// Absent from a payload staged by a build before it.
+    let droppedRelays: DroppedRelays?
   }
 
   private static let rootAccount = "identity-move.stage.root"
@@ -77,7 +79,8 @@ struct IdentityMoveStage {
     let store = EncryptedStore(key: key, url: payloadURL)
     let payload = Payload(
       checkpoint: archive.checkpoint, appState: archive.appState,
-      relayURLs: archive.relayURLs, scopedAccounts: archive.scopedKeySeeds.keys.sorted())
+      relayURLs: archive.relayURLs, scopedAccounts: archive.scopedKeySeeds.keys.sorted(),
+      droppedRelays: archive.droppedRelays)
     do {
       try rootStore.set(archive.rootSeed, accessibility: .whenUnlocked)
       try vaultStore.set(keyData, accessibility: .whenUnlocked)
@@ -146,6 +149,7 @@ struct IdentityMoveStage {
     RelaySettings.setEntries(
       payload.relayURLs.compactMap(URL.init(string:))
         .map { RelayEntry(url: $0, enabled: true) })
+    RelaySettings.droppedRelays = payload.droppedRelays ?? DroppedRelays()
     CoreCheckpointStore.markCheckpointCreated()
     IdentityManager.markContainerInitialized()
     marker.activated = true

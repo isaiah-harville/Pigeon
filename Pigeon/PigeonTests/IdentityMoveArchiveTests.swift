@@ -31,7 +31,8 @@ final class IdentityMoveArchiveTests: XCTestCase {
     let archive = try IdentityMoveArchive(
       transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
       scopedKeySeeds: scopedSeeds,
-      checkpoint: checkpoint, appState: state, relayURLs: [])
+      checkpoint: checkpoint, appState: state, relayURLs: [],
+      droppedRelays: DroppedRelays())
     let decoded = try IdentityMoveArchive.decode(archive.encode())
 
     XCTAssertEqual(decoded.formatVersion, 2)
@@ -52,7 +53,8 @@ final class IdentityMoveArchiveTests: XCTestCase {
     XCTAssertThrowsError(
       try IdentityMoveArchive(
         transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
-        scopedKeySeeds: [:], checkpoint: checkpoint, appState: PersistedState(), relayURLs: []))
+        scopedKeySeeds: [:], checkpoint: checkpoint, appState: PersistedState(), relayURLs: [],
+        droppedRelays: DroppedRelays()))
     let validBytes = Data("checkpoint".utf8)
     let validCheckpoint = PersistedCoreCheckpoint(
       generation: 1, bytes: validBytes, sha256: Data(SHA256.hash(data: validBytes)))
@@ -60,7 +62,8 @@ final class IdentityMoveArchiveTests: XCTestCase {
       try IdentityMoveArchive(
         transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
         scopedKeySeeds: ["identity.ed25519.private": Data(repeating: 8, count: 32)],
-        checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: []))
+        checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: [],
+        droppedRelays: DroppedRelays()))
     for classical in [
       "identity.mls.ed25519.private",
       "identity.group.\(String(repeating: "05", count: 32)).capability.ed25519.private",
@@ -69,7 +72,8 @@ final class IdentityMoveArchiveTests: XCTestCase {
         try IdentityMoveArchive(
           transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
           scopedKeySeeds: [classical: Data(repeating: 8, count: 32)],
-          checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: []),
+          checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: [],
+          droppedRelays: DroppedRelays()),
         classical)
     }
   }
@@ -80,7 +84,7 @@ final class IdentityMoveArchiveTests: XCTestCase {
       transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
       checkpoint: PersistedCoreCheckpoint(
         generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
-      appState: PersistedState(), relayURLs: [])
+      appState: PersistedState(), relayURLs: [], droppedRelays: DroppedRelays())
     var fields = try XCTUnwrap(
       PropertyListSerialization.propertyList(from: archive.encode(), format: nil)
         as? [String: Any])
@@ -91,5 +95,26 @@ final class IdentityMoveArchiveTests: XCTestCase {
     XCTAssertThrowsError(try IdentityMoveArchive.decode(versionOne)) {
       XCTAssertEqual($0 as? IdentityMoveArchiveError, .invalidArchive)
     }
+  }
+
+  func testAnArchiveWithoutDroppedRelaysFromAnOlderBuildIsAccepted() throws {
+    let bytes = Data("checkpoint".utf8)
+    let archive = try IdentityMoveArchive(
+      transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
+      checkpoint: PersistedCoreCheckpoint(
+        generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
+      appState: PersistedState(), relayURLs: ["wss://relay.example/ws"],
+      droppedRelays: DroppedRelays())
+    var fields = try XCTUnwrap(
+      PropertyListSerialization.propertyList(from: archive.encode(), format: nil)
+        as? [String: Any])
+    XCTAssertNotNil(fields.removeValue(forKey: "droppedRelays"))
+    let older = try PropertyListSerialization.data(
+      fromPropertyList: fields, format: .binary, options: 0)
+
+    let decoded = try IdentityMoveArchive.decode(older)
+
+    XCTAssertEqual(decoded.relayURLs, ["wss://relay.example/ws"])
+    XCTAssertNil(decoded.droppedRelays)
   }
 }

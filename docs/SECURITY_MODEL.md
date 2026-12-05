@@ -577,7 +577,9 @@ Pigeon keeps the trust cost minimal:
   or client keeps authenticating to it and reading your mailbox there until
   every contact has acknowledged your new card and the relay has nothing left,
   or for 30 days at most (the relay's default storage time). Until then that
-  relay keeps seeing your connections. The notification extension reads it too.
+  relay keeps seeing your connections. The notification extension reads it too,
+  and moving your identity to a new phone carries the list, so the new phone
+  reads it instead.
 - **Mailbox addresses are key digests.** A pairwise or invite mailbox address is
   `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes, so
   relay and mesh addressing keep their size while keys grow to 1,952 bytes. To

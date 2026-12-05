@@ -4,7 +4,9 @@ import Foundation
 /// keeps depositing on a dropped relay until it applies the card update that
 /// left it out. A dropped relay is read until every contact has acknowledged
 /// that update and the relay has nothing left, or until the relay would have
-/// expired anything still there. Mirrors pigeon-client's `Directory.dropped`.
+/// expired anything still there. It also holds the relay change still owed to
+/// contacts. Mirrors pigeon-client's `Directory.dropped` and
+/// `Directory.unannounced_move`.
 struct DroppedRelays: Codable, Equatable {
   /// pigeon-relay's default envelope lifetime (`PIGEON_RELAY_TTL_SECS`), after
   /// which it has deleted anything left for this mailbox.
@@ -21,6 +23,11 @@ struct DroppedRelays: Codable, Equatable {
   }
 
   private(set) var relays: [Relay] = []
+  /// Names the newest change to the advertised relays until the card update
+  /// announcing it went to every contact. Card update ids derive from it, so
+  /// finishing an announcement that a failed send or a crash interrupted
+  /// sends nothing twice.
+  private(set) var pendingMove: UUID?
 
   /// Records the relays `current` leaves out of `previous`, and forgets any
   /// that `current` reads again.
@@ -31,6 +38,11 @@ struct DroppedRelays: Codable, Equatable {
     }
   }
 
+  /// The advertised relays changed, so contacts need the newest card.
+  mutating func moved() {
+    pendingMove = UUID()
+  }
+
   /// The newest card went to every contact under `ids`. It replaces any
   /// earlier announcement, since it leaves out every dropped relay.
   mutating func announced(_ ids: Set<String>) {
@@ -38,6 +50,7 @@ struct DroppedRelays: Codable, Equatable {
       relays[index].announced = true
       relays[index].awaiting = ids
     }
+    pendingMove = nil
   }
 
   /// Notes a delivery receipt. Returns whether it was for a card update.

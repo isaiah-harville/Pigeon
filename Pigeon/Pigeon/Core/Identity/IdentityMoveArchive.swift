@@ -12,6 +12,7 @@ struct IdentityMoveArchive: Codable {
   /// Version 1 carried an Ed25519 root seed and is refused.
   static let version: UInt32 = 2
   static let maximumEncodedBytes = 96 * 1024 * 1024
+  static let maximumDroppedRelays = 64
 
   let formatVersion: UInt32
   let transferID: UUID
@@ -20,11 +21,16 @@ struct IdentityMoveArchive: Codable {
   let checkpoint: PersistedCoreCheckpoint
   let appState: PersistedState
   let relayURLs: [String]
+  /// The relays the old phone stopped advertising but still reads, so mail a
+  /// contact left there before applying the move is drained on the new phone,
+  /// and any relay change still owed to contacts is announced from it. An
+  /// archive from a build before this field has none, and decodes as nil.
+  let droppedRelays: DroppedRelays?
 
   init(
     transferID: UUID, rootSeed: Data, scopedKeySeeds: [String: Data],
     checkpoint: PersistedCoreCheckpoint, appState: PersistedState,
-    relayURLs: [String]
+    relayURLs: [String], droppedRelays: DroppedRelays
   ) throws {
     var state = appState
     state.conversations.removeAll()
@@ -40,6 +46,7 @@ struct IdentityMoveArchive: Codable {
     self.checkpoint = checkpoint
     self.appState = state
     self.relayURLs = relayURLs
+    self.droppedRelays = droppedRelays
     try validate()
   }
 
@@ -73,14 +80,18 @@ struct IdentityMoveArchive: Codable {
         CoreIdentityProvider.isScopedIdentityAccount(account) && seed.count == 32
       }),
       relayURLs.count <= 8,
-      relayURLs.allSatisfy({ value in
-        guard let url = URL(string: value),
-          let scheme = url.scheme?.lowercased(),
-          scheme == "ws" || scheme == "wss",
-          url.host?.isEmpty == false, url.user == nil, url.password == nil
-        else { return false }
-        return true
-      })
+      relayURLs.allSatisfy(Self.isRelayURL),
+      (droppedRelays?.relays.count ?? 0) <= Self.maximumDroppedRelays,
+      (droppedRelays?.relays ?? []).allSatisfy({ Self.isRelayURL($0.url.absoluteString) })
     else { throw IdentityMoveArchiveError.invalidArchive }
+  }
+
+  private static func isRelayURL(_ value: String) -> Bool {
+    guard let url = URL(string: value),
+      let scheme = url.scheme?.lowercased(),
+      scheme == "ws" || scheme == "wss",
+      url.host?.isEmpty == false, url.user == nil, url.password == nil
+    else { return false }
+    return true
   }
 }
