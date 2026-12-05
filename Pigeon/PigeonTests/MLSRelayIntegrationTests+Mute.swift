@@ -29,7 +29,8 @@ extension MLSRelayIntegrationTests {
     var notifications = 0
     bob.manager.onIncomingNotification = { notifications += 1 }
 
-    let first = try owner.manager.sendGroupMessage("Lunch?", in: group, replyToMessageID: nil)
+    let first = try owner.manager.sendGroupMessage(
+      "Lunch?", in: group, replyToMessageID: nil, linkPreview: nil)
     XCTAssertEqual(
       bob.manager.consumeGroupRelayMessage(try relayCiphertext(first), requestID: "g-1"),
       .accepted)
@@ -40,7 +41,8 @@ extension MLSRelayIntegrationTests {
     bob.manager.dismissBanner()
     bob.manager.mute(chat, for: .oneWeek)
     bob.manager.presenter.setAppActive(false)
-    let second = try owner.manager.sendGroupMessage("Anyone?", in: group, replyToMessageID: nil)
+    let second = try owner.manager.sendGroupMessage(
+      "Anyone?", in: group, replyToMessageID: nil, linkPreview: nil)
     XCTAssertEqual(
       bob.manager.consumeGroupRelayMessage(try relayCiphertext(second), requestID: "g-2"),
       .accepted)

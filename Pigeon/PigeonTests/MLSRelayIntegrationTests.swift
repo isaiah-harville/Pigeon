@@ -104,7 +104,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
 
     let group = try XCTUnwrap(owner.manager.groups.first)
     let sent = try owner.manager.sendGroupMessage(
-      "Hello over MLS relay", in: group, replyToMessageID: nil)
+      "Hello over MLS relay", in: group, replyToMessageID: nil, linkPreview: nil)
     let encrypted = try XCTUnwrap(sent.outbound.first { $0.kind == .groupMessage })
     guard case .append(let append) = try encrypted.relayAction() else {
       return XCTFail("Expected relay append")

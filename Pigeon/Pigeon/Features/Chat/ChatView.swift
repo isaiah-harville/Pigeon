@@ -14,6 +14,7 @@ struct ChatView: View {
   @State private var newName = ""
   @State private var replyTarget: ChatMessage?
   @State private var isAtBottom = true
+  @State private var linkPreview = LinkPreviewDraft.live()
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "chat-bottom"
@@ -107,11 +108,13 @@ struct ChatView: View {
   private var composer: some View {
     ChatComposer(
       draft: $draft, replyTarget: $replyTarget, focus: $composerFocused,
+      linkPreview: linkPreview,
       enabled: session.canSendMessage(to: contact),
       disabledMessage: contact.requestState == .outgoing
         ? "You sent an introduction. You can send more after they accept." : nil
-    ) { text, reply in
-      session.send(text, replySnippet: reply?.replySnippetText, to: contact)
+    ) { text, reply, preview in
+      session.send(
+        text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
     }
   }
 

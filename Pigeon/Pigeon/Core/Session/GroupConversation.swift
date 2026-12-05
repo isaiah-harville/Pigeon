@@ -29,6 +29,7 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   var date = Date()
   var delivery: GroupDeliverySummary?
   var reactions: [Data: String] = [:]
+  var linkPreview: PigeonLinkPreview?
 }
 
 enum GroupChatContent: Equatable, Codable {

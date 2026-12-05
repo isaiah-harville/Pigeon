@@ -33,7 +33,7 @@ extension SessionManager {
         PigeonDirectMessage(
           text: message.text,
           senderTimestampMilliseconds: Int64(message.date.timeIntervalSince1970 * 1_000),
-          replySnippet: message.replySnippet))
+          replySnippet: message.replySnippet, linkPreview: message.linkPreview))
     }
     do {
       try sendDirectCoreApplication(body, id: message.id, to: contact)
@@ -202,6 +202,7 @@ extension SessionManager {
       var message = ChatMessage(mine: false, text: value.text)
       message.id = id
       message.replySnippet = value.replySnippet.map(Self.clampSnippet)
+      message.linkPreview = value.linkPreview?.cleanedForDisplay
       let sentAt = Date(timeIntervalSince1970: Double(value.senderTimestampMilliseconds) / 1_000)
       message.sentAt = min(sentAt, message.date)
       guard record(message, for: contact.id) else { throw PlatformError.Unavailable }
