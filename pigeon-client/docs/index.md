@@ -10,8 +10,8 @@ Pick the entry point that matches your app:
 
 | Your app | Use | Guide |
 | --- | --- | --- |
-| Rust: a service, a desktop app, a CLI | the `pigeon-client` crate | [Rust quickstart](rust.md) |
-| Swift: iOS 26 or macOS 26, Apple silicon | the `PigeonClientSDK` Swift package | [Swift quickstart](swift.md) |
+| Rust, such as a service, a desktop app, or a CLI | The `pigeon-client` crate | [Rust quickstart](rust.md) |
+| Swift, on iOS 26 or macOS 26 with Apple silicon | The `PigeonClientSDK` Swift package | [Swift quickstart](swift.md) |
 
 Both guides send a message between two users through a relay. Read the
 [event contract](events.md) and [trust levels](trust.md) before you build
@@ -26,10 +26,11 @@ The client owns everything between the messaging core and your app:
 
 - The identity, the encrypted sessions, and the contact list, sealed in a vault
   directory with a passphrase.
-- Delivery: deposits, receipts, retries, and acknowledgements on the user's
-  relays, each group's relay, and invite inboxes.
-- The event stream: each incoming message, receipt, and group change becomes an
-  event that your app records and then acknowledges.
+- Delivery. The client deposits outgoing items, sends receipts, retries, and
+  acknowledges what it received, on the user's relays, each group's relay, and
+  invite inboxes.
+- The event stream. Each incoming message, receipt, and group change becomes
+  an event that your app records and then acknowledges.
 
 Your app owns:
 
@@ -39,7 +40,7 @@ Your app owns:
   platform keychain.
 - **The storage directory.** One client opens a directory at a time. A second
   open of the same directory fails with `Busy`.
-- **Relay URLs.** Run your own relay ([Host a Relay](../host-a-relay.md)) or use
+- **Relay URLs.** Run your own relay ([Host a relay](../host-a-relay.md)) or use
   one you trust to stay up. A relay sees ciphertext and mailbox addresses only.
 - **Contact exchange.** Show the user's card as a QR code or a link, or vouch
   for contacts from your own account system ([trust levels](trust.md)).

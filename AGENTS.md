@@ -121,7 +121,7 @@ App `Core/`:
   (messaging, delivery, contacts, message requests, groups and the group relay,
   relay moves, the mailbox spool, reactions, and `+UI.swift` UI passthroughs).
   `LockedInbox` buffers what arrives on a cold locked launch.
-- `Core/Groups/` — `GroupInviteLink` (invite link encoding).
+- `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).
 - `Core/Transport/` — `Transport` protocol, `CompositeTransport` (mesh + relay),
@@ -223,12 +223,13 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   must be deliberate and obvious.
 - **Delivery to a locked device is a product requirement.** Messages must keep
   arriving while the screen is locked, and whatever the app does with them must
-  still be durable. It is always on: no setting turns it off, and the root
-  seed's Keychain item is always `AfterFirstUnlockThisDeviceOnly` so the locked
-  paths can sign the relay's mailbox challenge
+  still be durable. Receiving while locked is always on, and no setting turns
+  it off. The root seed's Keychain item is always
+  `AfterFirstUnlockThisDeviceOnly`, so the locked paths can sign the relay's
+  mailbox challenge
   ([ADR 0010](docs/adr/0010-receiving-while-locked-is-always-on.md)). MLS
-  signing, group-capability, and recovery keys stay `whenUnlocked`. The cases
-  below must all keep working:
+  signing, group-capability, and recovery keys stay `whenUnlocked`. Each case
+  below must keep working:
   - *Running, screen locks.* The vault DEK is already in memory, so Pigeon
     decrypts, records, and **persists** normally. Anything on that path — file
     protection classes, Keychain accessibility, background task assumptions —
@@ -335,9 +336,9 @@ It needs cargo and uv, not Xcode, and takes seconds once built.
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link.
 The Rust suite is a
-release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
+release gate, not a PR check. `.github/workflows/e2e.yml` runs it before the
 relay image or the SDK package is published, and on pull requests that change
-the harness. Run it after changing `pigeon-client`, the relay's
+`pigeon-e2e` or its scripts. Run it after changing `pigeon-client`, the relay's
 mailbox, or relay TLS.
 
 `scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with

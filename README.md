@@ -8,7 +8,7 @@ are not. Every transport carries the same end-to-end ciphertext, so no
 transport, relay, or mesh hop can read a message.
 
 The project is pre-release and has not been independently audited.
-[How Pigeon Works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
+[How Pigeon works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
 trust, opening a chat, message keys, groups, and every transport.
 
 ## Clients
@@ -17,7 +17,7 @@ trust, opening a chat, message keys, groups, and every transport.
   and relays, group chats over relays, and delivery while the phone is locked.
 - **Terminal client** (`pigeon-cli/`): direct messages over relays from macOS,
   Linux, or Windows, interoperable with the app. See the
-  [Terminal Client guide](docs/terminal-client.md).
+  [terminal client guide](docs/terminal-client.md).
 - **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`): 1:1 chats,
   groups, and invite links over relays, for a Rust or Swift app. It is not
   published yet. See [Embed Pigeon in your app](docs/pigeon-client/index.md).
@@ -37,12 +37,12 @@ The transports run at the same time and carry the same ciphertext:
   internet connection.
 - **Local Wi-Fi.** Same-network delivery over Multipeer Connectivity, also
   with no server.
-- **Relay.** Delivery to peers on other networks, such as cellular. A
-  self-hostable mailbox forwards ciphertext addressed by a hash of a public key. It cannot
-  read messages, but it sees connection metadata such as who connects and when.
-  Relays are on by default and can be turned off. The
-  [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff, and [Host a Relay](docs/host-a-relay.md) shows how to
-  run one.
+- **Relay.** Delivery to peers on other networks, such as cellular. A mailbox
+  you can host yourself forwards ciphertext addressed by a hash of a public key.
+  It cannot read messages, but it sees connection metadata such as who connects
+  and when. Relays are on by default and can be turned off. The
+  [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff, and
+  [Host a relay](docs/host-a-relay.md) shows how to run one.
 
 ## Repository layout
 
@@ -82,17 +82,16 @@ scripts/verify-protocols.sh   # ProVerif models of Pigeon's protocol steps (need
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for review expectations, local tooling,
-and the project policy for LLM/agent-assisted work.
+and the project policy for work assisted by LLMs and agents.
 
 ## Security status
 
 This code is not audited and must not be treated as production-secure yet.
-Every asymmetric primitive is post-quantum: 1:1 and group chats both use MLS
+Every asymmetric primitive is post-quantum. 1:1 and group chats both use MLS
 through OpenMLS on suite `0x0051` (ML-KEM-768, ML-DSA-65, AES-256-GCM). The
 suite's code points are still provisional, and the Rust ML-DSA-65 crate is not
-audited. Pigeon's identity binding, wire formats, transports,
-persistence, and UI safety flows are project code that still needs independent
-review.
+audited. Pigeon's identity binding, wire formats, transports, persistence, and
+UI safety flows are project code that still needs independent review.
 
 [formal/](formal/README.md) holds ProVerif models of first contact, relay
 mailbox ownership, Welcome drops, and the group relay's capability check. They

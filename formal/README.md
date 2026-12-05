@@ -1,14 +1,19 @@
 # Formal models of Pigeon's own protocol layers
 
-MLS itself has published security analyses. The protocol steps Pigeon adds on
-top of MLS have none: opening a 1:1 chat from a QR card, proving ownership of a
-relay mailbox, fetching a group Welcome from a relay, and a group relay's
-capability check across a capability replacement. This directory holds
-[ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of those
-steps. ProVerif checks each security property against an attacker who controls
-the network, for any number of users and sessions. In the first three models
-the attacker also runs every relay; the group capability model checks an
-honest relay against a removed member.
+MLS itself has published security analyses. The protocol steps that Pigeon
+adds to MLS have none. This directory holds
+[ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of four of
+those steps:
+
+- Opening a 1:1 chat from a QR card.
+- Proving ownership of a relay mailbox.
+- Fetching a group Welcome from a relay.
+- A group relay's capability check across a capability replacement.
+
+ProVerif checks each security property against an attacker who controls the
+network, for any number of users and sessions. In the first three models, the
+attacker also runs every relay. The group capability model checks an honest
+relay against a removed member.
 
 A pass means the property holds in the model. It does not mean the Rust or
 Swift code is correct, or that ML-KEM-768 and ML-DSA-65 are secure. The model is
@@ -24,8 +29,9 @@ scripts/verify-protocols.sh --no-mutants  # skip the broken variants
 ```
 
 The first run builds ProVerif 2.05 from its source tarball, pinned by SHA-256,
-into `~/.cache/pigeon-tools`. That build needs OCaml: `brew install ocaml` on
-macOS, or `sudo apt-get install ocaml` on Debian and Ubuntu. Later runs take a
+into `~/.cache/pigeon-tools`. That build needs OCaml. Install it with
+`brew install ocaml` on macOS, or `sudo apt-get install ocaml` on Debian and
+Ubuntu. Later runs take a
 few seconds. ProVerif logs, with attack traces, go to
 `target/verify-protocols/`. CI runs the same command in the `Formal` workflow.
 
@@ -65,9 +71,9 @@ Code: `pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
 `pigeon-core/src/identity/mls.rs` (`MlsIdentityBinding`, `binding_message`).
 
 The model also lets every honest member answer relay mailbox challenges with
-the same root key. That is how the property catches a mailbox challenge that
-loses its domain string: a relay could then get Alice's root key to sign an MLS
-identity binding for a leaf key the relay holds.
+the same root key. So the first-contact properties catch a mailbox challenge
+that loses its domain string. Without that string, a relay could get Alice's root key to sign
+an MLS identity binding for a leaf key that the relay holds.
 
 When both sides send KeyPackages before either chat exists, the side with the
 higher member id sends its outstanding KeyPackage again
@@ -75,9 +81,9 @@ higher member id sends its outstanding KeyPackage again
 fresh KeyPackage for an expired one is another run of the adder, so the model
 covers the resend without a step of its own.
 
-A card update carries relay URLs. Those are unauthenticated delivery hints, as
-are the relay URLs a KeyPackage carries, and the model leaves them out: the
-attacker controls delivery anyway. Honest members send only their own card, so
+A card update carries relay URLs. They are unauthenticated delivery hints, as
+are the relay URLs that a KeyPackage carries. The model leaves them out,
+because the attacker controls delivery anyway. Honest members send only their own card, so
 the model checks the receive side against a dishonest peer.
 
 ### Relay mailbox ownership (`mailbox_ownership.pv`)
@@ -112,8 +118,8 @@ Code: `pigeon-core/src/client/transaction/group_welcome.rs`
 Each MLS commit is followed by an admin's capability replacement. A capability
 the replacement removed can still authenticate, but only to read the
 coordinator log ([ADR 0009](../docs/adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md)).
-The model runs one group through one replacement: one member keeps its key
-under a new capability id, and the attacker holds the key of a member the
+The model runs one group through one replacement. One member keeps its key
+under a new capability id. The attacker holds the key of a member that the
 replacement removed. Sessions opened before the replacement keep sending
 requests after it.
 
@@ -157,94 +163,107 @@ nothing, so CI runs these on every change too.
 | `rights-fixed-at-authentication` | the relay serves message requests to any authenticated session, including one answered `replaced` | replaced capabilities |
 | `group-challenge-not-taken` | `answer` leaves the pending challenge in place, so an answer can be replayed | group capability authentication |
 
+
 ## Findings
 
-1. **The mailbox challenge does not name the relay** (known, documented in
-   [SECURITY_MODEL.md §6.1](../docs/SECURITY_MODEL.md)). ProVerif finds the
-   attack on `challenge-answer-names-the-relay`. Steps: Mallory runs relay M and
-   opens a subscription to Alice's address on honest relay R. R sends Mallory a
-   nonce. Alice connects to M, and M sends her R's nonce as its own challenge.
-   Alice signs `pigeon/mailbox-challenge/v1 || nonce` and returns it to M.
-   Mallory forwards the answer to R, and R grants Mallory Alice's mailbox on R.
-   Mallory can read and acknowledge Alice's ciphertext there. The content stays
-   end-to-end encrypted, and acknowledging it deletes it from R.
-2. **The Swift clients signed a nonce of any length** (fixed).
+1. **The mailbox challenge does not name the relay.** This gap is known and
+   documented in [SECURITY_MODEL.md §6.1](../docs/SECURITY_MODEL.md). ProVerif
+   finds this attack on `challenge-answer-names-the-relay`:
+   1. Mallory runs relay M and opens a subscription to Alice's address on
+      honest relay R. R sends Mallory a nonce.
+   2. Alice connects to M, and M sends her R's nonce as its own challenge.
+   3. Alice signs `pigeon/mailbox-challenge/v1 || nonce` and returns it to M.
+   4. Mallory forwards the answer to R, and R grants Mallory Alice's mailbox
+      on R.
+
+   Mallory can then read and acknowledge Alice's ciphertext on R. The content
+   stays end-to-end encrypted, and acknowledging it deletes it from R.
+2. **The Swift clients signed a nonce of any length.** This is fixed.
    `Pigeon/Pigeon/Core/Transport/RelayTransport.swift` and
    `Pigeon/PigeonNotificationService/MailboxDrainer.swift` passed the relay's
    decoded bytes to `MailboxProtocol.challengeTranscript` without checking that
-   they were 32 bytes, while the Rust core and the terminal client take a
-   `[u8; 32]`. So in the app, the domain string was the only thing that
-   separated a mailbox answer from every other root-key signature. The
-   `no-mailbox-challenge-domain` variant shows what it guards: a malicious
-   relay sends `binding_message(Alice's root, Mallory's leaf key)` as the
-   nonce, Alice signs it, and Mallory uses that signature to issue KeyPackages
-   as Alice. Bob then opens a chat with "Alice" that Mallory controls. The
-   domain string kept this from being exploitable. `challengeTranscript` now
-   takes a `MailboxChallengeNonce`, which only holds 32 bytes, and every app
-   path answers through `MailboxProtocol.answer`, which closes the connection
-   without signing when the nonce is any other length. The defense is two
-   checks: the domain string and the nonce length. The model is unchanged: it
-   still shows what the domain string alone guards.
-3. **Some checks are redundant in the model.** Removing any one of these leaves
-   every property proved: the adder's named-peer check in `join`, the
-   credential checks in `MlsLeafBinding::from_leaf`, and the KeyPackage
-   reference match in `stage_receive_welcome`. The adder's named-peer check and
-   OpenMLS's own-leaf check each suffice. Removing both breaks adder
-   authentication. These are defense in depth, not weaknesses.
+   they were 32 bytes. The Rust core and the terminal client take a `[u8; 32]`.
+   So in the app, only the domain string separated a mailbox answer from every
+   other root-key signature. The `no-mailbox-challenge-domain` variant shows
+   what the domain string guards. A malicious relay sends
+   `binding_message(Alice's root, Mallory's leaf key)` as the nonce, and Alice
+   signs it. Mallory uses that signature to issue KeyPackages as Alice, and Bob
+   then opens a chat with "Alice" that Mallory controls. The domain string kept
+   this attack from working. `challengeTranscript` now takes a
+   `MailboxChallengeNonce`, which holds only 32 bytes. Every app path answers
+   through `MailboxProtocol.answer`, which closes the connection without
+   signing when the nonce has any other length. So two checks defend the
+   answer, the domain string and the nonce length. The model is unchanged. It
+   still shows what the domain string guards by itself.
+3. **Some checks are redundant in the model.** Removing any one of these checks
+   leaves every property proved:
+   - The adder's named-peer check in `join`.
+   - The credential checks in `MlsLeafBinding::from_leaf`.
+   - The KeyPackage reference match in `stage_receive_welcome`.
+
+   The adder's named-peer check and OpenMLS's own-leaf check are each enough.
+   Removing both breaks adder authentication. These checks are defense in
+   depth, not weaknesses.
 
 ## Assumptions
 
 - **Symbolic cryptography.** ML-DSA-65 is an unforgeable signature (EUF-CMA)
-  whose signatures reveal their message. ML-KEM-768 is an IND-CCA KEM: only the
-  decapsulation key opens a ciphertext. AES-256-GCM, SHA-256, SHA-384, and the
-  MLS key schedule are ideal one-way functions. Each domain-separated message
-  is its own constructor, which requires the prefix-free domain strings the
-  script checks.
+  whose signatures reveal their message. ML-KEM-768 is an IND-CCA KEM, so only
+  the decapsulation key opens a ciphertext. AES-256-GCM, SHA-256, SHA-384, and
+  the MLS key schedule are ideal one-way functions. Each domain-separated
+  message is its own constructor. That needs the domain strings to be
+  prefix-free, which the script checks.
 - **MLS is abstracted.** A KeyPackage is signed by its leaf key. A Welcome
-  encapsulates the group secret to the KeyPackage's init key and carries a
-  GroupInfo signed by the creator's leaf. The ratchet tree, key schedule,
-  secret tree, and generation-based replay protection are not modeled.
+  encapsulates the group secret to the KeyPackage's init key, and it carries a
+  GroupInfo signed by the creator's leaf. The model leaves out the ratchet
+  tree, the key schedule, the secret tree, and the replay protection based on
+  generations.
 - **The issue-time rule is a restriction.** `restriction` in `first_contact.pv`
-  says a card owner accepts each (peer, issue time) at most once. The code is
-  stricter: it also refuses older times. Every trace the code allows is in the
-  model, so a proof still covers the code.
+  says that a card owner accepts each pair of peer and issue time at most once.
+  The code is stricter, because it also refuses older times. Every trace that
+  the code allows is in the model, so a proof still covers the code.
 - **The notice channel is given.** `welcome_drop.pv` sends the locator notice
-  under a key only the admin and member share, standing for their 1:1 chat,
-  which `first_contact.pv` proves. Invite joiners receive the notice sealed to
-  their reply inbox (HPKE) and signed by the invite mailbox key. That path is
-  not modeled separately.
+  under a key that only the admin and the member share. The key stands for
+  their 1:1 chat, which `first_contact.pv` proves. A member who joins by invite
+  gets the notice sealed to their reply inbox (HPKE) and signed by the invite
+  mailbox key. The model does not cover that path separately.
 - **The Welcome-drop attacker is generous.** The model lets the relay build a
-  Welcome to the member's KeyPackage for a group of its own. The real
+  Welcome to the member's KeyPackage for a group of the relay's own. The real
   `GroupEngine::join_welcome` also checks the group policy, which the model
-  leaves out. The proof holds against this stronger attacker. Whether the
-  policy check alone would stop a substituted Welcome is not checked.
+  leaves out. The proof holds against this stronger attacker. The models do
+  not check whether the policy check by itself would stop a substituted
+  Welcome.
 
 ## What is not covered
 
-- MLS itself. Its analyses include Bhargavan, Beurdouche, and Naldurg, "Formal
-  Models and Verified Protocols for Group Messaging" (Inria, 2019); Alwen,
-  Coretti, Dodis, and Tselekounis, "Security Analysis and Improvements for the
-  IETF MLS Standard for Group Messaging" (CRYPTO 2020); Brzuska, Cornelissen,
-  and Kohbrok, "Security Analysis of the MLS Key Derivation" (IEEE S&P 2022);
-  and Wallez, Protzenko, Beurdouche, and Bhargavan, "TreeSync: Authenticated
-  Group Management for Messaging Layer Security" (USENIX Security 2023).
-- The primitives and their implementations: OpenMLS, RustCrypto `ml-dsa`,
-  CryptoKit, and the code in this repository. The models are compared with the
-  code by hand.
-- Compromise: no key is ever leaked, so forward secrecy and post-compromise
-  security are not checked.
+- MLS itself. These are some of its published analyses:
+  - Bhargavan, Beurdouche, and Naldurg, "Formal Models and Verified Protocols
+    for Group Messaging" (Inria, 2019).
+  - Alwen, Coretti, Dodis, and Tselekounis, "Security Analysis and
+    Improvements for the IETF MLS Standard for Group Messaging" (CRYPTO 2020).
+  - Brzuska, Cornelissen, and Kohbrok, "Security Analysis of the MLS Key
+    Derivation" (IEEE S&P 2022).
+  - Wallez, Protzenko, Beurdouche, and Bhargavan, "TreeSync: Authenticated
+    Group Management for Messaging Layer Security" (USENIX Security 2023).
+- The primitives and their implementations, which are OpenMLS, RustCrypto
+  `ml-dsa`, CryptoKit, and the code in this repository. A person compares the
+  models with the code by hand.
+- Compromise. No key ever leaks in the models, so they do not check forward
+  secrecy or post-compromise security.
 - Privacy and metadata, such as what a relay learns from a KeyPackage.
 - The crossing-KeyPackage rule (which side creates the chat), the 50-request
   cap, the card inside a message request, blocking, contact removal, and the
-  1,024-entry removed-peer list. The model keeps every issue-time floor
-  forever, so it says nothing about a KeyPackage replayed after its peer has
+  1,024-entry list of removed peers. The model keeps every issue-time floor
+  forever. So it says nothing about a KeyPackage replayed after its peer has
   left that list.
-- What a card update changes. The model checks only which member id it may
-  name, not the relay URLs it installs or its `issued_at_ms` ordering.
-- Group capabilities: the replaced-capability time and generation bounds, more
-  than one replacement, registration, dissolution, and the push scope. The
-  group challenge transcript does not name the relay; the model has one honest
-  relay, so it does not check whether another relay could forward a member's
-  answer, as `challenge-answer-names-the-relay` shows for mailboxes.
-- Invite mailboxes (HPKE requests and replies), identity move, group policy,
-  the coordinator's ordering, recovery, and push.
+- What a card update changes. The model checks only which member id the update
+  may name. It does not check the relay URLs that the update installs or its
+  `issued_at_ms` ordering.
+- Some parts of group capabilities. These are the time and generation bounds
+  on a replaced capability, more than one replacement, registration,
+  dissolution, and the push scope. The group challenge transcript does not
+  name the relay either. The model has one honest relay, so it does not check
+  whether another relay could forward a member's answer, as
+  `challenge-answer-names-the-relay` shows for mailboxes.
+- Invite mailboxes (HPKE requests and replies), the identity move, the group
+  policy, the coordinator's ordering, recovery, and push.

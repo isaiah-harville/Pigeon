@@ -1,7 +1,7 @@
-# Contributing to the App
+# Contributing to the app
 
-Read the root contributor guide first, then use `Pigeon/CONTRIBUTING.md` for
-app-specific expectations.
+Read the root contributor guide, `CONTRIBUTING.md`, first. Then read
+`Pigeon/CONTRIBUTING.md` for the rules that apply only to the app.
 
 ## Checks
 

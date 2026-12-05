@@ -94,7 +94,7 @@ Every throwing call throws `MessagingError`:
 | `.Storage(message)` | A vault read or write failed, so the change did not persist. |
 | `.Unknown(message)` | No such contact, group, invite, request, or event. |
 | `.Invalid(message)` | A malformed card, link, URL, name, or attestation. |
-| `.Refused(message)` | Not allowed now: a group role, a change still in progress, or a full request inbox. |
+| `.Refused(message)` | Not allowed now, because of a group role, a change still in progress, or a full request inbox. |
 | `.Relay(message)` | A relay setting or connection problem. |
 | `.Core(message)` | The messaging core refused the operation. |
 

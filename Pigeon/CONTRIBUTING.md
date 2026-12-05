@@ -1,24 +1,26 @@
-# Contributing to the App
+# Contributing to the app
 
 Read the root [CONTRIBUTING.md](../CONTRIBUTING.md) first.
 
-App changes should preserve the separation between UI, session orchestration,
-transport, storage, and reusable package code.
+Keep UI, session orchestration, transport, storage, and reusable package code
+separate.
 
 ## Checks
+
+Run these from the repository root:
 
 ```sh
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 swiftlint lint --strict
-swift-format lint --recursive --parallel --strict Pigeon
+git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
 ```
 
 ## App-specific expectations
 
-- Do not weaken Keychain accessibility to make background behavior easier.
-- Do not imply a contact is verified before the safety-number flow supports that
-  claim.
-- Keep relay UI honest: relays cannot read content, but they can observe
+- Don't weaken Keychain accessibility to make background behavior easier.
+- Don't show a contact as verified until the safety-number flow has verified
+  it.
+- Keep the relay UI honest. Relays can't read content, but they can see
   connection metadata.
-- Keep contact-card, relay, storage, and session behavior reflected in docs when
-  those formats or flows change.
+- Update the docs when the contact card, relay, storage, or session formats or
+  flows change.
