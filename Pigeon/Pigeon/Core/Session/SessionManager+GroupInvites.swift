@@ -126,6 +126,9 @@ extension SessionManager {
     groupInviteRelay.reconfigure(subscriptions: subscriptions, outbound: outbound)
   }
 
+  /// The core accepts or durably rejects the envelope, or has applied this
+  /// request before (a crash between its commit and the relay ack); any of
+  /// those lets the relay delete it. A local failure keeps it for redelivery.
   private func consumeGroupInviteEnvelope(
     address: Data, ciphertext: Data, requestID: String
   ) -> Bool {
@@ -146,10 +149,10 @@ extension SessionManager {
             replyAddress: address, ciphertext: ciphertext,
             nowMilliseconds: Self.milliseconds(.now)))
       }
-      let output = try executeCore(
+      try executeCore(
         PigeonCoreCommand(
           id: Self.coreCommandID("group-invite-envelope", requestID), body: command))
-      return output.inviteEnvelopeOutcome != .unspecified
+      return true
     } catch {
       return false
     }
