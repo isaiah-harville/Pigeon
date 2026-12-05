@@ -68,6 +68,8 @@ final class SessionManager {
   var groupConversations: [Data: GroupConversation] = [:]
   var coreSnapshotGeneration: UInt64 = 0
   var meshedPairwiseOutboundIDs: Set<String> = []
+  @ObservationIgnored var mediaStore: MediaStore?
+  let attachmentTransfers = AttachmentTransfers()
   @ObservationIgnored var groupAcknowledgementFlushes: [Data: Task<Void, Never>] = [:]
   var typingIndicators: [ConversationID: TypingIndicators] = [:]
   @ObservationIgnored var typingIndicatorExpiries: [ConversationID: Task<Void, Never>] = [:]
@@ -150,16 +152,20 @@ final class SessionManager {
       mesh.setConnectivityEnabled(false)
       groupInviteRelay.disconnect()
     }
+    mediaStore = store.mediaStore()
     let loaded = try loadCore(store)
     let coreClient = loaded.client
     let coreSnapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(coreSnapshot)
     restoreLoadedState(loaded.state)
     applyCoreSnapshot(coreSnapshot)
+    failInterruptedUploads()
     if resumeMove { return }
     try refreshGroupInvites()
     try registerPairwiseContacts()
     guard persist() else { throw SessionPersistenceError.unreadableStore }
+    pruneMedia()
+    Self.clearViewingCopies()
     guard purgeExpiredIncomingRequests(now: Date()) else {
       throw SessionPersistenceError.unreadableStore
     }

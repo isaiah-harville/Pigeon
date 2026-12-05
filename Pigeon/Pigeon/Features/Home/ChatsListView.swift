@@ -307,7 +307,8 @@ struct GroupRow: View {
     guard let latest else { return "MLS encrypted · \(group.memberIdentities.count) members" }
     switch latest.content {
     case .message(let text, _):
-      return (latest.mine ? "You: " : "") + session.groupMessageText(latest, text: text)
+      return (latest.mine ? "You: " : "")
+        + session.groupMessageText(latest, text: text.isEmpty ? latest.attachments.summary : text)
     case .deleted: return "You deleted this message"
     case .deletedForEveryone: return ChatMessage.deletedForEveryoneText
     case .status: return "Group membership updated"

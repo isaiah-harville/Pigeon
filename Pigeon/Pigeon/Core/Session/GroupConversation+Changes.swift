@@ -34,6 +34,7 @@ extension GroupConversation {
     messages[index].edits = nil
     messages[index].reactions = [:]
     messages[index].linkPreview = nil
+    messages[index].attachments = []
     return true
   }
 

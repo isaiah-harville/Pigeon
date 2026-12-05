@@ -91,6 +91,21 @@ final class ConversationStore {
     mutate(messageID: messageID, contactID: contactID) { $0.transport = channel }
   }
 
+  func message(id: UUID, for contactID: Data) -> ChatMessage? {
+    conversations[contactID]?.first { $0.id == id }
+  }
+
+  func editAttachments(
+    messageID: UUID, contactID: Data, _ edit: (inout [MessageAttachment]) -> Void
+  ) {
+    mutate(messageID: messageID, contactID: contactID) { edit(&$0.attachments) }
+  }
+
+  /// Every attachment id a conversation still names.
+  var attachmentIDs: Set<String> {
+    Set(conversations.values.joined().flatMap { $0.attachments.map(\.id) })
+  }
+
   func setReaction(_ emoji: String?, personal: Bool, messageID: UUID, contactID: Data) {
     mutate(messageID: messageID, contactID: contactID) { message in
       guard !message.deletedForEveryone else { return }

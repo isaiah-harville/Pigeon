@@ -29,11 +29,13 @@ extension SessionManager {
     case .relayRecommendation:
       body = .relayRecommendation(urls: message.relayRecommendationURLs)
     case nil:
+      guard let attachments = try? message.attachments.pointers() else { return false }
       body = .message(
         PigeonDirectMessage(
           text: message.text,
           senderTimestampMilliseconds: Int64(message.date.timeIntervalSince1970 * 1_000),
-          replySnippet: message.replySnippet, linkPreview: message.linkPreview))
+          replySnippet: message.replySnippet, linkPreview: message.linkPreview,
+          attachments: attachments))
     }
     do {
       try sendDirectCoreApplication(body, id: message.id, to: contact)
@@ -215,6 +217,7 @@ extension SessionManager {
       message.id = id
       message.replySnippet = value.replySnippet.map(Self.clampSnippet)
       message.linkPreview = value.linkPreview?.cleanedForDisplay
+      message.attachments = value.attachments.map(MessageAttachment.init(received:))
       let sentAt = Date(timeIntervalSince1970: Double(value.senderTimestampMilliseconds) / 1_000)
       message.sentAt = min(sentAt, message.date)
       guard record(message, for: contact.id) else { throw PlatformError.Unavailable }
@@ -222,7 +225,9 @@ extension SessionManager {
       announceIncoming(
         .direct(contact.id),
         title: contact.requestState == .incoming ? "Message Request" : contact.displayName,
-        body: contact.requestState == .incoming ? "New message request" : message.text)
+        body: contact.requestState == .incoming
+          ? "New message request"
+          : (message.text.isEmpty ? message.attachments.summary : message.text))
     }
   }
 

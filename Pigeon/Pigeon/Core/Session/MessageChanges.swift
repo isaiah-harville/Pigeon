@@ -62,7 +62,8 @@ extension ChatMessage {
 
   /// The line the chat list shows for this message.
   var listPreview: String {
-    deletedForEveryone ? Self.deletedForEveryoneText : (mine ? "You: " : "") + text
+    if deletedForEveryone { return Self.deletedForEveryoneText }
+    return (mine ? "You: " : "") + (text.isEmpty ? attachments.summary : text)
   }
 
   mutating func applyEdit(_ newText: String, at date: Date) {
@@ -81,5 +82,6 @@ extension ChatMessage {
     linkPreview = nil
     personalReaction = nil
     otherReactions = []
+    attachments = []
   }
 }

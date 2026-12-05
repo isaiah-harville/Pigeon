@@ -31,7 +31,7 @@ extension SessionManager {
     bluetoothChatIDs.remove(id)
     contacts.removeAll { $0.id == id }
     conversationSettings.remove(.direct(id))
-    persist()
+    if persist() { pruneMedia() }
     refreshRelay()
   }
 }

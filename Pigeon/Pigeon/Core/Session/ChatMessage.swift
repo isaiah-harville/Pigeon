@@ -50,6 +50,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   var deletedForEveryone = false
   /// When the other side last reported it displayed this message.
   var readAt: Date?
+  var attachments: [MessageAttachment] = []
 
   var pending: Bool {
     guard let delivery else { return false }
@@ -80,6 +81,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     case id, mine, text, date, sentAt, delivery, pending, system, transport
     case personalReaction, otherReactions, replySnippet, event, transientOutbox
     case relayRecommendationURLs, linkPreview, edits, deletedForEveryone, readAt
+    case attachments
   }
 
   init(from decoder: Decoder) throws {
@@ -103,6 +105,8 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     edits = try? container.decode(MessageEditHistory.self, forKey: .edits)
     deletedForEveryone = (try? container.decode(Bool.self, forKey: .deletedForEveryone)) ?? false
     readAt = try? container.decode(Date.self, forKey: .readAt)
+    attachments =
+      try container.decodeIfPresent([MessageAttachment].self, forKey: .attachments) ?? []
   }
 
   func encode(to encoder: Encoder) throws {
@@ -127,6 +131,9 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     try container.encodeIfPresent(edits, forKey: .edits)
     if deletedForEveryone { try container.encode(true, forKey: .deletedForEveryone) }
     try container.encodeIfPresent(readAt, forKey: .readAt)
+    if !attachments.isEmpty {
+      try container.encode(attachments, forKey: .attachments)
+    }
   }
 
   private static func decodeDelivery(

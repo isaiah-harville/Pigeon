@@ -62,6 +62,6 @@ extension SessionManager {
     guard var conversation = groupConversations[groupID] else { return }
     conversation.clearHistory(through: Date())
     groupConversations[groupID] = conversation
-    persist()
+    if persist() { pruneMedia() }
   }
 }

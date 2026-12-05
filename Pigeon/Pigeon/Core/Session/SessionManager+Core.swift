@@ -16,12 +16,6 @@ extension SessionManager {
   }
 
   static let maximumGroupMembers = 128
-  static let maximumGroupMessageBytes = 64 * 1024
-
-  enum GroupMessagingError: Error, Equatable {
-    case invalidMessage
-    case inactiveGroup
-  }
 
   @discardableResult
   func createGroup(
@@ -60,34 +54,6 @@ extension SessionManager {
             relayURL: relayURL.absoluteString,
             meshEnabled: false,
             coordinatorPublicKey: coordinatorKey))))
-  }
-
-  @discardableResult
-  func sendGroupMessage(
-    _ text: String,
-    in group: PigeonGroupState,
-    replyToMessageID: String?,
-    linkPreview: PigeonLinkPreview?
-  ) throws -> PigeonCoreOutput {
-    let body = Data(text.utf8)
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-      !body.isEmpty, body.count <= Self.maximumGroupMessageBytes
-    else { throw GroupMessagingError.invalidMessage }
-    guard !group.dissolved, group.memberIdentities.contains(myID) else {
-      throw GroupMessagingError.inactiveGroup
-    }
-    stopTyping(in: .group(group.groupID))
-    let commandID = "send-group-message:\(UUID().uuidString.lowercased())"
-    return try executeCore(
-      PigeonCoreCommand(
-        id: commandID,
-        body: .sendGroupMessage(
-          PigeonSendGroupMessage(
-            groupID: group.groupID,
-            messageID: commandID,
-            body: body,
-            senderTimestampMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000),
-            replyToMessageID: replyToMessageID, linkPreview: linkPreview))))
   }
 
   @discardableResult

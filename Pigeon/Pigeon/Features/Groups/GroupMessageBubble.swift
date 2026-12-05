@@ -13,6 +13,7 @@ struct GroupMessageBubble: View {
   let onDeleteForEveryone: () -> Void
   let onDelete: () -> Void
   @Binding var editsExpanded: Bool
+  let onOpen: (MessageAttachment) -> Void
   /// Nil when this user cannot send to the group.
   var onReact: ((String) -> Void)?
 
@@ -28,7 +29,7 @@ struct GroupMessageBubble: View {
       }
       HStack {
         if entry.mine { Spacer(minLength: 48) }
-        bubble
+        content
         if !entry.mine { Spacer(minLength: 48) }
       }
       let reactions = session.reactionsFromUnblockedMembers(entry.reactions)
@@ -53,6 +54,23 @@ struct GroupMessageBubble: View {
       Text(Self.deliveryLabel(delivery))
         .font(.caption2)
         .foregroundStyle(delivery.state == .failed ? .red : .secondary)
+    }
+  }
+
+  private var content: some View {
+    VStack(alignment: entry.mine ? .trailing : .leading, spacing: 4) {
+      if !entry.attachments.isEmpty {
+        MessageAttachmentsView(
+          attachments: entry.attachments,
+          location: .group(groupID: groupID, entryID: entry.id), mine: entry.mine,
+          onOpen: onOpen
+        ) {
+          session.retryGroupAttachmentUpload(entryID: entry.id, groupID: groupID)
+        }
+      }
+      if entry.attachments.isEmpty || !text.isEmpty || replyToMessageID != nil {
+        bubble
+      }
     }
   }
 
