@@ -12,6 +12,7 @@ pub const GROUP_PROTOCOL_VERSION: u32 = 9;
 pub const GROUP_REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v2";
 pub const GROUP_CHALLENGE_DOMAIN: &[u8] = b"pigeon.relay.group.challenge.v2";
 pub const GROUP_ADMISSION_DOMAIN: &[u8] = b"pigeon.relay.group.admission.v1";
+pub const BLOB_PUT_DOMAIN: &[u8] = b"pigeon/blob-put/v1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct CapabilityWire {
@@ -285,6 +286,39 @@ pub fn challenge_transcript(capability: &GroupCapability, nonce: &[u8; 32]) -> V
     transcript.extend_from_slice(&capability.capability_id);
     transcript.extend_from_slice(nonce);
     transcript
+}
+
+/// What an appending capability signs to store an attachment blob for its
+/// group (blob protocol 1, `put_group`): ML-DSA-65, empty context, as every
+/// relay transcript, over
+/// `"pigeon/blob-put/v1" || coordination_id (32) || capability_id (32) ||
+/// locator (32) || u32be(readers)`.
+/// No nonce: the locator names the blob's bytes, so a replay can only store
+/// the same blob again.
+pub fn blob_put_transcript(
+    capability: &GroupCapability,
+    locator: &[u8; 32],
+    readers: u32,
+) -> Vec<u8> {
+    let mut transcript = Vec::with_capacity(BLOB_PUT_DOMAIN.len() + 100);
+    transcript.extend_from_slice(BLOB_PUT_DOMAIN);
+    transcript.extend_from_slice(&capability.coordination_id);
+    transcript.extend_from_slice(&capability.capability_id);
+    transcript.extend_from_slice(locator);
+    transcript.extend_from_slice(&readers.to_be_bytes());
+    transcript
+}
+
+pub fn verify_blob_put(
+    capability: &GroupCapability,
+    locator: &[u8; 32],
+    readers: u32,
+    signature: &Signature,
+) -> bool {
+    capability.public_key.verify(
+        &blob_put_transcript(capability, locator, readers),
+        signature,
+    )
 }
 
 pub fn decode_capability(

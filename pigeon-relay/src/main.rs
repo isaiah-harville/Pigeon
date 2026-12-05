@@ -9,6 +9,7 @@
 //! not federate with one another and never log addresses or content.
 
 mod app;
+mod blob;
 mod clock;
 mod config;
 mod coordinator;

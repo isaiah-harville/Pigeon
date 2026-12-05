@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::app::{self, AppState};
 use crate::config::RelayConfig;
 
+mod blob;
 mod budget;
 mod group;
 mod mailbox;
@@ -99,7 +100,15 @@ impl Socket {
         announced: usize,
         payload: &[u8],
     ) -> std::io::Result<()> {
-        let mut frame = vec![0x81];
+        self.write_frame(0x81, announced, payload)
+    }
+
+    pub(super) fn try_send_binary(&mut self, payload: &[u8]) -> std::io::Result<()> {
+        self.write_frame(0x82, payload.len(), payload)
+    }
+
+    fn write_frame(&mut self, head: u8, announced: usize, payload: &[u8]) -> std::io::Result<()> {
+        let mut frame = vec![head];
         match announced {
             0..=125 => frame.push(0x80 | announced as u8),
             126..=65535 => {
@@ -142,9 +151,20 @@ impl Socket {
     }
 
     pub(super) fn receive(&mut self) -> Value {
+        let (opcode, body) = self.read_frame();
+        assert_eq!(opcode, 1, "expected a text frame");
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    pub(super) fn receive_binary(&mut self) -> Vec<u8> {
+        let (opcode, body) = self.read_frame();
+        assert_eq!(opcode, 2, "expected a binary frame");
+        body
+    }
+
+    fn read_frame(&mut self) -> (u8, Vec<u8>) {
         let mut head = [0; 2];
         self.0.read_exact(&mut head).unwrap();
-        assert_eq!(head[0] & 0x0f, 1, "expected a text frame");
         let size = match head[1] & 0x7f {
             126 => {
                 let mut bytes = [0; 2];
@@ -160,7 +180,7 @@ impl Socket {
         };
         let mut body = vec![0; size];
         self.0.read_exact(&mut body).unwrap();
-        serde_json::from_slice(&body).unwrap()
+        (head[0] & 0x0f, body)
     }
 
     pub(super) fn expect_no_frame(&mut self) {

@@ -16,7 +16,7 @@ use crate::push::{ApnsGateway, PushRegistry};
 use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
-use crate::{coordinator, group, invite, mailbox, welcome};
+use crate::{blob, coordinator, group, invite, mailbox, welcome};
 
 pub const SUBSCRIBER_CHANNEL_CAPACITY: usize = 256;
 
@@ -28,6 +28,7 @@ pub struct AppState {
     pub(crate) invite: invite::Service,
     pub(crate) coordinator: coordinator::Service,
     pub(crate) welcome: welcome::Service,
+    pub(crate) blobs: blob::Service,
     pub(crate) push: Arc<PushRegistry>,
     pub(crate) connection_ids: Arc<AtomicU64>,
     pub(crate) sockets: SocketLimits,
@@ -65,6 +66,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
             now(),
         )?,
         welcome: welcome::Service::open(&config.state_dir, config.welcome, now())?,
+        blobs: blob::Service::open(&config.state_dir, config.blob, now())?,
         push: Arc::new(PushRegistry::new(gateway, config.apns_min_interval)),
         // Envelope and connection ids share this counter; start past every
         // persisted envelope id so a restart never reuses one.
@@ -87,6 +89,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/ws", get(mailbox::connection::ws_handler))
         .route("/group/ws", get(group::connection::ws_handler))
+        .route("/blob/ws", get(blob::connection::ws_handler))
         .with_state(state)
 }
 
@@ -102,6 +105,7 @@ pub async fn expiry_loop(state: AppState) {
         state.invite.expire(current_time);
         state.coordinator.expire(current_time);
         state.welcome.expire(current_time);
+        state.blobs.expire(current_time);
     }
 }
 
@@ -182,6 +186,12 @@ mod tests {
                 max_group_bytes: 1024,
                 max_total_bytes: 1024,
             },
+            blob: blob::Config {
+                ttl_secs: 60,
+                max_scope_bytes: 1024,
+                max_blobs_per_scope: 8,
+                max_total_bytes: 1024,
+            },
             apns: None,
             apns_min_interval: Duration::from_secs(30),
             coordinator_signing_seed: Some([7; 32]),
@@ -216,12 +226,18 @@ mod tests {
             .await
             .unwrap();
         let group = app
+            .clone()
             .oneshot(Request::get("/group/ws").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let blob = app
+            .oneshot(Request::get("/blob/ws").body(Body::empty()).unwrap())
             .await
             .unwrap();
 
         assert_eq!(health.status(), StatusCode::OK);
         assert_ne!(mailbox.status(), StatusCode::NOT_FOUND);
         assert_ne!(group.status(), StatusCode::NOT_FOUND);
+        assert_ne!(blob.status(), StatusCode::NOT_FOUND);
     }
 }
