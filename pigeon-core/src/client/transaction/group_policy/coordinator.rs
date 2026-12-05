@@ -259,7 +259,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     local_only: false,
                 },
             });
-        } else if engine.policy().members().contains(&local_identity) {
+        } else if engine.policy().members().contains(&local_identity)
+            && !engine.policy().dissolved()
+        {
             let capability_public_key = engine
                 .policy()
                 .member_capability_key(local_identity)

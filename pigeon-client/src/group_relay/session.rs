@@ -22,7 +22,7 @@ use super::wire::{self, ClientFrame, ServerFrame, PROTOCOL_VERSION};
 use super::{Reconciled, Shared};
 use crate::client::Disposition;
 use crate::relay::{
-    back_off, heartbeat, host, open, ping, Socket, Update, HANDSHAKE_TIMEOUT, INITIAL_BACKOFF,
+    back_off, heartbeat, host, open, ping, Socket, HANDSHAKE_TIMEOUT, INITIAL_BACKOFF,
 };
 
 /// Why a session ended without failing.
@@ -165,7 +165,6 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
             }
             connection.applied(last);
             if last.is_some() {
-                let _ = shared.updates.send(Update::EventsReady);
                 shared.core_changed();
             }
             Ok(())
@@ -207,7 +206,6 @@ pub(super) fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> 
         .group_item_delivered(&effect.id)
         .map_err(|error| format!("the core did not record a delivered group item: {error}"))?;
     shared.core_changed();
-    let _ = shared.updates.send(Update::EventsReady);
     Ok(())
 }
 

@@ -2,8 +2,8 @@ mod common;
 
 use common::fixtures::{create_anchored_group, create_group_with_dave};
 use common::{
-    apply_candidate, coordinator_candidate, coordinator_submission, event, outbound, receipt_hash,
-    sequence_submission, snapshot,
+    apply_candidate, coordinator_candidate, coordinator_submission, dissolve, event, outbound,
+    receipt_hash, sequence_submission, snapshot,
 };
 use pigeon_core::{ClientCommand, GroupMutationCandidate, wire_proto};
 
@@ -152,6 +152,31 @@ fn non_admin_policy_event_waits_for_replacement_relay_authentication() {
         wire_proto::GroupPolicyChangeKind::NameChanged as i32
     );
     assert_eq!(change.name, "Renamed");
+}
+
+#[test]
+fn a_member_learns_of_a_dissolution_without_a_relay_capability_to_confirm() {
+    let group = create_group_with_dave();
+    let mut owner = group.owner;
+    let mut dave = group.dave;
+
+    let staged = owner
+        .execute(dissolve("dissolve".into(), group.group_id))
+        .unwrap();
+    let canonical = sequence_submission(&staged, 3, group.receipt_head, group.coordination_id);
+    apply_candidate(&mut owner, "owner-merges-dissolution", canonical.clone());
+    let observed = apply_candidate(&mut dave, "dave-observes-dissolution", canonical);
+
+    assert!(snapshot(&dave).groups[0].dissolved);
+    assert_eq!(observed.events.len(), 1);
+    let wire_proto::app_event::Body::GroupPolicyChanged(change) = event(&observed, 0).body.unwrap()
+    else {
+        panic!("expected the dissolution event");
+    };
+    assert_eq!(
+        change.kind,
+        wire_proto::GroupPolicyChangeKind::Dissolved as i32
+    );
 }
 
 #[test]

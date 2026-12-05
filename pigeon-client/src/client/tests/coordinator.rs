@@ -13,11 +13,11 @@ pub(super) const GROUP_RELAY: &str = "wss://groups.relay.example/ws";
 
 /// The relay coordinator: its key and the head of the receipt chain it has
 /// signed so far.
-pub(super) struct Coordinator {
-    pub(super) key: SigningKeypair,
-    pub(super) coordination_id: [u8; 32],
-    pub(super) sequence: u64,
-    pub(super) head: [u8; 32],
+pub(crate) struct Coordinator {
+    pub(crate) key: SigningKeypair,
+    pub(crate) coordination_id: [u8; 32],
+    pub(crate) sequence: u64,
+    pub(crate) head: [u8; 32],
 }
 
 impl Coordinator {
@@ -94,8 +94,25 @@ pub(super) fn submission(client: &Client) -> (String, proto::GroupCoordinatorSub
     (item.item_id, submission)
 }
 
-pub(super) fn group(client: &Client) -> proto::GroupState {
+pub(crate) fn group(client: &Client) -> proto::GroupState {
     client.snapshot().unwrap().groups.remove(0)
+}
+
+/// Orders `peers[submitter]`'s pending submission next and applies it on
+/// every peer, as the relay coordinator and each peer's connection would.
+pub(crate) fn order(
+    coordinator: &mut Coordinator,
+    peers: &mut [&mut Client],
+    submitter: usize,
+    label: &str,
+) {
+    let (item, submitted) = submission(peers[submitter]);
+    let receipt = coordinator.order(&submitted);
+    for peer in peers.iter_mut() {
+        peer.apply_coordinator_candidate(&receipt, submitted.candidate.clone(), label)
+            .unwrap();
+    }
+    peers[submitter].forget_outbound(&item).unwrap();
 }
 
 pub(super) fn pending_item(
@@ -144,7 +161,7 @@ fn exchange(owner: &mut Client, members: &mut [&mut Client]) {
 /// `owner` creates a group of itself and `members`, each a paired contact,
 /// with `coordinator` as its relay coordinator, and carries the Welcome drop
 /// to each member as the relay would. Returns the group and coordination ids.
-pub(super) fn create_group(
+pub(crate) fn create_group(
     owner: &mut Client,
     members: &mut [&mut Client],
     coordinator: &SigningKeypair,
@@ -224,18 +241,6 @@ fn two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer() 
         coordination_id,
         sequence: 0,
         head: [0; 32],
-    };
-    let order = |coordinator: &mut Coordinator,
-                 peers: &mut [&mut Client; 3],
-                 submitter: usize,
-                 label: &str| {
-        let (item, submitted) = submission(peers[submitter]);
-        let receipt = coordinator.order(&submitted);
-        for peer in peers.iter_mut() {
-            peer.apply_coordinator_candidate(&receipt, submitted.candidate.clone(), label)
-                .unwrap();
-        }
-        peers[submitter].forget_outbound(&item).unwrap();
     };
     let group_id = hex::encode(group_id);
     let mut peers = [&mut alice, &mut bob, &mut carol];

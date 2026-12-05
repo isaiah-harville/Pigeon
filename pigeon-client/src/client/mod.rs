@@ -20,7 +20,7 @@ mod receive;
 mod relays;
 mod send;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod trust;
 
 use std::collections::HashSet;
