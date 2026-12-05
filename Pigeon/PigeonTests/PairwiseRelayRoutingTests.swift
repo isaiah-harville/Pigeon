@@ -71,6 +71,66 @@ final class PairwiseRelayRoutingTests: XCTestCase {
     XCTAssertEqual(deposits, [secondRelay: [effect("hello")]])
   }
 
+  func testCardRelaysReplaceACoreRelayNoTransportServes() {
+    for unusable in ["", "https://first.relay.example/ws", "wss://"] {
+      let deposits = PairwiseRelayTransport.deposits(
+        for: snapshot(
+          items: [item("hello", relayURL: unusable)], contacts: [opened(alice, mailbox: mailbox)]),
+        cardRelays: relays([alice: [secondRelay]]))
+
+      XCTAssertEqual(deposits, [secondRelay: [effect("hello")]], unusable)
+    }
+  }
+
+  func testAChatOpenerWithAnUnusableCoreRelayGoesToTheCardRelays() throws {
+    let opener = PigeonCoreOutboundItem(
+      id: "key-package", kind: .pairwise, relayURL: "https://first.relay.example/ws",
+      destination: mailbox, payload: try keyPackagePayload())
+    let deposits = PairwiseRelayTransport.deposits(
+      for: snapshot(items: [opener], contacts: [unopened(carol, mailbox: mailbox)]),
+      cardRelays: relays([carol: [coreRelay, secondRelay]]))
+
+    XCTAssertEqual(Set(deposits.keys), [coreRelay, secondRelay])
+  }
+
+  func testAnUnusableCoreRelayAndNoCardRelaysReachNoRelay() {
+    let deposits = PairwiseRelayTransport.deposits(
+      for: snapshot(
+        items: [item("hello", relayURL: "https://first.relay.example/ws")],
+        contacts: [opened(alice, mailbox: mailbox)]),
+      cardRelays: relays([:]))
+
+    XCTAssertTrue(deposits.isEmpty)
+  }
+
+  func testACardListingARelayTwiceGetsOneDepositThere() {
+    let deposits = PairwiseRelayTransport.deposits(
+      for: snapshot(items: [item("hello")], contacts: [opened(alice, mailbox: mailbox)]),
+      cardRelays: relays([alice: [secondRelay, coreRelay, secondRelay]]))
+
+    XCTAssertEqual(deposits, [secondRelay: [effect("hello")], coreRelay: [effect("hello")]])
+  }
+
+  func testEachRelayKeepsTheCoreQueueOrderAndSkipsMalformedItems() {
+    let group = PigeonCoreOutboundItem(
+      id: "group", kind: .groupMessage, relayURL: coreRelay.absoluteString,
+      destination: mailbox, payload: Data([1]))
+    let empty = PigeonCoreOutboundItem(
+      id: "empty", kind: .pairwise, relayURL: coreRelay.absoluteString,
+      destination: mailbox, payload: Data())
+    let short = PigeonCoreOutboundItem(
+      id: "short", kind: .pairwise, relayURL: coreRelay.absoluteString,
+      destination: Data(repeating: 7, count: 31), payload: Data([1]))
+    let deposits = PairwiseRelayTransport.deposits(
+      for: snapshot(
+        items: [item("b"), group, empty, short, item("a")],
+        contacts: [opened(alice, mailbox: mailbox)]),
+      cardRelays: relays([alice: [coreRelay, secondRelay]]))
+
+    XCTAssertEqual(deposits[coreRelay]?.map(\.id), ["b", "a"])
+    XCTAssertEqual(deposits[secondRelay]?.map(\.id), ["b", "a"])
+  }
+
   func testALateReceiptFromASecondRelayForAStoredItemIsSettled() {
     let now = ContinuousClock.now
     var first = PairwiseRelayDeliveryQueue()
@@ -98,10 +158,24 @@ final class PairwiseRelayRoutingTests: XCTestCase {
       checkpointGeneration: 1, groups: [], pendingOutbound: items, pairwiseContacts: contacts)
   }
 
-  private func item(_ id: String) -> PigeonCoreOutboundItem {
+  private func item(_ id: String, relayURL: String? = nil) -> PigeonCoreOutboundItem {
     PigeonCoreOutboundItem(
-      id: id, kind: .pairwise, relayURL: coreRelay.absoluteString, destination: mailbox,
-      payload: Data([1]))
+      id: id, kind: .pairwise, relayURL: relayURL ?? coreRelay.absoluteString,
+      destination: mailbox, payload: Data([1]))
+  }
+
+  private func keyPackagePayload() throws -> Data {
+    let peer = try makeCorePeer(seedByte: 61)
+    let alice = try makeCorePeer(seedByte: 62)
+    let keyPackage = try XCTUnwrap(
+      alice.client.execute(
+        PigeonCoreCommand(
+          id: "alice-adds-peer",
+          body: .registerPairwiseContact(
+            PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
+      ).outbound.first)
+    XCTAssertTrue(routesAsChatOpener(keyPackage))
+    return keyPackage.payload
   }
 
   private func effect(_ id: String) -> PairwiseRelayEffect {

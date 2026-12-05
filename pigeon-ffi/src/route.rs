@@ -63,9 +63,8 @@ pub enum OutboundRoute {
 /// Mirrors [`pigeon_client::route::PairwiseLinks`].
 #[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum RoutedPairwiseLinks {
-    Relay { relay_url: String },
-    RelayAndNearbyIfReachable { relay_url: String },
-    NearbyIfReachable,
+    Relay { relay_url: Option<String> },
+    RelayAndNearbyIfReachable { relay_url: Option<String> },
     NearbyOnly,
 }
 
@@ -185,20 +184,25 @@ pub fn pairwise_failure_disposition(error: PigeonError) -> InboundDisposition {
     }
 }
 
+impl From<PairwiseLinks> for RoutedPairwiseLinks {
+    fn from(links: PairwiseLinks) -> Self {
+        match links {
+            PairwiseLinks::Relay { relay_url } => Self::Relay { relay_url },
+            PairwiseLinks::RelayAndNearbyIfReachable { relay_url } => {
+                Self::RelayAndNearbyIfReachable { relay_url }
+            }
+            PairwiseLinks::NearbyOnly => Self::NearbyOnly,
+        }
+    }
+}
+
 impl From<Action> for OutboundRoute {
     fn from(action: Action) -> Self {
         match action {
             Action::Pairwise(pairwise) => Self::Pairwise {
                 recipient: pairwise.recipient.to_vec(),
                 payload: pairwise.payload,
-                links: match pairwise.links {
-                    PairwiseLinks::Relay { relay_url } => RoutedPairwiseLinks::Relay { relay_url },
-                    PairwiseLinks::RelayAndNearbyIfReachable { relay_url } => {
-                        RoutedPairwiseLinks::RelayAndNearbyIfReachable { relay_url }
-                    }
-                    PairwiseLinks::NearbyIfReachable => RoutedPairwiseLinks::NearbyIfReachable,
-                    PairwiseLinks::NearbyOnly => RoutedPairwiseLinks::NearbyOnly,
-                },
+                links: pairwise.links.into(),
             },
             Action::GroupAppend {
                 coordination_id,

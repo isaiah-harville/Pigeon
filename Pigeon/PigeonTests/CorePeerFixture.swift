@@ -118,3 +118,11 @@ extension SessionManager {
     return contact
   }
 }
+
+/// Whether `pigeon_client::route` sends `item` over nearby links when the
+/// recipient is reached there: true for a KeyPackage or Welcome.
+func routesAsChatOpener(_ item: PigeonCoreOutboundItem) -> Bool {
+  let links = PigeonCoreOutboundItem.pairwiseDeliveries([item]).first?.links
+  guard case .relayAndNearbyIfReachable = links else { return false }
+  return true
+}

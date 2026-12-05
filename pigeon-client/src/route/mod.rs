@@ -6,19 +6,21 @@
 //!
 //! [`route`] turns one outbound item into the delivery [`Action`] a transport
 //! performs, or says why no transport serves it ([`Unroutable`]). An
-//! unroutable item stays pending in the core. [`inbound`] and
+//! unroutable item stays pending in the core. [`pairwise_deliveries`] picks
+//! the relays for every 1:1 item in a snapshot. [`inbound`] and
 //! [`failure_disposition`] decide whether a relay copy of an inbound frame may
-//! be deleted. The iOS app calls [`route`] and [`failure_disposition`] through
-//! `pigeon-ffi`.
+//! be deleted. The iOS app calls these through `pigeon-ffi`.
 
 mod group;
 mod inbound;
 mod outbound;
+mod pairwise;
 #[cfg(test)]
 mod tests;
 
 pub use inbound::{failure_disposition, inbound, InboundPairwise};
 pub use outbound::route;
+pub use pairwise::{pairwise_deliveries, PairwiseContact, PairwiseDelivery};
 
 use pigeon_core::wire_proto as proto;
 
@@ -84,31 +86,20 @@ pub struct Pairwise {
 
 /// Which links carry a 1:1 envelope. The relay and nearby legs are
 /// independent: a KeyPackage or Welcome opens the chat, so it also goes over
-/// nearby links when the host reaches the recipient there, even when its relay
-/// URL is unusable.
+/// nearby links when the host reaches the recipient there.
+///
+/// `relay_url` is the relay the core chose, or `None` when no 1:1 transport
+/// serves it. Either way the relays on the recipient's latest card take its
+/// place ([`pairwise_deliveries`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PairwiseLinks {
     /// The relay mailbox only.
-    Relay { relay_url: String },
+    Relay { relay_url: Option<String> },
     /// The relay mailbox, plus nearby links when the host reaches the
     /// recipient there.
-    RelayAndNearbyIfReachable { relay_url: String },
-    /// Nearby links when the host reaches the recipient there; no relay.
-    NearbyIfReachable,
+    RelayAndNearbyIfReachable { relay_url: Option<String> },
     /// Nearby links only: the core marked the item local-only.
     NearbyOnly,
-}
-
-impl PairwiseLinks {
-    /// The relay to deposit on, if this item uses one.
-    pub fn relay_url(&self) -> Option<&str> {
-        match self {
-            Self::Relay { relay_url } | Self::RelayAndNearbyIfReachable { relay_url } => {
-                Some(relay_url)
-            }
-            Self::NearbyIfReachable | Self::NearbyOnly => None,
-        }
-    }
 }
 
 /// Why no transport serves an outbound item.

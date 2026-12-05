@@ -2,9 +2,9 @@ import Foundation
 import PigeonFFI
 
 enum PairwiseMeshBridge {
-  /// Wraps local-only chat effects for the mesh. The core addresses a
-  /// KeyPackage or Welcome to the relay, so one also goes over the mesh when
-  /// `opensChatLocally` says its destination mailbox is reached locally.
+  /// Wraps the 1:1 items `pigeon_client::route` sends over nearby links:
+  /// local-only items, and a KeyPackage or Welcome whose destination mailbox
+  /// `opensChatLocally` says is reached locally.
   static func outboundEnvelopes(
     items: [PigeonCoreOutboundItem],
     sender: Data,
@@ -13,17 +13,18 @@ enum PairwiseMeshBridge {
   ) -> [SessionEnvelope] {
     sentItemIDs.formIntersection(Set(items.map(\.id)))
     var envelopes: [SessionEnvelope] = []
-    for item in items
-    where item.kind == .pairwise
-      && (item.localOnly || (item.opensPairwiseChat && opensChatLocally(item.destination)))
-      && !sentItemIDs.contains(item.id)
-      && !item.payload.isEmpty
-    {
+    for delivery in PigeonCoreOutboundItem.pairwiseDeliveries(items)
+    where !sentItemIDs.contains(delivery.id) {
+      switch delivery.links {
+      case .nearbyOnly: break
+      case .relayAndNearbyIfReachable where opensChatLocally(delivery.recipient): break
+      case .relay, .relayAndNearbyIfReachable: continue
+      }
       envelopes.append(
         SessionEnvelope(
-          type: .pairwise, sender: sender, recipient: item.destination,
-          payload: item.payload))
-      sentItemIDs.insert(item.id)
+          type: .pairwise, sender: sender, recipient: delivery.recipient,
+          payload: delivery.payload))
+      sentItemIDs.insert(delivery.id)
     }
     return envelopes
   }

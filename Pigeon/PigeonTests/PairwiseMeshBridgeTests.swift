@@ -52,7 +52,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
             PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
       ).outbound.first)
     XCTAssertFalse(keyPackage.localOnly, "the core addresses a KeyPackage to the relay")
-    XCTAssertTrue(keyPackage.opensPairwiseChat)
+    XCTAssertTrue(routesAsChatOpener(keyPackage))
     var sentItemIDs: Set<String> = []
 
     let overRelay = PairwiseMeshBridge.outboundEnvelopes(
@@ -64,6 +64,39 @@ final class PairwiseMeshBridgeTests: XCTestCase {
 
     XCTAssertTrue(overRelay.isEmpty)
     XCTAssertEqual(overMesh.map(\.recipient), [peer.card.mailboxAddress])
+  }
+
+  func testAChatOpenerWithAnUnusableRelayStillGoesOverTheMesh() throws {
+    let peer = try makeCorePeer(seedByte: 53)
+    let alice = try makeCorePeer(seedByte: 54)
+    let keyPackage = try XCTUnwrap(
+      alice.client.execute(
+        PigeonCoreCommand(
+          id: "alice-adds-peer",
+          body: .registerPairwiseContact(
+            PigeonRegisterPairwiseContact(
+              contactCard: peer.card.card.encoded, relayURL: "https://relay.example/ws")))
+      ).outbound.first)
+    var sentItemIDs: Set<String> = []
+
+    let envelopes = PairwiseMeshBridge.outboundEnvelopes(
+      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      opensChatLocally: { _ in true })
+
+    XCTAssertEqual(envelopes.map(\.recipient), [peer.card.mailboxAddress])
+  }
+
+  func testALocalOnlyItemWithoutAPayloadIsNotMeshed() {
+    let empty = PigeonCoreOutboundItem(
+      id: "empty", kind: .pairwise, relayURL: "", destination: Data(repeating: 2, count: 32),
+      payload: Data(), localOnly: true)
+    var sentItemIDs: Set<String> = []
+
+    let envelopes = PairwiseMeshBridge.outboundEnvelopes(
+      items: [empty], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      opensChatLocally: { _ in true })
+
+    XCTAssertTrue(envelopes.isEmpty)
   }
 
   private func item(

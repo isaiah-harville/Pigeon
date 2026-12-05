@@ -98,3 +98,75 @@ fn a_second_relays_receipt_after_the_sent_event_was_acknowledged_is_ignored() {
     alice.deposit_confirmed(&id);
     assert_eq!(alice.next_event().unwrap(), None);
 }
+
+/// Registers Bob in Alice's core with a relay URL the core accepts but no
+/// 1:1 transport serves, as a message request naming an `https://` relay
+/// does.
+fn register_with_unusable_relay(alice: &mut Client, bob: &Client) {
+    alice
+        .execute_proto(
+            format!("register-unusable-relay:{}", new_uuid()),
+            wire_proto::client_command::Body::RegisterPairwiseContact(
+                wire_proto::RegisterPairwiseContact {
+                    contact_card: bob.card().unwrap(),
+                    relay_url: "https://b.relay.example/ws".into(),
+                    relationship: wire_proto::PairwiseRelationship::Contact as i32,
+                    own_relay_urls: alice.directory.relays.clone(),
+                },
+            ),
+        )
+        .unwrap();
+}
+
+fn relays_by_item(client: &Client) -> Vec<(String, String)> {
+    client
+        .pending_deposits()
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.item_id, d.relay_url))
+        .collect()
+}
+
+#[test]
+fn a_message_whose_core_relay_is_unusable_goes_to_the_card_relays() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    register_with_unusable_relay(&mut alice, &bob);
+
+    let id = alice
+        .send_text(&alice.resolve("Bob").unwrap(), "still arrives")
+        .unwrap();
+    assert_eq!(
+        relays_by_item(&alice),
+        [(id, "wss://b.relay.example/ws".to_owned())]
+    );
+    let deposit = &alice.pending_deposits().unwrap()[0];
+    assert_eq!(
+        bob.receive(&decode(deposit)).disposition(),
+        Disposition::Consumed
+    );
+    assert!(drain(&mut bob)
+        .iter()
+        .any(|body| matches!(body, EventBody::Message { text, .. } if text == "still arrives")));
+}
+
+#[test]
+fn a_first_keypackage_whose_core_relay_is_unusable_goes_to_the_card_relays() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let bob = two_relay_client(b_dir.path(), "Bob");
+    register_with_unusable_relay(&mut alice, &bob);
+    assert!(
+        relays_by_item(&alice).is_empty(),
+        "no card relays yet, and the core's relay is unusable"
+    );
+
+    alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    let relays: Vec<_> = relays_by_item(&alice)
+        .into_iter()
+        .map(|(_, url)| url)
+        .collect();
+    assert_eq!(relays, [ONE, TWO]);
+}

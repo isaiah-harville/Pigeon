@@ -4,6 +4,7 @@
 mod group;
 mod inbound;
 mod outbound;
+mod pairwise;
 
 use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
 use prost::Message;

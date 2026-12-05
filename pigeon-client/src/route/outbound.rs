@@ -77,11 +77,10 @@ fn pairwise(item: &proto::OutboundItem) -> Result<Pairwise, Unroutable> {
         PairwiseLinks::NearbyOnly
     } else {
         let relay_url = card::is_valid_relay_url(&item.relay_url).then(|| item.relay_url.clone());
-        match (relay_url, opens_chat(&payload)) {
-            (Some(relay_url), false) => PairwiseLinks::Relay { relay_url },
-            (Some(relay_url), true) => PairwiseLinks::RelayAndNearbyIfReachable { relay_url },
-            (None, true) => PairwiseLinks::NearbyIfReachable,
-            (None, false) => return Err(Unroutable::RelayUrl),
+        if opens_chat(&payload) {
+            PairwiseLinks::RelayAndNearbyIfReachable { relay_url }
+        } else {
+            PairwiseLinks::Relay { relay_url }
         }
     };
     Ok(Pairwise {
