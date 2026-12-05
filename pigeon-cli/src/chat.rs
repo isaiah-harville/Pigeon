@@ -4,10 +4,12 @@
 //! The interactive chat loop.
 
 use std::io::{IsTerminal, Write};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+use pigeon_client::attachment::Attachments;
 use pigeon_client::card;
 use pigeon_client::client::Client;
 use pigeon_client::directory::{Contact, Relationship};
@@ -15,7 +17,10 @@ use pigeon_client::relay::{self, Hub, Update};
 use pigeon_client::tls::ClientConfig;
 
 use crate::connect::{flush_outbox, start_session};
-use crate::display::{badge, format_entry, print_contacts, print_event, print_status};
+use crate::display::{
+    badge, format_attachment, format_history, print_contacts, print_event, print_status,
+};
+use crate::files::{save_attachment, send_file};
 use crate::history::{History, HistoryEntry};
 use crate::Result;
 
@@ -25,6 +30,7 @@ struct Session {
     client: Arc<Mutex<Client>>,
     history: History,
     hub: Hub,
+    attachments: Attachments,
 }
 
 pub async fn interactive(
@@ -36,6 +42,7 @@ pub async fn interactive(
     let (hub, mut updates) = start_session(&client, tls);
     hub.start(true);
     let mut session = Session {
+        attachments: Attachments::new(client.clone(), tls.clone()),
         client,
         history,
         hub,
@@ -71,7 +78,7 @@ pub async fn interactive(
             }
             line = lines.next_line() => {
                 let Some(line) = line? else { break };
-                match handle_line(&mut session, &mut current, line.trim()) {
+                match handle_line(&mut session, &mut current, line.trim()).await {
                     Ok(true) => break,
                     Ok(false) => {}
                     Err(error) => println!("  ! {error}"),
@@ -85,15 +92,20 @@ pub async fn interactive(
         println!("Delivering {pending} queued item(s) before exit…");
         flush_outbox(&session.hub).await?;
     }
-    session.history.drain(&session.client, |_| {})
+    session.history.drain(&session.client, |_, _| {})
 }
 
 /// Returns `true` to quit.
-fn handle_line(session: &mut Session, current: &mut Option<Contact>, line: &str) -> Result<bool> {
+async fn handle_line(
+    session: &mut Session,
+    current: &mut Option<Contact>,
+    line: &str,
+) -> Result<bool> {
     let Session {
         client,
         history,
         hub,
+        attachments,
     } = session;
     if line.is_empty() {
         return Ok(false);
@@ -193,6 +205,38 @@ fn handle_line(session: &mut Session, current: &mut Option<Contact>, line: &str)
                 hub.pending_count()
             );
         }
+        "file" => {
+            let open = current.as_ref().ok_or("open a chat first")?;
+            if rest.is_empty() {
+                return Err("usage: /file <path>".into());
+            }
+            let contact = client.lock().unwrap().resolve(&open.member_id)?;
+            if contact.relationship != Relationship::Contact {
+                return Err("files can be sent once you are both contacts".into());
+            }
+            let (id, attachment) =
+                send_file(attachments, client, &contact, Path::new(rest)).await?;
+            println!("{}", format_attachment(&attachment, None));
+            println!("  Sent as is: metadata inside the file, such as location or author, was not removed.");
+            history.record(
+                &contact.member_id,
+                HistoryEntry::message(id, true, String::new()).with_attachments(vec![attachment]),
+            )?;
+            hub.kick();
+        }
+        "save" => {
+            let contact = current.clone().ok_or("open a chat first")?;
+            let (number, dir) = rest.split_once(' ').unwrap_or((rest, "."));
+            let number = number
+                .parse::<usize>()
+                .map_err(|_| "usage: /save <n> [dir], with n from the [n] under a message")?;
+            let attachment = history
+                .received_attachment(&contact.member_id, number)
+                .ok_or_else(|| format!("{} sent no attachment [{number}]", contact.name))?
+                .clone();
+            let path = save_attachment(attachments, &attachment, Path::new(dir.trim())).await?;
+            println!("  Saved {}", path.display());
+        }
         other => println!("  Unknown command /{other}. Type /help."),
     }
     Ok(false)
@@ -206,9 +250,8 @@ fn open_chat(session: &Session, contact: &Contact) {
         .resolve(&contact.member_id)
         .unwrap_or_else(|_| contact.clone());
     println!("── {} {}", current.name, badge(&current));
-    let history = session.history.of(&current.member_id);
-    for entry in &history[history.len().saturating_sub(20)..] {
-        println!("{}", format_entry(&current, entry));
+    for line in format_history(&current, &session.history, 20) {
+        println!("{line}");
     }
     match current.relationship {
         Relationship::IncomingRequest => {
@@ -232,6 +275,10 @@ fn print_help() {
   /safety [name]      show the safety number to compare in person
   /verify <name>      mark a contact verified after comparing
   /rename <new name>  rename the open contact
+  /file <path>        send a file as is (up to 100 MiB; metadata is not removed)
+  /save <n> [dir]     save received attachment [n] of this chat into dir
+                      (default: the current directory); [n] counts from 1
+                      in the order attachments arrived
   /history            reprint the open conversation
   /status             relay connection status
   /quit               leave (queued messages are kept)"

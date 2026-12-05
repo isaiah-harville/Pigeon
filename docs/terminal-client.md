@@ -143,6 +143,31 @@ Your own messages show `✓` when the relay has stored them, and `✓✓` when t
 recipient's device has confirmed delivery. A message with no mark is still
 queued in your vault. It goes out the next time a relay is reachable.
 
+### Files
+
+`/file <path>` sends a file of up to 100 MiB to the open conversation. It goes
+as it is, under its own name, with a type taken from its extension. Pigeon
+does not remove metadata inside the file, such as a photo's location. The file
+is encrypted on your machine and stored on one of the contact's relays, which
+never sees its contents or name. You can send files only to a contact who has
+accepted your request.
+
+Received files are listed under their message with a number:
+
+```text
+  bob: here are the photos
+    [1] beach.jpg (image/jpeg, 2.4 MiB)
+```
+
+Numbers count from 1 in the order files arrived in that conversation.
+`/save 1` downloads file `[1]`, checks it, and writes it to the directory you
+started `pigeon` in. `/save 1 /home/ada/Downloads` writes it to another
+directory. The chat does not expand `~`. Pigeon keeps only the file name,
+never a path from the sender, and never replaces an existing file: a second
+`beach.jpg` is saved as `beach (1).jpg`. A relay keeps
+a file for 30 days by default and lets it be downloaded three times. After
+that, `/save` says the file is no longer available.
+
 ### One-off commands
 
 Use these in scripts, or to send a quick message without the interactive
