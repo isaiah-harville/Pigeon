@@ -277,6 +277,7 @@ swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across
 bash pigeon-ffi/build-xcframework.sh --sdk             # the messaging SDK's XCFramework
 swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live test skipped)
 scripts/e2e.sh --swift                                 # the SDK from Swift against a real relay
+scripts/measure-sdk-size.sh                            # bytes each XCFramework adds to a linked iOS app
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
 cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, client, relay hub (Rust)
