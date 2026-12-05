@@ -149,9 +149,12 @@ pub struct Directory {
     /// Relays this user stopped advertising that may still hold mail.
     #[serde(default)]
     pub dropped: Vec<DroppedRelay>,
-    /// The relays changed and contacts have not all been sent the new card.
+    /// Names the newest relay change until the card announcing it went to
+    /// every contact. Card update ids derive from it, so finishing an
+    /// announcement a crash interrupted sends nothing twice, and moving back
+    /// to an earlier card is still a new update.
     #[serde(default)]
-    pub unannounced_move: bool,
+    pub pending_move: Option<String>,
     /// Per contact (member id hex), `issued_at_ms` of the newest card update
     /// applied, so an older one that arrives later does not move them back.
     #[serde(default)]

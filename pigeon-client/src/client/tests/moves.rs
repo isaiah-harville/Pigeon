@@ -185,12 +185,12 @@ fn a_move_a_crash_left_unannounced_is_announced_on_reopen() {
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (_alice, mut bob) = paired_on_old(a_dir.path(), b_dir.path());
     bob.directory.relays = vec![NEW.into()];
-    bob.directory.unannounced_move = true;
+    bob.directory.pending_move = Some("crashed-move".into());
     bob.save().unwrap();
     drop(bob);
 
     let bob = reopen(b_dir.path());
     let deposits = bob.pending_deposits().unwrap();
     assert_eq!(deposits.len(), 1, "one card update for Alice");
-    assert!(!bob.directory.unannounced_move);
+    assert_eq!(bob.directory.pending_move, None);
 }

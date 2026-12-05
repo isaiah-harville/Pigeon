@@ -6,7 +6,7 @@ import Foundation
 /// that update and the relay has nothing left, or until the relay would have
 /// expired anything still there. It also holds the relay change still owed to
 /// contacts. Mirrors pigeon-client's `Directory.dropped` and
-/// `Directory.unannounced_move`.
+/// `Directory.pending_move`.
 struct DroppedRelays: Codable, Equatable {
   /// pigeon-relay's default envelope lifetime (`PIGEON_RELAY_TTL_SECS`), after
   /// which it has deleted anything left for this mailbox.
