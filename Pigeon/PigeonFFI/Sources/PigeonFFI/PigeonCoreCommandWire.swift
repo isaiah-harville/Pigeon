@@ -5,7 +5,9 @@ extension PigeonCoreCommand {
     var command = Pigeon_Wire_V1_ClientCommand()
     command.version = pigeonCoreProtocolVersion
     command.commandID = id
-    if try encodeInviteBody(into: &command) || encodeGroupBody(into: &command) {
+    if try encodeInviteBody(into: &command) || encodeGroupBody(into: &command)
+      || encodeGroupChangeBody(into: &command)
+    {
       return command
     }
     guard try encodePairwiseBody(into: &command) else {

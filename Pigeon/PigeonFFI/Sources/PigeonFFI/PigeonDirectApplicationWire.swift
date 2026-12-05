@@ -49,8 +49,34 @@ extension PigeonDirectApplication {
       application.relayRecommendation = recommendation
     case .contactCardUpdate(let card, let issuedAt):
       application.contactCardUpdate = .init(card: card, issuedAt: issuedAt)
+    case .edit, .deletion, .readReceipt, .typing:
+      encodeChange(into: &application)
     }
     return application
+  }
+
+  private func encodeChange(into application: inout Pigeon_Wire_V1_DirectApplication) {
+    switch body {
+    case .edit(let messageID, let text):
+      var edit = Pigeon_Wire_V1_DirectEdit()
+      edit.messageID = messageID
+      edit.text = text
+      application.edit = edit
+    case .deletion(let messageID):
+      var deletion = Pigeon_Wire_V1_DirectDeletion()
+      deletion.messageID = messageID
+      application.deletion = deletion
+    case .readReceipt(let messageIDs):
+      var receipt = Pigeon_Wire_V1_DirectReadReceipt()
+      receipt.messageIds = messageIDs
+      application.readReceipt = receipt
+    case .typing(let isTyping):
+      var typing = Pigeon_Wire_V1_DirectTyping()
+      typing.typing = isTyping
+      application.typing = typing
+    default:
+      break
+    }
   }
 
   init(proto: Pigeon_Wire_V1_DirectApplication) throws {
@@ -77,7 +103,15 @@ extension PigeonDirectApplication {
       body = .relayRecommendation(urls: value.relayUrls)
     case .contactCardUpdate(let value):
       body = .contactCardUpdate(card: value.contactCard, issuedAtMilliseconds: value.issuedAtMs)
-    case .edit, .deletion, .readReceipt, .typing, nil:
+    case .edit(let value):
+      body = .edit(messageID: value.messageID, text: value.text)
+    case .deletion(let value):
+      body = .deletion(messageID: value.messageID)
+    case .readReceipt(let value):
+      body = .readReceipt(messageIDs: value.messageIds)
+    case .typing(let value):
+      body = .typing(isTyping: value.typing)
+    case nil:
       throw PigeonCoreWireError.missingEventBody
     }
   }

@@ -3,6 +3,7 @@ const MAX_BUFFERED_GROUP_MESSAGES: usize = 64;
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
 
 mod acknowledgements;
+mod changes;
 mod messages;
 
 /// Remembers a group relay entry so a second copy of it changes nothing.

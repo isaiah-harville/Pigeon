@@ -238,6 +238,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     });
                 }
             }
+            GroupApplication::Edit { .. }
+            | GroupApplication::Deletion { .. }
+            | GroupApplication::ReadReceipt { .. }
+            | GroupApplication::Typing { .. } => output
+                .events
+                .extend(self.group_change_event(command_id, &received)?),
             GroupApplication::RecoveryControl {
                 kind,
                 recipient,

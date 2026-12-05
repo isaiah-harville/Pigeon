@@ -1,9 +1,11 @@
+mod direct;
 mod limits;
 
 use prost::Message;
 
 use crate::Error;
 
+pub(crate) use direct::{direct_delivery, validate_direct_application};
 pub use limits::*;
 
 #[allow(dead_code)]
@@ -30,10 +32,39 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
     }
 
     match command.body.as_ref().ok_or(Error::MalformedBundle)? {
-        proto::client_command::Body::SendGroupEdit(_)
-        | proto::client_command::Body::SendGroupDeletion(_)
-        | proto::client_command::Body::SendGroupReadReceipts(_)
-        | proto::client_command::Body::SendGroupTyping(_) => return Err(Error::MalformedBundle),
+        proto::client_command::Body::SendGroupEdit(edit) => {
+            check_exact_group_id(&edit.group_id)?;
+            check_group_message_id(&edit.target_message_id)?;
+            check_bytes(
+                edit.body.len(),
+                MAX_GROUP_APPLICATION_BYTES,
+                "group edit bytes",
+            )?;
+        }
+        proto::client_command::Body::SendGroupDeletion(deletion) => {
+            check_exact_group_id(&deletion.group_id)?;
+            check_group_message_id(&deletion.target_message_id)?;
+        }
+        proto::client_command::Body::SendGroupReadReceipts(receipts) => {
+            check_exact_group_id(&receipts.group_id)?;
+            if receipts.messages.is_empty() {
+                return Err(Error::MalformedBundle);
+            }
+            check_count(
+                receipts.messages.len(),
+                crate::message_change::MAX_READ_RECEIPT_IDS,
+                "group read receipt messages",
+            )?;
+            for message in &receipts.messages {
+                if message.original_sender_identity.len() != IDENTITY_KEY_BYTES {
+                    return Err(Error::InvalidKey);
+                }
+                check_group_message_id(&message.message_id)?;
+            }
+        }
+        proto::client_command::Body::SendGroupTyping(typing) => {
+            check_exact_group_id(&typing.group_id)?
+        }
         proto::client_command::Body::CreateGroupInvite(value) => {
             check_exact_group_id(&value.group_id)?;
             if !matches!(
@@ -340,103 +371,25 @@ fn check_exact_identity(bytes: &[u8]) -> Result<(), Error> {
     }
 }
 
-fn check_exact_group_id(bytes: &[u8]) -> Result<(), Error> {
-    if bytes.len() == GROUP_ID_BYTES {
+/// A group message id as hosts name it: 32 lowercase hex digits.
+fn check_group_message_id(id: &str) -> Result<(), Error> {
+    if id.len() == 2 * crate::group::GROUP_MESSAGE_ID_BYTES
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
         Ok(())
     } else {
         Err(Error::MalformedBundle)
     }
 }
 
-pub(crate) fn validate_direct_application(
-    application: &proto::DirectApplication,
-) -> Result<(), Error> {
-    if application.application_id.is_empty() {
-        return Err(Error::MalformedBundle);
+fn check_exact_group_id(bytes: &[u8]) -> Result<(), Error> {
+    if bytes.len() == GROUP_ID_BYTES {
+        Ok(())
+    } else {
+        Err(Error::MalformedBundle)
     }
-    check_bytes(
-        application.application_id.len(),
-        MAX_STABLE_ID_BYTES,
-        "direct application id",
-    )?;
-    match application.body.as_ref().ok_or(Error::MalformedBundle)? {
-        proto::direct_application::Body::Edit(_)
-        | proto::direct_application::Body::Deletion(_)
-        | proto::direct_application::Body::ReadReceipt(_)
-        | proto::direct_application::Body::Typing(_) => Err(Error::MalformedBundle),
-        proto::direct_application::Body::Message(message) => {
-            if (message.text.is_empty() && message.attachments.is_empty())
-                || message.sender_timestamp_ms < 0
-            {
-                return Err(Error::MalformedBundle);
-            }
-            crate::attachment::parse_attachments(&message.attachments)?;
-            check_bytes(
-                message.reply_snippet.len(),
-                MAX_STABLE_ID_BYTES,
-                "direct reply snippet",
-            )?;
-            check_bytes(
-                message.text.len(),
-                MAX_DIRECT_MESSAGE_BYTES,
-                "direct message text",
-            )
-        }
-        proto::direct_application::Body::Acknowledgement(acknowledgement) => {
-            validate_referenced_message_id(&acknowledgement.message_id)
-        }
-        proto::direct_application::Body::Reaction(reaction) => {
-            validate_referenced_message_id(&reaction.message_id)?;
-            if let Some(emoji) = &reaction.emoji {
-                if emoji.is_empty() {
-                    return Err(Error::MalformedBundle);
-                }
-                check_bytes(emoji.len(), MAX_DIRECT_REACTION_BYTES, "direct reaction")?;
-            }
-            Ok(())
-        }
-        proto::direct_application::Body::EphemeralState(_) => Ok(()),
-        proto::direct_application::Body::TransportState(state) => {
-            match proto::DirectTransportMode::try_from(state.mode)
-                .map_err(|_| Error::MalformedBundle)?
-            {
-                proto::DirectTransportMode::Relay | proto::DirectTransportMode::Local => Ok(()),
-                proto::DirectTransportMode::Unspecified => Err(Error::MalformedBundle),
-            }
-        }
-        proto::direct_application::Body::ScreenshotNotice(_)
-        | proto::direct_application::Body::ContactAcceptance(_) => Ok(()),
-        proto::direct_application::Body::ContactCardUpdate(update) => {
-            if update.contact_card.is_empty() {
-                return Err(Error::MalformedBundle);
-            }
-            crate::identity::ContactCard::decode(&update.contact_card).map(|_| ())
-        }
-        proto::direct_application::Body::RelayRecommendation(recommendation) => {
-            if recommendation.relay_urls.is_empty() {
-                return Err(Error::MalformedBundle);
-            }
-            check_count(
-                recommendation.relay_urls.len(),
-                MAX_DIRECT_RELAY_URLS,
-                "direct relay urls",
-            )?;
-            for relay_url in &recommendation.relay_urls {
-                check_bytes(relay_url.len(), MAX_RELAY_URL_BYTES, "relay url")?;
-                if !(relay_url.starts_with("https://") || relay_url.starts_with("wss://")) {
-                    return Err(Error::MalformedBundle);
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-fn validate_referenced_message_id(message_id: &str) -> Result<(), Error> {
-    if message_id.is_empty() {
-        return Err(Error::MalformedBundle);
-    }
-    check_bytes(message_id.len(), MAX_STABLE_ID_BYTES, "direct message id")
 }
 
 fn check_bytes(actual: usize, maximum: usize, label: &'static str) -> Result<(), Error> {

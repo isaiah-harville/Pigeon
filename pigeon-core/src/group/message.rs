@@ -1,13 +1,15 @@
-use prost::Message;
+mod content;
 
-use super::GroupId;
+pub use content::{AuthenticatedGroupMessage, GroupCiphertext};
+pub(crate) use content::{decode_content, encode_content};
+
 use crate::Error;
 use crate::attachment::{AttachmentPointer, check_message_attachments, parse_attachments};
-use crate::identity::{MemberId, SigningPublicKey};
+use crate::identity::SigningPublicKey;
+use crate::message_change::MAX_READ_RECEIPT_IDS;
 use crate::wire::{
-    GROUP_ID_BYTES, MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES,
-    MAX_GROUP_CONTENT_BYTES, MAX_MLS_OBJECT_BYTES, MAX_POLICY_STRING_BYTES, PROTOCOL_VERSION,
-    decode_bounded, fixed, proto,
+    MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES, MAX_MLS_OBJECT_BYTES,
+    MAX_POLICY_STRING_BYTES, fixed, proto,
 };
 
 pub const GROUP_MESSAGE_ID_BYTES: usize = 16;
@@ -45,6 +47,23 @@ pub enum GroupApplication {
         kind: RecoveryControlKind,
         recipient: Option<Box<SigningPublicKey>>,
         payload: Vec<u8>,
+    },
+    /// The full new text of `target`. Members accept it only from the
+    /// original's sender (`check_message_change`).
+    Edit {
+        target: GroupMessageId,
+        body: Vec<u8>,
+        sender_timestamp_ms: i64,
+    },
+    Deletion {
+        target: GroupMessageId,
+        sender_timestamp_ms: i64,
+    },
+    ReadReceipt {
+        messages: Vec<AcknowledgedMessage>,
+    },
+    Typing {
+        typing: bool,
     },
 }
 
@@ -96,6 +115,31 @@ impl GroupApplication {
         Ok(Self::Acknowledgement { messages })
     }
 
+    /// `body` may be empty; the members check it against the original.
+    pub fn edit(target: GroupMessageId, body: Vec<u8>, sender_timestamp_ms: i64) -> Self {
+        Self::Edit {
+            target,
+            body,
+            sender_timestamp_ms,
+        }
+    }
+
+    pub fn deletion(target: GroupMessageId, sender_timestamp_ms: i64) -> Self {
+        Self::Deletion {
+            target,
+            sender_timestamp_ms,
+        }
+    }
+
+    pub fn read_receipt(messages: Vec<AcknowledgedMessage>) -> Result<Self, Error> {
+        check_read_receipt(messages.len())?;
+        Ok(Self::ReadReceipt { messages })
+    }
+
+    pub fn typing(typing: bool) -> Self {
+        Self::Typing { typing }
+    }
+
     pub fn recovery_control(
         kind: RecoveryControlKind,
         recipient: Option<SigningPublicKey>,
@@ -124,8 +168,19 @@ impl GroupApplication {
             | Self::Reaction {
                 sender_timestamp_ms,
                 ..
+            }
+            | Self::Edit {
+                sender_timestamp_ms,
+                ..
+            }
+            | Self::Deletion {
+                sender_timestamp_ms,
+                ..
             } => *sender_timestamp_ms,
-            Self::Acknowledgement { .. } | Self::RecoveryControl { .. } => 0,
+            Self::Acknowledgement { .. }
+            | Self::RecoveryControl { .. }
+            | Self::ReadReceipt { .. }
+            | Self::Typing { .. } => 0,
         }
     }
 
@@ -166,15 +221,26 @@ impl GroupApplication {
             Self::Acknowledgement { messages } => {
                 check_acknowledgement_batch(messages.len())?;
                 Ok(Body::Acknowledgement(proto::GroupAcknowledgement {
-                    messages: messages
-                        .into_iter()
-                        .map(|message| proto::GroupAcknowledgedMessage {
-                            original_sender_identity: message.original_sender.to_vec(),
-                            message_id: message.message_id.as_bytes().to_vec(),
-                        })
-                        .collect(),
+                    messages: acknowledged_to_proto(messages),
                 }))
             }
+            Self::Edit { target, body, .. } => {
+                check_edit(&body)?;
+                Ok(Body::Edit(proto::GroupEdit {
+                    target_message_id: target.as_bytes().to_vec(),
+                    body,
+                }))
+            }
+            Self::Deletion { target, .. } => Ok(Body::Deletion(proto::GroupDeletion {
+                target_message_id: target.as_bytes().to_vec(),
+            })),
+            Self::ReadReceipt { messages } => {
+                check_read_receipt(messages.len())?;
+                Ok(Body::ReadReceipt(proto::GroupReadReceipt {
+                    messages: acknowledged_to_proto(messages),
+                }))
+            }
+            Self::Typing { typing } => Ok(Body::Typing(proto::GroupTyping { typing })),
             Self::RecoveryControl {
                 kind,
                 recipient,
@@ -198,9 +264,6 @@ impl GroupApplication {
     ) -> Result<Self, Error> {
         use proto::group_application_content::Body;
         match body {
-            Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_) => {
-                Err(Error::MalformedBundle)
-            }
             Body::Text(text) => {
                 check_text(&text.body, text.attachments.len())?;
                 let reply_to = optional_message_id(&text.reply_to_message_id)?;
@@ -225,21 +288,30 @@ impl GroupApplication {
             Body::Acknowledgement(acknowledgement) => {
                 check_acknowledgement_batch(acknowledgement.messages.len())?;
                 Ok(Self::Acknowledgement {
-                    messages: acknowledgement
-                        .messages
-                        .iter()
-                        .map(|message| {
-                            Ok(AcknowledgedMessage {
-                                original_sender: SigningPublicKey::from_bytes(
-                                    &message.original_sender_identity,
-                                )
-                                .map_err(|_| Error::Serialization)?,
-                                message_id: message_id(&message.message_id)?,
-                            })
-                        })
-                        .collect::<Result<_, Error>>()?,
+                    messages: acknowledged_from_proto(&acknowledgement.messages)?,
                 })
             }
+            Body::Edit(edit) => {
+                check_edit(&edit.body)?;
+                Ok(Self::Edit {
+                    target: message_id(&edit.target_message_id)?,
+                    body: edit.body,
+                    sender_timestamp_ms,
+                })
+            }
+            Body::Deletion(deletion) => Ok(Self::Deletion {
+                target: message_id(&deletion.target_message_id)?,
+                sender_timestamp_ms,
+            }),
+            Body::ReadReceipt(receipt) => {
+                check_read_receipt(receipt.messages.len())?;
+                Ok(Self::ReadReceipt {
+                    messages: acknowledged_from_proto(&receipt.messages)?,
+                })
+            }
+            Body::Typing(typing) => Ok(Self::Typing {
+                typing: typing.typing,
+            }),
             Body::RecoveryControl(control) => {
                 if control.payload.is_empty() || control.payload.len() > MAX_MLS_OBJECT_BYTES {
                     return Err(Error::ResourceLimit("group recovery control bytes"));
@@ -283,172 +355,6 @@ impl RecoveryControlKind {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GroupCiphertext {
-    group_id: GroupId,
-    epoch: u64,
-    message_id: GroupMessageId,
-    ciphertext: Vec<u8>,
-}
-
-impl GroupCiphertext {
-    pub(crate) fn new(
-        group_id: GroupId,
-        epoch: u64,
-        message_id: GroupMessageId,
-        ciphertext: Vec<u8>,
-    ) -> Self {
-        Self {
-            group_id,
-            epoch,
-            message_id,
-            ciphertext,
-        }
-    }
-
-    pub fn group_id(&self) -> GroupId {
-        self.group_id
-    }
-
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-
-    pub fn message_id(&self) -> GroupMessageId {
-        self.message_id
-    }
-
-    pub(crate) fn ciphertext(&self) -> &[u8] {
-        &self.ciphertext
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        proto::GroupApplicationCiphertext {
-            version: PROTOCOL_VERSION,
-            group_id: self.group_id.as_bytes().to_vec(),
-            epoch: self.epoch,
-            message_id: self.message_id.as_bytes().to_vec(),
-            ciphertext: self.ciphertext.clone(),
-        }
-        .encode_to_vec()
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        let wire: proto::GroupApplicationCiphertext = decode_bounded(
-            bytes,
-            MAX_MLS_OBJECT_BYTES,
-            Error::ResourceLimit("group ciphertext bytes"),
-            Error::Serialization,
-        )?;
-        if wire.version != PROTOCOL_VERSION
-            || wire.group_id.len() != GROUP_ID_BYTES
-            || wire.ciphertext.len() > MAX_MLS_OBJECT_BYTES
-        {
-            return Err(Error::Serialization);
-        }
-        Ok(Self {
-            group_id: GroupId::from_bytes(fixed(&wire.group_id, Error::Serialization)?),
-            epoch: wire.epoch,
-            message_id: message_id(&wire.message_id)?,
-            ciphertext: wire.ciphertext,
-        })
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AuthenticatedGroupMessage {
-    group_id: GroupId,
-    epoch: u64,
-    sender_identity: SigningPublicKey,
-    message_id: GroupMessageId,
-    application: GroupApplication,
-}
-
-impl AuthenticatedGroupMessage {
-    pub fn group_id(&self) -> GroupId {
-        self.group_id
-    }
-
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-
-    pub fn sender_identity(&self) -> SigningPublicKey {
-        self.sender_identity
-    }
-
-    pub fn message_id(&self) -> GroupMessageId {
-        self.message_id
-    }
-
-    pub fn application(&self) -> &GroupApplication {
-        &self.application
-    }
-}
-
-pub(crate) fn encode_content(
-    group_id: GroupId,
-    epoch: u64,
-    sender_identity: SigningPublicKey,
-    message_id: GroupMessageId,
-    application: GroupApplication,
-) -> Result<Vec<u8>, Error> {
-    let sender_timestamp_ms = application.sender_timestamp_ms();
-    let content = proto::GroupApplicationContent {
-        version: PROTOCOL_VERSION,
-        group_id: group_id.as_bytes().to_vec(),
-        epoch,
-        sender_identity: sender_identity.to_vec(),
-        message_id: message_id.as_bytes().to_vec(),
-        sender_timestamp_ms,
-        body: Some(application.into_proto()?),
-    };
-    let bytes = content.encode_to_vec();
-    if bytes.len() > MAX_GROUP_CONTENT_BYTES {
-        return Err(Error::ResourceLimit("group application bytes"));
-    }
-    Ok(bytes)
-}
-
-/// Decodes application content whose MLS sender leaf has the credential
-/// `authenticated_sender`. The content names the sender's root key, which must
-/// hash to that member id.
-pub(crate) fn decode_content(
-    bytes: &[u8],
-    outer: &GroupCiphertext,
-    authenticated_sender: MemberId,
-) -> Result<AuthenticatedGroupMessage, Error> {
-    let content: proto::GroupApplicationContent = decode_bounded(
-        bytes,
-        MAX_GROUP_CONTENT_BYTES,
-        Error::ResourceLimit("group application bytes"),
-        Error::Serialization,
-    )?;
-    let group_id = GroupId::from_bytes(fixed(&content.group_id, Error::Serialization)?);
-    let sender_identity =
-        SigningPublicKey::from_bytes(&content.sender_identity).map_err(|_| Error::Serialization)?;
-    let message_id = message_id(&content.message_id)?;
-    if content.version != PROTOCOL_VERSION
-        || group_id != outer.group_id
-        || content.epoch != outer.epoch
-        || message_id != outer.message_id
-        || MemberId::of(&sender_identity) != authenticated_sender
-    {
-        return Err(Error::InvalidSignature);
-    }
-    let application = GroupApplication::from_proto(
-        content.body.ok_or(Error::MalformedBundle)?,
-        content.sender_timestamp_ms,
-    )?;
-    Ok(AuthenticatedGroupMessage {
-        group_id,
-        epoch: content.epoch,
-        sender_identity,
-        message_id,
-        application,
-    })
-}
-
 fn message_id(bytes: &[u8]) -> Result<GroupMessageId, Error> {
     Ok(GroupMessageId::from_bytes(fixed(
         bytes,
@@ -474,9 +380,55 @@ fn check_text(body: &[u8], attachments: usize) -> Result<(), Error> {
     Ok(())
 }
 
-fn check_acknowledgement_batch(len: usize) -> Result<(), Error> {
-    if len == 0 || len > MAX_GROUP_ACKNOWLEDGEMENT_BATCH {
-        return Err(Error::ResourceLimit("group acknowledgement batch"));
+fn check_edit(body: &[u8]) -> Result<(), Error> {
+    if body.len() > MAX_GROUP_APPLICATION_BYTES {
+        return Err(Error::ResourceLimit("group edit bytes"));
     }
     Ok(())
+}
+
+fn check_acknowledgement_batch(len: usize) -> Result<(), Error> {
+    check_batch(
+        len,
+        MAX_GROUP_ACKNOWLEDGEMENT_BATCH,
+        "group acknowledgement batch",
+    )
+}
+
+fn check_read_receipt(len: usize) -> Result<(), Error> {
+    check_batch(len, MAX_READ_RECEIPT_IDS, "group read receipt batch")
+}
+
+fn check_batch(len: usize, maximum: usize, label: &'static str) -> Result<(), Error> {
+    if len == 0 || len > maximum {
+        return Err(Error::ResourceLimit(label));
+    }
+    Ok(())
+}
+
+fn acknowledged_to_proto(
+    messages: Vec<AcknowledgedMessage>,
+) -> Vec<proto::GroupAcknowledgedMessage> {
+    messages
+        .into_iter()
+        .map(|message| proto::GroupAcknowledgedMessage {
+            original_sender_identity: message.original_sender.to_vec(),
+            message_id: message.message_id.as_bytes().to_vec(),
+        })
+        .collect()
+}
+
+fn acknowledged_from_proto(
+    messages: &[proto::GroupAcknowledgedMessage],
+) -> Result<Vec<AcknowledgedMessage>, Error> {
+    messages
+        .iter()
+        .map(|message| {
+            Ok(AcknowledgedMessage {
+                original_sender: SigningPublicKey::from_bytes(&message.original_sender_identity)
+                    .map_err(|_| Error::Serialization)?,
+                message_id: message_id(&message.message_id)?,
+            })
+        })
+        .collect()
 }
