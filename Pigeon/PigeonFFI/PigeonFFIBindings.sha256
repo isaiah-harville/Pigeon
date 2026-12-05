@@ -9,4 +9,4 @@
 63e1352b7d5f068584f76e203f01cbdb3db00cd9846759473aeefbc55c4749cb  Sources/PigeonFFI/Generated/pigeon/wire/v1/group_membership.pb.swift
 0b09d3afed5fd8087bc74f9e1c86126dc10a526a9083ca49ac7b71e64b5bffff  Sources/PigeonFFI/Generated/pigeon/wire/v1/identity.pb.swift
 2df47e2ea9198bff1c51edabb2dcf95434d81ac8423fc4119a9ccac46bcfe640  Sources/PigeonFFI/Generated/pigeon/wire/v1/pairwise.pb.swift
-8092835e8dc5988309491ac97b5ee31e26630eb7d4acf247e1614bc87df622aa  Sources/PigeonFFI/Generated/pigeon_ffi.swift
+0f49178974e949435cc7de6158df97bd0743fa3cef43c724a322fb4b5048730f  Sources/PigeonFFI/Generated/pigeon_ffi.swift
