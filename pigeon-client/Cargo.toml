@@ -18,27 +18,50 @@ publish = false
 pigeon-core = { version = "=0.2.4", path = "../pigeon-core" }
 pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
 prost.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "net", "sync", "time"] }
-tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+tokio = { workspace = true, features = ["rt", "macros", "net", "sync", "time"], optional = true }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"], optional = true }
 # tokio-tungstenite enables no rustls crypto backend. aws-lc-rs is the one
 # rustls provider with the hybrid X25519MLKEM768 group, the only key exchange
 # `src/tls.rs` offers (ADR 0002).
-rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std"], optional = true }
 # The WebPKI roots tokio-tungstenite would use, so `src/tls.rs` can add a
 # configured private CA to them instead of replacing them.
-webpki-roots = "1"
-futures-util.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+webpki-roots = { version = "1", optional = true }
+futures-util = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 base64.workspace = true
 hex.workspace = true
 sha2.workspace = true
-getrandom.workspace = true
-zeroize.workspace = true
+getrandom = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 # Sealing at rest: XChaCha20-Poly1305 (already in the tree via OpenMLS's
 # RustCrypto provider) under a key stretched from the passphrase with Argon2id.
-chacha20poly1305 = "0.10"
-argon2 = "0.5"
+chacha20poly1305 = { version = "0.10", optional = true }
+argon2 = { version = "0.5", optional = true }
+
+[features]
+default = ["runtime"]
+# The vault, the client engine, and its relay connections. Without it the
+# crate is the pure `card` and `route` modules, which the app links through
+# pigeon-ffi without tokio, rustls, or a vault.
+runtime = [
+    "dep:tokio",
+    "dep:tokio-tungstenite",
+    "dep:rustls",
+    "dep:webpki-roots",
+    "dep:futures-util",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:getrandom",
+    "dep:zeroize",
+    "dep:chacha20poly1305",
+    "dep:argon2",
+]
+
+[[example]]
+name = "quickstart"
+required-features = ["runtime"]
 
 [dev-dependencies]
 tempfile.workspace = true

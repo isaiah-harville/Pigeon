@@ -33,6 +33,7 @@ step() {
 step cargo fmt --all --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
+step cargo clippy --locked -p pigeon-ffi --all-targets -- -D warnings
 step cargo clippy --locked -p pigeon-ffi --features sdk --all-targets -- -D warnings
 step cargo test --locked -p pigeon-ffi --features sdk
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
