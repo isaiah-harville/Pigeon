@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 #
-# Builds PigeonFFIBindings.xcframework from the pigeon-ffi crate and refreshes
-# the generated Swift bindings in the sibling PigeonFFI package.
+# Builds an XCFramework from the pigeon-ffi crate and refreshes the generated
+# Swift bindings in the Swift package that vends it. Two products:
 #
-# Output:
-#   ../Pigeon/PigeonFFI/PigeonFFIBindings.xcframework  (device + simulator static libs)
-#   ../Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/   (UniFFI + protobuf Swift)
-#   ../Pigeon/PigeonFFI/PigeonFFIBindings.sha256        (tracked output manifest)
+#   (default)  the app's bridge, pigeon-core and pigeon-mesh only:
+#     ../Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
+#     ../Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/   (UniFFI + protobuf Swift)
+#     ../Pigeon/PigeonFFI/PigeonFFIBindings.sha256        (tracked output manifest)
+#   --sdk      the embeddable messaging SDK, built with the `sdk` feature:
+#     ../Pigeon/PigeonClientSDK/PigeonClientSDKBindings.xcframework
+#     ../Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/Generated/
+#     ../Pigeon/PigeonClientSDK/PigeonClientSDKBindings.sha256
 #
-# Re-run whenever the FFI surface in src/lib.rs changes.
+# Each slice holds device, simulator, and macOS static libs. Re-run whenever
+# the FFI surface changes.
+#
+# Usage: pigeon-ffi/build-xcframework.sh [--sdk]
 set -euo pipefail
 
 if [[ "${PIGEON_SKIP_FFI_BUILD:-0}" == "1" ]]; then
@@ -32,13 +39,32 @@ done
 cd "$(dirname "$0")"
 CRATE_DIR="$(pwd)"
 LIB_NAME="libpigeon_ffi.a"
-PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonFFI"
 BUILD_DIR="$CRATE_DIR/../target"
 APPLE_DEPLOYMENT_TARGET="26.0"
 # Cargo does not include Apple's deployment-target environment variables in its
 # artifact fingerprint. Keep these objects in a versioned target directory so a
-# prior host build cannot leak a newer minimum OS into the XCFramework.
+# prior host build cannot leak a newer minimum OS into the XCFramework. The SDK
+# has its own directory because both products write the same libpigeon_ffi.a.
 APPLE_BUILD_DIR="$BUILD_DIR/apple-$APPLE_DEPLOYMENT_TARGET"
+case "${1:-}" in
+  "")
+    FEATURES=()
+    PRODUCT="PigeonFFIBindings"
+    PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonFFI"
+    SWIFT_TARGET="PigeonFFI"
+    ;;
+  --sdk)
+    FEATURES=(--features sdk)
+    PRODUCT="PigeonClientSDKBindings"
+    PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonClientSDK"
+    SWIFT_TARGET="PigeonClientSDK"
+    APPLE_BUILD_DIR="$APPLE_BUILD_DIR-sdk"
+    ;;
+  *)
+    echo "usage: pigeon-ffi/build-xcframework.sh [--sdk]" >&2
+    exit 2
+    ;;
+esac
 GEN_DIR="$(mktemp -d)"
 trap 'rm -rf "$GEN_DIR"' EXIT
 
@@ -60,11 +86,11 @@ for target in "$DEVICE_TARGET" "$SIM_TARGET" "$MAC_TARGET"; do
   if [[ "$target" == "$MAC_TARGET" ]]; then
     MACOSX_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --release --target "$target" --lib
+      cargo build --locked --release --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
   else
     IPHONEOS_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --release --target "$target" --lib
+      cargo build --locked --release --target "$target" --lib ${FEATURES[@]+"${FEATURES[@]}"}
   fi
 done
 
@@ -82,53 +108,55 @@ cargo run --locked --bin uniffi-bindgen -- generate \
 
 # uniffi emits: pigeon_ffi.swift, pigeon_ffiFFI.h, pigeon_ffiFFI.modulemap.
 # The .h + .modulemap describe the C module the XCFramework vends; the .swift is
-# compiled as ordinary source in the PigeonFFI SPM target.
+# compiled as ordinary source in the package's Swift target.
 HEADERS_DIR="$GEN_DIR/headers"
 mkdir -p "$HEADERS_DIR"
 mv "$GEN_DIR"/*.h "$HEADERS_DIR/"
 # XCFramework requires the modulemap to be named module.modulemap.
 mv "$GEN_DIR"/*.modulemap "$HEADERS_DIR/module.modulemap"
 
-echo "==> Assembling PigeonFFIBindings.xcframework"
-rm -rf "$PACKAGE_DIR/PigeonFFIBindings.xcframework"
+echo "==> Assembling $PRODUCT.xcframework"
+rm -rf "$PACKAGE_DIR/$PRODUCT.xcframework"
 xcodebuild -create-xcframework \
   -library "$DEVICE_LIB" -headers "$HEADERS_DIR" \
   -library "$SIM_LIB" -headers "$HEADERS_DIR" \
   -library "$MAC_LIB" -headers "$HEADERS_DIR" \
-  -output "$PACKAGE_DIR/PigeonFFIBindings.xcframework"
+  -output "$PACKAGE_DIR/$PRODUCT.xcframework"
 
-echo "==> Refreshing generated Swift bindings in PigeonFFI"
-GENERATED_SWIFT_DIR="$PACKAGE_DIR/Sources/PigeonFFI/Generated"
+echo "==> Refreshing generated Swift bindings in $SWIFT_TARGET"
+GENERATED_SWIFT_DIR="$PACKAGE_DIR/Sources/$SWIFT_TARGET/Generated"
 # Generated filenames follow proto source filenames. Remove the exact generated
 # tree so schema renames cannot leave duplicate Swift types behind.
 rm -rf "$GENERATED_SWIFT_DIR"
 mkdir -p "$GENERATED_SWIFT_DIR"
 cp "$GEN_DIR"/*.swift "$GENERATED_SWIFT_DIR/"
 
-echo "==> Generating Swift protobuf bindings"
-protoc \
-  --proto_path="$CRATE_DIR/../proto" \
-  --swift_out="$GENERATED_SWIFT_DIR" \
-  "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
-  "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
-  "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
-  "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \
-  "$CRATE_DIR/../proto/pigeon/wire/v1/client.proto"
+if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
+  echo "==> Generating Swift protobuf bindings"
+  protoc \
+    --proto_path="$CRATE_DIR/../proto" \
+    --swift_out="$GENERATED_SWIFT_DIR" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \
+    "$CRATE_DIR/../proto/pigeon/wire/v1/client.proto"
+fi
 
-echo "==> Writing PigeonFFIBindings.sha256"
+echo "==> Writing $PRODUCT.sha256"
 # A tracked manifest of the build output, so a changed FFI surface shows up in
 # `git diff` even though the artifacts themselves are gitignored. Verify a local
 # build with `shasum -a 256 -c PigeonFFIBindings.sha256` from the package dir.
 # Only deterministic files are listed. The static libs embed absolute toolchain
 # and registry paths, so their hashes differ per machine; xcodebuild writes the
 # Info.plist library entries in an unstable order between runs.
-MANIFEST="$PACKAGE_DIR/PigeonFFIBindings.sha256"
+MANIFEST="$PACKAGE_DIR/$PRODUCT.sha256"
 (
   cd "$PACKAGE_DIR"
-  find PigeonFFIBindings.xcframework Sources/PigeonFFI/Generated -type f ! -name '*.a' ! -name Info.plist ! -name .DS_Store \
+  find "$PRODUCT.xcframework" "Sources/$SWIFT_TARGET/Generated" -type f ! -name '*.a' ! -name Info.plist ! -name .DS_Store \
     | LC_ALL=C sort \
     | while IFS= read -r file; do shasum -a 256 "$file"; done
 ) > "$MANIFEST.tmp"
 mv "$MANIFEST.tmp" "$MANIFEST"
 
-echo "==> Done: $PACKAGE_DIR/PigeonFFIBindings.xcframework"
+echo "==> Done: $PACKAGE_DIR/$PRODUCT.xcframework"

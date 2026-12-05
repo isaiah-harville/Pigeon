@@ -2403,9 +2403,13 @@ dependencies = [
 name = "pigeon-ffi"
 version = "0.2.1"
 dependencies = [
+ "hex",
+ "pigeon-client",
  "pigeon-core",
  "pigeon-mesh",
  "prost",
+ "tempfile",
+ "tokio",
  "uniffi",
 ]
 

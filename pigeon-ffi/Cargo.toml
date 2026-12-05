@@ -23,9 +23,24 @@ pigeon-core = { version = "=0.2.4", path = "../pigeon-core" }
 # so the app links one XCFramework. pigeon-mesh stays binding-free itself.
 pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
 uniffi = { version = "0.31", features = ["cli"] }
+pigeon-client = { version = "=0.1.1", path = "../pigeon-client", optional = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"], optional = true }
+hex = { workspace = true, optional = true }
+
+[features]
+# The embeddable messaging SDK: bindings for pigeon-client, built as a second
+# XCFramework (`build-xcframework.sh --sdk`). The app's product leaves it off,
+# so the app links no tokio, rustls, or relay code through this crate.
+sdk = ["dep:pigeon-client", "dep:tokio", "dep:hex"]
+
+[[test]]
+name = "sdk"
+required-features = ["sdk"]
 
 [dev-dependencies]
 prost.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 
 [lints]
 workspace = true
