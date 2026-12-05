@@ -97,6 +97,22 @@ fn an_older_card_update_arriving_late_does_not_move_a_contact_back() {
 }
 
 #[test]
+fn moving_back_to_a_card_already_announced_still_reaches_contacts() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired_on_old(a_dir.path(), b_dir.path());
+    for relay in [NEW, OLD, NEW] {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        bob.set_relays(vec![relay.into()]).unwrap();
+        deliver(&mut bob, &mut alice);
+        assert_eq!(
+            alice.resolve("Bob").unwrap().relays,
+            [relay],
+            "the card for {relay} is the same as an earlier announcement"
+        );
+    }
+}
+
+#[test]
 fn a_card_update_naming_someone_else_changes_nothing() {
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (mut alice, bob) = paired_on_old(a_dir.path(), b_dir.path());
