@@ -7,8 +7,13 @@ no-root-binding-check	first_contact	adder-joins-only-the-card-owners-chat,first-
 no-named-peer-check	first_contact	owner-chat-answers-an-issued-key-package	if peer = local then	if true then
 no-issue-time-floor	first_contact	owner-chat-answers-an-issued-key-package	event AcceptsKeyPackage(local, member, issued_at_ms, floor_stamp);	(* floor check dropped *)
 key-package-answers-many-welcomes	first_contact	adder-joins-only-the-card-owners-chat	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
+adder-card-update-names-anyone	first_contact	card-update-names-its-sender	if named = peer then	if true then
+owner-card-update-names-anyone	first_contact	card-update-names-its-sender	if named = member then	if true then
 no-mailbox-challenge-domain	first_contact	owner-chat-answers-an-issued-key-package,owner-accepts-only-the-adders-messages,owner-reply-stays-secret	out(net, sign(root, mailbox_challenge_transcript(nonce))).	out(net, sign(root, nonce)).
 no-address-check	mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	if mailbox_address(public_key) = address then	if true then
 challenge-not-taken	mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	in(net, (public_key: verkey, signature: bitstring));	! in(net, (public_key: verkey, signature: bitstring));
 no-welcome-hash-check	welcome_drop	member-joins-only-a-noticed-welcome	if welcome_hash(welcome) = notice_hash then	if true then
 fetch-not-taken	welcome_drop	member-joins-only-a-noticed-welcome	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
+replaced-reads-messages	group_capability	replaced-capability-reads-only-the-coordinator-log	    event MessageAccess(group, generation, key)	    event MessageAccess(group, generation, key) else get replaced(=group, =generation, =id, =key) in event MessageAccess(group, generation, key)
+rights-fixed-at-authentication	group_capability	replaced-capability-reads-only-the-coordinator-log	  if request = message_request then (	  event MessageAccess(group, generation, key); if request = message_request then (
+group-challenge-not-taken	group_capability	relay-grants-a-capability-only-to-its-key-holder	  in(net, answer: bitstring);	  ! in(net, answer: bitstring);

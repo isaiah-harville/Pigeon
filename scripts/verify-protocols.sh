@@ -32,7 +32,7 @@ for arg in "$@"; do
   esac
 done
 if [[ ${#models[@]} -eq 0 ]]; then
-  models=(first_contact mailbox_ownership welcome_drop)
+  models=(first_contact mailbox_ownership welcome_drop group_capability)
 fi
 for model in "${models[@]}"; do
   if [[ ! -f "formal/$model.pv" ]]; then
@@ -119,7 +119,7 @@ check_domain_strings() {
   domains="$(grep -rhoE '"pigeon[./][A-Za-z0-9._/-]*[./]v[0-9]+' \
     --include='*.rs' --include='*.swift' \
     --exclude-dir=tests --exclude-dir='*Tests' --exclude-dir=target \
-    pigeon-core pigeon-relay pigeon-cli pigeon-ffi Pigeon | tr -d '"' | sort -u)"
+    pigeon-core pigeon-relay pigeon-client pigeon-cli pigeon-ffi Pigeon | tr -d '"' | sort -u)"
   local clash
   clash="$(printf '%s\n' "$domains" | awk '{ d[NR] = $0 } END {
     for (i = 1; i <= NR; i++) for (j = 1; j <= NR; j++)

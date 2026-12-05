@@ -2,10 +2,13 @@
 
 MLS itself has published security analyses. The protocol steps Pigeon adds on
 top of MLS have none: opening a 1:1 chat from a QR card, proving ownership of a
-relay mailbox, and fetching a group Welcome from a relay. This directory holds
+relay mailbox, fetching a group Welcome from a relay, and a group relay's
+capability check across a capability replacement. This directory holds
 [ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of those
 steps. ProVerif checks each security property against an attacker who controls
-the network and every relay, for any number of users and sessions.
+the network, for any number of users and sessions. In the first three models
+the attacker also runs every relay; the group capability model checks an
+honest relay against a removed member.
 
 A pass means the property holds in the model. It does not mean the Rust or
 Swift code is correct, or that ML-KEM-768 and ML-DSA-65 are secure. The model is
@@ -49,11 +52,14 @@ Alice scans Bob's card, sends a KeyPackage, and joins the chat Bob creates
 | `owner-reply-stays-secret` | Bob's message in the chat stays secret if Alice is honest. | A relay reads Bob's side of the chat. |
 | `adder-accepts-only-the-owners-messages` | Every message Alice accepts in the chat was sent by Bob in that chat. | Someone else speaks as Bob. |
 | `owner-accepts-only-the-adders-messages` | Every message Bob accepts in the chat was sent by Alice in that chat. | Someone else speaks as Alice. |
+| `card-update-names-its-sender` | A card update either side accepts in a chat names the chat's peer, even when that peer is dishonest. | A contact sends a card with someone else's member id and moves where Alice delivers to that person. |
 
 Code: `pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
 `PeerKeyPackage::parse`, `create`, `PairwiseWelcome::is_for`, `join`,
 `encrypt`, `decrypt`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
-(`stage_receive_key_package`, `stage_receive_welcome`),
+(`stage_receive_key_package`, `stage_receive_welcome`, `admit_payload`),
+`pigeon-core/src/client/transaction/pairwise/outbound.rs` (`stage_key_package`,
+`stage_key_package_again`),
 `pigeon-core/src/identity/mls_leaf.rs` (`MemberId::of`,
 `MlsLeafBinding::pairwise`, `MlsLeafBinding::from_leaf`), and
 `pigeon-core/src/identity/mls.rs` (`MlsIdentityBinding`, `binding_message`).
@@ -62,6 +68,17 @@ The model also lets every honest member answer relay mailbox challenges with
 the same root key. That is how the property catches a mailbox challenge that
 loses its domain string: a relay could then get Alice's root key to sign an MLS
 identity binding for a leaf key the relay holds.
+
+When both sides send KeyPackages before either chat exists, the side with the
+higher member id sends its outstanding KeyPackage again
+(`stage_key_package_again`). The attacker already holds those bytes, and a
+fresh KeyPackage for an expired one is another run of the adder, so the model
+covers the resend without a step of its own.
+
+A card update carries relay URLs. Those are unauthenticated delivery hints, as
+are the relay URLs a KeyPackage carries, and the model leaves them out: the
+attacker controls delivery anyway. Honest members send only their own card, so
+the model checks the receive side against a dishonest peer.
 
 ### Relay mailbox ownership (`mailbox_ownership.pv`)
 
@@ -74,8 +91,9 @@ Code: `pigeon-relay/src/mailbox/connection.rs` (`Subscribe` and `Auth`
 handling, `pending_challenge`), `pigeon-relay/src/mailbox/mod.rs`
 (`verify_ownership`, `mailbox_address`, `challenge_transcript`), and the client
 transcript in `pigeon-core/src/identity/contact.rs`
-(`mailbox_challenge_transcript`) and `Pigeon/Shared/MailboxProtocol.swift`
-(`challengeTranscript`).
+(`mailbox_challenge_transcript`, which `pigeon-client` signs through
+`sign_relay_challenge`) and `Pigeon/Shared/MailboxProtocol.swift`
+(`challengeTranscript` and `answer`).
 
 ### Welcome drops (`welcome_drop.pv`)
 
@@ -88,6 +106,31 @@ Code: `pigeon-core/src/client/transaction/group_welcome.rs`
 `take_fetched_welcome`, `welcome_hash`) and
 `pigeon-core/src/client/transaction/group_creation.rs`
 (`stage_apply_group_welcome`).
+
+### Group relay capabilities (`group_capability.pv`)
+
+Each MLS commit is followed by an admin's capability replacement. A capability
+the replacement removed can still authenticate, but only to read the
+coordinator log ([ADR 0009](../docs/adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md)).
+The model runs one group through one replacement: one member keeps its key
+under a new capability id, and the attacker holds the key of a member the
+replacement removed. Sessions opened before the replacement keep sending
+requests after it.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `relay-grants-a-capability-only-to-its-key-holder` | An honest relay opens a session for a capability only on a fresh answer to its own nonce from that capability's key, once per answer. | Someone without the key reads, appends to, or controls the group's relay log. |
+| `replaced-capability-reads-only-the-coordinator-log` | Message fetch, advance, and append, coordinator submission, Welcome deposit, capability control, and push registration succeed only for a capability in the current set. | A removed member keeps reading the group's ciphertext or keeps writing to it after the replacement. |
+
+Code: `pigeon-relay/src/group/connection/authentication.rs` (`challenge`,
+`answer`), `pigeon-relay/src/group/protocol.rs` (`challenge_transcript`,
+`verify_challenge`), `pigeon-relay/src/group/store/delivery.rs`
+(`resolve_capability`, `activate`, `can_read`, `can_append`,
+`replace_capabilities`), `pigeon-relay/src/group/store/replaced.rs` (`retire`,
+`is_replaced`, `can_read_coordinator`), the request gates in
+`pigeon-relay/src/group/connection/session.rs` and `welcome_drop.rs`
+(`deposit`), and the client transcript in `pigeon-core/src/group/relay.rs`
+(`challenge_transcript`).
 
 ## Each property can fail
 
@@ -103,11 +146,16 @@ nothing, so CI runs these on every change too.
 | `no-named-peer-check` | `PeerKeyPackage::parse` accepts a KeyPackage issued for someone else | owner authentication |
 | `no-issue-time-floor` | `stage_receive_key_package` drops the `key_package_floor` check | owner authentication (replay) |
 | `key-package-answers-many-welcomes` | a joined KeyPackage stays pending and the group-id duplicate check is gone | adder authentication (replay) |
+| `adder-card-update-names-anyone` | the adder's `admit_payload` stops checking that a card update names the sender | card updates |
+| `owner-card-update-names-anyone` | the card owner's `admit_payload` stops checking that a card update names the sender | card updates |
 | `no-mailbox-challenge-domain` | the client signs the relay's nonce without `pigeon/mailbox-challenge/v1` | owner authentication, owner message authentication, reply secrecy |
 | `no-address-check` | `verify_ownership` stops checking that the key hashes to the address | mailbox ownership |
 | `challenge-not-taken` | `Auth` leaves `pending_challenge` in place, so an answer can be replayed | mailbox ownership |
 | `no-welcome-hash-check` | `take_fetched_welcome` stops matching the hash in the notice | Welcome drops |
 | `fetch-not-taken` | `take_fetched_welcome` leaves the pending fetch, and the duplicate group check is gone | Welcome drops |
+| `replaced-reads-messages` | `can_read` also accepts a replaced capability | replaced capabilities |
+| `rights-fixed-at-authentication` | the relay serves message requests to any authenticated session, including one answered `replaced` | replaced capabilities |
+| `group-challenge-not-taken` | `answer` leaves the pending challenge in place, so an answer can be replayed | group capability authentication |
 
 ## Findings
 
@@ -186,9 +234,17 @@ nothing, so CI runs these on every change too.
 - Compromise: no key is ever leaked, so forward secrecy and post-compromise
   security are not checked.
 - Privacy and metadata, such as what a relay learns from a KeyPackage.
-- The crossing-KeyPackage rule, the 50-request cap, the card inside a message
-  request, contact removal, and the 1,024-entry removed-peer list. The model
-  keeps every issue-time floor forever, so it says nothing about a KeyPackage
-  replayed after its peer has left that list.
+- The crossing-KeyPackage rule (which side creates the chat), the 50-request
+  cap, the card inside a message request, blocking, contact removal, and the
+  1,024-entry removed-peer list. The model keeps every issue-time floor
+  forever, so it says nothing about a KeyPackage replayed after its peer has
+  left that list.
+- What a card update changes. The model checks only which member id it may
+  name, not the relay URLs it installs or its `issued_at_ms` ordering.
+- Group capabilities: the replaced-capability time and generation bounds, more
+  than one replacement, registration, dissolution, and the push scope. The
+  group challenge transcript does not name the relay; the model has one honest
+  relay, so it does not check whether another relay could forward a member's
+  answer, as `challenge-answer-names-the-relay` shows for mailboxes.
 - Invite mailboxes (HPKE requests and replies), identity move, group policy,
-  the coordinator, recovery, and push.
+  the coordinator's ordering, recovery, and push.

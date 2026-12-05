@@ -4,9 +4,11 @@
    The attacker is the network: every relay, every mesh forwarder, and any
    number of members whose root keys it generated itself. Each honest member
    also answers relay mailbox challenges, because the same root key signs
-   those (Rust: pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`;
-   Swift: Pigeon/Shared/MailboxProtocol.swift `challengeTranscript`, which
-   signs whatever nonce bytes the relay sends).
+   those (Rust: pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`,
+   used by pigeon-client and pigeon-cli; Swift:
+   Pigeon/Shared/MailboxProtocol.swift `answer` and `challengeTranscript`).
+   Every client signs only a 32-byte nonce. The model lets the member sign any
+   nonce, so it shows what the domain string guards on its own.
 
    OpenMLS is abstracted to the parts Pigeon's checks rely on: a KeyPackage is
    signed by its leaf key, the Welcome's group secrets are encapsulated to the
@@ -68,6 +70,9 @@ fun leaf_node(bitstring, verkey, bitstring): bitstring [data].
 fun key_package_tbs(kempub, bitstring): bitstring [data].
 fun group_info_tbs(bitstring, bitstring, bitstring, bitstring): bitstring [data].
 fun content_tbs(bitstring, bitstring): bitstring [data].
+(* A DirectContactCardUpdate, abstracted to the member id its card names.
+   The relay URLs it carries are unauthenticated delivery hints. *)
+fun card_update(bitstring): bitstring [data].
 
 event HonestRoot(sigkey).
 event IssuedKeyPackage(bitstring, bitstring, bitstring).
@@ -78,6 +83,7 @@ event SentFirstMessage(bitstring, bitstring, bitstring, bitstring).
 event SentReply(bitstring, bitstring, bitstring, bitstring).
 event ReceivedFromCreator(bitstring, bitstring, bitstring, bitstring).
 event ReceivedFromJoiner(bitstring, bitstring, bitstring, bitstring).
+event AppliedCardUpdate(bitstring, bitstring, bitstring).
 
 (* The issue-time rule: pigeon-core/src/client/transaction/pairwise/inbound.rs
    stage_receive_key_package refuses a KeyPackage whose issued_at_ms is not
@@ -91,7 +97,15 @@ restriction owner: bitstring, peer: bitstring, t: nat, s1: stamp, s2: stamp;
 (* The adder. pigeon-core/src/pairwise/mod.rs issue_key_package, then
    stage_receive_welcome (inbound.rs) and join. The KeyPackage's private key
    answers one Welcome: OpenMLS deletes it on join and stage_receive_welcome
-   clears pending_key_package_ref, so a second Welcome finds no KeyPackage. *)
+   clears pending_key_package_ref, so a second Welcome finds no KeyPackage.
+   outbound.rs stage_key_package_again sends the same KeyPackage bytes again,
+   which the attacker already holds, or issues a fresh one for an expired one,
+   which is another run of this process.
+
+   Card updates: inbound.rs admit_payload refuses a ContactCardUpdate whose
+   card names anyone but the chat's peer. Honest members send only their own
+   card (outbound.rs refuses any other), which the attacker can build too, so
+   the model leaves honest card updates out. *)
 let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   let root_pub = spk(root) in
   let leaf_pub = spk(leaf_key) in
@@ -126,7 +140,12 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   let (reply: bitstring, reply_signature: bitstring) =
     aead_open(sender_key(joiner_secret, creator_sender), sealed) in
   if checksign(reply_signature, creator_leaf_pub, content_tbs(chat, reply)) then
-  event ReceivedFromCreator(local, peer, chat, reply).
+  let card_update(named: bitstring) = reply in (
+    if named = peer then
+    event AppliedCardUpdate(local, peer, named);
+    event ReceivedFromCreator(local, peer, chat, reply)
+  ) else
+    event ReceivedFromCreator(local, peer, chat, reply).
 
 (* The card owner. inbound.rs stage_receive_key_package, which calls
    PeerKeyPackage::parse and pairwise::create (pigeon-core/src/pairwise/mod.rs). *)
@@ -167,7 +186,12 @@ let CardOwner(root: sigkey, leaf_key: sigkey) =
     let (message: bitstring, message_signature: bitstring) =
       aead_open(sender_key(joiner_secret, joiner_sender), sealed) in
     if checksign(message_signature, peer_leaf_pub, content_tbs(chat, message)) then
-    event ReceivedFromJoiner(local, member, chat, message)
+    let card_update(named: bitstring) = message in (
+      if named = member then
+      event AppliedCardUpdate(local, member, named);
+      event ReceivedFromJoiner(local, member, chat, message)
+    ) else
+      event ReceivedFromJoiner(local, member, chat, message)
   ).
 
 (* Any relay may send any nonce; the member signs the challenge transcript. *)
@@ -207,12 +231,20 @@ query owner: bitstring, adder_root: sigkey, chat: bitstring, message: bitstring;
   event(ReceivedFromJoiner(owner, member_id(spk(adder_root)), chat, message)) && event(HonestRoot(adder_root)) ==>
     event(SentFirstMessage(member_id(spk(adder_root)), owner, chat, message)).
 
+(* Card updates: a card update accepted in the chat with a peer names that
+   peer, even when the peer is dishonest, so no contact can move another
+   member's delivery to relays of its choosing. *)
+query local: bitstring, peer: bitstring, named: bitstring;
+  event(AppliedCardUpdate(local, peer, named)) ==> named = peer.
+
 (* Sanity: an honest run completes, so the properties above are not vacuous.
    ProVerif reports each of these as false, with the trace that reaches it. *)
 query adder: bitstring, owner: bitstring, chat: bitstring, message: bitstring;
   event(ReceivedFromCreator(adder, owner, chat, message)).
 query owner: bitstring, adder: bitstring, chat: bitstring, message: bitstring;
   event(ReceivedFromJoiner(owner, adder, chat, message)).
+query local: bitstring, peer: bitstring, named: bitstring;
+  event(AppliedCardUpdate(local, peer, named)).
 
 process
   ! new root: sigkey;

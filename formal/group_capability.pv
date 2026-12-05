@@ -1,0 +1,159 @@
+(* Group relay capabilities across a replacement (ADR 0009,
+   SECURITY_MODEL.md section 5.8).
+
+   Each member holds a capability key. Its capability id changes with every
+   MLS epoch; its key may stay the same. After a commit, an admin replaces the
+   relay's whole capability set. A capability the replacement removed is kept
+   as a replaced capability: it still answers the challenge, and the relay then
+   lets it read the coordinator log and nothing else.
+
+   Code: pigeon-relay/src/group/connection/authentication.rs `challenge` and
+   `answer`; pigeon-relay/src/group/protocol.rs `challenge_transcript` and
+   `verify_challenge`; pigeon-relay/src/group/store/delivery.rs
+   `resolve_capability`, `activate`, `can_read`, `can_append`, and
+   `replace_capabilities`; pigeon-relay/src/group/store/replaced.rs `retire`,
+   `is_replaced`, and `can_read_coordinator`; the gates in
+   pigeon-relay/src/group/connection/session.rs and `welcome_drop.rs`
+   `deposit`. The client transcript is pigeon-core/src/group/relay.rs
+   `challenge_transcript`.
+
+   The attacker controls the network and holds the key of a member the
+   replacement removes. One group goes through one replacement: phase 0 is
+   the capability set before it, phase 1 the set after it. The time and
+   generation bounds on replaced capabilities are not modeled; the model keeps
+   every replaced capability, which allows more than the code does. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* "pigeon.relay.group.challenge.v2" || coordination id || capability id ||
+   nonce. *)
+fun group_challenge_transcript(bitstring, bitstring, bitstring): bitstring [data].
+
+const message_request: bitstring.
+const coordinator_request: bitstring.
+
+(* The relay's capability sets: (coordination id, generation, capability id,
+   key). `current` is the set a replacement installed; `replaced` holds what
+   it retired. *)
+table current(bitstring, nat, bitstring, verkey).
+table replaced(bitstring, nat, bitstring, verkey).
+
+event Current(bitstring, nat, verkey).
+event Answered(bitstring, bitstring, verkey, bitstring).
+event Authenticated(bitstring, bitstring, verkey, bitstring).
+event HonestKey(verkey).
+(* Message fetch, advance, and append, coordinator submission, Welcome
+   deposit, capability control, and push registration: each checks the
+   current set (`can_read`, `can_append`, or the controller lookup). *)
+event MessageAccess(bitstring, nat, verkey).
+event CoordinatorRead(bitstring, nat, verkey).
+event ReplacedRead(bitstring, nat, verkey).
+
+(* A member signs the transcript for the capability id it authenticates. *)
+let Member(key: sigkey, group: bitstring) =
+  in(net, (id: bitstring, nonce: bitstring));
+  event Answered(group, id, spk(key), nonce);
+  out(net, sign(key, group_challenge_transcript(group, id, nonce))).
+
+(* One request on an authenticated session. Every gate looks the session's
+   capability up in the store as it is when the request arrives. *)
+let Request(group: bitstring, generation: nat, id: bitstring, key: verkey) =
+  in(net, request: bitstring);
+  if request = message_request then (
+    get current(=group, =generation, =id, =key) in
+    event MessageAccess(group, generation, key)
+  ) else if request = coordinator_request then (
+    get current(=group, =generation, =id, =key) in
+      event CoordinatorRead(group, generation, key)
+    else get replaced(=group, =generation, =id, =key) in
+      event CoordinatorRead(group, generation, key);
+      event ReplacedRead(group, generation, key)
+  ).
+
+(* authentication.rs: `challenge` resolves the capability (current or
+   replaced) and keeps one pending nonce; `answer` takes it and verifies the
+   signature with the resolved key. A session opened before the replacement
+   keeps sending requests after it. *)
+let SessionBefore(group: bitstring) =
+  in(net, id: bitstring);
+  get current(=group, 0, =id, key) in
+  new nonce: bitstring;
+  out(net, nonce);
+  in(net, answer: bitstring);
+  if checksign(answer, key, group_challenge_transcript(group, id, nonce)) then
+  event Authenticated(group, id, key, nonce);
+  ((! Request(group, 0, id, key)) | (phase 1; ! Request(group, 1, id, key))).
+
+let SessionAfter(group: bitstring) =
+  in(net, id: bitstring);
+  new nonce: bitstring;
+  get current(=group, 1, =id, current_key) in (
+    out(net, nonce);
+    in(net, signature: bitstring);
+    if checksign(signature, current_key, group_challenge_transcript(group, id, nonce)) then
+    event Authenticated(group, id, current_key, nonce);
+    ! Request(group, 1, id, current_key)
+  ) else get replaced(=group, 1, =id, replaced_key) in (
+    out(net, nonce);
+    in(net, signature: bitstring);
+    if checksign(signature, replaced_key, group_challenge_transcript(group, id, nonce)) then
+    event Authenticated(group, id, replaced_key, nonce);
+    ! Request(group, 1, id, replaced_key)
+  ).
+
+(* An honest relay grants a session only to a fresh answer from the
+   capability's key holder, and each answer opens one session. *)
+query group: bitstring, id: bitstring, key: sigkey, nonce: bitstring;
+  inj-event(Authenticated(group, id, spk(key), nonce)) && event(HonestKey(spk(key))) ==>
+    inj-event(Answered(group, id, spk(key), nonce)).
+
+(* Only a capability in the current set reads or writes messages or controls
+   the group. A replaced capability, including a removed member's, reads at
+   most the coordinator log. *)
+query group: bitstring, generation: nat, key: verkey;
+  event(MessageAccess(group, generation, key)) ==> event(Current(group, generation, key)).
+
+(* Sanity: a member keeps message access after the replacement, and a
+   replaced capability reads the coordinator log. *)
+query group: bitstring, key: verkey;
+  event(MessageAccess(group, 1, key)).
+query group: bitstring, generation: nat, key: verkey;
+  event(ReplacedRead(group, generation, key)).
+
+process
+  ! new group: bitstring;
+    new kept: sigkey;
+    new removed: sigkey;
+    new kept_before: bitstring;
+    new removed_before: bitstring;
+    new kept_after: bitstring;
+    out(net, (group, spk(kept), removed, kept_before, removed_before, kept_after));
+    event HonestKey(spk(kept));
+    event Current(group, 0, spk(kept));
+    insert current(group, 0, kept_before, spk(kept));
+    event Current(group, 0, spk(removed));
+    insert current(group, 0, removed_before, spk(removed));
+    (
+      (! Member(kept, group))
+    | (! SessionBefore(group))
+    | (
+        phase 1;
+        (* delivery.rs replace_capabilities installs the new set; replaced.rs
+           retire keeps every id the new set no longer holds. *)
+        event Current(group, 1, spk(kept));
+        insert current(group, 1, kept_after, spk(kept));
+        insert replaced(group, 1, kept_before, spk(kept));
+        insert replaced(group, 1, removed_before, spk(removed));
+        ((! Member(kept, group)) | (! SessionAfter(group)))
+      )
+    )
