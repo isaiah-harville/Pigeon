@@ -206,21 +206,38 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let peer = MemberId::from_bytes(&contact.member_id)?;
         let issued = pairwise::issue_key_package(&self.identity, storage, peer)?;
         contact.pending_key_package_ref = issued.reference.clone();
-        let relay_urls = if !contact.own_relay_urls.is_empty() {
-            contact.own_relay_urls.clone()
-        } else if is_relay_url(&contact.relay_url) {
-            vec![contact.relay_url.clone()]
-        } else {
-            Vec::new()
-        };
-        Ok(super::envelope_item(
+        Ok(key_package_item(
             derived_item_id("pairwise-key-package", &issued.reference),
             contact,
-            proto::pairwise_envelope::Body::KeyPackage(proto::PairwiseKeyPackage {
-                key_package: issued.tls_bytes,
-                relay_urls,
-            }),
-            false,
+            issued.tls_bytes,
+        ))
+    }
+
+    /// Sends the contact at `index` this client's outstanding KeyPackage
+    /// again, in answer to the crossing KeyPackage `answering`. The peer may
+    /// never have processed the first copy, for instance because it was
+    /// blocked then. If the peer did, it ignores this copy as already
+    /// consumed. An expired KeyPackage is replaced by a fresh one.
+    pub(super) fn stage_key_package_again(
+        &self,
+        storage: &TransactionalOpenMlsStorage,
+        candidate: &mut proto::ClientCheckpoint,
+        index: usize,
+        answering: &[u8],
+    ) -> Result<proto::OutboundItem, Error> {
+        let contact = &candidate.pairwise_contacts[index];
+        let reference = contact.pending_key_package_ref.clone();
+        let Some(tls_bytes) = pairwise::outstanding_key_package(storage, &reference)? else {
+            pairwise::delete_key_package(storage, &reference)?;
+            return self.stage_key_package(storage, candidate, index);
+        };
+        Ok(key_package_item(
+            derived_item_id(
+                "pairwise-key-package-again",
+                &[&reference, answering].concat(),
+            ),
+            contact,
+            tls_bytes,
         ))
     }
 
@@ -269,6 +286,29 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             local_only,
         ))
     }
+}
+
+fn key_package_item(
+    item_id: String,
+    contact: &proto::StoredPairwiseContact,
+    key_package: Vec<u8>,
+) -> proto::OutboundItem {
+    let relay_urls = if !contact.own_relay_urls.is_empty() {
+        contact.own_relay_urls.clone()
+    } else if is_relay_url(&contact.relay_url) {
+        vec![contact.relay_url.clone()]
+    } else {
+        Vec::new()
+    };
+    super::envelope_item(
+        item_id,
+        contact,
+        proto::pairwise_envelope::Body::KeyPackage(proto::PairwiseKeyPackage {
+            key_package,
+            relay_urls,
+        }),
+        false,
+    )
 }
 
 enum Wrapped {

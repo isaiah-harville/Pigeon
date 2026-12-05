@@ -113,6 +113,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         return Err(error);
                     }
                 }
+                // A blocked member's KeyPackage changes nothing. Leaving the
+                // command unrecorded lets the same envelope, which hosts key
+                // by its hash, count once that member is unblocked.
+                if inbound_kind == Some(proto::OutboundKind::Pairwise)
+                    && candidate == self.state
+                    && output.outbound.is_empty()
+                    && output.events.is_empty()
+                {
+                    return Ok(ClientOutput::empty(self.state.generation));
+                }
             }
             proto::client_command::Body::SendGroupMessage(send) => {
                 self.stage_send_group_message(&effect_base, send, &mut candidate, &mut output)?;

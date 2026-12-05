@@ -1,5 +1,6 @@
 use sha2::{Digest, Sha256};
 
+use super::pairwise::AppliedPairwise;
 use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
@@ -215,9 +216,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .into_iter()
                         .map(|inner| crate::client::OutboundItem { inner }),
                 );
-                let Some(applied) = applied else {
-                    remember_pairwise_envelope(candidate, envelope_hash);
-                    return Ok(());
+                let applied = match applied {
+                    AppliedPairwise::Payload(applied) => applied,
+                    AppliedPairwise::ChatState => {
+                        remember_pairwise_envelope(candidate, envelope_hash);
+                        return Ok(());
+                    }
+                    AppliedPairwise::Blocked => return Ok(()),
                 };
                 let contact = candidate.pairwise_contacts[applied.contact].clone();
                 let suppress_direct_event = applied.suppress_direct_event;

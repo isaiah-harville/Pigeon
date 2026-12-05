@@ -217,7 +217,7 @@ fn unblocked_after_a_dropped_re_add(blocker_seed: u8) -> (Client, Client, Vec<Ve
         card(&blocker, "Blocker"),
         wire_proto::PairwiseRelationship::Contact,
     ));
-    assert!(pump(&mut blocker, "blocker-drops", &dropped).is_empty());
+    assert!(pump_as_host(&mut blocker, &dropped).is_empty());
     let unblock = envelopes(&register(
         &mut blocker,
         "blocker-unblocks",
@@ -227,12 +227,26 @@ fn unblocked_after_a_dropped_re_add(blocker_seed: u8) -> (Client, Client, Vec<Ve
     (blocker, blocked, unblock)
 }
 
+/// Applies each envelope under a command id keyed by its bytes, as hosts do,
+/// and returns every envelope sent in reply.
+fn pump_as_host(client: &mut Client, envelopes_in: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    envelopes_in
+        .iter()
+        .flat_map(|bytes| {
+            let mut hasher = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(bytes, &mut hasher);
+            let id = format!("pairwise-{:x}", std::hash::Hasher::finish(&hasher));
+            envelopes(&apply(client, &id, bytes).unwrap())
+        })
+        .collect()
+}
+
 /// Delivers `to_second` and every reply back and forth until both are quiet.
 fn settle(first: &mut Client, second: &mut Client, to_second: Vec<Vec<u8>>) {
     let mut to_second = to_second;
-    for round in 0..4 {
-        let to_first = pump(second, &format!("second-{round}"), &to_second);
-        to_second = pump(first, &format!("first-{round}"), &to_first);
+    for _ in 0..4 {
+        let to_first = pump_as_host(second, &to_second);
+        to_second = pump_as_host(first, &to_first);
         if to_second.is_empty() {
             return;
         }
