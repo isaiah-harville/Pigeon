@@ -94,6 +94,7 @@ extension PigeonCoreOutboundItem {
     destination = proto.destination
     payload = proto.payload
     localOnly = proto.localOnly
+    delivery = PigeonCoreOutboundDelivery(proto: proto.delivery)
   }
 
   /// The delivery `pigeon_client::route` chooses for this item, shared with
@@ -199,7 +200,15 @@ extension PigeonCoreEvent {
           senderMemberID: event.senderMemberID,
           application: try PigeonDirectApplication(proto: event.application),
           senderContactCard: event.senderContactCard))
-    case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead, .groupTypingChanged, nil:
+    case .groupMessageEdited(let event):
+      body = .groupMessageEdited(PigeonGroupMessageEditedEvent(proto: event))
+    case .groupMessageDeleted(let event):
+      body = .groupMessageDeleted(PigeonGroupMessageDeletedEvent(proto: event))
+    case .groupMessagesRead(let event):
+      body = .groupMessagesRead(PigeonGroupMessagesReadEvent(proto: event))
+    case .groupTypingChanged(let event):
+      body = .groupTypingChanged(PigeonGroupTypingChangedEvent(proto: event))
+    case nil:
       throw PigeonCoreWireError.missingEventBody
     }
   }

@@ -22,6 +22,7 @@ pub use delivery::{DeliveryLedger, GroupDeliveryState};
 pub use engine::{GroupCreationConfig, GroupEngine};
 pub(crate) use engine::{admit_member, carries_proposal};
 pub use id::GroupId;
+pub(crate) use message::GROUP_MESSAGE_ID_BYTES;
 pub use message::{
     AcknowledgedMessage, AuthenticatedGroupMessage, GroupApplication, GroupCiphertext,
     GroupMessageId, RecoveryControlKind,

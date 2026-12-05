@@ -22,6 +22,12 @@ final class PigeonDirectApplicationTests: XCTestCase {
       .contactAcceptance,
       .relayRecommendation(urls: ["https://relay.example"]),
       .contactCardUpdate(card: Data([4, 2]), issuedAtMilliseconds: 9),
+      .edit(messageID: "message", text: "fixed"),
+      .edit(messageID: "message", text: ""),
+      .deletion(messageID: "message"),
+      .readReceipt(messageIDs: ["first", "second"]),
+      .typing(isTyping: true),
+      .typing(isTyping: false),
     ]
 
     for (index, body) in bodies.enumerated() {

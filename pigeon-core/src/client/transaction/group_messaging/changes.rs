@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Edits, deletions, read receipts, and typing in groups (ADR 0012). Each is
+//! one MLS application message with no delivery ledger. The core does not
+//! judge edits and deletions: the events name the authenticated sender, and
+//! hosts check them against the original with `check_message_change`.
+
+use crate::Error;
+use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::{
+    decode_message_id, encode_message_id, find_stored_group,
+};
+use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::group::{
+    AcknowledgedMessage, AuthenticatedGroupMessage, GroupApplication, GroupEngine,
+    PigeonGroupPolicy,
+};
+use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
+use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::wire::{PROTOCOL_VERSION, proto};
+
+impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    /// Encrypts one `SendGroupEdit`, `SendGroupDeletion`,
+    /// `SendGroupReadReceipts`, or `SendGroupTyping` and queues it for the
+    /// group relay.
+    pub(in crate::client::transaction) fn stage_send_group_change(
+        &self,
+        command_id: &str,
+        body: &proto::client_command::Body,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        use proto::client_command::Body;
+        let (group_id, application, delivery) = match body {
+            Body::SendGroupEdit(edit) => (
+                &edit.group_id,
+                GroupApplication::edit(
+                    decode_message_id(&edit.target_message_id)?,
+                    edit.body.clone(),
+                    edit.sender_timestamp_ms,
+                ),
+                proto::OutboundDelivery::Quiet,
+            ),
+            Body::SendGroupDeletion(deletion) => (
+                &deletion.group_id,
+                GroupApplication::deletion(
+                    decode_message_id(&deletion.target_message_id)?,
+                    deletion.sender_timestamp_ms,
+                ),
+                proto::OutboundDelivery::Quiet,
+            ),
+            Body::SendGroupReadReceipts(receipts) => (
+                &receipts.group_id,
+                GroupApplication::read_receipt(
+                    receipts
+                        .messages
+                        .iter()
+                        .map(|message| {
+                            Ok(AcknowledgedMessage {
+                                original_sender: SigningPublicKey::from_bytes(
+                                    &message.original_sender_identity,
+                                )?,
+                                message_id: decode_message_id(&message.message_id)?,
+                            })
+                        })
+                        .collect::<Result<_, Error>>()?,
+                )?,
+                proto::OutboundDelivery::Quiet,
+            ),
+            Body::SendGroupTyping(typing) => (
+                &typing.group_id,
+                GroupApplication::typing(typing.typing),
+                proto::OutboundDelivery::Live,
+            ),
+            _ => return Err(Error::MalformedBundle),
+        };
+        let stored = find_stored_group(candidate, group_id)?;
+        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+        let mut mls_storage =
+            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
+        let ciphertext =
+            engine.encrypt_application(&self.identity, &mut mls_storage, application)?;
+        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        output.outbound.push(OutboundItem {
+            inner: proto::OutboundItem {
+                item_id: command_id.to_owned(),
+                kind: proto::OutboundKind::GroupMessage as i32,
+                relay_url: stored.relay_url,
+                destination: engine.policy().coordination_id().to_vec(),
+                payload: ciphertext.encode(),
+                local_only: false,
+                delivery: delivery as i32,
+            },
+        });
+        Ok(())
+    }
+
+    /// The event for a received edit, deletion, read receipt, or typing
+    /// change. A read receipt yields an event only for this device's messages.
+    pub(super) fn group_change_event(
+        &self,
+        command_id: &str,
+        received: &AuthenticatedGroupMessage,
+    ) -> Result<Option<AppEvent>, Error> {
+        let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        Ok(
+            change_event(received, local_identity).map(|(suffix, body)| AppEvent {
+                inner: proto::AppEvent {
+                    version: PROTOCOL_VERSION,
+                    event_id: format!("{command_id}:{suffix}"),
+                    body: Some(body),
+                },
+            }),
+        )
+    }
+}
+
+fn change_event(
+    received: &AuthenticatedGroupMessage,
+    local_identity: SigningPublicKey,
+) -> Option<(&'static str, proto::app_event::Body)> {
+    use proto::app_event::Body;
+    let group_id = received.group_id().as_bytes().to_vec();
+    let message_id = encode_message_id(received.message_id().as_bytes());
+    let sender_identity = received.sender_identity().to_vec();
+    let epoch = received.epoch();
+    match received.application() {
+        GroupApplication::Edit { target, body, .. } => Some((
+            "edited",
+            Body::GroupMessageEdited(proto::GroupMessageEdited {
+                group_id,
+                message_id,
+                sender_identity,
+                target_message_id: encode_message_id(target.as_bytes()),
+                body: body.clone(),
+                epoch,
+            }),
+        )),
+        GroupApplication::Deletion { target, .. } => Some((
+            "deleted",
+            Body::GroupMessageDeleted(proto::GroupMessageDeleted {
+                group_id,
+                message_id,
+                sender_identity,
+                target_message_id: encode_message_id(target.as_bytes()),
+                epoch,
+            }),
+        )),
+        GroupApplication::ReadReceipt { messages } => {
+            let message_ids: Vec<String> = messages
+                .iter()
+                .filter(|message| message.original_sender == local_identity)
+                .map(|message| encode_message_id(message.message_id.as_bytes()))
+                .collect();
+            (!message_ids.is_empty()).then_some((
+                "read",
+                Body::GroupMessagesRead(proto::GroupMessagesRead {
+                    group_id,
+                    reader_identity: sender_identity,
+                    message_ids,
+                    epoch,
+                }),
+            ))
+        }
+        GroupApplication::Typing { typing } => Some((
+            "typing",
+            Body::GroupTypingChanged(proto::GroupTypingChanged {
+                group_id,
+                sender_identity,
+                typing: *typing,
+            }),
+        )),
+        GroupApplication::Text { .. }
+        | GroupApplication::Reaction { .. }
+        | GroupApplication::Acknowledgement { .. }
+        | GroupApplication::RecoveryControl { .. } => None,
+    }
+}

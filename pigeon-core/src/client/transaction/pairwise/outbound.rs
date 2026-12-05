@@ -10,7 +10,7 @@ use crate::client::transaction::PigeonClient;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{PAIRWISE_PAYLOAD_VERSION, proto};
+use crate::wire::{PAIRWISE_PAYLOAD_VERSION, direct_delivery, proto};
 use crate::{Error, SecureIdentity, pairwise};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -156,6 +156,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
     /// Encrypts `payload` in the contact's chat, or queues it until the chat
     /// exists. Queuing sends the contact a KeyPackage if none is outstanding.
+    /// A live payload, typing, is never queued: with no chat it fails with
+    /// [`Error::InvalidKey`], as for a member who is not a contact.
     fn stage_pairwise_payload(
         &self,
         item_id: &str,
@@ -164,8 +166,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         local_only: bool,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let delivery = payload_delivery(&payload);
         let contact = &mut candidate.pairwise_contacts[index];
         if contact.group_id.is_empty() {
+            if delivery == proto::OutboundDelivery::Live {
+                return Err(Error::InvalidKey);
+            }
             if contact.queued.len() >= MAX_QUEUED_PAYLOADS {
                 return Err(Error::ResourceLimit("queued pairwise payloads"));
             }
@@ -189,6 +195,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 item_id,
                 &payload.encode_to_vec(),
                 local_only,
+                delivery,
             )
         })
         .map(|item| vec![item])
@@ -254,12 +261,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         queued
             .into_iter()
             .map(|queued| {
+                let payload = proto::PairwisePayload::decode(queued.payload.as_slice())
+                    .map_err(|_| Error::Serialization)?;
                 self.encrypted_item(
                     storage,
                     contact,
                     &queued.item_id,
                     &queued.payload,
                     queued.local_only,
+                    payload_delivery(&payload),
                 )
             })
             .collect()
@@ -272,6 +282,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         item_id: &str,
         plaintext: &[u8],
         local_only: bool,
+        delivery: proto::OutboundDelivery,
     ) -> Result<proto::OutboundItem, Error> {
         let ciphertext = pairwise::encrypt(
             &self.identity,
@@ -279,12 +290,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             group_id(&contact.group_id)?,
             plaintext,
         )?;
-        Ok(envelope_item(
-            item_id.to_owned(),
-            contact,
-            proto::pairwise_envelope::Body::Message(ciphertext),
-            local_only,
-        ))
+        Ok(proto::OutboundItem {
+            delivery: delivery as i32,
+            ..envelope_item(
+                item_id.to_owned(),
+                contact,
+                proto::pairwise_envelope::Body::Message(ciphertext),
+                local_only,
+            )
+        })
     }
 }
 
@@ -340,6 +354,15 @@ fn drop_undeliverable(candidate: &mut proto::ClientCheckpoint, item: &proto::Out
     candidate
         .pending_group_additions
         .retain(|addition| addition.request_id != item.item_id);
+}
+
+fn payload_delivery(payload: &proto::PairwisePayload) -> proto::OutboundDelivery {
+    match &payload.body {
+        Some(proto::pairwise_payload::Body::DirectApplication(application)) => {
+            direct_delivery(application)
+        }
+        _ => proto::OutboundDelivery::Unspecified,
+    }
 }
 
 fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, Error> {

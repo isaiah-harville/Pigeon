@@ -21,6 +21,13 @@ pub use contact::{
     parse_contact_card, safety_number, ContactCardView,
 };
 
+/// Who may edit or delete a message, and until when.
+mod message_change;
+pub use message_change::{
+    check_message_change, message_change_limits, MessageChangeKind, MessageChangeLimits,
+    MessageChangeVerdict, OriginalMessageView,
+};
+
 /// The transport-agnostic mesh surface (framing, fragmentation, routing,
 /// envelope), wrapping `pigeon-mesh`. Carries opaque bytes only — no crypto.
 mod mesh;

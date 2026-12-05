@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
 //! Edits, deletes for everyone, read receipts, and typing in groups and 1:1
 //! chats (ADR 0012).
 
@@ -324,19 +327,29 @@ fn typing() -> Direct {
 #[test]
 fn typing_never_waits_for_a_chat_or_reaches_a_request_or_a_blocked_member() {
     let mut alice = chat::client(1);
-    let bob = chat::client(2);
-    register(
+    let mut bob = chat::client(2);
+    let key_package = envelopes(&register(
         &mut alice,
         "alice-adds-bob",
         chat::card(&bob, "Bob"),
         wire_proto::PairwiseRelationship::Contact,
-    );
+    ));
     let before = checkpoint(&alice);
     assert!(matches!(
         alice.execute(direct("no-chat", member(2), typing()).unwrap()),
         Err(Error::InvalidKey)
     ));
     assert_eq!(checkpoint(&alice), before, "typing is never queued");
+    let deletion = Direct::Deletion(wire_proto::DirectDeletion {
+        message_id: "earlier".into(),
+    });
+    let queued = alice.execute(direct("queued", member(2), deletion).unwrap());
+    assert!(envelopes(&queued.unwrap()).is_empty(), "a deletion waits");
+    let welcome = chat::pump(&mut bob, "bob-in", &key_package);
+    let opened = apply(&mut alice, "alice-in", &welcome[0]).unwrap();
+    let released: Vec<_> = opened.outbound.iter().map(decode_outbound).collect();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].delivery, OutboundDelivery::Quiet as i32);
 
     let mut requester = chat::client(3);
     let mut asked = chat::client(4);

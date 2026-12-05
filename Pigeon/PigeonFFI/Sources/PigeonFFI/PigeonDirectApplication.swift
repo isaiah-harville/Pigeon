@@ -32,6 +32,14 @@ public struct PigeonDirectApplication: Equatable, Sendable {
     /// The sender's current version 4 card, sent when its relays change.
     /// The core checks that the card names the sender.
     case contactCardUpdate(card: Data, issuedAtMilliseconds: UInt64)
+    /// The full new text of a message this device sent. Empty only when the
+    /// original has an attachment.
+    case edit(messageID: String, text: String)
+    case deletion(messageID: String)
+    /// The messages from the recipient this device displayed, 1 to 128 ids.
+    case readReceipt(messageIDs: [String])
+    /// Sent live only: never stored by a relay.
+    case typing(isTyping: Bool)
   }
 
   public let id: String
