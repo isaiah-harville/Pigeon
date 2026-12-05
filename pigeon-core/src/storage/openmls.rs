@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::RwLock;
 
 use openmls_rust_crypto::{MemoryStorage, RustCrypto};
@@ -45,9 +46,20 @@ impl OpenMlsProvider for TransactionalOpenMlsProvider {
 /// Checkpoint format: [`CHECKPOINT_FORMAT`], an entry count, then each entry as
 /// a length-prefixed storage key and a length-prefixed compact value, sorted by
 /// key. Counts and lengths are big-endian `u32`.
+///
+/// A transaction usually changes few entries, so the storage keeps each entry
+/// as it was imported and exports an unchanged entry's compact bytes as they
+/// were instead of encoding its JSON again.
 #[derive(Debug, Default)]
 pub struct TransactionalOpenMlsStorage {
     provider: TransactionalOpenMlsProvider,
+    imported: HashMap<Vec<u8>, ImportedEntry>,
+}
+
+#[derive(Debug)]
+struct ImportedEntry {
+    json: Vec<u8>,
+    compact: Vec<u8>,
 }
 
 impl TransactionalOpenMlsStorage {
@@ -71,11 +83,14 @@ impl TransactionalOpenMlsStorage {
         if count > MAX_STORAGE_ENTRIES {
             return Err(Error::ResourceLimit("OpenMLS storage entries"));
         }
-        let mut values = std::collections::HashMap::with_capacity(count);
+        let mut values = HashMap::with_capacity(count);
+        let mut imported = HashMap::with_capacity(count);
         for _ in 0..count {
             let key = cursor.read_bytes()?;
-            let value = decode_json(&cursor.read_bytes()?)?;
-            values.insert(key, value);
+            let compact = cursor.read_bytes()?;
+            let json = decode_json(&compact)?;
+            values.insert(key.clone(), json.clone());
+            imported.insert(key, ImportedEntry { json, compact });
         }
         if !cursor.is_finished() {
             return Err(Error::Serialization);
@@ -87,6 +102,7 @@ impl TransactionalOpenMlsStorage {
                     values: RwLock::new(values),
                 },
             },
+            imported,
         })
     }
 
@@ -102,9 +118,14 @@ impl TransactionalOpenMlsStorage {
         let mut compact = Vec::new();
         for (key, value) in entries {
             write_bytes(&mut output, key)?;
-            compact.clear();
-            encode_json(value, &mut compact)?;
-            write_bytes(&mut output, &compact)?;
+            match self.imported.get(key).filter(|entry| entry.json == *value) {
+                Some(entry) => write_bytes(&mut output, &entry.compact)?,
+                None => {
+                    compact.clear();
+                    encode_json(value, &mut compact)?;
+                    write_bytes(&mut output, &compact)?;
+                }
+            }
             if output.len() > MAX_STORAGE_BYTES {
                 return Err(Error::ResourceLimit("OpenMLS checkpoint bytes"));
             }
@@ -127,6 +148,11 @@ impl Drop for TransactionalOpenMlsStorage {
         for (mut key, mut value) in values.drain() {
             key.zeroize();
             value.zeroize();
+        }
+        for (mut key, mut entry) in self.imported.drain() {
+            key.zeroize();
+            entry.json.zeroize();
+            entry.compact.zeroize();
         }
     }
 }
@@ -182,5 +208,77 @@ impl<'a> Cursor<'a> {
 
     fn is_finished(&self) -> bool {
         self.position == self.bytes.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TransactionalOpenMlsStorage;
+
+    fn storage_with(entries: &[(&[u8], &[u8])]) -> TransactionalOpenMlsStorage {
+        let storage = TransactionalOpenMlsStorage::new();
+        let mut values = storage.provider.storage.values.write().unwrap();
+        for (key, json) in entries {
+            values.insert(key.to_vec(), json.to_vec());
+        }
+        drop(values);
+        storage
+    }
+
+    fn json_of(storage: &TransactionalOpenMlsStorage, key: &[u8]) -> Vec<u8> {
+        storage.provider.storage.values.read().unwrap()[key].clone()
+    }
+
+    fn checkpoint_of(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
+        storage_with(entries).export_checkpoint().unwrap()
+    }
+
+    #[test]
+    fn an_unchanged_import_exports_the_same_checkpoint() {
+        let checkpoint = checkpoint_of(&[(b"a", br#"{"epoch":1}"#), (b"b", b"[1,2,3]")]);
+
+        let restored = TransactionalOpenMlsStorage::from_checkpoint(&checkpoint).unwrap();
+
+        assert_eq!(restored.export_checkpoint().unwrap(), checkpoint);
+    }
+
+    #[test]
+    fn a_changed_entry_is_encoded_again_on_export() {
+        let checkpoint = checkpoint_of(&[(b"a", br#"{"epoch":1}"#), (b"b", b"[1,2,3]")]);
+        let restored = TransactionalOpenMlsStorage::from_checkpoint(&checkpoint).unwrap();
+        restored
+            .provider
+            .storage
+            .values
+            .write()
+            .unwrap()
+            .insert(b"a".to_vec(), br#"{"epoch":2}"#.to_vec());
+
+        let exported = restored.export_checkpoint().unwrap();
+
+        let reloaded = TransactionalOpenMlsStorage::from_checkpoint(&exported).unwrap();
+        assert_eq!(json_of(&reloaded, b"a"), br#"{"epoch":2}"#);
+        assert_eq!(json_of(&reloaded, b"b"), b"[1,2,3]");
+        assert_eq!(
+            exported,
+            checkpoint_of(&[(b"a", br#"{"epoch":2}"#), (b"b", b"[1,2,3]")])
+        );
+    }
+
+    #[test]
+    fn a_removed_entry_is_not_exported() {
+        let checkpoint = checkpoint_of(&[(b"a", b"1"), (b"b", b"2")]);
+        let restored = TransactionalOpenMlsStorage::from_checkpoint(&checkpoint).unwrap();
+        restored
+            .provider
+            .storage
+            .values
+            .write()
+            .unwrap()
+            .remove(b"a".as_slice());
+
+        let exported = restored.export_checkpoint().unwrap();
+
+        assert_eq!(exported, checkpoint_of(&[(b"b", b"2")]));
     }
 }
