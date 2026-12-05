@@ -1,10 +1,9 @@
 //  The few non-secret facts the notification service extension needs to drain
 //  the mailbox while the app is not running: our 32-byte mailbox address (the
-//  SHA-256 of the ML-DSA-65 root key), the relays we receive on, and whether the
-//  user allows background delivery. The app mirrors them into the app-group
-//  defaults whenever they change. Private keys are never stored here; the
-//  extension reads the root seed from the shared Keychain access group, under
-//  the accessibility class the user's Background Delivery choice already set.
+//  SHA-256 of the ML-DSA-65 root key) and the relays we receive on. The app
+//  mirrors them into the app-group defaults whenever they change. Private keys
+//  are never stored here; the extension reads the root seed from the shared
+//  Keychain access group, where it is `afterFirstUnlock`.
 
 import Foundation
 
@@ -21,27 +20,20 @@ nonisolated enum SharedMailboxConfig {
 
   private static let mailboxKey = "pigeon.spool.mailbox"
   private static let relaysKey = "pigeon.spool.relays"
-  private static let enabledKey = "pigeon.spool.enabled"
 
   struct Snapshot: Equatable, Sendable {
     let mailboxHex: String
     let relayURLs: [URL]
-    let backgroundDeliveryEnabled: Bool
   }
 
   private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 
-  /// Called by the app whenever its receiving relays or the Background
-  /// Delivery preference change. Empty relays mean "do not drain".
-  static func publish(mailboxHex: String, relayURLs: [URL], backgroundDeliveryEnabled: Bool) {
+  /// Called by the app whenever its receiving relays change. Empty relays mean
+  /// "do not drain".
+  static func publish(mailboxHex: String, relayURLs: [URL]) {
     guard let defaults else { return }
     defaults.set(mailboxHex, forKey: mailboxKey)
     defaults.set(relayURLs.map(\.absoluteString), forKey: relaysKey)
-    defaults.set(backgroundDeliveryEnabled, forKey: enabledKey)
-  }
-
-  static func setBackgroundDeliveryEnabled(_ enabled: Bool) {
-    defaults?.set(enabled, forKey: enabledKey)
   }
 
   static func load() -> Snapshot? {
@@ -51,9 +43,6 @@ nonisolated enum SharedMailboxConfig {
     else { return nil }
     let relays = (defaults.stringArray(forKey: relaysKey) ?? []).compactMap(URL.init(string:))
       .filter { ["ws", "wss"].contains($0.scheme?.lowercased() ?? "") }
-    return Snapshot(
-      mailboxHex: mailboxHex,
-      relayURLs: relays,
-      backgroundDeliveryEnabled: defaults.bool(forKey: enabledKey))
+    return Snapshot(mailboxHex: mailboxHex, relayURLs: relays)
   }
 }

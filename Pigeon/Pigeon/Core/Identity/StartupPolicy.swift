@@ -44,18 +44,10 @@ enum StartupPolicy {
     protectedDataAvailable ? .allowCreation : .existingOnly
   }
 
-  static func shouldAttemptIdentityLoad(
-    protectedDataAvailable: Bool, backgroundDeliveryEnabled: Bool
-  ) -> Bool {
-    protectedDataAvailable || backgroundDeliveryEnabled
-  }
-
   static func mode(
-    protectedDataAvailable: Bool, backgroundDeliveryEnabled: Bool,
-    identityReadable: Bool
+    protectedDataAvailable: Bool, identityReadable: Bool
   ) -> StartupMode {
-    if protectedDataAvailable { return identityReadable ? .unlocked : .waitForUnlock }
-    guard backgroundDeliveryEnabled, identityReadable else { return .waitForUnlock }
-    return .lockedTransportOnly
+    guard identityReadable else { return .waitForUnlock }
+    return protectedDataAvailable ? .unlocked : .lockedTransportOnly
   }
 }

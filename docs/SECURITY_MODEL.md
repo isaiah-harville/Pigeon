@@ -105,18 +105,17 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
 - Each device generates a long-term **ML-DSA-65** root identity key on first
   launch (CryptoKit `MLDSA65`, from a random 32-byte seed).
 - The seed is stored in the **Keychain**, always `…ThisDeviceOnly`:
-  device-only, excluded from iCloud and backups. Its lock-state accessibility
-  follows the **background-delivery** preference (see below).
-- **Background delivery (opt-out, on by default).** To notify the user of new
-  messages while the device is locked, a background relaunch must read the
-  ML-DSA-65 root seed to authenticate to the relay. When background delivery is
-  enabled, the identity keys use
-  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (readable while locked after
-  the first unlock since boot); when disabled, they use the stricter
-  `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (readable only while unlocked).
-  The trade-off is a wider window for forensic key extraction from a powered-on,
-  already-unlocked device — a hard, narrow attack vector — versus background
-  notifications. The message itself is never decrypted while locked. A cold
+  device-only, excluded from iCloud and backups. It is always
+  `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (see below).
+- **Background delivery (always on).** To notify the user of new messages while
+  the device is locked, a background relaunch must read the ML-DSA-65 root seed
+  to authenticate to the relay, so the seed is readable while locked after the
+  first unlock since boot. There is no setting to turn this off
+  ([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)); an install that
+  had turned it off in an earlier build is rewritten to this class on its next
+  unlocked launch. The trade-off is a wider window for forensic extraction of
+  the root seed from a powered-on, already-unlocked device. The ADR lists what
+  that seed gives an attacker and what it does not. The message itself is never decrypted while locked. A cold
   background launch holds inbound envelopes in memory and leaves them on the
   relay, unacked. The notification service extension (run on each content-free
   push) reads the same root seed from a shared `…ThisDeviceOnly` Keychain
@@ -128,7 +127,7 @@ groups in `pigeon-core`). The mesh layer relays opaque ciphertext;
   decrypts or touches core or MLS state; the app drains the spool through the live
   inbound path after the vault is unlocked and deletes an entry only once the
   core has durably consumed it. Plaintext and history stay behind the
-  biometric-gated vault regardless of this setting. Locked startup is
+  biometric-gated vault. Locked startup is
   load-existing-only: it can never generate or replace an identity before
   protected data becomes available.
 - MLS signing, group-capability, and group-recovery private keys always use

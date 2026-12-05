@@ -161,27 +161,6 @@ extension SessionManager {
     #endif
   }
 
-  /// Whether Pigeon may cold relaunch and authenticate to relays while the
-  /// device is locked, backed by the identity key's Keychain accessibility. A
-  /// session already running when the screen locks delivers either way.
-  var backgroundDeliveryEnabled: Bool { BackgroundDelivery.isEnabled }
-
-  /// Rewriting the identity keys' Keychain accessibility requires the device to
-  /// be unlocked.
-  @discardableResult
-  func setBackgroundDeliveryEnabled(_ enabled: Bool) -> Bool {
-    let accessibility: KeychainAccessibility = enabled ? .afterFirstUnlock : .whenUnlocked
-    do {
-      try identity.applyKeychainAccessibility(accessibility)
-      BackgroundDelivery.isEnabled = enabled
-      SharedMailboxConfig.setBackgroundDeliveryEnabled(enabled)
-      return true
-    } catch {
-      note(.backgroundSettingFailed)
-      return false
-    }
-  }
-
   /// This device's version 4 card. A card holds at most four relays and a
   /// 64-byte name, so both are trimmed to fit.
   var myCard: ContactCard? {

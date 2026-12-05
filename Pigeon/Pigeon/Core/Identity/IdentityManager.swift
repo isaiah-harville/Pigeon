@@ -35,6 +35,9 @@ private struct UserDefaultsIdentityInitializationStore: IdentityInitializationSt
 final class IdentityManager {
 
   static let rootAccount = SharedMailboxConfig.rootSeedAccount
+  /// Readable after the first unlock since boot, so a locked relaunch and the
+  /// notification service extension can authenticate to the relay.
+  static let rootAccessibility = KeychainAccessibility.afterFirstUnlock
   /// The Ed25519 root of an install from before post-quantum Pigeon. It is
   /// never read as key material: startup only checks that it exists, and the
   /// user's upgrade deletes it.
@@ -77,7 +80,7 @@ final class IdentityManager {
     // after spooling it, so the relay holds no copy and these are dropped on
     // purpose.
     try MailboxSpool.shared?.removeAll()
-    try store.set(seed, accessibility: BackgroundDelivery.accessibility)
+    try store.set(seed, accessibility: Self.rootAccessibility)
     guard try store.get() == seed else { throw IdentityManagerError.missingStoredIdentity }
     return key
   }
@@ -126,7 +129,7 @@ final class IdentityManager {
         throw IdentityManagerError.missingStoredIdentity
       }
       key = try MLDSA65.PrivateKey()
-      try store.set(key.seedRepresentation, accessibility: BackgroundDelivery.accessibility)
+      try store.set(key.seedRepresentation, accessibility: Self.rootAccessibility)
     }
     self.rootKey = key
     self.publicKey = key.publicKey.rawRepresentation
@@ -135,8 +138,8 @@ final class IdentityManager {
 
   /// Must run while the device is unlocked: the Keychain item has to be
   /// readable to rewrite it.
-  func applyKeychainAccessibility(_ accessibility: KeychainAccessibility) throws {
-    try store.setAccessibility(accessibility)
+  func applyKeychainAccessibility() throws {
+    try store.setAccessibility(Self.rootAccessibility)
   }
 
   /// An ML-DSA-65 signature (3,309 bytes) with the empty context.

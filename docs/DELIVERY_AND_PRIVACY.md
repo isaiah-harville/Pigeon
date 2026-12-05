@@ -122,7 +122,7 @@ Pigeon can use Apple Push Notification service (**APNs**,
   spool on the phone, and only then tells the relay to delete its copy ("spool
   and ack"). The extension never decrypts and never touches MLS state; the app
   opens the spooled boxes after you unlock, through the same path as live
-  delivery. If the extension cannot run (Background Delivery off, no network),
+  delivery. If the extension cannot run (no network, or the phone has not been unlocked since it started),
   the alert still shows and the relay keeps the box.
 - Apple and the gateway see a **token, timing, and a blank wake** — never your
   message (APNs's gray badge: *"never content"*).
@@ -167,9 +167,9 @@ security audit and must not be treated as proven-secure. See the
   **Keychain**, marked *this-device-only*: never synced to iCloud or included in
   backups. An explicit move between two unlocked phones can transfer them over
   a locally authenticated, encrypted channel; the old phone then retires its
-  identity before the new phone activates it. The root/relay identity uses
-  `AfterFirstUnlock` when background delivery is enabled, or `WhenUnlocked` when
-  disabled. MLS signing, group-capability, and recovery keys always use
+  identity before the new phone activates it. The root/relay identity always
+  uses `AfterFirstUnlock`, so locked delivery works
+  ([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)). MLS signing, group-capability, and recovery keys always use
   `WhenUnlocked`; a process that loaded them while unlocked may retain them in
   memory, but a cold locked launch cannot read them
   ([Apple Platform Security][appsec]).
