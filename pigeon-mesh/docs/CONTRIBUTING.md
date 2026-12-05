@@ -1,4 +1,5 @@
 # Contributing to pigeon-mesh
 
-Read the root contributor guide first, then use `pigeon-mesh/CONTRIBUTING.md`
-for mesh-specific expectations.
+Read the root contributor guide, `CONTRIBUTING.md`, first. `pigeon-mesh` has no
+contributor guide of its own; its checks and layout are in
+`pigeon-mesh/README.md`.

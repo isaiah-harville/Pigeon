@@ -12,18 +12,22 @@ Read these first:
 - [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md)
 
-For package-specific work, also read the package README and CONTRIBUTING file.
+For package-specific work, also read the package README, and its CONTRIBUTING
+file where one exists (`pigeon-relay/CONTRIBUTING.md`).
 
 ## Local checks
 
 `scripts/check.sh` runs `cargo fmt --all --check`, `cargo clippy --workspace
---all-targets --locked -- -D warnings`, `cargo test --workspace --locked`, the
-500-line file-length check, `scripts/check-swift-classical-crypto.sh`, and
-`cargo deny check bans licenses sources`. The ban list in `deny.toml` stops a
-workspace crate from depending directly on a classical asymmetric crate. Install
-cargo-deny with `cargo install --locked cargo-deny`. On macOS, `--all` also rebuilds the
-XCFramework, runs the Swift FFI tests, and builds the app for a generic iOS
-device:
+--all-targets --locked -- -D warnings`, `cargo test --workspace --locked`,
+clippy and tests for `pigeon-ffi` with its `sdk` feature, two ignored
+`pigeon-core` group-size tests, the 500-line file-length check,
+`scripts/check-swift-classical-crypto.sh`, and `cargo deny check advisories
+bans licenses sources`. The ban list in `deny.toml` stops a workspace crate
+from depending directly on a classical asymmetric crate. Install cargo-deny
+with `cargo install --locked cargo-deny`. On macOS, `--all` also rebuilds both
+XCFrameworks (the app's and the messaging SDK's), runs the Swift tests of
+`Pigeon/PigeonFFI` and `Pigeon/PigeonClientSDK`, and builds the app for a
+generic iOS device:
 
 ```sh
 scripts/check.sh
@@ -33,9 +37,11 @@ scripts/check.sh --all
 `scripts/e2e.sh` runs the end-to-end suite: two or more `pigeon-client`
 peers against a real `pigeon-relay` behind a real `X25519MLKEM768` TLS proxy.
 It needs cargo and [uv](https://docs.astral.sh/uv/) (the proxy runs on uv's managed
-Python, which bundles OpenSSL 3.5 or newer) and no Xcode. Pull requests do not
-run it; the relay image workflow does, before it publishes. Run it yourself
-when you change the client, the relay's mailbox, or relay TLS:
+Python, which bundles OpenSSL 3.5 or newer) and no Xcode. Pull requests run it
+only when they change the harness; the relay image and SDK package workflows
+run it before they publish. Run it yourself when you change the client, the
+relay's mailbox, or relay TLS. On macOS, `scripts/e2e.sh --swift` runs the
+`PigeonClientSDK` Swift tests against the same relay and proxy:
 
 ```sh
 scripts/e2e.sh
@@ -47,7 +53,7 @@ Docs and Swift style have their own commands:
 uv run --group docs zensical build --strict
 uv run python .github/scripts/check-docs-nav.py
 swiftlint lint --strict
-swift-format lint --recursive --parallel Pigeon
+git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
 ```
 
 ## Security expectations
@@ -76,9 +82,10 @@ uv run --group docs zensical serve
 ```
 
 The published documentation is built with Zensical from `zensical.toml`, then
-rustdoc for `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` is generated under
-`public/api/`, and the combined output is deployed to GitHub Pages.
-`scripts/serve-docs.sh` builds the same combined site and serves it locally.
+rustdoc for `pigeon-core`, `pigeon-mesh`, `pigeon-relay`, and `pigeon-client` is
+generated under `public/api/`, and the combined output is deployed to GitHub
+Pages. `scripts/serve-docs.sh` builds the site with rustdoc for `pigeon-core`,
+`pigeon-mesh`, and `pigeon-relay` and serves it locally.
 
 Each crate's pages live in its own `docs/` folder and reach the site through a
 symlink under `docs/` (for example `docs/pigeon-core`). Zensical only follows
@@ -118,6 +125,8 @@ overconfident prose.
 
 A contribution is licensed under the license of the path it changes, as
 [LICENSING.md](LICENSING.md) lists. A patch to `pigeon-core/`, `pigeon-mesh/`,
-`pigeon-ffi/`, `pigeon-client/`, `proto/`, or `formal/` is MPL-2.0. A patch to
-`pigeon-relay/` or `pigeon-cli/` is AGPL-3.0-only. By opening a pull request,
+`pigeon-ffi/`, `pigeon-client/`, `proto/`, `formal/`, or
+`Pigeon/PigeonClientSDK/` is MPL-2.0. A patch to `pigeon-relay/`,
+`pigeon-cli/`, or `pigeon-e2e/` is AGPL-3.0-only. A patch to the rest of
+`Pigeon/` falls under the Pigeon Source Available License. By opening a pull request,
 you confirm you have the right to license your change under those terms.

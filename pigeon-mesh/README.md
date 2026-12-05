@@ -16,9 +16,9 @@ every client speaks the same bytes by linking this crate rather than
 re-implementing framing per platform. Its only dependency is `getrandom`, for
 packet ids.
 
-## The three layers
+## Modules
 
-The wire formats are deterministic and fixed-width.
+The wire formats are deterministic, with fixed-width headers.
 
 - **`packet`** — the `MeshPacket` envelope (`version ‖ ttl ‖ packetID ‖
   payload`), a `SeenCache` for duplicate suppression, and `MeshRouter`, which
@@ -32,9 +32,12 @@ The wire formats are deterministic and fixed-width.
   incomplete messages per link and in total, and buffered bytes, and drops an
   incomplete message after 30 s without a fragment.
 - **`limits`** — those numbers, in one place. The app reads them over the FFI.
-- **`envelope`** — the identity-addressed `SessionEnvelope`
-  (`sender ‖ recipient ‖ type ‖ payload`), routed *inside* a packet's payload,
-  so a relaying device can forward for a pair it has no session with.
+- **`envelope`** — the addressed `SessionEnvelope`
+  (`version ‖ type ‖ sender ‖ recipient ‖ payload`), routed *inside* a packet's
+  payload, so a relaying device can forward for a pair it has no chat with.
+  `sender` and `recipient` are 32 bytes each. The app fills them with mailbox
+  addresses for a 1:1 item. A `GroupMls` envelope's recipient is a group id,
+  as an untrusted routing hint.
 
 ## Usage
 

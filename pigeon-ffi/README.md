@@ -1,9 +1,12 @@
 # pigeon-ffi
 
 UniFFI bindings that expose [`pigeon-core`](../pigeon-core) (Pigeon's MLS
-messaging core) and [`pigeon-mesh`](../pigeon-mesh) (the
-transport/mesh layer) to Swift. This crate is the only place that links UniFFI,
-so `pigeon-core` and `pigeon-mesh` themselves stay free of any bindings coupling.
+messaging core), [`pigeon-mesh`](../pigeon-mesh) (the
+transport/mesh layer), and the pure 1:1 routing rules in
+[`pigeon-client`](../pigeon-client)'s `route` module to Swift. This crate is the
+only place that links UniFFI, so those crates stay free of any bindings
+coupling. The app's build links `pigeon-client` without its `runtime` feature,
+so it gets no tokio, rustls, or vault code.
 
 The FFI surface is deliberately thin: versioned commands, app events, and
 ciphertext cross as opaque bytes through the transactional `FfiClient`.
@@ -20,8 +23,9 @@ cannot construct or advance MLS groups directly.
 - `../Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/*.swift` — the generated
   UniFFI Swift bindings.
 
-**Both are gitignored build artifacts** — regenerated from `src/lib.rs` rather
-than version-controlled. So after cloning, or after changing `src/lib.rs`, run:
+**Both are gitignored build artifacts** — regenerated from the crate's source
+rather than version-controlled. So after cloning, or after changing the FFI
+surface in `src/`, run:
 
 ```sh
 bash pigeon-ffi/build-xcframework.sh

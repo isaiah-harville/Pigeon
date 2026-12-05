@@ -1,6 +1,6 @@
 # Delivery and privacy
 
-[How Pigeon Works](HOW_IT_WORKS.md) covers keys, trust, sessions, and groups.
+[How Pigeon Works](HOW_IT_WORKS.md) covers keys, trust, opening a chat, and groups.
 
 ## Step 5 — The couriers (transports)
 
@@ -45,7 +45,9 @@ deliberately dumb, **zero-knowledge** mailbox. What makes trusting it unnecessar
   keys.
 - Anyone can **drop off** a locked box for your mailbox; the relay **stores and
   forwards** it (up to 30 days) until you fetch it, then deletes it once your phone
-  acknowledges receipt.
+  acknowledges receipt. Pigeon drops each 1:1 message, and the first KeyPackage,
+  at every relay on the contact's card, so one relay being down does not hold up
+  the chat.
 - The relay **never** sees plaintext, holds no keys, and cannot forge a message
   (integrity and authenticity are guaranteed end to end by MLS: every message is
   AES-256-GCM encrypted and signed with the sender's ML-DSA-65 leaf key). See its gray badge: *"Holds no keys."*
@@ -62,9 +64,11 @@ optional Tor) is on the [Roadmap](ROADMAP.md).
 
 When you change relays, Pigeon sends your new card to each contact inside the
 encrypted chat. A contact's app accepts it only if it names you, takes the new
-relays, and keeps your name and verification. Your phone keeps reading the old
-relay until every contact has the card and that relay is empty, or for 30 days
-at most.
+relays, and keeps your name and verification. Your phone, including its
+notification extension, keeps reading the old relay until every contact has the
+card and that relay is empty, or for 30 days at most. If the app quits before
+every contact has the card, it finishes on the next launch without sending
+anyone the card twice.
 
 ---
 
@@ -80,6 +84,9 @@ Face ID while the phone is asleep in your pocket. The design threads this needle
 
 *A running app persists normally through screen lock; a cold background relaunch
 buffers ciphertext without acknowledging it until the vault can open.*
+
+Receiving while locked is always on; there is no setting for it
+([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)).
 
 1. If Pigeon was already running when the screen locked, its vault key remains in
    memory. It decrypts, records, and atomically persists normally using a file
@@ -98,7 +105,8 @@ stranger with no contact card) is acknowledged as soon as it is rejected, so the
 relay deletes it. Kept, it would sit in your mailbox until it expired, and enough
 of them would fill the mailbox's queue and turn away real mail. A failure on your
 own device, such as storage that cannot be written, leaves the copy on the relay
-for a retry.
+for a retry. So does a 1:1 message the chat cannot apply yet because it already
+holds as many messages from a later MLS epoch as it can.
 
 > Even the notification reveals nothing about who messaged you or what they said —
 > a deliberate lock-screen privacy choice.
@@ -112,10 +120,13 @@ iOS eventually suspends a backgrounded app, so for reliable delivery hours later
 Pigeon can use Apple Push Notification service (**APNs**,
 [Apple developer docs][apns]) purely as a doorbell:
 
-- Push wake-ups are **on by default and can be turned off**. When enabled, your
-  phone registers an opaque APNs token with Pigeon's **official** relay. (Only
-  the app's publisher can push to the app, so this part can't be federated — it
-  lives on the official relay only.)
+- Push wake-ups are **on by default and can be turned off**. When on, your
+  phone registers an opaque APNs token with each of your own relays over the
+  mailbox challenge. Only the app's publisher can push to the app, so only
+  Pigeon's **official** relay has an APNs gateway; other relays refuse the
+  registration, and the app ignores the refusal.
+  Turning push off, or a new token, removes the old token from each of your
+  relays, even one that was offline at the time.
 - When a box arrives, the relay asks APNs to send a **content-free** alert.
   Pigeon's notification service extension runs on it, even while the phone is
   locked: it signs the relay's challenge, copies each still-locked box into a
@@ -125,10 +136,11 @@ Pigeon can use Apple Push Notification service (**APNs**,
   delivery. If the extension cannot run (no network, or the phone has not been unlocked since it started),
   the alert still shows and the relay keeps the box.
 - Apple and the gateway see a **token, timing, and a blank wake** — never your
-  message (APNs's gray badge: *"never content"*).
+  message.
 
 This trades a little "someone pinged this device" metadata for reliable
-notifications, strictly opt-in. Confidentiality remains end-to-end.
+notifications. It is on by default, and you can turn it off in settings.
+Confidentiality remains end-to-end.
 
 ---
 
@@ -138,8 +150,8 @@ notifications, strictly opt-in. Confidentiality remains end-to-end.
 
 - read your messages — they only ever hold authenticated ciphertext (AES-256-GCM
   under keys agreed with ML-KEM-768, [FIPS 203][fips203]);
-- impersonate a contact you verified in person — the safety number + binding check
-  expose a substituted key;
+- impersonate a contact you verified in person — the safety number and the
+  member-id check expose a substituted key;
 - recover past messages from a key stolen later — MLS already deleted it
   (forward secrecy, [Cohn-Gordon et al. 2017][signalanalysis]).
 
@@ -237,9 +249,10 @@ Foundational papers:
 - **K. Cohn-Gordon, C. Cremers, L. Garratt**, *On Post-Compromise Security*, IEEE
   CSF 2016. <https://eprint.iacr.org/2016/221>
 
-*The diagrams are hand-maintained accessible SVGs. Their colors consistently
-distinguish private state, public material, ciphertext, plaintext, and untrusted
-infrastructure.*
+*The diagrams are Excalidraw scenes in `docs/diagrams/`, written by
+`scripts/diagrams/build.py` and exported as SVGs with titles and descriptions for
+screen readers. Their colors distinguish private state (red), public material
+(green), and untrusted infrastructure (gray).*
 
 [fips203]: https://csrc.nist.gov/pubs/fips/203/final
 [appsec]: https://support.apple.com/guide/security/welcome/web

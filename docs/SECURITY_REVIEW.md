@@ -7,8 +7,8 @@
 **Assume an attacker can:**
 - Observe, record, replay, delay, drop, and reorder Bluetooth traffic.
 - Operate or compromise relay devices in the mesh.
-- **Operate or compromise an internet relay server** (if the user enables relay
-  delivery): observe connection metadata — client IP/endpoints, timing, sizes,
+- **Operate or compromise an internet relay server** (relay delivery is on by
+  default): observe connection metadata — client IP/endpoints, timing, sizes,
   and that a sender is delivering to mailbox address X — and drop, delay, or replay
   ciphertext. The relay **cannot** read content, impersonate a peer, or forge a
   trusted session.
@@ -34,7 +34,7 @@
 
 - **Metadata is exposed.** BLE advertisements, packet timing, sizes, and mesh
   routing reveal communication patterns. No padding/cover traffic yet.
-- **Relay metadata (if enabled).** An internet relay sees endpoints, timing,
+- **Relay metadata (on by default).** An internet relay sees endpoints, timing,
   sizes, and sender→mailbox-address mappings — never content. Sealed-sender,
   padding, and Tor routing to blunt this are planned, not implemented. Local
   transports avoid relay metadata; relay transports provide remote reach.
@@ -65,8 +65,9 @@ authoritative to-do list for reaching audit readiness.
 ### Audit scope: post-quantum release
 These are new or unusual, and none has had outside review.
 1. **RustCrypto `ml-dsa` (0.1.1) is unaudited.** It signs and verifies every
-   ML-DSA-65 signature in `pigeon-core`, the relay, the CLI, and OpenMLS. The
-   interim evidence is a test that CryptoKit `MLDSA65` and `ml-dsa` verify each
+   ML-DSA-65 signature in `pigeon-core` (and so in `pigeon-client` and the
+   terminal client), the relay, and OpenMLS. The interim evidence is a test
+   (`PigeonMLDSAInteropTests`) that CryptoKit `MLDSA65` and `ml-dsa` verify each
    other's signatures. NIST ACVP vectors are not yet run. An audit of it gates
    any production-ready claim.
 2. **Provisional MLS code points.** Suite `0x0051`
@@ -97,7 +98,8 @@ These are new or unusual, and none has had outside review.
    reinterpret an Ed25519 seed as an ML-DSA-65 seed. The phone-to-phone move runs
    an ML-KEM-768 handshake with HKDF-SHA256 and AES-GCM frames.
 
-Items 5 and 6, and relay mailbox ownership, have ProVerif models in
+Items 5 and 6, card updates, relay mailbox ownership, and group relay
+capabilities across a replacement have ProVerif models in
 [`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md). Check that each model matches the code it names, and that its
 assumptions hold: ideal primitives, an abstracted MLS, and the issue-time rule
 written as a restriction. The models leave out compromise, privacy, invite
@@ -130,7 +132,7 @@ mailboxes, identity move, and group policy.
     client IPs. A first-contact KeyPackage carries the sender's root key in the
     clear to the recipient's mailbox (§5.7).
 
-### Relay transport (new surface; only when remote delivery is enabled)
+### Relay transport (on by default; users can turn it off)
 17. **Relay stays zero-knowledge.** Verify the relay only ever handles opaque
     ciphertext addressed by a digest of the recipient's key, with no field it can
     use to read, link, or tamper with content beyond drop/delay/replay.

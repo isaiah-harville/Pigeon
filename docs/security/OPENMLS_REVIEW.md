@@ -2,9 +2,11 @@
 
 ## Decision
 
-Pigeon uses the stable OpenMLS 0.9.0 crate family for RFC 9420 group
-messaging. The selected cipher suite is `0x0051`,
-`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`, from
+Pigeon uses the stable OpenMLS 0.9.0 crate family for RFC 9420 messaging:
+every chat, 1:1 or group, is an MLS group
+([ADR 0004](../adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The
+selected cipher suite is `0x0051`, `MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`,
+from
 `draft-ietf-mls-pq-ciphersuites` ([ADR 0002](../adr/0002-post-quantum-only-asymmetric-cryptography.md)).
 
 Exact production dependencies:
@@ -72,7 +74,7 @@ Pigeon release builds must not enable OpenMLS `content-debug`, `crypto-debug`,
 The review includes the published OpenMLS advisories for improper secret-tree
 persistence and improper tag validation. Pigeon does not allow an advisory
 suppression to substitute for a patched dependency. Any newly reported
-reachable advisory blocks the 1.4 release until a patched exact version is
+reachable advisory blocks the next release until a patched exact version is
 available and the full MLS test matrix passes again.
 
 The stable 0.9.0 RustCrypto graph currently includes `proc-macro-error2` 2.0.1
@@ -85,7 +87,8 @@ blocker.
 
 ## Integration verification
 
-The initial 0.9.0 integration was verified on 2026-08-25 with:
+The initial 0.9.0 integration was verified on 2026-08-25, on the classical
+suite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` that Pigeon 1.4 used, with:
 
 - a real two-member OpenMLS create, add, Welcome/join, encrypt, and decrypt
   smoke test using the selected cipher suite;
@@ -105,7 +108,11 @@ groups completed its test body in 0.77 seconds on an Apple Silicon development
 host. The test process reported a 95,764,480-byte maximum resident set and a
 71,156,336-byte peak memory footprint. These numbers are a reproducible
 regression baseline for the maximum roster, not an iPhone release benchmark;
-physical-device profiling remains a separate release-validation step.
+physical-device profiling remains a separate release-validation step. Both
+measurements predate the move to suite `0x0051` in 2.0.0, whose keys,
+KeyPackages, and Welcomes are much larger. The post-quantum sizes for a
+128-member group are in the
+[migration plan](../design/post-quantum-migration-plan.md).
 
 Upstream references:
 

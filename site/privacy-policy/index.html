@@ -53,7 +53,7 @@
           </p>
           <p>
             This policy explains what information Pigeon stores locally, what
-            may be visible to nearby devices or optional relay servers, and what
+            may be visible to nearby devices or relay servers, and what
             we do not collect.
           </p>
         </section>
@@ -103,27 +103,39 @@
         <section>
           <h2>Bluetooth And Local Discovery</h2>
           <p>
-            Pigeon uses Bluetooth to discover and communicate with nearby
-            devices. Nearby observers may be able to detect Bluetooth activity
-            and related radio metadata, such as the fact that a device is using
-            Pigeon nearby. Bluetooth transport metadata is not the same as
-            message plaintext.
+            Pigeon uses Bluetooth and the local Wi-Fi network to discover and
+            communicate with nearby devices. Nearby observers may be able to
+            detect this radio and network activity and related metadata, such as
+            the fact that a device is using Pigeon nearby. Local transport
+            metadata is not the same as message plaintext.
           </p>
         </section>
 
         <section>
-          <h2>Optional Relays</h2>
+          <h2>Relays</h2>
           <p>
-            Pigeon can be configured to use relay servers for delivery when
-            devices are not in Bluetooth range. Relays are optional. If no relay
-            endpoint is configured, Pigeon operates without Pigeon relay
-            infrastructure.
+            Pigeon uses relay servers for delivery when devices are not in local
+            range. The official Pigeon relay is turned on by default, and you
+            can add other relays. You can turn any relay off in settings, or
+            turn off all connectivity. With every relay off, Pigeon operates
+            without Pigeon relay infrastructure.
           </p>
           <p>
             A relay may receive mailbox public keys, encrypted ciphertext,
             timestamps, delivery acknowledgments, and standard network metadata
             such as IP addresses. Relays are designed not to receive private
             keys and not to decrypt message contents.
+          </p>
+          <p>
+            Push wake-ups are turned on by default. When they are on, Pigeon
+            sends your device's Apple push token, bound to your mailbox, to each
+            relay you use. Only the official relay can send push notifications,
+            so it keeps the token in memory only and uses it to wake the app when
+            a message is waiting. Other relays refuse the token and keep nothing.
+            The notification is content-free: it carries no sender or message.
+            The official relay and Apple can link the token to the fact that
+            your mailbox received mail. You can turn push wake-ups off in
+            settings.
           </p>
           <p>
             If you use a relay operated by someone else, that operator's
@@ -180,7 +192,11 @@
         <section>
           <h2>Your Choices</h2>
           <ul>
-            <li>You can remove relay endpoints to use only local Bluetooth transport.</li>
+            <li>
+              You can turn off relays to use only local Bluetooth and Wi-Fi
+              transport.
+            </li>
+            <li>You can turn off push wake-ups.</li>
             <li>You can delete contacts and conversations from your device.</li>
             <li>
               You can reset your Pigeon identity, but doing so breaks existing

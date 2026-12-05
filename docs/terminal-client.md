@@ -21,7 +21,8 @@ You need a Rust toolchain, version 1.89 or newer
 Tools on macOS, `gcc` or `clang` on Linux. The client's TLS library, rustls,
 uses [aws-lc-rs](https://github.com/aws/aws-lc-rs), which compiles AWS-LC from
 C source during the build. CMake is not needed. No system TLS library is
-required.
+required. With rustup, a build inside the clone uses the toolchain pinned in
+`rust-toolchain.toml`, and rustup installs it on first use.
 
 ```sh
 git clone https://github.com/isaiah-harville/Pigeon.git
@@ -66,7 +67,7 @@ pigeon card
 This prints your contact link, a `https://pigeonwire.app/contact#card=…` URL.
 Send it to the person you want to talk to, by any channel. On an iPhone, opening
 the link adds you in Pigeon; they can also paste it under **Contacts → Add
-Contact → Enter Contact Code**. The link carries
+Contact → Add someone remotely** and tap **Add Contact**. The link carries
 only public information: your name, your member id (a hash of your public
 identity key), your mailbox address, and the relays you receive on. It is not
 signed; the safety number is how you check it. `pigeon card --raw` prints
@@ -185,8 +186,9 @@ pigeon relays wss://relay.example.com/ws              # replace the list
 When you change relays, `pigeon` sends your new card to every contact inside
 your chat with them. Their client replaces your relays in its contact list and
 keeps your name and verification, as if they had added your card again; the
-chat shows `changed relays: ...`. Someone you have not chatted with yet, or a
-pending message request, still needs your new link from `pigeon card`.
+chat shows `changed relays: ...`. A pending message request, in either
+direction, does not get the update, and nor does anyone who has not added you
+yet. Give them your new link from `pigeon card`.
 
 A relay you drop is still read until every contact has acknowledged the new
 card and the relay has nothing left for you, so a message a contact sent there
@@ -308,7 +310,7 @@ standard error.
 : The relay and this client speak different versions of the relay protocol.
   Update whichever is older.
 
-`no Pigeon identity here; run pigeon init first`
+``no Pigeon identity here; run `pigeon init` first``
 : Nothing exists at the vault location. Check `--home` and `PIGEON_HOME`.
 
 `still queued after 30s`
@@ -325,10 +327,11 @@ standard error.
 : The file given to `--relay-ca` or `PIGEON_RELAY_CA_FILE` could not be read,
   or holds no usable certificate. Pass the CA's root certificate in PEM form.
 
-`Their card advertises no verified relay`
-: The contact's card lists no relay with a valid signature, so there is nowhere
+`Their card advertises no verified relay, so they can't be reached from here.`
+: `pigeon add` prints this when the contact's card lists no relay URL the
+  client can use (a `wss://` or `ws://` URL with a host), so there is nowhere
   to deliver to. Ask them for a fresh link.
 
 `no contact matches` / `matches more than one contact`
-: Use more of the name, or at least six characters of the identity key from
+: Use more of the name, or at least six hex characters of the member id from
   `pigeon contacts`.

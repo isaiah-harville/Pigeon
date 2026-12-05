@@ -3,8 +3,8 @@
 `pigeon-relay` is the Rust zero-knowledge relay server. It is a blind,
 federated ciphertext mailbox for peers who are out of local range.
 
-The relay stores and forwards opaque ciphertext addressed by recipient public
-key. It cannot read messages, authenticate content, or forge trusted sessions;
+The relay stores and forwards opaque ciphertext addressed by a mailbox address,
+a SHA-256 digest of the recipient's ML-DSA-65 public key. It cannot read messages, authenticate content, or forge trusted sessions;
 those properties live end-to-end in Pigeon clients.
 
 ## Durable state and restarts
@@ -46,7 +46,7 @@ and signed coordinator receipts. It contains no message plaintext or private
 client keys, but a relay operator can observe and retain this metadata until TTL
 or cursor reclamation removes it.
 
-The pairwise journal holds each envelope's recipient key, relay-assigned id,
+The pairwise journal holds each envelope's mailbox address, relay-assigned id,
 timestamp, and opaque ciphertext until it is acknowledged or expires. APNs device
 tokens remain memory-only.
 
@@ -61,7 +61,7 @@ opaque to the relay but still contains sensitive traffic metadata and ciphertext
 For deployment examples and the complete configuration table, see
 [Host a Relay](https://docs.pigeonwire.app/host-a-relay/). For the trust and
 metadata analysis, see
-[Security Model §6.1](https://docs.pigeonwire.app/SECURITY_MODEL/#61-relay-transport-remote-delivery-opt-in).
+[Security Model](https://docs.pigeonwire.app/SECURITY_MODEL/) §6.1.
 
 ## Checks
 

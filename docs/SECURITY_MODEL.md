@@ -41,8 +41,9 @@ device; there is nothing to register with a central Pigeon service.
   carry the same end-to-end-protected bytes. Relays are blind ciphertext
   mailboxes and are never trusted for confidentiality, authentication, or
   integrity, all of which are enforced end-to-end below the transport.
-- **Auditability**: security-critical code is small, dependency-free, and
-  readable.
+- **Auditability**: Pigeon's own security-critical code is small and
+  readable. It implements no primitive and no protocol machinery; those come
+  from OpenMLS, RustCrypto, and CryptoKit.
 
 Pigeon's own protocol steps on top of MLS have symbolic models in
 [`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md): first contact and card updates (§5.7), relay mailbox
@@ -82,6 +83,7 @@ Rust and Swift code. `scripts/verify-protocols.sh` runs them.
 ├──────────────────────────────────────────────┤
 │ Transport (`Transport` protocol)  pluggable pipes│
 │   • BLE: CoreBluetooth central+peripheral · GATT │
+│   • Local Wi-Fi: Multipeer, encrypted session    │
 │   • Relay (default on): blind ciphertext mailbox │
 │   moves opaque ciphertext only · runs concurrently│
 ├──────────────────────────────────────────────┤
@@ -308,10 +310,11 @@ later message 3,450 B.
   (§5.7), and a message is about 3.4 KB.
 - **License:** the reusable messaging-core, mesh, and relay packages should
   remain open and copyleft, not source-visible-but-closable.
-  **`pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, and `pigeon-client` are
-  MPL-2.0**, so closed apps can embed them while modified Pigeon files stay
-  open. **`pigeon-relay` and `pigeon-cli` are AGPL-3.0-only**, so a modified
-  relay offered over a network must keep its source available
+  **`pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, `pigeon-client`, the protobuf
+  schema under `proto/`, and the `formal/` models are MPL-2.0**, so closed apps
+  can embed them while modified Pigeon files stay open. **`pigeon-relay`,
+  `pigeon-cli`, and the test-only `pigeon-e2e` are AGPL-3.0-only**, so a
+  modified relay offered over a network must keep its source available
   ([ADR 0007](adr/0007-the-sdk-path-is-mpl-2-0.md)). The iOS app and app-specific code
   are source-available for transparency, local development, and security review,
   but are not open source; commercial use, redistribution as an app, and
@@ -397,6 +400,18 @@ once that member is unblocked.
   device's clock moves back, a re-add from that device is refused until its
   clock passes the recorded time. That costs availability, not confidentiality
   or authenticity.
+
+**Card updates.** When a user changes relays, the app or `pigeon-client` sends
+the new version 4 card inside each open chat as a `DirectContactCardUpdate`,
+with the sender's clock in milliseconds. MLS authenticates the sender. Each
+side refuses an update whose card names any member id but the chat's peer: the
+sender's core refuses to send one, and the receiver's core refuses to apply
+one. The receiver takes only the relay URLs, keeps the contact's name,
+verification, and relationship, and ignores an update no newer than the last
+one it applied. A message request does not apply a card update.
+The [first-contact model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+proves that an accepted update names the chat's peer; it does not cover the
+relay URLs an update installs.
 
 ### 5.8 Group chats — MLS
 
@@ -532,6 +547,10 @@ once.
 - **BLE transport:** CoreBluetooth, each device acting as both central and
   peripheral; a custom GATT service; message chunking/reassembly to fit BLE MTUs;
   framing. Offline-capable local delivery with no server involved.
+- **Local Wi-Fi transport:** Multipeer Connectivity with an encrypted session
+  (`.required`) and a random per-launch peer name with no discovery info. Any
+  nearby device can join, so the app drops a frame larger than one mesh message
+  (256 KiB) and caps the bytes and frames each peer can have waiting.
 - **Mesh:** packet format with TTL, duplicate-suppression (seen-cache), and
   **store-and-forward** relaying so messages hop toward out-of-range peers.
   Relays handle ciphertext only.
@@ -653,7 +672,8 @@ Pigeon keeps the trust cost minimal:
   the highest overlapping version. Missing, malformed, or disjoint ranges fail
   closed; an incompatible relay is excluded from delivery, reachability, and new
   contact cards, while remaining visible in settings for diagnosis. This version
-  is independent of the app and relay SemVer. A malicious relay can lie about its
+  is independent of the app and relay SemVer. Relay 0.6.0 accepts only mailbox
+  protocol 5 and group relay protocol 9. A malicious relay can lie about its
   range, so negotiation prevents accidental incompatibility but does not add
   trust or weaken end-to-end authentication.
 
@@ -676,15 +696,18 @@ and third-party relays leave it unconfigured and never push (best-effort
 background reception, exactly as before).
 
 It is **on by default but user-controllable** (Relays → Push wake-ups turns it
-off, falling back to best-effort background reception). When on, the client
-registers its APNs device
-token with its official relay over the *existing* mailbox-ownership handshake
-(`Subscribe → Challenge → Auth`), so a token can only ever be bound to a mailbox
-by that mailbox's key holder — no new trust path. When ciphertext is deposited for
+off, falling back to best-effort background reception). When on, the app sends
+its APNs device token to each relay it advertises, after the *existing*
+mailbox-ownership handshake (`Subscribe → Challenge → Auth`), so a token can
+only ever be bound to a mailbox by that mailbox's key holder — no new trust
+path. A relay without a push gateway answers `push not supported` and keeps
+nothing, but it has seen the token. The app sends no token to a dropped relay
+it is only draining. When ciphertext is deposited for
 a mailbox with a registered token, the gateway sends a **content-free** visible
 alert ("New message / Open Pigeon to read your message") — no sender, content, or
-count. The push only wakes the app; it then drains the mailbox and decrypts on
-unlock through the unchanged locked-receive pipeline. **No message content ever
+count. The push runs the notification service extension, which spools the
+mailbox's ciphertext (§4); the app decrypts it after unlock through the
+unchanged locked-receive pipeline. **No message content ever
 traverses Apple.**
 
 Turning push off, or a new token from APNs, unregisters the old token from each

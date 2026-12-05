@@ -69,8 +69,8 @@ cargo clippy --manifest-path pigeon-core/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path pigeon-core/Cargo.toml
 ```
 
-Behavioral tests live in `tests/`: 1:1 chats in `pairwise_chats.rs` and
-`pairwise_recovery.rs`, groups in `group_*.rs` and `client_*.rs`, and the
+Behavioral tests live in `tests/`: 1:1 chats in `pairwise_*.rs`, groups in
+`group_*.rs`, `client_*.rs`, and `addressed_group_controls.rs`, and the
 ciphersuite refusal in `mls_ciphersuite.rs`.
 
 ## Status

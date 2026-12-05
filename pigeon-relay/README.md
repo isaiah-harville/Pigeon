@@ -4,7 +4,8 @@ A **zero-knowledge, federated ciphertext relay**: Pigeon's internet path. One de
 mailboxes, and the group's signed MLS commit coordinator.
 
 It stores and forwards opaque ciphertext addressed by a digest of a
-recipient's public key. It **cannot read messages**, holds no keys, keeps no accounts, and logs no
+recipient's public key. It **cannot read messages**, holds no message keys (only its own
+coordinator signing key), keeps no accounts, and logs no
 addresses or content. Pigeon clients enforce confidentiality, authentication,
 integrity, forward secrecy, and the safety-number check end to end. A
 compromised relay learns metadata, such as who connects and when, and can drop
@@ -76,7 +77,7 @@ registrations and traffic can still occupy capacity.
 To reclaim an empty registration at capacity, stop the relay and run
 `pigeon-relay reclaim-empty-group <state-dir> <coordination-id-hex>`. The command
 refuses a group with queued ciphertext or retained coordinator candidates. It
-keeps the coordinator receipt head, if any. Back up both SQLite databases and
+keeps the coordinator receipt head, if any. Back up the state directory and
 the signing seed together before maintenance. Reclaiming an empty but still
 used group makes its clients re-register and may interrupt delivery; inspect
 the group lifecycle before using this operator command.
@@ -112,7 +113,7 @@ Every WebSocket must negotiate the relay protocol before any mailbox operation:
 
 ```json
 { "type": "hello", "min_protocol_version": 5, "max_protocol_version": 5 }
-← { "type": "compatible", "protocol_version": 5 }
+← { "type": "compatible", "protocol_version": 5, "relay_version": "0.6.0", "min_protocol_version": 5, "max_protocol_version": 5 }
 ```
 
 The relay selects the highest overlapping version. A disjoint range receives an
@@ -173,13 +174,13 @@ otherwise the relay replies `{ "type": "error", "message": "push not supported" 
 
 The challenge–response means the relay only ever learns *public* keys, and only
 the holder of a mailbox's private key can drain it. A depositor needs only the
-address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
+address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; the recipient's messaging core drops duplicates.
 
 Group connections separately negotiate protocol version 9 and authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
 controller keys are hex ML-DSA-65 public keys; registration and coordinator
 signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
-MLS object plus its envelope), base64-encoded, so frames reach about 5.8 MiB.
+MLS object plus its envelope), base64-encoded, so frames reach about 5.7 MiB (6,007,468 bytes).
 A group socket accepts frames that large only after it authenticates as a
 capability. Before that its limit is about 521 KiB, enough for a `register`
 carrying 128 capability keys. Mailbox and invite sockets accept about 257 KiB,
@@ -252,13 +253,17 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-CI (`.github/workflows/relay.yml`) runs fmt/clippy/test and builds and pushes the multi-arch image to GHCR. Merges to `main` publish `latest`; a tag such as
-`relay-v0.1.1` publishes the image tag `v0.1.1`.
+CI (`.github/workflows/relay.yml`) runs fmt, clippy, and the tests on every
+pull request. On `main` it also runs the end-to-end suite, and only if that
+passes builds and pushes the multi-arch image to GHCR. Every such merge
+publishes `latest`; a merge that changes the version in `Cargo.toml` also
+publishes the matching tag, such as `v0.6.0`. Git tags do not trigger a
+release.
 
 ## Roadmap
 
 Metadata minimization is the main open work. It is tracked as audit items
-12–16 in [SECURITY_REVIEW.md](../docs/SECURITY_REVIEW.md). This relay is not
+14–16 in [SECURITY_REVIEW.md](../docs/SECURITY_REVIEW.md). This relay is not
 audited.
 
 ## License

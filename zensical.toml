@@ -1,6 +1,6 @@
 [project]
 site_name = "Pigeon"
-site_description = "End-to-end encrypted mesh messenger with local transports and optional zero-knowledge relays."
+site_description = "End-to-end encrypted mesh messenger with local transports and zero-knowledge relays."
 site_url = "https://docs.pigeonwire.app/"
 repo_url = "https://github.com/isaiah-harville/Pigeon"
 edit_uri = "edit/main/docs/"

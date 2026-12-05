@@ -13,11 +13,14 @@ trust, opening a chat, message keys, groups, and every transport.
 
 ## Clients
 
-- **iPhone app** (`Pigeon/`): direct and group chats over the Bluetooth mesh,
-  local Wi-Fi, and relays, with delivery while the phone is locked.
+- **iPhone app** (`Pigeon/`): 1:1 chats over the Bluetooth mesh, local Wi-Fi,
+  and relays, group chats over relays, and delivery while the phone is locked.
 - **Terminal client** (`pigeon-cli/`): direct messages over relays from macOS,
   Linux, or Windows, interoperable with the app. See the
   [Terminal Client guide](docs/terminal-client.md).
+- **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`): 1:1 chats,
+  groups, and invite links over relays, for a Rust or Swift app. It is not
+  published yet. See [Embed Pigeon in your app](docs/pigeon-client/index.md).
 
 ## Project sites
 
@@ -43,12 +46,15 @@ The transports run at the same time and carry the same ciphertext:
 
 ## Repository layout
 
-- `Pigeon/`: the SwiftUI app, its notification service extension, and the
-  `PigeonFFI` Swift package.
+- `Pigeon/`: the SwiftUI app, its notification service extension, the
+  `PigeonFFI` Swift package, and the `PigeonClientSDK` Swift package.
 - `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core and mesh crates.
 - `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
 - `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
-- `pigeon-client/`: the headless client library the terminal client is built on.
+- `pigeon-client/`: the headless client library the terminal client and the
+  Swift SDK are built on.
+- `pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
+- `proto/`: the protobuf wire schema.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
 
@@ -58,7 +64,7 @@ The transports run at the same time and carry the same ciphertext:
 
 ```sh
 scripts/check.sh         # fmt, clippy, Rust tests, file length, crypto bans
-scripts/check.sh --all   # plus XCFramework, Swift FFI tests, iOS build (macOS)
+scripts/check.sh --all   # plus both XCFrameworks, Swift FFI and SDK tests, iOS build (macOS)
 cargo test --manifest-path pigeon-core/Cargo.toml
 cargo test --manifest-path pigeon-mesh/Cargo.toml
 cargo test --manifest-path pigeon-ffi/Cargo.toml
@@ -70,6 +76,7 @@ cargo test --manifest-path pigeon-relay/Cargo.toml
 cargo test --manifest-path pigeon-client/Cargo.toml
 cargo test --manifest-path pigeon-cli/Cargo.toml
 cargo install --locked --path pigeon-cli   # install the terminal client
+scripts/e2e.sh                # end-to-end suite against a real relay (needs uv)
 uv run --group docs zensical build --strict
 scripts/verify-protocols.sh   # ProVerif models of Pigeon's protocol steps (needs OCaml)
 ```
@@ -88,15 +95,18 @@ persistence, and UI safety flows are project code that still needs independent
 review.
 
 [formal/](formal/README.md) holds ProVerif models of first contact, relay
-mailbox ownership, and Welcome drops. They prove authentication, secrecy, and
-replay properties against an attacker who controls every relay, assuming the
-primitives are secure. They do not cover the implementation.
+mailbox ownership, Welcome drops, and the group relay's capability check. They
+prove authentication, secrecy, and replay properties, assuming the primitives
+are secure. In the first three models the attacker controls every relay; the
+capability model checks an honest relay against a removed member. They do not
+cover the implementation.
 
 See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
 ## License
 
-The SDK crates (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`)
-and the protobuf schema are MPL-2.0. The relay and the terminal client are
-AGPL-3.0-only. The iOS app is source-available. See
+The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`,
+`Pigeon/PigeonClientSDK`, the protobuf schema in `proto/`, and the `formal/`
+models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
+harness are AGPL-3.0-only. The iOS app is source-available. See
 [LICENSING.md](LICENSING.md) for the repository license map.

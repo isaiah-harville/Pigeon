@@ -41,8 +41,9 @@ with your card, and you can send more once they accept. If you both added each o
 in person, use `pigeon add --mutual <link>` to skip that step.
 
 By default you receive on the default Pigeon relay; use `--relay` on `init` (or
-`pigeon relays <url>…`) to pick your own. Share a fresh `pigeon card` after changing
-relays.
+`pigeon relays <url>…`) to pick your own. When you change relays, `pigeon` sends
+your new card to each contact inside your chat with them. A pending message
+request does not get it, so share a fresh `pigeon card` there.
 
 ## Storage and security
 

@@ -51,7 +51,8 @@ Your app owns:
 | --- | --- |
 | Relay mailbox protocol (`/ws`), also used for invite inboxes | 5 |
 | Group relay protocol | 9 |
-| Message and card wire format (`pigeon-core`) | 2 |
+| Message wire format (`pigeon-core`) | 2 |
+| Contact card format (`pigeon-core`) | 4 |
 | TLS to relays | `X25519MLKEM768` key exchange only, so TLS 1.3 |
 
 A relay must speak the same mailbox and group relay protocol versions. A relay

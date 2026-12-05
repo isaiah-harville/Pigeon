@@ -13,8 +13,16 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 - **Topology:** every transport (BLE mesh, local Wi-Fi, and relays) forwards
   ciphertext it cannot read.
 - **Remote delivery:** a self-hostable, federated, zero-knowledge relay is on by
-  default and can be turned off. Relays are never trusted for confidentiality,
-  authentication, or integrity.
+  default and can be turned off, as are content-free push wake-ups. Relays are
+  never trusted for confidentiality, authentication, or integrity.
+- **Locked delivery:** receiving while the phone is locked is always on, with no
+  setting to turn it off
+  ([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)).
+- **Embedding:** the headless `pigeon-client` crate owns delivery and leaves
+  history to its host
+  ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),
+  and the SDK path is MPL-2.0 so closed apps can embed it
+  ([ADR 0007](adr/0007-the-sdk-path-is-mpl-2-0.md)).
 - **Crypto:** every asymmetric primitive is post-quantum only: ML-KEM-768 and
   ML-DSA-65 ([ADR 0002](adr/0002-post-quantum-only-asymmetric-cryptography.md)).
   Every chat, 1:1 or group, is an MLS (RFC 9420) group on suite `0x0051`,
@@ -35,6 +43,26 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
   opaque ciphertext, holds no crypto, and uses small fixed-width headers instead
   of protobuf so packets fit small BLE MTUs.
 
+## Shipped in 2.0
+
+App 2.0.0 and 2.0.1, with relay 0.6.0. Details are in the changelog.
+
+- Post-quantum only: ML-KEM-768 and ML-DSA-65, MLS suite `0x0051`, and every
+  1:1 chat a two-member MLS group. Olm is gone.
+- Version 4 contact cards (member id, mailbox address, name, relay URLs).
+- Group Welcomes dropped once on the group relay, so groups of 13 or more form
+  over relays and people join by invite link
+  ([ADR 0005](adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+- Relay moves announced inside each chat, with a dropped relay still read until
+  it drains or for 30 days.
+- `pigeon-client`, the `PigeonClientSDK` Swift package, the embedding guide, and
+  directory-vouched contacts
+  ([ADR 0008](adr/0008-directory-vouched-contacts-carry-their-own-trust-level.md)).
+- The `scripts/e2e.sh` end-to-end suite as a release gate, and ProVerif models
+  of first contact, mailbox ownership, Welcome drops, and group capabilities in
+  `formal/`.
+- Receiving while locked always on (2.0.1).
+
 ## In progress
 
 - **Post-quantum release checks on devices.** Two-phone pairing by QR,
@@ -49,6 +77,8 @@ to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
   and cover traffic), key zeroization, constant-time compares, and logging
   discipline. See [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 - **UI polish** for chats and contacts.
+- **Publishing the SDK.** `scripts/package-sdk.sh` builds the package, but
+  nothing is published yet.
 
 ## Next
 
@@ -96,6 +126,8 @@ cover traffic are the planned mitigations.
   to a known instance. It keeps both links for redundancy and falls back to the
   current behavior when the instance is unknown. It is deferred because it needs
   on-device BLE verification and must not risk the delivery path.
+- **The SDK's relay connections stop when iOS suspends the host app.** Keeping
+  `pigeon-client`'s tokio runtime connected in the background is not solved.
 - **Historical relay metadata is unbounded.** Inactive group authorization and
   coordinator receipt heads must survive for anti-rollback, so these durable
   records grow over time. The relay needs a database budget, capacity

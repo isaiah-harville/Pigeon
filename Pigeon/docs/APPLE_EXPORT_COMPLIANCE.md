@@ -2,12 +2,15 @@
 
 Effective date: June 16, 2026
 
+Describes: Pigeon for iOS 2.0.1
+
 ## Short App Description
 
 Pigeon is an offline-capable messaging app for iPhone. It lets users exchange
-messages with verified contacts over Bluetooth mesh transport and over
-user-configured federated relay servers when contacts are out of Bluetooth
-range. The app is designed for private, low-infrastructure
+messages with verified contacts over Bluetooth and local Wi-Fi when they are
+nearby, and over federated relay servers when they are out of range. The
+built-in relay is on by default; users can add, remove, or disable relays. The
+app is designed for private, low-infrastructure
 communication: users pair by exchanging public identity information, verify
 peers with safety numbers, and send end-to-end encrypted messages without
 requiring a Pigeon account, phone number, or central messaging service.
@@ -19,26 +22,22 @@ Pigeon uses encryption and cryptographic authentication for:
 - End-to-end message confidentiality and integrity between conversation
   participants.
 - Peer identity verification and protection against impersonation.
-- Forward secrecy for conversations, and post-compromise recovery for group
-  conversations as members update their keys.
+- Forward secrecy for conversations, and post-compromise recovery for every
+  conversation, 1:1 or group, as members update their keys.
 - Encrypted local storage of contacts and conversation state on the device.
-- Authentication to optional relay mailboxes without revealing private keys.
+- Authentication to relay mailboxes without revealing private keys.
 
 Pigeon does not use encryption for digital rights management, payment
 processing, VPN/tunneling, cryptocurrency, or general-purpose file encryption.
 
 ## Encryption Declaration
 
-The app's `Info.plist` includes:
-
-```xml
-<key>ITSAppUsesNonExemptEncryption</key>
-<false/>
-```
-
-This is set to `false` because Pigeon's use of standard, publicly documented
-encryption is treated as exempt from Apple's export compliance documentation
-requirement for the app's current distribution configuration.
+The app deliberately does not set `ITSAppUsesNonExemptEncryption`, neither in
+its `Info.plist` nor in its build settings, so it asserts no exemption. Before
+each App Store or TestFlight submission, a maintainer completes App Store
+Connect's encryption questionnaire for that build and its distribution regions
+and attaches any documentation Apple requests. See
+[Releases and versions](../RELEASING.md).
 
 ## Algorithms And Standards
 
@@ -62,16 +61,21 @@ Algorithms the iOS app uses:
   and identity-move frames.
 - HKDF (IETF RFC 5869) with SHA-384 for the MLS key schedule and with SHA-256
   for the identity move.
-- SHA-256, SHA-384, and SHA-512 hashing for mailbox addresses, member ids,
-  safety numbers, and integrity digests. SHA-3 and SHAKE run inside ML-KEM and
-  ML-DSA.
+- HMAC-SHA256 (IETF RFC 2104) for the 12-digit code the two phones show
+  during an identity move.
+- SHA-256, SHA-384, and SHA-512 hashing: SHA-256 for mailbox addresses and
+  integrity digests, SHA-384 for member ids, and SHA-512 for safety numbers.
+  SHA-3 and SHAKE run inside ML-KEM and ML-DSA.
 
 Pigeon uses no classical public-key algorithm for message content, identity,
-or key establishment. Two parts of the app's network traffic use classical
-components that Pigeon does not control:
+or key establishment. Three parts of the app's network traffic use classical
+or hybrid components that Pigeon does not control:
 
-- TLS to relays runs on Apple's system TLS stack (`URLSession`), which may
-  negotiate a classical or hybrid key exchange.
+- TLS to relays runs on Apple's system TLS stack (`URLSession`). It negotiates
+  the hybrid `X25519MLKEM768` group when the relay's TLS front end offers it,
+  and otherwise falls back to a classical group.
+- Local Wi-Fi links use Apple's MultipeerConnectivity with session encryption
+  required. Apple's framework chooses those algorithms.
 - Push notifications go through Apple's APNs. The relay operator, not the app,
   signs APNs provider tokens (ES256).
 
@@ -86,8 +90,8 @@ RustCrypto provider (`openmls_rust_crypto`, `ml-kem`, `ml-dsa`, `aes-gcm`,
 `sha2`, `hkdf`), linked into the app through the `pigeon-core` / `PigeonFFI`
 XCFramework. The app itself uses Apple's CryptoKit for the remaining
 operations: `MLDSA65` signatures with the identity keys, `MLKEM768` for the
-identity move, SHA-2 hashing, HKDF, and AES-GCM for at-rest storage and move
-frames.
+identity move, SHA-2 hashing, HKDF, HMAC, and AES-GCM for at-rest storage and
+move frames.
 
 The app code composes these into:
 
@@ -111,17 +115,18 @@ uploaded to Pigeon infrastructure.
 Conversation keys are established with ML-KEM-768 inside MLS and advanced by
 the MLS key schedule. Message keys are used once and then deleted.
 
-Optional relay servers do not receive private keys and are designed to handle
-only opaque ciphertext plus routing metadata.
+Relay servers do not receive private keys and are designed to handle only
+opaque ciphertext plus routing metadata.
 
 ## Network And Relay Behavior
 
 Pigeon can operate without Pigeon-operated servers when peers communicate over
-Bluetooth. If users configure relay endpoints, relays store and forward
-end-to-end encrypted ciphertext addressed by a SHA-256 hash of the recipient's
-public key. Relays may see network metadata such as IP addresses, timing,
-mailbox addresses, and ciphertext sizes, but they are not designed to decrypt
-message contents.
+Bluetooth or local Wi-Fi. The built-in relay is on by default, and users can
+disable every relay. Relays store and forward end-to-end encrypted ciphertext addressed by a
+mailbox address: the SHA-256 hash of a domain string and the recipient's
+ML-DSA-65 public key. Relays may see network metadata such as IP addresses,
+timing, mailbox addresses, and ciphertext sizes, but they are not designed to
+decrypt message contents.
 
 ## Items To Confirm Before Filing
 
@@ -140,8 +145,9 @@ rather than guessed.
   counts as standard cryptography for the exemption.
 - **System TLS key exchange.** Which TLS groups `URLSession` negotiates is up to
   iOS and the relay's TLS proxy, not Pigeon.
-- **The `ITSAppUsesNonExemptEncryption` value.** Setting it to `false` is a
-  legal judgment for the Pigeon maintainers. This document describes the
+- **The export classification.** Whether the app qualifies for an exemption is
+  a legal judgment for the Pigeon maintainers, made in App Store Connect's
+  questionnaire for each submission. This document describes the
   cryptography; it does not make that judgment.
 
 ## Export-Relevant Summary

@@ -25,12 +25,17 @@ component manifests and are changed in normal reviewed pull requests:
 | Swift messaging SDK | `Pigeon/PigeonClientSDK/VERSION` |
 
 All versions use semantic versioning. The release-version workflow
-requires a version bump whenever component code, protocol, packaging, or
-deployment files change. Documentation-only changes do not require a bump.
+(`.github/workflows/release-versions.yml`) fails a pull request that changes
+the code, packaging, or deployment files of the iOS app, the website,
+`pigeon-core` (including `proto/`), `pigeon-mesh`, or `pigeon-relay` without
+bumping that component's version. It does not check `pigeon-cli`,
+`pigeon-client`, or `PigeonClientSDK`; bump those by hand under the policy
+below. Documentation-only changes do not require a bump.
 
-Merges to `main` publish the `latest` website and relay container images. When
-the website or relay's declared version changes, that merge also publishes the
-immutable `vX.Y.Z` image tag. Git tags do not trigger releases.
+Merges to `main` publish the `latest` website and relay container images. The
+relay image is pushed only after the end-to-end suite passes. When the website
+or relay's declared version changes, that merge also publishes the immutable
+`vX.Y.Z` image tag. Git tags do not trigger releases.
 
 Release workflows do not upload custom source archives. GitHub may display its
 automatic source-code zip and tar links for a Git tag, but Pigeon does not build,
@@ -52,8 +57,9 @@ version. `pigeon-cli` is installed from source with `cargo install --path
 pigeon-cli`. It and `pigeon-client`, the library it is built on, depend on
 `pigeon-core`, so neither can be published to crates.io either. Embedders
 depend on `pigeon-client` from Git, pinned to a commit. `pigeon-relay` is
-distributed as a container. Both `pigeon-cli` and `pigeon-relay` are
-explicitly excluded from crates.io publication.
+distributed as a container. Every workspace crate except `pigeon-mesh` sets
+`publish = false`: `pigeon-core`, `pigeon-ffi`, `pigeon-client`, `pigeon-cli`,
+`pigeon-relay`, and the test-only `pigeon-e2e`.
 
 ## Embedding SDK
 

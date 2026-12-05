@@ -4,8 +4,9 @@ A Pigeon relay is a **blind ciphertext mailbox**. It stores and forwards opaque
 blobs addressed by a digest of a recipient's public key so people can reach each other when
 they are out of Bluetooth/local range and on different networks.
 
-A relay **cannot read your messages**. It holds no keys, keeps no accounts, and
-never sees plaintext. Pigeon clients enforce confidentiality, authentication,
+A relay **cannot read your messages**. It holds no message keys, keeps no
+accounts, and never sees plaintext. The only key it holds is its own group
+coordinator signing key. Pigeon clients enforce confidentiality, authentication,
 forward secrecy, and the safety-number check end to end. Relays are federated,
 so you can run your own instead of depending on someone else's server.
 
@@ -278,8 +279,12 @@ wss://relay.example.com/ws
 
 Include the `/ws` path. The endpoint is the WebSocket route, not the bare host.
 Your enabled relays are advertised in your contact card (QR code), which is how
-contacts learn where to deposit ciphertext for you. Contacts you added *before*
-adding the relay won't know about it until they re-scan your code.
+contacts learn where to deposit ciphertext for you. When you add or remove a
+relay, Pigeon sends your new card to each contact inside your chat with them,
+so they start delivering to the new list without scanning your code again. A
+pending message request does not get the update. A relay you remove is still
+read until every contact has received the new card and the relay has nothing
+left for you, or for 30 days at most.
 
 You can keep several relays enabled at once for redundancy, and disable the
 recommended one if you only want your own. Disabling every relay makes Pigeon
@@ -327,7 +332,8 @@ their recipients and the Welcome drops in `welcome_drops.sqlite3`. Losing that
   file only means joiners who have not fetched their Welcome must be invited
   again.
 - **Updates.** `docker pull` the `latest` tag and recreate the container.
-  Versioned tags (for example `v1.2.3`) are published for pinning.
+  A versioned tag (for example `v0.6.0`) is published for pinning each time
+  the relay's version changes.
 - **Logs.** The relay does not log addresses or content. Don't add proxy access
   logs that record mailbox keys.
 - **Push notifications** are not available to self-hosted relays. An APNs push

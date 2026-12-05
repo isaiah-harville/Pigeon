@@ -11,11 +11,17 @@ Goal, in the operator's order:
 Both goals need the same thing: the logic between `pigeon-core` and a person,
 running headless. Decision and trade-offs:
 [ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)
-(Proposed). This plan is the deliverable; nothing here is implemented yet.
+(Accepted).
+
+Status: shipped in app 2.0.0, with `pigeon-client` 0.1.1 and
+`PigeonClientSDK` 0.1.0. C-1 to C-16 have landed; the SDK package is built
+but not published. The boxes still open below are follow-ups: C-4's latency
+gate, C-3's Caddy check, and C-7's Swift corpus run in CI. The rest of this
+plan is the record of how each PR landed.
 
 ## What changes
 
-| Area | Today | After |
+| Area | Before | After |
 | --- | --- | --- |
 | Delivery logic | Twice: `pigeon-cli` (Rust, 1:1 only) and the app (Swift, everything) | `pigeon-client` (Rust, everything); the CLI and the harness use it; the app adopts it in pieces |
 | Outbound routing | CLI routes 1 of 15 outbound kinds; the app routes all 15 across `PigeonCoreWire.swift` and its transports | One pure `route()` in `pigeon-client` for every kind |
@@ -209,13 +215,13 @@ to five weeks of agent work plus review, with C-8 the long pole.
 
 ## C-0. Plan and decision
 
-- [ ] Depends on: nothing
-- [ ] Edits: this plan, `docs/adr/0006-*.md` (Proposed), `docs/adr/README.md`
-- [ ] Builds: the decision on crate boundaries and state ownership, the PR graph, and the open operator decisions
-- [ ] Result: the operator can accept, change, or reject ADR 0006 before any code moves
-- [ ] Unit: n/a (docs)
-- [ ] Live: the prototype in [Prototype evidence](#prototype-evidence) ran; its numbers are quoted from that run
-- [ ] Perf: n/a
+- [x] Depends on: nothing
+- [x] Edits: this plan, `docs/adr/0006-*.md` (Proposed), `docs/adr/README.md`
+- [x] Builds: the decision on crate boundaries and state ownership, the PR graph, and the open operator decisions
+- [x] Result: the operator can accept, change, or reject ADR 0006 before any code moves
+- [x] Unit: n/a (docs)
+- [x] Live: the prototype in [Prototype evidence](#prototype-evidence) ran; its numbers are quoted from that run
+- [x] Perf: n/a
 
 ## C-1. Extract `pigeon-client` from `pigeon-cli`
 
@@ -324,7 +330,7 @@ to five weeks of agent work plus review, with C-8 the long pole.
 - [x] Builds: the public group API
 - [x] Result: a host creates a group and its members chat
 - [x] Unit: `a_group_name_the_core_refuses_is_an_invalid_name_error` (empty, leading or trailing space, double space, a bidi control, 65 characters), `a_roster_or_relay_the_group_cannot_have_is_refused_by_name` (duplicate, an outgoing request, a contact whose chat has not opened, 128 others, an `http://` relay), `group_events_reach_the_host_and_this_devices_own_texts_do_not` (`GroupInviteeNotAdded` maps with the member id and reason; every policy kind maps; own texts and delivery progress map to nothing), `a_group_texts_sent_event_names_its_id_and_the_core_keeps_it_until_the_host_acks`, `sending_to_a_group_this_device_is_not_in_names_the_group`. The core's `an_invitee_that_cannot_be_added_is_dropped_with_an_event` covers the event's emission; the client test covers how it reaches the host.
-- [ ] Live: (1) three peers form a group and chat. Pass: every message arrives exactly once at each other peer. (2) Thirteen peers, created by one owner. Pass: all 13 are members, and no Welcome travelled in a 1:1 chat (relay drop count is 1). (3) The owner restarts mid-batch. Pass: no member is added twice. As run: (1) `three_peers_each_receive_the_other_two_group_messages_exactly_once` through the API; each sender also gets `Sent` with the id `send_group_text` returned. (2) `a_group_whose_welcome_exceeds_a_mailbox_entry_forms_over_the_relay`: 13 members plus the owner, every member in the roster once and joined once, no `MemberAdded` after creation, one drop of 288,606 bytes, and the owner's text arrives once at each member. (3) `an_owner_that_restarts_while_the_group_forms_adds_no_member_twice`: 13 members. The owner crashes once after every join request was stored and before its `Sent` acks, so every request goes again, and once after the group exists on its device, before members joined. It passes with the same checks as (2). `membership_changes_reach_every_member_in_coordinator_order` (add, promote, demote, rename, leave, remove, dissolve, four peers) passes and runs in `scripts/e2e.sh` (#232).
+- [x] Live: (1) three peers form a group and chat. Pass: every message arrives exactly once at each other peer. (2) Thirteen peers, created by one owner. Pass: all 13 are members, and no Welcome travelled in a 1:1 chat (relay drop count is 1). (3) The owner restarts mid-batch. Pass: no member is added twice. As run: (1) `three_peers_each_receive_the_other_two_group_messages_exactly_once` through the API; each sender also gets `Sent` with the id `send_group_text` returned. (2) `a_group_whose_welcome_exceeds_a_mailbox_entry_forms_over_the_relay`: 13 members plus the owner, every member in the roster once and joined once, no `MemberAdded` after creation, one drop of 288,606 bytes, and the owner's text arrives once at each member. (3) `an_owner_that_restarts_while_the_group_forms_adds_no_member_twice`: 13 members. The owner crashes once after every join request was stored and before its `Sent` acks, so every request goes again, and once after the group exists on its device, before members joined. It passes with the same checks as (2). `membership_changes_reach_every_member_in_coordinator_order` (add, promote, demote, rename, leave, remove, dissolve, four peers) passes and runs in `scripts/e2e.sh` (#232).
 - [x] Perf: 13-member formation time over the relay against the in-process `thirteen_members_join_without_a_welcome_in_any_chat`, measured on the same machine in this PR first. Fails above 3x. A release-workflow 128-member run against the 73.0 s in-process baseline fails above 219 s. As run, on an Apple M5 Pro: in process, debug, 24.5 to 27.3 s over three runs, which includes setting up 13 contacts (release: 1.03 to 1.23 s). Over the relay, debug, formation alone: 23.0 to 24.8 s in the three gate runs of `scripts/e2e.sh`. The scenario fails above 3 x 27.26 s. Not done: the 128-member release-workflow run. The relay admits 32 sockets per address, and each harness peer connects from loopback, so 128 members need their group sockets spread across several relays, which a group (one relay) cannot do.
 
 ## C-10. Invite links

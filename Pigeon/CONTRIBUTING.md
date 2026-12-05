@@ -10,7 +10,7 @@ transport, storage, and reusable package code.
 ```sh
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 swiftlint lint --strict
-swift-format lint --recursive --parallel Pigeon
+swift-format lint --recursive --parallel --strict Pigeon
 ```
 
 ## App-specific expectations

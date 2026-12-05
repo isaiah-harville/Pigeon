@@ -102,8 +102,9 @@ Two more tools appear throughout:
 - A **cryptographic hash** turns any input into a fixed-size fingerprint that's
   infeasible to reverse or to collide. Pigeon uses the SHA-2 family
   ([SHA-256/SHA-384/SHA-512][fips180]). Your **member id**, which names you to
-  your contacts, is the SHA-384 hash of your root public key. Your relay
-  **mailbox address** is a SHA-256 hash of the same key.
+  your contacts, is the SHA-384 hash of your root public key under the label
+  `pigeon.mls.member-id.v1`. Your relay **mailbox address** is the SHA-256 hash
+  of the same key under `pigeon/mailbox-address/v1`.
 - A **KDF** (key derivation function) stretches and mixes secret material into
   fresh keys with clean separation between uses. Pigeon uses **HKDF**
   ([RFC 5869][rfc5869]) and per-message hashing, which is what lets MLS
@@ -202,7 +203,8 @@ trip. Say Alice scanned Bob's card:
 
 1. Alice's phone makes a **KeyPackage**: a signed bundle of her public keys,
    including her root key, that names Bob's member id as the one peer it is for.
-   It sends the KeyPackage to Bob's mailbox, over Bluetooth or a relay.
+   It sends the KeyPackage to Bob's mailbox over Bluetooth, or to every relay on
+   Bob's card, so one relay being down does not hold up first contact.
 2. Bob's phone checks the KeyPackage names him, creates the two-member group,
    and replies with a **Welcome**: the group's secrets, locked to Alice's
    KeyPackage with ML-KEM-768.
@@ -234,11 +236,13 @@ device is later compromised, because their keys were already destroyed. (The
 general principle dates to the authenticated-key-exchange literature; see
 [Cohn-Gordon et al. 2017][signalanalysis].)
 
-A 1:1 chat stays in the group state it opened with. It does not get
+A 1:1 chat never commits after it opens, so it does not get
 **post-compromise security** ("self-healing",
 [Cohn-Gordon, Cremers & Garratt 2016][pcs]) until it is replaced: someone who
-copies a phone's chat state can read later messages in that chat. A group chat
-heals as its members' commits refresh their keys.
+copies a phone's chat state can read later messages in that chat. A chat is
+replaced when either side removes and re-adds the other, or loses its chat
+state, and sends a fresh KeyPackage. A group chat heals as its members' commits
+refresh their keys.
 
 > **The recipient must be online once.** Opening a chat needs Bob's phone to
 > answer Alice's KeyPackage with a Welcome. After that, neither phone needs the
@@ -262,8 +266,12 @@ both the ciphertext mailbox and the MLS coordinator. The coordinator serializes
 concurrent membership and policy commits and signs its receipts, but it is not a
 group authority: every client verifies the receipt, the MLS commit, and Pigeon's
 authenticated policy before changing state. It has no plaintext or group keys.
-After creation, the owner can be offline; invitations travel through existing
-pairwise-encrypted control channels and the selected relay completes coordination.
+After creation, the owner can be offline. An admin invites a contact inside
+their 1:1 chat: the admin asks for the contact's join material, the contact
+sends it back, and once the add commit lands the admin sends a small notice
+that says where the group's Welcome is stored on the relay. People who are not
+contacts join through an [invite link](#invite-links). The selected relay
+completes coordination.
 An ordinary member's signed MLS self-remove proposal travels inside the group:
 it is an entry on the group relay, so every admin reads it and any online one
 can submit the canonical removal without waiting for the owner. The member
@@ -297,10 +305,10 @@ new members only messages sent after they joined; the relay cannot bridge that
 cryptographic boundary.
 
 Application messages are encrypted once for the MLS group and uploaded to the
-group mailbox. This avoids pairwise fan-out for ordinary group traffic. Pairwise
-encryption remains intentionally limited to bootstrapping invitations before a
-new member can authenticate to the group mailbox and to routing signed leave
-proposals to admins.
+group mailbox. This avoids pairwise fan-out for ordinary group traffic. Only the
+invitation steps for a contact travel in 1:1 chats, because a new member cannot
+authenticate to the group mailbox until it joins. Leaving does not use 1:1
+chats.
 
 Each client persists two independent relay cursors: the group-message cursor and
 the signed coordinator receipt sequence. A relay wake schedules both drains, and
@@ -339,10 +347,11 @@ The request waits until an admin's app connects to the inbox. A public invite
 is accepted automatically while it is current and the group has fewer than 128
 members. A private invite asks the admin to approve each request. The admin's
 app then runs the ordinary MLS Add, and coordinator receipts order joins that
-race each other. The Welcome is too large for a mailbox once a group has a
-dozen members, so the admin leaves it once on the group relay under a random
-locator and sends the joiner only that locator, sealed to its reply inbox; the
-joiner fetches the Welcome with it. Declining, expiry, revocation, removal of the
+race each other. As for every add, the admin leaves the Welcome once on the
+group relay under a random locator, since a Welcome is too large for a mailbox
+once a group has a dozen members. The admin sends the joiner only that locator
+and the Welcome's hash, sealed to its reply inbox; the joiner fetches the
+Welcome with it and checks the hash. Declining, expiry, revocation, removal of the
 issuing admin, or a full group stops further joins from that link. Revoking a
 link does not remove people who already joined. The joiner's app shows the
 request as pending, approved, rejected, expired, or full, and shows membership
