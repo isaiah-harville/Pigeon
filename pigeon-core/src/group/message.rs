@@ -9,7 +9,7 @@ use crate::identity::SigningPublicKey;
 use crate::message_change::MAX_READ_RECEIPT_IDS;
 use crate::wire::{
     MAX_GROUP_ACKNOWLEDGEMENT_BATCH, MAX_GROUP_APPLICATION_BYTES, MAX_MLS_OBJECT_BYTES,
-    MAX_POLICY_STRING_BYTES, fixed, proto, validate_link_preview,
+    MAX_REACTION_BYTES, fixed, proto, validate_link_preview,
 };
 
 pub const GROUP_MESSAGE_ID_BYTES: usize = 16;
@@ -100,6 +100,7 @@ impl GroupApplication {
         }
     }
 
+    /// An empty reaction removes the sender's earlier one.
     pub fn reaction(
         target: GroupMessageId,
         reaction: impl Into<String>,
@@ -214,9 +215,7 @@ impl GroupApplication {
             Self::Reaction {
                 target, reaction, ..
             } => {
-                if reaction.is_empty() || reaction.len() > MAX_POLICY_STRING_BYTES {
-                    return Err(Error::ResourceLimit("group reaction bytes"));
-                }
+                check_reaction(&reaction)?;
                 Ok(Body::Reaction(proto::GroupReaction {
                     target_message_id: target.as_bytes().to_vec(),
                     reaction,
@@ -280,10 +279,7 @@ impl GroupApplication {
                 })
             }
             Body::Reaction(reaction) => {
-                if reaction.reaction.is_empty() || reaction.reaction.len() > MAX_POLICY_STRING_BYTES
-                {
-                    return Err(Error::ResourceLimit("group reaction bytes"));
-                }
+                check_reaction(&reaction.reaction)?;
                 Ok(Self::Reaction {
                     target: message_id(&reaction.target_message_id)?,
                     reaction: reaction.reaction,
@@ -392,6 +388,13 @@ fn check_text(
             std::str::from_utf8(body).map_err(|_| Error::MalformedBundle)?,
             attachments,
         )?;
+    }
+    Ok(())
+}
+
+fn check_reaction(reaction: &str) -> Result<(), Error> {
+    if reaction.len() > MAX_REACTION_BYTES {
+        return Err(Error::ResourceLimit("group reaction bytes"));
     }
     Ok(())
 }

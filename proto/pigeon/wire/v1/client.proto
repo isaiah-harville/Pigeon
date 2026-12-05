@@ -42,6 +42,7 @@ message ClientCommand {
     SendGroupDeletion send_group_deletion = 35;
     SendGroupReadReceipts send_group_read_receipts = 36;
     SendGroupTyping send_group_typing = 37;
+    SendGroupReaction send_group_reaction = 38;
   }
 }
 
@@ -158,6 +159,16 @@ message SendGroupMessage {
   // The body may be empty only when there is at least one attachment.
   repeated AttachmentPointer attachments = 6;
   LinkPreview link_preview = 7;
+}
+
+// Sets or removes this member's reaction to a group message. An empty reaction
+// removes the one this member sent earlier.
+message SendGroupReaction {
+  bytes group_id = 1;
+  // The application id of the message reacted to.
+  string target_message_id = 2;
+  string reaction = 3;
+  int64 sender_timestamp_ms = 4;
 }
 
 message ApplyInbound {

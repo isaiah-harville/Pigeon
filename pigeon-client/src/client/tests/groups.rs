@@ -262,4 +262,47 @@ fn sending_to_a_group_this_device_is_not_in_names_the_group() {
         alice.leave_group("not hex"),
         Err(ClientError::Group(GroupError::UnknownGroup(_)))
     ));
+    assert!(matches!(
+        alice.send_group_reaction(&unknown, &"0".repeat(32), Some("👍")),
+        Err(ClientError::Group(GroupError::UnknownGroup(_)))
+    ));
+}
+
+#[test]
+fn a_group_reaction_reaches_the_other_members_and_so_does_removing_it() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, mut carol) = trio(&dirs);
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (group_id, _) = create_group(&mut alice, &mut [&mut bob, &mut carol], &key);
+    let group_id = hex::encode(group_id);
+    let alice_id = hex::encode(alice.member_id().as_bytes());
+    let target = bob.send_group_text(&group_id, "hello, birds").unwrap();
+    drain(&mut alice);
+    drain(&mut bob);
+    let mut relay = |alice: &mut Client, label: &str| {
+        let item = pending_item(alice, proto::OutboundKind::GroupMessage).expect("a reaction");
+        alice.forget_outbound(&item.item_id).unwrap();
+        bob.execute(ClientCommand::apply_group_message(label, item.payload).unwrap())
+            .unwrap();
+        drain(&mut bob)
+    };
+
+    alice
+        .send_group_reaction(&group_id, &target, Some("👍"))
+        .unwrap();
+    assert!(drain(&mut alice).is_empty(), "a reaction is not echoed");
+    let liked = relay(&mut alice, "like");
+    alice.send_group_reaction(&group_id, &target, None).unwrap();
+    let removed = relay(&mut alice, "unlike");
+
+    for (events, text) in [(liked, "reacted 👍"), (removed, "removed a reaction")] {
+        assert!(
+            matches!(
+                events.as_slice(),
+                [EventBody::GroupActivity { group_id: id, from, text: got, .. }]
+                    if *id == group_id && *from == alice_id && got == text
+            ),
+            "{events:?}"
+        );
+    }
 }

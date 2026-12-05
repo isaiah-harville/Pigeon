@@ -142,6 +142,15 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 }
             }
         }
+        proto::client_command::Body::SendGroupReaction(send) => {
+            check_exact_group_id(&send.group_id)?;
+            check_bytes(send.reaction.len(), MAX_REACTION_BYTES, "group reaction")?;
+            check_bytes(
+                send.target_message_id.len(),
+                MAX_STABLE_ID_BYTES,
+                "reaction target id",
+            )?;
+        }
         proto::client_command::Body::SendGroupMessage(send) => {
             check_exact_group_id(&send.group_id)?;
             check_bytes(send.message_id.len(), MAX_STABLE_ID_BYTES, "message id")?;

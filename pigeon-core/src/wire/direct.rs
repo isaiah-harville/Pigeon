@@ -4,9 +4,8 @@
 //! Bounds on the applications that travel in a 1:1 chat.
 
 use super::{
-    MAX_DIRECT_MESSAGE_BYTES, MAX_DIRECT_REACTION_BYTES, MAX_DIRECT_RELAY_URLS,
-    MAX_RELAY_URL_BYTES, MAX_STABLE_ID_BYTES, check_bytes, check_count, proto,
-    validate_link_preview,
+    MAX_DIRECT_MESSAGE_BYTES, MAX_DIRECT_RELAY_URLS, MAX_REACTION_BYTES, MAX_RELAY_URL_BYTES,
+    MAX_STABLE_ID_BYTES, check_bytes, check_count, proto, validate_link_preview,
 };
 use crate::Error;
 use crate::message_change::MAX_READ_RECEIPT_IDS;
@@ -82,7 +81,7 @@ pub(crate) fn validate_direct_application(
                 if emoji.is_empty() {
                     return Err(Error::MalformedBundle);
                 }
-                check_bytes(emoji.len(), MAX_DIRECT_REACTION_BYTES, "direct reaction")?;
+                check_bytes(emoji.len(), MAX_REACTION_BYTES, "direct reaction")?;
             }
             Ok(())
         }

@@ -135,6 +135,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             proto::client_command::Body::SendGroupMessage(send) => {
                 self.stage_send_group_message(&effect_base, send, &mut candidate, &mut output)?;
             }
+            proto::client_command::Body::SendGroupReaction(send) => {
+                self.stage_send_group_reaction(&effect_base, send, &mut candidate, &mut output)?;
+            }
             proto::client_command::Body::ChangeGroupPolicy(change) => {
                 self.stage_change_group_policy(&effect_base, change, &mut candidate, &mut output)?;
             }
