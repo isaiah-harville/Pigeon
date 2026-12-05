@@ -214,8 +214,8 @@ message AppEvent {
 }
 
 enum OutboundKind {
-  reserved 5, 11 to 13;
-  reserved "OUTBOUND_KIND_MESH";
+  reserved 5, 10, 11 to 13;
+  reserved "OUTBOUND_KIND_MESH", "OUTBOUND_KIND_GROUP_LEAVE_PROPOSAL";
   OUTBOUND_KIND_UNSPECIFIED = 0;
   OUTBOUND_KIND_PAIRWISE = 1;
   OUTBOUND_KIND_GROUP_MESSAGE = 2;
@@ -225,7 +225,6 @@ enum OutboundKind {
   OUTBOUND_KIND_GROUP_WELCOME = 7;
   OUTBOUND_KIND_GROUP_RELAY_REGISTRATION = 8;
   OUTBOUND_KIND_GROUP_RELAY_CONTROL = 9;
-  OUTBOUND_KIND_GROUP_LEAVE_PROPOSAL = 10;
   OUTBOUND_KIND_GROUP_INVITE_REQUEST = 14;
   OUTBOUND_KIND_GROUP_INVITE_REPLY = 15;
   OUTBOUND_KIND_GROUP_INVITE_MATERIAL = 16;
@@ -346,8 +345,9 @@ message GroupState {
   // Last coordinator receipt durably consumed by the core. Relay transports
   // fetch strictly after this cursor; MLS epoch is not a coordinator cursor.
   uint64 coordinator_sequence = 15;
-  // True while this client is waiting for an admin to commit its authenticated
-  // leave proposal. This is durable so hosts do not invent lifecycle state.
+  // True while this client is waiting for an admin to commit its self-remove
+  // proposal, sent as a group relay entry and proposed again at each new
+  // epoch. This is durable so hosts do not invent lifecycle state.
   bool local_leave_pending = 16;
   // Invitees the creator still adds, in batches, after creating the group.
   // Empty on every other client.
@@ -408,6 +408,9 @@ message StoredGroupInviteJoin {
 
 message PendingGroupLeave {
   bytes group_id = 1;
+  // The self-remove proposal last sent. It is in this client's own MLS
+  // proposal store, where a commit that includes it finds it.
+  bytes proposal = 2;
 }
 
 message PendingGroupAcknowledgement {

@@ -239,10 +239,10 @@ impl Client {
         )
     }
 
-    /// Asks the group's other admins to remove this user. The request
-    /// travels in a 1:1 chat with each admin who is a contact, so leaving
-    /// needs at least one; the group's `leaving` is true until an admin
-    /// commits it.
+    /// Asks the group's other admins to remove this user. The request is a
+    /// group relay entry, so it needs no 1:1 chat with an admin, and it is
+    /// sent again at each new epoch until one commits it. The group's
+    /// `leaving` is true until then.
     pub fn leave_group(&mut self, group_id: &str) -> Result<(), ClientError> {
         let state = self.active_group(group_id)?;
         let left = self.change_group(
@@ -252,10 +252,9 @@ impl Client {
             String::new(),
         );
         match left {
-            Err(
-                ClientError::Group(GroupError::RosterRefused)
-                | ClientError::Core(CoreError::InvalidKey),
-            ) => Err(GroupError::NoOtherAdmin.into()),
+            Err(ClientError::Group(GroupError::RosterRefused)) => {
+                Err(GroupError::NoOtherAdmin.into())
+            }
             other => other,
         }
     }

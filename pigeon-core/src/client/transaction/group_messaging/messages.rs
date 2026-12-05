@@ -116,6 +116,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if let Some(index) = buffered_index {
             candidate.buffered_group_messages.remove(index);
         }
+        if crate::group::carries_proposal(&ciphertext) {
+            if self.stage_apply_group_leave(command_id, &stored, &ciphertext, candidate, output)? {
+                record_processed(candidate, &ciphertext, &[], &ciphertext_hash);
+            }
+            return Ok(());
+        }
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
@@ -129,17 +135,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
             return Ok(());
         }
-        if candidate.processed_group_messages.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
-            candidate.processed_group_messages.remove(0);
-        }
-        candidate
-            .processed_group_messages
-            .push(proto::ProcessedGroupMessage {
-                group_id: ciphertext.group_id().as_bytes().to_vec(),
-                message_id: ciphertext.message_id().as_bytes().to_vec(),
-                sender_identity: received.sender_identity().to_vec(),
-                ciphertext_hash: ciphertext_hash.to_vec(),
-            });
+        record_processed(
+            candidate,
+            &ciphertext,
+            &received.sender_identity().to_vec(),
+            &ciphertext_hash,
+        );
         match received.application() {
             GroupApplication::Text { body, reply_to, .. } => {
                 output.events.push(AppEvent {
@@ -470,4 +471,24 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
+}
+
+/// Remembers a group relay entry so a second copy of it changes nothing.
+fn record_processed(
+    candidate: &mut proto::ClientCheckpoint,
+    ciphertext: &crate::GroupCiphertext,
+    sender_identity: &[u8],
+    ciphertext_hash: &[u8],
+) {
+    if candidate.processed_group_messages.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
+        candidate.processed_group_messages.remove(0);
+    }
+    candidate
+        .processed_group_messages
+        .push(proto::ProcessedGroupMessage {
+            group_id: ciphertext.group_id().as_bytes().to_vec(),
+            message_id: ciphertext.message_id().as_bytes().to_vec(),
+            sender_identity: sender_identity.to_vec(),
+            ciphertext_hash: ciphertext_hash.to_vec(),
+        });
 }

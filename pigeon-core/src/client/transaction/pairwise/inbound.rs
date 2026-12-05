@@ -321,8 +321,7 @@ pub(in crate::client::transaction) fn is_addressed_group_control(kind: i32) -> b
         proto::OutboundKind::try_from(kind),
         Ok(proto::OutboundKind::GroupJoinRequest
             | proto::OutboundKind::GroupJoinMaterial
-            | proto::OutboundKind::GroupWelcome
-            | proto::OutboundKind::GroupLeaveProposal)
+            | proto::OutboundKind::GroupWelcome)
     )
 }
 

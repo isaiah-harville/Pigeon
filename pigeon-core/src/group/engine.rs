@@ -2,6 +2,7 @@ use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
 mod creation;
 pub(crate) use creation::admit_member;
+pub(crate) use mutation::carries_proposal;
 mod mutation;
 mod roster;
 

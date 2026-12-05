@@ -64,10 +64,9 @@ pub fn route(item: &proto::OutboundItem) -> Result<Action, Unroutable> {
                 ciphertext,
             })
         }
-        Kind::GroupJoinRequest
-        | Kind::GroupJoinMaterial
-        | Kind::GroupWelcome
-        | Kind::GroupLeaveProposal => Err(Unroutable::NoTransport(kind)),
+        Kind::GroupJoinRequest | Kind::GroupJoinMaterial | Kind::GroupWelcome => {
+            Err(Unroutable::NoTransport(kind))
+        }
     }
 }
 

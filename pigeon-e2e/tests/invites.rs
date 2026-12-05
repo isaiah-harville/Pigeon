@@ -13,7 +13,7 @@
 use std::time::{Duration, Instant};
 
 use pigeon_client::client::{Client, InviteError, InviteMode, InviteProgress};
-use pigeon_client::event::EventBody;
+use pigeon_client::event::{EventBody, GroupChange};
 use pigeon_e2e::group::{self, is_text, GroupId};
 use pigeon_e2e::scenario::{is_delivered, is_message};
 use pigeon_e2e::{Peer, World, DEADLINE};
@@ -271,4 +271,42 @@ fn a_revoked_links_request_never_reaches_the_admin() {
     let live = invite(&owner, &group, InviteMode::Public);
     join(&stranger, &live);
     joined(&mut stranger, &group);
+}
+
+#[test]
+#[ignore = "needs a built relay and uv; run scripts/e2e.sh"]
+fn a_stranger_who_joined_by_link_leaves_through_the_group() {
+    let world = World::start();
+    let mut owner = world.peer("Owner");
+    owner.go_online();
+    let group = solo_group(&world, &mut owner);
+    let link = invite(&owner, &group, InviteMode::Public);
+    let mut stranger = world.peer("Stranger");
+    stranger.go_online();
+    join(&stranger, &link);
+    joined(&mut stranger, &group);
+    assert!(
+        stranger.client().contacts().is_empty(),
+        "no chat with the admin"
+    );
+
+    stranger
+        .client()
+        .leave_group(&group)
+        .expect("the stranger leaves");
+    stranger.kick();
+    assert!(group::state(&stranger, &group).expect("its group").leaving);
+    let stranger_id = stranger.member_id();
+    let left = |b: &EventBody| {
+        matches!(b, EventBody::GroupChanged { by, change: GroupChange::MemberLeft { member }, .. }
+            if *by == stranger_id && *member == stranger_id)
+    };
+    owner.expect("the stranger left", left);
+    stranger.expect("its own departure", left);
+
+    let state = group::settled(&[&owner], &group, "the departure", |state| {
+        state.members.len() == 1
+    });
+    assert_eq!(state.members, vec![owner.member_id()]);
+    assert!(!group::state(&stranger, &group).expect("its group").leaving);
 }

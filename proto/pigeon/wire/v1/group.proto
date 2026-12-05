@@ -264,13 +264,6 @@ message GroupMutationCandidate {
   bytes recovery_certificate = 4;
 }
 
-message GroupLeaveProposal {
-  uint32 version = 1;
-  bytes group_id = 2;
-  bytes proposal = 3;
-  bytes departing_identity = 4;
-}
-
 message CoordinatorChainEntry {
   uint64 sequence = 1;
   bytes prior_receipt_hash = 2;

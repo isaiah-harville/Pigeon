@@ -19,8 +19,8 @@ pub use coordinator::{
     CoordinatorReceipt, coordinator_receipt_transcript, select_canonical_candidate,
 };
 pub use delivery::{DeliveryLedger, GroupDeliveryState};
-pub(crate) use engine::admit_member;
 pub use engine::{GroupCreationConfig, GroupEngine};
+pub(crate) use engine::{admit_member, carries_proposal};
 pub use id::GroupId;
 pub use message::{
     AcknowledgedMessage, AuthenticatedGroupMessage, GroupApplication, GroupCiphertext,

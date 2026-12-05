@@ -254,10 +254,9 @@ pub(super) fn decode_checkpoint(
                     ))
                 || proto::GroupInviteProgress::try_from(join.progress).is_err()
         })
-        || state
-            .pending_group_leaves
-            .iter()
-            .any(|pending| pending.group_id.len() != 32)
+        || state.pending_group_leaves.iter().any(|pending| {
+            pending.group_id.len() != 32 || pending.proposal.len() > MAX_MLS_OBJECT_BYTES
+        })
         || state.consumed_pairwise_envelope_hashes.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state
             .consumed_pairwise_envelope_hashes

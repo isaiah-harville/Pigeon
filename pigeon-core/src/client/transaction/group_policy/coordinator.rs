@@ -12,8 +12,8 @@ use crate::client::transaction::group_welcome::keep_group_welcome;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
-    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEvent, PolicyEventKind,
-    RecoveryCertificate, RecoveryControlKind, RecoveryProposal, relay_capability_id,
+    GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
+    RecoveryControlKind, RecoveryProposal, relay_capability_id,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
@@ -162,6 +162,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         } else {
             None
         };
+        let held = held_proposals(candidate, pending.as_ref(), &stored.group_id)?;
         let event =
             if let (Some(certificate), Some(receipt_head)) = (&recovery, recovery_receipt_head) {
                 engine.merge_recovery_candidate(
@@ -169,16 +170,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     &mutation,
                     certificate,
                     receipt_head,
+                    &held,
                 )?
             } else {
-                engine.merge_canonical_candidate(&mut mls_storage, &mutation)?
+                engine.merge_canonical_candidate(&mut mls_storage, &mutation, &held)?
             };
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        if event.kind == PolicyEventKind::MemberLeft && event.subjects.contains(&local_identity) {
-            candidate
-                .pending_group_leaves
-                .retain(|pending| pending.group_id != stored.group_id);
-        }
+        self.stage_renew_group_leave(command_id, &mut engine, &mut mls_storage, candidate, output)?;
         // Only the committing admin moves the relay to the new capabilities.
         // The relay accepts one replacement per generation, so a second
         // admin's copy would be refused, and that admin, still holding its
@@ -405,4 +403,26 @@ fn policy_changed_events(
             )),
         })
         .collect()
+}
+
+/// The proposals already in this member's MLS proposal store for the group:
+/// those its own staged commit carried, or its own pending self-remove.
+fn held_proposals(
+    candidate: &proto::ClientCheckpoint,
+    pending: Option<&proto::PendingGroupMutation>,
+    group_id: &[u8],
+) -> Result<Vec<Vec<u8>>, Error> {
+    if let Some(pending) = pending {
+        return Ok(
+            GroupMutationCandidate::decode(&pending.coordinator_candidate)?
+                .proposals()
+                .to_vec(),
+        );
+    }
+    Ok(candidate
+        .pending_group_leaves
+        .iter()
+        .filter(|leave| leave.group_id == group_id && !leave.proposal.is_empty())
+        .map(|leave| leave.proposal.clone())
+        .collect())
 }

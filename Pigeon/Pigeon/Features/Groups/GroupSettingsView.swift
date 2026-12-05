@@ -353,8 +353,6 @@ extension GroupSettingsView {
         kind, in: group, subjectIdentity: subject,
         stringValue: stringValue, boolValue: boolValue)
       confirmation = nil
-    } catch PigeonError.InvalidKey where kind == .memberLeft {
-      errorMessage = "To leave, you need a 1:1 chat with one of the group's admins."
     } catch {
       errorMessage = "Could not save the change. Check your role and pending group changes."
     }
