@@ -88,6 +88,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         destination: member.clone(),
                         payload: request_payload.clone(),
                         local_only: false,
+                        ..Default::default()
                     },
                 }),
         );
@@ -131,6 +132,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: request.requester_identity().to_vec(),
                 payload: material.encode(),
                 local_only: false,
+                ..Default::default()
             },
         });
         Ok(())
@@ -307,6 +309,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     }
                     .encode_to_vec(),
                     local_only: false,
+                    ..Default::default()
                 },
             });
         }
@@ -358,6 +361,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: policy.coordination_id().to_vec(),
                 payload: registration.encode(),
                 local_only: false,
+                ..Default::default()
             },
         })
     }

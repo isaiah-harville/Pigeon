@@ -79,7 +79,7 @@ extension PigeonDirectApplication {
       body = .relayRecommendation(urls: value.relayUrls)
     case .contactCardUpdate(let value):
       body = .contactCardUpdate(card: value.contactCard, issuedAtMilliseconds: value.issuedAtMs)
-    case nil:
+    case .edit, .deletion, .readReceipt, .typing, nil:
       throw PigeonCoreWireError.missingEventBody
     }
   }

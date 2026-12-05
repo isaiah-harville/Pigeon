@@ -71,6 +71,10 @@ message DirectApplication {
     DirectContactAcceptance contact_acceptance = 16;
     DirectRelayRecommendation relay_recommendation = 17;
     DirectContactCardUpdate contact_card_update = 18;
+    DirectEdit edit = 19;
+    DirectDeletion deletion = 20;
+    DirectReadReceipt read_receipt = 21;
+    DirectTyping typing = 22;
   }
 }
 
@@ -81,6 +85,32 @@ message DirectAcknowledgement {
 message DirectReaction {
   string message_id = 1;
   optional string emoji = 2;
+}
+
+// The full new text of a message the sender sent earlier. Attachments never
+// change. The recipient accepts it only from the original's sender, within 15
+// minutes of when it received the original (ADR 0014).
+message DirectEdit {
+  // The application id of the original message.
+  string message_id = 1;
+  // Empty only when the original has an attachment.
+  string text = 2;
+}
+
+// Deletes a message for everyone. The recipient accepts it only from the
+// original's sender, within 24 hours of when it received the original.
+message DirectDeletion {
+  string message_id = 1;
+}
+
+// The sender displayed these messages from the recipient. 1 to 128 ids.
+message DirectReadReceipt {
+  repeated string message_ids = 1;
+}
+
+// Sent only over live links and never stored by a relay.
+message DirectTyping {
+  bool typing = 1;
 }
 
 message DirectEphemeralState {

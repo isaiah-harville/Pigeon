@@ -127,6 +127,7 @@ pub(super) fn stage_send_group_welcomes(
                     }
                     .encode_to_vec(),
                     local_only: false,
+                    ..Default::default()
                 },
             });
             queued += drop_bytes;
@@ -162,6 +163,7 @@ pub(super) fn stage_send_group_welcomes(
                         destination: copy.destination,
                         payload: kept.notice.clone(),
                         local_only: false,
+                        ..Default::default()
                     },
                 },
             };
@@ -239,6 +241,7 @@ pub(super) fn stage_fetch_welcome(
             destination: parsed.locator,
             payload: notice.to_vec(),
             local_only: false,
+            ..Default::default()
         },
     });
     Ok(())

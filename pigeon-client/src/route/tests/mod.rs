@@ -23,6 +23,7 @@ pub(super) fn item(kind: Kind, destination: &[u8], payload: Vec<u8>) -> proto::O
         destination: destination.to_vec(),
         payload,
         local_only: false,
+        ..Default::default()
     }
 }
 

@@ -176,6 +176,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: subject.to_vec(),
                 payload: request.encode(),
                 local_only: false,
+                ..Default::default()
             },
         });
         Ok(())
@@ -249,6 +250,7 @@ pub(super) fn coordinator_submission(
             }
             .encode_to_vec(),
             local_only: false,
+            ..Default::default()
         },
     }
 }

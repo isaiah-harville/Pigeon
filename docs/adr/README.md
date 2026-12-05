@@ -20,3 +20,4 @@ Earlier decisions live in
 | [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted |
 | [0012](0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md) | Muting a chat is local, and the locked alert stays generic | Accepted |
 | [0013](0013-the-sender-builds-link-previews.md) | The sender builds link previews | Accepted |
+| [0014](0014-message-changes-and-presence-ride-in-mls.md) | Edits, deletes, read receipts, and typing ride in MLS | Accepted |

@@ -133,6 +133,7 @@ fn a_control_an_older_core_held_for_a_stranger_is_dropped_on_the_next_command() 
         destination: TestIdentity::new(STRANGER).root_public().to_vec(),
         payload: vec![1; 7_000],
         local_only: false,
+        ..Default::default()
     });
     let bytes = state.encode_to_vec();
     let store = TestStore::from_checkpoint(SealedCheckpoint {

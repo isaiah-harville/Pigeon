@@ -37,6 +37,10 @@ message ClientCommand {
     ApplyGroupInviteReply apply_group_invite_reply = 31;
     RefreshGroupInvites refresh_group_invites = 32;
     UnblockPairwiseContact unblock_pairwise_contact = 33;
+    SendGroupEdit send_group_edit = 34;
+    SendGroupDeletion send_group_deletion = 35;
+    SendGroupReadReceipts send_group_read_receipts = 36;
+    SendGroupTyping send_group_typing = 37;
   }
 }
 
@@ -155,6 +159,40 @@ message SendGroupMessage {
   LinkPreview link_preview = 7;
 }
 
+// Replaces the text of a message this device sent. The host checks that it
+// may (check_message_change); the members check again.
+message SendGroupEdit {
+  bytes group_id = 1;
+  string target_message_id = 2;
+  // Empty only when the original has an attachment.
+  bytes body = 3;
+  int64 sender_timestamp_ms = 4;
+}
+
+message SendGroupDeletion {
+  bytes group_id = 1;
+  string target_message_id = 2;
+  int64 sender_timestamp_ms = 3;
+}
+
+// One batched read receipt for 1 to MAX_GROUP_ACKNOWLEDGEMENT_BATCH messages.
+message SendGroupReadReceipts {
+  bytes group_id = 1;
+  repeated GroupReadMessage messages = 2;
+}
+
+message GroupReadMessage {
+  bytes original_sender_identity = 1;
+  string message_id = 2;
+}
+
+// Queues an OUTBOUND_DELIVERY_LIVE item; the host drops it if no live path
+// is open.
+message SendGroupTyping {
+  bytes group_id = 1;
+  bool typing = 2;
+}
+
 message ApplyInbound {
   OutboundKind kind = 1;
   bytes payload = 2;
@@ -215,6 +253,10 @@ message AppEvent {
     GroupReactionReceived group_reaction_received = 25;
     DirectApplicationReceived direct_application_received = 26;
     GroupInviteeNotAdded group_invitee_not_added = 27;
+    GroupMessageEdited group_message_edited = 28;
+    GroupMessageDeleted group_message_deleted = 29;
+    GroupMessagesRead group_messages_read = 30;
+    GroupTypingChanged group_typing_changed = 31;
   }
 }
 
@@ -243,6 +285,19 @@ enum OutboundKind {
   OUTBOUND_KIND_GROUP_WELCOME_FETCH = 18;
 }
 
+// What a relay may do with an item (ADR 0014). A relay that predates mailbox
+// protocol 6 or group relay protocol 10 gets QUIET items as ordinary entries
+// and no LIVE items at all.
+enum OutboundDelivery {
+  // Stored, and the relay may wake the recipient with a push.
+  OUTBOUND_DELIVERY_UNSPECIFIED = 0;
+  // Stored, but never a push: edits, deletes, and read receipts.
+  OUTBOUND_DELIVERY_QUIET = 1;
+  // Never stored: only open relay connections and nearby links get it.
+  // Typing indicators.
+  OUTBOUND_DELIVERY_LIVE = 2;
+}
+
 message OutboundItem {
   string item_id = 1;
   OutboundKind kind = 2;
@@ -251,6 +306,7 @@ message OutboundItem {
   bytes destination = 4;
   bytes payload = 5;
   bool local_only = 6;
+  OutboundDelivery delivery = 7;
 }
 
 message ClientOutput {
