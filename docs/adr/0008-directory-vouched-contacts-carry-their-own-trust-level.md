@@ -1,6 +1,6 @@
 # 0008. Directory-vouched contacts carry their own trust level
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-04
 
 ## Context

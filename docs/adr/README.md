@@ -13,4 +13,4 @@ never edited; a new record supersedes them. Earlier decisions live in
 | [0005](0005-group-welcomes-are-dropped-once-on-the-group-relay.md) | Group Welcomes are dropped once on the group relay | Accepted |
 | [0006](0006-a-headless-client-crate-owns-delivery-hosts-own-history.md) | A headless client crate owns delivery; hosts own history | Accepted (license settled by [0007](0007-the-sdk-path-is-mpl-2-0.md)) |
 | [0007](0007-the-sdk-path-is-mpl-2-0.md) | The SDK path is MPL-2.0 | Accepted (amends the license note in [0006](0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)) |
-| [0008](0008-directory-vouched-contacts-carry-their-own-trust-level.md) | Directory-vouched contacts carry their own trust level | Proposed |
+| [0008](0008-directory-vouched-contacts-carry-their-own-trust-level.md) | Directory-vouched contacts carry their own trust level | Accepted |
