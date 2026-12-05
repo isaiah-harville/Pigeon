@@ -54,12 +54,19 @@ deleted; do not reintroduce it.
 - `pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
   builds the Apple static libs, generates the Swift bindings + protobuf, and
-  assembles `Pigeon/PigeonFFI/PigeonFFIBindings.xcframework`. The XCFramework and
-  generated bindings are build artifacts (gitignored) — regenerate them, don't
-  commit them.
+  assembles `Pigeon/PigeonFFI/PigeonFFIBindings.xcframework`. Its `sdk` feature
+  adds bindings for `pigeon-client` (`src/sdk/`), which only the SDK product
+  (`build-xcframework.sh --sdk`) turns on, so the app links no tokio or relay
+  code through it. The XCFrameworks and generated bindings are build artifacts
+  (gitignored) — regenerate them, don't commit them.
 - `Pigeon/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
   contact-card codec) over the generated bindings.
+- `Pigeon/PigeonClientSDK/` (`MPL-2.0`) is the Swift package other apps embed
+  (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
+  facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
+  `MessagingClient`. Its README states the host contract and that iOS
+  background suspension of the client's tokio runtime is unsolved.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
@@ -166,7 +173,10 @@ Welcome drops, and group relay capabilities, with `properties.tsv` (expected res
 property and what it does not cover.
 
 Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` and `pigeon-client/src/`
-(per-module), `pigeon-ffi/src/` (Rust FFI seam), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
+(per-module), `pigeon-ffi/src/` and `pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
+needs `--features sdk`), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
+`Pigeon/PigeonClientSDK/Tests/` (SDK from Swift; its live test runs under
+`scripts/e2e.sh --swift`),
 and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
 `docs/HOW_IT_WORKS.md`, `docs/ROADMAP.md`.
 
@@ -250,7 +260,7 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 
 ```sh
 scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
-scripts/check.sh --all   # also the XCFramework, Swift FFI tests, and iOS device build (macOS)
+scripts/check.sh --all   # also both XCFrameworks, their Swift tests, and iOS device build (macOS)
 ```
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
@@ -264,6 +274,9 @@ cargo test --manifest-path pigeon-mesh/Cargo.toml      # Rust mesh (framing/rout
 cargo test --manifest-path pigeon-ffi/Cargo.toml       # FFI seam
 bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + XCFramework
 swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
+bash pigeon-ffi/build-xcframework.sh --sdk             # the messaging SDK's XCFramework
+swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live test skipped)
+scripts/e2e.sh --swift                                 # the SDK from Swift against a real relay
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
 cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, client, relay hub (Rust)
@@ -294,7 +307,11 @@ public invite link, a private link with one request approved and one
 declined, and a revoked link whose request never reaches the admin). It skips the groups
 API membership scenario (`group_membership.rs`) until members keep group relay
 access after a commit that follows a post-creation addition.
-It needs cargo and uv, not Xcode, and takes seconds once built. It is a
+It needs cargo and uv, not Xcode, and takes seconds once built.
+`scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
+tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
+example: three SDK clients chat 1:1, form a group, and one joins it by link.
+The Rust suite is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's
 mailbox, or relay TLS.

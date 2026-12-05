@@ -6,6 +6,7 @@ license grant.
 | Path | License | Intent |
 | --- | --- | --- |
 | `Pigeon/` | [Pigeon Source Available License](Pigeon/LICENSE) | Source-available iOS app code for transparency, review, local development, and security research. Not open source; commercial use, app redistribution, and App Store/TestFlight publication require permission. |
+| `Pigeon/PigeonClientSDK/` | [MPL-2.0](Pigeon/PigeonClientSDK/LICENSE) | Swift package that embeds the messaging SDK in other apps; part of the SDK path, so it overrides the `Pigeon/` license above. |
 | `pigeon-core/` | [MPL-2.0](pigeon-core/LICENSE) | Reusable Rust messaging core (MLS through OpenMLS, post-quantum suite `0x0051`). File-level copyleft: closed apps can embed it, and modified Pigeon files stay MPL-2.0. |
 | `pigeon-ffi/` | [MPL-2.0](pigeon-ffi/LICENSE) | UniFFI bridge for `pigeon-core` and `pigeon-mesh`; same terms as the crates it wraps. |
 | `pigeon-mesh/` | [MPL-2.0](pigeon-mesh/LICENSE) | Reusable Rust mesh/transport crate (framing, fragmentation, flood routing, envelope). Same terms as `pigeon-core`. |
