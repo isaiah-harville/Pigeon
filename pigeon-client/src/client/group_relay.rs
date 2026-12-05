@@ -36,9 +36,10 @@ impl Client {
             let Ok(action) = route::route(&item) else {
                 continue;
             };
+            let delivery = item.delivery();
             if let Some(fetch) = Fetch::of(item.item_id.clone(), &action) {
                 fetches.push(fetch);
-            } else if let Some(group_item) = Pending::of(item.item_id, action) {
+            } else if let Some(group_item) = Pending::of(item.item_id, delivery, action) {
                 pending.push(group_item);
             }
         }
@@ -96,6 +97,25 @@ impl Client {
         ciphertext: Vec<u8>,
     ) -> Disposition {
         let request_id = format!("relay-group-{}-{sequence}", hex::encode(coordination_id));
+        self.apply_group_message(request_id, ciphertext)
+    }
+
+    /// Applies a group `signal`. It has no sequence, so its request id is its
+    /// ciphertext's digest; nothing on the relay waits for the outcome.
+    pub(crate) fn apply_group_signal(
+        &mut self,
+        coordination_id: &[u8; 32],
+        ciphertext: Vec<u8>,
+    ) -> Disposition {
+        let request_id = format!(
+            "relay-group-signal-{}-{}",
+            hex::encode(coordination_id),
+            hex::encode(Sha256::digest(&ciphertext))
+        );
+        self.apply_group_message(request_id, ciphertext)
+    }
+
+    fn apply_group_message(&mut self, request_id: String, ciphertext: Vec<u8>) -> Disposition {
         let command = proto::ClientCommand {
             version: pigeon_core::PROTOCOL_VERSION,
             command_id: command_id("group-message", &request_id),

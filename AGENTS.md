@@ -38,8 +38,8 @@ The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
 on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
 [ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
-under `proto/pigeon/wire/v1/`. The golden relay frames (mailbox protocol 5,
-group relay protocol 9) live under `proto/relay/`; the relay, `pigeon-client`,
+under `proto/pigeon/wire/v1/`. The golden relay frames (mailbox protocols 5
+and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay, `pigeon-client`,
 and `PigeonTests` all test against them, so change a frame in all three at
 once. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
@@ -168,7 +168,7 @@ directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, and invi
 `event.rs` (the events a host
 receives), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
-frames), `group_relay/` (group relay protocol 9 connections: which to open,
+frames), `group_relay/` (group relay protocol 9 and 10 connections: which to open,
 admission work, one session's state, the relay coordinator's key,
 receipts, and candidates, and Welcome drop fetches), `invite/` (invite and
 reply inboxes over the mailbox protocol: reading and publishing), `tls.rs` (the

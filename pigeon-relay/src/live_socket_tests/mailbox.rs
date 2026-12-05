@@ -16,12 +16,12 @@ use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
 
 impl Socket {
-    fn connect_mailbox(address: SocketAddr) -> Self {
+    pub(super) fn connect_mailbox(address: SocketAddr) -> Self {
         Self::connect_path(address, "/ws", PROTOCOL_MIN_VERSION, PROTOCOL_MAX_VERSION)
     }
 
     /// Subscribes to `mailbox` and answers the challenge as `key`.
-    fn claim(&mut self, kind: &str, mailbox: &str, key: &SigningKey) -> Value {
+    pub(super) fn claim(&mut self, kind: &str, mailbox: &str, key: &SigningKey) -> Value {
         self.send(json!({"type":kind,"mailbox":mailbox}));
         let challenge = self.receive();
         assert_eq!(challenge["type"], "challenge");
@@ -39,7 +39,7 @@ impl Socket {
     }
 }
 
-fn address_of(key: &SigningKey) -> String {
+pub(super) fn address_of(key: &SigningKey) -> String {
     hex::encode(mailbox_address(&key.public_key()))
 }
 

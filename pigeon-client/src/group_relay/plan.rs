@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use pigeon_core::{wire_proto as proto, SIGNING_PUBLIC_KEY_BYTES};
 
 use super::wire::{Capability, ClientFrame};
-use crate::route::Action;
+use crate::route::{relay_delivery, Action, RelayDelivery, RelayLink};
 
 /// A group relay connection's identity: the group, its relay, and the
 /// capability this device authenticates with.
@@ -88,9 +88,27 @@ pub struct Effect {
     pub action: EffectAction,
 }
 
+impl Effect {
+    /// A live item: sent once as a `signal`, or retired.
+    pub fn is_live(&self) -> bool {
+        matches!(
+            self.action,
+            EffectAction::Append {
+                delivery: proto::OutboundDelivery::Live,
+                ..
+            }
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum EffectAction {
-    Append(Vec<u8>),
+    /// A group item: appended to the log, quietly or not, or for a live
+    /// item, a `signal`.
+    Append {
+        ciphertext: Vec<u8>,
+        delivery: proto::OutboundDelivery,
+    },
     Register(proto::GroupRelayRegistration),
     /// A `replace_capabilities` or `revoke_group` frame. The relay has no
     /// frame for the other control kinds.
@@ -143,11 +161,21 @@ impl Control {
 }
 
 impl EffectAction {
-    /// The frame that delivers this effect. A coordinator fetch reads after
-    /// `coordinator_sequence`, the group's sequence when it is sent.
-    pub fn frame(&self, coordinator_sequence: u64) -> ClientFrame {
+    /// The frame that delivers this effect on a connection that speaks
+    /// protocol 10 (`quiet_and_live`) or only 9. A coordinator fetch reads
+    /// after `coordinator_sequence`, the group's sequence when it is sent. A
+    /// live item is a `signal` even where the relay cannot take one, so it is
+    /// never stored; the connection retires those before they get here.
+    pub fn frame(&self, coordinator_sequence: u64, quiet_and_live: bool) -> ClientFrame {
         match self {
-            Self::Append(ciphertext) => ClientFrame::append(ciphertext),
+            Self::Append {
+                ciphertext,
+                delivery,
+            } => match relay_delivery(*delivery, RelayLink::Open { quiet_and_live }) {
+                RelayDelivery::StoreQuietly => ClientFrame::append_quiet(ciphertext),
+                RelayDelivery::Live | RelayDelivery::Retire => ClientFrame::signal(ciphertext),
+                RelayDelivery::Store | RelayDelivery::Wait => ClientFrame::append(ciphertext),
+            },
             Self::Register(registration) => ClientFrame::register(registration, None),
             Self::Control(Control::Replace {
                 expected_generation,
@@ -187,11 +215,13 @@ pub struct Pending {
     pub item_id: String,
     pub coordination_id: [u8; 32],
     pub action: Action,
+    /// The core item's delivery; only appends use it.
+    pub delivery: proto::OutboundDelivery,
 }
 
 impl Pending {
     /// The item as a group relay pending item, or `None` for any other kind.
-    pub fn of(item_id: String, action: Action) -> Option<Self> {
+    pub fn of(item_id: String, delivery: proto::OutboundDelivery, action: Action) -> Option<Self> {
         let coordination_id = match &action {
             Action::GroupAppend {
                 coordination_id, ..
@@ -217,13 +247,17 @@ impl Pending {
             item_id,
             coordination_id,
             action,
+            delivery,
         })
     }
 
     /// The effect this connection delivers for the item.
     fn effect(&self) -> Option<Effect> {
         let action = match &self.action {
-            Action::GroupAppend { ciphertext, .. } => EffectAction::Append(ciphertext.clone()),
+            Action::GroupAppend { ciphertext, .. } => EffectAction::Append {
+                ciphertext: ciphertext.clone(),
+                delivery: self.delivery,
+            },
             Action::GroupRegistration { registration, .. } => {
                 EffectAction::Register(registration.clone())
             }

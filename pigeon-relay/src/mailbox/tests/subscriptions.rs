@@ -8,7 +8,7 @@ fn publish_prunes_dead_subscribers() {
     let st = state(3600, 100);
     let (ptx, _prx) = channel();
     let (stx, srx) = channel();
-    st.mailbox.register_subscriber(&addr(1), 1, stx);
+    st.mailbox.register_subscriber(&addr(1), 1, stx, false);
     drop(srx);
     publish(&st, &ptx, addr(1), "b25l".into());
     assert_eq!(subscriber_count(&st, &addr(1)), 0);
@@ -74,11 +74,13 @@ fn pairwise_mailbox_limits_concurrent_backlog_readers() {
     let (first, _first_rx) = channel();
     let (second, _second_rx) = channel();
     let (third, _third_rx) = channel();
-    assert!(st.mailbox.register_subscriber(&address, 1, first));
-    assert!(st.mailbox.register_subscriber(&address, 2, second));
-    assert!(!st.mailbox.register_subscriber(&address, 3, third.clone()));
+    assert!(st.mailbox.register_subscriber(&address, 1, first, false));
+    assert!(st.mailbox.register_subscriber(&address, 2, second, false));
+    assert!(!st
+        .mailbox
+        .register_subscriber(&address, 3, third.clone(), false));
     st.mailbox.remove_subscriber(&address, 1);
-    assert!(st.mailbox.register_subscriber(&address, 3, third));
+    assert!(st.mailbox.register_subscriber(&address, 3, third, false));
 }
 
 #[test]
@@ -86,8 +88,8 @@ fn remove_subscriber_removes_by_conn_id() {
     let st = state(3600, 100);
     let (s1, _r1) = channel();
     let (s2, _r2) = channel();
-    st.mailbox.register_subscriber(&addr(1), 1, s1);
-    st.mailbox.register_subscriber(&addr(1), 2, s2);
+    st.mailbox.register_subscriber(&addr(1), 1, s1, false);
+    st.mailbox.register_subscriber(&addr(1), 2, s2, false);
     st.mailbox.remove_subscriber(&addr(1), 1);
     assert_eq!(subscriber_count(&st, &addr(1)), 1);
 }
@@ -97,9 +99,9 @@ fn switching_mailbox_drops_the_previous_subscription() {
     let st = state(3600, 100);
     let (tx, _rx) = channel();
     st.mailbox
-        .switch_subscription(None, &addr(1), 7, tx.clone());
+        .switch_subscription(None, &addr(1), 7, tx.clone(), false);
     st.mailbox
-        .switch_subscription(Some(&addr(1)), &addr(2), 7, tx);
+        .switch_subscription(Some(&addr(1)), &addr(2), 7, tx, false);
     assert_eq!(subscriber_count(&st, &addr(1)), 0);
     assert_eq!(subscriber_count(&st, &addr(2)), 1);
 }
@@ -109,9 +111,9 @@ fn re_authenticating_the_same_mailbox_keeps_one_subscription() {
     let st = state(3600, 100);
     let (tx, _rx) = channel();
     st.mailbox
-        .switch_subscription(None, &addr(1), 7, tx.clone());
+        .switch_subscription(None, &addr(1), 7, tx.clone(), false);
     st.mailbox
-        .switch_subscription(Some(&addr(1)), &addr(1), 7, tx);
+        .switch_subscription(Some(&addr(1)), &addr(1), 7, tx, false);
     assert_eq!(subscriber_count(&st, &addr(1)), 1);
 }
 
@@ -120,7 +122,7 @@ fn a_backed_up_subscriber_is_kept_but_never_buffered_past_the_bound() {
     let st = state(3600, usize::MAX);
     let (publisher, _pub_rx) = channel();
     let (sub, mut sub_rx) = channel();
-    st.mailbox.register_subscriber(&addr(1), 1, sub);
+    st.mailbox.register_subscriber(&addr(1), 1, sub, false);
 
     let burst = SUBSCRIBER_CHANNEL_CAPACITY + 10;
     for _ in 0..burst {
@@ -148,7 +150,7 @@ fn a_disconnected_subscriber_is_dropped() {
     let st = state(3600, usize::MAX);
     let (publisher, _pub_rx) = channel();
     let (sub, sub_rx) = channel();
-    st.mailbox.register_subscriber(&addr(1), 1, sub);
+    st.mailbox.register_subscriber(&addr(1), 1, sub, false);
     drop(sub_rx);
 
     publish(&st, &publisher, addr(1), "b25l".into());

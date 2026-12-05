@@ -12,8 +12,9 @@ use tokio::sync::mpsc;
 use super::authentication;
 use super::delivery::{
     batch_candidates, batch_entries, capacity_error, generic_error, malformed_error, ok_or_error,
-    prune_subscribers, push_scope, remove_subscriber, wake_and_push_readers, wake_readers,
+    prune_subscribers, push_scope, remove_subscriber, wake_and_push_readers,
 };
+use super::live::{self, protocol_10_required};
 use super::welcome_drop::{self, WelcomeFetches};
 use super::ConnectionState;
 use crate::clock::now;
@@ -21,17 +22,19 @@ use crate::coordinator::protocol::CandidateWire;
 use crate::group::protocol::{
     decode_capability, decode_public_key, gate_group_message, registration_transcript,
     verify_admission_solution, verify_registration, GroupClientMsg, GroupEntryWire,
-    GroupProtocolGate, GroupServerMsg,
+    GroupProtocolGate, GroupServerMsg, GROUP_SIGNAL_PROTOCOL_VERSION,
 };
 use crate::group::store::{GroupCapability, StoreError};
 use crate::group::RegistrationAttempts;
 use crate::push;
+use crate::signal::SignalBudget;
 use crate::socket::{Socket, Upgraded};
 
 pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
-    let mut negotiated = false;
+    let mut negotiated = None;
+    let mut signals = SignalBudget::default();
     let mut pending: authentication::Pending = None;
     let mut authenticated: Option<GroupCapability> = None;
     let mut registration_attempts = RegistrationAttempts::default();
@@ -161,50 +164,35 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     &mut pending,
                     &mut authenticated,
                     &signature,
+                    negotiated >= Some(GROUP_SIGNAL_PROTOCOL_VERSION),
                 );
                 reply(&tx, response);
             }
-            GroupClientMsg::Append { ciphertext } => {
+            GroupClientMsg::Append { ciphertext, quiet } => {
+                if quiet.is_some() && negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
+                    reply(&tx, protocol_10_required());
+                    continue;
+                }
                 let Some(capability) = authenticated.as_ref() else {
                     reply(&tx, generic_error());
                     continue;
                 };
-                let result = B64
-                    .decode(ciphertext)
-                    .map_err(|_| ())
-                    .and_then(|ciphertext| {
-                        state
-                            .service
-                            .store
-                            .lock()
-                            .unwrap()
-                            .append(capability, ciphertext, now())
-                            .map_err(|_| ())
-                    });
-                match result {
-                    Ok(receipt) => {
-                        wake_readers(&state, capability.coordination_id);
-                        for reader_key in state
-                            .service
-                            .store
-                            .lock()
-                            .unwrap()
-                            .reader_keys(&capability.coordination_id)
-                        {
-                            push::notify_deposit(
-                                state.push.clone(),
-                                push_scope(capability.coordination_id, reader_key),
-                            );
-                        }
-                        reply(
-                            &tx,
-                            GroupServerMsg::Appended {
-                                sequence: receipt.sequence,
-                            },
-                        );
-                    }
-                    Err(()) => reply(&tx, generic_error()),
-                }
+                let response = live::append(&state, capability, &ciphertext, quiet == Some(true));
+                reply(&tx, response);
+            }
+            GroupClientMsg::Signal { ciphertext } => {
+                let response = if negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
+                    protocol_10_required()
+                } else {
+                    live::signal(
+                        &state,
+                        connection_id,
+                        authenticated.as_ref(),
+                        &mut signals,
+                        &ciphertext,
+                    )
+                };
+                reply(&tx, response);
             }
             GroupClientMsg::Fetch { after_cursor } => {
                 let Some(capability) = authenticated.as_ref() else {

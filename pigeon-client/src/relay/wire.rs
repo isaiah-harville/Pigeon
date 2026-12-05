@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Mailbox protocol v5 frames, the same JSON the relay speaks
+//! Mailbox protocol 5 and 6 frames, the same JSON the relay speaks
 //! (`pigeon-relay/src/mailbox/protocol.rs`). Outbound frames are built from
 //! typed values; inbound frames are parsed and checked here, so the hub only
 //! ever handles a well-formed [`ServerFrame`].
@@ -14,7 +14,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::card;
 
-pub const PROTOCOL_VERSION: u32 = 5;
+/// The oldest protocol this client speaks; a relay on it gets no quiet or
+/// live publishes.
+pub const MIN_PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// The relay's limit on one stored ciphertext, in base64 characters.
 pub const MAX_CIPHERTEXT_CHARS: usize = 256 * 1024;
@@ -46,10 +49,13 @@ pub enum ClientFrame<'a> {
     Ack {
         id: &'a str,
     },
+    /// `delivery` only on a protocol 6 session.
     Publish {
         recipient: String,
         ciphertext: &'a str,
         request_id: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        delivery: Option<Delivery>,
     },
     /// A sealed group invite envelope for an invite or reply inbox. The
     /// request id is the core's outbound item id, a UUID.
@@ -65,10 +71,21 @@ pub enum ClientFrame<'a> {
     },
 }
 
+/// A protocol 6 `publish` that is not an ordinary entry (ADR 0012).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// Stored, but the relay sends no push.
+    Quiet,
+    /// Never stored: the relay hands it to the recipient's open protocol 6
+    /// subscriptions as a `signal`.
+    Live,
+}
+
 impl ClientFrame<'_> {
     pub fn hello() -> Self {
         Self::Hello {
-            min_protocol_version: PROTOCOL_VERSION,
+            min_protocol_version: MIN_PROTOCOL_VERSION,
             max_protocol_version: PROTOCOL_VERSION,
         }
     }
@@ -120,6 +137,12 @@ pub enum ServerFrame {
         #[serde(deserialize_with = "ciphertext")]
         ciphertext: String,
     },
+    /// A `live` publish for this subscription. It was never stored, so it
+    /// has no id and is never acknowledged.
+    Signal {
+        #[serde(deserialize_with = "ciphertext")]
+        ciphertext: String,
+    },
     Published {
         #[serde(default, deserialize_with = "optional_id")]
         request_id: Option<String>,
@@ -144,6 +167,7 @@ impl ServerFrame {
             Self::Incompatible { .. } => "incompatible",
             Self::Challenge { .. } => "challenge",
             Self::Envelope { .. } => "envelope",
+            Self::Signal { .. } => "signal",
             Self::Published { .. } => "published",
             Self::Ok {} => "ok",
             Self::Error { .. } => "error",
@@ -234,7 +258,7 @@ mod tests {
         let signature = key.sign(b"nonce");
         assert_eq!(
             client(ClientFrame::hello()),
-            json!({"type": "hello", "min_protocol_version": 5, "max_protocol_version": 5})
+            json!({"type": "hello", "min_protocol_version": 5, "max_protocol_version": 6})
         );
         assert_eq!(
             client(ClientFrame::subscribe(&[0xab; 32])),
@@ -253,6 +277,7 @@ mod tests {
                 recipient: "cd".repeat(32),
                 ciphertext: "AAAA",
                 request_id: "item-1",
+                delivery: None,
             }),
             json!({"type": "publish", "recipient": "cd".repeat(32), "ciphertext": "AAAA", "request_id": "item-1"})
         );

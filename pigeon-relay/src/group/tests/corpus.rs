@@ -3,14 +3,13 @@
 
 use crate::coordinator::protocol::{CandidateWire, ReceiptWire};
 use crate::corpus::{
-    assert_covers, base64_of, frames, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT,
+    assert_corpus, base64_of, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT,
     RELAY_VERSION, TIMESTAMP,
 };
 
 use super::{CapabilityWire, GroupClientMsg, GroupServerMsg};
 use crate::group::protocol::GroupEntryWire;
 
-const PROTOCOL: &str = "group-v9";
 const CANDIDATE: &str = "BQY=";
 
 fn coordination_id() -> String {
@@ -88,6 +87,7 @@ fn client_frames() -> Vec<(&'static str, GroupClientMsg)> {
             "client-append",
             GroupClientMsg::Append {
                 ciphertext: CIPHERTEXT.into(),
+                quiet: None,
             },
         ),
         ("client-fetch", GroupClientMsg::Fetch { after_cursor: 41 }),
@@ -232,34 +232,55 @@ fn server_frames() -> Vec<(&'static str, GroupServerMsg)> {
     ]
 }
 
-#[test]
-fn the_corpus_holds_every_group_frame_the_tests_name() {
-    let names = client_frames()
-        .into_iter()
-        .map(|(name, _)| name)
-        .chain(server_frames().into_iter().map(|(name, _)| name))
-        .map(String::from);
-    assert_covers(&frames(PROTOCOL), names);
+fn v10_client_frames() -> Vec<(&'static str, GroupClientMsg)> {
+    vec![
+        (
+            "client-hello",
+            GroupClientMsg::Hello {
+                min_protocol_version: 9,
+                max_protocol_version: 10,
+            },
+        ),
+        (
+            "client-append-quiet",
+            GroupClientMsg::Append {
+                ciphertext: CIPHERTEXT.into(),
+                quiet: Some(true),
+            },
+        ),
+        (
+            "client-signal",
+            GroupClientMsg::Signal {
+                ciphertext: CIPHERTEXT.into(),
+            },
+        ),
+    ]
+}
+
+fn v10_server_frames() -> Vec<(&'static str, GroupServerMsg)> {
+    vec![
+        (
+            "server-compatible",
+            GroupServerMsg::Compatible {
+                protocol_version: 10,
+                relay_version: RELAY_VERSION.into(),
+            },
+        ),
+        (
+            "server-signal",
+            GroupServerMsg::Signal {
+                ciphertext: CIPHERTEXT.into(),
+            },
+        ),
+    ]
 }
 
 #[test]
-fn client_frames_in_the_corpus_parse_to_their_messages() {
-    let corpus = frames(PROTOCOL);
-    for (name, expected) in client_frames() {
-        let parsed: GroupClientMsg = serde_json::from_value(corpus[name].clone())
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert_eq!(parsed, expected, "{name}");
-    }
+fn the_group_v9_corpus_matches_the_relay_frames() {
+    assert_corpus("group-v9", client_frames(), server_frames());
 }
 
 #[test]
-fn server_frames_serialize_to_the_corpus() {
-    let corpus = frames(PROTOCOL);
-    for (name, message) in server_frames() {
-        assert_eq!(
-            serde_json::to_value(&message).unwrap(),
-            corpus[name],
-            "{name}"
-        );
-    }
+fn the_group_v10_corpus_matches_the_frames_protocol_10_adds() {
+    assert_corpus("group-v10", v10_client_frames(), v10_server_frames());
 }

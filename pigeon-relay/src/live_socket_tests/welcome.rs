@@ -112,7 +112,7 @@ async fn hello_refuses_version_8_clients_that_cannot_take_welcome_drops() {
     let (_, reply) = connect_version(address, 8, 9);
     assert_eq!(reply["type"], "compatible");
     assert_eq!(reply["protocol_version"], 9);
-    for (min, max) in [(8, 8), (10, 10)] {
+    for (min, max) in [(8, 8), (11, 11)] {
         let (_, reply) = connect_version(address, min, max);
         assert_eq!(reply["type"], "incompatible");
     }

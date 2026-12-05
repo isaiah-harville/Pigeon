@@ -31,6 +31,8 @@ pub struct StoredEnvelope {
 pub struct Subscriber {
     pub conn_id: u64,
     pub tx: mpsc::Sender<ServerMsg>,
+    /// The session negotiated protocol 6, so it reads `signal` frames.
+    pub signals: bool,
 }
 
 /// Drops closed readers and this connection's earlier subscription, then says
@@ -111,6 +113,21 @@ impl Store {
             .entry(mailbox.to_string())
             .or_default()
             .subscribers
+    }
+
+    /// Hands a `signal` to the mailbox's protocol 6 readers. An address no one
+    /// reads gets no mailbox entry.
+    pub fn signal(&mut self, mailbox: &str, signal: &ServerMsg) {
+        let Some(entry) = self.mailboxes.get_mut(mailbox) else {
+            return;
+        };
+        entry.subscribers.retain(|subscriber| {
+            !subscriber.signals
+                || !matches!(
+                    subscriber.tx.try_send(signal.clone()),
+                    Err(mpsc::error::TrySendError::Closed(_))
+                )
+        });
     }
 
     pub fn deposit(&mut self, mailbox: &str, envelope: StoredEnvelope, config: &Config) -> Deposit {

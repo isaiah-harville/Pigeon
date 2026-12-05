@@ -299,11 +299,13 @@ mod tests {
                 connection_id: 1,
                 capability: removed,
                 tx: removed_tx,
+                signals: false,
             },
             Subscriber {
                 connection_id: 2,
                 capability: retained.clone(),
                 tx: retained_tx,
+                signals: false,
             },
         ];
         let replacements = vec![

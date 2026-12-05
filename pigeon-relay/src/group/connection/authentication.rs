@@ -54,6 +54,7 @@ pub(super) fn answer(
     pending: &mut Pending,
     authenticated: &mut Option<GroupCapability>,
     signature: &str,
+    signals: bool,
 ) -> GroupServerMsg {
     let Some((capability, nonce)) = pending.take() else {
         return generic_error();
@@ -90,6 +91,7 @@ pub(super) fn answer(
                 connection_id,
                 capability: capability.clone(),
                 tx: tx.clone(),
+                signals,
             });
     }
     *authenticated = Some(capability);
