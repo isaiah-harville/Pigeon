@@ -135,7 +135,8 @@ under `pigeon-core/tests/`.
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-and directory-vouched contacts in `trust.rs`), `event.rs` (the events a host
+directory-vouched contacts in `trust.rs`, and the groups API in `group.rs`),
+`event.rs` (the events a host
 receives), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
 frames), `group_relay/` (group relay protocol 9 connections: which to open,
@@ -150,8 +151,9 @@ event, seals, then acks), `connect.rs` (starting the hub, flushing the outbox).
 `pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
-(take an envelope without acking it, or find a mailbox empty), `group.rs` (a group
-created through the core until the client has a groups API). Scenarios live in `pigeon-e2e/tests/`.
+(take an envelope without acking it, or find a mailbox empty), `group.rs`
+(groups through the client's groups API, and a large group's owner and
+members). Scenarios live in `pigeon-e2e/tests/`.
 
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
@@ -284,8 +286,10 @@ left on a dropped relay, the classical-only TLS hint, three peers messaging in
 a group over the group relay, a group message sent while the relay is down,
 two admins committing at once in the relay coordinator's order, a commit made
 while the relay is down, a member offline through a capability replacement
-catching up, and a fourteen-member group whose Welcome drop is larger than a
-mailbox entry).
+catching up, a fourteen-member group whose Welcome drop is larger than a
+mailbox entry, and its owner restarting while it forms). It skips the groups
+API membership scenario (`group_membership.rs`) until members keep group relay
+access after a commit that follows a post-creation addition.
 It needs cargo and uv, not Xcode, and takes seconds once built. It is a
 release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
 relay image is published. Run it after changing `pigeon-client`, the relay's

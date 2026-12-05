@@ -15,13 +15,7 @@ impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Err(ClientError::NotAllowed("message is empty"));
-        }
-        if text.len() > pigeon_core::MAX_DIRECT_MESSAGE_BYTES / 2 {
-            return Err(ClientError::NotAllowed("message is too long"));
-        }
+        let text = message_text(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES)?;
         let current = self
             .find_by_member(&contact.member()?)
             .cloned()
@@ -161,6 +155,19 @@ impl Client {
     /// host learns it from a `Sent` event; the core forgets the item only
     /// when the host acknowledges that event.
     pub fn deposit_confirmed(&mut self, item_id: &str) {
-        self.mark_stored(item_id);
+        self.mark_stored(item_id, item_id.to_owned());
     }
+}
+
+/// `text` trimmed, refused when empty or over half of `max_bytes`, which
+/// leaves the core room for its own encoding.
+pub(super) fn message_text(text: &str, max_bytes: usize) -> Result<&str, ClientError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(ClientError::NotAllowed("message is empty"));
+    }
+    if text.len() > max_bytes / 2 {
+        return Err(ClientError::NotAllowed("message is too long"));
+    }
+    Ok(text)
 }

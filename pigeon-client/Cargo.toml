@@ -34,11 +34,6 @@ zeroize.workspace = true
 chacha20poly1305 = "0.10"
 argon2 = "0.5"
 
-[features]
-# Raw core access for the end-to-end harness (`pigeon-e2e`), which drives
-# group creation through the core until the client has a groups API.
-harness = []
-
 [dev-dependencies]
 tempfile.workspace = true
 

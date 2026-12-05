@@ -207,6 +207,7 @@ pub(super) fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> 
         .group_item_delivered(&effect.id)
         .map_err(|error| format!("the core did not record a delivered group item: {error}"))?;
     shared.core_changed();
+    let _ = shared.updates.send(Update::EventsReady);
     Ok(())
 }
 

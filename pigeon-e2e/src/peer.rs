@@ -13,7 +13,7 @@ use pigeon_client::event::{Event, EventBody};
 use pigeon_client::relay::{Hub, Update};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
-use pigeon_core::{ClientCommand, SigningPublicKey};
+use pigeon_core::SigningPublicKey;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 
@@ -69,6 +69,10 @@ impl Peer {
             unclaimed: VecDeque::new(),
             statuses: VecDeque::new(),
         }
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn home(&self) -> &Path {
@@ -259,10 +263,21 @@ impl Peer {
 
     /// Waits until `condition` holds for the client's state.
     pub fn wait_until(&self, what: &str, condition: impl Fn(&Client) -> bool) -> Duration {
+        self.wait_until_within(DEADLINE, what, condition)
+    }
+
+    /// [`Peer::wait_until`] for work that takes longer than [`DEADLINE`],
+    /// such as a large group forming in a debug build.
+    pub fn wait_until_within(
+        &self,
+        limit: Duration,
+        what: &str,
+        condition: impl Fn(&Client) -> bool,
+    ) -> Duration {
         let started = Instant::now();
         while !condition(&self.client()) {
-            if started.elapsed() > DEADLINE {
-                panic!("{}: {what} did not happen within {DEADLINE:?}", self.name);
+            if started.elapsed() > limit {
+                panic!("{}: {what} did not happen within {limit:?}", self.name);
             }
             std::thread::sleep(POLL);
         }
@@ -398,14 +413,6 @@ impl Peer {
                 relay_url, &self.tls,
             ))
             .unwrap_or_else(|error| panic!("{}: no coordinator key: {error}", self.name))
-    }
-
-    /// Runs one core command directly, as group creation does until the
-    /// client has a groups API.
-    pub fn core(&self, command: ClientCommand) {
-        self.client()
-            .execute_core(command)
-            .unwrap_or_else(|error| panic!("{}: core command failed: {error}", self.name));
     }
 
     /// Hex of this peer's member id, as events name senders.

@@ -40,8 +40,9 @@ pub enum EventBody {
         request: bool,
     },
     /// A relay stored an outbound item. For a message, `message_id` is the id
-    /// `send_text` returned; other items (receipts, key material) have ids no
-    /// host has seen and can be acknowledged without recording anything.
+    /// `send_text` or `send_group_text` returned; other items (receipts, key
+    /// material) have ids no host has seen and can be acknowledged without
+    /// recording anything.
     Sent { message_id: String },
     /// The recipient's client recorded the message.
     Delivered { to: ContactRef, message_id: String },
@@ -50,13 +51,51 @@ pub enum EventBody {
         by: ContactRef,
         acceptance_id: String,
     },
-    /// A text in a group. `from` is the sender's member id, hex. Group
-    /// membership has no names yet, so a host shows the id or its own label.
+    /// This device is in a new group: it created it (`owner` is this user's
+    /// member id) or another member added it. Group and member ids are hex.
+    /// Members are named by member id; a host shows a contact's name where
+    /// it has one.
+    GroupCreated {
+        group_id: String,
+        name: String,
+        owner: String,
+    },
+    /// Another member's text in a group. A text this device sent is not
+    /// reported back; `send_group_text` returned its id.
     GroupMessage {
         group_id: String,
         from: String,
         message_id: String,
         text: String,
+    },
+    /// A reaction in a group, as one line of text.
+    GroupActivity {
+        group_id: String,
+        from: String,
+        activity_id: String,
+        text: String,
+    },
+    /// The coordinator ordered a change to the group, made by the member
+    /// `by`. A change this device made arrives here too, once it landed.
+    GroupChanged {
+        group_id: String,
+        by: String,
+        change: GroupChange,
+    },
+    /// The core could not add `member`, an invitee left over from creating a
+    /// large group, and dropped them; `reason` is for the creator to read.
+    GroupInviteeNotAdded {
+        group_id: String,
+        member: String,
+        reason: String,
+    },
+    /// The core refused coordinator evidence for the group. A host shows it
+    /// prominently. `code` 1 is a coordinator fork, 2 a rejected coordinator
+    /// entry; `evidence` is the receipt hash, hex.
+    GroupSecurityWarning {
+        group_id: String,
+        code: u32,
+        evidence: String,
     },
     /// A reaction, a screenshot notice, or a shared relay, as one line of text.
     Activity {
@@ -75,4 +114,18 @@ pub enum EventBody {
         previous: ContactRef,
         current: ContactRef,
     },
+}
+
+/// What a [`EventBody::GroupChanged`] changed. Member ids are hex.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GroupChange {
+    MemberAdded { member: String },
+    MemberRemoved { member: String },
+    MemberLeft { member: String },
+    AdminPromoted { member: String },
+    AdminDemoted { member: String },
+    Renamed { name: String },
+    RelayChanged { relay_url: String },
+    MeshChanged { enabled: bool },
+    Dissolved,
 }
