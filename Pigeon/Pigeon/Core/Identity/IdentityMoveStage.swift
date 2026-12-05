@@ -146,9 +146,7 @@ struct IdentityMoveStage {
     else { throw StageError.invalidState }
     try promotePayload(payload, key: key)
     try promoteKeys(payload.scopedAccounts, root: root, vaultKey: keyData)
-    RelaySettings.setEntries(
-      payload.relayURLs.compactMap(URL.init(string:))
-        .map { RelayEntry(url: $0, enabled: true) })
+    RelaySettings.setEntries(Self.relayEntries(enabled: payload.relayURLs))
     RelaySettings.droppedRelays = payload.droppedRelays ?? DroppedRelays()
     CoreCheckpointStore.markCheckpointCreated()
     IdentityManager.markContainerInitialized()
@@ -233,6 +231,11 @@ struct IdentityMoveStage {
 }
 
 extension IdentityMoveStage {
+  /// The relay list the moved identity starts with on this phone.
+  static func relayEntries(enabled: [String]) -> [RelayEntry] {
+    enabled.compactMap(URL.init(string:)).map { RelayEntry(url: $0, enabled: true) }
+  }
+
   init(markerURL: URL, rootStore: any KeyStore, vaultStore: any KeyStore) {
     self.markerURL = markerURL
     self.rootStore = rootStore
