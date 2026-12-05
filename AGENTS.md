@@ -57,7 +57,10 @@ deleted; do not reintroduce it.
   assembles `Pigeon/PigeonFFI/PigeonFFIBindings.xcframework`. Its `sdk` feature
   adds bindings for `pigeon-client` (`src/sdk/`), which only the SDK product
   (`build-xcframework.sh --sdk`) turns on, so the app links no tokio or relay
-  code through it. The XCFrameworks and generated bindings are build artifacts
+  code through it. Without `sdk` it links `pigeon-client` with its `runtime`
+  feature off, for `src/route.rs`: the app routes every group relay item,
+  Welcome fetch, and invite envelope, and decides which refused 1:1 frames to
+  delete from the relay, with `pigeon_client::route`. The XCFrameworks and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
 - `Pigeon/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
