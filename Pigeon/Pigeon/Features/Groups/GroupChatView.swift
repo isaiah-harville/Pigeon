@@ -9,6 +9,8 @@ struct GroupChatView: View {
   @State private var sendError: String?
   @State private var showSettings = false
   @State private var isAtBottom = true
+  @State private var replyTarget: GroupChatEntry?
+  @State private var entryToDelete: GroupChatEntry?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "group-chat-bottom"
@@ -32,7 +34,21 @@ struct GroupChatView: View {
           .background(.red.opacity(0.1))
       }
       timeline
+      if let replyTarget, case .message(let text, _) = replyTarget.content {
+        GroupReplyComposerPreview(
+          name: replyTarget.mine
+            ? "yourself" : replyTarget.senderIdentity.map(session.groupMemberName) ?? "Pigeon",
+          text: text
+        ) { self.replyTarget = nil }
+        .background(.bar)
+      }
       composer
+    }
+    .deleteForMeConfirmation(
+      isPresented: Binding(
+        get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })
+    ) {
+      if let entryToDelete { session.deleteGroupMessageForMe(entryToDelete.id, in: groupID) }
     }
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { session.openConversation(.group(groupID)) }
@@ -75,8 +91,13 @@ extension GroupChatView {
   @ViewBuilder
   private func entryView(_ entry: GroupChatEntry) -> some View {
     switch entry.content {
-    case .message(let text, _):
-      messageView(text, entry: entry)
+    case .message(let text, let replyToMessageID):
+      GroupMessageBubble(
+        entry: entry, text: text, replyToMessageID: replyToMessageID, groupID: groupID,
+        onReply: { reply(to: entry) }, onDelete: { entryToDelete = entry })
+
+    case .deleted:
+      DeletedMessageBubble(mine: entry.mine)
 
     case .status(let status):
       ChatTimelineMarker(text: statusLabel(status))
@@ -84,29 +105,6 @@ extension GroupChatView {
     case .securityWarning(let code, let evidenceID):
       securityWarning(code: code, evidenceID: evidenceID)
     }
-  }
-
-  private func messageView(_ text: String, entry: GroupChatEntry) -> some View {
-    VStack(alignment: entry.mine ? .trailing : .leading, spacing: 3) {
-      if !entry.mine {
-        Text(displayName(for: entry.senderIdentity))
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(.secondary)
-      }
-      HStack {
-        if entry.mine { Spacer(minLength: 48) }
-        Text(text)
-          .foregroundStyle(entry.mine ? .white : .primary)
-          .messageBubble(mine: entry.mine)
-        if !entry.mine { Spacer(minLength: 48) }
-      }
-      if entry.mine, let delivery = entry.delivery {
-        Text(deliveryLabel(delivery))
-          .font(.caption2)
-          .foregroundStyle(delivery.state == .failed ? .red : .secondary)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: entry.mine ? .trailing : .leading)
   }
 
   private func securityWarning(code: UInt32, evidenceID: Data) -> some View {
@@ -190,8 +188,10 @@ extension GroupChatView {
     guard let group else { return }
     do {
       try session.sendGroupMessage(
-        draft.trimmingCharacters(in: .whitespacesAndNewlines), in: group, replyToMessageID: nil)
+        draft.trimmingCharacters(in: .whitespacesAndNewlines), in: group,
+        replyToMessageID: replyTarget?.id)
       draft = ""
+      replyTarget = nil
     } catch {
       sendError =
         "Pigeon kept the message local because it could not durably stage the encrypted group send."
@@ -234,14 +234,11 @@ extension GroupChatView {
     }
   }
 
-  private func deliveryLabel(_ delivery: GroupDeliverySummary) -> String {
-    switch delivery.state {
-    case .sending: return "Sending…"
-    case .sent: return "Sent"
-    case .deliveredTo: return "Delivered to \(delivery.deliveredCount) of \(delivery.intendedCount)"
-    case .delivered: return "Delivered"
-    case .failed: return "Not delivered"
-    case .expired: return "Delivery expired"
+  private func reply(to entry: GroupChatEntry) {
+    replyTarget = entry
+    Task { @MainActor in
+      await Task.yield()
+      composerFocused = true
     }
   }
 }

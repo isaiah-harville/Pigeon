@@ -162,6 +162,7 @@ struct MessageContextMenu: View {
   let onReact: (String) -> Void
   let onReply: () -> Void
   var onRetry: (() -> Void)?
+  var onDelete: (() -> Void)?
 
   private let quickReactions = ["👍", "❤️", "😂"]
 
@@ -185,10 +186,16 @@ struct MessageContextMenu: View {
     } label: {
       Label("Reply", systemImage: "arrowshape.turn.up.left")
     }
+    MessageCopyButton(text: message.text)
     Menu {
       MessageDetailMenu(message: message)
     } label: {
       Label("Details", systemImage: "info.circle")
+    }
+    if let onDelete {
+      Button(role: .destructive, action: onDelete) {
+        Label("Delete for Me", systemImage: "trash")
+      }
     }
   }
 

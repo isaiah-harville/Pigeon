@@ -37,6 +37,11 @@ final class ConversationStore {
     }
   }
 
+  func remove(messageID: UUID, contactID: Data) {
+    conversations[contactID]?.removeAll { $0.id == messageID }
+    persistedConversations[contactID]?.removeAll { $0.id == messageID }
+  }
+
   func clear(contactID: Data) {
     conversations[contactID] = nil
     persistedConversations[contactID] = nil
