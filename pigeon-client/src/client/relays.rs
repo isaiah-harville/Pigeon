@@ -5,9 +5,8 @@
 //! and a dropped relay is read until nothing can still arrive there.
 
 use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
-use sha2::{Digest, Sha256};
 
-use super::{derived_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
+use super::{derived_uuid, new_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
 use crate::card;
 use crate::directory::{Contact, DroppedRelay};
 
@@ -42,21 +41,20 @@ impl Client {
                 });
             }
         }
-        self.directory.unannounced_move = true;
+        self.directory.pending_move = Some(new_uuid());
         self.save()?;
         self.announce_move()
     }
 
     /// Sends the current card to every contact, if a relay change has not
-    /// been announced yet. Command ids derive from the card and the contact,
+    /// been announced yet. Command ids derive from the move and the contact,
     /// so finishing an announcement a crash interrupted sends nothing twice.
     pub(super) fn announce_move(&mut self) -> Result<(), ClientError> {
-        if !self.directory.unannounced_move {
+        let Some(move_id) = self.directory.pending_move.clone() else {
             return Ok(());
-        }
+        };
         let card = self.card()?;
         let issued_at_ms = u64::try_from(now_ms()).unwrap_or_default();
-        let card_digest = Sha256::digest(&card);
         let contacts: Vec<Contact> = self
             .directory
             .contacts
@@ -68,7 +66,12 @@ impl Client {
         for contact in contacts {
             let member = contact.member()?;
             let id = derived_uuid(
-                &[b"card-update:".as_slice(), &card_digest, member.as_bytes()].concat(),
+                &[
+                    b"card-update:".as_slice(),
+                    move_id.as_bytes(),
+                    member.as_bytes(),
+                ]
+                .concat(),
             );
             self.execute(ClientCommand::send_direct_contact_card_update(
                 &id,
@@ -81,7 +84,7 @@ impl Client {
         for dropped in &mut self.directory.dropped {
             dropped.awaiting = awaiting.clone();
         }
-        self.directory.unannounced_move = false;
+        self.directory.pending_move = None;
         self.save()
     }
 
