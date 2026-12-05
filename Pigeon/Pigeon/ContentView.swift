@@ -2,15 +2,28 @@ import SwiftUI
 
 struct ContentView: View {
   @Environment(SessionManager.self) private var session
+  @Environment(\.openURL) private var openURL
   @AppStorage("pigeon.appearance") private var appearanceValue = AppAppearance.system.rawValue
 
   @Binding var pendingContactCode: String?
   @Binding var pendingGroupInviteCode: String?
   @State private var showContactImport = false
   @State private var showGroupInvite = false
+  @State private var unusualLink: URL?
 
   var body: some View {
     content
+      .environment(\.openURL, OpenURLAction(handler: route))
+      .alert(
+        "Open this link?", isPresented: unusualLinkShown, presenting: unusualLink
+      ) { url in
+        Button("Open") { openURL(url) }
+        Button("Cancel", role: .cancel) {}
+      } message: { url in
+        Text(
+          "\(LinkHost.display(url).host) uses characters that can make it look like "
+            + "another site's address.")
+      }
       .preferredColorScheme(appearance.colorScheme)
       .safeAreaInset(edge: .top) {
         VStack(spacing: 0) {
@@ -109,6 +122,27 @@ struct ContentView: View {
 
   private func clearPendingGroupInviteCode() {
     pendingGroupInviteCode = nil
+  }
+
+  /// Pigeon's own links open in the app, and a link whose host has Unicode or
+  /// punycode labels asks first. Everything else opens as usual.
+  private func route(_ url: URL) -> OpenURLAction.Result {
+    switch PigeonLink(url) {
+    case .contact:
+      pendingContactCode = url.absoluteString
+      return .handled
+    case .groupInvite:
+      pendingGroupInviteCode = url.absoluteString
+      return .handled
+    case nil:
+      guard LinkHost.display(url).isUnusual else { return .systemAction }
+      unusualLink = url
+      return .handled
+    }
+  }
+
+  private var unusualLinkShown: Binding<Bool> {
+    Binding(get: { unusualLink != nil }, set: { if !$0 { unusualLink = nil } })
   }
 }
 

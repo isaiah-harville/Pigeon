@@ -93,8 +93,7 @@ struct MessageBubbleContent: View {
       if let replySnippet = message.replySnippet {
         ReplyBubblePreview(text: replySnippet, mine: message.mine)
       }
-      Text(message.text)
-        .foregroundStyle(message.mine ? .white : .primary)
+      LinkedMessageBody(text: message.text, mine: message.mine, linkPreview: message.linkPreview)
     }
   }
 }
@@ -185,6 +184,7 @@ struct MessageContextMenu: View {
     } label: {
       Label("Reply", systemImage: "arrowshape.turn.up.left")
     }
+    MessageLinkMenu(text: message.text)
     Menu {
       MessageDetailMenu(message: message)
     } label: {

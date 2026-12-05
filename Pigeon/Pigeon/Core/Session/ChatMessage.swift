@@ -1,4 +1,5 @@
 import Foundation
+import PigeonFFI
 
 enum DeliveryStatus: String, Codable {
   case sending
@@ -44,6 +45,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   var otherReactions: [String] = []
   var replySnippet: String?
   var relayRecommendationURLs: [String] = []
+  var linkPreview: PigeonLinkPreview?
 
   var pending: Bool {
     guard let delivery else { return false }
@@ -73,7 +75,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   private enum CodingKeys: String, CodingKey {
     case id, mine, text, date, sentAt, delivery, pending, system, transport
     case personalReaction, otherReactions, replySnippet, event, transientOutbox
-    case relayRecommendationURLs
+    case relayRecommendationURLs, linkPreview
   }
 
   init(from decoder: Decoder) throws {
@@ -93,6 +95,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     replySnippet = try? container.decode(String.self, forKey: .replySnippet)
     relayRecommendationURLs =
       (try? container.decode([String].self, forKey: .relayRecommendationURLs)) ?? []
+    linkPreview = try? container.decode(PigeonLinkPreview.self, forKey: .linkPreview)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -113,6 +116,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     if !relayRecommendationURLs.isEmpty {
       try container.encode(relayRecommendationURLs, forKey: .relayRecommendationURLs)
     }
+    try container.encodeIfPresent(linkPreview, forKey: .linkPreview)
   }
 
   private static func decodeDelivery(

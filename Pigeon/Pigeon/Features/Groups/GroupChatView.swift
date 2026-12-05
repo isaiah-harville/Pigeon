@@ -9,6 +9,7 @@ struct GroupChatView: View {
   @State private var sendError: String?
   @State private var showSettings = false
   @State private var isAtBottom = true
+  @State private var linkPreview = LinkPreviewDraft.live()
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "group-chat-bottom"
@@ -95,9 +96,9 @@ extension GroupChatView {
       }
       HStack {
         if entry.mine { Spacer(minLength: 48) }
-        Text(text)
-          .foregroundStyle(entry.mine ? .white : .primary)
+        LinkedMessageBody(text: text, mine: entry.mine, linkPreview: entry.linkPreview)
           .messageBubble(mine: entry.mine)
+          .contextMenu { MessageLinkMenu(text: text) }
         if !entry.mine { Spacer(minLength: 48) }
       }
       if entry.mine, let delivery = entry.delivery {
@@ -127,6 +128,19 @@ extension GroupChatView {
   }
 
   private var composer: some View {
+    VStack(spacing: 6) {
+      ComposerLinkPreview(draft: linkPreview)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      composerRow
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+    .background(.bar)
+    .animation(.snappy, value: linkPreview.state)
+    .onChange(of: draft) { _, text in linkPreview.update(for: text) }
+  }
+
+  private var composerRow: some View {
     HStack(alignment: .bottom, spacing: 8) {
       TextField("Message", text: $draft, axis: .vertical)
         .lineLimit(1...5)
@@ -145,9 +159,6 @@ extension GroupChatView {
       .disabled(!canSend)
       .accessibilityLabel("Send message")
     }
-    .padding(.horizontal)
-    .padding(.vertical, 8)
-    .background(.bar)
   }
 
   @ToolbarContentBuilder
@@ -188,10 +199,12 @@ extension GroupChatView {
 
   private func send() {
     guard let group else { return }
+    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
     do {
       try session.sendGroupMessage(
-        draft.trimmingCharacters(in: .whitespacesAndNewlines), in: group, replyToMessageID: nil)
+        text, in: group, replyToMessageID: nil, linkPreview: linkPreview.preview(for: text))
       draft = ""
+      linkPreview.reset()
     } catch {
       sendError =
         "Pigeon kept the message local because it could not durably stage the encrypted group send."

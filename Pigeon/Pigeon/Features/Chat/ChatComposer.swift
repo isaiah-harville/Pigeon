@@ -1,13 +1,15 @@
+import PigeonFFI
 import SwiftUI
 
 struct ChatComposer: View {
   @Binding var draft: String
   @Binding var replyTarget: ChatMessage?
   var focus: FocusState<Bool>.Binding
+  let linkPreview: LinkPreviewDraft
 
   var enabled = true
   var disabledMessage: String?
-  let onSend: (String, ChatMessage?) -> Void
+  let onSend: (String, ChatMessage?, PigeonLinkPreview?) -> Void
 
   var body: some View {
     VStack(spacing: 6) {
@@ -16,6 +18,8 @@ struct ChatComposer: View {
           self.replyTarget = nil
         }
       }
+      ComposerLinkPreview(draft: linkPreview)
+        .frame(maxWidth: .infinity, alignment: .leading)
       inputRow
       if !enabled, let disabledMessage {
         Text(disabledMessage)
@@ -25,6 +29,8 @@ struct ChatComposer: View {
       }
     }
     .padding()
+    .animation(.snappy, value: linkPreview.state)
+    .onChange(of: draft) { _, text in linkPreview.update(for: text) }
   }
 
   private var inputRow: some View {
@@ -50,9 +56,10 @@ struct ChatComposer: View {
   private var sendButton: some View {
     Button {
       guard canSend else { return }
-      onSend(trimmedDraft, replyTarget)
+      onSend(trimmedDraft, replyTarget, linkPreview.preview(for: trimmedDraft))
       draft = ""
       replyTarget = nil
+      linkPreview.reset()
     } label: {
       Image(systemName: "paperplane.fill")
         .font(.system(size: 15, weight: .semibold))
