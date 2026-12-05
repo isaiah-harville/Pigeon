@@ -482,7 +482,9 @@ the relay can time when each member read the group.
 Every roster entry authenticates that member's Pigeon root identity, MLS
 signature key, relay-capability key, and recovery key in the MLS group-context
 policy. Membership commits replace the relay's complete capability set rather
-than editing individual grants. The app does not surface the membership event
+than editing individual grants. Only the admin whose commit the coordinator
+ordered sends that replacement; every other member, admins included, waits to
+authenticate with its new capability. The app does not surface the membership event
 until the selected relay confirms that canonical replacement, so a removed
 member's old read/append capability is revoked before the removal is presented
 as complete.
