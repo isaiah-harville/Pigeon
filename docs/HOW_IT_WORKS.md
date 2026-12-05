@@ -137,7 +137,7 @@ Unlike ECDH, ML-KEM is designed to resist attack by a quantum computer.
 
 ## Step 1 — Becoming contacts, nearby or remote
 
-![Identity and trust: exchanging contact cards](diagrams/pigeon_01_identity.svg)
+![Becoming contacts: each phone derives a public card from its root key, and both show the same safety number](diagrams/pigeon_01_identity.svg)
 
 *Two phones generate keys, exchange public ContactCards by QR or contact link,
 and verify a safety number.*
@@ -198,6 +198,8 @@ member-id check at the end.
 The card cannot carry the keys MLS needs, so opening a chat takes one round
 trip. Say Alice scanned Bob's card:
 
+![Opening a chat: KeyPackage, Welcome, and the member-id check](diagrams/pigeon_02_open_chat.svg)
+
 1. Alice's phone makes a **KeyPackage**: a signed bundle of her public keys,
    including her root key, that names Bob's member id as the one peer it is for.
    It sends the KeyPackage to Bob's mailbox, over Bluetooth or a relay.
@@ -253,7 +255,7 @@ rather than linear work. Swift, the FFI, the
 relay, and transports handle typed commands, public policy, and opaque
 ciphertext; they never manipulate MLS secrets.
 
-![Creating an MLS group without requiring simultaneous presence](diagrams/pigeon_07_group_mls.svg)
+![Group chats on the group relay: register, Welcome drop, authenticate, append and fetch](diagrams/pigeon_06_group_relay.svg)
 
 The owner selects one configured relay for the group. That deployment exposes
 both the ciphertext mailbox and the MLS coordinator. The coordinator serializes
@@ -286,7 +288,7 @@ Pigeon groups have these product rules:
   in bigger groups) and then confirms everything it received in one encrypted
   receipt, so a busy group doesn't flood its relay mailbox.
 
-![MLS epochs prevent new or former members from reading outside their membership window](diagrams/pigeon_08_group_epoch.svg)
+![Epochs bound who can read what: new members cannot read earlier epochs, removed members cannot read later ones](diagrams/pigeon_07_group_epochs.svg)
 
 MLS advances the group to a new **epoch** after membership changes. A new member
 receives the current epoch secrets, not the keys for earlier messages. A removed
@@ -312,6 +314,8 @@ terminal coordinator commit for one relay TTL so offline members can still learn
 that the group ended. The relay then reclaims the tombstoned group.
 
 ### Invite links
+
+![Joining by invite link through a sealed invite inbox on the group relay](diagrams/pigeon_08_invite_link.svg)
 
 An admin can share a group as a link or QR code. Nobody needs a Pigeon account
 to use one. The link's URL fragment carries a random bearer secret, the group
@@ -352,7 +356,7 @@ make the initiating admin an authority. The proposal binds the last accepted
 epoch, policy and roster hashes, coordinator receipt head, replacement URL and
 coordinator key, and the exact next capability set.
 
-![Creator-independent coordinator recovery with an authenticated admin quorum](diagrams/pigeon_09_group_recovery.svg)
+![Replacing a stuck coordinator with an admin-endorsed recovery commit](diagrams/pigeon_09_recovery.svg)
 
 A strict majority of current non-owner admins must endorse that exact proposal.
 When there are no delegated admins, the permanent owner is the sole recovery
