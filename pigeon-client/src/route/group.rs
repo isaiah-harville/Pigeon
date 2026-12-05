@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! The group relay payload checks, matching `PigeonCoreOutboundItem.relayAction`
-//! in the app's `PigeonCoreWire.swift` and `PigeonWelcomeDrop.swift`.
+//! The group relay payload checks.
 
 use pigeon_core::{
     wire_proto as proto, MAX_GROUP_MEMBERS, PROTOCOL_VERSION, SIGNATURE_BYTES,
@@ -62,7 +61,7 @@ pub(super) fn control(coordination_id: [u8; 32], payload: &[u8]) -> Result<Actio
 }
 
 /// A coordinator item is an epoch fetch when its payload reads as a valid one,
-/// and a commit submission otherwise. The fetch is tried first, as the app does.
+/// and a commit submission otherwise.
 pub(super) fn coordinator(coordination_id: [u8; 32], payload: &[u8]) -> Result<Action, Unroutable> {
     if let Ok(fetch) = proto::GroupEpochFetch::decode(payload) {
         if let (PROTOCOL_VERSION, Ok(group_id)) = (

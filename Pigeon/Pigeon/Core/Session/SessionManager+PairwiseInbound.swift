@@ -24,25 +24,18 @@ extension SessionManager {
 
 extension TransportMessageDisposition {
   /// Decides whether a pairwise message the core refused may be deleted from
-  /// the relay.
-  ///
-  /// A failure about the message itself (bad signature, malformed bytes, a
-  /// replay, an unknown sender without a card, a full request inbox) gives the
-  /// same answer on every redelivery, so the copy is consumed. Retrying it
-  /// would keep it in the mailbox until it expires, and anyone holding our
-  /// public key could fill the mailbox's queue that way and lock out real mail.
-  /// The core rejects these before any state changes, so consuming loses
-  /// nothing but the message.
-  ///
-  /// A failure of this device (storage, the platform signer, local state that
-  /// will not decode) can clear, so the copy stays for a clean retry.
+  /// the relay, by `pigeon_client::route`'s table. A failure about the message
+  /// itself gives the same answer on every redelivery, so the copy is
+  /// consumed; retrying would let anyone holding our public key fill the
+  /// mailbox. A failure of this device, including any error that is not the
+  /// core's, keeps the copy for a clean retry.
   init(pairwiseFailure error: any Error) {
-    switch error as? PigeonError {
-    case .InvalidKey, .InvalidSignature, .MalformedBundle, .Decryption, .ResourceLimit,
-      .UnsupportedVersion, .LegacyContactCard:
-      self = .consumed
-    case .Entropy, .Serialization, .Persistence, .Identity, .GroupPolicy, .Mls, nil:
+    guard let error = error as? PigeonError,
+      pairwiseFailureDisposition(error: error) == .consumed
+    else {
       self = .retryAfterRestart
+      return
     }
+    self = .consumed
   }
 }

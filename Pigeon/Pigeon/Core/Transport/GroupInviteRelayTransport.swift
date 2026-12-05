@@ -237,13 +237,9 @@ extension GroupInviteRelayTransport {
 extension GroupInviteRelayTransport.Outbound {
   /// A sealed invite envelope the core queued for an invite mailbox.
   init?(_ item: PigeonCoreOutboundItem) {
-    switch item.kind {
-    case .groupInviteRequest, .groupInviteReply, .groupInviteMaterial: break
-    default: return nil
-    }
-    guard let relayURL = URL(string: item.relayURL),
-      let destination = try? mailboxAddress(publicKey: item.destination)
+    guard case .invitePublish(let relayURL, let address, let ciphertext) = try? item.route(),
+      let url = URL(string: relayURL)
     else { return nil }
-    self.init(id: item.id, relayURL: relayURL, destination: destination, ciphertext: item.payload)
+    self.init(id: item.id, relayURL: url, destination: address, ciphertext: ciphertext)
   }
 }

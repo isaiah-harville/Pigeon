@@ -37,7 +37,7 @@ pub fn inbound(frame: &[u8], mailbox: &[u8; 32]) -> Result<InboundPairwise, Disp
 /// A failure about the message itself gives the same answer on every
 /// redelivery, so the copy is consumed; retrying would let anyone holding our
 /// public key fill the mailbox. A failure of this device may clear, so the
-/// copy stays. Mirrors the app's `TransportMessageDisposition(pairwiseFailure:)`.
+/// copy stays.
 pub fn failure_disposition(error: &CoreError) -> Disposition {
     match error {
         CoreError::InvalidKey

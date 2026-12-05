@@ -96,116 +96,80 @@ extension PigeonCoreOutboundItem {
     localOnly = proto.localOnly
   }
 
+  /// The delivery `pigeon_client::route` chooses for this item, shared with
+  /// the terminal client and the SDK. Throws `RouteError` when no transport
+  /// serves it; the item then stays pending in the core.
+  public func route() throws -> OutboundRoute {
+    try routeOutboundItem(
+      kind: kind.wireValue, relayUrl: relayURL, destination: destination, payload: payload,
+      localOnly: localOnly)
+  }
+
   public func relayAction() throws -> PigeonCoreRelayAction {
-    guard destination.count == 32, !payload.isEmpty else {
-      throw PigeonCoreWireError.malformedRelayAction
-    }
-    switch kind {
-    case .groupMessage:
+    switch try route() {
+    case .groupAppend(let coordinationID, let ciphertext):
       return .append(
-        PigeonGroupRelayAppend(coordinationID: destination, ciphertext: payload))
-    case .groupRelayRegistration:
-      return try decodeRegistration()
-    case .groupRelayControl:
-      return try decodeControl()
-    case .groupCoordinator:
-      return try decodeCoordinatorAction()
-    case .groupWelcomeDrop:
-      return try decodeWelcomeDeposit()
-    default:
-      throw PigeonCoreWireError.notRelayAction(kind)
-    }
-  }
-
-  private func decodeRegistration() throws -> PigeonCoreRelayAction {
-    let value = try Pigeon_Wire_V1_GroupRelayRegistration(serializedBytes: payload)
-    guard value.version == 2,
-      value.coordinationID == destination,
-      value.signature.count == pigeonSignatureBytes,
-      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
-      !value.capabilities.isEmpty,
-      value.capabilities.allSatisfy({ capability in
-        capability.capabilityID.count == 32
-          && capability.publicKey.count == pigeonSigningPublicKeyBytes
-      })
-    else {
-      throw PigeonCoreWireError.malformedRelayAction
-    }
-    return .registration(
-      PigeonGroupRelayRegistration(
-        coordinationID: value.coordinationID,
-        capabilities: value.capabilities.map(PigeonGroupRelayCapability.init(proto:)),
-        signature: value.signature,
-        authorizationGeneration: value.authorizationGeneration,
-        permanentControllerPublicKey: value.permanentControllerPublicKey))
-  }
-
-  private func decodeControl() throws -> PigeonCoreRelayAction {
-    let value = try Pigeon_Wire_V1_GroupRelayControl(serializedBytes: payload)
-    guard value.version == 2,
-      value.coordinationID == destination,
-      value.permanentControllerPublicKey.count == pigeonSigningPublicKeyBytes,
-      value.capabilities.allSatisfy({ capability in
-        capability.capabilityID.count == 32
-          && capability.publicKey.count == pigeonSigningPublicKeyBytes
-      })
-    else {
-      throw PigeonCoreWireError.malformedRelayAction
-    }
-    return .control(PigeonGroupRelayControl(proto: value))
-  }
-
-  private func decodeCoordinatorAction() throws -> PigeonCoreRelayAction {
-    if let fetch = try? Pigeon_Wire_V1_GroupEpochFetch(serializedBytes: payload),
-      fetch.version == pigeonCoreProtocolVersion,
-      fetch.groupID.count == 32,
-      fetch.fromEpoch <= fetch.throughEpoch
-    {
+        PigeonGroupRelayAppend(coordinationID: coordinationID, ciphertext: ciphertext))
+    case .groupRegistration(_, let registration):
+      return .registration(PigeonGroupRelayRegistration(registration))
+    case .groupControl(let control):
+      return .control(PigeonGroupRelayControl(control))
+    case .coordinatorSubmit(let coordinationID, let claimedBaseEpoch, let candidate):
+      return .coordinatorSubmission(
+        PigeonGroupCoordinatorSubmission(
+          coordinationID: coordinationID, claimedBaseEpoch: claimedBaseEpoch,
+          candidate: candidate))
+    case .coordinatorFetch(let coordinationID, let groupID, let fromEpoch, let throughEpoch):
       return .coordinatorFetch(
         PigeonGroupCoordinatorFetch(
-          coordinationID: destination, groupID: fetch.groupID,
-          fromEpoch: fetch.fromEpoch, throughEpoch: fetch.throughEpoch))
+          coordinationID: coordinationID, groupID: groupID, fromEpoch: fromEpoch,
+          throughEpoch: throughEpoch))
+    case .welcomeDeposit(let coordinationID, let locator, let welcome, let readers):
+      return .welcomeDeposit(
+        PigeonGroupWelcomeDeposit(
+          coordinationID: coordinationID, locator: locator, welcome: welcome, readers: readers))
+    case .pairwise, .welcomeFetch, .invitePublish:
+      throw PigeonCoreWireError.notRelayAction(kind)
     }
-    let submission = try Pigeon_Wire_V1_GroupCoordinatorSubmission(serializedBytes: payload)
-    guard submission.version == pigeonCoreProtocolVersion, !submission.candidate.isEmpty else {
-      throw PigeonCoreWireError.malformedRelayAction
-    }
-    return .coordinatorSubmission(
-      PigeonGroupCoordinatorSubmission(
-        coordinationID: destination, claimedBaseEpoch: submission.claimedBaseEpoch,
-        candidate: submission.candidate))
   }
 }
 
 extension PigeonGroupRelayCapability {
-  init(proto: Pigeon_Wire_V1_GroupRelayCapability) {
+  init(_ routed: RoutedCapability) {
     self.init(
-      capabilityID: proto.capabilityID, publicKey: proto.publicKey, canAppend: proto.canAppend,
-      canRead: proto.canRead, canControl: proto.canControl)
+      capabilityID: routed.capabilityId, publicKey: routed.publicKey,
+      canAppend: routed.canAppend, canRead: routed.canRead, canControl: routed.canControl)
+  }
+}
+
+extension PigeonGroupRelayRegistration {
+  init(_ routed: RoutedRegistration) {
+    self.init(
+      coordinationID: routed.coordinationId,
+      capabilities: routed.capabilities.map(PigeonGroupRelayCapability.init),
+      signature: routed.signature, authorizationGeneration: routed.authorizationGeneration,
+      permanentControllerPublicKey: routed.permanentControllerPublicKey)
   }
 }
 
 extension PigeonGroupRelayControl {
-  init(proto: Pigeon_Wire_V1_GroupRelayControl) {
+  init(_ routed: RoutedControl) {
     self.init(
-      coordinationID: proto.coordinationID,
-      kind: PigeonGroupRelayControlKind(proto: proto.kind),
-      publicKey: proto.publicKey,
-      capabilities: proto.capabilities.map(PigeonGroupRelayCapability.init(proto:)),
-      expectedGeneration: proto.expectedGeneration,
-      newGeneration: proto.newGeneration,
-      permanentControllerPublicKey: proto.permanentControllerPublicKey)
+      coordinationID: routed.coordinationId, kind: PigeonGroupRelayControlKind(raw: routed.kind),
+      publicKey: routed.publicKey,
+      capabilities: routed.capabilities.map(PigeonGroupRelayCapability.init),
+      expectedGeneration: routed.expectedGeneration, newGeneration: routed.newGeneration,
+      permanentControllerPublicKey: routed.permanentControllerPublicKey)
   }
 }
 
 extension PigeonGroupRelayControlKind {
-  init(proto: Pigeon_Wire_V1_GroupRelayControlKind) {
-    switch proto {
+  init(raw: Int32) {
+    switch Pigeon_Wire_V1_GroupRelayControlKind(rawValue: Int(raw)) {
     case .unspecified: self = .unspecified
     case .replaceAll: self = .replaceAll
     case .revokeAll: self = .revokeAll
-    case .grant, .revoke, .promoteAdmin, .demoteAdmin: self = .unknown(proto.rawValue)
-    case .UNRECOGNIZED(let raw): self = .unknown(raw)
+    default: self = .unknown(Int(raw))
     }
   }
 }
