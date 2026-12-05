@@ -8,6 +8,7 @@
 
 use std::time::{Duration, Instant};
 
+use pigeon_client::client::Client;
 use pigeon_client::event::EventBody;
 use pigeon_core::{wire_proto as proto, ClientCommand, GroupId};
 use prost::Message;
@@ -162,6 +163,17 @@ pub fn submitted_on(peer: &Peer) -> Option<u64> {
         .filter(|item| item.kind == proto::OutboundKind::GroupCoordinator as i32)
         .find_map(|item| proto::GroupCoordinatorSubmission::decode(item.payload.as_slice()).ok())
         .map(|submission| submission.claimed_base_epoch)
+}
+
+/// Whether `client` still holds a relay capability change the group relay
+/// has not confirmed.
+pub fn control_pending(client: &Client) -> bool {
+    client
+        .core_snapshot()
+        .expect("snapshot")
+        .pending_outbound
+        .iter()
+        .any(|item| item.kind == proto::OutboundKind::GroupRelayControl as i32)
 }
 
 /// Waits until no peer has a coordinator submission left, all of them hold
