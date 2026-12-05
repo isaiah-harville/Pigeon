@@ -22,7 +22,10 @@ struct ChatView: View {
   var body: some View {
     chatLayout
       .navigationBarTitleDisplayMode(.inline)
-      .onAppear { session.openConversation(.direct(contact.id)) }
+      .onAppear {
+        session.openConversation(.direct(contact.id))
+        if let shared = session.takeSharedDraft(for: contact.id) { draft = shared }
+      }
       .onDisappear { session.closeConversation(.direct(contact.id)) }
       .toolbar { chatToolbar }
       .modifier(

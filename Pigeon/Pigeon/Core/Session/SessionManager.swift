@@ -27,6 +27,7 @@ final class SessionManager {
     set { presenter.onIncomingNotification = newValue }
   }
   var lockedInbox = LockedInbox()
+  @ObservationIgnored var pendingSharedDraft: SharedDraft?
 
   private(set) var isUnlocked = false
 

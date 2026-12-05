@@ -16,6 +16,8 @@ The `Pigeon/` directory contains the iOS SwiftUI app and Xcode project.
 - `Pigeon/Core/Mesh/` — mesh service over any `Transport`.
 - `Pigeon/Core/Storage/` — encrypted storage and vault key management.
 - `Pigeon/Features/` — SwiftUI feature screens.
+- `PigeonShareExtension/` — share extension that hands a shared link or text
+  to the app through `Shared/SharedLinkInbox.swift`.
 
 ## Build
 
