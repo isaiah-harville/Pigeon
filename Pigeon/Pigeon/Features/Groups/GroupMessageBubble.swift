@@ -10,6 +10,8 @@ struct GroupMessageBubble: View {
   let groupID: Data
   let onReply: () -> Void
   let onDelete: () -> Void
+  /// Nil when this user cannot send to the group.
+  var onReact: ((String) -> Void)?
 
   var body: some View {
     VStack(alignment: entry.mine ? .trailing : .leading, spacing: 3) {
@@ -47,6 +49,9 @@ struct GroupMessageBubble: View {
     }
     .messageBubble(mine: entry.mine)
     .contextMenu {
+      if let onReact {
+        QuickReactions(onReact: onReact)
+      }
       Button(action: onReply) {
         Label("Reply", systemImage: "arrowshape.turn.up.left")
       }

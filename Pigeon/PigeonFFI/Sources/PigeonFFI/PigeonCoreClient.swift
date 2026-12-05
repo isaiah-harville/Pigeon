@@ -9,6 +9,7 @@ public struct PigeonCoreCommand: Equatable, Sendable {
     case sendGroupReadReceipts(PigeonSendGroupReadReceipts)
     /// Queues a live item; the host drops it if no live path is open.
     case sendGroupTyping(groupID: Data, typing: Bool)
+    case sendGroupReaction(PigeonSendGroupReaction)
     case applyInbound(PigeonApplyInbound)
     case changeGroupPolicy(PigeonChangeGroupPolicy)
     case acknowledgeEffects(PigeonAcknowledgeEffects)

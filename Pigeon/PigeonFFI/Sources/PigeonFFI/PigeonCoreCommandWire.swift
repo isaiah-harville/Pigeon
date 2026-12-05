@@ -22,6 +22,8 @@ extension PigeonCoreCommand {
       command.createGroup = value.proto()
     case .sendGroupMessage(let value):
       command.sendGroupMessage = value.proto()
+    case .sendGroupReaction(let value):
+      command.sendGroupReaction = value.proto()
     case .applyInbound(let value):
       command.applyInbound = try value.proto()
     case .changeGroupPolicy(let value):

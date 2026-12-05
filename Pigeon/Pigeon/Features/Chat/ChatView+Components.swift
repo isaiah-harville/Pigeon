@@ -163,15 +163,9 @@ struct MessageContextMenu: View {
   var onRetry: (() -> Void)?
   var onDelete: (() -> Void)?
 
-  private let quickReactions = ["👍", "❤️", "😂"]
-
   var body: some View {
     if !message.pending {
-      ControlGroup {
-        ForEach(quickReactions, id: \.self) { reaction in
-          reactionButton(reaction)
-        }
-      }
+      QuickReactions(onReact: onReact)
     }
     if let onRetry {
       Button {
@@ -196,15 +190,6 @@ struct MessageContextMenu: View {
       Button(role: .destructive, action: onDelete) {
         Label("Delete for Me", systemImage: "trash")
       }
-    }
-  }
-
-  private func reactionButton(_ reaction: String) -> some View {
-    Button {
-      onReact(reaction)
-    } label: {
-      Text(reaction)
-        .font(.title3)
     }
   }
 }
