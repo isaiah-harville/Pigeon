@@ -15,6 +15,7 @@ final class LiveRelayTests: XCTestCase {
   private var savedDisabledRelays: [String]?
   private var savedDroppedRelays: Data?
   private var stores: [EncryptedStore] = []
+  private var sessions: [SessionManager] = []
 
   override func setUp() async throws {
     guard let value = ProcessInfo.processInfo.environment["PIGEON_LIVE_RELAY_URL"],
@@ -34,6 +35,15 @@ final class LiveRelayTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    // Every session shares one address, and a relay admits 32 sockets from
+    // one address, so a finished test's sessions must let theirs go.
+    for session in sessions {
+      session.relay?.setEnabled(false)
+      session.pairwiseRelay.disconnect()
+      session.groupRelay.disconnect()
+      session.groupInviteRelay.disconnect()
+    }
+    sessions = []
     stores.forEach(wipeStoreFamily)
     stores = []
     guard relayURL != nil else { return }
@@ -310,6 +320,7 @@ extension LiveRelayTests {
     let store = EncryptedStore(
       key: SymmetricKey(size: .bits256), fileName: "live-\(name)-\(UUID().uuidString).store")
     stores.append(store)
+    sessions.append(manager)
     try manager.attachStore(store)
     manager.setMyName(name)
     manager.setAppActive(true)
