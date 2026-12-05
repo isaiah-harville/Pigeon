@@ -7,6 +7,23 @@ struct GroupConversation: Identifiable, Equatable, Codable {
   let id: Data
   var messages: [GroupChatEntry] = []
   private(set) var processedEventIDs: [String] = []
+  /// Entries up to this moment were cleared on this device and stay hidden.
+  private(set) var clearedThrough: Date?
+
+  var visibleMessages: [GroupChatEntry] {
+    guard let clearedThrough else { return messages }
+    return messages.filter { $0.date > clearedThrough }
+  }
+
+  /// Blanks every message and hides every entry up to `date`. Entries stay as
+  /// tombstones because later reactions and receipts name them.
+  mutating func clearHistory(through date: Date) {
+    for index in messages.indices {
+      if case .message = messages[index].content { messages[index].content = .deleted }
+      messages[index].reactions = [:]
+    }
+    clearedThrough = date
+  }
 
   mutating func markProcessed(_ eventID: String) {
     processedEventIDs.append(eventID)

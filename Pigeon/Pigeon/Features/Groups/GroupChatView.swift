@@ -21,7 +21,7 @@ struct GroupChatView: View {
   }
 
   private var entries: [GroupChatEntry] {
-    session.groupConversations[groupID]?.messages ?? []
+    session.groupConversations[groupID]?.visibleMessages ?? []
   }
 
   var body: some View {

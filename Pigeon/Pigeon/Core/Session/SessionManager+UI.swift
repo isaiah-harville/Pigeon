@@ -316,6 +316,7 @@ extension SessionManager {
   func deleteConversation(with contact: Contact) {
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
+    conversationSettings.remove(.direct(contact.id))
     persist()
   }
 
