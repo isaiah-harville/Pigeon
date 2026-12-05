@@ -1,4 +1,5 @@
 import Foundation
+import PigeonFFI
 
 /// Core owns the private inbox keys, ciphertext, and durable outbound queue.
 @MainActor
@@ -230,5 +231,19 @@ extension GroupInviteRelayTransport {
 
   static func endpoint(for relayURL: URL) -> URL? {
     GroupRelayEndpoint.url(for: relayURL, path: "/ws")
+  }
+}
+
+extension GroupInviteRelayTransport.Outbound {
+  /// A sealed invite envelope the core queued for an invite mailbox.
+  init?(_ item: PigeonCoreOutboundItem) {
+    switch item.kind {
+    case .groupInviteRequest, .groupInviteReply, .groupInviteMaterial: break
+    default: return nil
+    }
+    guard let relayURL = URL(string: item.relayURL),
+      let destination = try? mailboxAddress(publicKey: item.destination)
+    else { return nil }
+    self.init(id: item.id, relayURL: relayURL, destination: destination, ciphertext: item.payload)
   }
 }
