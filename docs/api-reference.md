@@ -1,7 +1,6 @@
-# API Reference
+# API reference
 
-Generated API reference is published into this documentation site as part of the
-GitHub Pages workflow.
+Each crate's rustdoc is published on this site.
 
 <p>
   <a class="md-button md-button--primary" href="../api/pigeon-client/doc/pigeon_client/">pigeon-client rustdoc</a>
@@ -10,5 +9,6 @@ GitHub Pages workflow.
   <a class="md-button md-button--primary" href="../api/pigeon-relay/doc/pigeon_relay/">pigeon-relay rustdoc</a>
 </p>
 
-The generated references are built after the Zensical site and copied under `public/api/`
-before the Pages artifact is uploaded.
+The GitHub Pages workflow builds the Zensical site, then builds each reference
+with `cargo doc` and copies it under `public/api/` before it uploads the Pages
+artifact.

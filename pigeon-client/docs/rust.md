@@ -10,7 +10,7 @@ against a real relay.
 You need Rust and the `wss://` URL of a Pigeon relay. The repository builds
 and tests with Rust 1.100.0, the version in its `rust-toolchain.toml`. Older
 compilers are not tested. To run your own relay, see
-[Host a Relay](../host-a-relay.md).
+[Host a relay](../host-a-relay.md).
 
 ## Add the dependency
 
@@ -105,7 +105,8 @@ change, so that the hub delivers it without waiting for its next sweep.
 
 ## Next steps
 
-- [The event contract](events.md): every event, and how to deduplicate.
-- [Trust levels](trust.md): what to show next to each contact.
-- The [API reference](../api-reference.md) lists groups, invite links,
+- [The event contract](events.md) lists every event and says how to
+  deduplicate.
+- [Trust levels](trust.md) says what to show next to each contact.
+- The [API reference](../api-reference.md) covers groups, invite links,
   requests, blocking, and relay changes.

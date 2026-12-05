@@ -1,8 +1,8 @@
-# API Reference
+# API reference
 
 <p>
   <a class="md-button md-button--primary" href="../../api/pigeon-mesh/doc/pigeon_mesh/">Open pigeon-mesh rustdoc</a>
 </p>
 
-The generated reference is built by the GitHub Pages workflow and copied into
-the same published documentation site under `public/api/pigeon-mesh/`.
+The GitHub Pages workflow builds this reference with `cargo doc` and copies it
+into the published site under `public/api/pigeon-mesh/`.

@@ -1,16 +1,22 @@
-# Pigeon App
+# Pigeon app
 
-The app docs here mirror the package README at `Pigeon/README.md`, but only
-curated Markdown is published to GitHub Pages. The site does not publish the
-Xcode project, build artifacts, user state, or app assets.
+These pages follow the app's README, `Pigeon/README.md`. The site publishes
+only selected Markdown. It does not publish the Xcode project, build products,
+user state, or app assets.
 
 ## Key areas
 
-- `Core/Identity/` — identity key lifecycle and safety numbers.
-- `Core/Contacts/` — contacts and QR contact-card encoding.
-- `Core/Session/` — handshakes, sessions, conversations, and messaging.
-- `Core/Transport/` — BLE, relay, composite transport, relay settings, and relay
-  ping measurement.
-- `Core/Mesh/` — mesh envelope handling over any transport.
-- `Core/Storage/` — encrypted local persistence.
-- `Features/` — SwiftUI screens.
+The app's source is under `Pigeon/Pigeon/`.
+
+| Path | Contents |
+| --- | --- |
+| `Core/Identity/` | The ML-DSA-65 identity keys in the Keychain, safety numbers, startup, and moving an identity to a new phone. |
+| `Core/Contacts/` | Contacts, version 4 contact cards, and display names. |
+| `Core/Session/` | `SessionManager`, which runs 1:1 chats and groups over `pigeon-core`. It also handles delivery, message requests, relay moves, the locked inbox, and the drain of the mailbox spool. |
+| `Core/Groups/` | Group invite links. |
+| `Core/Transport/` | Connections to 1:1 relay mailboxes, group relays, and invite inboxes. Nearby links over Bluetooth and local Wi-Fi, the composite transport, relay settings, dropped relays, push registration, and relay ping times. |
+| `Core/Mesh/` | `MeshService`, the CoreBluetooth driver that feeds `pigeon-mesh` through the FFI. |
+| `Core/Notifications/` | Local notifications, and APNs registration for content-free push wake-ups. |
+| `Core/Storage/` | The vault, the encrypted store, and the core checkpoint store. |
+| `Core/Diagnostics/` | The closed set of events, with no identifiers, that the in-app diagnostic buffer accepts. |
+| `Features/` | SwiftUI screens. |

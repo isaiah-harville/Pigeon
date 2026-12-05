@@ -1,111 +1,148 @@
 # Roadmap
 
 This page lists the decisions Pigeon is built on, the work in progress, and the
-known gaps. What has already shipped is in [CHANGELOG.md](https://github.com/isaiah-harville/Pigeon/blob/main/CHANGELOG.md).
-The security design is in [SECURITY_MODEL.md](SECURITY_MODEL.md), and the audit
-to-do list is in [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+known gaps. [CHANGELOG.md](https://github.com/isaiah-harville/Pigeon/blob/main/CHANGELOG.md)
+lists what has shipped. [SECURITY_MODEL.md](SECURITY_MODEL.md) has the security
+design, and [SECURITY_REVIEW.md](SECURITY_REVIEW.md) has the audit to-do list.
 
 ## Locked architecture decisions
 
-- **Platforms:** iOS is the only app target. On Apple Silicon Macs the app runs
+- **Platforms.** iOS is the only app target. On Apple Silicon Macs the app runs
   unmodified as an iPad app, so there is no separate macOS or Catalyst target.
-  visionOS is dropped. The terminal client covers macOS, Linux, and Windows.
-- **Topology:** every transport (BLE mesh, local Wi-Fi, and relays) forwards
-  ciphertext it cannot read.
-- **Remote delivery:** a self-hostable, federated, zero-knowledge relay is on by
-  default and can be turned off. Relays are never trusted for confidentiality,
-  authentication, or integrity.
-- **Crypto:** every asymmetric primitive is post-quantum only: ML-KEM-768 and
+  visionOS is dropped. The terminal client runs on macOS, Linux, and Windows.
+- **Topology.** Every transport forwards ciphertext it can't read. The
+  transports are the BLE mesh, local Wi-Fi, and relays.
+- **Remote delivery.** A self-hostable, federated, zero-knowledge relay is on by
+  default, and so are content-free push wake-ups. You can turn either off.
+  Pigeon never trusts a relay for confidentiality, authentication, or
+  integrity.
+- **Locked delivery.** Receiving while the phone is locked is always on. No
+  setting turns it off
+  ([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)).
+- **Embedding.** The headless `pigeon-client` crate owns delivery and leaves
+  history to its host
+  ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)).
+  The SDK path is MPL-2.0, so closed apps can embed it
+  ([ADR 0007](adr/0007-the-sdk-path-is-mpl-2-0.md)).
+- **Crypto.** Every asymmetric primitive is post-quantum only, ML-KEM-768 or
   ML-DSA-65 ([ADR 0002](adr/0002-post-quantum-only-asymmetric-cryptography.md)).
-  Every chat, 1:1 or group, is an MLS (RFC 9420) group on suite `0x0051`,
-  through OpenMLS in the Rust `pigeon-core`
+  Every chat, 1:1 or group, is an MLS (RFC 9420) group on suite `0x0051`, run
+  by OpenMLS in the Rust `pigeon-core`
   ([ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md)).
-  libsignal was rejected because its AGPL license conflicts with App Store
-  distribution, its design is coupled to Signal's servers, and its identity
-  signatures stay classical. A Rust core keeps the protocol
-  portable across clients, and the app reaches it through a UniFFI bridge.
-- **Storage:** history is encrypted at rest under a key gated by biometrics or
+  Pigeon doesn't use libsignal for three reasons. Its AGPL license conflicts
+  with App Store distribution, its design is tied to Signal's servers, and its
+  identity signatures are classical. A Rust core keeps the protocol portable
+  across clients, and the app reaches it through a UniFFI bridge.
+- **Storage.** History is encrypted at rest under a key gated by biometrics or
   the passcode. Each chat can switch to ephemeral mode, which stores nothing.
-- **Identity:** an on-device ML-DSA-65 root key, named by its SHA-384 member
+- **Identity.** An on-device ML-DSA-65 root key, named by its SHA-384 member
   id, signs each of the member's MLS leaf keys. There are no accounts or phone
-  numbers. Trust comes from an
-  in-person QR exchange and a safety-number comparison.
-- **Mesh:** framing, dedup and TTL flood routing, BLE fragmentation, and the
-  session envelope live in the shared Rust `pigeon-mesh` crate. It carries
-  opaque ciphertext, holds no crypto, and uses small fixed-width headers instead
-  of protobuf so packets fit small BLE MTUs.
+  numbers. Trust comes from an in-person QR exchange and a safety-number
+  comparison.
+- **Mesh.** The shared Rust `pigeon-mesh` crate holds framing, dedup and TTL
+  flood routing, BLE fragmentation, and the session envelope. It carries opaque
+  ciphertext and holds no crypto. Its headers are small and fixed-width, not
+  protobuf, so packets fit small BLE MTUs.
+
+## Shipped in 2.0
+
+App 2.0.0 and 2.0.1 shipped with relay 0.6.0. The changelog has the details.
+
+- Post-quantum cryptography only. Pigeon uses ML-KEM-768, ML-DSA-65, and MLS
+  suite `0x0051`, and every 1:1 chat is a two-member MLS group. Olm is gone.
+- Version 4 contact cards carry a member id, a mailbox address, a name, and
+  relay URLs.
+- A group's Welcome is dropped once on the group relay. Groups of 13 or more
+  form over relays, and people join by invite link
+  ([ADR 0005](adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+- A relay move is announced inside each chat. Pigeon keeps reading a dropped
+  relay until it drains, for 30 days at most.
+- `pigeon-client`, the `PigeonClientSDK` Swift package, the embedding guide, and
+  directory-vouched contacts
+  ([ADR 0008](adr/0008-directory-vouched-contacts-carry-their-own-trust-level.md)).
+- The `scripts/e2e.sh` end-to-end suite is a release gate. ProVerif models in
+  `formal/` cover first contact, mailbox ownership, Welcome drops, and group
+  capabilities.
+- Receiving while locked is always on, since 2.0.1.
 
 ## In progress
 
 - **Post-quantum release checks on devices.** Two-phone pairing by QR,
   locked-device delivery on all three paths, BLE delivery time, notification
   extension memory, and ML-DSA-65 time on an iPhone are measured only in tests
-  or on a Mac so far. The open items are listed in
-  [the migration plan](design/post-quantum-migration-plan.md).
-- **Release validation for groups and identity move.** Physical multi-device,
-  invite-link, two-phone interruption, and locked-delivery checks remain release
-  gates.
-- **Security hardening and audit prep.** Traffic-analysis resistance (padding
-  and cover traffic), key zeroization, constant-time compares, and logging
-  discipline. See [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+  or on a Mac so far.
+  [The migration plan](design/post-quantum-migration-plan.md) lists the open
+  items.
+- **Release validation for groups and identity move.** Checks on several
+  physical devices, invite links, interrupted two-phone moves, and locked
+  delivery remain release gates.
+- **Security hardening and audit prep.** This covers traffic-analysis
+  resistance with padding and cover traffic, key zeroization, constant-time
+  compares, and what Pigeon logs. See [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 - **UI polish** for chats and contacts.
+- **Publishing the SDK.** `scripts/package-sdk.sh` builds the package, but
+  nothing is published yet.
 
 ## Next
 
 - **Relay metadata minimization.** Sealed-sender addressing, padding, and
-  optional Tor routing so the relay sees as little as possible (audit items
-  14 and 16).
-- **External security audit.** Required before any claim that Pigeon is secure.
+  optional Tor routing, so the relay sees as little as possible. These are
+  audit items 14 and 16.
+- **External security audit.** Pigeon makes no claim that it is secure until an
+  audit is done.
 
 ## Horizon
 
 These transports would carry the same end-to-end ciphertext:
 
-- **Longer local reach.** Wi-Fi Aware for infrastructure-free links, and LoRa
-  for off-grid text over kilometers (needs extra hardware).
+- **Longer local reach.** Wi-Fi Aware for links with no infrastructure, and
+  LoRa for off-grid text over kilometers. LoRa needs extra hardware.
 - **Delay-tolerant data mules.** A device holds ciphertext addressed to someone
-  else and delivers it when it next meets them, so physical movement bridges
-  disconnected clusters.
-- **Tor hidden services** for metadata privacy, in the style of Briar.
+  else and delivers it when it next meets them. People carrying phones connect
+  groups of devices that have no link between them.
+- **Tor hidden services** for metadata privacy, as Briar uses them.
 - **Direct peer-to-peer over the internet.** NAT traversal usually needs a TURN
   relay, so this helps only partly.
 
-Metadata is the main risk these add. Sealed sender, onion routing, padding, and
-cover traffic are the planned mitigations.
+Metadata is the main risk these add. The planned mitigations are sealed sender,
+onion routing, padding, and cover traffic.
 
 ## Tracked gaps
 
-- **1:1 chat replacement loses in-flight messages.** If one side loses its chat
-  state while keeping its identity, or removes and re-adds the contact, it sends
-  a fresh KeyPackage and the other side replaces the chat. Messages sent on the
-  old chat in between are lost and show as undelivered. Removed peers' issue
-  times are kept so replays cannot reopen a chat, but only the newest 1,024. See
+- **1:1 chat replacement loses in-flight messages.** One side can lose its chat
+  state while it keeps its identity, or remove and re-add the contact. It then
+  sends a fresh KeyPackage, and the other side replaces the chat. Messages sent
+  on the old chat in between are lost and show as undelivered. The core keeps
+  removed peers' issue times so a replay can't reopen a chat, but only the
+  newest 1,024. See
   [ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
 - **No post-compromise healing in a 1:1 chat.** A 1:1 chat never commits after
   it opens, so it heals only when it is replaced.
-- **Provisional MLS code points and an unaudited `ml-dsa`.** A different suite
-  value in the final RFC is another clean break. See
+- **Provisional MLS code points and an unaudited `ml-dsa`.** If the final RFC
+  gives the suite a different value, that is another clean break. See
   [SECURITY_REVIEW.md](SECURITY_REVIEW.md#audit-scope-post-quantum-release).
 - **Two BLE links per pair.** Two dual-role devices form two
   central-to-peripheral links, so each message crosses BLE twice. Mesh dedup
   drops the duplicate, so this costs efficiency, not correctness.
   CoreBluetooth shows the same peer as a `CBPeripheral` and a `CBCentral` under
-  unrelated UUIDs and hides the MAC address, so the two roles can't be matched
-  without an app-level handshake. The planned fix advertises a per-process
-  instance ID, exchanges it over each link, and suppresses the redundant notify
-  to a known instance. It keeps both links for redundancy and falls back to the
-  current behavior when the instance is unknown. It is deferred because it needs
-  on-device BLE verification and must not risk the delivery path.
+  unrelated UUIDs and hides the MAC address. The app can't match the two roles
+  without its own handshake. The planned fix advertises a per-process instance
+  ID, exchanges it over each link, and suppresses the redundant notify to a
+  known instance. It keeps both links for redundancy and falls back to the
+  current behavior when the instance is unknown. It waits for on-device BLE
+  verification, because it must not risk the delivery path.
+- **The SDK's relay connections stop when iOS suspends the host app.** Keeping
+  `pigeon-client`'s tokio runtime connected in the background is not solved.
 - **Historical relay metadata is unbounded.** Inactive group authorization and
-  coordinator receipt heads must survive for anti-rollback, so these durable
+  coordinator receipt heads must survive to stop rollback, so these durable
   records grow over time. The relay needs a database budget, capacity
   monitoring, and an archival or maintenance procedure that never resets a
   group's sequence.
 - **Checkpoint and BLE memory costs are unmeasured on devices.** Each core
-  command clones and serializes the whole checkpoint (bounded at 64 MiB), and
-  BLE reassembly has a 4 MiB budget across sources (about 5.6 MB of heap at its
-  worst, inferred from a Mac measurement in PQ-7). Stress measurements of
-  checkpoint size and latency are needed before raising group limits.
+  command clones and serializes the whole checkpoint, which is bounded at
+  64 MiB. BLE reassembly has a 4 MiB budget across sources. That is about
+  5.6 MB of heap at worst, inferred from a Mac measurement in PQ-7. Raising
+  group limits needs stress measurements of checkpoint size and latency first.
 
 ## Standing principles
 

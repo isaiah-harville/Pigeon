@@ -1,40 +1,43 @@
 # pigeon-mesh
 
-Pigeon's **transport-agnostic mesh layer**: packet framing, dedup/TTL flood
-routing, BLE-sized fragmentation and reassembly, and the identity-addressed
-session envelope.
+`pigeon-mesh` is Pigeon's mesh layer for any transport. It frames packets,
+floods them with a TTL and duplicate suppression, splits and reassembles
+messages to fit Bluetooth LE, and wraps each payload in an addressed session
+envelope.
 
-It carries **opaque bytes** and performs **no cryptography**. Payloads are
-already ciphertext by the time they reach here (see
-[`pigeon-core`](../pigeon-core)); the mesh only reads routing headers so it can
-deduplicate, relay, fragment, and address. That separation is deliberate: the
-layer that decides where a packet goes never needs to be trusted with what's
-inside it.
+It carries opaque bytes and performs no cryptography. Payloads are already
+ciphertext when they reach this crate (see [`pigeon-core`](../pigeon-core)).
+The mesh reads only the routing headers, so that it can deduplicate, relay,
+fragment, and address packets. The layer that decides where a packet goes never
+has to be trusted with what is inside it.
 
-It is also the shared, platform-independent definition of the wire format —
-every client speaks the same bytes by linking this crate rather than
-re-implementing framing per platform. Its only dependency is `getrandom`, for
-packet ids.
+This crate is also the one definition of the mesh wire format. Every client
+links it, so every platform sends the same bytes without its own framing code.
+Its only dependency is `getrandom`, for packet ids.
 
-## The three layers
+## Modules
 
-The wire formats are deterministic and fixed-width.
+Each wire format is deterministic and has a fixed-width header.
 
-- **`packet`** — the `MeshPacket` envelope (`version ‖ ttl ‖ packetID ‖
-  payload`), a `SeenCache` for duplicate suppression, and `MeshRouter`, which
-  makes the flood-routing decision: deliver locally, relay onward, or both.
-  TTL bounds how far a packet travels; the seen-cache stops it circling.
-- **`fragment`** — `Fragmenter` splits a logical message into pieces that fit a
-  small BLE MTU and refuses a message over the mesh limit, which then has to
-  travel by relay.
-- **`reassembly`** — `Reassembler` puts fragments from every link back
-  together, tolerating reordering and duplication. It caps message size,
-  incomplete messages per link and in total, and buffered bytes, and drops an
-  incomplete message after 30 s without a fragment.
-- **`limits`** — those numbers, in one place. The app reads them over the FFI.
-- **`envelope`** — the identity-addressed `SessionEnvelope`
-  (`sender ‖ recipient ‖ type ‖ payload`), routed *inside* a packet's payload,
-  so a relaying device can forward for a pair it has no session with.
+- **`packet`.** The `MeshPacket` envelope
+  (`version ‖ ttl ‖ packetID ‖ payload`), a `SeenCache` for duplicate
+  suppression, and `MeshRouter`. The router decides whether to deliver a packet
+  locally, relay it onward, or both. The TTL limits how far a packet travels,
+  and the seen cache stops it from looping.
+- **`fragment`.** `Fragmenter` splits a message into pieces that fit a small
+  Bluetooth LE MTU. It refuses a message over the mesh limit, and that message
+  travels by relay instead.
+- **`reassembly`.** `Reassembler` rebuilds messages from the fragments of every
+  link, in any order and with duplicates. It caps the message size, the
+  incomplete messages per link and in total, and the buffered bytes. It drops
+  an incomplete message after 30 seconds with no new fragment.
+- **`limits`.** Those numbers, in one place. The app reads them over the FFI.
+- **`envelope`.** The addressed `SessionEnvelope`
+  (`version ‖ type ‖ sender ‖ recipient ‖ payload`), carried inside a packet's
+  payload, so that a device can relay for a pair it has no chat with. `sender`
+  and `recipient` are 32 bytes each. The app fills them with mailbox addresses
+  for a 1:1 item. A `GroupMls` envelope's recipient is a group id, as an
+  untrusted routing hint.
 
 ## Usage
 
@@ -43,18 +46,19 @@ use pigeon_mesh::{MeshRouter, MeshPacket};
 
 let mut router = MeshRouter::new(/* default_ttl */ 5, /* seen_capacity */ 512);
 
-// Originate: wrap a ciphertext payload in a fresh packet to broadcast.
+// Wrap a ciphertext payload in a new packet to broadcast.
 let packet = router.originate(ciphertext);
 let bytes = packet.encode();
 
-// Receive: decode, then let the router decide what to do with it.
+// Decode a received packet, and let the router decide what to do with it.
 let reception = router.ingest(MeshPacket::decode(&bytes)?);
-if let Some(payload) = reception.deliver { /* hand up to the session layer */ }
-if let Some(relay) = reception.relay { /* rebroadcast on every link */ }
+if let Some(payload) = reception.deliver { /* hand it to the session layer */ }
+if let Some(relay) = reception.relay { /* rebroadcast it on every link */ }
 ```
 
 The transport driver (CoreBluetooth on iOS) lives in the app and feeds bytes
-through this crate; Swift reaches it via [`pigeon-ffi`](../pigeon-ffi).
+through this crate. Swift reaches the crate through
+[`pigeon-ffi`](../pigeon-ffi).
 
 ## Checks
 
@@ -64,18 +68,20 @@ cargo clippy --manifest-path pigeon-mesh/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path pigeon-mesh/Cargo.toml
 ```
 
-Behavioral tests live in each module — framing round-trips, TTL expiry, dedup,
-fragmentation under reorder/duplication, and reassembly bounds.
+Each module has its own behavioral tests. They cover framing round trips, TTL
+expiry, duplicate suppression, fragmentation with reordered and duplicated
+fragments, and the reassembly limits.
 
 ## Status
 
-Pre-release and **not independently audited**. A mesh relay sees traffic
-patterns (who broadcasts, when, how much) even though it cannot read content;
-metadata minimization is tracked in
-[`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md).
+Pre-release and not independently audited. A device that relays mesh traffic
+cannot read it, but it sees who broadcasts, when, and how much.
+[`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md) tracks the work to reduce
+that metadata.
 
 ## License
 
-**Mozilla Public License 2.0** (`MPL-2.0`). See [LICENSE](LICENSE). Closed
-apps can link this crate. The wire format and network code stay copyleft per file: a modified
-file stays MPL-2.0, and its source must be offered with the app.
+Mozilla Public License 2.0 (`MPL-2.0`). See [LICENSE](LICENSE). A closed-source
+app can link this crate. The wire format and network code stay copyleft file by
+file. A modified file stays MPL-2.0, and you must offer its source with the
+app.

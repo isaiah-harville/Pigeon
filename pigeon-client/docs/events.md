@@ -1,7 +1,7 @@
 # The event contract
 
 Everything the client tells your app arrives as an event. Delivery is at least
-once: your app can see the same event more than once, and it never misses one.
+once. Your app can see the same event more than once, and it never misses one.
 
 ## Record, then acknowledge
 
@@ -17,7 +17,8 @@ Only after `ack` does the client send the sender's delivery receipt and let the
 core forget the event. A second `ack` of the same `id` does nothing.
 
 If your app acknowledges an event before it is stored, a crash between the two
-loses the event: the core has forgotten it and the sender has a receipt for it.
+loses the event. The core has forgotten it, and the sender has a receipt for
+it.
 If your app stores without deduplicating, a crash between the store and the
 `ack` shows the event twice.
 
@@ -29,8 +30,8 @@ pending.
 
 The relay connections report `EventsReady` (Swift: `.eventsReady`) when new
 events may be waiting. Drain the events each time. Also drain once right after
-you open the client: events that were pending when the app last stopped do not
-produce a new `EventsReady`.
+you open the client, because events that were pending when the app last
+stopped do not produce a new `EventsReady`.
 
 `Status` (Swift: `.status`) updates are lines about relay connectivity, for
 logs and diagnostics. They are not events and need no acknowledgement.
@@ -57,9 +58,9 @@ string. Use it only for deduplication and `ack`.
 | `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, or a shared relay from a contact, as one line of text. |
 | `DirectoryKeyChanged { directory, account, previous, current }` | `.directoryKeyChanged` | Your key directory now maps an account to a different identity. See [trust levels](trust.md#when-a-directory-changes-a-key). |
 
-`from`, `to`, `by`, `previous`, and `current` in the 1:1 events are a
-`ContactRef`: the contact's member id and the name the client knew when it read
-the event. In group events, `from` and `by` are member ids. Show a contact's
+`from`, `to`, `by`, `previous`, and `current` in the 1:1 events are each a
+`ContactRef`. A `ContactRef` holds the contact's member id and the name that
+the client knew when it read the event. In group events, `from` and `by` are member ids. Show a contact's
 name where your app has one.
 
 Text in `Message`, `GroupMessage`, and the activity events comes from another

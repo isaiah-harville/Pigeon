@@ -1,17 +1,19 @@
-# Pigeon Relay
+# Pigeon relay
 
-A **zero-knowledge, federated ciphertext relay**: Pigeon's internet path. One deployment hosts pairwise mailboxes, authenticated opaque group
-mailboxes, and the group's signed MLS commit coordinator.
+`pigeon-relay` is Pigeon's internet path: a zero-knowledge, federated
+ciphertext relay. One deployment hosts pairwise mailboxes, authenticated opaque
+group mailboxes, and the signed MLS commit coordinator for groups.
 
-It stores and forwards opaque ciphertext addressed by a digest of a
-recipient's public key. It **cannot read messages**, holds no keys, keeps no accounts, and logs no
-addresses or content. Pigeon clients enforce confidentiality, authentication,
-integrity, forward secrecy, and the safety-number check end to end. A
-compromised relay learns metadata, such as who connects and when, and can drop
-or delay ciphertext. It cannot read plaintext or forge a session.
+The relay stores and forwards opaque ciphertext addressed by a digest of the
+recipient's public key. It cannot read messages. It holds no message keys, only
+its own coordinator signing key. It keeps no accounts and logs no addresses or
+content. Pigeon clients enforce confidentiality, authentication, integrity,
+forward secrecy, and the safety-number check end to end. A compromised relay
+learns metadata, such as who connects and when, and can drop or delay
+ciphertext. It cannot read plaintext or forge a session.
 
-See [`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md) §6.1 for the full
-threat model and why remote delivery cannot be serverless.
+[`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md) §6.1 has the full threat model
+and explains why remote delivery cannot be serverless.
 
 ## Run it
 
@@ -22,131 +24,140 @@ docker run -p 8080:8080 \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
 
-The image is multi-arch (amd64/arm64), distroless, and non-root. The named
-volume preserves pairwise mailboxes and group/coordinator state. Point your
-homelab Kubernetes / Compose / VPS at it and terminate TLS at your ingress
-(clients use `wss://`). The coordinator seed is required in release builds, must
-be generated from a cryptographically secure source, and must remain stable
-across restarts. Store it in a secret manager; never put it in an image,
-manifest, shell history, or logs.
+The image is built for amd64 and arm64. It is distroless and runs as a non-root
+user. The named volume keeps pairwise mailboxes and the group and coordinator
+state. Run it on Kubernetes, Compose, or a VPS, and terminate TLS at your
+ingress, because clients connect over `wss://`.
+
+Release builds require the coordinator seed. Generate it from a
+cryptographically secure source, such as `openssl rand -hex 32`, and keep it
+the same across restarts. Store it in a secret manager. Never put it in an
+image, a manifest, shell history, or logs.
 
 ### Configuration
 
-The relay is configured with environment variables. The complete list, with
-defaults and limits, is in the
-[configuration table](../docs/host-a-relay.md#configuration) of the hosting
-guide.
+The relay reads its configuration from environment variables. The
+[configuration table](../docs/host-a-relay.md#configuration) in the hosting
+guide lists every variable with its default and limits.
 
-Pairwise mailboxes are written through to SQLite (`mailboxes.sqlite3`) before
-the relay replies `published`. That receipt lets the sender retire its copy, so
-the relay copy is often the only one while the recipient is offline or its phone
-is locked; it survives a restart until the recipient acks it or it expires. A
-reconnecting reader receives its whole backlog under channel backpressure, not
-just the first channel-full. Group registrations, opaque group entries, capability
-cursors/tombstones, coordinator receipt chains, opaque invite envelopes, and group Welcome drops (`welcome_drops.sqlite3`) are committed to SQLite under
-`PIGEON_RELAY_STATE_DIR` before the relay acknowledges them. Mount that directory
-on persistent storage and back it up together with the coordinator seed. Clients
-authenticate the coordinator's ML-DSA-65 public key, and startup fails if the
+The relay writes each pairwise envelope to SQLite (`mailboxes.sqlite3`) before
+it replies `published`. That receipt lets the sender delete its own copy, so
+while the recipient is offline or its phone is locked, the relay copy is often
+the only one. The envelope survives a restart until the recipient acks it or it
+expires. A reader that reconnects receives its whole backlog, paced by channel
+backpressure, not only the first channel-full.
+
+The relay also commits group registrations, opaque group entries, capability
+cursors and tombstones, coordinator receipt chains, opaque invite envelopes,
+and group Welcome drops (`welcome_drops.sqlite3`) to SQLite under
+`PIGEON_RELAY_STATE_DIR` before it acknowledges them. Mount that directory on
+persistent storage, and back it up together with the coordinator seed. Clients
+authenticate the coordinator's ML-DSA-65 public key. Startup fails if the
 configured seed does not match the key bound into the stored receipt logs.
 
-Every key the relay checks is ML-DSA-65 (1,952-byte keys, 3,309-byte
-signatures, empty context). A 32-byte Ed25519 key is rejected as an invalid
-registration. On first start over the state of an Ed25519-era relay, the relay
-deletes every row an Ed25519 key bound (group registrations, retirement records,
-coordinator logs, and queued pairwise and invite envelopes), because no client
-can use them again, and logs one line of counts. The old
-`PIGEON_COORDINATOR_SIGNING_SEED_HEX` variable stops startup with an error that
-names it.
+Every key the relay checks is ML-DSA-65, with 1,952-byte keys, 3,309-byte
+signatures, and an empty context. The relay rejects a 32-byte Ed25519 key as an
+invalid registration. On its first start over the state of an Ed25519-era
+relay, it deletes every row that an Ed25519 key bound, because no client can use
+them again. That is group registrations, retirement records, coordinator logs,
+and queued pairwise and invite envelopes. It logs one line of counts. If the old
+`PIGEON_COORDINATOR_SIGNING_SEED_HEX` variable is set, startup stops with an
+error that names it.
 
 An unused registration expires after one group TTL if it has never stored a
-group entry, submitted a coordinator candidate, or changed authorization. Groups that have carried traffic retain
-authorization until owner dissolution or operator action. Expired coordinator
-candidates stop consuming active-log capacity; their signed sequence and head
-remain on disk so later receipts continue the same chain.
-Expired registrations leave a compact owner-binding tombstone, so another key
-cannot claim the same coordination ID. These tombstones and coordinator heads
-remain durable and can grow with sustained registration abuse.
+group entry, submitted a coordinator candidate, or changed authorization. A
+group that has carried traffic keeps its authorization until the owner
+dissolves it or an operator removes it. Expired coordinator candidates stop
+counting against active-log capacity. Their signed sequence and head stay on
+disk, so later receipts continue the same chain. An expired registration leaves
+a small tombstone that binds the coordination ID to its owner, so another key
+cannot claim that ID. These tombstones and coordinator heads are durable, and
+sustained registration abuse makes them grow.
 
-Admission allows at most eight registration attempts per WebSocket connection
-and 60 new groups per minute across the relay process. Identical retries for an
-existing group do not consume the global budget. The limit keeps bursts from
-immediately filling durable storage; an attacker who can sustain valid
-registrations and traffic can still occupy capacity.
+The relay allows at most eight registration attempts per WebSocket connection,
+and 60 new groups per minute across the relay process. An identical retry for
+an existing group does not count against the per-minute limit. The limit keeps
+a burst from filling durable storage at once. An attacker who can keep sending
+valid registrations and traffic can still take up capacity.
 
-To reclaim an empty registration at capacity, stop the relay and run
-`pigeon-relay reclaim-empty-group <state-dir> <coordination-id-hex>`. The command
-refuses a group with queued ciphertext or retained coordinator candidates. It
-keeps the coordinator receipt head, if any. Back up both SQLite databases and
-the signing seed together before maintenance. Reclaiming an empty but still
-used group makes its clients re-register and may interrupt delivery; inspect
-the group lifecycle before using this operator command.
+To reclaim an empty registration when the relay is at capacity, stop the relay
+and run
+`pigeon-relay reclaim-empty-group <state-dir> <coordination-id-hex>`. The
+command refuses a group with queued ciphertext or retained coordinator
+candidates. It keeps the coordinator receipt head, if there is one. Before you
+run it, back up the state directory and the signing seed together. If the group
+is empty but still in use, its clients must register it again, and delivery may
+stop until they do. Check the group's history before you reclaim it.
 
-### APNs push gateway (official deployment only)
+### APNs push gateway
 
-An APNs push to the Pigeon bundle ID can only be signed by the holder of the
-app's `.p8` key, so push cannot be federated. Only the official relay sets the
-`PIGEON_APNS_*` variables. Without them the relay refuses `register_push` and
-never pushes. With them it sends a content-free wake-up alert on deposit. The
-gateway keeps only device tokens in memory, and the push payload carries no
-sender, content, or count. See
-[SECURITY_MODEL.md §6.1](../docs/SECURITY_MODEL.md) for the metadata tradeoff.
+The push gateway runs on the official deployment only. An APNs push to the
+Pigeon bundle ID must be signed with the app's `.p8` key, so push cannot be
+federated, and the official relay is the only one that sets the
+`PIGEON_APNS_*` variables. Without them, the relay refuses `register_push` and never pushes. With them, it sends a
+content-free wake-up alert on each deposit. The gateway keeps device tokens in
+memory only, and the push payload carries no sender, content, or count.
+[SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
+exposes.
 
 ## Federation
 
 Relays never talk to each other. Each user advertises the relays they read
 from, and a sender deposits only on the recipient's relays. See
-[Host a Relay](../docs/host-a-relay.md#federation).
+[Federation](../docs/host-a-relay.md#federation) in the hosting guide.
 
 ## Protocol
 
-Pairwise and invite WebSocket traffic uses `GET /ws`; group messaging and coordination use
-`GET /group/ws`. Both protocols use bounded JSON frames. Connections share a
-global capacity limit and must authenticate within 60 seconds if they remain open.
-Addresses, group
-coordination IDs, capability IDs, cursors, sizes, timing, and client IPs are
-relay-visible metadata. Message and MLS candidate bodies remain opaque.
+Pairwise and invite traffic uses the WebSocket at `GET /ws`. Group messaging and
+coordination use `GET /group/ws`. Both protocols use bounded JSON frames.
+Connections share a global capacity limit. A connection that stays open must
+authenticate within 60 seconds. The relay sees addresses, group coordination
+IDs, capability IDs, cursors, sizes, timing, and client IPs. Message and MLS
+candidate bodies stay opaque.
 
-Health: `GET /healthz` → `ok`.
+`GET /healthz` returns `ok`.
 
 Every WebSocket must negotiate the relay protocol before any mailbox operation:
 
 ```json
 { "type": "hello", "min_protocol_version": 5, "max_protocol_version": 5 }
-← { "type": "compatible", "protocol_version": 5 }
+← { "type": "compatible", "protocol_version": 5, "relay_version": "0.6.0", "min_protocol_version": 5, "max_protocol_version": 5 }
 ```
 
-The relay selects the highest overlapping version. A disjoint range receives an
-`incompatible` response containing the relay's minimum and maximum, and the
-connection cannot publish, subscribe, authenticate, or acknowledge messages.
+The relay selects the highest version in both ranges. If the ranges do not
+overlap, the relay sends an `incompatible` response with its minimum and
+maximum. That connection cannot publish, subscribe, authenticate, or acknowledge
+messages.
 
 A mailbox address is 32 bytes, written as hex:
-`SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`. Ownership is
-proved by presenting the full public key with an ML-DSA-65 signature over
-`"pigeon/mailbox-challenge/v1" || nonce`, where `nonce` is the 32 bytes of the
-`challenge` frame; the relay checks that the key hashes to the address before
-it checks the signature. Protocol version 5 is the only version: Ed25519-era
-clients (versions 2 and 3) and clients that sign the raw nonce (version 4)
-receive `incompatible`.
+`SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`. To prove
+ownership, a client presents the full public key and an ML-DSA-65 signature
+over `"pigeon/mailbox-challenge/v1" || nonce`. The `nonce` is the 32 bytes of
+the `challenge` frame. The relay checks that the key hashes to the address
+before it checks the signature. Protocol version 5 is the only version.
+Ed25519-era clients (versions 2 and 3) and clients that sign the raw nonce
+(version 4) receive `incompatible`.
 
-Shareable invite inboxes use the same addresses. An anonymous sender
-uses `invite_publish` with a pseudonymous mailbox address as `recipient`, opaque
-`ciphertext`, and optional `request_id`; a `published` receipt follows a durable
-SQLite commit. A reader uses `invite_subscribe`, then signs the normal challenge
-with that inbox key and sends `auth`. It receives retained and live `envelope`
-frames and deletes each only with `ack`. These inboxes have separate TTL, entry,
-byte, and deposit limits; the relay cannot read or approve a group join. Invite
-inboxes do not accept APNs token registration or trigger push wake-ups, avoiding
-a relay-side link from a public invite address to a device token. Join requests
-wait until an admin reconnects to the invite inbox.
+Shareable invite inboxes use the same addresses. An anonymous sender sends
+`invite_publish` with a pseudonymous mailbox address as `recipient`, opaque
+`ciphertext`, and an optional `request_id`. The `published` receipt follows a
+durable SQLite commit. A reader sends `invite_subscribe`, signs the normal
+challenge with the inbox key, and sends `auth`. It receives retained and live
+`envelope` frames, and deletes each one only with `ack`. Invite inboxes have
+their own TTL, entry, byte, and deposit limits. The relay cannot read or
+approve a group join. Invite inboxes do not accept APNs token registration or
+trigger push wake-ups, so the relay never links a public invite address to a
+device token. Join requests wait until an admin reconnects to the invite inbox.
 
-**Deposit (sender, no auth, because the sender is anonymous to the relay):**
+**Deposit.** The sender needs no authentication, because it is anonymous to the
+relay.
 
 ```json
 { "type": "publish", "recipient": "<hex mailbox address>", "ciphertext": "<base64>", "request_id": "<sender nonce>" }
 → { "type": "published", "id": "<id>", "request_id": "<sender nonce>" }
 ```
 
-**Read your mailbox (recipient, must prove key ownership):**
+**Read your mailbox.** The recipient must prove that it holds the mailbox key.
 
 ```json
 { "type": "subscribe", "mailbox": "<hex mailbox address>" }
@@ -158,71 +169,78 @@ wait until an admin reconnects to the invite inbox.
 { "type": "ack", "id": "<id>" }     // deletes the envelope
 ```
 
-**Push wake-up (recipient, after auth; official relay only):**
+**Push wake-up.** The recipient sends these after `auth`, on the official relay
+only.
 
 ```json
 { "type": "register_push", "token": "<hex APNs device token>" }
 ← { "type": "ok", "detail": "push registered" }
-{ "type": "unregister_push", "token": "<hex APNs device token>" }  // opt-out / rotation
+{ "type": "unregister_push", "token": "<hex APNs device token>" }  // push turned off, or a new token
 ← { "type": "ok", "detail": "push unregistered" }
 ```
 
-Only honored on an **authenticated** connection (so a token is bound to a mailbox
-solely by that mailbox's key holder) and only when an APNs gateway is configured;
-otherwise the relay replies `{ "type": "error", "message": "push not supported" }`.
+The relay honors these only on an authenticated connection, so only the
+mailbox's key holder can bind a token to it. It also needs a configured APNs
+gateway. Otherwise the relay replies
+`{ "type": "error", "message": "push not supported" }`.
 
-The challenge–response means the relay only ever learns *public* keys, and only
-the holder of a mailbox's private key can drain it. A depositor needs only the
-address; the relay sees the public key when its owner subscribes. Delivery is at-least-once; Pigeon clients deduplicate at the mesh layer.
+Because of the challenge, the relay only ever learns public keys, and only the
+holder of a mailbox's private key can drain it. A depositor needs only the
+address. The relay sees the public key when its owner subscribes. Delivery is
+at least once, and the recipient's messaging core drops duplicates.
 
-Group connections separately negotiate protocol version 9 and authenticate a
+Group connections negotiate protocol version 9 separately. They authenticate a
 group-scoped capability challenge with an ML-DSA-65 signature. Capability and
-controller keys are hex ML-DSA-65 public keys; registration and coordinator
-signatures are base64. A group frame holds one item of up to 4.25 MiB (a 4 MiB
-MLS object plus its envelope), base64-encoded, so frames reach about 5.8 MiB.
-A group socket accepts frames that large only after it authenticates as a
-capability. Before that its limit is about 521 KiB, enough for a `register`
-carrying 128 capability keys. Mailbox and invite sockets accept about 257 KiB,
-one largest ciphertext plus its envelope. A larger frame closes the connection.
-A canonical registration atomically replaces
-the complete capability set, which revokes removed members without exposing the
-roster's root identities. The coordinator orders opaque candidates and signs an
-append-only receipt chain; clients still validate every MLS commit and policy
-transition end to end. The service cannot decrypt, authorize, or forge a group
-transition, but it can observe group-level metadata and can delay or deny
-progress. Each capability may submit at most
-`PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` candidates per epoch, so one
-member cannot exhaust the epoch's shared candidate budget.
+controller keys are hex ML-DSA-65 public keys. Registration and coordinator
+signatures are base64. A group frame holds one item of up to 4.25 MiB, which is
+a 4 MiB MLS object plus its envelope. Encoded as base64, a frame reaches about
+5.7 MiB (6,007,468 bytes). A group socket accepts frames that large only after
+it authenticates as a capability. Before that, its limit is about 521 KiB,
+enough for a `register` that carries 128 capability keys. Mailbox and invite
+sockets accept about 257 KiB, which is one largest ciphertext plus its
+envelope. A larger frame closes the connection.
 
-New anonymous registrations receive a 32-byte base64 `registration_challenge`
-with a difficulty in bits. The client returns a base64 eight-byte
-`admission_solution` on the same signed `register` frame within 60 seconds.
-The work input is SHA-256 of the admission domain, challenge nonce, SHA-256 of
-the canonical registration transcript, and solution bytes. A relay may reject
-registration or reactivation with `error { "message": "capacity" }`; clients
-can retry later. A group whose lease ends retains its capability keys,
-authorization generation, cursors, and next sequence on disk. A current member
-can reactivate it by completing the normal capability challenge. Historical
-authorization consumes disk; operators must set a disk budget and maintenance
-policy. Proof of work raises the cost of mass registration but does not stop a
-well-funded attacker.
+A canonical registration replaces the complete capability set in one step. That
+revokes removed members without exposing the roster's root identities. The
+coordinator orders opaque candidates and signs an append-only receipt chain.
+Clients still validate every MLS commit and policy change end to end. The
+relay cannot decrypt, authorize, or forge a group change. It can see
+group-level metadata, and it can delay or block progress. Each capability may
+submit at most `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` candidates per
+epoch, so one member cannot use up the epoch's shared candidate budget.
+
+A new anonymous registration receives a 32-byte base64
+`registration_challenge` with a difficulty in bits. Within 60 seconds, the
+client returns a base64 eight-byte `admission_solution` on the same signed
+`register` frame. The work input is the SHA-256 of the admission domain, the
+challenge nonce, the SHA-256 of the canonical registration transcript, and the
+solution bytes. A relay may reject a registration or reactivation with
+`error { "message": "capacity" }`, and the client can retry later. A group
+whose lease ends keeps its capability keys, authorization generation, cursors,
+and next sequence on disk. A current member can reactivate it by completing the
+normal capability challenge. Retained authorization uses disk, so set a disk
+budget and a maintenance policy. Proof of work raises the cost of mass
+registration, but it does not stop a well-funded attacker.
 
 When the owner dissolves a group, the owner's controller sends `revoke_group`
-after the terminal commit is appended. The relay then installs a draining
-tombstone: appends, coordinator submissions, and capability changes fail closed
-immediately, while existing readers can still authenticate, fetch the terminal
-ciphertext and the signed coordinator log, and advance their cursors. The group
-and its entries are deleted one `PIGEON_GROUP_TTL_SECS` after dissolution. A
-member offline for longer than that never receives the dissolution commit and
+after the final commit is appended. The relay then installs a draining
+tombstone. Appends, coordinator submissions, and capability changes fail at
+once. Existing readers can still authenticate, fetch the final ciphertext and
+the signed coordinator log, and advance their cursors. The relay deletes the
+group and its entries one `PIGEON_GROUP_TTL_SECS` after dissolution. A member
+that stays offline longer than that never receives the dissolution commit. It
 sees only a relay that no longer recognizes the group.
 
-On the official deployment, group readers with a registered push token are woken
-for new mailbox entries, new coordinator receipts, and dissolution.
+On the official deployment, the relay wakes group readers that have a
+registered push token for new mailbox entries, new coordinator receipts, and
+dissolution.
 
-**Welcome drops.** An MLS Welcome is too large for a mailbox
-entry once a group has a dozen members, so an admin deposits it once on the
-group relay under a random 32-byte locator, and each joiner fetches it by
-locator ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+### Welcome drops
+
+Once a group has about a dozen members, an MLS Welcome is too large for a
+mailbox entry. An admin deposits the Welcome once on the group relay under a
+random 32-byte locator, and each joiner fetches it by that locator
+([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
 
 ```json
 { "type": "deposit_welcome", "locator": "<64 hex>", "welcome": "<base64>", "readers": 3 }
@@ -232,17 +250,20 @@ locator ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-grou
 ← { "type": "welcome_missing", "locator": "<64 hex>" }
 ```
 
-`deposit_welcome` needs an authenticated capability that can append, and
-`readers` from 1 to 128. The relay replies only after the drop is committed.
-Resending the same locator with the same bytes for the same group replies
-`welcome_deposited` again and changes nothing; different bytes or a different
-group get `error`. A full per-group or relay-wide budget gets
-`error { "message": "capacity" }` and never evicts another drop.
-`fetch_welcome` needs no authentication: the joiner is not a member yet, and
-the locator is the authorization. Each drop allows three fetches per reader and
-is deleted after the last one or when `PIGEON_WELCOME_DROP_TTL_SECS` passes. An
-unknown, expired, or used-up locator gets `welcome_missing`. A connection may
-send at most four `fetch_welcome` messages.
+`deposit_welcome` needs an authenticated capability that can append, and a
+`readers` value from 1 to 128. The relay replies only after it commits the
+drop. If a client resends the same locator with the same bytes for the same
+group, the relay replies `welcome_deposited` again and changes nothing.
+Different bytes or a different group get `error`. When the per-group or
+relay-wide budget is full, the relay replies `error { "message": "capacity" }`
+and never evicts another drop.
+
+`fetch_welcome` needs no authentication, because the joiner is not a member
+yet. The locator is the authorization. Each drop allows three fetches per
+reader. The relay deletes it after the last fetch or when
+`PIGEON_WELCOME_DROP_TTL_SECS` passes. An unknown, expired, or used-up locator
+gets `welcome_missing`. A connection may send at most four `fetch_welcome`
+messages.
 
 ## Develop
 
@@ -252,18 +273,22 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-CI (`.github/workflows/relay.yml`) runs fmt/clippy/test and builds and pushes the multi-arch image to GHCR. Merges to `main` publish `latest`; a tag such as
-`relay-v0.1.1` publishes the image tag `v0.1.1`.
+CI (`.github/workflows/relay.yml`) runs fmt, clippy, and the tests on every
+pull request. On `main`, it also runs the end-to-end suite. Only if that suite
+passes does it build the multi-arch image and push it to GHCR. Every such merge
+publishes `latest`. A merge that changes the version in `Cargo.toml` also
+publishes the matching tag, such as `v0.6.0`. Git tags do not trigger a
+release.
 
 ## Roadmap
 
-Metadata minimization is the main open work. It is tracked as audit items
-12–16 in [SECURITY_REVIEW.md](../docs/SECURITY_REVIEW.md). This relay is not
+The main open work is metadata minimization, tracked as audit items 14, 15,
+and 16 in [SECURITY_REVIEW.md](../docs/SECURITY_REVIEW.md). This relay is not
 audited.
 
 ## License
 
-Licensed under the **GNU Affero General Public License v3.0 only**
+Licensed under the GNU Affero General Public License v3.0 only
 (`AGPL-3.0-only`). See [LICENSE](LICENSE). The AGPL is deliberate for a network
-service: if you run a modified relay, §13 requires you to offer its source to the
-users interacting with it over the network.
+service. If you run a modified relay, §13 requires you to offer its source to
+the users who interact with it over the network.

@@ -117,8 +117,11 @@ App `Core/`:
 - `Core/Session/` — `SessionManager` (`@MainActor @Observable`) is the central
   coordinator: projects transactional core state, manages contacts and
   conversations, and bridges opaque ciphertext to transports. It is split
-  across `SessionManager.swift`, `+Messaging.swift`, `+Delivery.swift`,
-  `+Reactions.swift`, and `+UI.swift` (UI passthroughs).
+  across `SessionManager.swift` and its `SessionManager+*.swift` extensions
+  (messaging, delivery, contacts, message requests, groups and the group relay,
+  relay moves, the mailbox spool, reactions, and `+UI.swift` UI passthroughs).
+  `LockedInbox` buffers what arrives on a cold locked launch.
+- `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).
 - `Core/Transport/` — `Transport` protocol, `CompositeTransport` (mesh + relay),
@@ -126,12 +129,17 @@ App `Core/`:
 - `Core/Mesh/` — `MeshService` (CoreBluetooth driver feeding `pigeon-mesh` via
   the FFI).
 - `Core/Storage/` — `Vault` and `EncryptedStore` (encrypted local persistence).
-- `Core/Notifications/` — `MessageNotifier`.
+- `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
+  (APNs registration).
+- `Core/Diagnostics/` — `DiagnosticEvent`.
 
-App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`), `Home/`
-(`ChatsListView`, `MenuView`, `RelaySettingsView`), `Chat/` (`ChatView`),
-`Contacts/` (`AddContactView` = scan/paste flow, `IdentityQRView` = show my QR,
-`QRScanner`, `QRCode`), `Components/`.
+App `Features/`: `Onboarding/` (`UnlockView`, `OnboardingNameView`,
+`IdentityUpgradeView`), `Home/` (`ChatsListView`, `MenuView`,
+`RelaySettingsView`, `AdvancedSettingsView`, `IdentityMoveView`,
+`BlockedContactsView`), `Chat/` (`ChatView`), `Contacts/` (`AddContactView` =
+scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
+`QRScanner`, `QRCode`), `Groups/` (create, settings, invite links, joining),
+`Components/`.
 
 `pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
 (`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
@@ -215,7 +223,13 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   must be deliberate and obvious.
 - **Delivery to a locked device is a product requirement.** Messages must keep
   arriving while the screen is locked, and whatever the app does with them must
-  still be durable. Two distinct cases, and both must keep working:
+  still be durable. Receiving while locked is always on, and no setting turns
+  it off. The root seed's Keychain item is always
+  `AfterFirstUnlockThisDeviceOnly`, so the locked paths can sign the relay's
+  mailbox challenge
+  ([ADR 0010](docs/adr/0010-receiving-while-locked-is-always-on.md)). MLS
+  signing, group-capability, and recovery keys stay `whenUnlocked`. Each case
+  below must keep working:
   - *Running, screen locks.* The vault DEK is already in memory, so Pigeon
     decrypts, records, and **persists** normally. Anything on that path — file
     protection classes, Keychain accessibility, background task assumptions —
@@ -313,17 +327,18 @@ while the relay is down, a member offline through a capability replacement
 catching up, a fourteen-member group whose Welcome drop is larger than a
 mailbox entry, its owner restarting while it forms, a stranger joining by
 public invite link, a private link with one request approved and one
-declined, a revoked link whose request never reaches the admin, and a member
-who joined by link leaving with no 1:1 chat to an admin). It skips the groups
-API membership scenario (`group_membership.rs`) until members keep group relay
-access after a commit that follows a post-creation addition.
+declined, a revoked link whose request never reaches the admin, a member
+who joined by link leaving with no 1:1 chat to an admin, and membership
+changes through the groups API reaching every member in the coordinator's
+order).
 It needs cargo and uv, not Xcode, and takes seconds once built.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link.
 The Rust suite is a
-release gate, not a PR check: `.github/workflows/e2e.yml` runs it before the
-relay image is published. Run it after changing `pigeon-client`, the relay's
+release gate, not a PR check. `.github/workflows/e2e.yml` runs it before the
+relay image or the SDK package is published, and on pull requests that change
+`pigeon-e2e` or its scripts. Run it after changing `pigeon-client`, the relay's
 mailbox, or relay TLS.
 
 `scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with

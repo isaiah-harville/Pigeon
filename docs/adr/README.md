@@ -1,7 +1,8 @@
 # Architecture decision records
 
-Decisions a future contributor would otherwise question. Accepted records are
-never edited; a new record supersedes them. Earlier decisions live in
+These records explain decisions that a future contributor would otherwise
+question. An accepted record is never edited. A new record supersedes it.
+Earlier decisions live in
 [SECURITY_MODEL.md](../SECURITY_MODEL.md) and [ROADMAP.md](../ROADMAP.md).
 
 | ADR | Title | Status |
