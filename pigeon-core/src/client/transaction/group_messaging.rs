@@ -5,6 +5,7 @@ use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
 mod acknowledgements;
 mod changes;
 mod messages;
+mod reactions;
 
 /// Remembers a group relay entry so a second copy of it changes nothing.
 fn record_processed(

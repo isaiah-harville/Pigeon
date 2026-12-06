@@ -6,7 +6,8 @@ pub const PROTOCOL_VERSION: u32 = 2;
 pub const CHECKPOINT_VERSION: u32 = 3;
 pub(crate) const PAIRWISE_PAYLOAD_VERSION: u32 = 3;
 pub const MAX_DIRECT_MESSAGE_BYTES: usize = 64 * 1024;
-pub const MAX_DIRECT_REACTION_BYTES: usize = 128;
+/// A reaction in a 1:1 or group chat.
+pub const MAX_REACTION_BYTES: usize = 128;
 pub const MAX_DIRECT_RELAY_URLS: usize = 8;
 /// Bounds on a sender-built link preview (ADR 0013).
 pub const MAX_LINK_PREVIEW_URL_BYTES: usize = 2 * 1024;

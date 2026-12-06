@@ -253,6 +253,25 @@ impl ClientCommand {
         )
     }
 
+    /// Sets this member's reaction to `target_message_id`, or removes it when
+    /// `reaction` is `None`.
+    pub fn send_group_reaction(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        target_message_id: impl Into<String>,
+        reaction: Option<&str>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendGroupReaction(proto::SendGroupReaction {
+                group_id: group_id.as_bytes().to_vec(),
+                target_message_id: target_message_id.into(),
+                reaction: reaction.unwrap_or_default().to_owned(),
+                sender_timestamp_ms: 0,
+            }),
+        )
+    }
+
     pub fn rename_group(
         command_id: impl Into<String>,
         group_id: GroupId,

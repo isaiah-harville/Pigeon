@@ -42,6 +42,7 @@ message ClientCommand {
     SendGroupDeletion send_group_deletion = 35;
     SendGroupReadReceipts send_group_read_receipts = 36;
     SendGroupTyping send_group_typing = 37;
+    SendGroupReaction send_group_reaction = 38;
   }
 }
 

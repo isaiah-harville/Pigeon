@@ -102,7 +102,8 @@ extension GroupChatView {
     case .message(let text, let replyToMessageID):
       GroupMessageBubble(
         entry: entry, text: text, replyToMessageID: replyToMessageID, groupID: groupID,
-        onReply: { reply(to: entry) }, onDelete: { entryToDelete = entry })
+        onReply: { reply(to: entry) }, onDelete: { entryToDelete = entry },
+        onReact: canReact ? { react($0, to: entry) } : nil)
 
     case .deleted:
       DeletedMessageBubble(mine: entry.mine)
@@ -195,9 +196,13 @@ extension GroupChatView {
     }
   }
 
-  private var canSend: Bool {
+  private var canReact: Bool {
     guard let group else { return false }
     return !group.dissolved && group.memberIdentities.contains(session.myID)
+  }
+
+  private var canSend: Bool {
+    canReact
       && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && draft.utf8.count <= SessionManager.maximumGroupMessageBytes
   }
@@ -219,6 +224,14 @@ extension GroupChatView {
     } catch {
       sendError =
         "Pigeon kept the message local because it could not durably stage the encrypted group send."
+    }
+  }
+
+  private func react(_ emoji: String, to entry: GroupChatEntry) {
+    do {
+      try session.toggleGroupReaction(emoji, to: entry, in: groupID)
+    } catch {
+      sendError = "Pigeon could not stage the encrypted reaction, so it was not sent."
     }
   }
 

@@ -48,7 +48,8 @@ enum GroupEventReducer {
     else {
       throw GroupEventReductionError.missingTargetMessage
     }
-    conversation.messages[index].reactions[event.senderIdentity] = event.reaction
+    conversation.messages[index].reactions[event.senderIdentity] =
+      event.reaction.isEmpty ? nil : event.reaction
   }
 
   private static func reduceDelivery(

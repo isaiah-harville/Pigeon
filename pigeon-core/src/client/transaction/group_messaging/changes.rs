@@ -13,7 +13,7 @@ use crate::client::transaction::checkpoint::{
 };
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
-    AcknowledgedMessage, AuthenticatedGroupMessage, GroupApplication, GroupEngine,
+    AcknowledgedMessage, AuthenticatedGroupMessage, GroupApplication, GroupCiphertext, GroupEngine,
     PigeonGroupPolicy,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
@@ -75,6 +75,27 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             ),
             _ => return Err(Error::MalformedBundle),
         };
+        self.queue_group_application(
+            command_id,
+            group_id,
+            application,
+            delivery,
+            candidate,
+            output,
+        )?;
+        Ok(())
+    }
+
+    /// Encrypts `application` for the group and queues it for the group relay.
+    pub(super) fn queue_group_application(
+        &self,
+        command_id: &str,
+        group_id: &[u8],
+        application: GroupApplication,
+        delivery: proto::OutboundDelivery,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<GroupCiphertext, Error> {
         let stored = find_stored_group(candidate, group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage =
@@ -94,7 +115,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 delivery: delivery as i32,
             },
         });
-        Ok(())
+        Ok(ciphertext)
     }
 
     /// The event for a received edit, deletion, read receipt, or typing

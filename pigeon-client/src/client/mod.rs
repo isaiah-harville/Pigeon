@@ -14,6 +14,7 @@ mod attachments;
 mod contacts;
 mod events;
 mod group;
+mod group_reaction;
 mod group_relay;
 mod invite;
 mod model;
