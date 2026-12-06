@@ -555,6 +555,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pigeon uses Bluetooth to discover nearby devices and exchange end-to-end encrypted messages over the local mesh.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Pigeon uses the camera to scan a contact's QR code and to take photos and videos you send in a chat.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pigeon uses Face ID to unlock your locally stored, encrypted messages.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Pigeon adds a photo or video to your library only when you choose Save to Photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pigeon records sound with videos you take to send in a chat.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pigeon uses the local network to discover nearby devices and exchange end-to-end encrypted messages over Wi-Fi when you're on the same network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -572,7 +573,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -611,6 +612,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Pigeon uses Bluetooth to discover nearby devices and exchange end-to-end encrypted messages over the local mesh.";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Pigeon uses the camera to scan a contact's QR code and to take photos and videos you send in a chat.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Pigeon uses Face ID to unlock your locally stored, encrypted messages.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Pigeon adds a photo or video to your library only when you choose Save to Photos.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Pigeon records sound with videos you take to send in a chat.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pigeon uses the local network to discover nearby devices and exchange end-to-end encrypted messages over Wi-Fi when you're on the same network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -628,7 +630,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -714,7 +716,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -746,7 +748,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -778,7 +780,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -810,7 +812,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.3.1;
+				MARKETING_VERSION = 2.3.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

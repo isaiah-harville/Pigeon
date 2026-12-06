@@ -43,6 +43,36 @@ extension SessionManager {
     }.value
   }
 
+  /// The attachment as history holds it now, so a viewer opened on an older
+  /// copy follows its transfer.
+  func currentAttachment(
+    _ attachment: MessageAttachment, at location: AttachmentLocation
+  ) -> MessageAttachment {
+    let list: [MessageAttachment]
+    switch location {
+    case .direct(let contactID, let messageID):
+      list = conversationStore.message(id: messageID, for: contactID)?.attachments ?? []
+    case .group(let groupID, let entryID):
+      list =
+        groupConversations[groupID]?.messages.first { $0.id == entryID }?.attachments ?? []
+    }
+    return list.first { $0.id == attachment.id } ?? attachment
+  }
+
+  func chatPhotos(with contact: Contact) -> [ChatPhoto] {
+    ChatPhotos.direct(messages(with: contact), contactID: contact.id)
+  }
+
+  func senderName(of photo: ChatPhoto) -> String {
+    if photo.mine { return "You" }
+    switch photo.location {
+    case .direct(let contactID, _):
+      return contacts.first { $0.id == contactID }?.displayName ?? "Pigeon"
+    case .group:
+      return photo.senderIdentity.map(groupMemberName) ?? "Pigeon"
+    }
+  }
+
   static func viewingName(_ attachment: MessageAttachment) -> String {
     if let name = attachment.fileName {
       return MediaPreparer.sanitizedFileName(name)

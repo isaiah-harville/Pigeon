@@ -10,9 +10,9 @@ struct AttachmentViewerRequest: Identifiable, Equatable {
 }
 
 extension View {
-  /// Opens a stored attachment: a photo in the photo viewer, anything else in
-  /// Quick Look, where it can be shared. A photo over the decode cap opens
-  /// only in the share sheet, so nothing decodes it in Pigeon.
+  /// Opens a stored file in Quick Look, where it can be shared. An image over
+  /// the decode cap opens only in the share sheet, so nothing decodes it in
+  /// Pigeon. Photos and videos open in the chat's Photos pager instead.
   func attachmentViewer(_ request: Binding<AttachmentViewerRequest?>) -> some View {
     modifier(AttachmentViewerModifier(request: request))
   }
@@ -21,7 +21,6 @@ extension View {
 private struct AttachmentViewerModifier: ViewModifier {
   @Environment(SessionManager.self) private var session
   @Binding var request: AttachmentViewerRequest?
-  @State private var photo: AttachmentViewerRequest?
   @State private var previewURL: URL?
   @State private var shareURL: ShareItem?
   @State private var failed = false
@@ -32,9 +31,6 @@ private struct AttachmentViewerModifier: ViewModifier {
         guard let request else { return }
         self.request = nil
         Task { await open(request) }
-      }
-      .fullScreenCover(item: $photo) { request in
-        PhotoViewer(request: request)
       }
       .quickLookPreview($previewURL)
       .onChange(of: previewURL) { old, new in
@@ -53,17 +49,11 @@ private struct AttachmentViewerModifier: ViewModifier {
 
   private func open(_ request: AttachmentViewerRequest) async {
     let attachment = request.attachment
-    if attachment.kind == .photo,
-      await session.displayImage(of: attachment, maxPixelSize: 64) != nil
-    {
-      photo = request
-      return
-    }
     guard let url = try? await session.viewingCopy(of: attachment) else {
       failed = true
       return
     }
-    if attachment.kind == .photo {
+    if attachment.mediaType.hasPrefix("image/") {
       shareURL = ShareItem(url: url)
     } else {
       previewURL = url
@@ -86,48 +76,8 @@ struct ActivityView: UIViewControllerRepresentable {
   func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }
 
-/// One photo full screen, decoded through the full-image cap, with zoom and
-/// share.
-struct PhotoViewer: View {
-  @Environment(SessionManager.self) private var session
-  @Environment(\.dismiss) private var dismiss
-  let request: AttachmentViewerRequest
-
-  @State private var image: UIImage?
-  @State private var shareURL: URL?
-
-  var body: some View {
-    NavigationStack {
-      ZoomableImage(image: image)
-        .background(Color.black.ignoresSafeArea())
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Done") { dismiss() }
-          }
-          ToolbarItem(placement: .primaryAction) {
-            if let shareURL {
-              ShareLink(item: shareURL) {
-                Image(systemName: "square.and.arrow.up")
-              }
-              .accessibilityLabel("Share")
-            }
-          }
-        }
-        .toolbarBackground(.black.opacity(0.6), for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-    }
-    .task {
-      if let decoded = await session.displayImage(of: request.attachment, maxPixelSize: 4096) {
-        image = UIImage(cgImage: decoded)
-      }
-      shareURL = try? await session.viewingCopy(of: request.attachment)
-    }
-    .onDisappear {
-      if let shareURL { session.discardViewingCopy(shareURL) }
-    }
-  }
-}
-
+/// A photo with pinch and double-tap zoom. Panning works only while zoomed,
+/// so a pager around it still swipes.
 struct ZoomableImage: View {
   let image: UIImage?
   @State private var scale: CGFloat = 1
@@ -144,7 +94,8 @@ struct ZoomableImage: View {
             .scaledToFit()
             .scaleEffect(scale)
             .offset(offset)
-            .gesture(magnify.simultaneously(with: pan))
+            .gesture(magnify)
+            .simultaneousGesture(pan, including: scale > 1 ? .all : .subviews)
             .onTapGesture(count: 2) { toggleZoom() }
             .accessibilityLabel("Photo")
             .accessibilityAddTraits(.isImage)

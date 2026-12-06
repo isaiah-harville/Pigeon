@@ -17,7 +17,8 @@ struct GroupChatView: View {
   @State private var expandedEdits: Set<String> = []
   @State private var linkPreview = LinkPreviewDraft.live()
   @State private var attachments = ComposerAttachments()
-  @State private var viewerRequest: AttachmentViewerRequest?
+  @State private var media = ChatMediaPresentation()
+  @State private var jumpTarget: String?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "group-chat-bottom"
@@ -80,7 +81,10 @@ struct GroupChatView: View {
     .onDisappear { session.closeConversation(.group(groupID)) }
     .toolbar { toolbar }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }
-    .attachmentViewer($viewerRequest)
+    .chatMedia(
+      $media, photos: ChatPhotos.group(entries, groupID: groupID),
+      senderName: session.senderName
+    ) { jumpTarget = $0.messageID }
     .dropDestination(for: PickedMedia.self) { items, _ in
       guard canCompose else { return false }
       attachments.add(dropped: items)
@@ -110,6 +114,7 @@ extension GroupChatView {
       }
       .scrollDismissesKeyboard(.interactively)
       .onAppear { scrollToLatest(proxy) }
+      .modifier(ScrollJump(target: $jumpTarget, proxy: proxy))
       .onChange(of: entries.count) {
         guard isAtBottom || entries.last?.mine == true else { return }
         scrollToLatest(proxy, animated: true)
@@ -135,10 +140,7 @@ extension GroupChatView {
         onReply: { reply(to: entry) }, onEdit: { beginEdit(entry, text: text) },
         onDeleteForEveryone: { entryToDeleteForEveryone = entry },
         onDelete: { entryToDelete = entry }, editsExpanded: editsExpanded(entry.id),
-        onOpen: { attachment in
-          viewerRequest = AttachmentViewerRequest(
-            attachment: attachment, location: .group(groupID: groupID, entryID: entry.id))
-        },
+        onOpen: { media.open($0, at: .group(groupID: groupID, entryID: entry.id)) },
         onReact: canCompose ? { react($0, to: entry) } : nil)
 
     case .deleted:
@@ -216,6 +218,14 @@ extension GroupChatView {
         }
         .buttonStyle(.plain)
       }
+    }
+    ToolbarItem(placement: .primaryAction) {
+      Button {
+        media.showsPhotos = true
+      } label: {
+        Image(systemName: "photo.on.rectangle")
+      }
+      .accessibilityLabel("Photos")
     }
     ToolbarItem(placement: .primaryAction) {
       Button {
