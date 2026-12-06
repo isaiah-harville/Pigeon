@@ -9,8 +9,9 @@ It runs on macOS, Linux, and Windows.
 
 !!! note "What it does not do"
     The terminal client handles direct messages over relays only. Bluetooth
-    and Wi-Fi mesh delivery, group chats, reactions, and push notifications stay
-    on the phone. A terminal identity is its own identity. It is not a second
+    and Wi-Fi mesh delivery, group chats, sending reactions, sending typing,
+    and push notifications stay on the phone. A reaction from a contact prints as
+    a line that names who reacted and with what. A terminal identity is its own identity. It is not a second
     device for your phone's account, so your contacts see it as a separate
     contact.
 
@@ -135,6 +136,8 @@ it. Messages that arrive while the chat is open print as they come in.
 | `/edit <text>` | Replace the text of your last message, within 15 minutes of sending it. |
 | `/unsend` | Delete your last message for everyone, within 24 hours of sending it. |
 | `/receipts [on\|off]` | Show or set read receipts with the open contact. |
+| `/file <path>` | Send a file of up to 100 MiB, as it is. |
+| `/save <n> [dir]` | Save received file `[n]` of the open conversation. |
 | `/history` | Print the open conversation again. |
 | `/status` | Show relay connections and how many items wait for a receipt. |
 | `/help` | List these commands. |
@@ -150,9 +153,13 @@ queued in your vault. It goes out the next time a relay is reachable.
 
 `/edit <text>` replaces your last message in the open conversation for 15
 minutes after you sent it, as often as you like. `/unsend` deletes it for
-everyone for 24 hours. The other person sees the new text marked `(edited)`,
+everyone for 24 hours. Your last message is the newest one you sent in the
+open conversation that is not deleted, including a file you sent, so `/edit`
+right after `/file` adds a caption. The other person sees the new text marked `(edited)`,
 with the earlier versions above it in `/history`, or "This message was
-deleted". Their device checks that the change came from you and is inside
+deleted". While the chat is open, a change from the other person prints as a
+line such as `· Bob edited a message: …` or `· Bob deleted a message for
+everyone`. Their device checks that the change came from you and is inside
 the window by its own clock, and ignores it otherwise. Pigeon keeps at most
 20 earlier versions of a message.
 
@@ -160,7 +167,8 @@ Read receipts are on for every conversation until you turn them off with
 `/receipts off`. While the chat is open, Pigeon tells the other person which
 of their messages you displayed, at most once every 2 seconds, and your sent
 messages show `✓✓ read` when they read them. Turning receipts off for a
-conversation works both ways: you send none and show none of theirs.
+conversation works both ways: you send none and show none of theirs. The other
+person is not told.
 
 When the open contact is typing in the Pigeon app, the chat prints `Bob is
 typing…`. The terminal client sends no typing indicator of its own, because
@@ -365,9 +373,16 @@ standard error.
   Check the relay with the `openssl s_client` command in
   [Verify it](host-a-relay.md#3-verify-it).
 
-`relay speaks protocol …, this client 5`
-: The relay and this client speak different versions of the relay protocol.
-  Update whichever one is older.
+`relay speaks protocol …, this client 5–6; one of them needs updating`
+: The relay and this client share no version of the relay mailbox protocol.
+  Update whichever one is older. A relay that speaks only protocol 5 still
+  works: read receipts, edits, and deletes travel as ordinary messages.
+
+`relay speaks blob protocol …, this client 1; one of them needs updating`
+: The contact's relay speaks a different version of the file protocol.
+  `/file` tries each relay on the contact's card in turn and can show this when
+  none could take the file. A relay older than 0.7.0 cannot store files at
+  all. Ask the contact to add a relay at 0.7.0 or newer.
 
 ``no Pigeon identity here; run `pigeon init` first``
 : No vault exists at the vault location. Check `--home` and `PIGEON_HOME`.

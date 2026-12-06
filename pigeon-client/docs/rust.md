@@ -107,9 +107,13 @@ change, so that the hub delivers it without waiting for its next sweep.
 
 `Attachments::new(client, tls)` uploads and fetches photos, videos, and files
 of up to 100 MiB over each relay's `/blob/ws`. Upload first, then send the
-message that carries the attachment:
+message that carries the attachment. In this fragment, `client` is the
+`Arc<Mutex<Client>>` and `tls` the `Arc<ClientConfig>` that you gave the hub,
+and `bob` is a `Contact` whose chat is open:
 
 ```rust
+use pigeon_client::attachment::{AttachmentMetadata, Attachments};
+
 let attachments = Attachments::new(client.clone(), tls.clone());
 let metadata = AttachmentMetadata {
     media_type: "image/jpeg".into(),
@@ -123,12 +127,18 @@ client.lock().unwrap().send_message(&bob, "the beach", &[photo])?;
 hub.kick();
 ```
 
+`upload_to_contact` returns `AttachmentError::NoRelay` until the chat with the
+contact has opened, and `send_message` refuses attachments on a message
+request. The upload goes to the first relay on the contact's card that stores
+every chunk.
+
 `upload_to_group` and `send_group_message` do the same for a group. A received
 `Message` or `GroupMessage` lists its attachments; `Attachments::fetch` writes
 one's plaintext to a sink. Write to a temporary file and keep it only when
-`fetch` returns `Ok`. `AttachmentError::Missing` means the relay no longer has
-it: it expired after 30 days, or its fetches are used up. Show it as no longer
-available.
+`fetch` returns `Ok`. Each fetch uses one of the relay's three reads per reader. `AttachmentError::Missing`
+means the relay no longer has it: it expired, after 30 days by default, or its
+fetches are used up. Show it as no longer available. To fetch later, keep the
+pointer with `Attachment::to_bytes` and restore it with `from_bytes`.
 
 ## Next steps
 

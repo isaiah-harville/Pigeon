@@ -65,6 +65,33 @@ App 2.0.0 and 2.0.1 shipped with relay 0.6.0. The changelog has the details.
   capabilities.
 - Receiving while locked is always on, since 2.0.1.
 
+## Shipped in 2.3
+
+App 2.3.2 goes out with relay 0.8.0, the terminal client 0.4.0, and
+`pigeon-client` 0.5.0, and includes everything from app 2.1.0 on. The
+changelog has the details.
+
+- Photos, videos, and files in 1:1 chats and groups, as encrypted blobs on the
+  recipient's relay or the group relay, with a Photos viewer for each chat
+  ([ADR 0011](adr/0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md)).
+  The terminal client sends and saves files.
+- Edits for 15 minutes, deletes for everyone for 24 hours, read receipts, and
+  typing indicators, in 1:1 chats and groups. Each receiver checks that MLS
+  names the original sender. Relays store edits, deletes, and receipts without
+  a push and never store typing
+  ([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)).
+- Link previews built by the sender's phone and sent inside the encrypted
+  message, and links shared into Pigeon from other apps
+  ([ADR 0013](adr/0013-the-sender-builds-link-previews.md)).
+- Blocking from a chat, contact info, or a group's member list. A blocked
+  person can't add you to a group, and their messages in a group you share are
+  collapsed ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)).
+- Muting with unread counts, kept on the phone. The locked alert stays generic
+  ([ADR 0012](adr/0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md)).
+- Pinned, archived, and unread chats, swipe actions, copy and Delete for Me,
+  group replies and reactions, and search over the history on the phone.
+- Less CPU for idle clients and while groups form.
+
 ## In progress
 
 - **Post-quantum release checks on devices.** Two-phone pairing by QR,

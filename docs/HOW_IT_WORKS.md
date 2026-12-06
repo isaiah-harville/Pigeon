@@ -394,14 +394,101 @@ The chat message then carries a small pointer inside MLS: where the blobs are,
 their hashes, the key, the file's type and size, and a small preview image.
 Only the people in the chat can read the pointer. Each of them fetches the
 blobs, checks every hash, and decrypts. The relay holds only encrypted pieces
-it can't open, and deletes them once every reader has fetched them, or after
-30 days.
+it can't open. It deletes each one after every reader has had three tries to
+fetch it, or after 30 days.
 
 Photos are re-encoded before sending, which removes their location and other
 camera details. The sender can choose to keep the location for one message.
 Videos are converted to 1080p with their details removed. Files go as they
 are. The design and its limits are in
 [ADR 0011](adr/0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md).
+
+---
+
+## Step 5. Changing a message after it is sent
+
+Editing a message, deleting it for everyone, a read receipt, and a typing
+indicator each change or describe a message that another phone already holds.
+Each one is an ordinary MLS message in the same chat, so MLS encrypts it and
+proves who sent it, as it does for text
+([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)).
+
+![Edits and receipts travel quietly, typing travels live, and each phone checks who made a change](diagrams/pigeon_11_message_changes.svg)
+
+- **Edit.** You can edit a message you sent for 15 minutes. The edit carries
+  the whole new text. Photos and files on the message never change. Others see
+  "Edited" under the message and can tap it to see up to 20 earlier versions.
+- **Delete for everyone.** You can delete a message you sent for 24 hours.
+  Every phone replaces it with "This message was deleted" and drops its text,
+  earlier versions, reactions, link preview, and stored photos and files.
+- **Read receipts.** Each phone says which messages it showed you, at most once
+  every 2 seconds. A 1:1 chat shows "Read", and a group shows "Read by N".
+  Read receipts are on by default. Turning them off in a chat's info works
+  both ways: your phone sends none in that chat and shows none.
+- **Typing.** While you type in an open chat, your phone says so at most once
+  every 10 seconds, and says you stopped after 5 seconds without a keystroke.
+  The other phone hides the indicator 15 seconds after the last one. Pigeon
+  never sends typing to someone you blocked, in a group with a member you
+  blocked, or in a message request.
+
+**Who may change a message.** Each receiving phone checks every edit and
+delete itself. MLS names the sender of the change, and that sender must be the
+sender of the original message. The window counts from when this phone
+received the original, by this phone's own clock. A change that fails either
+check is ignored. So nobody can rewrite someone else's message, and a sender
+can't backdate a change to slip past the window. One function in
+`pigeon-core`, `check_message_change`, makes this decision for the app, the
+terminal client, and any app that embeds Pigeon.
+
+**What the relay does with them.** A relay normally stores a message and sends
+the recipient's phone a push. Edits, deletes, and read receipts are marked
+*quiet*: the relay stores them but sends no push, so none of them lights up a
+phone. Typing is marked *live*: the relay passes it to the recipient's open
+connection and stores nothing. If the recipient is offline, the typing
+indicator is lost, which is the point. None of the four makes a notification.
+
+---
+
+## Step 6. Link previews built by the sender
+
+A link in a chat shows a card with the page's title, site, and description.
+Something has to load the page to build that card. If the receiving phone
+loaded it, the site would learn who got the link and when, and anyone who sent
+you a link to their own server would learn your IP address.
+
+So the sender's phone builds the preview when you send, and it travels inside
+the encrypted message
+([ADR 0013](adr/0013-the-sender-builds-link-previews.md)). The person you
+message never loads the link. Your phone loads only the page's HTML, with no
+cookies, and gives up after 8 seconds, 512 KiB, or 3 redirects. It never builds
+a preview for an IP address, a local name such as `printer.local`, or a Pigeon
+contact or invite link.
+
+The sender chooses what the card says, so the card always shows the link's
+real host. A host with lookalike characters is shown in its `xn--` form, and
+Pigeon asks before it opens one. You can remove a preview before you send, or
+turn previews off under **Menu**, **Privacy**, **Link Previews**. With
+previews off, no site sees your phone when you send a link.
+
+---
+
+## Step 7. Blocking someone
+
+Blocking someone refuses their messages, message requests, and attempts to
+open a chat with you, and deletes your 1:1 chat with them. It also reaches into
+groups ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)):
+
+- **They can't add you to a group.** If the admin who added you is someone you
+  blocked, your phone throws the group's Welcome away and never joins. Their
+  phone still lists you as added, but you hold no keys and read nothing.
+- **Their messages in a group you share are collapsed.** Every member must
+  process every group message to stay in step with the group, so their
+  messages still arrive. Pigeon shows each one as "Message from a blocked
+  person" until you tap **Show**. They raise no alert, don't count as unread,
+  and are left out of the chat list, reply quotes, search, reaction counts,
+  and the chat's Photos. Unblocking shows them again.
+
+Blocking is private. Nothing tells the person you blocked.
 
 Continue with [delivery, notifications, attacker limits, and references](DELIVERY_AND_PRIVACY.md).
 

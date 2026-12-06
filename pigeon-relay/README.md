@@ -2,7 +2,8 @@
 
 `pigeon-relay` is Pigeon's internet path: a zero-knowledge, federated
 ciphertext relay. One deployment hosts pairwise mailboxes, authenticated opaque
-group mailboxes, and the signed MLS commit coordinator for groups.
+group mailboxes, the signed MLS commit coordinator for groups, and encrypted
+attachment blobs.
 
 The relay stores and forwards opaque ciphertext addressed by a digest of the
 recipient's public key. It cannot read messages. It holds no message keys, only
@@ -49,7 +50,8 @@ backpressure, not only the first channel-full.
 
 The relay also commits group registrations, opaque group entries, capability
 cursors and tombstones, coordinator receipt chains, opaque invite envelopes,
-and group Welcome drops (`welcome_drops.sqlite3`) to SQLite under
+group Welcome drops (`welcome_drops.sqlite3`), and attachment blobs
+(`blobs.sqlite3`) to SQLite under
 `PIGEON_RELAY_STATE_DIR` before it acknowledges them. Mount that directory on
 persistent storage, and back it up together with the coordinator seed. Clients
 authenticate the coordinator's ML-DSA-65 public key. Startup fails if the
@@ -95,7 +97,9 @@ The push gateway runs on the official deployment only. An APNs push to the
 Pigeon bundle ID must be signed with the app's `.p8` key, so push cannot be
 federated, and the official relay is the only one that sets the
 `PIGEON_APNS_*` variables. Without them, the relay refuses `register_push` and never pushes. With them, it sends a
-content-free wake-up alert on each deposit. The gateway keeps device tokens in
+content-free wake-up alert for each ordinary deposit, at most once every
+`PIGEON_APNS_MIN_INTERVAL_SECS` for each mailbox or group reader. A `quiet` or
+`live` publish never pushes. The gateway keeps device tokens in
 memory only, and the push payload carries no sender, content, or count.
 [SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
 exposes.
@@ -110,6 +114,8 @@ from, and a sender deposits only on the recipient's relays. See
 
 Pairwise and invite traffic uses the WebSocket at `GET /ws`. Group messaging and
 coordination use `GET /group/ws`. Both protocols use bounded JSON frames.
+Attachment blobs use `GET /blob/ws`, with JSON control frames and binary blob
+frames, and share the same connection and per-IP limits.
 Connections share a global capacity limit. A connection that stays open must
 authenticate within 60 seconds. The relay sees addresses, group coordination
 IDs, capability IDs, cursors, sizes, timing, and client IPs. Message and MLS
@@ -260,8 +266,8 @@ that stays offline longer than that never receives the dissolution commit. It
 sees only a relay that no longer recognizes the group.
 
 On the official deployment, the relay wakes group readers that have a
-registered push token for new mailbox entries, new coordinator receipts, and
-dissolution.
+registered push token for new group entries other than `quiet` appends, new
+coordinator receipts, and dissolution.
 
 ### Quiet appends and signals (protocol 10)
 

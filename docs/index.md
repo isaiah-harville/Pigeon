@@ -10,7 +10,7 @@ The project is pre-release and not independently audited.
 ## Where to start
 
 - [How Pigeon works](HOW_IT_WORKS.md) to learn how keys, trust, chats, groups,
-  and transports keep messages private.
+  attachments, edits, link previews, and transports keep messages private.
 - [Security model](SECURITY_MODEL.md) for the threat model and audit blockers.
 - [Terminal client](terminal-client.md) to install and use `pigeon`, the
   command-line client for any machine.

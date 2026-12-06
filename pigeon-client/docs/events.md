@@ -52,18 +52,18 @@ string. Use it only for deduplication and `ack`.
 | `MessageEdited { from, edit_id, message_id, text }` | `.messageEdited` | A contact replaced the text of their message `message_id`. Apply it only after the [check](#edits-and-deletes). |
 | `MessageDeleted { from, deletion_id, message_id }` | `.messageDeleted` | A contact deleted their message `message_id` for everyone. Apply it only after the check. |
 | `Read { by, receipt_id, message_ids }` | `.read` | A contact displayed these messages you sent them. |
-| `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one, and never record it as history. |
+| `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one. Acknowledge it like any event, but never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
+| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. The Swift SDK does not list attachments yet. |
 | `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
 | `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
 | `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
-| `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. |
+| `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. Acknowledge it without recording it. |
 | `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
 | `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
 | `GroupSecurityWarning { group_id, code, evidence }` | `.groupSecurityWarning` | The core refused coordinator evidence for the group. Code 1 is a coordinator fork, and code 2 is a rejected coordinator entry. Show it prominently. |
-| `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, or a shared relay from a contact, as one line of text. |
+| `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, a shared relay, or a contact's relay change, as one line of text. |
 | `DirectoryKeyChanged { directory, account, previous, current }` | `.directoryKeyChanged` | Your key directory now maps an account to a different identity. See [trust levels](trust.md#when-a-directory-changes-a-key). |
 
 `from`, `to`, `by`, `previous`, and `current` in the 1:1 events are each a
@@ -76,7 +76,8 @@ user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it
 
 A blocked member's `GroupMessage` and `GroupActivity` events still arrive,
 because every member must process a group's messages to stay in it. Check
-`Client::is_blocked(from)` when you show one, and collapse it behind "Message
+`Client::is_blocked(from)` (Swift: look for `from` in `blocked()`) when you
+show one, and collapse it behind "Message
 from a blocked person" with a way to reveal it. Check again each time you show
 it, so unblocking reveals it
 ([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
@@ -94,17 +95,31 @@ recorded ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)):
   that looks like a member id is only text.
 - Only the original's sender may change it: edits for 15 minutes and deletes
   for 24 hours, counted on your clock from when your app recorded the
-  original.
+  original. For your own message, the original's sender is your member id and
+  the time is when you sent it.
+- A deleted message can't be edited or deleted again, and an edit to empty
+  text is refused unless the message has attachments. Pass `deleted`,
+  `has_attachments`, and whether the new text is empty, so the check can
+  apply these rules.
 - Ignore a change the check refuses, and one whose original you do not hold.
 - Keep at most 20 earlier versions of an edited message. A deleted message
   shows "This message was deleted" and keeps no text, versions, attachments,
   or reactions.
 
 Use the same check before you offer Edit or Delete for Everyone on your own
-messages. Send them with `edit_text`, `delete_for_everyone`,
-`edit_group_text`, and `delete_group_message_for_everyone`; send read receipts
-with `mark_read` and `mark_group_read` and typing with `set_typing` and
-`set_group_typing`. None of these events should raise a notification.
+messages. Send them with `edit_text` and `delete_for_everyone`, which return
+the edit's or the deletion's id, or with `edit_group_text` and
+`delete_group_message_for_everyone`. Send read receipts with `mark_read`,
+which takes message ids, or `mark_group_read`, which takes each message's
+sender and id, and typing with `set_typing` and `set_group_typing`. Typing is
+sent only on a relay connection open at that moment, and only to a relay that
+speaks the newer protocols. Otherwise it is dropped. None of these events
+owes a delivery receipt, and none should raise a notification.
+
+In Swift, `checkMessageChange(change:original:changer:nowMs:)` returns a
+`MessageChangeVerdict`: `.allowed`, `.notOriginalSender`, `.windowClosed`,
+`.alreadyDeleted`, or `.emptyText`. `messageChangeLimits()` returns the
+windows and the version limit.
 
 ## Link previews
 

@@ -81,6 +81,18 @@ records a `.delivered` event.
 If your app has user accounts, add contacts from your own key directory
 instead. See [trust levels](trust.md).
 
+## What the Swift SDK does not have yet
+
+The SDK sends and reports edits, deletes for everyone, read receipts, and
+typing, as the [event contract](events.md#edits-and-deletes) describes. Its
+1:1 methods take a member id where Rust takes a `Contact`. It does not yet
+have these parts of `pigeon-client`:
+
+- Attachments. `sendText` and `sendGroupText` send text only, and the
+  `.message` and `.groupMessage` events leave out received attachments.
+- Group reactions. Rust has `send_group_reaction`.
+- `isBlocked`. Look for the member id in `blocked()` instead.
+
 ## Errors
 
 Every throwing call throws `MessagingError`:
