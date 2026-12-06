@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [2.3.4] - 2026-12-06 (beta)
+
+Pigeon gets the everyday tools of a messaging app: photos, videos, and files
+with a Photos viewer, link previews built on the sender's phone, read receipts,
+typing indicators, edits within 15 minutes, delete for everyone within 24
+hours, reactions in groups, mute, blocking that reaches into groups, pinning,
+archiving, and search. Everything stays end-to-end encrypted, and the relay
+still holds no message keys. Use relay 0.8.0.
+
 ### For relay operators
 
 - Deploy relay image `v0.8.0` with app 2.3.3, the terminal client 0.4.0, and `pigeon-client` 0.5.1. Budget disk for the blob storage that 0.7.0 added, described below. Relay 0.8.0 needs no other configuration.
@@ -53,6 +62,13 @@
 - `pigeon-client` hosts and the app use less CPU idle and while groups form. A snapshot is kept until the core commits a new checkpoint generation, so reconcile ticks no longer hash every group policy or re-verify invite signatures. A commit no longer exports unchanged OpenMLS entries again, and `pigeon-client` no longer unseals the previous checkpoint to check its generation. In release builds, fifteen idle peers in a group use 40 ms of CPU a minute instead of 180 ms, and a fourteen-member group forms with 1.13 s of CPU instead of 1.72 s (median of 5 runs each, `scripts/measure-client-cpu.sh`). `pigeon-core` 0.3.1.
 - An idle `pigeon-client` host or app uses less CPU. Each snapshot used to verify every group member's ML-DSA-65 key binding again; the core now verifies a stored group policy once per process and reuses it until the policy's bytes change. A snapshot of a 14-member group takes 0.29 ms instead of 0.95 ms in release builds. `pigeon-core` 0.2.6.
 - The iOS build has no compiler, protoc, or tool warnings. The notification service extension hands iOS its alert exactly once under a lock instead of capturing itself across a task, and `group.proto` no longer imports `identity.proto` it does not use. The Xcode scheme builds the XCFramework from a clean environment, so `cargo`, `xcrun`, and `xcodebuild` no longer warn about Xcode's build settings. App 2.0.1, `pigeon-core` 0.2.5.
+
+### Beta status
+
+- Checked in the iOS Simulator against the production relay and the terminal client, and by 512 app tests and the end-to-end suite. Not yet checked on physical iPhones: QR scanning, locked-device delivery, the share sheet, the camera, BLE, and the notification extension's memory.
+- Pigeon has not received an independent security audit. This beta is not a production-secure release.
+
+**Relay:** 0.8.0 · **Terminal client:** `pigeon-cli` 0.4.0 · **Embedding SDK:** `pigeon-client` 0.5.1 and `PigeonClientSDK` 0.5.1, not yet published.
 
 ## [2.0.0] - 2026-12-05 (beta)
 
