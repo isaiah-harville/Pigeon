@@ -159,7 +159,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-pub(super) fn is_blocked(candidate: &proto::ClientCheckpoint, member: MemberId) -> bool {
+pub(in crate::client::transaction) fn is_blocked(
+    candidate: &proto::ClientCheckpoint,
+    member: MemberId,
+) -> bool {
     candidate
         .blocked_pairwise_members
         .iter()

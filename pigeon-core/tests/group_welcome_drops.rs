@@ -5,18 +5,11 @@
 mod common;
 
 use common::fixtures::{CreatedGroup, create_group_with_members, group_text};
+use common::invite::{InviteJoin, NOW, invite_join, invite_reply};
 use common::welcome::{deposit_welcome, join_from_notice, pending_drops};
-use common::{
-    COORDINATOR, TestClient, TestIdentity, coordinator_candidate, created_group_id, event,
-    outbound, snapshot,
-};
+use common::{COORDINATOR, TestClient, TestIdentity, created_group_id, event, outbound, snapshot};
 use pigeon_core::{ClientCommand, Error, MemoryStateStore, wire_proto};
 use prost::Message;
-
-use wire_proto::client_command::Body;
-
-const NOW: i64 = 1_700_000_000_000;
-const EXPIRY: i64 = NOW + 7 * 24 * 60 * 60 * 1000;
 
 fn created() -> CreatedGroup<MemoryStateStore> {
     create_group_with_members(
@@ -200,113 +193,17 @@ fn an_expired_drop_ends_the_fetch_without_a_join() {
     assert!(snapshot(&bob).groups.is_empty());
 }
 
-fn execute(client: &mut TestClient, id: &str, body: Body) -> wire_proto::ClientOutput {
-    let wire = wire_proto::ClientCommand {
-        version: pigeon_core::PROTOCOL_VERSION,
-        command_id: id.to_owned(),
-        body: Some(body),
-    }
-    .encode_to_vec();
-    wire_proto::ClientOutput::decode(
-        client
-            .execute(ClientCommand::decode(&wire).unwrap())
-            .unwrap()
-            .encode()
-            .as_slice(),
-    )
-    .unwrap()
-}
-
-fn invite_envelope(
-    admin: &mut TestClient,
-    id: &str,
-    item: &wire_proto::OutboundItem,
-) -> wire_proto::ClientOutput {
-    execute(
-        admin,
-        id,
-        Body::ApplyGroupInviteInboxEnvelope(wire_proto::ApplyGroupInviteInboxEnvelope {
-            inbox_address: item.destination.clone(),
-            ciphertext: item.payload.clone(),
-            now_ms: NOW,
-        }),
-    )
-}
-
-fn invite_reply(
-    joiner: &mut TestClient,
-    id: &str,
-    item: &wire_proto::OutboundItem,
-) -> wire_proto::ClientOutput {
-    execute(
-        joiner,
-        id,
-        Body::ApplyGroupInviteReply(wire_proto::ApplyGroupInviteReply {
-            reply_address: item.destination.clone(),
-            ciphertext: item.payload.clone(),
-            now_ms: NOW,
-        }),
-    )
-}
-
 #[test]
 fn an_invite_joiner_who_is_not_a_contact_joins_from_the_drop() {
-    let mut admin = TestClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
-    execute(
-        &mut admin,
-        "create",
-        Body::CreateGroup(wire_proto::CreateGroup {
-            name: "Open Event".to_owned(),
-            member_identities: vec![],
-            relay_url: "https://relay.example/group".to_owned(),
-            mesh_enabled: false,
-            coordinator_public_key: TestIdentity::new(COORDINATOR).root_public().to_vec(),
-        }),
-    );
-    let group = snapshot(&admin).groups.remove(0);
-    execute(
-        &mut admin,
-        "invite",
-        Body::CreateGroupInvite(wire_proto::CreateGroupInvite {
-            group_id: group.group_id.clone(),
-            mode: wire_proto::GroupInviteMode::Public as i32,
-            expires_at_ms: EXPIRY,
-            now_ms: NOW,
-        }),
-    );
-    let ticket = snapshot(&admin).group_invites[0].ticket.clone();
-    let mut carol = TestClient::new(MemoryStateStore::default(), TestIdentity::new(3)).unwrap();
-    let started = execute(
-        &mut carol,
-        "start",
-        Body::StartGroupInviteJoin(wire_proto::StartGroupInviteJoin {
-            ticket,
-            now_ms: NOW,
-        }),
-    );
-    let approved = invite_envelope(&mut admin, "request", &started.outbound[0]);
-    let material = invite_reply(&mut carol, "approval", &approved.outbound[0]);
-    let staged = invite_envelope(&mut admin, "material", &material.outbound[0]);
-    let submission =
-        wire_proto::GroupCoordinatorSubmission::decode(staged.outbound[0].payload.as_slice())
-            .unwrap();
-    let coordination_id: [u8; 32] = group.coordination_id.clone().try_into().unwrap();
-    admin
-        .execute(
-            ClientCommand::apply_group_coordinator_candidate(
-                "landed",
-                coordinator_candidate(&submission, 1, [0; 32], coordination_id),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-
-    let (welcome, released) = deposit_welcome(&mut admin, "deposit");
-    let notice = released
-        .iter()
-        .find(|item| item.kind == wire_proto::OutboundKind::GroupInviteReply as i32)
-        .expect("the notice goes to the joiner's reply inbox");
-    assert_eq!(notice.destination, approved.outbound[0].destination);
+    let InviteJoin {
+        mut admin,
+        joiner: mut carol,
+        group,
+        reply_address,
+        welcome,
+        notice,
+    } = invite_join(1, 3);
+    assert_eq!(notice.destination, reply_address);
     let dashes: Vec<_> = notice
         .item_id
         .match_indices('-')
@@ -317,7 +214,7 @@ fn an_invite_joiner_who_is_not_a_contact_joins_from_the_drop() {
         (36, vec![8, 13, 18, 23]),
         "invite relays take UUID request ids"
     );
-    let fetch = invite_reply(&mut carol, "notice", notice);
+    let fetch = invite_reply(&mut carol, "notice", &notice, NOW);
     assert_eq!(fetch.outbound.len(), 1);
     assert_eq!(
         fetch.outbound[0].kind,

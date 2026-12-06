@@ -5,6 +5,7 @@ mod contacts;
 mod inbound;
 mod outbound;
 
+pub(super) use contacts::is_blocked;
 pub(super) use inbound::{AppliedPairwise, is_addressed_group_control};
 pub(super) use outbound::is_contact;
 

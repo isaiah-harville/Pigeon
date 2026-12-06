@@ -4,6 +4,7 @@ pub mod attachment;
 pub mod chat;
 pub mod fixtures;
 pub mod flock;
+pub mod invite;
 pub mod welcome;
 
 use std::sync::{Arc, Mutex};
