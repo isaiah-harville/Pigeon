@@ -54,7 +54,7 @@ extension SessionManager {
     let entries = groupConversations[groupID]?.messages ?? []
     let messages = entries.compactMap { entry -> PigeonGroupReadMessage? in
       guard !entry.mine, case .message = entry.content, let sender = entry.senderIdentity,
-        readThrough.map({ entry.date > $0 }) ?? true
+        !isFromBlockedMember(entry), readThrough.map({ entry.date > $0 }) ?? true
       else { return nil }
       return PigeonGroupReadMessage(originalSenderIdentity: sender, messageID: entry.id)
     }

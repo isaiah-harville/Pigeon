@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Quiet and live group items (ADR 0012) on protocol 9 and 10 sessions.
+//! Quiet and live group items (ADR 0014) on protocol 9 and 10 sessions.
 
 use std::collections::HashMap;
 

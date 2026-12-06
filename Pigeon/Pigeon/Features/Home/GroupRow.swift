@@ -44,7 +44,7 @@ struct GroupRow: View {
     switch latest.content {
     case .message(let text, _):
       return (latest.mine ? "You: " : "")
-        + session.groupMessageText(latest, text: text.isEmpty ? latest.attachments.summary : text)
+        + session.groupMessageText(latest, text: latest.attachments.previewLine(text: text))
     case .deleted: return "You deleted this message"
     case .deletedForEveryone: return ChatMessage.deletedForEveryoneText
     case .status: return "Group membership updated"

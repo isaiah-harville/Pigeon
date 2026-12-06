@@ -14,7 +14,7 @@ pub enum RelayLink {
     },
 }
 
-/// What a transport does with one outbound item on one relay (ADR 0012).
+/// What a transport does with one outbound item on one relay (ADR 0014).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelayDelivery {
     /// Keep it until a connection opens.

@@ -509,9 +509,12 @@ later.
   member's messages in a group already shared still arrive, because every
   member must process them to stay in the group; apps collapse them
   ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)). The app does not
-  send typing in a group with a blocked member. When read receipts are on, opening
-  the group still sends a receipt for a blocked member's collapsed messages,
-  so that member can learn when you opened the chat.
+  send typing in a group with a blocked member. A read receipt leaves out a
+  blocked member's messages, in the app and in `pigeon-client`'s
+  `mark_group_read`. The receipt is still an MLS message to the whole group,
+  so a blocked member running a modified client can see when you read other
+  members' messages; stock clients show each member only receipts for their
+  own messages.
 - The creation commit adds the largest batch whose commit, Welcome drop, and
   other effects fit the 16 MiB pending-effect budget. A 128-member group fits
   in one commit.

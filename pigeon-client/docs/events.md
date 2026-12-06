@@ -111,7 +111,7 @@ messages. Send them with `edit_text` and `delete_for_everyone`, which return
 the edit's or the deletion's id, or with `edit_group_text` and
 `delete_group_message_for_everyone`. Send read receipts with `mark_read`,
 which takes message ids, or `mark_group_read`, which takes each message's
-sender and id, and typing with `set_typing` and `set_group_typing`. Typing is
+sender and id and leaves out messages from a blocked member, and typing with `set_typing` and `set_group_typing`. Typing is
 sent only on a relay connection open at that moment, and only to a relay that
 speaks the newer protocols. Otherwise it is dropped. None of these events
 owes a delivery receipt, and none should raise a notification.
