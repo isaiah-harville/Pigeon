@@ -263,6 +263,16 @@ impl GroupEngine {
         storage: &mut TransactionalOpenMlsStorage,
         welcome: &[u8],
     ) -> Result<Self, Error> {
+        Self::join_welcome_from(identity, storage, welcome).map(|(engine, _)| engine)
+    }
+
+    /// Joins from `welcome` and returns the member whose commit added this
+    /// client, so the caller can refuse a join it should not keep.
+    pub(crate) fn join_welcome_from<I: SecureIdentity>(
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        welcome: &[u8],
+    ) -> Result<(Self, MemberId), Error> {
         if welcome.len() > MAX_MLS_OBJECT_BYTES {
             return Err(Error::ResourceLimit("MLS Welcome bytes"));
         }
@@ -278,6 +288,12 @@ impl GroupEngine {
         let staged =
             StagedWelcome::new_from_welcome(storage.provider(), &join_config, welcome, None)
                 .map_err(|_| Error::Mls("stage Welcome"))?;
+        let adder = MemberId::from_credential(
+            staged
+                .welcome_sender()
+                .map_err(|_| Error::Mls("Welcome sender"))?
+                .credential(),
+        )?;
         let group = staged
             .into_group(storage.provider())
             .map_err(|_| Error::Mls("join Welcome"))?;
@@ -287,12 +303,15 @@ impl GroupEngine {
         if group.group_id().as_slice() != policy.group_id().as_bytes() {
             return Err(Error::InvalidSignature);
         }
-        Ok(Self {
-            group_id: policy.group_id(),
-            policy,
-            epoch: group.epoch().as_u64(),
-            pending: None,
-        })
+        Ok((
+            Self {
+                group_id: policy.group_id(),
+                policy,
+                epoch: group.epoch().as_u64(),
+                pending: None,
+            },
+            adder,
+        ))
     }
 
     /// Stages one commit that adds every member in `materials`, with one

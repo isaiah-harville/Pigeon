@@ -23,8 +23,9 @@ struct GroupMessageBubble: View {
         bubble
         if !entry.mine { Spacer(minLength: 48) }
       }
-      if !entry.reactions.isEmpty {
-        GroupReactionsRow(reactions: entry.reactions)
+      let reactions = session.reactionsFromUnblockedMembers(entry.reactions)
+      if !reactions.isEmpty {
+        GroupReactionsRow(reactions: reactions)
       }
       if entry.mine, let delivery = entry.delivery {
         Text(Self.deliveryLabel(delivery))

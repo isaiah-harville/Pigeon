@@ -21,3 +21,4 @@ Earlier decisions live in
 | [0012](0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md) | Muting a chat is local, and the locked alert stays generic | Accepted |
 | [0013](0013-the-sender-builds-link-previews.md) | The sender builds link previews | Accepted |
 | [0014](0014-message-changes-and-presence-ride-in-mls.md) | Edits, deletes, read receipts, and typing ride in MLS | Accepted |
+| [0015](0015-blocking-reaches-into-groups.md) | Blocking reaches into groups | Accepted |

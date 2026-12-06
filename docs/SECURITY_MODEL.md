@@ -503,6 +503,12 @@ later.
 - The new member fetches the drop by locator before it is a member. It joins
   only if the bytes hash to the value in the notice. A relay that changes or
   swaps the Welcome can only stop the join.
+- A member refuses a Welcome whose sender, the admin whose commit added it, is
+  on its block list. It consumes the fetch, joins nothing, raises no event, and
+  ends a join by invite link that the Welcome answers as rejected. A blocked
+  member's messages in a group already shared still arrive, because every
+  member must process them to stay in the group; apps collapse them
+  ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)).
 - The creation commit adds the largest batch whose commit, Welcome drop, and
   other effects fit the 16 MiB pending-effect budget. A 128-member group fits
   in one commit.

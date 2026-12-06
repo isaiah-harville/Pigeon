@@ -13,7 +13,8 @@ extension SessionManager {
 
   /// Blocks a group member whether or not they are a contact. As with
   /// `blockContact`, any chat with them is forgotten and the core refuses
-  /// their later KeyPackages. Their messages in shared groups still arrive.
+  /// their later KeyPackages. Their messages in shared groups still arrive,
+  /// collapsed (`SessionManager+BlockedGroupMembers`).
   func blockGroupMember(rootIdentity: Data) {
     guard rootIdentity != myID, let id = memberID(forRoot: rootIdentity) else { return }
     blockMember(id: id, displayName: groupMemberName(rootIdentity))

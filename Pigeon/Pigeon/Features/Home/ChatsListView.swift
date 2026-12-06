@@ -306,7 +306,8 @@ struct GroupRow: View {
   private var preview: String {
     guard let latest else { return "MLS encrypted · \(group.memberIdentities.count) members" }
     switch latest.content {
-    case .message(let text, _): return (latest.mine ? "You: " : "") + text
+    case .message(let text, _):
+      return (latest.mine ? "You: " : "") + session.groupMessageText(latest, text: text)
     case .deleted: return "You deleted this message"
     case .status: return "Group membership updated"
     case .securityWarning: return "Security warning"

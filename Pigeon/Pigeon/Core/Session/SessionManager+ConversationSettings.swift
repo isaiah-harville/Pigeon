@@ -66,7 +66,7 @@ extension SessionManager {
 
   func announceGroupMessage(_ entryID: String, in groupID: Data) {
     guard let entry = groupConversations[groupID]?.messages.first(where: { $0.id == entryID }),
-      case .message(let text, _) = entry.content
+      case .message(let text, _) = entry.content, !isFromBlockedMember(entry)
     else { return }
     let name = groups.first { $0.groupID == groupID }?.name ?? "Group"
     let sender = entry.senderIdentity.map(groupMemberName) ?? "Someone"
@@ -84,7 +84,9 @@ extension SessionManager {
       return conversationStore.messages(for: id).filter { !$0.mine && !$0.system }.map(\.date)
     case .group(let id):
       return (groupConversations[id]?.messages ?? []).compactMap { entry in
-        guard !entry.mine, case .message = entry.content else { return nil }
+        guard !entry.mine, case .message = entry.content, !isFromBlockedMember(entry) else {
+          return nil
+        }
         return entry.date
       }
     }

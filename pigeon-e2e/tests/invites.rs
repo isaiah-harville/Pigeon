@@ -310,3 +310,50 @@ fn a_stranger_who_joined_by_link_leaves_through_the_group() {
     assert_eq!(state.members, vec![owner.member_id()]);
     assert!(!group::state(&stranger, &group).expect("its group").leaving);
 }
+
+/// A blocked admin's Welcome is refused (ADR 0015): Bob asks to join
+/// Mallory's group, blocks her, and her approval never makes him a member.
+#[test]
+#[ignore = "needs a built relay and uv; run scripts/e2e.sh"]
+fn a_welcome_from_an_admin_bob_blocked_is_refused() {
+    let world = World::start();
+    let mut mallory = world.peer("Mallory");
+    let mut bob = world.peer("Bob");
+    mallory.add(&bob.card(), true);
+    bob.add(&mallory.card(), true);
+    mallory.go_online();
+    bob.go_online();
+    let group = solo_group(&world, &mut mallory);
+    let link = invite(&mallory, &group, InviteMode::Private);
+    join(&bob, &link);
+    let requests = pending_requests(&mallory, &link, 1);
+
+    bob.block("Mallory");
+    mallory
+        .client()
+        .decide_request(&link, &requests[0].1, true)
+        .expect("approve Bob");
+    mallory.kick();
+
+    let bob_id = bob.member_id();
+    group::settled(&[&mallory], &group, "Mallory's commit adds Bob", |state| {
+        state.members.contains(&bob_id)
+    });
+    bob.wait_until("Bob refuses the Welcome", |client| {
+        client
+            .joins()
+            .unwrap()
+            .iter()
+            .any(|join| join.link == link && join.progress == InviteProgress::Declined)
+    });
+    assert!(
+        bob.client().groups().unwrap().is_empty(),
+        "Bob did not join"
+    );
+    assert!(
+        !bob.recorded()
+            .iter()
+            .any(|event| matches!(event.body, EventBody::GroupCreated { .. })),
+        "no event for the refused Welcome"
+    );
+}

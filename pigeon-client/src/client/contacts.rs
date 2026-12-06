@@ -25,6 +25,18 @@ impl Client {
         &self.directory.blocked
     }
 
+    /// Whether the member with this hex member id is blocked. A blocked
+    /// member's group texts and reactions still arrive, with their id in
+    /// `from`; a host collapses them behind "Message from a blocked person"
+    /// and checks again when it shows them, so unblocking reveals them
+    /// (ADR 0015).
+    pub fn is_blocked(&self, member_id: &str) -> bool {
+        self.directory
+            .blocked
+            .iter()
+            .any(|blocked| blocked.member_id == member_id)
+    }
+
     /// Accepts an incoming message request and tells the requester. Returns
     /// the acceptance's id, for a host that records it.
     pub fn accept_request(&mut self, contact: &Contact) -> Result<String, ClientError> {

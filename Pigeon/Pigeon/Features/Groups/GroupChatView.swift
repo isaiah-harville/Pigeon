@@ -11,6 +11,7 @@ struct GroupChatView: View {
   @State private var isAtBottom = true
   @State private var replyTarget: GroupChatEntry?
   @State private var entryToDelete: GroupChatEntry?
+  @State private var revealedBlockedIDs: Set<String> = []
   @State private var linkPreview = LinkPreviewDraft.live()
   @FocusState private var composerFocused: Bool
 
@@ -95,6 +96,9 @@ extension GroupChatView {
   @ViewBuilder
   private func entryView(_ entry: GroupChatEntry) -> some View {
     switch entry.content {
+    case .message where isCollapsed(entry):
+      BlockedGroupMessageBubble { revealedBlockedIDs.insert(entry.id) }
+
     case .message(let text, let replyToMessageID):
       GroupMessageBubble(
         entry: entry, text: text, replyToMessageID: replyToMessageID, groupID: groupID,
@@ -109,6 +113,10 @@ extension GroupChatView {
     case .securityWarning(let code, let evidenceID):
       securityWarning(code: code, evidenceID: evidenceID)
     }
+  }
+
+  private func isCollapsed(_ entry: GroupChatEntry) -> Bool {
+    session.isFromBlockedMember(entry) && !revealedBlockedIDs.contains(entry.id)
   }
 
   private func securityWarning(code: UInt32, evidenceID: Data) -> some View {
