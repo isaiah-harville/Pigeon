@@ -71,7 +71,7 @@ pub enum ClientFrame<'a> {
     },
 }
 
-/// A protocol 6 `publish` that is not an ordinary entry (ADR 0012).
+/// A protocol 6 `publish` that is not an ordinary entry (ADR 0014).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Delivery {
