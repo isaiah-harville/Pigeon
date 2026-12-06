@@ -60,9 +60,20 @@ struct MessageFooter: View {
 
 struct MessageStatusLabel: View {
   let status: DeliveryStatus
+  /// Set only when the chat shows read receipts.
+  let readAt: Date?
   let onResend: () -> Void
 
   var body: some View {
+    if let readAt, !status.needsAttention {
+      line("Read \(readAt.formatted(date: .omitted, time: .shortened))", icon: "eye")
+    } else {
+      deliveryLine
+    }
+  }
+
+  @ViewBuilder
+  private var deliveryLine: some View {
     switch status {
     case .sending: line("Sending…", icon: "clock")
     case .sent: line("Sent", icon: "checkmark")
@@ -161,6 +172,8 @@ struct MessageContextMenu: View {
   let onReact: (String) -> Void
   let onReply: () -> Void
   var onRetry: (() -> Void)?
+  var onEdit: (() -> Void)?
+  var onDeleteForEveryone: (() -> Void)?
   var onDelete: (() -> Void)?
 
   var body: some View {
@@ -179,12 +192,22 @@ struct MessageContextMenu: View {
     } label: {
       Label("Reply", systemImage: "arrowshape.turn.up.left")
     }
+    if let onEdit {
+      Button(action: onEdit) {
+        Label("Edit", systemImage: "pencil")
+      }
+    }
     MessageCopyButton(text: message.text)
     MessageLinkMenu(text: message.text)
     Menu {
       MessageDetailMenu(message: message)
     } label: {
       Label("Details", systemImage: "info.circle")
+    }
+    if let onDeleteForEveryone {
+      Button(role: .destructive, action: onDeleteForEveryone) {
+        Label("Delete for Everyone", systemImage: "trash.slash")
+      }
     }
     if let onDelete {
       Button(role: .destructive, action: onDelete) {

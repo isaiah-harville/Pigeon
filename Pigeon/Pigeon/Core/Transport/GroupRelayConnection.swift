@@ -29,6 +29,14 @@ struct GroupRelayAuthorizationState {
 struct GroupRelayEffect: Equatable {
   let id: String
   let action: PigeonCoreRelayAction
+  var delivery: PigeonCoreOutboundDelivery = .unspecified
+
+  /// A live item (typing): sent at most once, as a `signal` on a protocol 10
+  /// session, or retired unsent.
+  var isLive: Bool {
+    guard delivery == .live, case .append = action else { return false }
+    return true
+  }
 }
 
 /// What the relay lets an authenticated session do.
@@ -68,6 +76,13 @@ final class GroupRelayConnection {
   var needsMessageFetch = false
   var needsCoordinatorFetch = false
   var authorization: GroupRelayAuthorizationState
+  /// The relay negotiated group relay protocol 10.
+  var quietAndLive = false
+  /// Live items sent or retired, so a later reconcile never queues them again.
+  var spentLive: Set<String> = []
+  /// Live items done with, sent or not, that the core has not yet taken as
+  /// delivered.
+  var liveToAcknowledge: [GroupRelayEffect] = []
 
   convenience init(group: PigeonGroupState) {
     self.init(group: group, confirmsAuthorization: true)
@@ -111,12 +126,36 @@ final class GroupRelayConnection {
     }
   }
 
+  /// Moves every queued live item to `liveToAcknowledge`, unsent, so none
+  /// waits for a later session and arrives stale.
+  func retireLive() {
+    var kept: [GroupRelayOperation] = []
+    for operation in queue {
+      if case .effect(let effect) = operation, effect.isLive {
+        finishLive(effect)
+      } else {
+        kept.append(operation)
+      }
+    }
+    queue = kept
+  }
+
+  func finishLive(_ effect: GroupRelayEffect) {
+    spentLive.insert(effect.id)
+    liveToAcknowledge.append(effect)
+  }
+
   /// The next request to send, if any. A catch-up session sends coordinator
   /// fetches only; queued effects wait for the current capability's session.
+  /// Live items go only on a protocol 10 session with full access.
   func takeNext() -> GroupRelayOperation? {
+    if !quietAndLive || access == .catchUp { retireLive() }
     guard access == .catchUp else {
       scheduleFetchesIfNeeded()
-      return queue.isEmpty ? nil : queue.removeFirst()
+      guard !queue.isEmpty else { return nil }
+      let operation = queue.removeFirst()
+      if case .effect(let effect) = operation, effect.isLive { spentLive.insert(effect.id) }
+      return operation
     }
     if !fetchedAfterConnect {
       fetchedAfterConnect = true
@@ -147,6 +186,23 @@ final class GroupRelayConnection {
     guard authorization.needsConfirmation else { return true }
     guard confirmation() else { return false }
     authorization.markConfirmed()
+    return true
+  }
+
+  /// Drops queued effects the core no longer holds.
+  func keepEffects(in ids: Set<String>) {
+    queue.removeAll { operation in
+      if case .effect(let effect) = operation { return !ids.contains(effect.id) }
+      return false
+    }
+    spentLive.formIntersection(ids)
+  }
+
+  /// Queues an effect this connection does not hold and has not sent or
+  /// retired as a live item, and says whether it did.
+  func enqueue(_ effect: GroupRelayEffect) -> Bool {
+    guard !containsEffect(id: effect.id), !spentLive.contains(effect.id) else { return false }
+    queue.append(.effect(effect))
     return true
   }
 

@@ -13,6 +13,9 @@ struct ChatView: View {
   @State private var showRename = false
   @State private var newName = ""
   @State private var replyTarget: ChatMessage?
+  @State private var editTarget: ChatMessage?
+  @State private var messageToDeleteForEveryone: ChatMessage?
+  @State private var expandedEdits: Set<UUID> = []
   @State private var isAtBottom = true
   @State private var linkPreview = LinkPreviewDraft.live()
   @FocusState private var composerFocused: Bool
@@ -37,6 +40,18 @@ struct ChatView: View {
           get: { messageToDelete != nil }, set: { if !$0 { messageToDelete = nil } })
       ) {
         if let messageToDelete { session.deleteForMe(messageToDelete, in: contact) }
+      }
+      .deleteForEveryoneConfirmation(
+        isPresented: Binding(
+          get: { messageToDeleteForEveryone != nil },
+          set: { if !$0 { messageToDeleteForEveryone = nil } })
+      ) {
+        if let messageToDeleteForEveryone {
+          session.deleteForEveryone(messageToDeleteForEveryone, in: contact)
+        }
+      }
+      .onChange(of: draft) { _, text in
+        if editTarget == nil { session.draftChanged(text, in: .direct(contact.id)) }
       }
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
@@ -78,11 +93,9 @@ struct ChatView: View {
             }
             bubble(message, lastOutgoingID: lastOutgoingID).id(message.id)
           }
-          Color.clear
-            .frame(height: 1)
-            .id(Self.bottomAnchor)
-            .onAppear { isAtBottom = true }
-            .onDisappear { isAtBottom = false }
+          TimelineTail(
+            typing: !typers.isEmpty, typingNames: [], anchor: Self.bottomAnchor,
+            isAtBottom: $isAtBottom)
         }
         .padding()
       }
@@ -92,8 +105,14 @@ struct ChatView: View {
         withAnimation { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
       }
       .onAppear { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+      .onChange(of: typers.isEmpty) {
+        guard isAtBottom else { return }
+        withAnimation { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
+      }
     }
   }
+
+  private var typers: [Data] { session.typers(in: .direct(contact.id)) }
 
   private static func dayStarts(in messages: [ChatMessage]) -> Set<UUID> {
     var starts: Set<UUID> = []
@@ -114,11 +133,30 @@ struct ChatView: View {
       linkPreview: linkPreview,
       enabled: session.canSendMessage(to: contact),
       disabledMessage: contact.requestState == .outgoing
-        ? "You sent an introduction. You can send more after they accept." : nil
+        ? "You sent an introduction. You can send more after they accept." : nil,
+      editingText: editTarget?.text,
+      onCancelEdit: cancelEdit
     ) { text, reply, preview in
-      session.send(
-        text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
+      if let editTarget {
+        session.edit(editTarget, to: text, in: contact)
+        self.editTarget = nil
+      } else {
+        session.send(
+          text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
+      }
     }
+  }
+
+  private func beginEdit(_ message: ChatMessage) {
+    replyTarget = nil
+    editTarget = message
+    draft = message.text
+    composerFocused = true
+  }
+
+  private func cancelEdit() {
+    editTarget = nil
+    draft = ""
   }
 
 }
@@ -204,7 +242,16 @@ extension ChatView {
 
   @ViewBuilder
   private func bubble(_ message: ChatMessage, lastOutgoingID: UUID?) -> some View {
-    if message.system && message.event != .relayRecommendation {
+    if message.deletedForEveryone {
+      DeletedForEveryoneBubble(mine: message.mine)
+        .contextMenu {
+          Button(role: .destructive) {
+            messageToDelete = message
+          } label: {
+            Label("Delete for Me", systemImage: "trash")
+          }
+        }
+    } else if message.system && message.event != .relayRecommendation {
       ChatTimelineMarker(text: message.text, systemImage: ChatTimelineIcon.name(for: message.text))
     } else {
       messageBubble(message, showsStatus: showsStatus(message, lastOutgoingID: lastOutgoingID))
@@ -223,18 +270,33 @@ extension ChatView {
   @ViewBuilder
   private func messageBubble(_ message: ChatMessage, showsStatus: Bool) -> some View {
     VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
+      if let edits = message.edits, expandedEdits.contains(message.id) {
+        EarlierVersionsStack(versions: edits.earlierVersions, mine: message.mine)
+      }
       HStack(alignment: .bottom, spacing: 4) {
         if message.mine { Spacer(minLength: 48) }
         messageText(message)
         if !message.mine { Spacer(minLength: 48) }
       }
       MessageReactions(message: message)
-      MessageFooter(message: message)
+      HStack(spacing: 8) {
+        if message.isEdited { EditedLabel(expanded: editsExpanded(message.id)) }
+        MessageFooter(message: message)
+      }
       if let status = message.delivery, showsStatus {
-        MessageStatusLabel(status: status) { session.retryDelivery(to: contact) }
+        MessageStatusLabel(
+          status: status,
+          readAt: session.showsReadReceipts(.direct(contact.id)) ? message.readAt : nil
+        ) { session.retryDelivery(to: contact) }
       }
     }
     .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
+  }
+
+  private func editsExpanded(_ id: UUID) -> Binding<Bool> {
+    Binding(
+      get: { expandedEdits.contains(id) },
+      set: { if $0 { expandedEdits.insert(id) } else { expandedEdits.remove(id) } })
   }
 
   private func showsStatus(_ message: ChatMessage, lastOutgoingID: UUID?) -> Bool {
@@ -262,6 +324,9 @@ extension ChatView {
         onReply: { reply(to: message) },
         onRetry: message.mine && message.pending
           ? { session.retryDelivery(to: contact) } : nil,
+        onEdit: session.canEdit(message, in: contact) ? { beginEdit(message) } : nil,
+        onDeleteForEveryone: session.canDeleteForEveryone(message, in: contact)
+          ? { messageToDeleteForEveryone = message } : nil,
         onDelete: session.canDeleteForMe(message) ? { messageToDelete = message } : nil)
     }
   }

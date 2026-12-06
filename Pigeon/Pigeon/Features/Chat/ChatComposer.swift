@@ -9,11 +9,16 @@ struct ChatComposer: View {
 
   var enabled = true
   var disabledMessage: String?
+  /// The original text while the composer edits a sent message.
+  var editingText: String?
+  var onCancelEdit: () -> Void = {}
   let onSend: (String, ChatMessage?, PigeonLinkPreview?) -> Void
 
   var body: some View {
     VStack(spacing: 6) {
-      if let replyTarget {
+      if let editingText {
+        EditingComposerBanner(original: editingText, onCancel: onCancelEdit)
+      } else if let replyTarget {
         ReplyComposerPreview(message: replyTarget) {
           self.replyTarget = nil
         }
@@ -61,7 +66,7 @@ struct ChatComposer: View {
       replyTarget = nil
       linkPreview.reset()
     } label: {
-      Image(systemName: "paperplane.fill")
+      Image(systemName: editingText == nil ? "paperplane.fill" : "checkmark")
         .font(.system(size: 15, weight: .semibold))
         .foregroundStyle(.white)
         .frame(width: 38, height: 38)
@@ -71,7 +76,7 @@ struct ChatComposer: View {
     }
     .disabled(!canSend)
     .opacity(canSend ? 1 : 0.45)
-    .accessibilityLabel("Send message")
+    .accessibilityLabel(editingText == nil ? "Send message" : "Save edit")
   }
 }
 

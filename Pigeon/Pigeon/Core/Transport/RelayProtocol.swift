@@ -9,7 +9,7 @@ enum RelayError: Error {
 
 extension RelayTransport {
 
-  nonisolated static let minimumProtocolVersion = MailboxProtocol.version
+  nonisolated static let minimumProtocolVersion = MailboxProtocol.minimumVersion
   nonisolated static let maximumProtocolVersion = MailboxProtocol.version
 
   struct RelayInfo: Equatable, Sendable {
@@ -133,6 +133,9 @@ extension RelayTransport {
 
   enum InboundFrame: Equatable {
     case envelope(Envelope)
+    /// A live publish's ciphertext. The relay never stored it, so it has no id
+    /// and is never acknowledged.
+    case signal(Data)
     case published(requestID: String)
     case error(message: String, requestID: String?)
     case pushUnregistered
@@ -152,6 +155,11 @@ extension RelayTransport {
         let data = Data(base64Encoded: ciphertextB64)
       else { return .ignored }
       return .envelope(InboundFrame.Envelope(id: id, ciphertext: data))
+    case "signal":
+      guard let text = message["ciphertext"] as? String,
+        let data = Data(base64Encoded: text), !data.isEmpty
+      else { return .ignored }
+      return .signal(data)
     case "error":
       return .error(
         message: message["message"] as? String ?? "error",

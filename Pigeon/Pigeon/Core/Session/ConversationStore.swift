@@ -93,6 +93,7 @@ final class ConversationStore {
 
   func setReaction(_ emoji: String?, personal: Bool, messageID: UUID, contactID: Data) {
     mutate(messageID: messageID, contactID: contactID) { message in
+      guard !message.deletedForEveryone else { return }
       if personal {
         message.personalReaction = emoji
       } else {
@@ -101,7 +102,11 @@ final class ConversationStore {
     }
   }
 
-  private func mutate(messageID: UUID, contactID: Data, _ edit: (inout ChatMessage) -> Void) {
+  func message(_ messageID: UUID, contactID: Data) -> ChatMessage? {
+    conversations[contactID]?.first { $0.id == messageID }
+  }
+
+  func mutate(messageID: UUID, contactID: Data, _ edit: (inout ChatMessage) -> Void) {
     Self.apply(edit, to: &conversations, messageID: messageID, contactID: contactID)
     Self.apply(edit, to: &persistedConversations, messageID: messageID, contactID: contactID)
   }

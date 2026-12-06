@@ -2,7 +2,8 @@
 //  running. For each receiving relay: negotiate the mailbox protocol, prove
 //  ownership by signing the relay's challenge with the ML-DSA-65 root key
 //  (whose hash is the mailbox address), then for every envelope delivered:
-//  spool it durably, and only then ack it so the relay deletes its copy.
+//  spool it durably, and only then ack it so the relay deletes its copy. A
+//  `signal` is never stored on the relay, so it is neither spooled nor acked.
 //
 //  It never decrypts, never advances a ratchet, and never registers push
 //  tokens. Any failure simply leaves envelopes on the relay for the app.
@@ -37,15 +38,19 @@ nonisolated struct MailboxDrainer: Sendable {
     else { return 0 }
 
     try await send(MailboxProtocol.subscribeFrame(mailboxHex: config.mailboxHex), over: socket)
-    guard let challenge = try await receive(from: socket, until: deadline),
+    guard
+      let challenge = try await MailboxProtocol.handshakeFrame({
+        try await receive(from: socket, until: deadline)
+      }),
       let auth = try MailboxProtocol.answer(
         challenge: challenge, publicKey: signingKey.publicKey.rawRepresentation,
         sign: { try signingKey.signature(for: $0) })
     else { return 0 }
     try await send(auth, over: socket)
-    guard try await receive(from: socket, until: deadline)?["type"] as? String == "ok" else {
-      return 0
+    let result = try await MailboxProtocol.handshakeFrame {
+      try await receive(from: socket, until: deadline)
     }
+    guard result?["type"] as? String == "ok" else { return 0 }
 
     var spooled = 0
     while ContinuousClock.now < deadline {

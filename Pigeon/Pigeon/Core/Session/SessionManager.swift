@@ -69,6 +69,14 @@ final class SessionManager {
   var coreSnapshotGeneration: UInt64 = 0
   var meshedPairwiseOutboundIDs: Set<String> = []
   @ObservationIgnored var groupAcknowledgementFlushes: [Data: Task<Void, Never>] = [:]
+  var typingIndicators: [ConversationID: TypingIndicators] = [:]
+  @ObservationIgnored var typingIndicatorExpiries: [ConversationID: Task<Void, Never>] = [:]
+  @ObservationIgnored var typingSignals: [ConversationID: TypingSignal] = [:]
+  @ObservationIgnored var typingIdleChecks: [ConversationID: Task<Void, Never>] = [:]
+  @ObservationIgnored var directReadReceipts: [Data: ReadReceiptBatch<String>] = [:]
+  @ObservationIgnored var groupReadReceipts: [Data: ReadReceiptBatch<PigeonGroupReadMessage>] =
+    [:]
+  @ObservationIgnored var readReceiptFlushes: [ConversationID: Task<Void, Never>] = [:]
 
   var relayURLs: [URL] = RelaySettings.urls()
 
@@ -190,6 +198,7 @@ final class SessionManager {
     to contact: Contact
   ) {
     guard canSendMessage(to: contact) else { return }
+    stopTyping(in: .direct(contact.id))
     guard let contactIndex = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     if contacts[contactIndex].requestState == .outgoing {
       contacts[contactIndex].introductionSent = true

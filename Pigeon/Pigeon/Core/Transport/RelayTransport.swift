@@ -75,6 +75,8 @@ final class RelayTransport: Transport {
     var socket: URLSessionWebSocketTask?
     var task: Task<Void, Never>?
     var ready = false
+    /// The relay negotiated mailbox protocol 6.
+    var quietAndLive = false
     var lastEnvelope = ContinuousClock.now
     /// Envelopes this subscription received but did not acknowledge, which
     /// the relay still holds.
@@ -206,7 +208,7 @@ extension RelayTransport {
     connection.socket = socket
     socket.resume()
 
-    try await negotiateProtocol(with: socket)
+    connection.quietAndLive = try await negotiateProtocol(with: socket) >= MailboxProtocol.version
     markCompatible(url)
 
     if connection.authenticate {
@@ -229,6 +231,8 @@ extension RelayTransport {
       switch Self.classifyInbound(message) {
       case .envelope(let envelope):
         consume(envelope, from: url, over: connection, socket: socket)
+      case .signal(let ciphertext):
+        _ = onMessage?(ciphertext, "relay:\(host(url))")
       case .published(let requestID):
         confirmDeposit(requestID: requestID)
       case .error(_, let requestID):
@@ -276,14 +280,13 @@ extension RelayTransport {
   private func authenticate(_ socket: URLSessionWebSocketTask) async throws {
     guard let mailbox else { throw RelayError.handshake }
     send(socket, MailboxProtocol.subscribeFrame(mailboxHex: mailbox.address.hexEncoded))
-    let challenge = try await receive(socket)
-    guard
+    guard let challenge = try await MailboxProtocol.handshakeFrame({ try await receive(socket) }),
       let auth = MailboxProtocol.answer(
         challenge: challenge, publicKey: mailbox.publicKey, sign: mailbox.sign)
     else { throw RelayError.handshake }
     send(socket, auth)
-    let result = try await receive(socket)
-    guard result["type"] as? String == "ok" else { throw RelayError.handshake }
+    let result = try await MailboxProtocol.handshakeFrame { try await receive(socket) }
+    guard result?["type"] as? String == "ok" else { throw RelayError.handshake }
   }
 
   /// Queues `object` on `socket` behind any earlier write to it. A failed
@@ -304,7 +307,7 @@ extension RelayTransport {
     socketWrites[key] = (sequence, write)
   }
 
-  private func negotiateProtocol(with socket: URLSessionWebSocketTask) async throws {
+  private func negotiateProtocol(with socket: URLSessionWebSocketTask) async throws -> Int {
     send(socket, MailboxProtocol.helloFrame())
     let result = try await receive(socket)
     guard result["type"] as? String == "compatible",
@@ -314,6 +317,7 @@ extension RelayTransport {
       if result["type"] as? String == "incompatible" { throw RelayError.incompatible }
       throw RelayError.handshake
     }
+    return selected
   }
 
   private func receive(_ socket: URLSessionWebSocketTask) async throws -> [String: Any] {

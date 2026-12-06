@@ -65,7 +65,7 @@ final class GroupWelcomeFetcher {
     defer { socket.cancel(with: .normalClosure, reason: nil) }
     try await RelaySocket.send(GroupRelayProtocol.hello(), over: socket)
     guard case .compatible(let version, _) = try await GroupRelaySocket.receive(over: socket),
-      version == GroupRelayProtocol.version
+      GroupRelayProtocol.versions.contains(version)
     else { throw RelayError.incompatible }
     try await RelaySocket.send(
       GroupRelayProtocol.fetchWelcome(locator: fetch.locator), over: socket)

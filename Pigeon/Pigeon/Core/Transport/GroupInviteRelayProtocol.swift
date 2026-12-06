@@ -2,7 +2,6 @@ import Foundation
 import PigeonFFI
 
 enum GroupInviteRelayProtocol {
-  static let version = MailboxProtocol.version
   static let maximumFrameBytes = MailboxProtocol.maximumFrameBytes
 
   enum Frame: Equatable {
@@ -50,7 +49,9 @@ enum GroupInviteRelayProtocol {
     guard let type = object["type"] as? String else { throw RelayError.protocolError }
     switch type {
     case "compatible":
-      guard object["protocol_version"] as? Int == version else { break }
+      guard let version = object["protocol_version"] as? Int,
+        MailboxProtocol.versions.contains(version)
+      else { break }
       return .compatible
     case "challenge":
       guard let value = object["nonce"] as? String,

@@ -13,7 +13,7 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     let object = try XCTUnwrap(
       JSONSerialization.jsonObject(
         with: try PairwiseRelayProtocol.publish(
-          sender: sender, recipient: recipient, payload: payload, requestID: nil))
+          sender: sender, recipient: recipient, payload: payload, requestID: nil, delivery: nil))
         as? [String: String])
 
     XCTAssertEqual(object["type"], "publish")
@@ -34,11 +34,13 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     XCTAssertThrowsError(
       try PairwiseRelayProtocol.publish(
         sender: Data(repeating: 1, count: 31),
-        recipient: Data(repeating: 2, count: 32), payload: Data([3]), requestID: nil))
+        recipient: Data(repeating: 2, count: 32), payload: Data([3]), requestID: nil,
+        delivery: nil))
     XCTAssertThrowsError(
       try PairwiseRelayProtocol.publish(
         sender: Data(repeating: 1, count: 32),
-        recipient: Data(repeating: 2, count: 32), payload: Data(), requestID: nil))
+        recipient: Data(repeating: 2, count: 32), payload: Data(), requestID: nil,
+        delivery: nil))
   }
 
   func testPublishedConfirmationIsStrictlyClassified() {
@@ -61,7 +63,7 @@ final class PairwiseRelayProtocolTests: XCTestCase {
       JSONSerialization.jsonObject(
         with: try PairwiseRelayProtocol.publish(
           sender: Data(repeating: 1, count: 32), recipient: Data(repeating: 2, count: 32),
-          payload: Data([3]), requestID: "item-1")) as? [String: String])
+          payload: Data([3]), requestID: "item-1", delivery: nil)) as? [String: String])
     XCTAssertEqual(object["request_id"], "item-1")
   }
 

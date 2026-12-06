@@ -46,7 +46,7 @@ final class GroupRelayProtocolTests: XCTestCase {
   func testClientFramesMatchRelayVersionNineWireFormat() throws {
     XCTAssertEqual(
       try object(GroupRelayProtocol.hello()),
-      ["type": "hello", "min_protocol_version": 9, "max_protocol_version": 9])
+      ["type": "hello", "min_protocol_version": 9, "max_protocol_version": 10])
 
     let registration = PigeonGroupRelayRegistration(
       coordinationID: coordinationID,

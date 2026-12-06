@@ -40,10 +40,11 @@ extension SessionManager {
 
   func openConversation(_ conversation: ConversationID) {
     presenter.activeConversation = conversation
-    markRead(conversation)
+    markDisplayed(conversation)
   }
 
   func closeConversation(_ conversation: ConversationID) {
+    stopTyping(in: conversation)
     guard presenter.activeConversation == conversation else { return }
     markRead(conversation)
     presenter.activeConversation = nil
@@ -57,7 +58,7 @@ extension SessionManager {
       setArchived(false, conversation)
     }
     if presenter.isReading(conversation) {
-      markRead(conversation)
+      markDisplayed(conversation)
       return
     }
     presenter.notifyIncoming(
@@ -69,13 +70,16 @@ extension SessionManager {
       case .message(let text, _) = entry.content, !isFromBlockedMember(entry)
     else { return }
     let name = groups.first { $0.groupID == groupID }?.name ?? "Group"
+    if let senderIdentity = entry.senderIdentity {
+      clearTyping(from: senderIdentity, in: .group(groupID))
+    }
     let sender = entry.senderIdentity.map(groupMemberName) ?? "Someone"
     announceIncoming(.group(groupID), title: name, body: "\(sender): \(text)")
   }
 
   func readActiveConversation() {
     guard let active = presenter.activeConversation, presenter.isAppActive else { return }
-    markRead(active)
+    markDisplayed(active)
   }
 
   func incomingDates(_ conversation: ConversationID) -> [Date] {

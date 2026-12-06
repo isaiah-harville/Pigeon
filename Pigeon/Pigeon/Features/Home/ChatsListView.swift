@@ -309,6 +309,7 @@ struct GroupRow: View {
     case .message(let text, _):
       return (latest.mine ? "You: " : "") + session.groupMessageText(latest, text: text)
     case .deleted: return "You deleted this message"
+    case .deletedForEveryone: return ChatMessage.deletedForEveryoneText
     case .status: return "Group membership updated"
     case .securityWarning: return "Security warning"
     }
@@ -374,7 +375,7 @@ struct ContactRow: View {
     guard let message = session.lastMessage(with: contact) else {
       return secure ? "Secure — say hello" : "Connecting…"
     }
-    return (message.mine ? "You: " : "") + message.text
+    return message.listPreview
   }
 
   private var timeString: String? {

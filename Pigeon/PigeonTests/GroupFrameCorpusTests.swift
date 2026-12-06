@@ -39,10 +39,11 @@ final class GroupFrameCorpusTests: XCTestCase {
     XCTAssertEqual(try Corpus.object(encoded: frame), try corpus(name), name, line: line)
   }
 
-  func testTheAppSendsAndReadsEveryGroupFrameButPushRegistration() throws {
-    let notSent: Set<String> = ["client-register_push", "client-unregister_push"]
+  /// The app says `hello` in protocol 10, so it sends no protocol 9 hello.
+  func testTheAppSendsAndReadsEveryGroupFrameButPushRegistrationAndTheProtocol9Hello() throws {
+    let notSent: Set<String> = ["client-register_push", "client-unregister_push", "client-hello"]
     let covered: Set<String> = [
-      "client-hello", "client-register", "client-register-admitted", "client-authenticate",
+      "client-register", "client-register-admitted", "client-authenticate",
       "client-auth", "client-append", "client-fetch", "client-advance",
       "client-replace_capabilities", "client-revoke_group", "client-coordinator_key",
       "client-coordinator_submit", "client-coordinator_fetch", "client-deposit_welcome",
@@ -60,7 +61,6 @@ final class GroupFrameCorpusTests: XCTestCase {
     let registration = PigeonGroupRelayRegistration(
       coordinationID: coordinationID, capabilities: capabilities, signature: signature,
       authorizationGeneration: 3, permanentControllerPublicKey: publicKey)
-    try assertEncodes(GroupRelayProtocol.hello(), as: "client-hello")
     try assertEncodes(GroupRelayProtocol.register(registration), as: "client-register")
     try assertEncodes(
       GroupRelayProtocol.register(

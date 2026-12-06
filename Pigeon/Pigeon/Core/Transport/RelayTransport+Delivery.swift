@@ -3,6 +3,17 @@ import Network
 
 extension RelayTransport {
 
+  /// Sends a live `publish` on the open connection to `url` when it speaks
+  /// mailbox protocol 6. A live publish is never retried, so the relay's
+  /// answer to it changes nothing.
+  func publishLive(_ frame: [String: Any], to url: URL) -> Bool {
+    guard isEnabled, canDeposit(to: url), let connection = connections[url],
+      connection.quietAndLive, let socket = connection.socket
+    else { return false }
+    send(socket, frame)
+    return true
+  }
+
   func canReach(recipientRelays: [URL]) -> Bool {
     !myRelays.isEmpty && recipientRelays.contains { readyRelayURLs.contains($0) }
   }
@@ -162,7 +173,8 @@ extension RelayTransport {
     }
 
     let frame = MailboxProtocol.publishFrame(
-      recipient: deposit.recipient, ciphertext: deposit.message, requestID: deposit.requestID)
+      recipient: deposit.recipient, ciphertext: deposit.message, requestID: deposit.requestID,
+      delivery: nil)
     var published = false
     for url in chosen {
       guard let socket = connections[url]?.socket else { continue }

@@ -64,6 +64,9 @@ nonisolated struct ConversationSettings: Equatable, Codable {
   var pinned = false
   /// Kept out of the main chat list until a new message arrives unmuted.
   var archived = false
+  /// Read receipts are on unless turned off, and off means this device neither
+  /// sends them in the chat nor shows the ones it receives.
+  var readReceiptsOff = false
 
   func isMuted(at now: Date) -> Bool {
     guard let mutedUntil else { return false }
@@ -78,7 +81,7 @@ nonisolated struct ConversationSettings: Equatable, Codable {
 
 nonisolated extension ConversationSettings {
   private enum CodingKeys: String, CodingKey {
-    case mutedUntil, lastReadAt, markedUnread, pinned, archived
+    case mutedUntil, lastReadAt, markedUnread, pinned, archived, readReceiptsOff
   }
 
   init(from decoder: Decoder) throws {
@@ -88,6 +91,7 @@ nonisolated extension ConversationSettings {
     markedUnread = try values.decodeIfPresent(Bool.self, forKey: .markedUnread) ?? false
     pinned = try values.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     archived = try values.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+    readReceiptsOff = try values.decodeIfPresent(Bool.self, forKey: .readReceiptsOff) ?? false
   }
 }
 
@@ -132,6 +136,10 @@ nonisolated struct ConversationSettingsBook: Equatable {
 
   mutating func setArchived(_ archived: Bool, _ id: ConversationID) {
     update(id) { $0.archived = archived }
+  }
+
+  mutating func setReadReceipts(_ enabled: Bool, _ id: ConversationID) {
+    update(id) { $0.readReceiptsOff = !enabled }
   }
 
   mutating func remove(_ id: ConversationID) {

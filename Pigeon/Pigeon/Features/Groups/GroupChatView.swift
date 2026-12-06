@@ -12,6 +12,9 @@ struct GroupChatView: View {
   @State private var replyTarget: GroupChatEntry?
   @State private var entryToDelete: GroupChatEntry?
   @State private var revealedBlockedIDs: Set<String> = []
+  @State private var entryToDeleteForEveryone: GroupChatEntry?
+  @State private var editTarget: GroupChatEntry?
+  @State private var expandedEdits: Set<String> = []
   @State private var linkPreview = LinkPreviewDraft.live()
   @FocusState private var composerFocused: Bool
 
@@ -36,7 +39,12 @@ struct GroupChatView: View {
           .background(.red.opacity(0.1))
       }
       timeline
-      if let replyTarget, case .message(let text, _) = replyTarget.content {
+      if let editTarget, case .message(let text, _) = editTarget.content {
+        EditingComposerBanner(original: text, onCancel: cancelEdit)
+          .padding(.horizontal)
+          .padding(.top, 6)
+          .background(.bar)
+      } else if let replyTarget, case .message(let text, _) = replyTarget.content {
         GroupReplyComposerPreview(
           name: replyTarget.mine
             ? "yourself" : replyTarget.senderIdentity.map(session.groupMemberName) ?? "Pigeon",
@@ -51,6 +59,16 @@ struct GroupChatView: View {
         get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })
     ) {
       if let entryToDelete { session.deleteGroupMessageForMe(entryToDelete.id, in: groupID) }
+    }
+    .deleteForEveryoneConfirmation(
+      isPresented: Binding(
+        get: { entryToDeleteForEveryone != nil },
+        set: { if !$0 { entryToDeleteForEveryone = nil } })
+    ) {
+      if let entryToDeleteForEveryone { deleteForEveryone(entryToDeleteForEveryone) }
+    }
+    .onChange(of: draft) { _, text in
+      if editTarget == nil { session.draftChanged(text, in: .group(groupID)) }
     }
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
@@ -76,11 +94,9 @@ extension GroupChatView {
           ForEach(entries) { entry in
             entryView(entry).id(entry.id)
           }
-          Color.clear
-            .frame(height: 1)
-            .id(Self.bottomAnchor)
-            .onAppear { isAtBottom = true }
-            .onDisappear { isAtBottom = false }
+          TimelineTail(
+            typing: !typers.isEmpty, typingNames: typers.map(session.groupMemberName),
+            anchor: Self.bottomAnchor, isAtBottom: $isAtBottom)
         }
         .padding()
       }
@@ -90,8 +106,14 @@ extension GroupChatView {
         guard isAtBottom || entries.last?.mine == true else { return }
         scrollToLatest(proxy, animated: true)
       }
+      .onChange(of: typers.isEmpty) {
+        guard isAtBottom else { return }
+        scrollToLatest(proxy, animated: true)
+      }
     }
   }
+
+  private var typers: [Data] { session.typers(in: .group(groupID)) }
 
   @ViewBuilder
   private func entryView(_ entry: GroupChatEntry) -> some View {
@@ -102,11 +124,16 @@ extension GroupChatView {
     case .message(let text, let replyToMessageID):
       GroupMessageBubble(
         entry: entry, text: text, replyToMessageID: replyToMessageID, groupID: groupID,
-        onReply: { reply(to: entry) }, onDelete: { entryToDelete = entry },
+        onReply: { reply(to: entry) }, onEdit: { beginEdit(entry, text: text) },
+        onDeleteForEveryone: { entryToDeleteForEveryone = entry },
+        onDelete: { entryToDelete = entry }, editsExpanded: editsExpanded(entry.id),
         onReact: canReact ? { react($0, to: entry) } : nil)
 
     case .deleted:
       DeletedMessageBubble(mine: entry.mine)
+
+    case .deletedForEveryone:
+      DeletedForEveryoneBubble(mine: entry.mine)
 
     case .status(let status):
       ChatTimelineMarker(text: statusLabel(status))
@@ -161,13 +188,13 @@ extension GroupChatView {
       Button {
         send()
       } label: {
-        Image(systemName: "arrow.up.circle.fill")
+        Image(systemName: editTarget == nil ? "arrow.up.circle.fill" : "checkmark.circle.fill")
           .font(.system(size: 32))
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
       }
       .disabled(!canSend)
-      .accessibilityLabel("Send message")
+      .accessibilityLabel(editTarget == nil ? "Send message" : "Save edit")
     }
   }
 
@@ -196,6 +223,32 @@ extension GroupChatView {
     }
   }
 
+  private func editsExpanded(_ id: String) -> Binding<Bool> {
+    Binding(
+      get: { expandedEdits.contains(id) },
+      set: { if $0 { expandedEdits.insert(id) } else { expandedEdits.remove(id) } })
+  }
+
+  private func beginEdit(_ entry: GroupChatEntry, text: String) {
+    replyTarget = nil
+    editTarget = entry
+    draft = text
+    composerFocused = true
+  }
+
+  private func cancelEdit() {
+    editTarget = nil
+    draft = ""
+  }
+
+  private func deleteForEveryone(_ entry: GroupChatEntry) {
+    do {
+      try session.deleteGroupMessageForEveryone(entry, in: groupID)
+    } catch {
+      sendError = "Pigeon could not delete the message for everyone. It may be too old to delete."
+    }
+  }
+
   private var canReact: Bool {
     guard let group else { return false }
     return !group.dissolved && group.memberIdentities.contains(session.myID)
@@ -214,6 +267,10 @@ extension GroupChatView {
   private func send() {
     guard let group else { return }
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let editTarget {
+      saveEdit(editTarget, text: text)
+      return
+    }
     do {
       try session.sendGroupMessage(
         text, in: group, replyToMessageID: replyTarget?.id,
@@ -276,6 +333,16 @@ extension GroupChatView {
     Task { @MainActor in
       await Task.yield()
       composerFocused = true
+    }
+  }
+
+  private func saveEdit(_ entry: GroupChatEntry, text: String) {
+    do {
+      try session.editGroupMessage(entry, to: text, in: groupID)
+      editTarget = nil
+      draft = ""
+    } catch {
+      sendError = "Pigeon could not save the edit. Messages can be edited for 15 minutes."
     }
   }
 }

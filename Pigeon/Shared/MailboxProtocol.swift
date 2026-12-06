@@ -7,8 +7,19 @@
 import Foundation
 
 nonisolated enum MailboxProtocol {
-  /// The relay's `/ws` mailbox protocol, used for pairwise and invite mailboxes.
-  static let version = 5
+  /// The relay's `/ws` mailbox protocols, used for pairwise and invite
+  /// mailboxes. Protocol 6 adds quiet and live publishes and `signal` frames.
+  static let minimumVersion = 5
+  static let version = 6
+  static let versions = minimumVersion...version
+
+  /// A publish's `delivery` on protocol 6: `quiet` is stored without a push,
+  /// and `live` reaches the recipient's open connections as a `signal` and is
+  /// never stored.
+  enum Delivery: String {
+    case quiet
+    case live
+  }
 
   /// The largest frame the relay sends or accepts on a mailbox socket: one
   /// 256 KiB base64 ciphertext plus its envelope (`MAX_MAILBOX_FRAME_BYTES`).
@@ -36,7 +47,7 @@ nonisolated enum MailboxProtocol {
   }
 
   static func helloFrame() -> [String: Any] {
-    ["type": "hello", "min_protocol_version": version, "max_protocol_version": version]
+    ["type": "hello", "min_protocol_version": minimumVersion, "max_protocol_version": version]
   }
 
   static func subscribeFrame(mailboxHex: String) -> [String: Any] {
@@ -51,14 +62,29 @@ nonisolated enum MailboxProtocol {
     ]
   }
 
-  static func publishFrame(recipient: Data, ciphertext: Data, requestID: String?) -> [String: Any] {
+  static func publishFrame(
+    recipient: Data, ciphertext: Data, requestID: String?, delivery: Delivery?
+  ) -> [String: Any] {
     var frame: [String: Any] = [
       "type": "publish",
       "recipient": recipient.hexEncoded,
       "ciphertext": ciphertext.base64EncodedString(),
     ]
     if let requestID { frame["request_id"] = requestID }
+    if let delivery { frame["delivery"] = delivery.rawValue }
     return frame
+  }
+
+  /// The next frame from `receive` that is not a `signal`, or `nil` once it
+  /// returns none. The relay can hand a subscription a signal before its
+  /// `ok`, and a signal is never stored, so skipping it loses nothing.
+  static func handshakeFrame(
+    _ receive: () async throws -> [String: Any]?
+  ) async rethrows -> [String: Any]? {
+    while let frame = try await receive() {
+      if frame["type"] as? String != "signal" { return frame }
+    }
+    return nil
   }
 
   static func ackFrame(id: String) -> [String: Any] {
