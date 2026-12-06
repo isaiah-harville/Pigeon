@@ -222,7 +222,9 @@ final class SessionManager {
       note(.coreUnavailable)
     }
   }
+}
 
+extension SessionManager {
   func transmit(_ message: ChatMessage, to contact: Contact) {
     guard canUseCorePairwise(with: contact),
       transmitDirectCore(message, to: contact)
@@ -237,9 +239,6 @@ final class SessionManager {
     }
   }
 
-}
-
-extension SessionManager {
   private func loadCore(_ store: EncryptedStore) throws -> (
     state: SessionPersistence.Loaded, client: PigeonCoreClient
   ) {

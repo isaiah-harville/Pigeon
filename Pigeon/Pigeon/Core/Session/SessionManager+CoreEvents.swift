@@ -27,7 +27,7 @@ extension SessionManager {
     if candidate != groupConversations {
       groupConversations = candidate
       guard persist() else { throw PlatformError.Unavailable }
-      if events.contains(where: \.deletesGroupMessage) { pruneMedia() }
+      pruneMedia(afterDeletionsIn: events)
     }
     for arrival in arrivals { announceGroupMessage(arrival.entryID, in: arrival.groupID) }
     for value in typing {
@@ -60,12 +60,5 @@ extension SessionManager {
     candidate[groupID] = conversation
     guard isNew, let incoming else { return nil }
     return (groupID, incoming)
-  }
-}
-
-extension PigeonCoreEvent {
-  fileprivate var deletesGroupMessage: Bool {
-    if case .groupMessageDeleted = body { return true }
-    return false
   }
 }

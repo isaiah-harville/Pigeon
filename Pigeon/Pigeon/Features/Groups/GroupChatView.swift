@@ -151,29 +151,12 @@ extension GroupChatView {
       ChatTimelineMarker(text: statusLabel(status))
 
     case .securityWarning(let code, let evidenceID):
-      securityWarning(code: code, evidenceID: evidenceID)
+      GroupSecurityWarning(code: code, evidenceID: evidenceID)
     }
   }
 
   private func isCollapsed(_ entry: GroupChatEntry) -> Bool {
     session.isFromBlockedMember(entry) && !revealedBlockedIDs.contains(entry.id)
-  }
-
-  private func securityWarning(code: UInt32, evidenceID: Data) -> some View {
-    let evidence = evidenceID.prefix(6).hexEncoded
-    return Label {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Group security warning").font(.callout.weight(.bold))
-        Text("Code \(code) · evidence \(evidence)")
-          .font(.caption.monospaced())
-      }
-    } icon: {
-      Image(systemName: "exclamationmark.shield.fill")
-    }
-    .foregroundStyle(.red)
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
   }
 
   private var composer: some View {

@@ -122,19 +122,6 @@ struct ChatView: View {
 
   private var typers: [Data] { session.typers(in: .direct(contact.id)) }
 
-  private static func dayStarts(in messages: [ChatMessage]) -> Set<UUID> {
-    var starts: Set<UUID> = []
-    var previous: Date?
-    let calendar = Calendar.current
-    for message in messages {
-      if previous.map({ !calendar.isDate(message.date, inSameDayAs: $0) }) ?? true {
-        starts.insert(message.id)
-      }
-      previous = message.date
-    }
-    return starts
-  }
-
   private var composer: some View {
     ChatComposer(
       draft: $draft, replyTarget: $replyTarget, focus: $composerFocused,
@@ -283,15 +270,6 @@ extension ChatView {
     }
   }
 
-  private func daySeparator(for date: Date) -> some View {
-    ChatTimelineMarker(text: dayLabel(for: date))
-  }
-
-  private func dayLabel(for date: Date) -> String {
-    if Calendar.current.isDateInToday(date) { return "Today" }
-    return date.formatted(date: .abbreviated, time: .omitted)
-  }
-
   @ViewBuilder
   private func messageBubble(_ message: ChatMessage, showsStatus: Bool) -> some View {
     VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
@@ -378,31 +356,6 @@ extension ChatView {
         onDeleteForEveryone: session.canDeleteForEveryone(message, in: contact)
           ? { messageToDeleteForEveryone = message } : nil,
         onDelete: session.canDeleteForMe(message) ? { messageToDelete = message } : nil)
-    }
-  }
-
-  private struct ContactShareMessageCard: View {
-    @Environment(SessionManager.self) private var session
-    let card: ContactCard
-
-    private var alreadyAdded: Bool {
-      session.contacts.contains { $0.id == card.memberID }
-    }
-
-    var body: some View {
-      VStack(alignment: .leading, spacing: 8) {
-        Label("Pigeon Contact", systemImage: "person.crop.circle.badge.plus")
-          .font(.caption.weight(.semibold))
-        Text(card.name.isEmpty ? "Unnamed" : card.name)
-          .font(.headline)
-        Button(alreadyAdded ? "In Contacts" : "Add Contact") {
-          _ = session.addContact(card, admission: .outgoingRequest)
-        }
-        .buttonStyle(.bordered)
-        .disabled(alreadyAdded)
-      }
-      .foregroundStyle(.primary)
-      .frame(minWidth: 190, alignment: .leading)
     }
   }
 

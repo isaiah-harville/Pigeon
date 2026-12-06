@@ -1,5 +1,29 @@
 import SwiftUI
 
+extension ChatView {
+  static func dayStarts(in messages: [ChatMessage]) -> Set<UUID> {
+    var starts: Set<UUID> = []
+    var previous: Date?
+    let calendar = Calendar.current
+    for message in messages {
+      if previous.map({ !calendar.isDate(message.date, inSameDayAs: $0) }) ?? true {
+        starts.insert(message.id)
+      }
+      previous = message.date
+    }
+    return starts
+  }
+
+  func daySeparator(for date: Date) -> some View {
+    ChatTimelineMarker(text: dayLabel(for: date))
+  }
+
+  func dayLabel(for date: Date) -> String {
+    if Calendar.current.isDateInToday(date) { return "Today" }
+    return date.formatted(date: .abbreviated, time: .omitted)
+  }
+}
+
 enum ChatInteraction {
   static func shouldSwitchTransport(width: CGFloat, height: CGFloat) -> Bool {
     abs(width) >= 24 && abs(width) > abs(height)

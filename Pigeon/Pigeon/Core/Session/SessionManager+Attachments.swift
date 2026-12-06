@@ -267,4 +267,13 @@ extension SessionManager {
     }
     mediaStore?.removeAll(except: keep)
   }
+
+  /// A group message deleted for everyone leaves media no message names.
+  func pruneMedia(afterDeletionsIn events: [PigeonCoreEvent]) {
+    let deletes = events.contains { event in
+      if case .groupMessageDeleted = event.body { return true }
+      return false
+    }
+    if deletes { pruneMedia() }
+  }
 }
