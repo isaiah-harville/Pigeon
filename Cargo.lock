@@ -2368,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-core"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "aes-gcm",
  "getrandom 0.2.17",
