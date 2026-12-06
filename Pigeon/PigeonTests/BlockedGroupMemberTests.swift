@@ -73,6 +73,20 @@ final class BlockedGroupMemberTests: XCTestCase {
     XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
   }
 
+  func testAGroupReadReceiptLeavesOutABlockedMembersMessages() throws {
+    let (bob, mallory, carol) = try launch("blocked-group-member-receipts")
+    var conversation = GroupConversation(id: groupID)
+    conversation.messages = [
+      message("m1", from: mallory, "psst"), message("c1", from: carol, "hi"),
+    ]
+    bob.groupConversations[groupID] = conversation
+    bob.blockGroupMember(rootIdentity: mallory)
+
+    bob.markDisplayed(.group(groupID))
+
+    XCTAssertEqual(bob.groupReadReceipts[groupID]?.pending.map(\.messageID), ["c1"])
+  }
+
   private func photo(_ id: String) -> MessageAttachment {
     MessageAttachment(
       id: id, mediaType: "image/jpeg", fileName: nil, size: 1, width: 1, height: 1,

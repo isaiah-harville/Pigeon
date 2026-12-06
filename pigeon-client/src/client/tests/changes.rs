@@ -150,3 +150,34 @@ fn typing_travels_live_and_needs_an_accepted_contact() {
         Err(ClientError::NotAllowed(_))
     ));
 }
+
+#[test]
+fn a_group_read_receipt_leaves_out_messages_from_a_blocked_member() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, mut carol) = super::coordinator::trio(&dirs);
+    let key = pigeon_core::SigningKeypair::from_seed(&[0x61; 32]);
+    let (group_id, _) =
+        super::coordinator::create_group(&mut alice, &mut [&mut bob, &mut carol], &key);
+    let group_id = hex::encode(group_id);
+    drain(&mut alice);
+    alice.block(&alice.resolve("Bob").unwrap()).unwrap();
+    let group_items = |alice: &Client| {
+        let kind = proto::OutboundKind::GroupMessage as i32;
+        let pending = alice.snapshot().unwrap().pending_outbound;
+        pending.iter().filter(|item| item.kind == kind).count()
+    };
+    let before = group_items(&alice);
+    let bob_id = hex::encode(bob.member_id().as_bytes());
+    let carol_id = hex::encode(carol.member_id().as_bytes());
+    let (from_bob, from_carol) = (hex::encode([1; 16]), hex::encode([2; 16]));
+
+    alice
+        .mark_group_read(&group_id, &[(bob_id.clone(), from_bob.clone())])
+        .unwrap();
+    assert_eq!(group_items(&alice), before, "nothing tells Bob he was read");
+
+    alice
+        .mark_group_read(&group_id, &[(bob_id, from_bob), (carol_id, from_carol)])
+        .unwrap();
+    assert_eq!(group_items(&alice), before + 1, "Carol's message is read");
+}

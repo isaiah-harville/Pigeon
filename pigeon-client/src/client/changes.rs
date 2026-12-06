@@ -149,6 +149,8 @@ impl Client {
     /// Tells the group this user displayed `messages`, each named by its
     /// sender's hex member id (the `from` of its `GroupMessage` event) and
     /// its message id, in receipts of at most [`MAX_READ_RECEIPT_IDS`].
+    /// Messages from a blocked member are left out, so blocking someone stops
+    /// telling them when this user opened the group.
     pub fn mark_group_read(
         &mut self,
         group_id: &str,
@@ -157,6 +159,7 @@ impl Client {
         let state = self.active_group(group_id)?;
         let read = messages
             .iter()
+            .filter(|(sender, _)| !self.is_blocked(sender))
             .map(|(sender, message_id)| {
                 let identity = state
                     .member_identities
