@@ -44,7 +44,16 @@ transport, and relay behavior. This page continues its numbering.
   endpoints, timing, sizes, and which sender deposits to which mailbox address,
   but never content. Sealed-sender addressing, padding, and Tor routing to
   reduce this are planned, not implemented. Local transports avoid relay
-  metadata. Relay transports reach people who are far away.
+  metadata. Relay transports reach people who are far away. The relay also
+  sees each item's delivery class, so it can guess which entries are receipts,
+  edits, deletes, or typing (§5.10).
+- **Link previews reach the linked site.** The sender's phone loads the page
+  once, so the site sees the sender's IP address. The app refuses IP literals
+  and local names but does not resolve names first, so a public name that
+  points at a private address is still fetched (§5.11).
+- **Edit and delete windows use the receiver's clock.** A changed clock on the
+  receiving phone moves its own window. It never lets anyone change another
+  person's message (§5.10).
 - **Endpoint trust.** A compromised or unlocked device defeats every guarantee.
 - **No audit.** See below.
 - **The MLS integration isn't audited.** OpenMLS supplies the protocol
@@ -176,6 +185,9 @@ identity move, and group policy.
     - a relay-wide inbound byte budget for authenticated group sockets
       (`PIGEON_RELAY_MAX_INBOUND_BYTES`)
     - caps on registered push tokens, for each mailbox and in total
+    - blob quotas for each mailbox or group and in total, with at most 4,096
+      blobs per scope, and a full relay refuses rather than evicts
+    - 20 live items per connection every 10 seconds
 
     Still open. Deposits need no authentication by design, so there is no rate
     limit for each sender. A flooder can still fill its own share of the

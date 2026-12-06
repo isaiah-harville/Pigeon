@@ -17,6 +17,7 @@ DESCRIPTIONS = {
     "pigeon_08_invite_link": "A joiner opens an invite link and seals a join request to the invite's ML-KEM-768 key in an inbox on the group relay. An admin's app accepts or approves it, asks for join material, adds the joiner through the coordinator, and sends a sealed locator for the Welcome, which the joiner fetches and checks.",
     "pigeon_09_recovery": "When the coordinator is stuck, an admin proposes a replacement that binds the group's current state. A majority of admins endorse it, the new relay orders one recovery commit, and every client checks it before switching.",
     "pigeon_10_relay_move": "You change relays. Your new card goes to each contact inside the encrypted chat, they send later messages to the new relay, and you keep reading the old relay until every contact has the card or 30 days pass.",
+    "pigeon_11_message_changes": "Alice edits or deletes a message. The edit travels as MLS ciphertext that the relay stores without a push. Bob applies it only if MLS names the same sender as the original and it is inside the window by his own clock. Bob's read receipt travels the same quiet way. Typing travels live: the relay passes it to Bob's open connection or drops it, and stores nothing.",
 }
 
 

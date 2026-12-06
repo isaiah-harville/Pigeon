@@ -42,7 +42,7 @@
       <main class="policy" aria-labelledby="policy-title">
         <p class="eyebrow">Privacy Policy</p>
         <h1 id="policy-title">Pigeon Privacy Policy</h1>
-        <p class="updated">Effective date: June 16, 2026</p>
+        <p class="updated">Effective date: December 5, 2026</p>
 
         <section>
           <h2>Overview</h2>
@@ -127,6 +127,13 @@
             keys and not to decrypt message contents.
           </p>
           <p>
+            Photos, videos, and files you send are encrypted on your device and
+            stored on the recipient's relay, or the group's relay, until they
+            have been fetched or for 30 days at most. The relay sees
+            their encrypted size and when they are stored and fetched, but not
+            their contents, names, or types.
+          </p>
+          <p>
             Push wake-ups are turned on by default. When they are on, Pigeon
             sends your device's Apple push token, bound to your mailbox, to each
             relay you use. Only the official relay can send push notifications,
@@ -141,6 +148,30 @@
             If you use a relay operated by someone else, that operator's
             handling of server logs and network metadata may be governed by
             their own policies.
+          </p>
+        </section>
+
+        <section>
+          <h2>Link Previews</h2>
+          <p>
+            When you send a message with a web link, Pigeon loads that page on
+            your device, without cookies, to build a preview. It sends the
+            preview inside the encrypted message. The website sees your
+            device's IP address once, as for any page you visit. People you
+            message never load the link to see the preview. You can remove a
+            preview before sending, or turn link previews off in settings.
+          </p>
+        </section>
+
+        <section>
+          <h2>Photos And Camera</h2>
+          <p>
+            Pigeon reads a photo, video, or file only when you choose to attach
+            it, and uses the camera only when you take a photo to send. Photos
+            are sent without location or camera details unless you choose to
+            include the location for that message. Pigeon asks to add to your
+            photo library only when you save a photo, and it cannot read the
+            library through that permission.
           </p>
         </section>
 
@@ -197,6 +228,8 @@
               transport.
             </li>
             <li>You can turn off push wake-ups.</li>
+            <li>You can turn off link previews.</li>
+            <li>You can turn off read receipts for any chat.</li>
             <li>You can delete contacts and conversations from your device.</li>
             <li>
               You can reset your Pigeon identity, but doing so breaks existing

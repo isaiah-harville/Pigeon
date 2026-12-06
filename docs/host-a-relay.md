@@ -101,9 +101,9 @@ refuses to start and names the variable.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
-| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases that hold mailboxes, groups, coordinator logs, invite inboxes, and Welcome drops (`welcome_drops.sqlite3`). |
-| `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws` and `/group/ws`. |
-| `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
+| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases: `mailboxes.sqlite3`, `groups.sqlite3`, `coordinator.sqlite3`, `invites.sqlite3`, `welcome_drops.sqlite3`, and `blobs.sqlite3`. |
+| `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws`, `/group/ws`, and `/blob/ws`. |
+| `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB, and that `/blob/ws` connections hold beyond 16 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long the relay keeps an undelivered pairwise envelope. |
 | `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
@@ -154,7 +154,7 @@ evicts stored ones.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PIGEON_RELAY_BLOB_TTL_SECS` | `2592000` (30 days) | How long a blob is kept if its readers have not fetched it. At most one year. |
+| `PIGEON_RELAY_BLOB_TTL_SECS` | `2592000` (30 days) | How long a blob is kept. A blob is deleted earlier once each of its readers has had three fetches: three for a 1:1 blob, and three times the reader count the sender gave for a group blob. At most one year. |
 | `PIGEON_RELAY_BLOB_SCOPE_BYTES` | `1073741824` (1 GiB) | Maximum blob bytes one mailbox or group holds at once. At least one blob (1048592 bytes) and at most `PIGEON_RELAY_BLOB_TOTAL_BYTES`. |
 | `PIGEON_RELAY_BLOB_TOTAL_BYTES` | `10737418240` (10 GiB) | Hard ceiling on stored blobs. Budget this much disk. |
 
@@ -172,7 +172,7 @@ missing variables at startup.
 | `PIGEON_APNS_KEY_PEM` | unset | The `.p8` auth key as inline PEM. Takes precedence over `PIGEON_APNS_KEY_PATH`. |
 | `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
 | `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
-| `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox. |
+| `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. |
 
 The `.p8` key is a secret. Mount it read-only, and keep it out of images and
 logs.
@@ -351,6 +351,10 @@ friends works the same as a large one.
   take all of the default. On a small machine, lower
   `PIGEON_RELAY_MAX_CONNECTIONS` and `PIGEON_RELAY_MAX_INBOUND_BYTES`. A small
   VPS is enough for a community.
+  A `/blob/ws` connection holds up to 16 KiB of its own and draws each binary
+  frame beyond that, about 1 MiB, from the same budget. The 781 MiB figure
+  above leaves blob frames out, so add about 1 MiB for each blob upload you
+  expect at once.
   A Welcome deposit is an ordinary authenticated group frame, so it counts
   against the same frame limit and inbound budget. The
   `PIGEON_WELCOME_DROP_*` limits cap stored drops. A full relay answers
@@ -361,10 +365,15 @@ friends works the same as a large one.
   active, can miss committed state. The backup includes pairwise envelopes
   still waiting for their recipients, and the Welcome drops in
   `welcome_drops.sqlite3`. If you lose that file, the only effect is that
-  joiners who have not fetched their Welcome must be invited again.
+  joiners who have not fetched their Welcome must be invited again. If you
+  lose `blobs.sqlite3`, photos, videos, and files that have not been fetched
+  yet show as no longer available. Their messages still arrive.
 - **Updates.** Run `docker pull` on the `latest` tag and recreate the
   container. Each time the relay's version changes, a versioned tag such as
-  `v0.6.0` is published for pinning.
+  `v0.8.0` is published for pinning. Relay 0.8.0 speaks relay mailbox
+  protocols 5 and 6, group relay protocols 9 and 10, and blob protocol 1, so
+  clients on the older and newer versions both work. It needs no new
+  configuration.
 - **Logs.** The relay does not log addresses or content. Don't add proxy access
   logs that record mailbox keys.
 - **Push notifications.** Self-hosted relays cannot send them. Only the holder

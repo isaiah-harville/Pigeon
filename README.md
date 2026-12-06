@@ -9,18 +9,26 @@ transport, relay, or mesh hop can read a message.
 
 The project is pre-release and has not been independently audited.
 [How Pigeon works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
-trust, opening a chat, message keys, groups, and every transport.
+trust, opening a chat, message keys, groups, attachments, edits and receipts,
+link previews, blocking, and every transport.
 
 ## Clients
 
 - **iPhone app** (`Pigeon/`): 1:1 chats over the Bluetooth mesh, local Wi-Fi,
   and relays, group chats over relays, and delivery while the phone is locked.
-- **Terminal client** (`pigeon-cli/`): direct messages over relays from macOS,
-  Linux, or Windows, interoperable with the app. See the
+  It sends photos, videos, and files, edits and deletes for everyone, read
+  receipts, typing indicators, reactions, and link previews built by the
+  sender. Chats can be muted, pinned, archived, and searched on the phone, and
+  blocking someone also covers the groups you share.
+- **Terminal client** (`pigeon-cli/`): direct messages and files over relays
+  from macOS, Linux, or Windows, interoperable with the app, with edits,
+  deletes for everyone, and read receipts. See the
   [terminal client guide](docs/terminal-client.md).
 - **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`): 1:1 chats,
-  groups, and invite links over relays, for a Rust or Swift app. It is not
-  published yet. See [Embed Pigeon in your app](docs/pigeon-client/index.md).
+  groups, invite links, attachments, edits, deletes, read receipts, and typing
+  over relays, for a Rust or Swift app. The Swift SDK does not send attachments
+  yet. Neither the crate nor the Swift package is published yet. See
+  [Embed Pigeon in your app](docs/pigeon-client/index.md).
 
 ## Project sites
 

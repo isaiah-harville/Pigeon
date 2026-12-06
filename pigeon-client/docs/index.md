@@ -2,7 +2,8 @@
 
 `pigeon-client` is Pigeon's messaging engine without a user interface. Your app
 gets end-to-end encrypted 1:1 chats, groups, invite links, message requests,
-blocking, and relay changes. Users keep their identities, and nothing on the
+blocking, relay changes, photos and files, edits and deletes, read receipts,
+and typing indicators. Users keep their identities, and nothing on the
 relays can read their messages. The `pigeon` terminal client and the end-to-end
 test harness run on the same code.
 
@@ -50,14 +51,18 @@ Your app owns:
 
 | Interface | Version |
 | --- | --- |
-| Relay mailbox protocol (`/ws`), also used for invite inboxes | 5 |
-| Group relay protocol | 9 |
+| Relay mailbox protocol (`/ws`), also used for invite inboxes | 5 to 6 |
+| Group relay protocol (`/group/ws`) | 9 to 10 |
+| Blob protocol (`/blob/ws`), for attachments | 1 |
 | Message wire format (`pigeon-core`) | 2 |
 | Contact card format (`pigeon-core`) | 4 |
 | TLS to relays | `X25519MLKEM768` key exchange only, so TLS 1.3 |
 
-A relay must speak the same mailbox and group relay protocol versions. A relay
-from the same Pigeon release does. A relay whose TLS front end does not offer
+The client and each relay pick the highest version they both speak. Relay
+0.8.0 speaks all of them. With a relay that speaks only mailbox protocol 5 or
+group relay protocol 9, the client stores read receipts, edits, and deletes as
+ordinary entries, which raise a push, and drops typing. A relay older than
+0.7.0 has no `/blob/ws`, so attachments can't be uploaded to it. A relay whose TLS front end does not offer
 `X25519MLKEM768` fails the handshake, and the client names the missing group in
 its status line.
 

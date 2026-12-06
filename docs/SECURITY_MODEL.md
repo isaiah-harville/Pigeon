@@ -508,7 +508,10 @@ later.
   ends a join by invite link that the Welcome answers as rejected. A blocked
   member's messages in a group already shared still arrive, because every
   member must process them to stay in the group; apps collapse them
-  ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)).
+  ([ADR 0015](adr/0015-blocking-reaches-into-groups.md)). The app does not
+  send typing in a group with a blocked member. When read receipts are on, opening
+  the group still sends a receipt for a blocked member's collapsed messages,
+  so that member can learn when you opened the chat.
 - The creation commit adds the largest batch whose commit, Welcome drop, and
   other effects fit the 16 MiB pending-effect budget. A 128-member group fits
   in one commit.
@@ -667,6 +670,91 @@ blob's padded size, its scope, its reader count, and when it was stored and
 fetched. Anyone with a contact's card can fill that contact's blob quota until
 the TTL. A group member, who holds the key, can read the group's attachments,
 as it can read the group's messages.
+
+### 5.10 Edits, deletes, read receipts, and typing
+
+Each is an MLS application message in the chat it concerns, so MLS encrypts it
+and authenticates its sender like any text
+([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)). A 1:1 chat
+carries `DirectEdit`, `DirectDeletion`, `DirectReadReceipt`, and
+`DirectTyping`. A group carries `GroupEdit`, `GroupDeletion`,
+`GroupReadReceipt`, and `GroupTyping`.
+
+**The authenticated changer.** An edit or delete names the message it changes
+by id. Nothing inside it names its author. The receiver decides with
+`check_message_change` in `pigeon-core`, which every host calls:
+
+- The changer is the sender that MLS authenticated for the edit or delete. It
+  must equal the authenticated sender of the original. A field that claims an
+  author is never consulted.
+- The window counts from when the receiver recorded the original, by the
+  receiver's clock: 15 minutes for an edit, 24 hours for a delete. A sender's
+  timestamp is never trusted.
+- A deleted message can't be changed again. An edit to empty text is refused
+  unless the message has attachments.
+- A change whose original the receiver doesn't hold, or that fails a check, is
+  ignored and never reaches history.
+
+The core keeps no message history
+([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),
+so each host runs the check against the original it stored. The app, the
+terminal client, and `pigeon-client` hosts all call the same function, through
+`pigeon-ffi` for Swift.
+
+**What changes on the receiver.** An edit carries the whole new text and never
+changes attachments. A host keeps at most 20 earlier versions. A delete drops
+the message's text, earlier versions, attachment pointers, and reactions, and
+the app deletes the stored media. Reactions that arrive later for a deleted
+message are ignored.
+
+**Receipts and typing.** A read receipt names at most 128 message ids, and a
+host sends at most one every 2 seconds per chat. The core reports a group
+receipt only for the reader's messages that this device sent. A per-chat
+setting turns read receipts off in both directions. Typing has no setting. A
+host never sends it to a blocked contact, in a group with a member it blocked,
+in a message request, or for a chat that is not on screen.
+
+**Delivery class.** `OutboundItem.delivery` tells the host how a relay should
+carry each item: edits, deletes, and read receipts are `QUIET` (stored, no
+push), and typing is `LIVE` (never stored, never pushed). §6.1 covers what the
+relay learns from the class. None of the four makes a notification.
+
+What an attacker gains: a relay that drops quiet items hides edits, deletes,
+and receipts, as it can drop any message. A member can't edit or delete another
+member's message. A read receipt tells the sender when you opened the chat,
+and the per-chat setting is the control. Each lost typing message still uses
+an MLS generation, so very long typing with nothing else delivered could push
+the next message past the 1,000-generation limit (§5.3).
+
+### 5.11 Link previews
+
+The sender's app builds a link preview and sends it inside the MLS message as a
+`LinkPreview`: URL, title, site name, description, and an optional index of an
+image attachment in the same message
+([ADR 0013](adr/0013-the-sender-builds-link-previews.md)). Receivers never
+fetch the link. The app, `pigeon-core`, and `pigeon-client` have no code that
+does.
+
+- The core accepts a preview only if its URL is an http or https link that the
+  message text shows. The URL is at most 2 KiB, the title and site name 512
+  bytes each, and the description 1 KiB. An image index must name an `image/*`
+  attachment of the same message. The core checks this on send and on receipt.
+- The app fetches only the first web link in the composer, with an ephemeral
+  session that sends no cookies, at most 512 KiB of HTML, 3 redirects, and
+  8 seconds. It refuses IP-literal hosts, hosts with no dot, and `localhost`,
+  `.local`, `.localhost`, `.internal`, and `.home.arpa` names, on the first
+  request and on each redirect. It does not resolve names first, so a public
+  name that resolves to a private address is still fetched. It never previews
+  Pigeon's own links, and it sends no preview image.
+- The sender can remove a preview before sending, or turn previews off under
+  **Menu**, **Privacy**. Received previews always show.
+- The card always shows the URL's real host, in its ASCII (`xn--`) form. A
+  punycode host is flagged, and the app asks before it opens one.
+
+What an attacker gains: a sender can write any title and description, which is
+why the host is shown beside them. The linked site sees the sender's IP address
+once, when the sender's app builds the preview. A recipient's address never
+reaches it unless they open the link.
 
 ---
 
@@ -859,9 +947,10 @@ falls back to best-effort background reception.
 - A relay without a push gateway answers `push not supported` and keeps
   nothing, but it has seen the token. The app sends no token to a dropped relay
   it is only draining.
-- When ciphertext arrives for a mailbox with a registered token, the gateway
-  sends a content-free visible alert, "New message" and "Open Pigeon to read
-  your message." The alert has no sender, content, or count.
+- When an ordinary entry arrives for a mailbox with a registered token, the
+  gateway sends a content-free visible alert, "New message" and "Open Pigeon
+  to read your message." The alert has no sender, content, or count. A quiet
+  entry or a live item never causes a push.
 - The push runs the notification service extension, which spools the
   mailbox's ciphertext (§4). The app decrypts it after unlock through the same
   locked-receive pipeline. No message content ever passes through Apple.
@@ -894,6 +983,17 @@ The cost is metadata, not confidentiality. Push centralizes the wake signal.
   delivery in §4). The visible alert stays the relay's fixed, content-free
   text. Decrypting in the extension for richer notifications would need a
   weaker biometric vault, and it is out of scope.
+
+**Muted chats and the generic alert.** A chat's mute setting stays in the
+encrypted store on the phone, and no relay learns it
+([ADR 0012](adr/0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md)).
+While the app runs and holds the vault key, it honors mute: a muted chat raises
+no banner, sound, or notification, and still counts unread messages. While the
+app is unlocked and in front, it hides the relay's alert and shows its own
+banner, so each message alerts once. While the app is not running, the
+extension can't tell which chat a push is for without decrypting, so a muted
+chat's message still shows the relay's generic alert. A relay flag to silence
+muted senders would tell the relay who muted whom, and is ruled out.
 
 ---
 

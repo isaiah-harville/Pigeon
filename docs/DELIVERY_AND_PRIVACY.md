@@ -4,7 +4,7 @@
 groups. This page covers how the encrypted message travels, how a locked phone
 receives it, and what an attacker can still learn.
 
-## Step 5. The couriers
+## Step 8. The couriers
 
 Everything on the previous page produces **ciphertext**, the locked box. It
 travels over whatever connection is available. Several transports can run at
@@ -66,6 +66,29 @@ choose which ones you use, and you can host your own. Reducing this metadata
 further, with padding, sealed-sender addressing, or optional Tor, is on the
 [Roadmap](ROADMAP.md).
 
+### Quiet and live delivery
+
+Not every message needs a push or a 30-day stay on the relay. Each item a
+phone sends tells the relay how to carry it
+([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)):
+
+| Item | Relay stores it | Relay sends a push |
+| --- | --- | --- |
+| Texts, reactions, photos, and everything else | Yes | Yes |
+| Edits, deletes for everyone, and read receipts (quiet) | Yes | No |
+| Typing indicators (live) | No | No |
+
+The relay hands a live item only to the recipient's connections that are open
+at that moment, and drops it otherwise. It gives the sender the same answer
+either way, so a sender can't use typing to learn whether you are online. Each
+connection may send 20 live items every 10 seconds.
+
+The relay sees which class an item asked for. A quiet item is probably an
+edit, a delete, or a read receipt, and a live one is probably typing. The relay
+never sees what the item says or which message it changes. Quiet and live
+delivery need relay 0.8.0 or newer. With an older relay, quiet items travel as
+ordinary messages and typing is not sent.
+
 ### Changing relays
 
 ![Changing relays: your new card goes to each contact inside the encrypted chat](diagrams/pigeon_10_relay_move.svg)
@@ -88,7 +111,7 @@ for a message. A group sender proves it can post to the group.
 The relay sees how many pieces were stored for a mailbox or a group, each
 piece's padded size, and when they were stored and fetched. It never sees the
 file, its name, its type, or the key. It deletes each piece after every
-intended reader has fetched it, or after 30 days. Nearby links carry the
+intended reader has had three tries to fetch it, or after 30 days. Nearby links carry the
 message and its preview image; the full photo or file needs a relay.
 
 On the phone, received media is encrypted under the same key as your messages
@@ -97,7 +120,7 @@ library only if you save it there.
 
 ---
 
-## Step 6. Notifications that reveal nothing
+## Step 9. Notifications that reveal nothing
 
 A locked phone is the hard case. To decrypt, Pigeon must open its message store
 on the phone, which needs Face ID or your passcode. You can't use Face ID while
@@ -147,6 +170,9 @@ relay's generic alert for any message, muted or not, because the notification
 extension never decrypts and so cannot tell which chat a message is for
 ([ADR 0012](adr/0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md)).
 
+While Pigeon is open and unlocked, it shows its own banner with the sender and
+text and hides the relay's alert, so each message alerts once.
+
 ### Push wake-ups through APNs
 
 iOS suspends a backgrounded app after a while. To deliver reliably hours later,
@@ -161,7 +187,8 @@ the message itself never travels through Apple.
   registration, and the app ignores the refusal. Turning push off, or getting a
   new token, removes the old token from each of your relays, even one that was
   offline at the time.
-- When a box arrives, the relay asks APNs to send a **content-free** alert.
+- When an ordinary box arrives, the relay asks APNs to send a
+  **content-free** alert. Quiet and live items never cause a push.
   Pigeon's notification service extension runs on it, even while the phone is
   locked. It signs the relay's challenge, copies each still-locked box into a
   spool on the phone, and only then tells the relay to delete its copy. The
@@ -195,6 +222,11 @@ They **can** still learn some things:
 - A **relay** sees metadata, such as that ciphertext moved for some mailbox
   address, its size, and its timing. Relay delivery is on by default and can be turned off in
   settings.
+- A **relay** also sees whether an item is quiet or live, which hints that it
+  is a receipt, an edit, a delete, or typing.
+- A **website** you link to sees your phone's IP address once, when your phone
+  builds the link preview. Turning off **Link Previews** stops this. The
+  person you message never loads the link.
 - Over **Bluetooth**, nearby devices can detect that a Pigeon device is present.
 - If someone takes your phone while it is **unlocked**, your messages are
   exposed. No app can protect an unlocked phone in someone else's hand.

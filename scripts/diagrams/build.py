@@ -13,6 +13,7 @@ description screen readers announce.
 import sys
 
 from annotate import annotate
+from changes import message_changes
 from scene import MUTED, OUT, Scene, Sequence
 
 
@@ -466,6 +467,7 @@ DIAGRAMS = [
     invite,
     recovery,
     relay_move,
+    message_changes,
 ]
 
 
