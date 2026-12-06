@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-relay"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 rust-version.workspace = true
 description = "Pigeon's zero-knowledge, federated ciphertext relay (blind mailbox)."
@@ -29,7 +29,7 @@ tokio-tungstenite = { version = "0.24", default-features = false, features = ["h
 # APNs push gateway (official deployment only; runtime-gated via env). HTTP/2 to
 # APNs with an ES256 provider JWT signed by the app's `.p8` key.
 reqwest = { version = "0.12", default-features = false, features = ["http2", "rustls-tls"] }
-jsonwebtoken = "10"
+jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
 # Durable group mailbox and coordinator state. `bundled` statically links the
 # SQLite amalgamation so the distroless image needs no system library.
 rusqlite = { version = "0.41", features = ["bundled"] }

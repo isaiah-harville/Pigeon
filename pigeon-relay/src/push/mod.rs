@@ -301,6 +301,20 @@ mod tests {
     }
 
     #[test]
+    fn signing_a_provider_token_does_not_panic() {
+        let claims = Claims {
+            iss: "TEAMID".into(),
+            iat: 0,
+        };
+        let token = encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &EncodingKey::from_secret(b"relay-test"),
+        );
+        assert!(token.is_ok());
+    }
+
+    #[test]
     fn push_payload_is_content_free_and_mutable() {
         let payload: serde_json::Value = serde_json::from_str(PUSH_PAYLOAD).unwrap();
         assert_eq!(payload["aps"]["mutable-content"], 1);

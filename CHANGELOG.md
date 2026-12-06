@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The relay no longer crashes the first time it sends an APNs push. `jsonwebtoken` 10 needs a crypto backend chosen at build time; none was, so signing the APNs token panicked and took the relay down. It now uses `aws_lc_rs`, which the workspace already ships. Relay 0.8.1; operators running push should update.
+
 ## [2.3.4] - 2026-12-06 (beta)
 
 Pigeon gets the everyday tools of a messaging app: photos, videos, and files
