@@ -9,7 +9,10 @@ struct GroupMessageBubble: View {
   let replyToMessageID: String?
   let groupID: Data
   let onReply: () -> Void
+  let onEdit: () -> Void
+  let onDeleteForEveryone: () -> Void
   let onDelete: () -> Void
+  @Binding var editsExpanded: Bool
   /// Nil when this user cannot send to the group.
   var onReact: ((String) -> Void)?
 
@@ -20,6 +23,9 @@ struct GroupMessageBubble: View {
           .font(.caption.weight(.semibold))
           .foregroundStyle(.secondary)
       }
+      if let edits = entry.edits, editsExpanded {
+        EarlierVersionsStack(versions: edits.earlierVersions, mine: entry.mine)
+      }
       HStack {
         if entry.mine { Spacer(minLength: 48) }
         bubble
@@ -29,13 +35,25 @@ struct GroupMessageBubble: View {
       if !reactions.isEmpty {
         GroupReactionsRow(reactions: reactions)
       }
-      if entry.mine, let delivery = entry.delivery {
-        Text(Self.deliveryLabel(delivery))
-          .font(.caption2)
-          .foregroundStyle(delivery.state == .failed ? .red : .secondary)
+      if entry.edits != nil {
+        EditedLabel(expanded: $editsExpanded)
       }
+      status
     }
     .frame(maxWidth: .infinity, alignment: entry.mine ? .trailing : .leading)
+  }
+
+  @ViewBuilder
+  private var status: some View {
+    if entry.mine, !entry.readers.isEmpty, session.showsReadReceipts(.group(groupID)) {
+      Text("Read by \(entry.readers.count)")
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    } else if entry.mine, let delivery = entry.delivery {
+      Text(Self.deliveryLabel(delivery))
+        .font(.caption2)
+        .foregroundStyle(delivery.state == .failed ? .red : .secondary)
+    }
   }
 
   private var bubble: some View {
@@ -55,8 +73,18 @@ struct GroupMessageBubble: View {
       Button(action: onReply) {
         Label("Reply", systemImage: "arrowshape.turn.up.left")
       }
+      if session.canEditGroupMessage(entry, in: groupID) {
+        Button(action: onEdit) {
+          Label("Edit", systemImage: "pencil")
+        }
+      }
       MessageCopyButton(text: text)
       MessageLinkMenu(text: text)
+      if session.canDeleteGroupMessageForEveryone(entry, in: groupID) {
+        Button(role: .destructive, action: onDeleteForEveryone) {
+          Label("Delete for Everyone", systemImage: "trash.slash")
+        }
+      }
       Button(role: .destructive, action: onDelete) {
         Label("Delete for Me", systemImage: "trash")
       }

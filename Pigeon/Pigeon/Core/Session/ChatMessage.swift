@@ -46,6 +46,10 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   var replySnippet: String?
   var relayRecommendationURLs: [String] = []
   var linkPreview: PigeonLinkPreview?
+  var edits: MessageEditHistory?
+  var deletedForEveryone = false
+  /// When the other side last reported it displayed this message.
+  var readAt: Date?
 
   var pending: Bool {
     guard let delivery else { return false }
@@ -75,7 +79,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   private enum CodingKeys: String, CodingKey {
     case id, mine, text, date, sentAt, delivery, pending, system, transport
     case personalReaction, otherReactions, replySnippet, event, transientOutbox
-    case relayRecommendationURLs, linkPreview
+    case relayRecommendationURLs, linkPreview, edits, deletedForEveryone, readAt
   }
 
   init(from decoder: Decoder) throws {
@@ -96,6 +100,9 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     relayRecommendationURLs =
       (try? container.decode([String].self, forKey: .relayRecommendationURLs)) ?? []
     linkPreview = try? container.decode(PigeonLinkPreview.self, forKey: .linkPreview)
+    edits = try? container.decode(MessageEditHistory.self, forKey: .edits)
+    deletedForEveryone = (try? container.decode(Bool.self, forKey: .deletedForEveryone)) ?? false
+    readAt = try? container.decode(Date.self, forKey: .readAt)
   }
 
   func encode(to encoder: Encoder) throws {
@@ -117,6 +124,9 @@ struct ChatMessage: Identifiable, Equatable, Codable {
       try container.encode(relayRecommendationURLs, forKey: .relayRecommendationURLs)
     }
     try container.encodeIfPresent(linkPreview, forKey: .linkPreview)
+    try container.encodeIfPresent(edits, forKey: .edits)
+    if deletedForEveryone { try container.encode(true, forKey: .deletedForEveryone) }
+    try container.encodeIfPresent(readAt, forKey: .readAt)
   }
 
   private static func decodeDelivery(

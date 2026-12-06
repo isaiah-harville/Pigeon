@@ -12,4 +12,18 @@ extension View {
       Text("This removes the message from this iPhone. Others in the chat keep their copy.")
     }
   }
+
+  /// Asks before deleting a message for everyone in the chat.
+  func deleteForEveryoneConfirmation(
+    isPresented: Binding<Bool>, onDelete: @escaping () -> Void
+  ) -> some View {
+    confirmationDialog(
+      "Delete for Everyone?", isPresented: isPresented, titleVisibility: .visible
+    ) {
+      Button("Delete for Everyone", role: .destructive, action: onDelete)
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Everyone in this chat will see \"\(ChatMessage.deletedForEveryoneText)\" instead.")
+    }
+  }
 }

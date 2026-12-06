@@ -1,18 +1,31 @@
 import Foundation
 import PigeonFFI
 
+/// What a reduction needs beyond the event: who this device is, its clock for
+/// the edit and delete windows, and whether the chat shows read receipts.
+struct GroupReductionContext {
+  let localIdentity: Data
+  let now: Date
+  let showsReadReceipts: Bool
+}
+
 enum GroupEventReducer {
   static func reduce(
     _ event: PigeonCoreEvent,
     into conversation: inout GroupConversation,
-    localIdentity: Data
+    context: GroupReductionContext
   ) throws {
     guard !conversation.hasProcessed(event.id) else { return }
+    let localIdentity = context.localIdentity
     switch event.body {
     case .groupCreated(let value):
       try reduceCreated(value, eventID: event.id, into: &conversation, localIdentity: localIdentity)
     case .groupMessageReceived(let value):
       try reduceMessage(value, into: &conversation, localIdentity: localIdentity)
+    case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead:
+      try reduceChange(event.body, into: &conversation, context: context)
+    case .groupTypingChanged:
+      return
     case .groupReactionReceived(let value):
       try reduceReaction(value, into: &conversation)
     case .groupPolicyChanged(let value):
@@ -28,8 +41,6 @@ enum GroupEventReducer {
           id: event.id, senderIdentity: nil, mine: false,
           content: .status(.inviteeNotAdded(subject: value.inviteeIdentity, reason: value.reason)),
           epoch: value.epoch))
-    case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead, .groupTypingChanged:
-      break
     case .directApplicationReceived:
       throw GroupEventReductionError.unsupportedEvent
     }
@@ -48,6 +59,7 @@ enum GroupEventReducer {
     else {
       throw GroupEventReductionError.missingTargetMessage
     }
+    guard conversation.messages[index].content != .deletedForEveryone else { return }
     conversation.messages[index].reactions[event.senderIdentity] =
       event.reaction.isEmpty ? nil : event.reaction
   }
@@ -148,7 +160,7 @@ enum GroupEventReducer {
         epoch: event.epoch))
   }
 
-  private static func requireGroup(
+  static func requireGroup(
     _ groupID: Data,
     in conversation: GroupConversation
   ) throws {

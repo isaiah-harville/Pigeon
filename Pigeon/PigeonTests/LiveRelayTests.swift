@@ -286,9 +286,6 @@ final class LiveRelayTests: XCTestCase {
       a.relay?.linkState == .online && b.relay?.linkState == .online
     }
     try await pair(requester: b, accepter: a)
-    a.pairwiseRelay.publishLiveElsewhere = { [weak a] relay, frame in
-      a?.relay?.publishLive(frame, to: relay) ?? false
-    }
     try await waitUntil("both outbound queues drain") {
       self.pendingOutbound(a).isEmpty && self.pendingOutbound(b).isEmpty
     }

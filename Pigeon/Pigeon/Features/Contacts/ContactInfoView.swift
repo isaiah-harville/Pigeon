@@ -21,6 +21,7 @@ struct ContactInfoView: View {
           }
         }
         MuteSettingsSection(conversation: .direct(contact.id))
+        ReadReceiptsSection(conversation: .direct(contact.id))
         blockSection
       }
       .navigationTitle("Contact Info")

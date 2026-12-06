@@ -97,7 +97,17 @@ extension SessionManager {
       return true
     case .contactCardUpdate(let card, let issuedAt):
       return try absorbContactCardUpdate(card, issuedAt: issuedAt, from: contact)
-    case .edit, .deletion, .readReceipt, .typing:
+    case .edit(let messageID, let text):
+      try absorbDirectEdit(of: messageID, text: text, from: contact)
+      return false
+    case .deletion(let messageID):
+      try absorbDirectDeletion(of: messageID, from: contact)
+      return false
+    case .readReceipt(let messageIDs):
+      try absorbDirectReadReceipt(messageIDs, from: contact)
+      return false
+    case .typing(let isTyping):
+      receiveTyping(isTyping, from: contact.id, in: .direct(contact.id))
       return false
     }
   }
@@ -208,6 +218,7 @@ extension SessionManager {
       let sentAt = Date(timeIntervalSince1970: Double(value.senderTimestampMilliseconds) / 1_000)
       message.sentAt = min(sentAt, message.date)
       guard record(message, for: contact.id) else { throw PlatformError.Unavailable }
+      clearTyping(from: contact.id, in: .direct(contact.id))
       announceIncoming(
         .direct(contact.id),
         title: contact.requestState == .incoming ? "Message Request" : contact.displayName,
@@ -252,7 +263,7 @@ extension SessionManager {
     }
   }
 
-  private func directHistoryID(applicationID: String, senderIdentity: Data) -> UUID {
+  func directHistoryID(applicationID: String, senderIdentity: Data) -> UUID {
     if let id = UUID(uuidString: applicationID) { return id }
     var transcript = Data("pigeon.direct-history-id.v1\0".utf8)
     transcript.append(senderIdentity)
