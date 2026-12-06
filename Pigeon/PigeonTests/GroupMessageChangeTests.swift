@@ -93,6 +93,23 @@ final class GroupMessageChangeTests: XCTestCase {
     XCTAssertTrue(entry.reactions.isEmpty)
   }
 
+  func testDeleteForEveryoneDropsTheMessagesAttachments() throws {
+    var conversation = try conversationWithBobsMessage("look")
+    conversation.messages[0].attachments = [
+      MessageAttachment(
+        id: "photo", mediaType: "image/jpeg", fileName: nil, size: 1, width: 1, height: 1,
+        durationMilliseconds: 0, thumbnail: Data(), pointer: nil, state: .stored)
+    ]
+    var direct = ChatMessage(mine: false, text: "look")
+    direct.attachments = conversation.messages[0].attachments
+
+    try reduce(deletion(by: bob), into: &conversation, at: received)
+    direct.applyDeletionForEveryone()
+
+    XCTAssertTrue(try XCTUnwrap(conversation.messages.first).attachments.isEmpty)
+    XCTAssertTrue(direct.attachments.isEmpty)
+  }
+
   func testADeleteAfterTwentyFourHoursIsRefused() throws {
     var conversation = try conversationWithBobsMessage("first")
 
