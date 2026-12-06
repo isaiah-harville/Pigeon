@@ -130,6 +130,17 @@ final class MessageLinksTests: XCTestCase {
     XCTAssertNil(try JSONDecoder().decode(ChatMessage.self, from: old).linkPreview)
   }
 
+  func testAnEditThatKeepsTheLinkKeepsItsPreview() {
+    var message = ChatMessage(mine: true, text: "see https://www.apple.com")
+    message.linkPreview = Self.preview(url: "https://www.apple.com")
+
+    message.applyEdit("see https://www.apple.com today", at: Date())
+    XCTAssertEqual(message.linkPreview?.url, "https://www.apple.com")
+
+    message.applyEdit("never mind", at: Date())
+    XCTAssertNil(message.linkPreview)
+  }
+
   nonisolated private static func preview(url: String) -> PigeonLinkPreview {
     PigeonLinkPreview(
       url: url, title: "Pigeon", siteName: "Pigeon", description: "Private messages",

@@ -18,7 +18,9 @@ extension GroupConversation {
     messages[index].edits = MessageEditHistory.recording(
       previous: previous, editedAt: now, onto: messages[index].edits)
     messages[index].content = .message(text, replyToMessageID: replyToMessageID)
-    messages[index].linkPreview = nil
+    if let preview = messages[index].linkPreview, !preview.stillDescribes(text) {
+      messages[index].linkPreview = nil
+    }
     return true
   }
 

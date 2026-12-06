@@ -198,7 +198,7 @@ struct MessageLinkMenu: View {
         } label: {
           Label(openTitle(link.kind), systemImage: openSymbol(link.kind))
         }
-        MessageCopyButton(text: link.text)
+        MessageCopyButton(text: link.text, title: copyTitle(link.kind))
         if link.kind == .web {
           ShareLink(item: link.url) {
             Label("Share", systemImage: "square.and.arrow.up")
@@ -213,6 +213,14 @@ struct MessageLinkMenu: View {
     case .web: "Open Link"
     case .email: "Send Email"
     case .phone: "Call"
+    }
+  }
+
+  private func copyTitle(_ kind: MessageLink.Kind) -> String {
+    switch kind {
+    case .web: "Copy Link"
+    case .email: "Copy Address"
+    case .phone: "Copy Number"
     }
   }
 

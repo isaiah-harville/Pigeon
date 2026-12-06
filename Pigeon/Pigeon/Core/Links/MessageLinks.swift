@@ -1,4 +1,5 @@
 import Foundation
+import PigeonFFI
 
 /// A web link, email address, or phone number found in a message's text.
 struct MessageLink: Equatable, Identifiable {
@@ -115,5 +116,13 @@ enum LinkHost {
       host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".localhost")
       || host.hasSuffix(".internal") || host.hasSuffix(".home.arpa")
     return !isIPLiteral && !isLocal
+  }
+}
+
+extension PigeonLinkPreview {
+  /// Whether this preview still describes `text`: its link is the text's first
+  /// previewable link, the same rule a preview is sent under.
+  func stillDescribes(_ text: String) -> Bool {
+    MessageLinks.previewCandidate(in: text) == url
   }
 }

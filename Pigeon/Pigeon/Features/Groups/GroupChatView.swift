@@ -179,7 +179,9 @@ extension GroupChatView {
     .padding(.vertical, 8)
     .background(.bar)
     .animation(.snappy, value: linkPreview.state)
-    .onChange(of: draft) { _, text in linkPreview.update(for: text) }
+    .onChange(of: draft) { _, text in
+      if editTarget == nil { linkPreview.update(for: text) } else { linkPreview.reset() }
+    }
   }
 
   private var composerRow: some View {

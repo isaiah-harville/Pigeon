@@ -69,7 +69,9 @@ extension ChatMessage {
   mutating func applyEdit(_ newText: String, at date: Date) {
     edits = MessageEditHistory.recording(previous: text, editedAt: date, onto: edits)
     text = newText
-    linkPreview = nil
+    if let preview = linkPreview, !preview.stillDescribes(newText) {
+      linkPreview = nil
+    }
   }
 
   /// Drops everything the message carried. The entry stays so later changes

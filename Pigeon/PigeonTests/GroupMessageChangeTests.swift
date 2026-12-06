@@ -23,6 +23,22 @@ final class GroupMessageChangeTests: XCTestCase {
     XCTAssertEqual(entry.edits?.earlierVersions, ["first", "second"])
   }
 
+  func testAnEditThatKeepsTheLinkKeepsItsPreview() throws {
+    var conversation = try conversationWithBobsMessage("see https://www.apple.com")
+    conversation.messages[0].linkPreview = PigeonLinkPreview(
+      url: "https://www.apple.com", title: "Pigeon", siteName: "Pigeon",
+      description: "Private messages", imageAttachmentIndex: nil)
+
+    try reduce(
+      edit("see https://www.apple.com today", by: bob), into: &conversation,
+      at: received.addingTimeInterval(60))
+    XCTAssertEqual(conversation.messages.first?.linkPreview?.url, "https://www.apple.com")
+
+    try reduce(
+      edit("never mind", by: bob), into: &conversation, at: received.addingTimeInterval(120))
+    XCTAssertNil(conversation.messages.first?.linkPreview)
+  }
+
   func testAnEditAfterTheWindowIsRefused() throws {
     var conversation = try conversationWithBobsMessage("first")
 

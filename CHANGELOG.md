@@ -42,6 +42,9 @@
 
 ### Fixed
 
+- Editing a message keeps its link preview while the link is still in the text; the composer no longer fetches a new preview during an edit, since an edit carries none. App 2.3.4.
+- The link section of a message's menu says Copy Link, Copy Address, or Copy Number instead of a second plain Copy.
+- The iOS CI job builds again: the Xcode scheme's XCFramework step now keeps `PIGEON_SKIP_FFI_BUILD`, so CI reuses the XCFramework it built instead of rebuilding without `protoc`.
 - Blocking a group member stops your read receipts from covering their messages, so they no longer learn when you opened the group. The app and `pigeon-client`'s `mark_group_read` both leave a blocked member's messages out of group read receipts. App 2.3.3, `pigeon-client` 0.5.1.
 - Copy on a link, email address, or phone number in a message is local only, like copying a whole message, so Universal Clipboard does not send it to your other devices. App 2.3.3.
 - The in-app banner for a group message with only attachments names them, such as "Ana: Photo", instead of ending after the sender's name. App 2.3.3.

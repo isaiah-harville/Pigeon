@@ -44,7 +44,9 @@ struct ChatComposer: View {
     }
     .padding()
     .animation(.snappy, value: linkPreview.state)
-    .onChange(of: draft) { _, text in linkPreview.update(for: text) }
+    .onChange(of: draft) { _, text in
+      if editingText == nil { linkPreview.update(for: text) } else { linkPreview.reset() }
+    }
   }
 
   private var inputRow: some View {
