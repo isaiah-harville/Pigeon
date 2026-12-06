@@ -82,7 +82,7 @@ struct GroupChatView: View {
     .toolbar { toolbar }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }
     .chatMedia(
-      $media, photos: ChatPhotos.group(entries, groupID: groupID),
+      $media, photos: session.groupPhotos(in: groupID),
       senderName: session.senderName
     ) { jumpTarget = $0.messageID }
     .dropDestination(for: PickedMedia.self) { items, _ in
