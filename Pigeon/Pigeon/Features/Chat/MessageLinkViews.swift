@@ -1,6 +1,5 @@
 import PigeonFFI
 import SwiftUI
-import UIKit
 
 /// A message's text with its links, email addresses, and phone numbers
 /// tappable, then the sender's preview or a native card for a Pigeon link.
@@ -199,11 +198,7 @@ struct MessageLinkMenu: View {
         } label: {
           Label(openTitle(link.kind), systemImage: openSymbol(link.kind))
         }
-        Button {
-          UIPasteboard.general.string = link.text
-        } label: {
-          Label("Copy", systemImage: "doc.on.doc")
-        }
+        MessageCopyButton(text: link.text)
         if link.kind == .web {
           ShareLink(item: link.url) {
             Label("Share", systemImage: "square.and.arrow.up")
