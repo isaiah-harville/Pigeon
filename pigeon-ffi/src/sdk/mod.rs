@@ -11,7 +11,9 @@
 //! [`MessagingClient::next_event`], records each event durably, and then
 //! calls [`MessagingClient::ack`].
 
+mod changes;
 mod error;
+mod event;
 mod groups;
 mod link_preview;
 mod types;
@@ -28,11 +30,13 @@ use pigeon_client::vault::{KdfCost, Vault};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
+pub use changes::GroupReadMessage;
 pub use error::MessagingError;
+pub use event::{Event, EventBody, GroupChange};
 pub use link_preview::LinkPreview;
 pub use types::{
-    BlockedMember, ClientUpdate, Contact, ContactRef, Event, EventBody, Group, GroupChange, Invite,
-    InviteJoin, InviteMode, InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
+    BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
+    InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
 };
 
 /// Whether `storage_dir` holds a Pigeon identity, so a host knows whether to

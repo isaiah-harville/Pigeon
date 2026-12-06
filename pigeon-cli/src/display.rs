@@ -118,8 +118,17 @@ pub fn print_event(body: &EventBody, history: &History) {
         EventBody::Delivered { to, .. } => println!("  · delivered to {}", to.name),
         EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
         EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
-        // The terminal client has no group chats.
+        // The terminal client has no group chats, and ignores edits,
+        // deletes, read receipts, and typing.
         EventBody::Sent { .. }
+        | EventBody::MessageEdited { .. }
+        | EventBody::MessageDeleted { .. }
+        | EventBody::Read { .. }
+        | EventBody::Typing { .. }
+        | EventBody::GroupMessageEdited { .. }
+        | EventBody::GroupMessageDeleted { .. }
+        | EventBody::GroupRead { .. }
+        | EventBody::GroupTyping { .. }
         | EventBody::GroupCreated { .. }
         | EventBody::GroupMessage { .. }
         | EventBody::GroupActivity { .. }

@@ -53,6 +53,33 @@ pub enum EventBody {
     Sent { message_id: String },
     /// The recipient's client recorded the message.
     Delivered { to: ContactRef, message_id: String },
+    /// `from` replaced the text of their message `message_id`. `from` is the
+    /// sender the core authenticated, never a field of the edit. A host
+    /// applies it only when [`check`](crate::change::check) accepts `from`
+    /// against the original it holds, and ignores it otherwise.
+    MessageEdited {
+        from: ContactRef,
+        edit_id: String,
+        message_id: String,
+        text: String,
+    },
+    /// `from` deleted their message `message_id` for everyone. A host checks
+    /// it as it checks an edit.
+    MessageDeleted {
+        from: ContactRef,
+        deletion_id: String,
+        message_id: String,
+    },
+    /// The contact displayed these messages this user sent them.
+    Read {
+        by: ContactRef,
+        receipt_id: String,
+        message_ids: Vec<String>,
+    },
+    /// The contact started or stopped typing. A host shows it for at most
+    /// [`TYPING_SHOWN_MS`](crate::change::TYPING_SHOWN_MS) and never records
+    /// it as history.
+    Typing { from: ContactRef, typing: bool },
     /// The contact accepted this user's message request.
     Accepted {
         by: ContactRef,
@@ -76,6 +103,36 @@ pub enum EventBody {
         text: String,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
+    },
+    /// Another member edited their group message `message_id`. `from` is
+    /// the member MLS authenticated; a host checks it as for
+    /// [`EventBody::MessageEdited`].
+    GroupMessageEdited {
+        group_id: String,
+        from: String,
+        edit_id: String,
+        message_id: String,
+        text: String,
+    },
+    /// Another member deleted their group message `message_id` for everyone.
+    GroupMessageDeleted {
+        group_id: String,
+        from: String,
+        deletion_id: String,
+        message_id: String,
+    },
+    /// Member `by` displayed these group messages, all sent by this device.
+    /// A host counts distinct readers for "Read by N".
+    GroupRead {
+        group_id: String,
+        by: String,
+        message_ids: Vec<String>,
+    },
+    /// Another member started or stopped typing in the group.
+    GroupTyping {
+        group_id: String,
+        from: String,
+        typing: bool,
     },
     /// A reaction in a group, as one line of text.
     GroupActivity {

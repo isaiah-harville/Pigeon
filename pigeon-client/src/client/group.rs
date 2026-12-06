@@ -380,6 +380,9 @@ pub(super) fn group_event(
     me: &SigningPublicKey,
 ) -> Option<EventBody> {
     use proto::app_event::Body;
+    if let Some(change) = super::changes::group_change(&body, &MemberId::of(me)) {
+        return Some(change);
+    }
     let mine = |identity: &[u8]| identity == me.as_slice();
     Some(match body {
         Body::GroupCreated(created) => EventBody::GroupCreated {

@@ -187,8 +187,17 @@ impl History {
                 from,
                 HistoryEntry::system(activity_id.clone(), false, text.clone()),
             ),
-            // The terminal client has no group chats.
-            EventBody::GroupCreated { .. }
+            // The terminal client has no group chats, and ignores edits,
+            // deletes, read receipts, and typing.
+            EventBody::MessageEdited { .. }
+            | EventBody::MessageDeleted { .. }
+            | EventBody::Read { .. }
+            | EventBody::Typing { .. }
+            | EventBody::GroupMessageEdited { .. }
+            | EventBody::GroupMessageDeleted { .. }
+            | EventBody::GroupRead { .. }
+            | EventBody::GroupTyping { .. }
+            | EventBody::GroupCreated { .. }
             | EventBody::GroupMessage { .. }
             | EventBody::GroupActivity { .. }
             | EventBody::GroupChanged { .. }
