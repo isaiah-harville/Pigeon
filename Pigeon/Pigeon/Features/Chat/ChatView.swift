@@ -19,7 +19,8 @@ struct ChatView: View {
   @State private var isAtBottom = true
   @State private var linkPreview = LinkPreviewDraft.live()
   @State private var attachments = ComposerAttachments()
-  @State private var viewerRequest: AttachmentViewerRequest?
+  @State private var media = ChatMediaPresentation()
+  @State private var jumpTarget: UUID?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "chat-bottom"
@@ -55,7 +56,9 @@ struct ChatView: View {
       .onChange(of: draft) { _, text in
         if editTarget == nil { session.draftChanged(text, in: .direct(contact.id)) }
       }
-      .attachmentViewer($viewerRequest)
+      .chatMedia(
+        $media, photos: session.chatPhotos(with: contact), senderName: session.senderName
+      ) { jumpTarget = UUID(uuidString: $0.messageID) }
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
           number: session.safetyNumber(with: contact), name: contact.displayName,
@@ -117,6 +120,7 @@ struct ChatView: View {
         guard isAtBottom else { return }
         withAnimation { proxy.scrollTo(Self.bottomAnchor, anchor: .bottom) }
       }
+      .modifier(ScrollJump(target: $jumpTarget, proxy: proxy))
     }
   }
 
@@ -218,6 +222,9 @@ extension ChatView {
         }
       }
     }
+    Section {
+      Button("Photos", systemImage: "photo.on.rectangle") { media.showsPhotos = true }
+    }
     if ChatInteraction.canConfigureChat(requestState: contact.requestState) {
       Section("Chat") {
         Toggle(isOn: ephemeralBinding) {
@@ -308,9 +315,7 @@ extension ChatView {
       if !message.attachments.isEmpty {
         MessageAttachmentsView(
           attachments: message.attachments, location: location, mine: message.mine,
-          onOpen: { attachment in
-            viewerRequest = AttachmentViewerRequest(attachment: attachment, location: location)
-          },
+          onOpen: { media.open($0, at: location) },
           onRetryUpload: { retry(message) })
       }
       if message.attachments.isEmpty || !message.text.isEmpty {

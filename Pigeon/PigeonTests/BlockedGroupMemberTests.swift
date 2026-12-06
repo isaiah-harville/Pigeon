@@ -52,4 +52,30 @@ final class BlockedGroupMemberTests: XCTestCase {
     XCTAssertEqual(bob.groupQuote("m1", in: groupID), "buy my crypto")
     XCTAssertEqual(bob.unreadCount(.group(groupID)), 2)
   }
+
+  func testABlockedMembersPhotosAreLeftOutOfThePhotosViewerUntilUnblocked() throws {
+    let (bob, mallory, carol) = try launch("blocked-group-member-photos")
+    var fromMallory = message("m1", from: mallory, "")
+    fromMallory.attachments = [photo("mallory-photo")]
+    var fromCarol = message("c1", from: carol, "")
+    fromCarol.attachments = [photo("carol-photo")]
+    var conversation = GroupConversation(id: groupID)
+    conversation.messages = [fromMallory, fromCarol]
+    bob.groupConversations[groupID] = conversation
+    XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
+
+    bob.blockGroupMember(rootIdentity: mallory)
+
+    XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo"])
+
+    bob.unblockContact(id: try XCTUnwrap(bob.memberID(forRoot: mallory)))
+
+    XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
+  }
+
+  private func photo(_ id: String) -> MessageAttachment {
+    MessageAttachment(
+      id: id, mediaType: "image/jpeg", fileName: nil, size: 1, width: 1, height: 1,
+      durationMilliseconds: 0, thumbnail: Data(), pointer: nil, state: .stored)
+  }
 }
