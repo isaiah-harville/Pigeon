@@ -3,16 +3,21 @@
 
 //! The interactive chat loop.
 
+use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use pigeon_client::attachment::Attachments;
 use pigeon_client::card;
+use pigeon_client::change::{MessageChange, TYPING_SHOWN_MS};
+use pigeon_client::client::now_ms;
 use pigeon_client::client::Client;
 use pigeon_client::directory::{Contact, Relationship};
+use pigeon_client::event::EventBody;
 use pigeon_client::relay::{self, Hub, Update};
 use pigeon_client::tls::ClientConfig;
 
@@ -22,6 +27,9 @@ use crate::display::{
 };
 use crate::files::{save_attachment, send_file};
 use crate::history::{History, HistoryEntry};
+
+/// How often the chat sends the open conversation's read receipt, at most.
+const READ_RECEIPT_INTERVAL: Duration = Duration::from_secs(2);
 use crate::Result;
 
 /// The chat session's state: the client the hub shares, and the history only
@@ -31,6 +39,8 @@ struct Session {
     history: History,
     hub: Hub,
     attachments: Attachments,
+    /// Contacts shown as typing, and until when.
+    typing: HashMap<String, Instant>,
 }
 
 pub async fn interactive(
@@ -46,6 +56,7 @@ pub async fn interactive(
         client,
         history,
         hub,
+        typing: HashMap::new(),
     };
     let mut current: Option<Contact> = match initial {
         Some(query) => Some(session.client.lock().unwrap().resolve(&query)?),
@@ -61,14 +72,31 @@ pub async fn interactive(
     prompt(&current);
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut receipts = tokio::time::interval(READ_RECEIPT_INTERVAL);
     loop {
         tokio::select! {
+            _ = receipts.tick() => {
+                session.typing.retain(|_, until| *until > Instant::now());
+                if let Err(error) = send_read_receipt(&mut session, &current) {
+                    clear_prompt();
+                    println!("  ! could not send a read receipt: {error}");
+                    prompt(&current);
+                }
+            }
             update = updates.recv() => {
                 let Some(update) = update else { break };
                 clear_prompt();
                 match update {
                     Update::EventsReady => {
-                        if let Err(error) = session.history.drain(&session.client, print_event) {
+                        let Session { client, history, typing, .. } = &mut session;
+                        let open = current.as_ref().map(|contact| contact.member_id.as_str());
+                        let shown = history.drain(client, |body, history| match body {
+                            EventBody::Typing { from, typing: is_typing } => {
+                                show_typing(typing, open, &from.member_id, &from.name, *is_typing)
+                            }
+                            body => print_event(body, history),
+                        });
+                        if let Err(error) = shown {
                             println!("  ! could not record a received event: {error}");
                         }
                     }
@@ -106,6 +134,7 @@ async fn handle_line(
         history,
         hub,
         attachments,
+        ..
     } = session;
     if line.is_empty() {
         return Ok(false);
@@ -224,6 +253,54 @@ async fn handle_line(
             )?;
             hub.kick();
         }
+        "edit" => {
+            let contact = current.clone().ok_or("open a chat first")?;
+            if rest.is_empty() {
+                return Err("usage: /edit <new text>".into());
+            }
+            let id = own_message_to_change(
+                client,
+                history,
+                &contact,
+                MessageChange::Edit { empty_text: false },
+            )?;
+            client.lock().unwrap().edit_text(&contact, &id, rest)?;
+            history.change_own(&contact.member_id, &id, Some(rest))?;
+            hub.kick();
+            println!("  Edited your last message.");
+        }
+        "unsend" => {
+            let contact = current.clone().ok_or("open a chat first")?;
+            let id = own_message_to_change(client, history, &contact, MessageChange::Delete)?;
+            client.lock().unwrap().delete_for_everyone(&contact, &id)?;
+            history.change_own(&contact.member_id, &id, None)?;
+            hub.kick();
+            println!("  Deleted your last message for everyone.");
+        }
+        "receipts" => {
+            let contact = current.clone().ok_or("open a chat first")?;
+            let on = match rest {
+                "on" => true,
+                "off" => false,
+                "" => {
+                    let state = if history.receipts_on(&contact.member_id) {
+                        "on"
+                    } else {
+                        "off"
+                    };
+                    println!("  Read receipts are {state} with {}.", contact.name);
+                    return Ok(false);
+                }
+                _ => return Err("usage: /receipts [on|off]".into()),
+            };
+            history.set_receipts(&contact.member_id, on)?;
+            println!(
+                "  Read receipts {} with {}: you {} send them or see theirs.",
+                if on { "on" } else { "off" },
+                contact.name,
+                if on { "both" } else { "neither" }
+            );
+        }
         "save" => {
             let contact = current.clone().ok_or("open a chat first")?;
             let (number, dir) = rest.split_once(' ').unwrap_or((rest, "."));
@@ -279,6 +356,9 @@ fn print_help() {
   /save <n> [dir]     save received attachment [n] of this chat into dir
                       (default: the current directory); [n] counts from 1
                       in the order attachments arrived
+  /edit <text>        replace your last message (for 15 minutes)
+  /unsend             delete your last message for everyone (for 24 hours)
+  /receipts [on|off]  read receipts with the open contact, both ways
   /history            reprint the open conversation
   /status             relay connection status
   /quit               leave (queued messages are kept)"
@@ -300,4 +380,63 @@ fn clear_prompt() {
     if std::io::stdout().is_terminal() {
         print!("\r\x1b[2K");
     }
+}
+
+/// The id of this user's last message in the chat, if they may still make
+/// `change` to it.
+fn own_message_to_change(
+    client: &Mutex<Client>,
+    history: &History,
+    contact: &Contact,
+    change: MessageChange,
+) -> Result<String> {
+    let me = hex::encode(client.lock().unwrap().member_id().as_bytes());
+    let entry = history
+        .last_own(&contact.member_id)
+        .ok_or("you have sent no message in this chat")?;
+    History::may_change(entry, &me, change, now_ms())?;
+    Ok(entry.id.clone())
+}
+
+/// Prints "is typing" once when the open chat's contact starts typing. It
+/// is never recorded.
+fn show_typing(
+    shown: &mut HashMap<String, Instant>,
+    open: Option<&str>,
+    member_id: &str,
+    name: &str,
+    typing: bool,
+) {
+    if !typing {
+        shown.remove(member_id);
+        return;
+    }
+    let until = Instant::now() + Duration::from_millis(TYPING_SHOWN_MS as u64);
+    let new = shown.insert(member_id.to_owned(), until).is_none();
+    if new && open == Some(member_id) {
+        println!("  · {name} is typing…");
+    }
+}
+
+/// Marks the open chat's new messages seen and, when read receipts are on
+/// with that contact, tells them in one receipt.
+fn send_read_receipt(session: &mut Session, current: &Option<Contact>) -> Result<()> {
+    let Some(contact) = current else {
+        return Ok(());
+    };
+    let unseen = session.history.take_unseen(&contact.member_id)?;
+    if unseen.is_empty() || !session.history.receipts_on(&contact.member_id) {
+        return Ok(());
+    }
+    let contact = session.client.lock().unwrap().resolve(&contact.member_id)?;
+    if contact.relationship != Relationship::Contact {
+        return Ok(());
+    }
+    session
+        .client
+        .lock()
+        .unwrap()
+        .mark_read(&contact, &unseen)?;
+    session.hub.kick();
+    Ok(())
 }

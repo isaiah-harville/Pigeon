@@ -54,7 +54,11 @@ fn format_entry(name: &str, entry: &HistoryEntry, first: usize) -> String {
     if entry.system {
         return format!("  · {} {}", who, entry.text);
     }
+    if entry.deleted {
+        return format!("  {who}: This message was deleted");
+    }
     let status = match entry.delivery {
+        Some(Delivery::Read) => " ✓✓ read",
         Some(Delivery::Delivered) => " ✓✓",
         Some(Delivery::Sent) => " ✓",
         None => "",
@@ -64,7 +68,16 @@ fn format_entry(name: &str, entry: &HistoryEntry, first: usize) -> String {
     } else {
         format!(" {}", entry.text)
     };
-    let mut line = format!("  {who}:{text}{status}");
+    let edited = if entry.edits.is_empty() {
+        ""
+    } else {
+        " (edited)"
+    };
+    let mut line = String::new();
+    for earlier in &entry.edits {
+        line.push_str(&format!("    earlier: {earlier}\n"));
+    }
+    line.push_str(&format!("  {who}:{text}{edited}{status}"));
     for (offset, attachment) in entry.attachments.iter().enumerate() {
         let number = (!entry.mine).then_some(first + offset);
         line.push('\n');
@@ -118,12 +131,15 @@ pub fn print_event(body: &EventBody, history: &History) {
         EventBody::Delivered { to, .. } => println!("  · delivered to {}", to.name),
         EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
         EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
-        // The terminal client has no group chats, and ignores edits,
-        // deletes, read receipts, and typing.
+        EventBody::MessageEdited { from, text, .. } => {
+            println!("  · {} edited a message: {text}", from.name)
+        }
+        EventBody::MessageDeleted { from, .. } => {
+            println!("  · {} deleted a message for everyone", from.name)
+        }
+        EventBody::Read { by, .. } => println!("  · read by {}", by.name),
+        // The terminal client has no group chats. The chat shows typing.
         EventBody::Sent { .. }
-        | EventBody::MessageEdited { .. }
-        | EventBody::MessageDeleted { .. }
-        | EventBody::Read { .. }
         | EventBody::Typing { .. }
         | EventBody::GroupMessageEdited { .. }
         | EventBody::GroupMessageDeleted { .. }
