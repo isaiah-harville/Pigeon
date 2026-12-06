@@ -3,7 +3,8 @@
 
 //! 1:1 scenarios over a real relay and a real post-quantum TLS proxy.
 
-use pigeon_client::client::Disposition;
+use pigeon_client::change::{self, MessageChange, MessageChangeRefusal, Original, EDIT_WINDOW_MS};
+use pigeon_client::client::{now_ms, Disposition};
 use pigeon_client::directory::{Relationship, TrustLevel};
 use pigeon_client::event::EventBody;
 use pigeon_e2e::scenario::{
@@ -149,4 +150,69 @@ fn host_crash_before_ack_redelivers_the_event() {
 
     bob.go_online();
     wait_until_delivered(&mut alice, &id);
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn an_edit_a_delete_a_read_receipt_and_typing_cross_the_relay() {
+    let world = World::start();
+    let (mut alice, mut bob) = paired(&world);
+    let alice_id = alice.member_id();
+    let id = alice.send("Bob", "lunch at noon?");
+    bob.expect("Alice's message", |b| {
+        is_message(b, "Alice", "lunch at noon?")
+    });
+    let arrived = now_ms();
+
+    let to_bob = alice.contact("Bob");
+    alice
+        .client()
+        .edit_text(&to_bob, &id, "lunch at one?")
+        .expect("edit");
+    alice.kick();
+    bob.expect("Alice's edit", |b| {
+        matches!(b, EventBody::MessageEdited { from, message_id, text, .. }
+            if from.member_id == alice_id && *message_id == id && text == "lunch at one?")
+    });
+    let original = Original {
+        sender: &alice_id,
+        recorded_at_ms: arrived,
+        deleted: false,
+        has_attachments: false,
+    };
+    let edit = MessageChange::Edit { empty_text: false };
+    assert_eq!(change::check(edit, original, &alice_id, now_ms()), Ok(()));
+    let late = arrived + EDIT_WINDOW_MS as i64 + 1;
+    assert_eq!(
+        change::check(edit, original, &alice_id, late),
+        Err(MessageChangeRefusal::WindowClosed),
+        "an edit arriving after 15 minutes is refused"
+    );
+
+    let to_alice = bob.contact("Alice");
+    bob.client()
+        .mark_read(&to_alice, std::slice::from_ref(&id))
+        .expect("mark read");
+    bob.kick();
+    alice.expect("Bob's read receipt", |b| {
+        matches!(b, EventBody::Read { by, message_ids, .. }
+            if by.name == "Bob" && *message_ids == vec![id.clone()])
+    });
+
+    bob.client().set_typing(&to_alice, true).expect("typing");
+    bob.kick();
+    alice.expect(
+        "Bob typing",
+        |b| matches!(b, EventBody::Typing { from, typing: true } if from.name == "Bob"),
+    );
+
+    alice
+        .client()
+        .delete_for_everyone(&to_bob, &id)
+        .expect("delete");
+    alice.kick();
+    bob.expect("Alice's delete", |b| {
+        matches!(b, EventBody::MessageDeleted { from, message_id, .. }
+            if from.member_id == alice_id && *message_id == id)
+    });
 }

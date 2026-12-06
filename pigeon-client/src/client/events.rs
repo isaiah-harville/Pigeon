@@ -256,8 +256,10 @@ impl Client {
             // Ephemeral and transport-mode toggles are phone UI state; the
             // receipt lets the sender's status settle.
             Some(Body::EphemeralState(_)) | Some(Body::TransportState(_)) => owed(None),
-            Some(Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_))
-            | None => Reading::NOTHING,
+            Some(
+                body @ (Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_)),
+            ) => super::changes::direct_change(from, id, body),
+            None => Reading::NOTHING,
         })
     }
 

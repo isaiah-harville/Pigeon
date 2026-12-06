@@ -11,6 +11,7 @@
 //! idempotent command instead of losing a message or reusing a ratchet index.
 
 mod attachments;
+mod changes;
 mod contacts;
 mod events;
 mod group;

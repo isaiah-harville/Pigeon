@@ -7,6 +7,8 @@
 
 use std::time::{Duration, Instant};
 
+use pigeon_client::change::{self, MessageChange, MessageChangeRefusal, Original};
+use pigeon_client::client::now_ms;
 use pigeon_client::event::EventBody;
 use pigeon_e2e::group::{self, copies, is_text, GroupId};
 use pigeon_e2e::scenario::{is_delivered, is_message, pair};
@@ -305,4 +307,85 @@ fn a_member_offline_through_a_capability_replacement_catches_up_and_messages_bot
     carol.expect("Alice's message after Carol caught up", |b| {
         is_text(b, &alice_id, "welcome back")
     });
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
+    let world = World::start();
+    let ([mut alice, mut bob, mut carol], group) = birds(&world);
+    let (alice_id, bob_id, carol_id) = (alice.member_id(), bob.member_id(), carol.member_id());
+    let id = group::send(&alice, &group, "meet at the park");
+    for peer in [&mut bob, &mut carol] {
+        peer.expect("Alice's text", |b| {
+            is_text(b, &alice_id, "meet at the park")
+        });
+    }
+    let original = Original {
+        sender: &alice_id,
+        recorded_at_ms: now_ms(),
+        deleted: false,
+        has_attachments: false,
+    };
+    let edit = MessageChange::Edit { empty_text: false };
+
+    alice
+        .client()
+        .edit_group_text(&group, &id, "meet at the pier")
+        .expect("edit");
+    alice.kick();
+    bob.expect("Alice's edit", |b| {
+        matches!(b, EventBody::GroupMessageEdited { from, message_id, text, .. }
+            if *from == alice_id && *message_id == id && text == "meet at the pier")
+    });
+    assert_eq!(change::check(edit, original, &alice_id, now_ms()), Ok(()));
+
+    // Carol edits Alice's message and writes Alice's member id into the
+    // text. The event names Carol, MLS's authenticated sender, so it fails.
+    carol
+        .client()
+        .edit_group_text(&group, &id, &alice_id)
+        .expect("forged edit");
+    carol.kick();
+    bob.expect("Carol's forged edit", |b| {
+        matches!(b, EventBody::GroupMessageEdited { from, message_id, .. }
+            if *from == carol_id && *message_id == id)
+    });
+    assert_eq!(
+        change::check(edit, original, &carol_id, now_ms()),
+        Err(MessageChangeRefusal::NotOriginalSender)
+    );
+
+    for reader in [&bob, &carol] {
+        reader
+            .client()
+            .mark_group_read(&group, &[(alice_id.clone(), id.clone())])
+            .expect("mark read");
+        reader.kick();
+    }
+    for reader in [&bob_id, &carol_id] {
+        alice.expect("a read receipt", |b| {
+            matches!(b, EventBody::GroupRead { by, message_ids, .. }
+                if by == reader && *message_ids == vec![id.clone()])
+        });
+    }
+
+    bob.client().set_group_typing(&group, true).expect("typing");
+    bob.kick();
+    alice.expect(
+        "Bob typing",
+        |b| matches!(b, EventBody::GroupTyping { from, typing: true, .. } if *from == bob_id),
+    );
+
+    alice
+        .client()
+        .delete_group_message_for_everyone(&group, &id)
+        .expect("delete");
+    alice.kick();
+    for peer in [&mut bob, &mut carol] {
+        peer.expect("Alice's delete", |b| {
+            matches!(b, EventBody::GroupMessageDeleted { from, message_id, .. }
+                if *from == alice_id && *message_id == id)
+        });
+    }
 }

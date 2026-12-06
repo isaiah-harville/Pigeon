@@ -49,8 +49,16 @@ string. Use it only for deduplication and `ack`.
 | `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text`, `send_message`, `send_group_text`, or `send_group_message` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
 | `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message. |
 | `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
+| `MessageEdited { from, edit_id, message_id, text }` | `.messageEdited` | A contact replaced the text of their message `message_id`. Apply it only after the [check](#edits-and-deletes). |
+| `MessageDeleted { from, deletion_id, message_id }` | `.messageDeleted` | A contact deleted their message `message_id` for everyone. Apply it only after the check. |
+| `Read { by, receipt_id, message_ids }` | `.read` | A contact displayed these messages you sent them. |
+| `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one, and never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
 | `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
+| `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
+| `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
+| `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
+| `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. |
 | `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
 | `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
@@ -73,6 +81,30 @@ from a blocked person" with a way to reveal it. Check again each time you show
 it, so unblocking reveals it
 ([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
 Welcome from a blocked admin, so a blocked person cannot add you to a group.
+
+## Edits and deletes
+
+The client keeps no history, so it cannot tell whether an edit or a delete is
+allowed. Your app decides, with `change::check` (Swift:
+`checkMessageChange`, with member ids as bytes), against the original it
+recorded ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)):
+
+- Pass the event's `from` as the changer. It is the sender that MLS
+  authenticated. Nothing inside an edit or a delete names its author, and text
+  that looks like a member id is only text.
+- Only the original's sender may change it: edits for 15 minutes and deletes
+  for 24 hours, counted on your clock from when your app recorded the
+  original.
+- Ignore a change the check refuses, and one whose original you do not hold.
+- Keep at most 20 earlier versions of an edited message. A deleted message
+  shows "This message was deleted" and keeps no text, versions, attachments,
+  or reactions.
+
+Use the same check before you offer Edit or Delete for Everyone on your own
+messages. Send them with `edit_text`, `delete_for_everyone`,
+`edit_group_text`, and `delete_group_message_for_everyone`; send read receipts
+with `mark_read` and `mark_group_read` and typing with `set_typing` and
+`set_group_typing`. None of these events should raise a notification.
 
 ## Link previews
 

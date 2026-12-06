@@ -164,9 +164,9 @@ under `pigeon-core/tests/`.
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, and invite links in `invite.rs`),
+directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
-receives), `directory.rs` (the sealed contact directory and trust levels),
+receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
 frames), `group_relay/` (group relay protocol 9 and 10 connections: which to open,
 admission work, one session's state, the relay coordinator's key,
@@ -329,7 +329,7 @@ capability code. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
-`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts,
+`pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts, edits, deletes, read receipts, and typing in 1:1 chats and groups with a forged group edit refused,
 redelivery after a crash, a relay restart with deposits in flight, peers on
 different relays, a card with two relays while one is down, first contact
 across relays, a user moving relays, a move announced in the chat, a message

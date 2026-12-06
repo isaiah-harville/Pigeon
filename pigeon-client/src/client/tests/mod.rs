@@ -10,6 +10,7 @@ use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
 mod attachments;
+mod changes;
 pub(crate) mod coordinator;
 mod groups;
 mod invites;

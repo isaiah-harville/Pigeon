@@ -10,6 +10,8 @@
 pub mod attachment;
 pub mod card;
 #[cfg(feature = "runtime")]
+pub mod change;
+#[cfg(feature = "runtime")]
 pub mod client;
 #[cfg(feature = "runtime")]
 pub mod directory;
