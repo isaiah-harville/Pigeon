@@ -18,7 +18,7 @@ name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
-pigeon-core = { version = "=0.3.6", path = "../pigeon-core" }
+pigeon-core = { version = "=0.3.7", path = "../pigeon-core" }
 # The transport-agnostic mesh core, surfaced to Swift through this same bridge
 # so the app links one XCFramework. pigeon-mesh stays binding-free itself.
 pigeon-mesh = { version = "=0.3.1", path = "../pigeon-mesh" }
@@ -28,6 +28,7 @@ uniffi = { version = "0.31", features = ["cli"] }
 pigeon-client = { version = "=0.5.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"], optional = true }
 hex = { workspace = true, optional = true }
+prost.workspace = true
 
 [features]
 # The embeddable messaging SDK: bindings for pigeon-client, built as a second
@@ -40,7 +41,6 @@ name = "sdk"
 required-features = ["sdk"]
 
 [dev-dependencies]
-prost.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

@@ -83,7 +83,8 @@ extension PigeonDirectApplication {
         PigeonDirectMessage(
           text: value.text, senderTimestampMilliseconds: value.senderTimestampMs,
           replySnippet: value.replySnippet.nilIfEmpty,
-          linkPreview: value.hasLinkPreview ? PigeonLinkPreview(proto: value.linkPreview) : nil))
+          linkPreview: value.hasLinkPreview ? PigeonLinkPreview(proto: value.linkPreview) : nil,
+          attachments: value.attachments.map(PigeonAttachmentPointer.init(proto:))))
     case .acknowledgement(let value):
       body = .acknowledgement(messageID: value.messageID)
     case .reaction(let value):
@@ -140,6 +141,7 @@ extension PigeonDirectMessage {
     message.replySnippet = replySnippet ?? ""
     message.senderTimestampMs = senderTimestampMilliseconds
     if let preview = linkPreview { message.linkPreview = preview.proto }
+    message.attachments = attachments.map(\.proto)
     return message
   }
 }

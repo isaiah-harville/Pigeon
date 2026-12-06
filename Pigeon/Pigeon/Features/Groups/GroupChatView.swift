@@ -16,6 +16,8 @@ struct GroupChatView: View {
   @State private var editTarget: GroupChatEntry?
   @State private var expandedEdits: Set<String> = []
   @State private var linkPreview = LinkPreviewDraft.live()
+  @State private var attachments = ComposerAttachments()
+  @State private var viewerRequest: AttachmentViewerRequest?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "group-chat-bottom"
@@ -78,6 +80,12 @@ struct GroupChatView: View {
     .onDisappear { session.closeConversation(.group(groupID)) }
     .toolbar { toolbar }
     .sheet(isPresented: $showSettings) { GroupSettingsView(groupID: groupID) }
+    .attachmentViewer($viewerRequest)
+    .dropDestination(for: PickedMedia.self) { items, _ in
+      guard canCompose else { return false }
+      attachments.add(dropped: items)
+      return true
+    }
     .alert("Message Not Sent", isPresented: errorBinding) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -127,7 +135,11 @@ extension GroupChatView {
         onReply: { reply(to: entry) }, onEdit: { beginEdit(entry, text: text) },
         onDeleteForEveryone: { entryToDeleteForEveryone = entry },
         onDelete: { entryToDelete = entry }, editsExpanded: editsExpanded(entry.id),
-        onReact: canReact ? { react($0, to: entry) } : nil)
+        onOpen: { attachment in
+          viewerRequest = AttachmentViewerRequest(
+            attachment: attachment, location: .group(groupID: groupID, entryID: entry.id))
+        },
+        onReact: canCompose ? { react($0, to: entry) } : nil)
 
     case .deleted:
       DeletedMessageBubble(mine: entry.mine)
@@ -139,7 +151,7 @@ extension GroupChatView {
       ChatTimelineMarker(text: statusLabel(status))
 
     case .securityWarning(let code, let evidenceID):
-      securityWarning(code: code, evidenceID: evidenceID)
+      GroupSecurityWarning(code: code, evidenceID: evidenceID)
     }
   }
 
@@ -147,27 +159,18 @@ extension GroupChatView {
     session.isFromBlockedMember(entry) && !revealedBlockedIDs.contains(entry.id)
   }
 
-  private func securityWarning(code: UInt32, evidenceID: Data) -> some View {
-    let evidence = evidenceID.prefix(6).hexEncoded
-    return Label {
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Group security warning").font(.callout.weight(.bold))
-        Text("Code \(code) · evidence \(evidence)")
-          .font(.caption.monospaced())
-      }
-    } icon: {
-      Image(systemName: "exclamationmark.shield.fill")
-    }
-    .foregroundStyle(.red)
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-  }
-
   private var composer: some View {
     VStack(spacing: 6) {
       ComposerLinkPreview(draft: linkPreview)
         .frame(maxWidth: .infinity, alignment: .leading)
+      ComposerAttachmentBar(attachments: attachments)
+      if let error = attachments.error {
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .onTapGesture { attachments.error = nil }
+      }
       composerRow
     }
     .padding(.horizontal)
@@ -178,7 +181,8 @@ extension GroupChatView {
   }
 
   private var composerRow: some View {
-    HStack(alignment: .bottom, spacing: 8) {
+    HStack(alignment: .bottom, spacing: 4) {
+      AttachButton(attachments: attachments, enabled: canCompose)
       TextField("Message", text: $draft, axis: .vertical)
         .lineLimit(1...5)
         .focused($composerFocused)
@@ -249,14 +253,14 @@ extension GroupChatView {
     }
   }
 
-  private var canReact: Bool {
+  private var canCompose: Bool {
     guard let group else { return false }
     return !group.dissolved && group.memberIdentities.contains(session.myID)
   }
 
   private var canSend: Bool {
-    canReact
-      && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    return canCompose && !attachments.isBusy && (hasText || !attachments.isEmpty)
       && draft.utf8.count <= SessionManager.maximumGroupMessageBytes
   }
 
@@ -269,6 +273,10 @@ extension GroupChatView {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
     if let editTarget {
       saveEdit(editTarget, text: text)
+      return
+    }
+    guard attachments.isEmpty else {
+      sendWithAttachments(text, in: group)
       return
     }
     do {
@@ -289,6 +297,22 @@ extension GroupChatView {
       try session.toggleGroupReaction(emoji, to: entry, in: groupID)
     } catch {
       sendError = "Pigeon could not stage the encrypted reaction, so it was not sent."
+    }
+  }
+
+  /// A message with attachments goes without a link preview: a preview's
+  /// image must name one of the message's own attachments.
+  private func sendWithAttachments(_ text: String, in group: PigeonGroupState) {
+    let includeLocation = attachments.includeLocation
+    do {
+      try session.sendGroupMessage(
+        text, attachments: attachments.take(), includingLocation: includeLocation, in: group,
+        replyToMessageID: replyTarget?.id)
+      draft = ""
+      replyTarget = nil
+      linkPreview.reset()
+    } catch {
+      attachments.error = error.localizedDescription
     }
   }
 

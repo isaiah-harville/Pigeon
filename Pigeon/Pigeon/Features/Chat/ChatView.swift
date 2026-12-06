@@ -18,6 +18,8 @@ struct ChatView: View {
   @State private var expandedEdits: Set<UUID> = []
   @State private var isAtBottom = true
   @State private var linkPreview = LinkPreviewDraft.live()
+  @State private var attachments = ComposerAttachments()
+  @State private var viewerRequest: AttachmentViewerRequest?
   @FocusState private var composerFocused: Bool
 
   private static let bottomAnchor = "chat-bottom"
@@ -53,6 +55,7 @@ struct ChatView: View {
       .onChange(of: draft) { _, text in
         if editTarget == nil { session.draftChanged(text, in: .direct(contact.id)) }
       }
+      .attachmentViewer($viewerRequest)
       .sheet(isPresented: $showSafetyNumber) {
         SafetyNumberSheet(
           number: session.safetyNumber(with: contact), name: contact.displayName,
@@ -77,6 +80,11 @@ struct ChatView: View {
         TransportPill(contact: contact)
           .padding(.bottom, 6)
       }
+    }
+    .dropDestination(for: PickedMedia.self) { items, _ in
+      guard session.canSendMessage(to: contact) else { return false }
+      attachments.add(dropped: items)
+      return true
     }
   }
 
@@ -114,23 +122,10 @@ struct ChatView: View {
 
   private var typers: [Data] { session.typers(in: .direct(contact.id)) }
 
-  private static func dayStarts(in messages: [ChatMessage]) -> Set<UUID> {
-    var starts: Set<UUID> = []
-    var previous: Date?
-    let calendar = Calendar.current
-    for message in messages {
-      if previous.map({ !calendar.isDate(message.date, inSameDayAs: $0) }) ?? true {
-        starts.insert(message.id)
-      }
-      previous = message.date
-    }
-    return starts
-  }
-
   private var composer: some View {
     ChatComposer(
       draft: $draft, replyTarget: $replyTarget, focus: $composerFocused,
-      linkPreview: linkPreview,
+      linkPreview: linkPreview, attachments: attachments,
       enabled: session.canSendMessage(to: contact),
       disabledMessage: contact.requestState == .outgoing
         ? "You sent an introduction. You can send more after they accept." : nil,
@@ -141,9 +136,26 @@ struct ChatView: View {
         session.edit(editTarget, to: text, in: contact)
         self.editTarget = nil
       } else {
-        session.send(
-          text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
+        send(text, reply: reply, preview: preview)
       }
+    }
+  }
+
+  /// A message with attachments goes without a link preview: a preview's
+  /// image must name one of the message's own attachments.
+  private func send(_ text: String, reply: ChatMessage?, preview: PigeonLinkPreview?) {
+    guard !attachments.isEmpty else {
+      session.send(
+        text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
+      return
+    }
+    let includeLocation = attachments.includeLocation
+    do {
+      try session.send(
+        text, attachments: attachments.take(), includingLocation: includeLocation,
+        replySnippet: reply?.replySnippetText, to: contact)
+    } catch {
+      attachments.error = error.localizedDescription
     }
   }
 
@@ -258,15 +270,6 @@ extension ChatView {
     }
   }
 
-  private func daySeparator(for date: Date) -> some View {
-    ChatTimelineMarker(text: dayLabel(for: date))
-  }
-
-  private func dayLabel(for date: Date) -> String {
-    if Calendar.current.isDateInToday(date) { return "Today" }
-    return date.formatted(date: .abbreviated, time: .omitted)
-  }
-
   @ViewBuilder
   private func messageBubble(_ message: ChatMessage, showsStatus: Bool) -> some View {
     VStack(alignment: message.mine ? .trailing : .leading, spacing: 2) {
@@ -275,7 +278,7 @@ extension ChatView {
       }
       HStack(alignment: .bottom, spacing: 4) {
         if message.mine { Spacer(minLength: 48) }
-        messageText(message)
+        messageContent(message)
         if !message.mine { Spacer(minLength: 48) }
       }
       MessageReactions(message: message)
@@ -287,7 +290,7 @@ extension ChatView {
         MessageStatusLabel(
           status: status,
           readAt: session.showsReadReceipts(.direct(contact.id)) ? message.readAt : nil
-        ) { session.retryDelivery(to: contact) }
+        ) { retry(message) }
       }
     }
     .frame(maxWidth: .infinity, alignment: message.mine ? .trailing : .leading)
@@ -297,6 +300,31 @@ extension ChatView {
     Binding(
       get: { expandedEdits.contains(id) },
       set: { if $0 { expandedEdits.insert(id) } else { expandedEdits.remove(id) } })
+  }
+
+  private func messageContent(_ message: ChatMessage) -> some View {
+    let location = AttachmentLocation.direct(contactID: contact.id, messageID: message.id)
+    return VStack(alignment: message.mine ? .trailing : .leading, spacing: 4) {
+      if !message.attachments.isEmpty {
+        MessageAttachmentsView(
+          attachments: message.attachments, location: location, mine: message.mine,
+          onOpen: { attachment in
+            viewerRequest = AttachmentViewerRequest(attachment: attachment, location: location)
+          },
+          onRetryUpload: { retry(message) })
+      }
+      if message.attachments.isEmpty || !message.text.isEmpty {
+        messageText(message)
+      }
+    }
+  }
+
+  private func retry(_ message: ChatMessage) {
+    if message.attachments.contains(where: { $0.state == .uploadFailed }) {
+      session.retryAttachmentUpload(messageID: message.id, contact: contact)
+    } else {
+      session.retryDelivery(to: contact)
+    }
   }
 
   private func showsStatus(_ message: ChatMessage, lastOutgoingID: UUID?) -> Bool {
@@ -328,31 +356,6 @@ extension ChatView {
         onDeleteForEveryone: session.canDeleteForEveryone(message, in: contact)
           ? { messageToDeleteForEveryone = message } : nil,
         onDelete: session.canDeleteForMe(message) ? { messageToDelete = message } : nil)
-    }
-  }
-
-  private struct ContactShareMessageCard: View {
-    @Environment(SessionManager.self) private var session
-    let card: ContactCard
-
-    private var alreadyAdded: Bool {
-      session.contacts.contains { $0.id == card.memberID }
-    }
-
-    var body: some View {
-      VStack(alignment: .leading, spacing: 8) {
-        Label("Pigeon Contact", systemImage: "person.crop.circle.badge.plus")
-          .font(.caption.weight(.semibold))
-        Text(card.name.isEmpty ? "Unnamed" : card.name)
-          .font(.headline)
-        Button(alreadyAdded ? "In Contacts" : "Add Contact") {
-          _ = session.addContact(card, admission: .outgoingRequest)
-        }
-        .buttonStyle(.bordered)
-        .disabled(alreadyAdded)
-      }
-      .foregroundStyle(.primary)
-      .frame(minWidth: 190, alignment: .leading)
     }
   }
 

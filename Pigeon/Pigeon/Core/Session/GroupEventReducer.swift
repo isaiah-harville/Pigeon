@@ -117,6 +117,7 @@ enum GroupEventReducer {
         content: .message(text, replyToMessageID: event.replyToMessageID),
         epoch: event.epoch)
       entry.linkPreview = event.linkPreview?.cleanedForDisplay
+      entry.attachments = event.attachments.map(MessageAttachment.init(received:))
       conversation.messages.append(entry)
     }
   }

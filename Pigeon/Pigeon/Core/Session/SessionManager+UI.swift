@@ -317,7 +317,7 @@ extension SessionManager {
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     conversationSettings.remove(.direct(contact.id))
-    persist()
+    if persist() { pruneMedia() }
   }
 
   func removeContact(_ contact: Contact) {
@@ -326,7 +326,7 @@ extension SessionManager {
     activeConversationIDs.remove(contact.id)
     contacts.removeAll { $0.id == contact.id }
     conversationSettings.remove(.direct(contact.id))
-    persist()
+    if persist() { pruneMedia() }
     refreshRelay()
   }
 

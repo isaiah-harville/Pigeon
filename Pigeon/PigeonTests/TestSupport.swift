@@ -149,6 +149,7 @@ func wipeStoreFamily(_ store: EncryptedStore) {
   store.companion(suffix: ".crypto").wipe()
   store.companion(suffix: ".transaction").wipe()
   store.companion(suffix: CoreCheckpointStore.companionSuffix).wipe()
+  _ = store.mediaStore()?.wipe()
 }
 
 func wipeStoreFamily(_ key: SymmetricKey, _ file: String) {

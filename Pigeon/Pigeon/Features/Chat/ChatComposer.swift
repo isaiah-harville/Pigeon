@@ -6,6 +6,7 @@ struct ChatComposer: View {
   @Binding var replyTarget: ChatMessage?
   var focus: FocusState<Bool>.Binding
   let linkPreview: LinkPreviewDraft
+  let attachments: ComposerAttachments
 
   var enabled = true
   var disabledMessage: String?
@@ -25,7 +26,15 @@ struct ChatComposer: View {
       }
       ComposerLinkPreview(draft: linkPreview)
         .frame(maxWidth: .infinity, alignment: .leading)
+      ComposerAttachmentBar(attachments: attachments)
       inputRow
+      if let error = attachments.error {
+        Text(error)
+          .font(.caption)
+          .foregroundStyle(.red)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .onTapGesture { attachments.error = nil }
+      }
       if !enabled, let disabledMessage {
         Text(disabledMessage)
           .font(.caption)
@@ -39,7 +48,8 @@ struct ChatComposer: View {
   }
 
   private var inputRow: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 4) {
+      AttachButton(attachments: attachments, enabled: enabled)
       TextField(enabled ? "Message" : "Waiting for acceptance", text: $draft, axis: .vertical)
         .focused(focus)
         .textFieldStyle(.plain)
@@ -56,7 +66,9 @@ struct ChatComposer: View {
     draft.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  private var canSend: Bool { enabled && !trimmedDraft.isEmpty }
+  private var canSend: Bool {
+    enabled && !attachments.isBusy && (!trimmedDraft.isEmpty || !attachments.isEmpty)
+  }
 
   private var sendButton: some View {
     Button {

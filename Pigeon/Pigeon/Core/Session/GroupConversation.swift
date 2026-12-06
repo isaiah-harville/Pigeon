@@ -21,6 +21,7 @@ struct GroupConversation: Identifiable, Equatable, Codable {
     for index in messages.indices {
       if case .message = messages[index].content { messages[index].content = .deleted }
       messages[index].reactions = [:]
+      messages[index].attachments = []
     }
     clearedThrough = date
   }
@@ -51,6 +52,7 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   /// Members who reported displaying this message. Kept only for this device's
   /// own messages.
   var readers: Set<Data> = []
+  var attachments: [MessageAttachment] = []
 
   init(
     id: String, senderIdentity: Data?, mine: Bool, content: GroupChatContent, epoch: UInt64
@@ -65,7 +67,7 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   // Missing fields decode to defaults so history stored by earlier versions still loads.
   private enum CodingKeys: String, CodingKey {
     case id, senderIdentity, mine, content, epoch, date, delivery, reactions, linkPreview
-    case edits, readers
+    case edits, readers, attachments
   }
 
   init(from decoder: Decoder) throws {
@@ -81,6 +83,8 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
     linkPreview = try values.decodeIfPresent(PigeonLinkPreview.self, forKey: .linkPreview)
     edits = try values.decodeIfPresent(MessageEditHistory.self, forKey: .edits)
     readers = try values.decodeIfPresent(Set<Data>.self, forKey: .readers) ?? []
+    attachments =
+      try values.decodeIfPresent([MessageAttachment].self, forKey: .attachments) ?? []
   }
 }
 

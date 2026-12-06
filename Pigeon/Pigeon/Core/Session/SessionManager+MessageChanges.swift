@@ -47,7 +47,9 @@ extension SessionManager {
     conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
       message.applyDeletionForEveryone()
     }
-    return persist()
+    guard persist() else { return false }
+    pruneMedia()
+    return true
   }
 
   /// Only a sent message can change: the other side must already hold, or be
@@ -84,6 +86,7 @@ extension SessionManager {
       message.applyDeletionForEveryone()
     }
     guard persist() else { throw PlatformError.Unavailable }
+    pruneMedia()
   }
 
   func absorbDirectReadReceipt(_ messageIDs: [String], from contact: Contact) throws {
@@ -162,6 +165,7 @@ extension SessionManager {
             senderTimestampMilliseconds: Int64(MessageChangeRule.milliseconds(now))))))
     groupConversations[groupID]?.applyDeletionForEveryone(of: entry.id, by: myID, at: now)
     guard persist() else { throw PlatformError.Unavailable }
+    pruneMedia()
   }
 
   private func canChangeGroupMessage(_ entry: GroupChatEntry, in groupID: Data) -> Bool {

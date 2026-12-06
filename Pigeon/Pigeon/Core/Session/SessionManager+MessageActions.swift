@@ -11,7 +11,7 @@ extension SessionManager {
   func deleteForMe(_ message: ChatMessage, in contact: Contact) {
     guard canDeleteForMe(message) else { return }
     conversationStore.remove(messageID: message.id, contactID: contact.id)
-    persist()
+    if persist() { pruneMedia() }
   }
 
   /// Blanks a group message on this device only. The entry stays as a
@@ -23,8 +23,9 @@ extension SessionManager {
     else { return }
     conversation.messages[index].content = .deleted
     conversation.messages[index].reactions = [:]
+    conversation.messages[index].attachments = []
     groupConversations[groupID] = conversation
-    persist()
+    if persist() { pruneMedia() }
   }
 
   /// The text a group reply quotes, or nil when the target is gone.

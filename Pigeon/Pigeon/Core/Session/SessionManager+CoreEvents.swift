@@ -27,6 +27,7 @@ extension SessionManager {
     if candidate != groupConversations {
       groupConversations = candidate
       guard persist() else { throw PlatformError.Unavailable }
+      pruneMedia(afterDeletionsIn: events)
     }
     for arrival in arrivals { announceGroupMessage(arrival.entryID, in: arrival.groupID) }
     for value in typing {

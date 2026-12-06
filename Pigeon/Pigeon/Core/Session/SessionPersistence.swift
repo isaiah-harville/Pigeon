@@ -219,7 +219,8 @@ extension SessionPersistence {
     let cryptoWiped = cryptoStore.wipe()
     let transactionWiped = transactionStore.wipe()
     let coreWiped = coreStore.wipe()
-    return bulkWiped && cryptoWiped && transactionWiped && coreWiped
+    let mediaWiped = store.mediaStore()?.wipe() ?? false
+    return bulkWiped && cryptoWiped && transactionWiped && coreWiped && mediaWiped
   }
 
   /// Writes one recoverable full generation. The journal becomes durable before

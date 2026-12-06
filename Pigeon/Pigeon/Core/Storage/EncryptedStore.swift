@@ -219,6 +219,16 @@ struct EncryptedStore {
       io: io)
   }
 
+  /// Sealed attachments, in a directory beside this store and under its key.
+  func mediaStore() -> MediaStore? {
+    url.map { storeURL in
+      MediaStore(
+        key: key,
+        directory: storeURL.deletingLastPathComponent()
+          .appendingPathComponent(storeURL.lastPathComponent + ".media", isDirectory: true))
+    }
+  }
+
   /// Returns `nil` only when no store exists. An inaccessible, unauthentic, or
   /// malformed blob is an explicit error so callers never mistake data loss or
   /// a wrong key for first launch.
