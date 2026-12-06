@@ -186,10 +186,11 @@ final class RelayLiveDeliveryTests: XCTestCase {
     XCTAssertNoThrow(try transport.handle(.signal(ciphertext), for: connection))
 
     XCTAssertEqual(received.map(\.0), [ciphertext])
-    let digest = Data(SHA256.hash(data: ciphertext)).hexEncoded
-    XCTAssertEqual(
-      received.map(\.1),
-      ["relay-group-signal-\(GroupRelayFixture.coordinationID.hexEncoded)-\(digest)"])
+    let digest = Data(SHA256.hash(data: GroupRelayFixture.coordinationID + ciphertext))
+    XCTAssertEqual(received.map(\.1), ["relay-group-signal-\(digest.hexEncoded)"])
+    XCTAssertLessThanOrEqual(
+      received[0].1.utf8.count, SessionManager.maximumCoreCommandIDBytes,
+      "the core refuses a request id longer than 128 bytes")
     XCTAssertEqual(connection.awaiting, .fetchMessages)
     XCTAssertTrue(connection.queue.isEmpty)
   }

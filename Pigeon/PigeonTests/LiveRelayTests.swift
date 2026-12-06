@@ -302,6 +302,10 @@ final class LiveRelayTests: XCTestCase {
       .typing(isTyping: true), id: UUID(),
       to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
     try await waitUntil("Bob's open mailbox gets the live publish") { arrivals == 1 }
+    let aliceOnBob = try XCTUnwrap(a.myMemberID)
+    try await waitUntil("Bob's core applies it and Bob sees Alice typing") {
+      b.typers(in: .direct(aliceOnBob)) == [aliceOnBob]
+    }
     XCTAssertFalse(pendingOutbound(a).contains { $0.delivery == .live })
 
     bobRelay.resubscribeOwnRelays()
@@ -340,6 +344,9 @@ final class LiveRelayTests: XCTestCase {
         id: "typing:\(UUID().uuidString.lowercased())",
         body: .sendGroupTyping(groupID: group.groupID, typing: true)))
     try await waitUntil("Bob's open group connection gets the signal") { signals == 1 }
+    try await waitUntil("Bob's core applies it and Bob sees Alice typing") {
+      b.typers(in: .group(group.groupID)) == [a.myID]
+    }
     try await waitUntil("Alice's core takes the typing item as delivered") {
       !self.pendingOutbound(a).contains { $0.delivery == .live }
     }

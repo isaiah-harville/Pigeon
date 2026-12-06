@@ -11,7 +11,9 @@ extension GroupRelayTransport {
     case .wake:
       connection.noteWake()
     case .signal(let ciphertext):
-      _ = onMessage?(ciphertext, signalRequestID(ciphertext, for: connection))
+      _ = onMessage?(
+        ciphertext,
+        Self.signalRequestID(ciphertext, coordinationID: connection.group.coordinationID))
     case .entries(let entries):
       guard connection.awaiting == .fetchMessages else { throw RelayError.protocolError }
       connection.awaiting = nil
@@ -43,11 +45,11 @@ extension GroupRelayTransport {
     sendNext(connection)
   }
 
-  /// A signal has no sequence, so its request id is its ciphertext's digest,
-  /// as in `pigeon-client`. Nothing on the relay waits for the outcome.
-  private func signalRequestID(_ ciphertext: Data, for connection: Connection) -> String {
-    let digest = Data(SHA256.hash(data: ciphertext)).hexEncoded
-    return "relay-group-signal-\(connection.group.coordinationID.hexEncoded)-\(digest)"
+  /// A signal has no sequence, so its request id is one digest of the group
+  /// and the ciphertext, as in `pigeon-client`, which keeps it inside the
+  /// core's 128-byte request id cap. Nothing on the relay waits for the outcome.
+  static func signalRequestID(_ ciphertext: Data, coordinationID: Data) -> String {
+    "relay-group-signal-" + Data(SHA256.hash(data: coordinationID + ciphertext)).hexEncoded
   }
 }
 
