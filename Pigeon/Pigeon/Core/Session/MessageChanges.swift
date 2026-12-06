@@ -63,7 +63,7 @@ extension ChatMessage {
   /// The line the chat list shows for this message.
   var listPreview: String {
     if deletedForEveryone { return Self.deletedForEveryoneText }
-    return (mine ? "You: " : "") + (text.isEmpty ? attachments.summary : text)
+    return (mine ? "You: " : "") + attachments.previewLine(text: text)
   }
 
   mutating func applyEdit(_ newText: String, at date: Date) {

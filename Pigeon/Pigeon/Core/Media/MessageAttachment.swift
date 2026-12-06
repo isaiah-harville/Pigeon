@@ -104,6 +104,11 @@ nonisolated extension Array where Element == MessageAttachment {
     return label
   }
 
+  /// A message's text, or the summary of its attachments when it has none.
+  func previewLine(text: String) -> String {
+    text.isEmpty ? summary : text
+  }
+
   func pointers() throws -> [PigeonAttachmentPointer] {
     try map { attachment in
       guard let pointer = attachment.pointer else { throw MediaStoreError.notFound }

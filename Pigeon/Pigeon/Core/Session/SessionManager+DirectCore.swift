@@ -227,7 +227,7 @@ extension SessionManager {
         title: contact.requestState == .incoming ? "Message Request" : contact.displayName,
         body: contact.requestState == .incoming
           ? "New message request"
-          : (message.text.isEmpty ? message.attachments.summary : message.text))
+          : message.attachments.previewLine(text: message.text))
     }
   }
 

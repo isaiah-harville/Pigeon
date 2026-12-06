@@ -74,7 +74,9 @@ extension SessionManager {
       clearTyping(from: senderIdentity, in: .group(groupID))
     }
     let sender = entry.senderIdentity.map(groupMemberName) ?? "Someone"
-    announceIncoming(.group(groupID), title: name, body: "\(sender): \(text)")
+    announceIncoming(
+      .group(groupID), title: name,
+      body: "\(sender): \(entry.attachments.previewLine(text: text))")
   }
 
   func readActiveConversation() {
