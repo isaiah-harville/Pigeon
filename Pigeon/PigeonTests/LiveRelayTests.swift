@@ -275,6 +275,78 @@ final class LiveRelayTests: XCTestCase {
         && first.epoch == second.epoch
     }
   }
+
+  /// Typing goes as a live publish on an open mailbox connection: Bob's
+  /// subscription gets it once, the relay keeps no copy to deliver again,
+  /// and Alice's core takes it as delivered.
+  func testDirectTypingReachesAnOpenMailboxAndIsNeverStored() async throws {
+    let a = try launch("Alice")
+    let b = try launch("Bob")
+    try await waitUntil("both mailboxes authenticated") {
+      a.relay?.linkState == .online && b.relay?.linkState == .online
+    }
+    try await pair(requester: b, accepter: a)
+    a.pairwiseRelay.publishLiveElsewhere = { [weak a] relay, frame in
+      a?.relay?.publishLive(frame, to: relay) ?? false
+    }
+    try await waitUntil("both outbound queues drain") {
+      self.pendingOutbound(a).isEmpty && self.pendingOutbound(b).isEmpty
+    }
+    try await Task.sleep(for: .seconds(1))
+    let bobRelay = try XCTUnwrap(b.relay)
+    let consume = bobRelay.onMessage
+    var arrivals = 0
+    bobRelay.onMessage = { message, peer in
+      arrivals += 1
+      return consume?(message, peer) ?? .retryAfterRestart
+    }
+
+    try a.sendDirectCoreApplication(
+      .typing(isTyping: true), id: UUID(),
+      to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
+    try await waitUntil("Bob's open mailbox gets the live publish") { arrivals == 1 }
+    XCTAssertFalse(pendingOutbound(a).contains { $0.delivery == .live })
+
+    bobRelay.resubscribeOwnRelays()
+    try await Task.sleep(for: .seconds(3))
+    XCTAssertEqual(arrivals, 1, "the relay delivered the live publish again")
+  }
+
+  /// Group typing goes as a `signal` to the group's other open connections,
+  /// and Alice's core takes it as delivered.
+  func testGroupTypingReachesAnOpenMemberAsASignal() async throws {
+    let a = try launch("Alice")
+    let b = try launch("Bob")
+    try await waitUntil("both mailboxes authenticated") {
+      a.relay?.linkState == .online && b.relay?.linkState == .online
+    }
+    try await pair(requester: b, accepter: a)
+    try await a.createGroup(
+      name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID)], relayURL: relayURL)
+    try await waitUntil("Bob joins the group") {
+      b.groups.first?.memberIdentities.contains(b.myID) == true
+    }
+    let group = try XCTUnwrap(a.groups.first)
+    try a.sendGroupMessage("probe", in: group, replyToMessageID: nil, linkPreview: nil)
+    try await waitUntil("Bob receives a group message") {
+      self.groupTexts(b, group.groupID).contains("probe")
+    }
+    let consume = b.groupRelay.onMessage
+    var signals = 0
+    b.groupRelay.onMessage = { ciphertext, requestID in
+      if requestID.hasPrefix("relay-group-signal-") { signals += 1 }
+      return consume?(ciphertext, requestID) ?? .retry
+    }
+
+    try a.executeCore(
+      PigeonCoreCommand(
+        id: "typing:\(UUID().uuidString.lowercased())",
+        body: .sendGroupTyping(groupID: group.groupID, typing: true)))
+    try await waitUntil("Bob's open group connection gets the signal") { signals == 1 }
+    try await waitUntil("Alice's core takes the typing item as delivered") {
+      !self.pendingOutbound(a).contains { $0.delivery == .live }
+    }
+  }
 }
 
 extension LiveRelayTests {
@@ -358,6 +430,10 @@ extension LiveRelayTests {
       }
       try await Task.sleep(for: .milliseconds(100))
     }
+  }
+
+  private func pendingOutbound(_ manager: SessionManager) -> [PigeonCoreOutboundItem] {
+    (try? manager.coreClient?.stateSnapshot().pendingOutbound) ?? []
   }
 
   private func texts(_ manager: SessionManager, from peer: SessionManager) -> [String] {

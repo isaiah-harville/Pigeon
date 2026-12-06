@@ -20,6 +20,7 @@ extension GroupRelayProtocol {
     case "appended": return uint64(object["sequence"]).map(ServerFrame.appended) ?? .ignored
     case "entries": return entries(object["entries"])
     case "wake": return .wake
+    case "signal": return signal(object["ciphertext"])
     case "ok": return .ok
     case "error": return .error(object["message"] as? String ?? "error")
     case "coordinator_key":
@@ -52,6 +53,13 @@ extension GroupRelayProtocol {
     return compatible
       ? .compatible(protocolVersion: protocolVersion, relayVersion: relayVersion)
       : .incompatible(protocolVersion: protocolVersion, relayVersion: relayVersion)
+  }
+
+  nonisolated private static func signal(_ value: Any?) -> ServerFrame {
+    guard let encoded = value as? String, let ciphertext = Data(base64Encoded: encoded),
+      !ciphertext.isEmpty
+    else { return .ignored }
+    return .signal(ciphertext)
   }
 
   nonisolated private static func entries(_ value: Any?) -> ServerFrame {

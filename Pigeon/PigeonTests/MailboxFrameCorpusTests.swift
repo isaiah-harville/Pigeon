@@ -20,33 +20,24 @@ final class MailboxFrameCorpusTests: XCTestCase {
     try Corpus.data("mailbox-v5", name)
   }
 
-  func testTheAppSendsAndReadsEveryMailboxFrame() throws {
+  /// The app says `hello` in protocol 6, so it sends no protocol 5 hello.
+  func testTheAppSendsAndReadsEveryMailboxFrameButTheProtocol5Hello() throws {
+    let notSent: Set<String> = ["client-hello"]
     let covered: Set<String> = [
-      "client-hello", "client-publish", "client-invite_publish", "client-subscribe",
+      "client-publish", "client-invite_publish", "client-subscribe",
       "client-invite_subscribe", "client-auth", "client-ack", "client-register_push",
       "client-unregister_push", "server-compatible", "server-incompatible", "server-challenge",
       "server-envelope", "server-published", "server-ok", "server-error",
     ]
-    XCTAssertEqual(try Corpus.names("mailbox-v5"), covered)
-  }
-
-  func testHelloEncodesToTheCorpus() throws {
-    let hello = try corpus("client-hello")
-    XCTAssertEqual(try Corpus.object(frame: MailboxProtocol.helloFrame()), hello)
-    XCTAssertEqual(try Corpus.object(encoded: PairwiseRelayProtocol.hello()), hello)
-    XCTAssertEqual(try Corpus.object(encoded: GroupInviteRelayProtocol.hello()), hello)
-    guard case .string(let text) = try RelayTransport.helloMessage() else {
-      XCTFail("hello is a text frame")
-      return
-    }
-    XCTAssertEqual(try Corpus.object(encoded: Data(text.utf8)), hello)
+    XCTAssertEqual(try Corpus.names("mailbox-v5"), covered.union(notSent))
   }
 
   func testClientFramesEncodeToTheCorpus() throws {
     XCTAssertEqual(
       try Corpus.object(
         frame: MailboxProtocol.publishFrame(
-          recipient: recipient, ciphertext: Corpus.ciphertext, requestID: Corpus.requestID)),
+          recipient: recipient, ciphertext: Corpus.ciphertext, requestID: Corpus.requestID,
+          delivery: nil)),
       try corpus("client-publish"))
     XCTAssertEqual(
       try Corpus.object(
@@ -87,7 +78,7 @@ final class MailboxFrameCorpusTests: XCTestCase {
   func testPairwisePublishCarriesTheCorpusFieldsAroundItsMeshPacket() throws {
     let encoded = try PairwiseRelayProtocol.publish(
       sender: Data(repeating: 1, count: 32), recipient: recipient, payload: Data([9]),
-      requestID: Corpus.requestID)
+      requestID: Corpus.requestID, delivery: nil)
     var sent = try XCTUnwrap(
       JSONSerialization.jsonObject(with: encoded) as? [String: Any])
     let packet = try XCTUnwrap(sent["ciphertext"] as? String)
@@ -116,7 +107,7 @@ final class MailboxFrameCorpusTests: XCTestCase {
       RelayTransport.relayInfo(from: try Corpus.dictionary("mailbox-v5", "server-incompatible")),
       RelayTransport.RelayInfo(
         relayVersion: "1.2.3", minimumProtocolVersion: 6, maximumProtocolVersion: 7,
-        selectedProtocolVersion: nil, compatibility: .updateApp))
+        selectedProtocolVersion: nil, compatibility: .incompatible))
     XCTAssertEqual(
       try GroupInviteRelayProtocol.decode(frame("server-compatible")), .compatible)
     XCTAssertEqual(

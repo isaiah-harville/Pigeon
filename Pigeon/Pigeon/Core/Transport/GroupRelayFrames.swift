@@ -32,6 +32,9 @@ extension GroupRelayProtocol {
     case appended(sequence: UInt64)
     case entries([Entry])
     case wake
+    /// Another session's live item. It is not in the log and is never
+    /// acknowledged.
+    case signal(Data)
     case ok
     case error(String)
     case coordinatorKey(Data)

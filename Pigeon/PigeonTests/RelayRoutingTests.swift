@@ -33,7 +33,7 @@ final class RelayRoutingTests: XCTestCase {
     XCTAssertEqual(
       RelayTransport.relayInfo(from: [
         "type": "incompatible", "relay_version": "0.3.0",
-        "min_protocol_version": 6, "max_protocol_version": 7,
+        "min_protocol_version": 7, "max_protocol_version": 8,
       ])?.compatibility,
       .updateApp)
   }
@@ -86,7 +86,7 @@ final class RelayRoutingTests: XCTestCase {
         JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
       XCTAssertEqual(object["type"] as? String, "hello")
       XCTAssertEqual(object["min_protocol_version"] as? Int, 5)
-      XCTAssertEqual(object["max_protocol_version"] as? Int, 5)
+      XCTAssertEqual(object["max_protocol_version"] as? Int, 6)
     case .data:
       XCTFail("The relay ignores binary WebSocket frames")
     @unknown default:

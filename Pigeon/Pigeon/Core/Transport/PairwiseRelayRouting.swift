@@ -14,10 +14,14 @@ extension PairwiseRelayTransport {
     let deliveries = PigeonCoreOutboundItem.pairwiseDeliveries(
       snapshot.pendingOutbound, contacts: snapshot.pairwiseContacts
     ) { cardRelays($0).map(\.absoluteString) }
+    let deliveryByID = Dictionary(
+      snapshot.pendingOutbound.map { ($0.id, $0.delivery) }
+    ) { first, _ in first }
     var deposits: [URL: [PairwiseRelayEffect]] = [:]
     for delivery in deliveries {
       let effect = PairwiseRelayEffect(
-        id: delivery.id, recipient: delivery.recipient, payload: delivery.payload)
+        id: delivery.id, recipient: delivery.recipient, payload: delivery.payload,
+        delivery: deliveryByID[delivery.id] ?? .unspecified)
       for relay in delivery.relays.compactMap(URL.init(string:)) {
         deposits[relay, default: []].append(effect)
       }

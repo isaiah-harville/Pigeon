@@ -20,7 +20,7 @@ enum GroupRelayCoordinatorKey {
 
     try await RelaySocket.send(GroupRelayProtocol.hello(), over: socket)
     guard case .compatible(let version, _) = try await receive(over: socket),
-      version == GroupRelayProtocol.version
+      GroupRelayProtocol.versions.contains(version)
     else { throw RelayError.incompatible }
     try await RelaySocket.send(GroupRelayProtocol.coordinatorKey(), over: socket)
     guard case .coordinatorKey(let key) = try await receive(over: socket) else {

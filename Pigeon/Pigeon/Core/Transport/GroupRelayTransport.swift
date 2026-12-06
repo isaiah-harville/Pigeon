@@ -1,8 +1,6 @@
 import Foundation
 import PigeonFFI
 
-// swiftlint:disable file_length
-
 /// All cryptography stays in `pigeon-core`. The relay cursor advances only after
 /// durable core consumption.
 @MainActor
@@ -91,12 +89,7 @@ extension GroupRelayTransport {
     _ pending: [PigeonCoreOutboundItem], groups: [PigeonGroupState]
   ) {
     let ids = Set(pending.map(\.id))
-    for connection in connections.values {
-      connection.queue.removeAll { operation in
-        if case .effect(let effect) = operation { return !ids.contains(effect.id) }
-        return false
-      }
-    }
+    for connection in connections.values { connection.keepEffects(in: ids) }
     for item in pending {
       guard let action = try? item.relayAction() else { continue }
       if connections[item.destination] == nil,
@@ -123,9 +116,9 @@ extension GroupRelayTransport {
         connections[item.destination] = connection
         start(connection)
       }
-      guard let connection = connections[item.destination], !connection.containsEffect(id: item.id)
+      guard let connection = connections[item.destination],
+        connection.enqueue(GroupRelayEffect(id: item.id, action: action, delivery: item.delivery))
       else { continue }
-      connection.queue.append(.effect(GroupRelayEffect(id: item.id, action: action)))
       sendNext(connection)
     }
   }
@@ -146,6 +139,7 @@ extension GroupRelayTransport {
           }
           connection.awaiting = nil
           connection.socket?.cancel(with: .goingAway, reason: nil)
+          self.sendNext(connection)
           try? await Task.sleep(for: .seconds(min(backoff, 30)))
           backoff = min(backoff * 2, 30)
         }
@@ -168,8 +162,9 @@ extension GroupRelayTransport {
     socket.resume()
     try await RelaySocket.send(GroupRelayProtocol.hello(), over: socket)
     guard case .compatible(let version, _) = try await GroupRelaySocket.receive(over: socket),
-      version == GroupRelayProtocol.version
+      GroupRelayProtocol.versions.contains(version)
     else { throw RelayError.incompatible }
+    connection.quietAndLive = version >= GroupRelayProtocol.version
 
     let registration = connection.takeRegistration()
     if let registration {
@@ -239,7 +234,9 @@ extension GroupRelayTransport {
         coordinationID: connection.group.coordinationID,
         capabilityID: connection.group.capabilityID),
       over: socket)
-    let response = try await GroupRelaySocket.receive(over: socket)
+    let response = try await GroupRelaySocket.handshakeFrame {
+      try await GroupRelaySocket.receive(over: socket)
+    }
     guard case .challenge(let nonce) = response else {
       if case .error("capacity") = response {
         onCapacity?(connection.group.groupID)
@@ -248,10 +245,12 @@ extension GroupRelayTransport {
     }
     let signature = try signer(connection.group.groupID, nonce)
     try await RelaySocket.send(GroupRelayProtocol.auth(signature: signature), over: socket)
-    guard
-      let access = GroupRelayAccess(
-        authentication: try await GroupRelaySocket.receive(over: socket))
-    else { throw RelayError.handshake }
+    let answer = try await GroupRelaySocket.handshakeFrame {
+      try await GroupRelaySocket.receive(over: socket)
+    }
+    guard let access = GroupRelayAccess(authentication: answer) else {
+      throw RelayError.handshake
+    }
     connection.access = access
     guard
       access == .catchUp
@@ -262,190 +261,19 @@ extension GroupRelayTransport {
       throw RelayError.protocolError
     }
   }
-
-  func handle(
-    _ frame: GroupRelayProtocol.ServerFrame,
-    for connection: Connection
-  ) throws {
-    switch frame {
-    case .wake:
-      connection.noteWake()
-    case .entries(let entries):
-      guard connection.awaiting == .fetchMessages else { throw RelayError.protocolError }
-      connection.awaiting = nil
-      try consume(entries, for: connection)
-    case .appended:
-      try completeSimpleEffect(for: connection)
-    case .welcomeDeposited(let locator):
-      try completeWelcomeDeposit(locator, for: connection)
-    case .ok:
-      try completeOK(for: connection)
-    case .coordinatorReceipt(let receipt):
-      try completeSubmission(receipt, for: connection)
-    case .coordinatorCandidates(let candidates):
-      try completeCoordinatorFetch(candidates, for: connection)
-    case .error:
-      throw RelayError.protocolError
-    case .ignored:
-      throw RelayError.protocolError
-    case .welcomeDrop, .welcomeMissing:
-      throw RelayError.protocolError
-    case .compatible, .incompatible, .challenge, .registrationChallenge, .registered,
-      .replaced, .coordinatorKey:
-      break
-    }
-    sendNext(connection)
-  }
 }
 
 extension GroupRelayTransport {
-  private func consume(_ entries: [GroupRelayProtocol.Entry], for connection: Connection) throws {
-    var lastSequence: UInt64?
-    for entry in entries {
-      let requestID = "relay-group-\(connection.group.coordinationID.hexEncoded)-\(entry.sequence)"
-      switch onMessage?(entry.ciphertext, requestID) {
-      case .accepted, .rejected:
-        break
-      case .retry, .none:
-        throw RelayError.protocolError
-      }
-      lastSequence = entry.sequence
-    }
-    if let lastSequence { connection.scheduleNextMessagePage(after: lastSequence) }
-  }
-
-  private func completeSimpleEffect(for connection: Connection) throws {
-    guard case .effect(let effect)? = connection.awaiting,
-      case .append = effect.action
-    else { throw RelayError.protocolError }
-    connection.awaiting = nil
-    guard onEffectDelivered?(effect.id) == true else {
-      connection.awaiting = .effect(effect)
-      throw RelayError.protocolError
-    }
-  }
-
-  private func completeWelcomeDeposit(_ locator: Data, for connection: Connection) throws {
-    guard case .effect(let effect)? = connection.awaiting,
-      case .welcomeDeposit(let deposit) = effect.action, deposit.locator == locator
-    else { throw RelayError.protocolError }
-    connection.awaiting = nil
-    guard onEffectDelivered?(effect.id) == true else {
-      connection.awaiting = .effect(effect)
-      throw RelayError.protocolError
-    }
-  }
-
-  private func completeOK(for connection: Connection) throws {
-    guard let awaiting = connection.awaiting else { throw RelayError.protocolError }
-    switch awaiting {
-    case .effect(let effect):
-      guard case .control = effect.action else { throw RelayError.protocolError }
-    case .advance:
-      break
-    case .fetchMessages, .fetchCoordinator:
-      throw RelayError.protocolError
-    }
-    connection.awaiting = nil
-    if case .effect(let effect) = awaiting,
-      onEffectDelivered?(effect.id) != true
-    {
-      connection.awaiting = awaiting
-      throw RelayError.protocolError
-    }
-  }
-
-  private func completeSubmission(
-    _ receipt: GroupRelayProtocol.CoordinatorReceipt,
-    for connection: Connection
-  ) throws {
-    guard case .effect(let effect)? = connection.awaiting,
-      case .coordinatorSubmission(let submission) = effect.action
-    else { throw RelayError.protocolError }
-    let accepted =
-      onCoordinatorCandidate?(
-        receipt.publicValue, submission.candidate, "\(effect.id):receipt") == true
-    guard accepted else {
-      try fetchCandidatesOrderedFirst(before: receipt, submitted: effect, for: connection)
+  /// Sends the next request when the session is free. Live items that cannot
+  /// go out on this session are retired, and every live item done with is
+  /// acknowledged to the core.
+  func sendNext(_ connection: Connection) {
+    defer { acknowledgeLive(connection) }
+    guard connection.ready else {
+      connection.retireLive()
       return
     }
-    guard
-      connection.confirmAuthorizationIfRequired({
-        onAuthenticated?(connection.group.groupID, connection.group.capabilityID) == true
-      })
-    else {
-      throw RelayError.protocolError
-    }
-    connection.awaiting = nil
-    guard onEffectDelivered?(effect.id) == true else {
-      connection.awaiting = .effect(effect)
-      throw RelayError.protocolError
-    }
-  }
-
-  /// When another admin's candidate was ordered first, the receipt does not
-  /// follow the core's last one and the core refuses it. The relay has stored
-  /// the submission, so the core forgets it, and the session fetches every
-  /// candidate after the core's last receipt, this one included, next.
-  private func fetchCandidatesOrderedFirst(
-    before receipt: GroupRelayProtocol.CoordinatorReceipt,
-    submitted effect: GroupRelayEffect,
-    for connection: Connection
-  ) throws {
-    let last = connection.group.coordinatorSequence
-    guard receipt.sequence > last, receipt.sequence - last > 1 else {
-      throw RelayError.protocolError
-    }
-    connection.awaiting = nil
-    guard onEffectDelivered?(effect.id) == true else {
-      connection.awaiting = .effect(effect)
-      throw RelayError.protocolError
-    }
-    connection.queue.insert(.fetchCoordinator(last), at: 0)
-  }
-
-  private func completeCoordinatorFetch(
-    _ candidates: [GroupRelayProtocol.CoordinatorCandidate],
-    for connection: Connection
-  ) throws {
-    guard let awaiting = connection.awaiting else { throw RelayError.protocolError }
-    switch awaiting {
-    case .fetchCoordinator:
-      break
-    case .effect(let effect):
-      guard case .coordinatorFetch = effect.action else { throw RelayError.protocolError }
-    case .fetchMessages, .advance:
-      throw RelayError.protocolError
-    }
-    for value in candidates {
-      let requestID =
-        "relay-coordinator-"
-        + "\(value.receipt.coordinationID.hexEncoded)-\(value.receipt.sequence)"
-      guard onCoordinatorCandidate?(value.receipt.publicValue, value.candidate, requestID) == true
-      else { throw RelayError.protocolError }
-    }
-    if case .effect(let effect) = awaiting,
-      onEffectDelivered?(effect.id) != true
-    {
-      throw RelayError.protocolError
-    }
-    connection.awaiting = nil
-    if let last = candidates.last?.receipt.sequence {
-      connection.queue.insert(.fetchCoordinator(last), at: 0)
-    } else if connection.access == .catchUp {
-      // The log holds no commit that replaces this capability yet:
-      // reconnect after the backoff and read it again.
-      throw RelayError.protocolError
-    }
-  }
-}
-
-extension GroupRelayTransport {
-  private func sendNext(_ connection: Connection) {
-    guard connection.ready,
-      connection.awaiting == nil,
-      let socket = connection.socket
-    else { return }
+    guard connection.awaiting == nil, let socket = connection.socket else { return }
     guard let operation = connection.takeNext() else { return }
     connection.awaiting = operation
     Task { [weak self, weak connection] in
@@ -459,11 +287,26 @@ extension GroupRelayTransport {
     }
   }
 
+  /// Acknowledging re-enters `reconfigure`, so the list is taken first. One
+  /// the core does not take stays for the next call.
+  private func acknowledgeLive(_ connection: Connection) {
+    let finished = connection.liveToAcknowledge
+    connection.liveToAcknowledge = []
+    connection.liveToAcknowledge += finished.filter { onEffectDelivered?($0.id) != true }
+  }
+
   func data(for operation: GroupRelayOperation, connection: Connection) throws -> Data {
     switch operation {
     case .effect(let effect):
       if case .coordinatorFetch = effect.action {
         return try GroupRelayProtocol.coordinatorFetch(after: connection.group.coordinatorSequence)
+      }
+      if case .append(let value) = effect.action {
+        switch RelayDelivery(effect.delivery, over: .open(quietAndLive: connection.quietAndLive)) {
+        case .live, .retire: return try GroupRelayProtocol.signal(value.ciphertext)
+        case .storeQuietly: return try GroupRelayProtocol.append(value.ciphertext, quiet: true)
+        case .store, .wait: break
+        }
       }
       return try GroupRelayProtocol.action(effect.action)
     case .fetchMessages: return try GroupRelayProtocol.fetch(after: 0)

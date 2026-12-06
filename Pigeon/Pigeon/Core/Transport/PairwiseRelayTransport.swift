@@ -6,6 +6,7 @@ struct PairwiseRelayEffect: Equatable {
   let id: String
   let recipient: Data
   let payload: Data
+  var delivery: PigeonCoreOutboundDelivery = .unspecified
 
   /// The relay echoes request ids of at most 128 ASCII characters. Core item
   /// ids that fit are sent as-is; longer ones are replaced by their SHA-256.
@@ -94,6 +95,13 @@ struct PairwiseRelayDeliveryQueue {
     settled.removeFirst(max(0, settled.count - Self.settledMemory))
   }
 
+  /// A live publish is sent once and never retried, so its receipt or
+  /// refusal changes nothing.
+  mutating func sentLive(requestID: String) {
+    settled.append(requestID)
+    settled.removeFirst(max(0, settled.count - Self.settledMemory))
+  }
+
   mutating func refuse(requestID: String, now: ContinuousClock.Instant) -> Bool {
     guard let index = inFlight.firstIndex(where: { $0.effect.requestID == requestID }) else {
       return false
@@ -117,10 +125,18 @@ struct PairwiseRelayDeliveryQueue {
 final class PairwiseRelayTransport {
   var onEffectDelivered: ((String) -> Bool)?
   var cardRelays: (Data) -> [URL] = { _ in [] }
+  /// Sends a live `publish` frame on another open protocol 6 connection to a
+  /// relay, such as the receiving transport's, and says whether it went out.
+  /// This transport keeps a connection only while it has entries to store.
+  var publishLiveElsewhere: ((_ relay: URL, _ frame: [String: Any]) -> Bool)?
 
   private let sender: Data
   private let session: URLSession
   private var connections: [URL: Connection] = [:]
+  /// Live items sent or retired, so a later snapshot never sends them late.
+  private var spentLive: Set<String> = []
+  /// Spent live items the core has not yet taken as delivered.
+  private var unacknowledgedLive: Set<String> = []
 
   private final class Connection {
     let url: URL
@@ -130,6 +146,10 @@ final class PairwiseRelayTransport {
     var watchdog: Task<Void, Never>?
     var writes: Task<Void, Never>?
     var ready = false
+    /// The relay negotiated mailbox protocol 6.
+    var quietAndLive = false
+
+    var link: RelayLink { ready ? .open(quietAndLive: quietAndLive) : .closed }
     var lastPing = ContinuousClock.now
 
     init(url: URL) { self.url = url }
@@ -151,11 +171,15 @@ final class PairwiseRelayTransport {
 
   func reconfigure(snapshot: PigeonCoreSnapshot) {
     let effectsByRelay = Self.deposits(for: snapshot, cardRelays: cardRelays)
-    for (url, connection) in connections where effectsByRelay[url] == nil {
+    let storedByRelay = effectsByRelay.compactMapValues { effects in
+      let stored = effects.filter { $0.delivery != .live }
+      return stored.isEmpty ? nil : stored
+    }
+    for (url, connection) in connections where storedByRelay[url] == nil {
       stop(connection)
       connections[url] = nil
     }
-    for (url, effects) in effectsByRelay {
+    for (url, effects) in storedByRelay {
       let connection: Connection
       if let existing = connections[url] {
         connection = existing
@@ -166,6 +190,45 @@ final class PairwiseRelayTransport {
       }
       connection.queue.reconcile(effects)
       sendNext(connection)
+    }
+    sendLive(effectsByRelay, pending: Set(snapshot.pendingOutbound.map(\.id)))
+  }
+
+  /// A live item goes out once, on every relay that has a protocol 6
+  /// connection open now, and is dropped on the rest. Either way the core
+  /// takes it as delivered, so it never waits for a later connection.
+  private func sendLive(_ effectsByRelay: [URL: [PairwiseRelayEffect]], pending: Set<String>) {
+    spentLive.formIntersection(pending)
+    unacknowledgedLive.formIntersection(pending)
+    var spent: Set<String> = []
+    for (url, effects) in effectsByRelay {
+      for effect in effects where effect.delivery == .live && !spentLive.contains(effect.id) {
+        publishLive(effect, to: url)
+        spent.insert(effect.id)
+      }
+    }
+    spentLive.formUnion(spent)
+    unacknowledgedLive.formUnion(spent)
+    acknowledgeSpentLive()
+  }
+
+  private func publishLive(_ effect: PairwiseRelayEffect, to url: URL) {
+    if let connection = connections[url],
+      RelayDelivery(effect.delivery, over: connection.link) == .live
+    {
+      connection.queue.sentLive(requestID: effect.requestID)
+      publish(effect, delivery: .live, on: connection)
+    } else if let frame = try? PairwiseRelayProtocol.publishFrame(
+      sender: sender, recipient: effect.recipient, payload: effect.payload,
+      requestID: effect.requestID, delivery: .live)
+    {
+      _ = publishLiveElsewhere?(url, frame)
+    }
+  }
+
+  private func acknowledgeSpentLive() {
+    for id in unacknowledgedLive.sorted() where unacknowledgedLive.contains(id) {
+      if onEffectDelivered?(id) == true { unacknowledgedLive.remove(id) }
     }
   }
 }
@@ -209,6 +272,7 @@ extension PairwiseRelayTransport {
 
   private func reset(_ connection: Connection) {
     connection.ready = false
+    connection.quietAndLive = false
     connection.queue.retryInFlight()
     connection.writes?.cancel()
     connection.writes = nil
@@ -236,10 +300,12 @@ extension PairwiseRelayTransport {
     connection.socket = socket
     socket.resume()
     try await RelaySocket.send(PairwiseRelayProtocol.hello(), over: socket)
-    let hello = try await receive(over: socket)
-    guard RelayTransport.relayInfo(from: hello)?.compatibility == .compatible else {
+    guard let info = RelayTransport.relayInfo(from: try await receive(over: socket)),
+      info.compatibility == .compatible, let selected = info.selectedProtocolVersion
+    else {
       throw RelayError.incompatible
     }
+    connection.quietAndLive = selected >= MailboxProtocol.version
     connection.ready = true
     connection.lastPing = .now
     sendNext(connection)
@@ -269,20 +335,28 @@ extension PairwiseRelayTransport {
   }
 
   private func sendNext(_ connection: Connection) {
-    guard connection.ready, let socket = connection.socket else { return }
+    guard connection.ready, connection.socket != nil else { return }
     while let effect = connection.queue.next(now: .now) {
-      let previous = connection.writes
-      connection.writes = Task { [weak connection, sender] in
-        await previous?.value
-        guard !Task.isCancelled else { return }
-        do {
-          let data = try PairwiseRelayProtocol.publish(
-            sender: sender, recipient: effect.recipient, payload: effect.payload,
-            requestID: effect.requestID)
-          try await RelaySocket.send(data, over: socket)
-        } catch {
-          connection?.socket?.cancel(with: .internalServerError, reason: nil)
-        }
+      let delivery = RelayDelivery(effect.delivery, over: connection.link)
+      publish(effect, delivery: delivery == .storeQuietly ? .quiet : nil, on: connection)
+    }
+  }
+
+  private func publish(
+    _ effect: PairwiseRelayEffect, delivery: MailboxProtocol.Delivery?, on connection: Connection
+  ) {
+    guard let socket = connection.socket else { return }
+    let previous = connection.writes
+    connection.writes = Task { [weak connection, sender] in
+      await previous?.value
+      guard !Task.isCancelled else { return }
+      do {
+        let data = try PairwiseRelayProtocol.publish(
+          sender: sender, recipient: effect.recipient, payload: effect.payload,
+          requestID: effect.requestID, delivery: delivery)
+        try await RelaySocket.send(data, over: socket)
+      } catch {
+        connection?.socket?.cancel(with: .internalServerError, reason: nil)
       }
     }
   }
