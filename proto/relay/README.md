@@ -35,11 +35,11 @@ PR that changes the frame in all three implementations.
 | `pigeon-relay/src/blob/corpus_tests.rs` | every blob client file parses to the expected header; every blob server message serializes to its file |
 | `pigeon-client/src/attachment/wire_corpus_tests.rs` | every blob client file is what the Rust client sends; every blob server file parses |
 | `Pigeon/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
+| `Pigeon/PigeonTests/BlobFrameCorpusTests.swift` | the app's blob encoders produce each blob client file; its parser reads each blob server file; the test names every file |
 
 Files compare as JSON values, so key order and whitespace do not matter.
 The Rust client does not use push registration, and the
 app does not send group push registration; those tests say so by name.
-The app does not speak blob protocol 1 yet, so it has no blob corpus test.
 
 ## Fixed values
 
