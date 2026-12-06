@@ -29,7 +29,7 @@ struct GroupMemberBlockedCaption: View {
   let rootIdentity: Data
 
   var body: some View {
-    if session.memberID(forRoot: rootIdentity).map(session.isBlocked(memberID:)) == true {
+    if session.isBlocked(rootIdentity: rootIdentity) {
       Text("\(Image(systemName: "hand.raised.fill")) Blocked")
         .font(.caption)
         .foregroundStyle(.red)

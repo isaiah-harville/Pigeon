@@ -32,7 +32,8 @@ extension SessionManager {
     guard let entry = groupConversations[groupID]?.messages.first(where: { $0.id == messageID }),
       case .message(let text, _) = entry.content
     else { return nil }
-    let oneLine = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    let shown = groupMessageText(entry, text: text)
+    let oneLine = shown.split(whereSeparator: \.isNewline).joined(separator: " ")
     return oneLine.count > 80 ? String(oneLine.prefix(80)) + "…" : oneLine
   }
 }
