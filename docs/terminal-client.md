@@ -132,6 +132,9 @@ it. Messages that arrive while the chat is open print as they come in.
 | `/safety [name]` | Show the safety number to compare in person. |
 | `/verify <name>` | Mark a contact verified after comparing. |
 | `/rename <new name>` | Rename the open contact. |
+| `/edit <text>` | Replace the text of your last message, within 15 minutes of sending it. |
+| `/unsend` | Delete your last message for everyone, within 24 hours of sending it. |
+| `/receipts [on\|off]` | Show or set read receipts with the open contact. |
 | `/history` | Print the open conversation again. |
 | `/status` | Show relay connections and how many items wait for a receipt. |
 | `/help` | List these commands. |
@@ -142,6 +145,27 @@ it. Messages that arrive while the chat is open print as they come in.
 Your own messages show `✓` when the relay has stored them, and `✓✓` when the
 recipient's device has confirmed delivery. A message with no mark is still
 queued in your vault. It goes out the next time a relay is reachable.
+
+### Edits, deletes, read receipts, and typing
+
+`/edit <text>` replaces your last message in the open conversation for 15
+minutes after you sent it, as often as you like. `/unsend` deletes it for
+everyone for 24 hours. The other person sees the new text marked `(edited)`,
+with the earlier versions above it in `/history`, or "This message was
+deleted". Their device checks that the change came from you and is inside
+the window by its own clock, and ignores it otherwise. Pigeon keeps at most
+20 earlier versions of a message.
+
+Read receipts are on for every conversation until you turn them off with
+`/receipts off`. While the chat is open, Pigeon tells the other person which
+of their messages you displayed, at most once every 2 seconds, and your sent
+messages show `✓✓ read` when they read them. Turning receipts off for a
+conversation works both ways: you send none and show none of theirs.
+
+When the open contact is typing in the Pigeon app, the chat prints `Bob is
+typing…`. The terminal client sends no typing indicator of its own, because
+it sees a line only when you press Return. Typing is never stored, and none
+of these raises a notification.
 
 ### Files
 

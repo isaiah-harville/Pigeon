@@ -5,7 +5,7 @@
 //! label. The client hands events over at least once; history records each
 //! one, seals, and only then acknowledges it, deduplicating by message id.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -23,10 +23,11 @@ const LABEL: &str = "history";
 const LEGACY_LABEL: &str = "app";
 const MAX_PER_CONTACT: usize = 2_000;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Delivery {
     Sent,
     Delivered,
+    Read,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -47,6 +48,15 @@ pub struct HistoryEntry {
         with = "sealed_pointers"
     )]
     pub attachments: Vec<Attachment>,
+    /// Earlier texts of an edited message, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    /// A received message this user has displayed, so it needs no more read
+    /// receipt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seen: bool,
 }
 
 impl HistoryEntry {
@@ -59,6 +69,9 @@ impl HistoryEntry {
             delivery: None,
             system: false,
             attachments: Vec::new(),
+            edits: Vec::new(),
+            deleted: false,
+            seen: false,
         }
     }
 
@@ -81,6 +94,9 @@ impl HistoryEntry {
 struct Sealed {
     #[serde(default)]
     history: BTreeMap<String, Vec<HistoryEntry>>,
+    /// Member ids of the chats with read receipts turned off.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    receipts_off: BTreeSet<String>,
 }
 
 pub struct History {
@@ -136,7 +152,8 @@ impl History {
     }
 
     /// Hands every pending event to `show` if it is new to history, seals
-    /// history, and then acknowledges the event. A crash before the ack
+    /// history, and then acknowledges the event. Typing is shown and never
+    /// recorded. A crash before the ack
     /// redelivers the event, and the duplicate changes nothing.
     pub fn drain(
         &mut self,
@@ -147,7 +164,9 @@ impl History {
             let Some(event) = client.lock().unwrap().next_event()? else {
                 return Ok(());
             };
-            if self.apply(&event.body) {
+            if matches!(event.body, EventBody::Typing { .. }) {
+                show(&event.body, self);
+            } else if self.apply(&event.body) {
                 self.save()?;
                 show(&event.body, self);
             }
@@ -187,12 +206,21 @@ impl History {
                 from,
                 HistoryEntry::system(activity_id.clone(), false, text.clone()),
             ),
-            // The terminal client has no group chats, and ignores edits,
-            // deletes, read receipts, and typing.
-            EventBody::MessageEdited { .. }
-            | EventBody::MessageDeleted { .. }
-            | EventBody::Read { .. }
-            | EventBody::Typing { .. }
+            EventBody::MessageEdited {
+                from,
+                message_id,
+                text,
+                ..
+            } => self.apply_edit(&from.member_id, message_id, text, now_ms()),
+            EventBody::MessageDeleted {
+                from, message_id, ..
+            } => self.apply_delete(&from.member_id, message_id, now_ms()),
+            EventBody::Read {
+                by, message_ids, ..
+            } => self.mark_read(&by.member_id, message_ids),
+            // The terminal client has no group chats, and shows typing
+            // without recording it.
+            EventBody::Typing { .. }
             | EventBody::GroupMessageEdited { .. }
             | EventBody::GroupMessageDeleted { .. }
             | EventBody::GroupRead { .. }
@@ -261,7 +289,7 @@ impl History {
             .get_mut(&contact.member_id)
             .and_then(|history| history.iter_mut().find(|entry| entry.id == message_id));
         match entry {
-            Some(entry) if entry.delivery != Some(Delivery::Delivered) => {
+            Some(entry) if entry.delivery < Some(Delivery::Delivered) => {
                 entry.delivery = Some(Delivery::Delivered);
                 true
             }
@@ -322,6 +350,10 @@ mod sealed_pointers {
             .collect()
     }
 }
+
+#[path = "history_changes.rs"]
+mod changes;
+pub use changes::refusal_text;
 
 #[cfg(test)]
 #[path = "history_tests.rs"]

@@ -176,7 +176,8 @@ post-quantum rustls provider). Behavioral tests live in each module.
 
 `pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `history.rs` (message history: records each
-event, seals, then acks), `connect.rs` (starting the hub, flushing the outbox),
+event, seals, then acks), `history_changes.rs` (checked edits, deletes for
+everyone, and read receipts in history), `connect.rs` (starting the hub, flushing the outbox),
 `files.rs` (sending a file, saving an attachment under a safe new name).
 
 `pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
