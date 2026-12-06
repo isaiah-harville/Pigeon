@@ -66,6 +66,14 @@ name where your app has one.
 Text in `Message`, `GroupMessage`, and the activity events comes from another
 user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it as untrusted input in your interface.
 
+A blocked member's `GroupMessage` and `GroupActivity` events still arrive,
+because every member must process a group's messages to stay in it. Check
+`Client::is_blocked(from)` when you show one, and collapse it behind "Message
+from a blocked person" with a way to reveal it. Check again each time you show
+it, so unblocking reveals it
+([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
+Welcome from a blocked admin, so a blocked person cannot add you to a group.
+
 ## Link previews
 
 A `LinkPreview` has a `url`, `title`, `site_name`, and `description`. The

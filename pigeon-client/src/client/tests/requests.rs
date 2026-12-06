@@ -169,9 +169,14 @@ fn unblock_followed_by_a_fresh_key_package_opens_a_chat() {
     request(&mut mallory, &mut bob, "hi");
     bob.block(&bob.resolve("mallory").unwrap()).unwrap();
 
+    let mallory_id = hex::encode(mallory.member_id().as_bytes());
+    assert!(bob.is_blocked(&mallory_id));
+    assert!(!bob.is_blocked(&hex::encode(bob.member_id().as_bytes())));
+
     let entry = bob.blocked()[0].clone();
     bob.unblock(&entry).unwrap();
     assert!(bob.blocked().is_empty());
+    assert!(!bob.is_blocked(&mallory_id));
     readd(&mut mallory, &bob, "hello again");
     let bodies = settle(&mut mallory, &mut bob);
     assert!(has_message(&bodies, ("Mallory", "hello again", true)));
