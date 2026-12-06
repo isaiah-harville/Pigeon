@@ -41,6 +41,24 @@ final class GroupMessageChangeTests: XCTestCase {
     XCTAssertEqual(conversation.messages.first?.content, .message("first", replyToMessageID: nil))
   }
 
+  func testNamingTheOriginalSenderInThePayloadDoesNotMakeAChangeTheirs() throws {
+    var conversation = try conversationWithBobsMessage("first")
+    var spoof = Data("from: ".utf8)
+    spoof.append(bob)
+
+    try reduce(
+      PigeonCoreEvent(
+        id: "spoofed-edit",
+        body: .groupMessageEdited(
+          PigeonGroupMessageEditedEvent(
+            groupID: groupID, messageID: freshMessageID(), senderIdentity: carol,
+            targetMessageID: originalID, body: spoof, epoch: 1))),
+      into: &conversation, at: received)
+
+    XCTAssertEqual(conversation.messages.first?.content, .message("first", replyToMessageID: nil))
+    XCTAssertNil(conversation.messages.first?.edits)
+  }
+
   func testAnEditForAMessageThisDeviceDoesNotHoldIsIgnored() throws {
     var conversation = GroupConversation(id: groupID)
 

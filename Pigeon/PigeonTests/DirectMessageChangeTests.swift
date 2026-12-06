@@ -48,6 +48,11 @@ final class DirectMessageChangeTests: XCTestCase {
     try bob.sendDirectCoreApplication(
       .edit(messageID: sent.id.uuidString, text: "forged"), id: UUID(), to: aliceOnBob)
     try bob.sendDirectCoreApplication(
+      .edit(
+        messageID: sent.id.uuidString,
+        text: "from \(alice.memberID.hexEncoded) \(alice.myID.base64EncodedString())"),
+      id: UUID(), to: aliceOnBob)
+    try bob.sendDirectCoreApplication(
       .deletion(messageID: sent.id.uuidString), id: UUID(), to: aliceOnBob)
 
     let kept = try sentMessage(sent.id)
