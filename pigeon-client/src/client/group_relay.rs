@@ -107,12 +107,7 @@ impl Client {
         coordination_id: &[u8; 32],
         ciphertext: Vec<u8>,
     ) -> Disposition {
-        let request_id = format!(
-            "relay-group-signal-{}-{}",
-            hex::encode(coordination_id),
-            hex::encode(Sha256::digest(&ciphertext))
-        );
-        self.apply_group_message(request_id, ciphertext)
+        self.apply_group_message(signal_request_id(coordination_id, &ciphertext), ciphertext)
     }
 
     fn apply_group_message(&mut self, request_id: String, ciphertext: Vec<u8>) -> Disposition {
@@ -248,5 +243,29 @@ pub(super) fn command_id(prefix: &str, key: &str) -> String {
             "{prefix}:sha256-{}",
             hex::encode(Sha256::digest(key.as_bytes()))
         )
+    }
+}
+
+/// A group signal's request id: one digest of its group and ciphertext, so
+/// it stays within the core's bound on request ids.
+fn signal_request_id(coordination_id: &[u8; 32], ciphertext: &[u8]) -> String {
+    let digest = Sha256::new()
+        .chain_update(coordination_id)
+        .chain_update(ciphertext)
+        .finalize();
+    format!("relay-group-signal-{}", hex::encode(digest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_signals_request_id_fits_the_cores_bound_and_names_its_group_and_bytes() {
+        let id = signal_request_id(&[7; 32], b"typing");
+        // pigeon-core's MAX_STABLE_ID_BYTES, which it does not export.
+        assert!(id.len() <= 128, "{} bytes", id.len());
+        assert_ne!(id, signal_request_id(&[8; 32], b"typing"));
+        assert_ne!(id, signal_request_id(&[7; 32], b"stopped"));
     }
 }
