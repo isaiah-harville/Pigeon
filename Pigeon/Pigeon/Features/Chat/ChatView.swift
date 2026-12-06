@@ -279,10 +279,10 @@ extension ChatView {
         if !message.mine { Spacer(minLength: 48) }
       }
       MessageReactions(message: message)
-      if message.isEdited {
-        EditedLabel(expanded: editsExpanded(message.id))
+      HStack(spacing: 8) {
+        if message.isEdited { EditedLabel(expanded: editsExpanded(message.id)) }
+        MessageFooter(message: message)
       }
-      MessageFooter(message: message)
       if let status = message.delivery, showsStatus {
         MessageStatusLabel(
           status: status,

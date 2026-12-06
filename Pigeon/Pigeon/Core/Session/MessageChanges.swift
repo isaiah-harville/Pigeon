@@ -60,6 +60,11 @@ extension ChatMessage {
 
   var isEdited: Bool { edits != nil }
 
+  /// The line the chat list shows for this message.
+  var listPreview: String {
+    deletedForEveryone ? Self.deletedForEveryoneText : (mine ? "You: " : "") + text
+  }
+
   mutating func applyEdit(_ newText: String, at date: Date) {
     edits = MessageEditHistory.recording(previous: text, editedAt: date, onto: edits)
     text = newText

@@ -375,8 +375,7 @@ struct ContactRow: View {
     guard let message = session.lastMessage(with: contact) else {
       return secure ? "Secure — say hello" : "Connecting…"
     }
-    if message.deletedForEveryone { return ChatMessage.deletedForEveryoneText }
-    return (message.mine ? "You: " : "") + message.text
+    return message.listPreview
   }
 
   private var timeString: String? {
