@@ -11,6 +11,7 @@
 
 - A relay can no longer tie a 1:1 message to its sender through the envelope or the publish. The app and `pigeon-client` write zeros where the session envelope named the sender's mailbox; older apps still read it. A deposit's request id is a hash of the recipient and the ciphertext, not the core's item id, which could be a digest the relay had seen. The app sends typing only on its own connections that never sign in to your mailbox; when none is open it drops that signal and keeps a connection open for two minutes, so the next one goes out. App 2.4.0, `pigeon-mesh` 0.3.2, `pigeon-client` 0.5.2, `PigeonClientSDK` 0.5.2, `pigeon-cli` 0.4.1.
 - The app no longer shows one group member's attachment bytes as another's. It named received media by the first chunk's locator only, so a member who shared that chunk could fill the cache first. Stored media is now named by a hash of the whole attachment pointer. App 2.3.5.
+- The relay and the clients use `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650: a crafted JSON input could overflow the parser's stack or slip invalid content through `RawValue`.
 - The relay no longer crashes the first time it sends an APNs push. `jsonwebtoken` 10 needs a crypto backend chosen at build time; none was, so signing the APNs token panicked and took the relay down. It now uses `aws_lc_rs`, which the workspace already ships. Relay 0.8.1; operators running push should update.
 
 ## [2.3.4] - 2026-12-06 (beta)
