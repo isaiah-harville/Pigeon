@@ -22,6 +22,7 @@ nav = [
   { "Security model" = "SECURITY_MODEL.md" },
   { "Security review" = "SECURITY_REVIEW.md" },
   { "Delivery and privacy" = "DELIVERY_AND_PRIVACY.md" },
+  { "Compared with Signal and Telegram" = "compared-with-signal-and-telegram.md" },
   { "Terminal client" = "terminal-client.md" },
   { "Host a relay" = "host-a-relay.md" },
   { "Releases" = "RELEASING.md" },
