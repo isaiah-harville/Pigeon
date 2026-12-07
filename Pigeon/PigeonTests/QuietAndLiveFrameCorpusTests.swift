@@ -52,8 +52,7 @@ final class QuietAndLiveFrameCorpusTests: XCTestCase {
         try Corpus.object("mailbox-v6", name), name)
 
       let encoded = try PairwiseRelayProtocol.publish(
-        sender: Data(repeating: 1, count: 32), recipient: recipient, payload: Data([9]),
-        requestID: Corpus.requestID, delivery: delivery)
+        recipient: recipient, payload: Data([9]), requestID: Corpus.requestID, delivery: delivery)
       var sent = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
       sent["ciphertext"] = Corpus.ciphertext.base64EncodedString()
       XCTAssertEqual(try Corpus.object(frame: sent), try Corpus.object("mailbox-v6", name), name)

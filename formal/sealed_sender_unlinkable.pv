@@ -1,0 +1,54 @@
+(* Sealed sender hides the chat (ADR 0016). The companion of
+   formal/sealed_sender.pv, which states the code it models.
+
+   Bob has chats with Alice and with Carol, opened before sealing began, so
+   the relay knows every mailbox and both group ids. One sealed message
+   reaches Bob's mailbox, sent by Alice on the left and by Carol on the
+   right. ProVerif proves the relay cannot tell which, by diff-equivalence.
+
+   The attacker sees only what crosses the network. It cannot watch how Bob
+   reacts to the message, and the model leaves out IP addresses, timing, and
+   size, which do link senders (SECURITY_MODEL.md section 6.1). *)
+
+(* Without this ProVerif does not look for a trace, and a broken variant
+   only reports that equivalence cannot be proved. *)
+set reconstructTrace = true.
+
+free net: channel.
+
+type key.
+
+fun gcm(key, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, a: bitstring, m: bitstring;
+  gcm_open(k, n, a, gcm(k, n, a, m)) = m.
+
+fun mls_seal(bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall s: bitstring, g: bitstring, a: bitstring, m: bitstring;
+  mls_open(s, mls_seal(s, g, a, m)) = (a, m).
+reduc forall s: bitstring, g: bitstring, a: bitstring, m: bitstring;
+  mls_group(mls_seal(s, g, a, m)) = g.
+
+fun exporter(bitstring): key.
+letfun seal_key(s: bitstring, g: bitstring) = exporter(s).
+const seal_domain: bitstring.
+letfun seal_ad(mailbox: bitstring) = (seal_domain, mailbox).
+
+fun sealed(bitstring, bitstring): bitstring [data].
+const zero_sender: bitstring.
+
+process
+  new alice: bitstring;
+  new bob: bitstring;
+  new carol: bitstring;
+  new g_alice: bitstring;
+  new s_alice: bitstring;
+  new g_carol: bitstring;
+  new s_carol: bitstring;
+  out(net, (alice, bob, carol, g_alice, g_carol));
+  new m: bitstring;
+  new n: bitstring;
+  let sender = choice[alice, carol] in
+  let g = choice[g_alice, g_carol] in
+  let s = choice[s_alice, s_carol] in
+  let inner = mls_seal(s, g, sender, (true, m)) in
+  out(net, (zero_sender, bob, sealed(n, gcm(seal_key(s, g), n, seal_ad(bob), inner))))

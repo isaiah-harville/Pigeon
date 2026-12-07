@@ -82,6 +82,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let payload = proto::PairwisePayload {
             version: PAIRWISE_PAYLOAD_VERSION,
             sender_contact_card: card.clone(),
+            accepts_sealed: true,
             body: Some(proto::pairwise_payload::Body::DirectApplication(
                 application,
             )),
@@ -284,20 +285,25 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         local_only: bool,
         delivery: proto::OutboundDelivery,
     ) -> Result<proto::OutboundItem, Error> {
-        let ciphertext = pairwise::encrypt(
-            &self.identity,
-            storage,
-            group_id(&contact.group_id)?,
-            plaintext,
-        )?;
+        let chat = group_id(&contact.group_id)?;
+        let ciphertext = pairwise::encrypt(&self.identity, storage, chat, plaintext)?;
+        let body = if contact.peer_accepts_sealed {
+            let key = if contact.seal_key.is_empty() {
+                pairwise::seal_key(storage, chat)?
+            } else {
+                zeroize::Zeroizing::new(contact.seal_key.clone())
+            };
+            proto::pairwise_envelope::Body::Sealed(pairwise::seal(
+                &key,
+                &contact.mailbox_address,
+                &ciphertext,
+            )?)
+        } else {
+            proto::pairwise_envelope::Body::Message(ciphertext)
+        };
         Ok(proto::OutboundItem {
             delivery: delivery as i32,
-            ..envelope_item(
-                item_id.to_owned(),
-                contact,
-                proto::pairwise_envelope::Body::Message(ciphertext),
-                local_only,
-            )
+            ..envelope_item(item_id.to_owned(), contact, body, local_only)
         })
     }
 }
@@ -369,6 +375,7 @@ fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, 
     Ok(proto::PairwisePayload {
         version: PAIRWISE_PAYLOAD_VERSION,
         sender_contact_card: Vec::new(),
+        accepts_sealed: true,
         body: Some(proto::pairwise_payload::Body::GroupControl(
             proto::PairwiseGroupControl {
                 content_kind: kind.try_into().map_err(|_| Error::MalformedBundle)?,

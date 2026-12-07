@@ -22,6 +22,9 @@ use crate::identity::{
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
 
+mod seal;
+pub(crate) use seal::{open as open_sealed, seal, seal_key};
+
 /// A chat crosses relays and mesh, so messages arrive out of order more often
 /// than in a group; this many earlier generations stay decryptable.
 const OUT_OF_ORDER_TOLERANCE: u32 = 64;

@@ -147,8 +147,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       .filter { $0.kind == .pairwise && $0.destination == recipient.myMailboxAddress }
       .map { item in
         let frame = try PairwiseRelayProtocol.publish(
-          sender: try XCTUnwrap(sender.myMailboxAddress), recipient: item.destination,
-          payload: item.payload, requestID: nil, delivery: nil)
+          recipient: item.destination, payload: item.payload, requestID: nil, delivery: nil)
         let object = try XCTUnwrap(
           JSONSerialization.jsonObject(with: frame) as? [String: String])
         return try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(object["ciphertext"])))
@@ -200,8 +199,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     }
     for item in items {
       let frame = try PairwiseRelayProtocol.publish(
-        sender: try XCTUnwrap(sender.myMailboxAddress), recipient: mailbox,
-        payload: item.payload, requestID: nil, delivery: nil)
+        recipient: mailbox, payload: item.payload, requestID: nil, delivery: nil)
       let object = try XCTUnwrap(
         JSONSerialization.jsonObject(with: frame) as? [String: String])
       XCTAssertEqual(object["recipient"], mailbox.hexEncoded)

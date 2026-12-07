@@ -1,6 +1,7 @@
-//  Deposits go only to the relays the recipient advertises. A contact with no
-//  advertised relays is unreachable over the internet, because the recipient
-//  never reads our relays. Address-less flood packets never go over a relay.
+//  Reads this device's mailboxes, and keeps unauthenticated connections to
+//  contacts' relays to show whether they are reachable. It publishes nothing:
+//  a publish on an authenticated socket would tie the recipient to our
+//  mailbox, so 1:1 items go out on `PairwiseRelayTransport`'s connections.
 //  Receiving proves mailbox ownership with the ML-DSA-65 root key whose hash is
 //  the mailbox address, so a relay learns that public key, never content.
 
@@ -38,7 +39,6 @@ final class RelayTransport: Transport {
   private let mailbox: MailboxOwner?
   var recipients: () -> [Data] = { [] }
   var relaysForRecipient: (Data) -> [URL] = { _ in [] }
-  var preferredRelayForRecipient: (Data) -> URL? = { _ in nil }
 
   /// Sent only to our own authenticated relays, which already know our mailbox,
   /// never to publish-only contact relays. Relays without a push gateway reply
@@ -58,10 +58,6 @@ final class RelayTransport: Transport {
   private let urlSession = URLSession(configuration: .default)
   var connections: [URL: Connection] = [:]
 
-  /// Bounded so a peer that stays unreachable can't grow it without limit.
-  var pendingDeposits = DepositQueue(bound: 256)
-  var unconfirmedDepositCount = 0
-  @ObservationIgnored var depositRetryTask: Task<Void, Never>?
   /// Frames on one socket leave in send order, so an ack never overtakes the
   /// auth it follows.
   @ObservationIgnored private var socketWrites: [ObjectIdentifier: (Int, Task<Void, Never>)] = [:]
@@ -218,7 +214,6 @@ extension RelayTransport {
 
     connection.ready = true
     refreshLinkState()
-    flushPendingDeposits()
     onConnectivity?()
 
     let heartbeat = Task { [weak self] in await self?.keepAlive(socket) }
@@ -233,28 +228,11 @@ extension RelayTransport {
         consume(envelope, from: url, over: connection, socket: socket)
       case .signal(let ciphertext):
         _ = onMessage?(ciphertext, "relay:\(host(url))")
-      case .published(let requestID):
-        confirmDeposit(requestID: requestID)
-      case .error(_, let requestID):
-        if let requestID,
-          pendingDeposits.deposits.contains(where: { $0.requestID == requestID })
-        {
-          scheduleDepositRetry()
-        }
       case .pushUnregistered:
         confirmPushRemoval(over: connection, relay: url)
       case .ignored:
         break
       }
-    }
-  }
-
-  private func confirmDeposit(requestID: String) {
-    guard pendingDeposits.acknowledge(requestID: requestID) else { return }
-    unconfirmedDepositCount = pendingDeposits.count
-    if pendingDeposits.isEmpty {
-      depositRetryTask?.cancel()
-      depositRetryTask = nil
     }
   }
 
@@ -290,8 +268,7 @@ extension RelayTransport {
   }
 
   /// Queues `object` on `socket` behind any earlier write to it. A failed
-  /// write is not retried here: an unsent ack is redelivered by the relay and
-  /// an unsent deposit stays in `pendingDeposits` until a receipt arrives.
+  /// write is not retried here: an unsent ack is redelivered by the relay.
   func send(_ socket: URLSessionWebSocketTask, _ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: object) else { return }
     guard let text = String(bytes: data, encoding: .utf8) else { return }

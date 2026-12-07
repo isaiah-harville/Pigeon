@@ -78,7 +78,7 @@ deleted; do not reintroduce it.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
-  identity-addressed session envelope). It carries opaque ciphertext and performs
+  recipient-addressed session envelope). It carries opaque ciphertext and performs
   no cryptography, so every client shares one wire format by linking it. The iOS
   app reaches it through the same UniFFI bridge as `pigeon-core`; the
   CoreBluetooth driver lives in the app and feeds bytes through it.
@@ -193,8 +193,8 @@ members). Scenarios live in `pigeon-e2e/tests/`.
 
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
-coordinator receipts, and recovery, the identity move, attachments, and
-message changes and receipts, with `properties.tsv` (expected results) and `mutants.tsv`
+coordinator receipts, and recovery, the identity move, attachments,
+message changes and receipts, and sealed sender, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 

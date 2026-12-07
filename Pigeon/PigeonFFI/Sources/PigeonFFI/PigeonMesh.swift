@@ -23,8 +23,16 @@ extension SessionEnvelope {
   /// `type`, so expose both spellings.
   public var type: EnvelopeType { kind }
 
-  public init(type: EnvelopeType, sender: Data, recipient: Data, payload: Data) {
-    self.init(kind: type, sender: sender, recipient: recipient, payload: payload)
+  /// The sender field every client writes: `pigeon_mesh`'s
+  /// `envelope::ANONYMOUS_SENDER`. The header travels in the clear, so a
+  /// sender there would tell a relay or a nearby device who wrote to whom.
+  public static let anonymousSender = Data(count: 32)
+
+  /// An envelope with the anonymous sender, the only kind a client sends.
+  public static func anonymous(type: EnvelopeType, recipient: Data, payload: Data)
+    -> SessionEnvelope
+  {
+    SessionEnvelope(kind: type, sender: anonymousSender, recipient: recipient, payload: payload)
   }
 }
 

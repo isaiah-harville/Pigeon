@@ -90,12 +90,9 @@ extension SessionManager {
   }
 
   func makePairwiseRelay() -> PairwiseRelayTransport {
-    let transport = PairwiseRelayTransport(sender: myMailboxAddress ?? Data())
+    let transport = PairwiseRelayTransport()
     transport.onEffectDelivered = { [weak self] itemID in
       self?.acknowledgeCoreOutbound(itemID) ?? false
-    }
-    transport.publishLiveElsewhere = { [weak self] relay, frame in
-      self?.relay?.publishLive(frame, to: relay) ?? false
     }
     transport.cardRelays = { [weak self] memberID in
       self?.contacts.first { $0.id == memberID }?.relayURLs ?? []

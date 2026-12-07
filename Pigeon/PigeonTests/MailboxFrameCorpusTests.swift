@@ -77,12 +77,12 @@ final class MailboxFrameCorpusTests: XCTestCase {
 
   func testPairwisePublishCarriesTheCorpusFieldsAroundItsMeshPacket() throws {
     let encoded = try PairwiseRelayProtocol.publish(
-      sender: Data(repeating: 1, count: 32), recipient: recipient, payload: Data([9]),
-      requestID: Corpus.requestID, delivery: nil)
+      recipient: recipient, payload: Data([9]), requestID: Corpus.requestID, delivery: nil)
     var sent = try XCTUnwrap(
       JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-    let packet = try XCTUnwrap(sent["ciphertext"] as? String)
-    XCTAssertNotNil(Data(base64Encoded: packet))
+    let packet = try MeshPacket(
+      decoding: XCTUnwrap(Data(base64Encoded: XCTUnwrap(sent["ciphertext"] as? String))))
+    XCTAssertEqual(packet.payload[2..<34], SessionEnvelope.anonymousSender)
     sent["ciphertext"] = Corpus.ciphertext.base64EncodedString()
     XCTAssertEqual(try Corpus.object(frame: sent), try corpus("client-publish"))
   }
@@ -127,16 +127,11 @@ final class MailboxFrameCorpusTests: XCTestCase {
     XCTAssertEqual(
       PairwiseRelayProtocol.classify(published), .published(requestID: Corpus.requestID))
     XCTAssertEqual(
-      RelayTransport.classifyInbound(published), .published(requestID: Corpus.requestID))
-    XCTAssertEqual(
       try GroupInviteRelayProtocol.decode(frame("server-published")),
       .published(requestID: Corpus.requestID))
 
     let error = try Corpus.dictionary("mailbox-v5", "server-error")
     XCTAssertEqual(PairwiseRelayProtocol.classify(error), .refused(requestID: Corpus.requestID))
-    XCTAssertEqual(
-      RelayTransport.classifyInbound(error),
-      .error(message: "rate limited", requestID: Corpus.requestID))
     XCTAssertEqual(
       try GroupInviteRelayProtocol.decode(frame("server-error")),
       .error(requestID: Corpus.requestID))

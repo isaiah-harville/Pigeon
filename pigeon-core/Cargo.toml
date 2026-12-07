@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-core"
-version = "0.3.7"
+version = "0.4.0"
 edition = "2024"
 rust-version.workspace = true
 description = "Pigeon's end-to-end-encrypted messaging core: groups and 1:1 chats on MLS suite 0x0051, with an ML-DSA-65 root key bound to every MLS leaf."

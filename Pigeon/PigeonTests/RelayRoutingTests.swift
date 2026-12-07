@@ -111,41 +111,6 @@ final class RelayRoutingTests: XCTestCase {
       [incompatible])
   }
 
-  func testDeliveryPrefersRecipientAdvertisedRelays() {
-    let advertised = [url("wss://theirs.example/ws")]
-    XCTAssertEqual(RelayTransport.deliveryTargets(advertised: advertised), advertised)
-  }
-
-  func testDeliveryTargetsNothingWhenRecipientAdvertisesNone() {
-    XCTAssertTrue(RelayTransport.deliveryTargets(advertised: []).isEmpty)
-  }
-
-  func testPreferredRelayIsOrderedFirstWithOthersAsFallback() {
-    let a = url("wss://a.example/ws")
-    let b = url("wss://b.example/ws")
-    let c = url("wss://c.example/ws")
-    XCTAssertEqual(
-      RelayTransport.deliveryTargets(preferred: b, advertised: [a, b, c]),
-      [b, a, c])
-  }
-
-  func testPreferredNotAdvertisedIsIgnored() {
-    let a = url("wss://a.example/ws")
-    let stray = url("wss://stray.example/ws")
-    XCTAssertEqual(RelayTransport.deliveryTargets(preferred: stray, advertised: [a]), [a])
-  }
-
-  func testPreferredIgnoredWhenAdvertisesNoneTargetsNothing() {
-    let stray = url("wss://stray.example/ws")
-    XCTAssertTrue(RelayTransport.deliveryTargets(preferred: stray, advertised: []).isEmpty)
-  }
-
-  func testNilPreferredMatchesPlainDelivery() {
-    let a = url("wss://a.example/ws")
-    let b = url("wss://b.example/ws")
-    XCTAssertEqual(RelayTransport.deliveryTargets(preferred: nil, advertised: [a, b]), [a, b])
-  }
-
   func testWantedConnectionsUnionsAndDeduplicatesPreservingOrder() {
     let mine = [url("wss://a.example/ws"), url("wss://b.example/ws")]
     let contacts = [url("wss://b.example/ws"), url("wss://c.example/ws")]
@@ -179,20 +144,14 @@ final class RelayRoutingTests: XCTestCase {
     XCTAssertEqual(frame, .ignored)
   }
 
-  func testClassifyErrorAndUnknownTypes() {
+  func testPublishAnswersAndUnknownTypesAreIgnoredOnAMailboxSubscription() {
     XCTAssertEqual(
-      RelayTransport.classifyInbound(["type": "error", "message": "boom"]),
-      .error(message: "boom", requestID: nil))
-    XCTAssertEqual(
-      RelayTransport.classifyInbound(["type": "error"]),
-      .error(message: "error", requestID: nil))
+      RelayTransport.classifyInbound(["type": "error", "message": "boom"]), .ignored)
     XCTAssertEqual(
       RelayTransport.classifyInbound([
         "type": "published", "id": "server-id", "request_id": "request-1-1",
       ]),
-      .published(requestID: "request-1-1"))
-    XCTAssertEqual(
-      RelayTransport.classifyInbound(["type": "published", "id": "server-id"]), .ignored)
+      .ignored)
     XCTAssertEqual(RelayTransport.classifyInbound(["type": "wat"]), .ignored)
     XCTAssertEqual(RelayTransport.classifyInbound([:]), .ignored)
   }
@@ -200,53 +159,5 @@ final class RelayRoutingTests: XCTestCase {
   func testRelayAcknowledgesOnlyDurablyConsumedMessages() {
     XCTAssertTrue(RelayTransport.shouldAcknowledge(.consumed))
     XCTAssertFalse(RelayTransport.shouldAcknowledge(.retryAfterRestart))
-  }
-
-  private func deposit(_ to: UInt8, _ body: UInt8) -> RelayTransport.DepositQueue.Deposit {
-    .init(requestID: "request-\(to)-\(body)", recipient: Data([to]), message: Data([body]))
-  }
-
-  func testFlushRedeliversQueuedDepositWhenRelayBecomesReady() {
-    var queue = RelayTransport.DepositQueue(bound: 8)
-    queue.enqueue(deposit(1, 42))
-    XCTAssertEqual(queue.count, 1)
-
-    var sent: [RelayTransport.DepositQueue.Deposit] = []
-    queue.flush {
-      sent.append($0)
-      return true
-    }
-    XCTAssertEqual(sent, [deposit(1, 42)])
-    XCTAssertEqual(queue.count, 1, "a socket write is not a relay receipt")
-    XCTAssertTrue(queue.acknowledge(requestID: "request-1-42"))
-    XCTAssertTrue(queue.isEmpty)
-  }
-
-  func testFlushRetainsDepositsThatStillFindNoReadyRelay() {
-    var queue = RelayTransport.DepositQueue(bound: 8)
-    queue.enqueue(deposit(1, 1))
-    queue.enqueue(deposit(2, 2))
-    queue.flush { _ in false }
-    XCTAssertEqual(queue.deposits, [deposit(1, 1), deposit(2, 2)])
-  }
-
-  func testFlushRetainsEveryDepositUntilItsMatchingReceipt() {
-    var queue = RelayTransport.DepositQueue(bound: 8)
-    queue.enqueue(deposit(1, 1))
-    queue.enqueue(deposit(2, 2))
-    queue.flush { $0.recipient == Data([1]) }
-    XCTAssertEqual(queue.deposits, [deposit(1, 1), deposit(2, 2)])
-    XCTAssertFalse(queue.acknowledge(requestID: "wrong-id"))
-    XCTAssertEqual(queue.deposits.count, 2)
-    XCTAssertTrue(queue.acknowledge(requestID: "request-1-1"))
-    XCTAssertEqual(queue.deposits, [deposit(2, 2)])
-  }
-
-  func testQueueDropsOldestPastItsBound() {
-    var queue = RelayTransport.DepositQueue(bound: 2)
-    queue.enqueue(deposit(1, 1))
-    queue.enqueue(deposit(2, 2))
-    queue.enqueue(deposit(3, 3))
-    XCTAssertEqual(queue.deposits, [deposit(2, 2), deposit(3, 3)])
   }
 }

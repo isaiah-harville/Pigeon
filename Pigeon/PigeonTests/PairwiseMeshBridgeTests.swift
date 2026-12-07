@@ -5,8 +5,7 @@ import XCTest
 @testable import Pigeon
 
 final class PairwiseMeshBridgeTests: XCTestCase {
-  func testFanoutWrapsOnlyPairwiseEffectsForLocalContacts() {
-    let sender = Data(repeating: 1, count: 32)
+  func testFanoutWrapsOnlyPairwiseEffectsForLocalContactsAndNamesNoSender() {
     let local = Data(repeating: 2, count: 32)
     let remote = Data(repeating: 3, count: 32)
     let localItem = item(id: "local", destination: local)
@@ -17,12 +16,12 @@ final class PairwiseMeshBridgeTests: XCTestCase {
     var sentItemIDs: Set<String> = []
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
-      items: [localItem, remoteItem, groupItem], sender: sender,
-      sentItemIDs: &sentItemIDs, opensChatLocally: { _ in true })
+      items: [localItem, remoteItem, groupItem], sentItemIDs: &sentItemIDs,
+      opensChatLocally: { _ in true })
 
     XCTAssertEqual(envelopes.count, 1)
     XCTAssertEqual(envelopes[0].type, .pairwise)
-    XCTAssertEqual(envelopes[0].sender, sender)
+    XCTAssertEqual(envelopes[0].encoded()[2..<34], Data(count: 32))
     XCTAssertEqual(envelopes[0].recipient, local)
     XCTAssertEqual(envelopes[0].payload, localItem.payload)
     XCTAssertEqual(sentItemIDs, ["local"])
@@ -34,7 +33,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
       items: [item(id: "pending", destination: recipient)],
-      sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      sentItemIDs: &sentItemIDs,
       opensChatLocally: { _ in true })
 
     XCTAssertTrue(envelopes.isEmpty)
@@ -56,10 +55,10 @@ final class PairwiseMeshBridgeTests: XCTestCase {
     var sentItemIDs: Set<String> = []
 
     let overRelay = PairwiseMeshBridge.outboundEnvelopes(
-      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      items: [keyPackage], sentItemIDs: &sentItemIDs,
       opensChatLocally: { _ in false })
     let overMesh = PairwiseMeshBridge.outboundEnvelopes(
-      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      items: [keyPackage], sentItemIDs: &sentItemIDs,
       opensChatLocally: { $0 == peer.card.mailboxAddress })
 
     XCTAssertTrue(overRelay.isEmpty)
@@ -80,7 +79,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
     var sentItemIDs: Set<String> = []
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
-      items: [keyPackage], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      items: [keyPackage], sentItemIDs: &sentItemIDs,
       opensChatLocally: { _ in true })
 
     XCTAssertEqual(envelopes.map(\.recipient), [peer.card.mailboxAddress])
@@ -93,7 +92,7 @@ final class PairwiseMeshBridgeTests: XCTestCase {
     var sentItemIDs: Set<String> = []
 
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
-      items: [empty], sender: Data(repeating: 1, count: 32), sentItemIDs: &sentItemIDs,
+      items: [empty], sentItemIDs: &sentItemIDs,
       opensChatLocally: { _ in true })
 
     XCTAssertTrue(envelopes.isEmpty)

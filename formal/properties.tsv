@@ -76,3 +76,10 @@ invite_link	sanity-admin-accepts-a-request	sanity	not event(AcceptedRequest(
 invite_link	sanity-joiner-applies-a-decline	sanity	not event(AppliedReply(
 invite_link	sanity-admin-adds-a-joiner	sanity	not event(AddedByLink(
 invite_link	sanity-joiner-joins	sanity	not event(JoinedByLink(
+sealed_sender	seal-key-stays-secret	property	not (event(HonestChat(
+sealed_sender	sealed-message-opens-only-in-its-recipients-mailbox	property	event(OpenedSealed(
+sealed_sender	receiver-names-the-chats-sender	property	event(Received(
+sealed_sender	user-seals-only-to-a-peer-that-accepts	property	event(SealedTo(
+sealed_sender	first-contact-reveals-the-chat	gap	not (event(ChatOpened(
+sealed_sender	sanity-a-sealed-message-is-received	sanity	not (event(Received(
+sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	property	Observational equivalence

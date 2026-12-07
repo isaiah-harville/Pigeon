@@ -137,8 +137,8 @@ metadata but never plaintext.
     into an app-group spool (`completeUntilFirstUserAuthentication`). It
     fsyncs each envelope before it acknowledges it to the relay.
   - Spooled entries are the relay's opaque ciphertext. The only new data they
-    expose at rest is the sender and recipient mailbox addresses in the
-    session-envelope header, which the relay already sees.
+    expose at rest is the recipient mailbox address in the session-envelope
+    header, which the relay already sees. The sender field is zero.
   - The extension never decrypts and never touches core or MLS state. After
     the vault is unlocked, the app drains the spool through the live inbound
     path. It deletes an entry only after the core has durably consumed it.
@@ -326,8 +326,20 @@ authenticates the chat. Group leaves use the same binding. See
 - **A chat doesn't recover from a compromise.** The chat never commits after it
   is created. An attacker who copies a device's chat state can read later
   messages in that chat until the chat is replaced (§5.7).
-- The sender of a chat message is inside the encryption. The envelope names
-  only the group id in the clear.
+- The sender of a chat message is inside the encryption, and the envelope's
+  sender field is zero. A plain MLS message names its group id in the clear,
+  and both directions of a chat share it, so a relay could link the two
+  mailboxes. Once a peer's payload says it opens sealed messages
+  (`accepts_sealed`, sent inside MLS), each message to it is **sealed**:
+  AES-256-GCM under the chat's MLS exporter secret for
+  `pigeon.pairwise-seal.v1`, with the recipient's mailbox address in the
+  associated data. The receiver tries each chat's key, and the message inside
+  must name the chat whose key opened it
+  ([ADR 0016](adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)).
+  The KeyPackage, the Welcome, and messages sent before the peer's first
+  payload arrives are not sealed, so first contact still reveals both people.
+  `formal/sealed_sender.pv` and `formal/sealed_sender_unlinkable.pv` model
+  this.
 
 ### 5.4 Wire format
 
@@ -882,8 +894,11 @@ Pigeon keeps the trust cost low:
     counts.
 - **The relay sees metadata, not content.** It sees client IP addresses and
   endpoints, timing, message sizes, and that some sender is delivering to
-  mailbox address X. Sealed-sender addressing, padding, and routing over Tor to
-  hide IP addresses are planned, not implemented.
+  mailbox address X. A sealed 1:1 message (§5.3) names neither its sender nor
+  its chat, so the relay cannot link it to the sender's mailbox except by IP
+  address, connection, or timing. Group messages are not sealed: the group
+  relay checks each member's capability. Padding and routing over Tor to hide
+  IP addresses are planned, not implemented.
   - It also sees each item's delivery class
     ([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)): a
     `quiet` entry is probably an edit, delete, or read receipt, and a `live`

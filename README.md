@@ -104,8 +104,9 @@ UI safety flows are project code that still needs independent review.
 [formal/](formal/README.md) holds ProVerif models of each protocol step
 Pigeon adds on top of MLS: first contact, relay mailbox ownership, Welcome
 drops, invite links, the group relay's capabilities, registration, coordinator
-receipts, and recovery, the identity move, attachments, and edits and
-receipts. They prove authentication, secrecy, and replay properties against an
+receipts, and recovery, the identity move, attachments, edits and receipts,
+and sealed sender. They prove authentication, secrecy, replay, and
+unlinkability properties against an
 attacker who controls the network and, in most models, every relay, assuming
 the primitives are secure. They do not cover the implementation.
 

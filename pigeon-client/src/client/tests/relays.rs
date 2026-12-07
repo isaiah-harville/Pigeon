@@ -4,6 +4,7 @@
 //! Relay changes: first contact over a card with several relays.
 
 use pigeon_core::wire_proto;
+use pigeon_mesh::{envelope, MeshPacket, SessionEnvelope};
 use prost::Message;
 
 use super::*;
@@ -169,4 +170,26 @@ fn a_first_keypackage_whose_core_relay_is_unusable_goes_to_the_card_relays() {
         .map(|(_, url)| url)
         .collect();
     assert_eq!(relays, [ONE, TWO]);
+}
+
+#[test]
+fn a_deposit_names_neither_its_sender_nor_its_core_item() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let contact = alice.resolve(bob.name()).unwrap();
+    alice.send_text(&contact, "hi").unwrap();
+
+    let deposits = alice.pending_deposits().unwrap();
+    assert!(!deposits.is_empty());
+    for deposit in &deposits {
+        let packet = MeshPacket::decode(&decode(deposit)).unwrap();
+        assert_eq!(packet.payload[2..34], envelope::ANONYMOUS_SENDER);
+        let sealed = SessionEnvelope::decode(&packet.payload).unwrap();
+        assert_eq!(
+            deposit.request_id,
+            crate::route::relay_request_id(&deposit.recipient, &sealed.payload)
+        );
+        assert_ne!(deposit.request_id, deposit.item_id);
+        assert!(matches!(bob.receive(&decode(deposit)), Received::Applied));
+    }
 }

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use pigeon_core::wire_proto as proto;
+use sha2::{Digest, Sha256};
 
 use super::{route, Action, Pairwise, PairwiseLinks};
 use crate::card;
@@ -21,6 +22,8 @@ pub struct PairwiseContact {
     pub card_relays: Vec<String>,
 }
 
+const REQUEST_ID_DOMAIN: &[u8] = b"pigeon/mailbox-request-id/v1";
+
 /// One 1:1 item and the relays it is deposited on. `relays` is empty when no
 /// relay serves it; it then travels only over the nearby links its
 /// [`PairwiseLinks`] name, or stays pending in the core.
@@ -29,6 +32,19 @@ pub struct PairwiseDelivery {
     pub item_id: String,
     pub pairwise: Pairwise,
     pub relays: Vec<String>,
+}
+
+/// The `request_id` of a 1:1 relay `publish`: hex SHA-256 over a domain
+/// string, the recipient, and the core ciphertext. The relay already holds all
+/// three, so the id tells it nothing, unlike a core item id, which can be a
+/// digest of a KeyPackage or group id. It is the same on every retry of an
+/// item, and 64 ASCII characters, within the relay's 128.
+pub fn relay_request_id(recipient: &[u8; 32], payload: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(REQUEST_ID_DOMAIN);
+    digest.update(recipient);
+    digest.update(payload);
+    hex::encode(digest.finalize())
 }
 
 /// Every routable 1:1 item in `items`, in the core's order, with its relays.
