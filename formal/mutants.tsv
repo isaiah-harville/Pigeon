@@ -64,3 +64,9 @@ no-invite-welcome-hash-check	invite_link	joiner-joins-only-the-links-group	if we
 invite-welcome-fetch-not-taken	invite_link	joiner-joins-only-the-links-group	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
 invite-request-unsealed	invite_link	join-request-stays-secret	out(net, hpke_seal(inbox_kem, request_info, digest, intent));	out(net, intent);
 media-id-names-the-first-locator	attachments	app-shows-only-the-senders-attachment	letfun media_name(l0: bitstring, l1: bitstring, k: key) = media_id(l0, l1, k).	letfun media_name(l0: bitstring, l1: bitstring, k: key) = l0.
+seal-key-from-the-group-id	sealed_sender	seal-key-stays-secret	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
+seal-ad-drops-the-recipient	sealed_sender	sealed-message-opens-only-in-its-recipients-mailbox	letfun seal_ad(mailbox: bitstring) = (seal_domain, mailbox).	letfun seal_ad(mailbox: bitstring) = seal_domain.
+accepts-flag-ignored	sealed_sender	user-seals-only-to-a-peer-that-accepts	if accepts = true then insert peer_accepts(self, g).	insert peer_accepts(self, g).
+header-names-the-sender	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	out(net, (zero_sender, bob,	out(net, (sender, bob,
+seal-key-names-the-chat	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
+message-left-unsealed	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	sealed(n, gcm(seal_key(s, g), n, seal_ad(bob), inner))	inner

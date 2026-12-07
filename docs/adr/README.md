@@ -22,3 +22,4 @@ Earlier decisions live in
 | [0013](0013-the-sender-builds-link-previews.md) | The sender builds link previews | Accepted |
 | [0014](0014-message-changes-and-presence-ride-in-mls.md) | Edits, deletes, read receipts, and typing ride in MLS | Accepted |
 | [0015](0015-blocking-reaches-into-groups.md) | Blocking reaches into groups | Accepted |
+| [0016](0016-one-to-one-messages-are-sealed-to-the-recipient.md) | 1:1 messages are sealed to the recipient | Accepted |

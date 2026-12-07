@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, or message change and receipt code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, or sealed sender code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -21,7 +21,8 @@ Run:
 
 ```sh
 git diff --stat 31f52c6..HEAD -- \
-  pigeon-core/src/pairwise/mod.rs \
+  pigeon-core/src/pairwise/ \
+  pigeon-mesh/src/envelope.rs \
   pigeon-core/src/client/transaction/pairwise/ \
   pigeon-core/src/identity/mls_leaf.rs \
   pigeon-core/src/identity/mls.rs \
@@ -141,6 +142,8 @@ covered changed, run the check once (step 2) and stop.
 | `direct-change-needs-the-original-sender` | `message_changes.pv` `DirectChat`, the `change` branch (app and terminal), `change_allowed`, and `app_original_sender` | `message_change.rs`: `check_message_change`; `pigeon-client/src/change.rs`: `check`; `SessionManager+MessageChanges.swift`: `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`, `original`; `SessionManager+DirectCore.swift`: `directHistoryID`; `MessageChanges.swift`: `MessageChangeRule.allows`; `pigeon-cli/src/history_changes.rs`: `received_mut`, `apply_edit`, `apply_delete` |
 | `direct-read-receipt-comes-from-the-chat` | `message_changes.pv` `DirectChat`, the `direct_read` branch | `SessionManager+MessageChanges.swift`: `absorbDirectReadReceipt`; `history_changes.rs`: `mark_read`; `pigeon-client/src/client/changes.rs`: `direct_change` |
 | `direct-delivery-receipt-comes-from-the-recipient` | `message_changes.pv` `DirectChat`, the `direct_ack` branch | `pigeon-core/src/client/transaction/snapshot.rs`: the `Acknowledgement` branch that clears `pending_outbound` (the `destination == contact.mailbox_address` check) |
+| `seal-key-stays-secret`, `sealed-message-opens-only-in-its-recipients-mailbox`, `relay-cannot-tell-which-chat-sent-a-sealed-message` | `sealed_sender.pv` `Send` and `Receive`; `sealed_sender_unlinkable.pv` | `pigeon-core/src/pairwise/seal.rs`: `seal_key`, `seal`, `open`, `associated_data`; `pigeon-core/src/client/transaction/pairwise/outbound.rs`: `encrypted_item`; `pairwise/inbound.rs`: `stage_receive_sealed`; `pigeon-mesh/src/envelope.rs`: `SessionEnvelope::anonymous` |
+| `receiver-names-the-chats-sender`, `user-seals-only-to-a-peer-that-accepts` | `sealed_sender.pv` `Accept` | `pairwise/inbound.rs`: `stage_receive_message` (the `peer_accepts_sealed` update), `reset_seal`; `pairwise/outbound.rs`: the `accepts_sealed` payload field |
 | `relay-registers-only-what-its-signer-signed`, `coordination-id-registered-by-its-admin` | `group_coordination.pv` `AdminRegisters` and `RelayRegistration` | `pigeon-relay/src/group/protocol.rs`: `verify_registration`, `registration_transcript`; the `Register` arm of `group/connection/session.rs`; `group/store/registration.rs`: `register_at`; `group/store/mod.rs`: `matches_registration`; `pigeon-core/src/group/relay.rs`: `GroupRelayRegistration::create`, `registration_transcript` |
 | `relay-admits-a-new-group-only-for-work-on-it` | `group_coordination.pv` `Solver` and `RelayRegistration` | `group/protocol.rs`: `verify_admission_solution`; the `registration_challenge` handling in the `Register` arm of `group/connection/session.rs`; `pigeon-client/src/group_relay/admission.rs`: `transcript`, `solve`; `Pigeon/Pigeon/Core/Transport/GroupRegistrationAdmission.swift` |
 | `member-accepts-only-the-coordinators-order`, `accepted-receipt-extends-the-members-chain` | `group_coordination.pv` `Coordinator` and `Member` | `pigeon-core/src/group/coordinator.rs`: `CoordinatorReceipt::verify`, `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`; `pigeon-core/src/client/transaction/group_policy/coordinator.rs`: `stage_apply_group_coordinator`; `pigeon-relay/src/coordinator/store.rs`: `submit`; `pigeon-client/src/group_relay/coordinator.rs`: `coordinator_key` (where the bound key comes from) |

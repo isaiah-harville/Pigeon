@@ -16,6 +16,8 @@ of those steps:
 - Moving an identity to a new phone (`identity_move.pv`).
 - Attachments stored as encrypted blobs on a relay (`attachments.pv`).
 - Edits, deletes, read receipts, and delivery receipts (`message_changes.pv`).
+- Sealing a 1:1 message so a relay sees only its recipient
+  (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -819,6 +821,55 @@ for this group. The `no-member-keys-check` variant shows it.
 - The recovery's MLS commit (`merge_recovery_candidate`), a group whose only
   eligible endorser is the owner, rosters of other sizes, and dissolution.
 
+### Sealed sender (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`)
+
+A 1:1 chat message to a peer that has said it opens sealed messages is the
+MLS message wrapped in AES-256-GCM under the chat's MLS exporter secret for
+`pigeon.pairwise-seal.v1`, bound to the recipient's mailbox. The envelope's
+sender field is zero. The receiver tries each chat's key and accepts the
+message inside only if it names that chat
+([ADR 0016](../docs/adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)).
+The attacker runs every relay and holds a chat with each honest user, so it
+can seal messages to that user. Users are current, which advertise and seal,
+or older, which do neither.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `seal-key-stays-secret` | The seal key of a chat between two honest users stays secret. | A relay opens sealed messages and reads which chat each belongs to. |
+| `sealed-message-opens-only-in-its-recipients-mailbox` | A sealed message in an honest chat opens only in the mailbox it was sealed for, as the MLS message the sender sealed. | A relay sends a user's own sealed message back to them, or moves one between mailboxes. |
+| `receiver-names-the-chats-sender` | A message received in an honest chat, sealed or not, was sent by the chat's peer. | Sealing lets someone other than the peer speak in the chat. |
+| `user-seals-only-to-a-peer-that-accepts` | A user seals only to a peer that said so inside MLS. | A relay makes a user seal to an older peer that cannot open the message. |
+| `relay-cannot-tell-which-chat-sent-a-sealed-message` | A relay that knows every mailbox and both chats' group ids cannot tell whether a sealed message to Bob came from Alice's chat or Carol's. This is diff-equivalence. | A relay links the two people in a chat from the messages between them. |
+| `first-contact-reveals-the-chat` (gap) | The group id of an honest chat reaches the attacker. | Not prevented: the messages before the peer's first payload arrives are unsealed. |
+
+Code: `pigeon-core/src/pairwise/seal.rs` (`seal_key`, `seal`, `open`,
+`associated_data`), `pigeon-core/src/client/transaction/pairwise/outbound.rs`
+(`encrypted_item`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
+(`stage_receive_sealed`, `stage_receive_message`, `reset_seal`), and
+`pigeon-mesh/src/envelope.rs` (`SessionEnvelope::anonymous`).
+
+ProVerif never reports diff-equivalence as false, because a biprocess trace
+need not break observational equivalence. `scripts/verify-protocols.sh`
+counts an equivalence query as broken when ProVerif reconstructs a trace, and
+`sealed_sender_unlinkable.pv` turns trace reconstruction on.
+
+#### Assumptions
+
+- **MLS is symmetric authenticated encryption** under the chat secret, with
+  the group id in the clear. `first_contact.pv` covers how the secret is
+  agreed.
+- **The exporter is a random function** of the chat secret.
+
+#### Not covered
+
+- IP addresses, timing, and size. A relay that sees one connection sign in to
+  a mailbox and deposit a sealed message links the two. Padding, cover
+  traffic, and Tor are not implemented.
+- How the recipient reacts. The unlinkability model does not let the
+  attacker watch Bob's replies or receipts.
+- Groups, whose group relay authenticates each member's capability and so
+  names the sender to the relay.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -890,6 +941,12 @@ nothing, so CI runs these on every change too.
 | `no-invite-welcome-hash-check` | `take_fetched_welcome` stops matching the hash in the invite notice | the link's group |
 | `invite-welcome-fetch-not-taken` | `take_fetched_welcome` leaves the pending fetch | the link's group (replay) |
 | `invite-request-unsealed` | `seal_request` sends the intent without HPKE | request secrecy |
+| `seal-key-from-the-group-id` | `seal_key` derives the key from the public group id instead of the MLS exporter | seal key secrecy |
+| `seal-ad-drops-the-recipient` | `associated_data` leaves out the recipient's mailbox | sealed message recipient |
+| `accepts-flag-ignored` | `stage_receive_message` sets `peer_accepts_sealed` for any payload | sealing only to a peer that accepts |
+| `header-names-the-sender` | the session envelope keeps the sender's mailbox | unlinkability |
+| `seal-key-names-the-chat` | `seal_key` derives the key from the group id | unlinkability |
+| `message-left-unsealed` | `encrypted_item` sends the plain MLS message to a peer that accepts sealing | unlinkability |
 
 
 ## Findings
@@ -993,7 +1050,8 @@ nothing, so CI runs these on every change too.
   models with the code by hand.
 - Compromise. No key ever leaks in the models, so they do not check forward
   secrecy or post-compromise security.
-- Privacy and metadata, such as what a relay learns from a KeyPackage.
+- Privacy and metadata beyond sealed sender, such as what a relay learns from
+  a KeyPackage.
 - The crossing-KeyPackage rule (which side creates the chat), the 50-request
   cap, the card inside a message request, blocking, contact removal, and the
   1,024-entry list of removed peers. The model keeps every issue-time floor
