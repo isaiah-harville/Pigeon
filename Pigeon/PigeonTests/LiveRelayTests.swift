@@ -276,9 +276,11 @@ final class LiveRelayTests: XCTestCase {
     }
   }
 
-  /// Typing goes as a live publish on an open mailbox connection: Bob's
-  /// subscription gets it once, the relay keeps no copy to deliver again,
-  /// and Alice's core takes it as delivered.
+  /// Typing goes as a live publish on Alice's own unauthenticated connection,
+  /// never her mailbox subscription on the relay they share. The first finds
+  /// none open, is dropped, and opens one; a later one goes out on it. Bob's
+  /// subscription gets it once, the relay keeps no copy to deliver again, and
+  /// Alice's core takes each as delivered.
   func testDirectTypingReachesAnOpenMailboxAndIsNeverStored() async throws {
     let a = try launch("Alice")
     let b = try launch("Bob")
@@ -298,10 +300,15 @@ final class LiveRelayTests: XCTestCase {
       return consume?(message, peer) ?? .retryAfterRestart
     }
 
-    try a.sendDirectCoreApplication(
-      .typing(isTyping: true), id: UUID(),
-      to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
-    try await waitUntil("Bob's open mailbox gets the live publish") { arrivals == 1 }
+    let bob = try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID })
+    try a.sendDirectCoreApplication(.typing(isTyping: true), id: UUID(), to: bob)
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(arrivals, 0, "the first typing signal found no connection of Alice's open")
+    for _ in 0..<20 where arrivals == 0 {
+      try a.sendDirectCoreApplication(.typing(isTyping: true), id: UUID(), to: bob)
+      try await Task.sleep(for: .seconds(1))
+    }
+    XCTAssertEqual(arrivals, 1, "Bob's open mailbox gets the live publish")
     let aliceOnBob = try XCTUnwrap(a.myMemberID)
     try await waitUntil("Bob's core applies it and Bob sees Alice typing") {
       b.typers(in: .direct(aliceOnBob)) == [aliceOnBob]

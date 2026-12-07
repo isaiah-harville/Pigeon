@@ -7,7 +7,6 @@ enum PairwiseMeshBridge {
   /// `opensChatLocally` says is reached locally.
   static func outboundEnvelopes(
     items: [PigeonCoreOutboundItem],
-    sender: Data,
     sentItemIDs: inout Set<String>,
     opensChatLocally: (Data) -> Bool
   ) -> [SessionEnvelope] {
@@ -21,9 +20,8 @@ enum PairwiseMeshBridge {
       case .relay, .relayAndNearbyIfReachable: continue
       }
       envelopes.append(
-        SessionEnvelope(
-          type: .pairwise, sender: sender, recipient: delivery.recipient,
-          payload: delivery.payload))
+        SessionEnvelope.anonymous(
+          type: .pairwise, recipient: delivery.recipient, payload: delivery.payload))
       sentItemIDs.insert(delivery.id)
     }
     return envelopes
@@ -32,10 +30,8 @@ enum PairwiseMeshBridge {
 
 extension SessionManager {
   func fanOutPairwiseMesh(snapshot: PigeonCoreSnapshot) {
-    guard let sender = myMailboxAddress else { return }
     let envelopes = PairwiseMeshBridge.outboundEnvelopes(
       items: snapshot.pendingOutbound,
-      sender: sender,
       sentItemIDs: &meshedPairwiseOutboundIDs
     ) { [self] mailbox in
       relay == nil

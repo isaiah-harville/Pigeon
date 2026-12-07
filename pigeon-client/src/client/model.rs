@@ -263,6 +263,9 @@ impl From<card::CardError> for ClientError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Deposit {
     pub item_id: String,
+    /// The relay `publish` request id: a digest of what the relay stores, never
+    /// the core item id ([`route::relay_request_id`]).
+    pub request_id: String,
     pub relay_url: String,
     pub recipient: [u8; 32],
     /// The relay `ciphertext` field: a one-hop mesh packet around the session

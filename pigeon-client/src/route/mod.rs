@@ -9,7 +9,8 @@
 //! unroutable item stays pending in the core. [`relay_delivery`] says
 //! whether an item is stored, stored quietly, sent live, or retired on one
 //! relay connection. [`pairwise_deliveries`] picks
-//! the relays for every 1:1 item in a snapshot. [`inbound`] and
+//! the relays for every 1:1 item in a snapshot, and [`relay_request_id`]
+//! names its relay `publish`. [`inbound`] and
 //! [`failure_disposition`] decide whether a relay copy of an inbound frame may
 //! be deleted. The iOS app calls these through `pigeon-ffi`.
 
@@ -24,7 +25,7 @@ mod tests;
 pub use delivery::{relay_delivery, RelayDelivery, RelayLink};
 pub use inbound::{failure_disposition, inbound, InboundPairwise};
 pub use outbound::route;
-pub use pairwise::{pairwise_deliveries, PairwiseContact, PairwiseDelivery};
+pub use pairwise::{pairwise_deliveries, relay_request_id, PairwiseContact, PairwiseDelivery};
 
 use pigeon_core::wire_proto as proto;
 

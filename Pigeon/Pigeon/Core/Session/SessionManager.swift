@@ -117,9 +117,6 @@ final class SessionManager {
       relay.relaysForRecipient = { [weak self] key in
         self?.relayEligibleContact(key)?.relayURLs ?? []
       }
-      relay.preferredRelayForRecipient = { [weak self] key in
-        self?.relayEligibleContact(key)?.preferredRelayURL
-      }
       relay.onCompatibilityChange = { [weak self] incompatible in
         self?.advertiseRelays(excluding: incompatible)
       }

@@ -9,31 +9,19 @@ enum PairwiseRelayProtocol {
   }
 
   static func publish(
-    sender: Data, recipient: Data, payload: Data, requestID: String?,
-    delivery: MailboxProtocol.Delivery?
+    recipient: Data, payload: Data, requestID: String?, delivery: MailboxProtocol.Delivery?
   ) throws -> Data {
-    try encode(
-      publishFrame(
-        sender: sender, recipient: recipient, payload: payload, requestID: requestID,
-        delivery: delivery))
-  }
-
-  static func publishFrame(
-    sender: Data, recipient: Data, payload: Data, requestID: String?,
-    delivery: MailboxProtocol.Delivery?
-  ) throws -> [String: Any] {
-    guard sender.count == 32, recipient.count == 32, !payload.isEmpty else {
-      throw RelayError.protocolError
-    }
-    let envelope = SessionEnvelope(
-      type: .pairwise, sender: sender, recipient: recipient, payload: payload)
+    guard recipient.count == 32, !payload.isEmpty else { throw RelayError.protocolError }
+    let envelope = SessionEnvelope.anonymous(
+      type: .pairwise, recipient: recipient, payload: payload)
     // The relay receiver enters through MeshService; a one-hop packet keeps it
     // from flooding this addressed delivery onto nearby links.
     let packet = MeshPacket(
       packetId: MeshPacket.randomID(), ttl: 1, payload: envelope.encoded())
-    return MailboxProtocol.publishFrame(
-      recipient: recipient, ciphertext: packet.encoded(), requestID: requestID,
-      delivery: delivery)
+    return try encode(
+      MailboxProtocol.publishFrame(
+        recipient: recipient, ciphertext: packet.encoded(), requestID: requestID,
+        delivery: delivery))
   }
 
   static func hello() throws -> Data {

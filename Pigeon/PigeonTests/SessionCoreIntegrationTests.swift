@@ -264,9 +264,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
     fixture.manager.contacts = [
       Contact(card: peer.card.card, displayName: "Peer", verifiedInPerson: true)
     ]
-    let envelope = SessionEnvelope(
+    let envelope = SessionEnvelope.anonymous(
       type: .pairwise,
-      sender: Data(repeating: 9, count: 32),
       recipient: try XCTUnwrap(fixture.manager.myMailboxAddress),
       payload: Data("malformed pairwise ciphertext".utf8))
 
@@ -281,9 +280,8 @@ final class SessionCoreIntegrationTests: XCTestCase {
     defer { wipeStoreFamily(fixture.store) }
     try fixture.manager.attachStore(fixture.store)
     let generation = try fixture.manager.coreClient?.checkpointGeneration()
-    let envelope = SessionEnvelope(
-      type: .groupMls, sender: Data(repeating: 7, count: 32),
-      recipient: Data(repeating: 8, count: 32), payload: Data([1, 2, 3]))
+    let envelope = SessionEnvelope.anonymous(
+      type: .groupMls, recipient: Data(repeating: 8, count: 32), payload: Data([1, 2, 3]))
 
     XCTAssertEqual(
       fixture.manager.handleInbound(envelope.encoded(), channel: .bluetooth), .consumed)
