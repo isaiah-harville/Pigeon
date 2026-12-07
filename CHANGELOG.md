@@ -4,6 +4,7 @@
 
 ### Added
 
+- Sealed sender for 1:1 chats ([ADR 0016](docs/adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)). Once your contact's app says it can open sealed messages, each message to them is sealed under a key only your chat holds, so a relay sees who a message is for but not who sent it or which chat it belongs to. Before, the chat id in every message let a relay link the two people in a chat. Adding a contact still shows the relay both of you, and the relay still sees your IP address. Chats with someone on 2.3 stay unsealed until they update. `formal/sealed_sender.pv` and `formal/sealed_sender_unlinkable.pv` model it. App 2.4.0, `pigeon-core` 0.4.0.
 - ProVerif models of invite links, the identity move, attachments, edits and receipts, and group registration, coordinator receipts, and recovery, so every protocol step Pigeon adds on top of MLS has one. `scripts/verify-protocols.sh` runs all nine. The models record one known gap: a plain member can block a group recovery by registering the replacement coordination id first. That costs the group its recovery, not its privacy.
 
 ### Fixed

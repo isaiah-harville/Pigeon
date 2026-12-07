@@ -42,8 +42,9 @@ transport, and relay behavior. This page continues its numbering.
   yet.
 - **Relay metadata.** Relay delivery is on by default. An internet relay sees
   endpoints, timing, sizes, and which sender deposits to which mailbox address,
-  but never content. Sealed-sender addressing, padding, and Tor routing to
-  reduce this are planned, not implemented. Local transports avoid relay
+  but never content. A 1:1 message to a current peer is sealed, so the relay
+  sees its recipient but not its sender or chat (ADR 0016). Padding and Tor
+  routing are planned, not implemented. Local transports avoid relay
   metadata. Relay transports reach people who are far away. The relay also
   sees each item's delivery class, so it can guess which entries are receipts,
   edits, deletes, or typing (§5.10).
@@ -158,9 +159,10 @@ states. The models leave out compromise, privacy, and group policy.
 
 14. **Padding and cover traffic** to reduce size and timing analysis.
 15. **Advertisement and identifier rotation** to limit device tracking over BLE.
-16. **Relay metadata minimization.** Sealed-sender addressing, so the relay
-    can't see the sender, uniform padding, and optional Tor routing to hide
-    client IP addresses. A first-contact KeyPackage carries the sender's root
+16. **Relay metadata minimization.** Uniform padding and optional Tor
+    routing to hide client IP addresses. Sealed sender for 1:1 messages is
+    done (ADR 0016); group messages still name their capability to the group
+    relay. A first-contact KeyPackage carries the sender's root
     key in the clear to the recipient's mailbox (§5.7).
 
 ### Relay transport (on by default, users can turn it off)
