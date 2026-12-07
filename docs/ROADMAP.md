@@ -112,8 +112,9 @@ changelog has the details.
 
 ## Next
 
-- **Relay metadata minimization.** Sealed-sender addressing, padding, and
-  optional Tor routing, so the relay sees as little as possible. These are
+- **Relay metadata minimization.** Padding and optional Tor routing, so the
+  relay sees as little as possible. 1:1 messages are already sealed
+  ([ADR 0016](adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)). These are
   audit items 14 and 16.
 - **External security audit.** Pigeon makes no claim that it is secure until an
   audit is done.
@@ -131,8 +132,8 @@ These transports would carry the same end-to-end ciphertext:
 - **Direct peer-to-peer over the internet.** NAT traversal usually needs a TURN
   relay, so this helps only partly.
 
-Metadata is the main risk these add. The planned mitigations are sealed sender,
-onion routing, padding, and cover traffic.
+Metadata is the main risk these add. The planned mitigations are onion
+routing, padding, and cover traffic, on top of sealed sender.
 
 ## Tracked gaps
 

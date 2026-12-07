@@ -54,7 +54,6 @@ extension SessionManager {
   var connectedPeerCount: Int { mesh.connectedPeerCount }
 
   var relayLinkState: RelayTransport.LinkState { relay?.linkState ?? .disabled }
-  var relayUnconfirmedDepositCount: Int { relay?.unconfirmedDepositCount ?? 0 }
 
   var relayHosts: [String] { relay?.onlineRelayHosts ?? [] }
   var incompatibleRelayURLs: Set<URL> { relay?.incompatibleRelayURLs ?? [] }

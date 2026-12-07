@@ -84,11 +84,6 @@ struct RelaySettingsView: View {
         Circle().fill(stateColor).frame(width: 8, height: 8)
         Text(stateText).foregroundStyle(.secondary)
       }
-      if session.relayUnconfirmedDepositCount > 0 {
-        Text("\(session.relayUnconfirmedDepositCount) deposits awaiting relay confirmation")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-      }
     } header: {
       Text("Status")
     }

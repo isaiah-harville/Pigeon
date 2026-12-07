@@ -5,7 +5,7 @@ use super::{
     contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
-use crate::identity::{ContactCard, MemberId, is_relay_url, mailbox_address};
+use crate::identity::{ContactCard, IdentityPurpose, MemberId, is_relay_url, mailbox_address};
 use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::StateStore;
 use crate::wire::{
@@ -67,6 +67,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::pairwise_envelope::Body::Message(message) => self
                 .stage_receive_message(&message, candidate)
+                .map(|payload| AppliedPairwise::Payload(Box::new(payload))),
+            proto::pairwise_envelope::Body::Sealed(sealed) => self
+                .stage_receive_sealed(&sealed, candidate)
                 .map(|payload| AppliedPairwise::Payload(Box::new(payload))),
         }
     }
@@ -134,6 +137,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             let (chat, welcome) = pairwise::create(&self.identity, storage, &peer)?;
             contact.group_id = chat.as_bytes().to_vec();
             contact.pending_key_package_ref.clear();
+            reset_seal(storage, contact)?;
             let mut items = vec![envelope_item(
                 derived_item_id("pairwise-welcome", chat.as_bytes()),
                 contact,
@@ -211,9 +215,49 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             contact.mailbox_address = mailbox_address(&joined.peer_root).to_vec();
             contact.group_id = joined.group_id.as_bytes().to_vec();
             contact.pending_key_package_ref.clear();
+            reset_seal(storage, contact)?;
             contact.key_package_floor = contact.key_package_floor.max(joined.peer_issued_at_ms);
             self.flush_queued(storage, candidate, index)
         })
+    }
+
+    /// Opens a sealed chat message by trying each chat's seal key, then
+    /// receives the MLS message inside it. A chat from before sealing gets
+    /// its key here, the first time a sealed message arrives.
+    fn stage_receive_sealed(
+        &self,
+        sealed: &[u8],
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<InboundPayload, Error> {
+        let own_mailbox = mailbox_address(&self.identity.ensure_public_key(IdentityPurpose::Root)?);
+        if candidate
+            .pairwise_contacts
+            .iter()
+            .any(|contact| !contact.group_id.is_empty() && contact.seal_key.is_empty())
+        {
+            with_mls(candidate, |storage, candidate| {
+                for contact in &mut candidate.pairwise_contacts {
+                    if !contact.group_id.is_empty() && contact.seal_key.is_empty() {
+                        contact.seal_key =
+                            pairwise::seal_key(storage, group_id(&contact.group_id)?)?.to_vec();
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        let (chat, message) = candidate
+            .pairwise_contacts
+            .iter()
+            .filter(|contact| !contact.seal_key.is_empty())
+            .find_map(|contact| {
+                pairwise::open_sealed(&contact.seal_key, &own_mailbox, sealed)
+                    .map(|message| (contact.group_id.clone(), message))
+            })
+            .ok_or(Error::InvalidKey)?;
+        if pairwise::message_group_id(&message)? != chat {
+            return Err(Error::InvalidSignature);
+        }
+        self.stage_receive_message(&message, candidate)
     }
 
     fn stage_receive_message(
@@ -239,14 +283,26 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 version: payload.version,
             });
         }
-        let suppress_direct_event =
-            admit_payload(&mut candidate.pairwise_contacts[index], &payload, peer)?;
+        let contact = &mut candidate.pairwise_contacts[index];
+        let suppress_direct_event = admit_payload(contact, &payload, peer)?;
+        contact.peer_accepts_sealed |= payload.accepts_sealed;
         Ok(InboundPayload {
             payload,
             contact: index,
             suppress_direct_event,
         })
     }
+}
+
+/// Points a contact's seal key at its current chat. Whether the peer opens
+/// sealed messages is learned again from its first payload in that chat.
+fn reset_seal(
+    storage: &crate::storage::TransactionalOpenMlsStorage,
+    contact: &mut proto::StoredPairwiseContact,
+) -> Result<(), Error> {
+    contact.seal_key = pairwise::seal_key(storage, group_id(&contact.group_id)?)?.to_vec();
+    contact.peer_accepts_sealed = false;
+    Ok(())
 }
 
 /// Applies the message-request rules to an authenticated payload and returns
@@ -344,6 +400,7 @@ mod tests {
         proto::PairwisePayload {
             version: PAIRWISE_PAYLOAD_VERSION,
             sender_contact_card: Vec::new(),
+            accepts_sealed: true,
             body: Some(proto::pairwise_payload::Body::DirectApplication(
                 proto::DirectApplication {
                     application_id: "move".into(),

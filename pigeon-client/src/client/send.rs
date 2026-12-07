@@ -107,7 +107,6 @@ impl Client {
     /// deposit per relay, as the app sends it, so one relay being down does
     /// not hold the message. The first relay to store it retires the item.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
-        let me = self.mailbox_address().to_vec();
         let snapshot = self.snapshot()?;
         let contacts: Vec<_> = snapshot
             .pairwise_contacts
@@ -135,9 +134,9 @@ impl Client {
             .into_iter()
             .flat_map(|delivery| {
                 let recipient = delivery.pairwise.recipient;
-                let envelope = SessionEnvelope::new(
+                let request_id = route::relay_request_id(&recipient, &delivery.pairwise.payload);
+                let envelope = SessionEnvelope::anonymous(
                     EnvelopeType::Pairwise,
-                    me.clone(),
                     recipient.to_vec(),
                     delivery.pairwise.payload,
                 );
@@ -149,6 +148,7 @@ impl Client {
                 let carried = deliveries.get(&item_id).copied().unwrap_or_default();
                 delivery.relays.into_iter().map(move |relay_url| Deposit {
                     item_id: item_id.clone(),
+                    request_id: request_id.clone(),
                     relay_url,
                     recipient,
                     frame: frame.clone(),

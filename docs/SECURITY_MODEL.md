@@ -50,10 +50,12 @@ your device, and there is no central Pigeon service to register with.
 The protocol steps Pigeon adds on top of MLS have symbolic models in
 [`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md).
 The models cover first contact and card updates (§5.7), relay mailbox
-ownership (§6.1), Welcome drops (§5.8), and group relay capabilities across a
-replacement (§5.8). ProVerif proves their authentication, secrecy, and replay
-properties against an attacker who controls the network and every relay. For
-group capabilities, the attacker controls the network and a removed member.
+ownership (§6.1), Welcome drops and invite links (§5.8), group relay
+capabilities, registration, coordinator receipts, and recovery (§5.8),
+attachments (§5.9), edits and receipts (§5.10), and the identity move (§4).
+ProVerif proves their authentication, secrecy, and replay properties against
+an attacker who controls the network and, in most models, every relay. Some
+models also give the attacker a removed or dishonest member.
 The proofs assume ML-KEM-768 and ML-DSA-65 are secure. The models don't cover
 MLS, the primitives, or the Rust and Swift code. `scripts/verify-protocols.sh`
 runs them.
@@ -135,8 +137,8 @@ metadata but never plaintext.
     into an app-group spool (`completeUntilFirstUserAuthentication`). It
     fsyncs each envelope before it acknowledges it to the relay.
   - Spooled entries are the relay's opaque ciphertext. The only new data they
-    expose at rest is the sender and recipient mailbox addresses in the
-    session-envelope header, which the relay already sees.
+    expose at rest is the recipient mailbox address in the session-envelope
+    header, which the relay already sees. The sender field is zero.
   - The extension never decrypts and never touches core or MLS state. After
     the vault is unlocked, the app drains the spool through the live inbound
     path. It deletes an entry only after the core has durably consumed it.
@@ -206,6 +208,13 @@ metadata but never plaintext.
     encapsulation key, and the new phone returns a 1,088-byte ciphertext. A
     65-byte P-256 hello from an older build is refused with a message to update
     both phones.
+  - Neither phone commits to its input before the other phone's code is
+    fixed. So an attacker in the middle can learn the new phone's code, then
+    try fresh encapsulations to the old phone until its code matches. That is
+    about 10^12 tries while the person waits. A hash commitment from the old
+    phone would leave one guess. This estimate comes from the
+    [identity move model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+    review. It was not measured.
   - AES-GCM frames, one key for each direction, carry the root seed, scoped
     signing seeds, the live core checkpoint, contacts, and group metadata over
     a nearby transport. Saved direct and group message history is left out.
@@ -317,8 +326,20 @@ authenticates the chat. Group leaves use the same binding. See
 - **A chat doesn't recover from a compromise.** The chat never commits after it
   is created. An attacker who copies a device's chat state can read later
   messages in that chat until the chat is replaced (§5.7).
-- The sender of a chat message is inside the encryption. The envelope names
-  only the group id in the clear.
+- The sender of a chat message is inside the encryption, and the envelope's
+  sender field is zero. A plain MLS message names its group id in the clear,
+  and both directions of a chat share it, so a relay could link the two
+  mailboxes. Once a peer's payload says it opens sealed messages
+  (`accepts_sealed`, sent inside MLS), each message to it is **sealed**:
+  AES-256-GCM under the chat's MLS exporter secret for
+  `pigeon.pairwise-seal.v1`, with the recipient's mailbox address in the
+  associated data. The receiver tries each chat's key, and the message inside
+  must name the chat whose key opened it
+  ([ADR 0016](adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)).
+  The KeyPackage, the Welcome, and messages sent before the peer's first
+  payload arrives are not sealed, so first contact still reveals both people.
+  `formal/sealed_sender.pv` and `formal/sealed_sender_unlinkable.pv` model
+  this.
 
 ### 5.4 Wire format
 
@@ -630,6 +651,17 @@ coordinator binding.
   until the connection returns.
 - The result is an ordinary MLS epoch change. Stale, replayed, minority, or
   removed-member certificates fail closed.
+- Endorsing admins' devices sign a matching proposal on their own, with no
+  prompt and no check that the coordinator is really down. So one malicious
+  admin can move the group's ordering to a coordinator it runs. That
+  coordinator can delay, drop, or fork commits, but it can't read them.
+- **Known gap: a member can block a recovery.** The proposal names the
+  replacement coordination id, and every member reads it. Registration on a
+  relay is first come, so a plain member can register that id first. The
+  admins' registration is then refused, and the recovery stalls. The member
+  gains no access to the group. The
+  [group coordination model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+  finds this trace.
 
 Recovery restores the authority to coordinate. It doesn't restore a
 connection.
@@ -667,6 +699,16 @@ the MLS message
   never use a received file name as a path. The app seals received media under
   the vault key with `completeFileProtectionUntilFirstUserAuthentication` and
   surfaces a failed save. The notification extension never sees a pointer.
+
+The app names stored media by SHA-256 under `pigeon/attachment-media-id/v1`
+over the whole encoded pointer, and it skips a download only when media
+under that name is stored. So a member who sends a pointer that shares
+another member's first chunk gets media of its own, and the app never shows
+those bytes as the other member's attachment. Media that an earlier build
+stored keeps the name it is saved under, the hex of its first chunk locator.
+The
+[attachments model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+checks this.
 
 What an attacker gains: a relay, or anyone who can read its disk, learns each
 blob's padded size, its scope, its reader count, and when it was stored and
@@ -852,8 +894,11 @@ Pigeon keeps the trust cost low:
     counts.
 - **The relay sees metadata, not content.** It sees client IP addresses and
   endpoints, timing, message sizes, and that some sender is delivering to
-  mailbox address X. Sealed-sender addressing, padding, and routing over Tor to
-  hide IP addresses are planned, not implemented.
+  mailbox address X. A sealed 1:1 message (§5.3) names neither its sender nor
+  its chat, so the relay cannot link it to the sender's mailbox except by IP
+  address, connection, or timing. Group messages are not sealed: the group
+  relay checks each member's capability. Padding and routing over Tor to hide
+  IP addresses are planned, not implemented.
   - It also sees each item's delivery class
     ([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)): a
     `quiet` entry is probably an edit, delete, or read receipt, and a `live`

@@ -133,20 +133,21 @@ final class PairwiseRelayRoutingTests: XCTestCase {
 
   func testALateReceiptFromASecondRelayForAStoredItemIsSettled() {
     let now = ContinuousClock.now
+    let hello = effect("hello")
     var first = PairwiseRelayDeliveryQueue()
     var second = PairwiseRelayDeliveryQueue()
-    first.reconcile([effect("hello")])
-    second.reconcile([effect("hello")])
+    first.reconcile([hello])
+    second.reconcile([hello])
     _ = first.next(now: now)
     _ = second.next(now: now)
 
-    XCTAssertEqual(first.inFlightID(requestID: "hello"), "hello")
+    XCTAssertEqual(first.inFlightID(requestID: hello.requestID), "hello")
     first.confirm(id: "hello")
     second.reconcile([])
 
-    XCTAssertNil(second.inFlightID(requestID: "hello"))
-    XCTAssertTrue(second.hasSettled(requestID: "hello"))
-    XCTAssertTrue(first.hasSettled(requestID: "hello"))
+    XCTAssertNil(second.inFlightID(requestID: hello.requestID))
+    XCTAssertTrue(second.hasSettled(requestID: hello.requestID))
+    XCTAssertTrue(first.hasSettled(requestID: hello.requestID))
     XCTAssertNil(second.next(now: now), "the stored item is not deposited again")
     XCTAssertFalse(second.hasSettled(requestID: "never-sent"))
   }
@@ -179,7 +180,7 @@ final class PairwiseRelayRoutingTests: XCTestCase {
   }
 
   private func effect(_ id: String) -> PairwiseRelayEffect {
-    PairwiseRelayEffect(id: id, recipient: mailbox, payload: Data([1]))
+    PairwiseRelayEffect(id: id, recipient: mailbox, payload: Data([1]), delivery: .unspecified)
   }
 
   private func opened(_ member: Data, mailbox: Data) -> PigeonPairwiseContactState {

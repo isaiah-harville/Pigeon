@@ -35,8 +35,9 @@ Each wire format is deterministic and has a fixed-width header.
 - **`envelope`.** The addressed `SessionEnvelope`
   (`version ‖ type ‖ sender ‖ recipient ‖ payload`), carried inside a packet's
   payload, so that a device can relay for a pair it has no chat with. `sender`
-  and `recipient` are 32 bytes each. The app fills them with mailbox addresses
-  for a 1:1 item. A `GroupMls` envelope's recipient is a group id, as an
+  and `recipient` are 32 bytes each. Clients write `ANONYMOUS_SENDER` (all
+  zeros) as the sender (`SessionEnvelope::anonymous`), so a relay or a nearby
+  device learns only the recipient: the mailbox address for a 1:1 item. A `GroupMls` envelope's recipient is a group id, as an
   untrusted routing hint.
 
 ## Usage

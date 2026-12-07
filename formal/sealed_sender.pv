@@ -1,0 +1,176 @@
+(* Sealed sender for 1:1 chats (ADR 0016, SECURITY_MODEL.md section 5.3).
+
+   A chat message to a peer that has said it opens sealed messages is the MLS
+   PrivateMessage wrapped in AES-256-GCM under the chat's MLS exporter secret
+   for "pigeon.pairwise-seal.v1", with a random nonce and associated data
+   "pigeon.pairwise-seal.v1" || the recipient's mailbox address. The session
+   envelope's sender field is zero. The receiver tries each chat's key and
+   accepts the message inside only if it names that chat. The peer's support
+   rides inside MLS as PairwisePayload.accepts_sealed.
+
+   Code: pigeon-core/src/pairwise/seal.rs (`seal_key`, `seal`, `open`,
+   `associated_data`), pigeon-core/src/client/transaction/pairwise/outbound.rs
+   (`encrypted_item`), pigeon-core/src/client/transaction/pairwise/inbound.rs
+   (`stage_receive_sealed`, `stage_receive_message`, `reset_seal`), and
+   pigeon-mesh/src/envelope.rs (`SessionEnvelope::anonymous`).
+
+   The attacker is the network and every relay. It also holds a chat with
+   each honest user, so it holds that chat's seal key and can seal messages
+   to the user under it. MLS is a symmetric authenticated encryption under
+   the chat secret whose group id is in the clear (first_contact.pv covers
+   how the chat secret is agreed). A user is either current, which sets
+   accepts_sealed and seals once its peer has, or older, which does neither.
+   formal/sealed_sender_unlinkable.pv shows the relay cannot tell which chat
+   a sealed message belongs to. *)
+
+free net: channel.
+
+type key.
+
+(* AES-256-GCM: key, nonce, associated data, plaintext. *)
+fun gcm(key, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, a: bitstring, m: bitstring;
+  gcm_open(k, n, a, gcm(k, n, a, m)) = m.
+
+(* An MLS PrivateMessage in a chat: secret, group id, sender, content. The
+   group id is in the clear; the sender and content are encrypted and
+   authenticated under the chat secret. *)
+fun mls_seal(bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall s: bitstring, g: bitstring, a: bitstring, m: bitstring;
+  mls_open(s, mls_seal(s, g, a, m)) = (a, m).
+reduc forall s: bitstring, g: bitstring, a: bitstring, m: bitstring;
+  mls_group(mls_seal(s, g, a, m)) = g.
+
+(* seal.rs seal_key: the chat's MLS exporter secret for the seal label. *)
+fun exporter(bitstring): key.
+letfun seal_key(s: bitstring, g: bitstring) = exporter(s).
+(* seal.rs associated_data. *)
+const seal_domain: bitstring.
+letfun seal_ad(mailbox: bitstring) = (seal_domain, mailbox).
+
+(* PairwiseEnvelope bodies, and the zero sender field. *)
+fun plain(bitstring): bitstring [data].
+fun sealed(bitstring, bitstring): bitstring [data].
+const zero_sender: bitstring.
+
+(* Each user's chats: owner, group id, chat secret, peer, peer's mailbox. *)
+table chats(bitstring, bitstring, bitstring, bitstring, bitstring).
+(* StoredPairwiseContact.peer_accepts_sealed. *)
+table peer_accepts(bitstring, bitstring).
+
+event HonestChat(bitstring, key).
+event ChatOpened(bitstring).
+event Accepts(bitstring, bitstring, bool).
+event Sent(bitstring, bitstring, bitstring, bitstring).
+event SealedTo(bitstring, bitstring, bitstring).
+event SealedFor(bitstring, bitstring, bitstring).
+event OpenedSealed(bitstring, bitstring, bitstring).
+event Received(bitstring, bitstring, bitstring, bitstring, bool).
+
+(* outbound.rs encrypted_item. Every payload a current user sends carries
+   accepts_sealed. *)
+let Send(self: bitstring, current: bool, g: bitstring, s: bitstring, peer: bitstring,
+    peer_mailbox: bitstring) =
+  new m: bitstring;
+  event Accepts(self, g, current);
+  event Sent(self, peer, g, m);
+  let inner = mls_seal(s, g, self, (current, m)) in
+  if current = true then
+    get peer_accepts(=self, =g) in
+      event SealedTo(self, peer, g);
+      new n: bitstring;
+      event SealedFor(peer_mailbox, g, inner);
+      out(net, (zero_sender, peer_mailbox,
+        sealed(n, gcm(seal_key(s, g), n, seal_ad(peer_mailbox), inner))))
+    else
+      out(net, (zero_sender, peer_mailbox, plain(inner)))
+  else
+    out(net, (zero_sender, peer_mailbox, plain(inner))).
+
+(* inbound.rs stage_receive_message: the MLS message must come from the
+   chat's peer. A payload that says it accepts sealed messages sets
+   peer_accepts_sealed. *)
+let Accept(self: bitstring, g: bitstring, s: bitstring, peer: bitstring, inner: bitstring,
+    was_sealed: bool) =
+  let (=peer, (accepts: bool, m: bitstring)) = mls_open(s, inner) in
+  event Received(self, peer, g, m, was_sealed);
+  if accepts = true then insert peer_accepts(self, g).
+
+(* inbound.rs stage_receive_sealed: try each chat's key, then require the
+   message inside to name that chat. *)
+let Receive(self: bitstring, mailbox: bitstring) =
+  in(net, (sender_field: bitstring, =mailbox, body: bitstring));
+  (let sealed(n, c) = body in
+    get chats(=self, g, s, peer, peer_mailbox) in
+    let inner = gcm_open(seal_key(s, g), n, seal_ad(mailbox), c) in
+    event OpenedSealed(mailbox, g, inner);
+    if mls_group(inner) = g then
+    Accept(self, g, s, peer, inner, true))
+  | (let plain(inner) = body in
+    get chats(=self, g, s, peer, peer_mailbox) suchthat mls_group(inner) = g in
+    Accept(self, g, s, peer, inner, false)).
+
+(* Two honest users open a chat. *)
+let HonestPair(a: bitstring, a_mailbox: bitstring, a_current: bool,
+    b: bitstring, b_mailbox: bitstring, b_current: bool) =
+  new g: bitstring;
+  new s: bitstring;
+  event HonestChat(g, seal_key(s, g));
+  event ChatOpened(g);
+  insert chats(a, g, s, b, b_mailbox);
+  insert chats(b, g, s, a, a_mailbox);
+  (! Send(a, a_current, g, s, b, b_mailbox))
+  | (! Send(b, b_current, g, s, a, a_mailbox)).
+
+(* The attacker opens a chat with an honest user and holds its secret. *)
+let AttackerChat(a: bitstring, a_mailbox: bitstring, a_current: bool) =
+  in(net, (mallory: bitstring, mallory_mailbox: bitstring));
+  new g: bitstring;
+  new s: bitstring;
+  insert chats(a, g, s, mallory, mallory_mailbox);
+  out(net, (g, s));
+  ! Send(a, a_current, g, s, mallory, mallory_mailbox).
+
+(* Secrecy: the seal key of a chat between two honest users. *)
+query g: bitstring, k: key;
+  event(HonestChat(g, k)) && attacker(k) ==> false.
+
+(* A sealed message in an honest chat opens only in the mailbox it was
+   sealed for, as the MLS message the sender sealed. *)
+query mailbox: bitstring, g: bitstring, k: key, inner: bitstring;
+  event(OpenedSealed(mailbox, g, inner)) && event(HonestChat(g, k)) ==>
+    event(SealedFor(mailbox, g, inner)).
+
+(* A message received in an honest chat was sent by the chat's peer. *)
+query self: bitstring, peer: bitstring, g: bitstring, k: key, m: bitstring, was_sealed: bool;
+  event(Received(self, peer, g, m, was_sealed)) && event(HonestChat(g, k)) ==>
+    event(Sent(peer, self, g, m)).
+
+(* A user seals only to a peer that said, inside MLS, that it opens sealed
+   messages, so a relay cannot make a user seal to an older peer. *)
+query self: bitstring, peer: bitstring, g: bitstring, k: key;
+  event(SealedTo(self, peer, g)) && event(HonestChat(g, k)) ==> event(Accepts(peer, g, true)).
+
+(* Gap: first contact reveals the chat. Messages sent before the peer's
+   first payload arrives are unsealed, so their group id is in the clear.
+   ProVerif reports this as false. *)
+query g: bitstring;
+  event(ChatOpened(g)) && attacker(g) ==> false.
+
+(* Sanity: a sealed message is received. ProVerif reports it as false, with
+   the trace that reaches it. *)
+query self: bitstring, peer: bitstring, g: bitstring, k: key, m: bitstring;
+  event(Received(self, peer, g, m, true)) && event(HonestChat(g, k)) ==> false.
+
+(* Users are named by their mailbox address, which is public. Each pair of
+   users can open chats with each other, current or older. *)
+process
+  ! in(net, (a_current: bool, b_current: bool));
+    new a: bitstring;
+    new b: bitstring;
+    out(net, (a, b));
+    ( HonestPair(a, a, a_current, b, b, b_current)
+    | (! Receive(a, a))
+    | (! Receive(b, b))
+    | (! AttackerChat(a, a, a_current))
+    | (! AttackerChat(b, b, b_current)))

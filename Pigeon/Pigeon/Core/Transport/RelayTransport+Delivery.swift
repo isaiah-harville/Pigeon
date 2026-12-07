@@ -3,17 +3,6 @@ import Network
 
 extension RelayTransport {
 
-  /// Sends a live `publish` on the open connection to `url` when it speaks
-  /// mailbox protocol 6. A live publish is never retried, so the relay's
-  /// answer to it changes nothing.
-  func publishLive(_ frame: [String: Any], to url: URL) -> Bool {
-    guard isEnabled, canDeposit(to: url), let connection = connections[url],
-      connection.quietAndLive, let socket = connection.socket
-    else { return false }
-    send(socket, frame)
-    return true
-  }
-
   func canReach(recipientRelays: [URL]) -> Bool {
     !myRelays.isEmpty && recipientRelays.contains { readyRelayURLs.contains($0) }
   }
@@ -146,56 +135,8 @@ extension RelayTransport {
 
 extension RelayTransport {
 
-  func broadcast(_ message: Data, to recipient: Data?) {
-    guard isEnabled, !myRelays.isEmpty else { return }
-    guard let recipient else { return }
-    let deposit = DepositQueue.Deposit(
-      requestID: UUID().uuidString, recipient: recipient, message: message)
-    pendingDeposits.enqueue(deposit)
-    unconfirmedDepositCount = pendingDeposits.count
-    _ = attemptDeposit(deposit)
-    scheduleDepositRetry()
-  }
-
-  @discardableResult
-  private func attemptDeposit(_ deposit: DepositQueue.Deposit) -> Bool {
-    let preferred = preferredRelayForRecipient(deposit.recipient)
-    let targets = Self.deliveryTargets(
-      preferred: preferred, advertised: relaysForRecipient(deposit.recipient))
-    let ready = targets.filter(canDeposit)
-    guard !ready.isEmpty else { return false }
-
-    let chosen: [URL]
-    if let preferred, ready.contains(preferred) {
-      chosen = [preferred]
-    } else {
-      chosen = ready
-    }
-
-    let frame = MailboxProtocol.publishFrame(
-      recipient: deposit.recipient, ciphertext: deposit.message, requestID: deposit.requestID,
-      delivery: nil)
-    var published = false
-    for url in chosen {
-      guard let socket = connections[url]?.socket else { continue }
-      send(socket, frame)
-      published = true
-    }
-    return published
-  }
-
-  func flushPendingDeposits() {
-    pendingDeposits.flush { attemptDeposit($0) }
-    if !pendingDeposits.isEmpty { scheduleDepositRetry() }
-  }
-
-  func scheduleDepositRetry() {
-    guard depositRetryTask == nil else { return }
-    depositRetryTask = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(30))
-      guard !Task.isCancelled else { return }
-      self?.depositRetryTask = nil
-      self?.flushPendingDeposits()
-    }
-  }
+  /// Sends nothing. This transport only reads mailboxes: 1:1 items go out on
+  /// `PairwiseRelayTransport`'s own connections, which never authenticate,
+  /// and group items through `GroupRelayTransport`.
+  func broadcast(_: Data, to _: Data?) {}
 }

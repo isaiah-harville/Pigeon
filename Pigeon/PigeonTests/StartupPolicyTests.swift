@@ -120,9 +120,9 @@ final class StartupPolicyTests: XCTestCase {
     let manager = SessionManager(identity: identity, mesh: MeshService(transport: NoopTransport()))
     var notificationCount = 0
     manager.onIncomingNotification = { notificationCount += 1 }
-    let envelope = SessionEnvelope(
-      type: .pairwise, sender: Data(repeating: 7, count: 32),
-      recipient: try XCTUnwrap(manager.myMailboxAddress), payload: Data([1, 2, 3]))
+    let envelope = SessionEnvelope.anonymous(
+      type: .pairwise, recipient: try XCTUnwrap(manager.myMailboxAddress),
+      payload: Data([1, 2, 3]))
 
     XCTAssertEqual(
       manager.handleInbound(envelope.encoded(), channel: .relay(host: "relay.example")),

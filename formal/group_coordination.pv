@@ -1,0 +1,348 @@
+(* Group relay registration, admission, coordinator receipts, and recovery
+   (ADR 0009, SECURITY_MODEL.md sections 5.8 and 6.1).
+
+   Three parts share the primitives below.
+
+   Registration and admission. An admin registers a group's capability capability_set
+   on its relay: the capability_set, the generation, and the owner's capability key as
+   the permanent controller, signed by one controller in the set. For a
+   coordination id the relay has never seen, it first answers with a nonce,
+   and the admin returns the same registration with a proof of work over the
+   nonce and the registration's hash. Code: pigeon-relay/src/group/protocol.rs
+   `verify_registration`, `registration_transcript`, and
+   `verify_admission_solution`; the `Register` arm of
+   pigeon-relay/src/group/connection/session.rs; and
+   pigeon-relay/src/group/store/registration.rs `register_at`. The client side
+   is pigeon-core/src/group/relay.rs `GroupRelayRegistration::create` and
+   pigeon-client/src/group_relay/admission.rs `solve`.
+
+   Coordinator receipts. The relay's coordinator orders each group's MLS
+   commits and signs a receipt over the coordination id, sequence, prior
+   receipt hash, claimed base epoch, and SHA-256 of the candidate. The group
+   policy binds the coordinator's key. A member accepts a receipt only if it
+   extends the member's own chain. Code: pigeon-core/src/group/coordinator.rs
+   `CoordinatorReceipt::verify`, `CoordinatorChain::accept`, and
+   `coordinator_receipt_transcript`, called from
+   pigeon-core/src/client/transaction/group_policy/coordinator.rs
+   `stage_apply_group_coordinator`. The relay side is
+   pigeon-relay/src/coordinator/store.rs `submit`.
+
+   Recovery. When the coordinator is down, an admin proposes a replacement
+   coordinator. The proposal names the group, epoch, policy, roster, receipt
+   head, and replacement. A strict majority of the non-owner admins must
+   endorse it with the recovery keys the policy binds to them; each binding
+   is signed by the admin's root key. Code: pigeon-core/src/group/recovery.rs
+   `RecoveryProposal::verify_context`, `RecoveryEndorsement::sign` and
+   `verify`, and `RecoveryCertificate::new` and `verify`;
+   pigeon-core/src/client/transaction/group_recovery.rs
+   `stage_apply_group_recovery_proposal`; and
+   pigeon-core/src/identity/group/material.rs `GroupMemberKeys::verify`, which
+   pigeon-core/src/group/policy/transitions.rs `validate_invariants` runs on
+   every roster entry.
+
+   The attacker controls the network, holds a plain member's capability key,
+   runs its own groups on the honest relay, and runs any number of
+   coordinators of its own. In the recovery part it also holds one of three
+   non-owner admins and one plain member. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* SHA-256 as a one-way function. *)
+fun sha256(bitstring): bitstring.
+
+(* ---- Registration and admission ---- *)
+
+(* A capability set of two entries, each a capability id, a public key, and
+   can_control. can_append and can_read are always true in an honest capability_set and
+   carry no check here. Every honest capability_set in the model has two entries, and
+   the relay checks each entry the same way, so two entries are enough for
+   the attacker's sets too. *)
+fun capabilities(bitstring, verkey, bool, bitstring, verkey, bool): bitstring [data].
+
+(* relay.rs `capabilities_for_policy`: SHA-256("pigeon.relay.group.capability.v1"
+   || group id || coordination id || epoch || revision || roster hash ||
+   key). Only the coordination id and key are kept. *)
+fun relay_capability_id(bitstring, verkey): bitstring.
+
+(* "pigeon.relay.group.registration.v2" || coordination id || generation ||
+   permanent controller key || count || each capability. *)
+fun registration_transcript(bitstring, nat, verkey, bitstring): bitstring [data].
+
+(* "pigeon.relay.group.admission.v1" || nonce || SHA-256(registration
+   transcript) || solution must hash to enough leading zero bits. The
+   solution is private so that only Solver, which counts the work, makes
+   one. *)
+fun admission_solution(bitstring, bitstring): bitstring [private].
+reduc forall nonce: bitstring, registration_hash: bitstring;
+  admission_check(admission_solution(nonce, registration_hash), nonce, registration_hash) = true.
+
+table registered(bitstring, nat, verkey, bitstring).
+
+event HonestKey(verkey).
+event AdminOf(bitstring, verkey).
+event SignedRegistration(bitstring, nat, verkey, bitstring, verkey).
+event Registered(bitstring, nat, verkey, bitstring, verkey).
+event Worked(bitstring, bitstring).
+event Admitted(bitstring, bitstring).
+
+(* One unit of proof of work, by anyone. *)
+let Solver =
+  in(net, (nonce: bitstring, registration_hash: bitstring));
+  event Worked(nonce, registration_hash);
+  out(net, admission_solution(nonce, registration_hash)).
+
+(* relay.rs `GroupRelayRegistration::create`: the admin signs its own
+   policy's set. Its group's other member is the attacker's. The coordination
+   id is public before the registration: a recovery proposal names the
+   replacement coordination id to the whole group first. *)
+let AdminRegisters(admin: sigkey, member_key: verkey) =
+  new coordination_id: bitstring;
+  out(net, coordination_id);
+  event AdminOf(coordination_id, spk(admin));
+  let capability_set = capabilities(relay_capability_id(coordination_id, spk(admin)), spk(admin), true,
+    relay_capability_id(coordination_id, member_key), member_key, false) in
+  let transcript = registration_transcript(coordination_id, 0, spk(admin), capability_set) in
+  let signature = sign(admin, transcript) in
+  event SignedRegistration(coordination_id, 0, spk(admin), capability_set, spk(admin));
+  out(net, (coordination_id, 0, spk(admin), capability_set, spk(admin), signature));
+  in(net, nonce: bitstring);
+  event Worked(nonce, sha256(transcript));
+  out(net, (coordination_id, 0, spk(admin), capability_set, spk(admin), signature,
+    admission_solution(nonce, sha256(transcript)))).
+
+(* session.rs `Register`. verify_registration: the permanent controller is a
+   controller in the set, and exactly one controller's key verifies the
+   signature. The sender names that key here; the relay tries each. *)
+let RelayRegistration =
+  in(net, (coordination_id: bitstring, generation: nat, controller: verkey,
+    capability_set: bitstring, signer: verkey, signature: bitstring));
+  let capabilities(id1: bitstring, key1: verkey, control1: bool,
+    id2: bitstring, key2: verkey, control2: bool) = capability_set in
+  if (control1 && controller = key1) || (control2 && controller = key2) then
+  if (control1 && signer = key1) || (control2 && signer = key2) then
+  if checksign(signature, signer, registration_transcript(coordination_id, generation, controller, capability_set)) then
+  get registered(=coordination_id, stored_generation, stored_controller, stored_capability_set) in (
+    (* register_at, existing group: only an identical registration succeeds,
+       and it changes nothing (`matches_registration`). *)
+    if (stored_generation, stored_controller, stored_capability_set) = (generation, controller, capability_set) then
+    event Registered(coordination_id, generation, controller, capability_set, signer)
+  ) else (
+    (* A new coordination id: the relay keeps (nonce, digest) and sends the
+       nonce. The resent registration is verified again. *)
+    let digest = sha256(registration_transcript(coordination_id, generation, controller, capability_set)) in
+    new nonce: bitstring;
+    out(net, nonce);
+    in(net, (coordination_id2: bitstring, generation2: nat, controller2: verkey,
+      capability_set2: bitstring, signer2: verkey, signature2: bitstring, solution: bitstring));
+    let capabilities(id3: bitstring, key3: verkey, control3: bool,
+      id4: bitstring, key4: verkey, control4: bool) = capability_set2 in
+    if (control3 && controller2 = key3) || (control4 && controller2 = key4) then
+    if (control3 && signer2 = key3) || (control4 && signer2 = key4) then
+    let transcript2 = registration_transcript(coordination_id2, generation2, controller2, capability_set2) in
+    if checksign(signature2, signer2, transcript2) then
+    (* `registration_challenge.take()`: expected_digest == digest, then
+       verify_admission_solution over the nonce and this transcript. *)
+    if sha256(transcript2) = digest then
+    if admission_check(solution, nonce, sha256(transcript2)) then
+    event Admitted(nonce, transcript2);
+    insert registered(coordination_id2, generation2, controller2, capability_set2);
+    event Registered(coordination_id2, generation2, controller2, capability_set2, signer2)
+  ).
+
+(* ---- Coordinator receipts ---- *)
+
+const zero_hash: bitstring.
+
+(* "pigeon.relay.coordinator.receipt.v1" || coordination id || sequence ||
+   prior receipt hash || claimed base epoch || entry hash. *)
+fun receipt_transcript(bitstring, nat, bitstring, nat, bitstring): bitstring [data].
+(* CoordinatorReceipt::receipt_hash: SHA-256(transcript || signature). *)
+fun receipt_hash(bitstring, bitstring): bitstring.
+
+free coordinator_key: sigkey [private].
+
+event HonestCoordinator(verkey).
+event Ordered(bitstring, nat, bitstring).
+event Accepted(bitstring, bitstring, verkey, nat, bitstring, bitstring, bitstring).
+
+(* The honest relay's coordinator, coordinator/store.rs `submit`. One key
+   signs for every coordination id, the attacker's groups included. It may
+   sign any sequence and prior hash here, which allows more than its log
+   does. *)
+let Coordinator =
+  in(net, (coordination_id: bitstring, sequence: nat, prior: bitstring,
+    base_epoch: nat, candidate: bitstring));
+  event Ordered(coordination_id, sequence, candidate);
+  out(net, sign(coordinator_key, receipt_transcript(coordination_id, sequence, prior,
+    base_epoch, sha256(candidate)))).
+
+(* One member's chain for a group whose policy binds `key`
+   (`CoordinatorChain::accept`). The chain state is (last sequence, receipt
+   head), starting at (0, zero). A refused or repeated receipt changes
+   nothing. Fork detection, which freezes the chain, is left out: a frozen
+   chain accepts nothing more, so leaving it out only adds traces. *)
+let Member(member: bitstring, coordination_id: bitstring, key: verkey) =
+  new chain: channel;
+  out(chain, (0, zero_hash))
+  | ! in(chain, (last: nat, head: bitstring));
+    in(net, (receipt_coordination_id: bitstring, sequence: nat, prior: bitstring,
+      base_epoch: nat, entry_hash: bitstring, signature: bitstring, candidate: bitstring));
+    if receipt_coordination_id = coordination_id then
+    (* CoordinatorReceipt::verify *)
+    if sha256(candidate) = entry_hash then
+    let transcript = receipt_transcript(receipt_coordination_id, sequence, prior, base_epoch, entry_hash) in
+    if checksign(signature, key, transcript) then
+    if sequence = last + 1 then
+    if prior = head then
+    let next_head = receipt_hash(transcript, signature) in
+    event Accepted(member, coordination_id, key, sequence, prior, next_head, candidate);
+    out(chain, (sequence, next_head)).
+
+(* ---- Recovery ---- *)
+
+(* The proposal's context: base epoch, policy revision and hash, roster hash,
+   and receipt head are one name, `state`, per view of the group. The
+   replacement relay URL, coordination id, coordinator key, and capability
+   set hash are one term, `replacement`. *)
+fun recovery_proposal(bitstring, bitstring, bitstring): bitstring [data].
+(* "pigeon.group.recovery.v1" || version || encoded proposal. *)
+fun recovery_transcript(bitstring): bitstring [data].
+(* "pigeon.identity.group-member-keys.v2" || group id || owner || member
+   identity || capability key || recovery key. The capability key is left
+   out. *)
+fun member_keys_transcript(bitstring, verkey, verkey, verkey): bitstring [data].
+
+event HonestAdmins(bitstring, verkey, verkey).
+event Endorsed(verkey, bitstring, bitstring, bitstring).
+event Recovered(bitstring, bitstring, bitstring).
+
+(* stage_apply_group_recovery_proposal: an eligible admin endorses a proposal
+   when it matches its own view of the group (`RecoveryProposal::verify`),
+   with the recovery key bound to it. The code also requires the MLS sender
+   to be an admin; the attacker is one, so that check is left out. *)
+let Endorser(group: bitstring, state: bitstring, identity: verkey, recovery: sigkey) =
+  in(net, proposal: bitstring);
+  let recovery_proposal(=group, =state, proposed: bitstring) = proposal in
+  event Endorsed(identity, group, state, proposed);
+  out(net, sign(recovery, recovery_transcript(proposal))).
+
+(* RecoveryCertificate::verify in a member whose view is `state`. Eligible
+   endorsers are the non-owner admins a1, a2, a3; a strict majority is two.
+   A certificate with three valid endorsements holds one with two, so the
+   model checks two. The roster entry that names each endorser's recovery key
+   comes from whoever added this member, and must carry that endorser's
+   root-signed member keys. *)
+let Verifier(group: bitstring, owner: verkey, a1: verkey, a2: verkey, a3: verkey, state: bitstring) =
+  in(net, (proposal: bitstring,
+    signer1: verkey, recovery1: verkey, binding1: bitstring, endorsement1: bitstring,
+    signer2: verkey, recovery2: verkey, binding2: bitstring, endorsement2: bitstring));
+  (* verify_context *)
+  let recovery_proposal(=group, =state, replacement: bitstring) = proposal in
+  (* RecoveryCertificate::new: signers sorted and distinct. *)
+  if signer1 <> signer2 then
+  (* `eligible.contains`, and `can_endorse_recovery` again in
+     RecoveryEndorsement::verify. *)
+  if signer1 = a1 || signer1 = a2 || signer1 = a3 then
+  if signer2 = a1 || signer2 = a2 || signer2 = a3 then
+  (* GroupMemberKeys::verify in validate_invariants. *)
+  if checksign(binding1, signer1, member_keys_transcript(group, owner, signer1, recovery1)) then
+  if checksign(binding2, signer2, member_keys_transcript(group, owner, signer2, recovery2)) then
+  (* RecoveryEndorsement::verify *)
+  if checksign(endorsement1, recovery1, recovery_transcript(proposal)) then
+  if checksign(endorsement2, recovery2, recovery_transcript(proposal)) then
+  event Recovered(group, state, replacement).
+
+let RecoveryGroup =
+  new group: bitstring;
+  new owner: sigkey;
+  new admin1: sigkey;
+  new admin2: sigkey;
+  new recovery1: sigkey;
+  new recovery2: sigkey;
+  new admin3: sigkey;
+  new recovery3: sigkey;
+  new member: sigkey;
+  new member_recovery: sigkey;
+  event HonestAdmins(group, spk(admin1), spk(admin2));
+  (* admin3 and the plain member are the attacker's. *)
+  out(net, (group, spk(owner), spk(admin1), spk(admin2), admin3, recovery3, member, member_recovery));
+  (* The roster's member keys, signed by each member's root key. *)
+  out(net, sign(admin1, member_keys_transcript(group, spk(owner), spk(admin1), spk(recovery1))));
+  out(net, sign(admin2, member_keys_transcript(group, spk(owner), spk(admin2), spk(recovery2))));
+  ! new state: bitstring;
+    out(net, state);
+    ( (! Endorser(group, state, spk(admin1), recovery1))
+    | (! Endorser(group, state, spk(admin2), recovery2))
+    | (! Verifier(group, spk(owner), spk(admin1), spk(admin2), spk(admin3), state)) ).
+
+(* ---- Queries ---- *)
+
+(* An honest relay registers a capability set under a key only if that key's
+   holder signed exactly that registration. *)
+query coordination_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey;
+  event(HonestKey(signer)) && event(Registered(coordination_id, generation, controller, capability_set, signer)) ==>
+    event(SignedRegistration(coordination_id, generation, controller, capability_set, signer)).
+
+(* Known gap: the first registration of a coordination id wins, whoever signs
+   it. *)
+query coordination_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey, admin: verkey;
+  event(AdminOf(coordination_id, admin)) && event(Registered(coordination_id, generation, controller, capability_set, signer)) ==>
+    event(SignedRegistration(coordination_id, generation, controller, capability_set, admin)).
+
+(* A new group is admitted only after work over the relay's fresh nonce and
+   that group's registration. *)
+query nonce: bitstring, transcript: bitstring;
+  event(Admitted(nonce, transcript)) ==> event(Worked(nonce, sha256(transcript))).
+
+(* A member of a group bound to the honest coordinator accepts a candidate at
+   a sequence only if the coordinator ordered it there for that group. *)
+query member: bitstring, coordination_id: bitstring, key: verkey, sequence: nat, prior: bitstring, head: bitstring,
+    candidate: bitstring;
+  event(HonestCoordinator(key)) && event(Accepted(member, coordination_id, key, sequence, prior, head, candidate)) ==>
+    event(Ordered(coordination_id, sequence, candidate)).
+
+(* With any coordinator, each receipt a member accepts extends the receipt the
+   member accepted before it, or starts the chain. *)
+query member: bitstring, coordination_id: bitstring, key: verkey, sequence: nat, prior: bitstring, head: bitstring,
+    candidate: bitstring, sequence0: nat, prior0: bitstring, candidate0: bitstring;
+  event(Accepted(member, coordination_id, key, sequence, prior, head, candidate)) ==>
+    prior = zero_hash || event(Accepted(member, coordination_id, key, sequence0, prior0, prior, candidate0)).
+
+(* A recovery needs an honest admin's endorsement of the same proposal for
+   the same view of the group. *)
+query group: bitstring, state: bitstring, replacement: bitstring, a1: verkey, a2: verkey;
+  event(Recovered(group, state, replacement)) && event(HonestAdmins(group, a1, a2)) ==>
+    event(Endorsed(a1, group, state, replacement)) || event(Endorsed(a2, group, state, replacement)).
+
+(* Sanity: an admin's registration lands, a member accepts a second receipt
+   from the honest coordinator, and a recovery completes. *)
+query coordination_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey;
+  event(Registered(coordination_id, generation, controller, capability_set, signer)) &&
+    event(SignedRegistration(coordination_id, generation, controller, capability_set, signer)).
+query member: bitstring, coordination_id: bitstring, prior: bitstring, head: bitstring, candidate: bitstring;
+  event(Accepted(member, coordination_id, spk(coordinator_key), 2, prior, head, candidate)).
+query group: bitstring, state: bitstring, replacement: bitstring;
+  event(Recovered(group, state, replacement)).
+
+process
+  event HonestCoordinator(spk(coordinator_key));
+  out(net, spk(coordinator_key));
+  ( (! Solver)
+  | (! RelayRegistration)
+  | (! new admin: sigkey; event HonestKey(spk(admin)); in(net, member_key: verkey); AdminRegisters(admin, member_key))
+  | (! Coordinator)
+  | (! new coordination_id: bitstring; out(net, coordination_id);
+       ! new member: bitstring; Member(member, coordination_id, spk(coordinator_key)))
+  | (! in(net, key: verkey); new coordination_id: bitstring; out(net, coordination_id);
+       ! new member: bitstring; Member(member, coordination_id, key))
+  | (! RecoveryGroup) )

@@ -78,7 +78,7 @@ deleted; do not reintroduce it.
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
   (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
   reassembly over small BLE MTUs, dedup/TTL flood routing, and the
-  identity-addressed session envelope). It carries opaque ciphertext and performs
+  recipient-addressed session envelope). It carries opaque ciphertext and performs
   no cryptography, so every client shares one wire format by linking it. The iOS
   app reaches it through the same UniFFI bridge as `pigeon-core`; the
   CoreBluetooth driver lives in the app and feeds bytes through it.
@@ -192,7 +192,9 @@ members). Scenarios live in `pigeon-e2e/tests/`.
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
 
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
-Welcome drops, and group relay capabilities, with `properties.tsv` (expected results) and `mutants.tsv`
+Welcome drops, invite links, group relay capabilities, group registration,
+coordinator receipts, and recovery, the identity move, attachments,
+message changes and receipts, and sealed sender, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
@@ -325,8 +327,8 @@ scripts/verify-protocols.sh                            # ProVerif models in form
 builds ProVerif from source and needs OCaml (`brew install ocaml` or
 `sudo apt-get install ocaml`); CI runs it in the `Formal` workflow. Run it,
 and follow `.claude/skills/verify-protocols/SKILL.md`, when you change
-first-contact, relay mailbox ownership, Welcome drop, or group relay
-capability code. Never weaken a
+code that a model in `formal/` describes. The skill's coverage record lists
+those files. Never weaken a
 property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the

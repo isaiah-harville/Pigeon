@@ -116,15 +116,6 @@ extension RelayTransport {
     current.intersection(wanted)
   }
 
-  static func deliveryTargets(advertised: [URL]) -> [URL] {
-    deliveryTargets(preferred: nil, advertised: advertised)
-  }
-
-  static func deliveryTargets(preferred: URL?, advertised: [URL]) -> [URL] {
-    guard let preferred, advertised.contains(preferred) else { return advertised }
-    return [preferred] + advertised.filter { $0 != preferred }
-  }
-
   static func wantedConnections(myRelays: [URL], contactRelays: [URL]) -> [URL] {
     var wanted: [URL] = []
     for url in myRelays + contactRelays where !wanted.contains(url) { wanted.append(url) }
@@ -136,8 +127,6 @@ extension RelayTransport {
     /// A live publish's ciphertext. The relay never stored it, so it has no id
     /// and is never acknowledged.
     case signal(Data)
-    case published(requestID: String)
-    case error(message: String, requestID: String?)
     case pushUnregistered
     case ignored
 
@@ -160,13 +149,6 @@ extension RelayTransport {
         let data = Data(base64Encoded: text), !data.isEmpty
       else { return .ignored }
       return .signal(data)
-    case "error":
-      return .error(
-        message: message["message"] as? String ?? "error",
-        requestID: message["request_id"] as? String)
-    case "published":
-      guard let requestID = message["request_id"] as? String else { return .ignored }
-      return .published(requestID: requestID)
     case "ok" where message["detail"] as? String == MailboxProtocol.pushUnregisteredDetail:
       return .pushUnregistered
     default:

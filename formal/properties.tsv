@@ -22,3 +22,64 @@ group_capability	relay-grants-a-capability-only-to-its-key-holder	property	inj-e
 group_capability	replaced-capability-reads-only-the-coordinator-log	property	event(MessageAccess(
 group_capability	sanity-member-keeps-access-after-replacement	sanity	not event(MessageAccess(
 group_capability	sanity-replaced-capability-reads-the-coordinator-log	sanity	not event(ReplacedRead(
+identity_move	root-seed-stays-secret	property	not (event(HonestRoot(
+identity_move	moved-state-stays-secret	property	not (event(MovedState(
+identity_move	new-phone-stages-only-the-confirmed-old-phones-archive	property	inj-event(Staged(
+identity_move	old-phone-sends-only-to-the-confirmed-new-phone	property	event(SentArchive(
+identity_move	new-phone-activates-only-after-the-old-phone-retires	property	inj-event(Activated(
+identity_move	move-frames-keep-direction-and-order	property	event(AcceptedFrame(
+identity_move	sanity-new-phone-activates	sanity	not event(Activated(
+identity_move	sanity-old-phone-finishes	sanity	not event(SourceFinished(
+attachments	reader-opens-only-the-senders-attachment	property	event(Opened(
+attachments	app-shows-only-the-senders-attachment	property	event(Showed(
+attachments	attachment-stays-secret	property	not (event(Sealed(
+attachments	relay-stores-a-group-blob-only-for-its-signer	property	event(HonestKey(
+attachments	only-a-current-capability-stores-a-group-blob	property	event(StoredGroupBlob(
+attachments	relay-serves-only-the-bytes-a-locator-names	property	event(Served(
+attachments	media-store-opens-only-what-it-saved	property	event(ReadSegment(
+attachments	sanity-reader-opens-an-attachment-in-a-closed-group	sanity	not (event(Opened(
+attachments	sanity-relay-stores-an-honest-members-blob	sanity	not (event(HonestKey(
+attachments	sanity-relay-serves-a-blob	sanity	not event(Served(
+attachments	sanity-media-store-reads-a-segment	sanity	not event(ReadSegment(
+message_changes	group-message-names-its-sender	property	event(GroupReceived(
+message_changes	group-change-needs-the-original-sender	property	event(GroupChangeApplied(
+message_changes	group-read-receipt-names-reader-and-message	property	event(GroupReadShown(
+message_changes	group-delivery-receipt-names-its-sender	property	event(AckCounted(h,
+message_changes	group-delivery-receipt-counts-only-intended-members	property	event(AckCounted(counter,
+message_changes	direct-change-needs-the-original-sender	property	event(DirectChangeApplied(
+message_changes	direct-read-receipt-comes-from-the-chat	property	event(DirectReadShown(
+message_changes	direct-delivery-receipt-comes-from-the-recipient	property	event(StoppedResending(
+message_changes	sanity-group-change-applies	sanity	not event(GroupChangeApplied(
+message_changes	sanity-group-read-receipt-shows	sanity	not event(GroupReadShown(
+message_changes	sanity-group-delivery-receipt-counts	sanity	not event(AckCounted(
+message_changes	sanity-app-applies-a-direct-change	sanity	not event(DirectChangeApplied(app_host,
+message_changes	sanity-terminal-applies-a-direct-change	sanity	not event(DirectChangeApplied(cli_host,
+message_changes	sanity-direct-read-receipt-shows	sanity	not event(DirectReadShown(
+message_changes	sanity-direct-delivery-receipt-stops-resending	sanity	not event(StoppedResending(
+group_coordination	relay-registers-only-what-its-signer-signed	property	event(HonestKey(
+group_coordination	coordination-id-registered-by-its-admin	gap	event(AdminOf(
+group_coordination	relay-admits-a-new-group-only-for-work-on-it	property	event(Admitted(
+group_coordination	member-accepts-only-the-coordinators-order	property	event(HonestCoordinator(
+group_coordination	accepted-receipt-extends-the-members-chain	property	event(Accepted(
+group_coordination	recovery-needs-an-honest-admins-endorsement	property	event(Recovered(
+group_coordination	sanity-admin-registers-its-group	sanity	not (event(Registered(
+group_coordination	sanity-member-accepts-a-second-receipt	sanity	not event(Accepted(
+group_coordination	sanity-recovery-completes	sanity	not event(Recovered(
+invite_link	only-link-holders-can-request	property	event(AcceptedRequest(
+invite_link	admin-accepts-only-requests-their-signer-made	property	inj-event(AcceptedRequest(
+invite_link	joiner-acts-only-on-the-admins-reply	property	inj-event(AppliedReply(
+invite_link	admin-adds-only-requests-it-approved	property	event(AddedByLink(
+invite_link	admin-adds-only-the-member-who-asked	property	inj-event(AddedByLink(
+invite_link	joiner-joins-only-the-links-group	property	inj-event(JoinedByLink(
+invite_link	join-request-stays-secret	property	not (event(SentRequest(
+invite_link	sanity-admin-accepts-a-request	sanity	not event(AcceptedRequest(
+invite_link	sanity-joiner-applies-a-decline	sanity	not event(AppliedReply(
+invite_link	sanity-admin-adds-a-joiner	sanity	not event(AddedByLink(
+invite_link	sanity-joiner-joins	sanity	not event(JoinedByLink(
+sealed_sender	seal-key-stays-secret	property	not (event(HonestChat(
+sealed_sender	sealed-message-opens-only-in-its-recipients-mailbox	property	event(OpenedSealed(
+sealed_sender	receiver-names-the-chats-sender	property	event(Received(
+sealed_sender	user-seals-only-to-a-peer-that-accepts	property	event(SealedTo(
+sealed_sender	first-contact-reveals-the-chat	gap	not (event(ChatOpened(
+sealed_sender	sanity-a-sealed-message-is-received	sanity	not (event(Received(
+sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	property	Observational equivalence

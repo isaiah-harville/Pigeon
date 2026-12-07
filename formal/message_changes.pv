@@ -1,0 +1,335 @@
+(* Edits, deletes for everyone, read receipts, and delivery receipts inside
+   MLS (ADR 0014, ADR 0006, SECURITY_MODEL.md section 5.10).
+
+   Each change is an MLS application message in the chat it concerns. MLS is
+   taken as an authenticated, confidential channel per chat that tells the
+   receiver the sender's credential: the member id in a group, the contact in
+   a 1:1 chat (first_contact.pv proves the 1:1 binding). The model checks
+   what Pigeon adds on top: which identity a group message names, which chat a
+   change lands in, and the checks hosts and the core run before they let a
+   change, a read receipt, or a delivery receipt touch history.
+
+   Code:
+   - Groups, core: pigeon-core/src/group/engine/creation.rs
+     `decrypt_application`; pigeon-core/src/group/message/content.rs
+     `decode_content`; pigeon-core/src/client/transaction/group_messaging/
+     messages.rs (the receive match and the acknowledgement loop) and
+     changes.rs `change_event`; pigeon-core/src/client/transaction/
+     checkpoint.rs `apply_delivery_acknowledgement`.
+   - Groups, app: Pigeon/Pigeon/Core/Session/GroupEventReducer.swift
+     `reduceMessage`, SessionManager+CoreEvents.swift `reduceGroupEvent`
+     (the conversation is the event's group id), and
+     GroupConversation+Changes.swift `applyEdit`,
+     `applyDeletionForEveryone`, `recordRead`.
+   - 1:1, core: pigeon-core/src/client/transaction/snapshot.rs (the
+     `Acknowledgement` branch that clears `pending_outbound`).
+   - 1:1, app: Pigeon/Pigeon/Core/Session/SessionManager+MessageChanges.swift
+     `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`,
+     `original`, `absorbDirectReadReceipt`.
+   - 1:1, terminal: pigeon-cli/src/history_changes.rs `received_mut`,
+     `apply_edit`, `apply_delete`, `mark_read`.
+   - The shared rule: pigeon-core/src/message_change.rs
+     `check_message_change`, which pigeon-client/src/change.rs `check` and
+     the app's `MessageChangeRule.allows` call.
+
+   The attacker is the network, every relay, and any number of members whose
+   root keys it made. It may send in any group and to any member. Every
+   message id is public: a group relay sees group ids in the clear, and a
+   dishonest member can reuse any id it saw. Edit and delete windows,
+   "already deleted", and the empty-text rule need a clock or local state and
+   are not modeled; see README.md. Hosts here keep every entry, including a
+   second entry with an id they already hold. The app and the terminal
+   client drop such a duplicate, so the model allows more than they do. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+
+fun spk(sigkey): verkey.
+
+(* pigeon-core/src/identity/mls_leaf.rs MemberId::of
+   ("pigeon.mls.member-id.v1"): what an MLS credential names. *)
+fun member_id(verkey): bitstring.
+(* A root key's own bytes: how groups name a sender, and how the app names
+   this device in its 1:1 history (`myID`). *)
+fun root_id(verkey): bitstring [data].
+
+(* GroupApplicationContent: group id, sender identity (a root key), message
+   id, body. DirectApplication: application id, body. *)
+fun group_content(bitstring, verkey, bitstring, bitstring): bitstring [data].
+fun direct_app(bitstring, bitstring): bitstring [data].
+
+(* Bodies. An edit and a delete both name a target and share one check, so
+   both are `change(target, what)`. A group receipt names the original's
+   sender and id; a 1:1 receipt names only the id. *)
+fun text(bitstring): bitstring [data].
+fun change(bitstring, bitstring): bitstring [data].
+fun new_text(bitstring): bitstring [data].
+const deletion: bitstring.
+fun read_receipt(verkey, bitstring): bitstring [data].
+fun delivery_ack(verkey, bitstring): bitstring [data].
+fun direct_read(bitstring): bitstring [data].
+fun direct_ack(bitstring): bitstring [data].
+
+const app_host: bitstring.
+const cli_host: bitstring.
+
+(* MLS: a group's channel carries (group, sender credential, content); a 1:1
+   chat carries (sender member id, recipient member id, payload). *)
+table mls(bitstring, bitstring, bitstring).
+table dm(bitstring, bitstring, bitstring).
+(* What hosts and the core store. Group history: holder, group, message id,
+   author. 1:1 history: holder, chat (the contact's member id), message id,
+   author member id. The delivery ledger: holder, group, message id, original
+   sender; `intended` holds the members it waits for. `pending`: holder,
+   destination, item id. *)
+table group_history(verkey, bitstring, bitstring, verkey).
+table direct_history(bitstring, bitstring, bitstring, bitstring).
+table ledger(verkey, bitstring, bitstring, verkey).
+table intended(verkey, bitstring, bitstring, verkey).
+table pending(bitstring, bitstring, bitstring).
+
+event Honest(verkey).
+event MlsSent(bitstring, bitstring, bitstring).
+event DmSent(bitstring, bitstring, bitstring).
+event IntendedFor(verkey, bitstring, bitstring, verkey).
+event GroupReceived(verkey, bitstring, verkey, bitstring, bitstring).
+event GroupChangeApplied(verkey, bitstring, verkey, bitstring, bitstring).
+event GroupReadShown(verkey, bitstring, verkey, bitstring, verkey).
+event AckCounted(verkey, bitstring, bitstring, verkey).
+event DirectChangeApplied(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event DirectReadShown(bitstring, bitstring, bitstring).
+event StoppedResending(bitstring, bitstring, bitstring).
+
+(* check_message_change: the changer must be the original's sender. *)
+letfun change_allowed(original: bitstring, changer: bitstring) = original = changer.
+
+(* SessionManager+MessageChanges.swift `original`: the app names its own 1:1
+   messages by root key and the contact's by the contact's member id. *)
+letfun app_original_sender(author: bitstring, me: bitstring, own: verkey, peer: bitstring) =
+  if author = me then root_id(own) else peer.
+
+(* One honest member of group g: it sends a message and changes it, and its
+   core and host process what arrives on g's channel. *)
+let GroupMember(key: sigkey, g: bitstring) =
+  let own = spk(key) in
+  let credential = member_id(own) in
+  (
+    new id: bitstring;
+    new body: bitstring;
+    let sent = group_content(g, own, id, text(body)) in
+    insert group_history(own, g, id, own);
+    insert ledger(own, g, id, own);
+    event MlsSent(g, credential, sent);
+    insert mls(g, credential, sent);
+    out(net, id);
+    (
+      (* The ledger waits for the members in the group when it was sent. *)
+      (! in(net, member: verkey);
+         if member <> own then
+         event IntendedFor(own, g, id, member);
+         insert intended(own, g, id, member))
+    | (! new edit_id: bitstring;
+         new edited: bitstring;
+         let edit = group_content(g, own, edit_id, change(id, new_text(edited))) in
+         event MlsSent(g, credential, edit);
+         insert mls(g, credential, edit))
+    | (new delete_id: bitstring;
+       let delete = group_content(g, own, delete_id, change(id, deletion)) in
+       event MlsSent(g, credential, delete);
+       insert mls(g, credential, delete))
+    )
+  ) | (
+    ! get mls(=g, sender_credential, content) in
+    (* OpenMLS never hands a member its own messages. *)
+    if sender_credential <> credential then
+    let group_content(content_group, sender, id, body) = content in
+    (* decode_content. From here on the core and the app use the content's
+       group id: the event carries it, and the app picks the conversation by
+       it. *)
+    if content_group = g then
+    if member_id(sender) = sender_credential then
+    event GroupReceived(own, content_group, sender, id, body);
+    let text(t) = body in (
+      insert group_history(own, content_group, id, sender);
+      (* The core queues a delivery receipt; the host sends a read receipt
+         once it shows the message. Both name the original's sender. *)
+      (new ack_id: bitstring;
+       let ack = group_content(content_group, own, ack_id, delivery_ack(sender, id)) in
+       event MlsSent(content_group, credential, ack);
+       insert mls(content_group, credential, ack))
+    | (new read_id: bitstring;
+       let read = group_content(content_group, own, read_id, read_receipt(sender, id)) in
+       event MlsSent(content_group, credential, read);
+       insert mls(content_group, credential, read))
+    ) else let change(target, what) = body in (
+      (* applyEdit and applyDeletionForEveryone look the target up in the
+         event's conversation and compare root keys. *)
+      get group_history(=own, change_group, =target, author) suchthat change_group = content_group in
+      if change_allowed(root_id(author), root_id(sender)) then
+      event GroupChangeApplied(own, change_group, author, target, what)
+    ) else let read_receipt(read_original, x) = body in (
+      (* change_event keeps only ids whose original sender is this device. *)
+      if read_original = own then
+      get group_history(=own, =content_group, =x, read_author) in
+      (* recordRead: only this device's messages, never the reader's own. *)
+      if read_author = own then
+      if read_author <> sender then
+      event GroupReadShown(own, content_group, read_author, x, sender)
+    ) else let delivery_ack(acknowledged, x) = body in (
+      (* The acknowledgement loop skips other senders' messages, then
+         apply_delivery_acknowledgement finds the ledger by group and id. *)
+      if acknowledged = own then
+      get ledger(=own, =content_group, =x, ledger_original) in
+      if ledger_original = acknowledged then
+      get intended(=own, =content_group, =x, =sender) in
+      event AckCounted(own, content_group, x, sender)
+    )
+  ).
+
+(* One honest member's 1:1 chat with `peer`: it sends a message and changes
+   it, and receives what the peer sends. Both hosts read the same history:
+   the app and the terminal client. *)
+let DirectChat(key: sigkey, peer: bitstring) =
+  let own = spk(key) in
+  let me = member_id(own) in
+  if peer <> me then
+  (
+    new id: bitstring;
+    new body: bitstring;
+    let sent = direct_app(id, text(body)) in
+    insert direct_history(me, peer, id, me);
+    insert pending(me, peer, id);
+    event DmSent(me, peer, sent);
+    insert dm(me, peer, sent);
+    out(net, id);
+    (
+      (! new edit_id: bitstring;
+         new edited: bitstring;
+         let edit = direct_app(edit_id, change(id, new_text(edited))) in
+         event DmSent(me, peer, edit);
+         insert dm(me, peer, edit))
+    | (new delete_id: bitstring;
+       let delete = direct_app(delete_id, change(id, deletion)) in
+       event DmSent(me, peer, delete);
+       insert dm(me, peer, delete))
+    )
+  ) | (
+    ! get dm(=peer, =me, payload) in
+    let direct_app(id, body) = payload in
+    let text(t) = body in (
+      insert direct_history(me, peer, id, peer);
+      (new ack_id: bitstring;
+       let ack = direct_app(ack_id, direct_ack(id)) in
+       event DmSent(me, peer, ack);
+       insert dm(me, peer, ack))
+    | (new read_id: bitstring;
+       let read = direct_app(read_id, direct_read(id)) in
+       event DmSent(me, peer, read);
+       insert dm(me, peer, read))
+    ) else let change(target, what) = body in (
+      (* The app: changeableDirectMessage looks in the contact's chat, and
+         the rule compares the original's sender with the contact. *)
+      (get direct_history(=me, app_chat, =target, author) suchthat app_chat = peer in
+       if change_allowed(app_original_sender(author, me, own, peer), peer) then
+       event DirectChangeApplied(app_host, me, app_chat, author, target, what))
+    | (* The terminal client: received_mut looks in the sender's chat for an
+         entry that is not this user's, then calls check with `from` as both
+         sender and changer. *)
+      (get direct_history(=me, cli_chat, =target, entry_author) suchthat cli_chat = peer in
+       if entry_author <> me then
+       if change_allowed(peer, peer) then
+       event DirectChangeApplied(cli_host, me, cli_chat, entry_author, target, what))
+    ) else let direct_read(x) = body in (
+      (* absorbDirectReadReceipt and mark_read: the reader's chat, this
+         user's messages. *)
+      get direct_history(=me, read_chat, =x, read_author) suchthat read_chat = peer in
+      if read_author = me then
+      event DirectReadShown(me, read_chat, x)
+    ) else let direct_ack(x) = body in (
+      (* snapshot.rs: an acknowledgement clears the pending item with that id
+         only when its destination is the acknowledging contact. *)
+      get pending(=me, destination, =x) in
+      if destination = peer then
+      event StoppedResending(me, destination, x)
+    )
+  ).
+
+(* A group message is recorded under the root key and group it names only
+   when that root key's holder sent it on that group's channel. This covers
+   texts, reactions, typing, and receipts alike. *)
+query h: verkey, g: bitstring, sender: verkey, id: bitstring, body: bitstring;
+  event(GroupReceived(h, g, sender, id, body)) ==>
+    event(MlsSent(g, member_id(sender), group_content(g, sender, id, body))).
+
+(* A group edit or delete changes a message only when the message's own
+   author sent that change in the same group. *)
+query h: verkey, g: bitstring, author: verkey, target: bitstring, what: bitstring, change_id: bitstring;
+  event(GroupChangeApplied(h, g, author, target, what)) ==>
+    event(MlsSent(g, member_id(author), group_content(g, author, change_id, change(target, what)))).
+
+(* A group message shows an honest reader only when that reader sent a read
+   receipt for that message, naming its sender, in the same group. A
+   dishonest reader can claim to have read anything, so the query leaves it
+   out. *)
+query h: verkey, g: bitstring, author: verkey, x: bitstring, reader: verkey, read_id: bitstring;
+  event(GroupReadShown(h, g, author, x, reader)) && event(Honest(reader)) ==>
+    event(MlsSent(g, member_id(reader), group_content(g, reader, read_id, read_receipt(author, x)))).
+
+(* A group delivery receipt counts a member only when that member
+   acknowledged this device's message in the same group, and only when the
+   message was sent to that member. *)
+query h: verkey, g: bitstring, x: bitstring, member: verkey, ack_id: bitstring;
+  event(AckCounted(h, g, x, member)) ==>
+    event(MlsSent(g, member_id(member), group_content(g, member, ack_id, delivery_ack(h, x)))).
+query counter: verkey, g: bitstring, x: bitstring, member: verkey;
+  event(AckCounted(counter, g, x, member)) ==> event(IntendedFor(counter, g, x, member)).
+
+(* A 1:1 edit or delete changes a message only when the message's author sent
+   that change to this member, on either host. *)
+query host: bitstring, me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what: bitstring, change_id: bitstring;
+  event(DirectChangeApplied(host, me, chat, author, target, what)) ==>
+    event(DmSent(author, me, direct_app(change_id, change(target, what)))).
+
+(* A 1:1 message shows "read" only when the contact of that chat sent a read
+   receipt naming it. *)
+query me: bitstring, chat: bitstring, x: bitstring, read_id: bitstring;
+  event(DirectReadShown(me, chat, x)) ==>
+    event(DmSent(chat, me, direct_app(read_id, direct_read(x)))).
+
+(* The core stops resending a 1:1 message only when its recipient
+   acknowledged it. *)
+query me: bitstring, destination: bitstring, x: bitstring, ack_id: bitstring;
+  event(StoppedResending(me, destination, x)) ==>
+    event(DmSent(destination, me, direct_app(ack_id, direct_ack(x)))).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query h: verkey, g: bitstring, author: verkey, target: bitstring, what: bitstring;
+  event(GroupChangeApplied(h, g, author, target, what)).
+query h: verkey, g: bitstring, author: verkey, x: bitstring, reader: verkey;
+  event(GroupReadShown(h, g, author, x, reader)).
+query h: verkey, g: bitstring, x: bitstring, member: verkey;
+  event(AckCounted(h, g, x, member)).
+query me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what: bitstring;
+  event(DirectChangeApplied(app_host, me, chat, author, target, what)).
+query me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what: bitstring;
+  event(DirectChangeApplied(cli_host, me, chat, author, target, what)).
+query me: bitstring, chat: bitstring, x: bitstring;
+  event(DirectReadShown(me, chat, x)).
+query me: bitstring, destination: bitstring, x: bitstring;
+  event(StoppedResending(me, destination, x)).
+
+process
+  (! new key: sigkey;
+     event Honest(spk(key));
+     out(net, spk(key));
+     ((! in(net, g: bitstring); GroupMember(key, g))
+    | (! in(net, peer: bitstring); DirectChat(key, peer))))
+  (* Members whose root keys the attacker made send whatever they like. *)
+| (! in(net, (key: sigkey, g: bitstring, content: bitstring));
+     event MlsSent(g, member_id(spk(key)), content);
+     insert mls(g, member_id(spk(key)), content))
+| (! in(net, (key: sigkey, to: bitstring, payload: bitstring));
+     event DmSent(member_id(spk(key)), to, payload);
+     insert dm(member_id(spk(key)), to, payload))

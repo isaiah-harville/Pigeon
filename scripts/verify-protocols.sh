@@ -32,7 +32,7 @@ for arg in "$@"; do
   esac
 done
 if [[ ${#models[@]} -eq 0 ]]; then
-  models=(first_contact mailbox_ownership welcome_drop group_capability)
+  models=(first_contact mailbox_ownership welcome_drop group_capability invite_link identity_move attachments message_changes group_coordination sealed_sender sealed_sender_unlinkable)
 fi
 for model in "${models[@]}"; do
   if [[ ! -f "formal/$model.pv" ]]; then
@@ -92,7 +92,10 @@ ensure_proverif() {
 }
 
 # Prints the ProVerif result (true, false, or unproved) of the one query whose
-# RESULT line starts with $2 in log $1.
+# RESULT line starts with $2 in log $1. ProVerif never calls diff-equivalence
+# false, because a biprocess trace need not break observational equivalence.
+# An equivalence query with a reconstructed trace counts as false here: the
+# trace shows the two sides diverge, which is what a mutant must show.
 query_result() {
   local log="$1" prefix="$2" lines
   lines="$(awk -v p="RESULT $prefix" 'index($0, p) == 1' "$log")"
@@ -103,6 +106,9 @@ query_result() {
   case "$lines" in
     *" is true.") echo true ;;
     *" is false.") echo false ;;
+    "RESULT Observational equivalence cannot be proved.")
+      if grep -q '^A trace has been found\.$' "$log"; then echo false; else echo unproved; fi
+      ;;
     *) echo unproved ;;
   esac
 }

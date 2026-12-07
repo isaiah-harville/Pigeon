@@ -60,11 +60,14 @@ don't have to trust it, for these reasons:
   leaf key.
 
 A relay *can* observe **metadata**, such as that some ciphertext was deposited for some
-mailbox address, its size, and its timing. That is why relays are **on by
-default but can be turned off**, and **federated**. Anyone can run one, you
-choose which ones you use, and you can host your own. Reducing this metadata
-further, with padding, sealed-sender addressing, or optional Tor, is on the
-[Roadmap](ROADMAP.md).
+mailbox address, its size, and its timing. A 1:1 message is **sealed** once
+your contact's app has said it can open sealed messages: the relay sees who it
+is for, but not who sent it or which chat it belongs to. Adding a contact
+still shows the relay both of you, and the relay still sees your IP address.
+That is why relays are **on by default but can be turned off**, and
+**federated**. Anyone can run one, you choose which ones you use, and you can
+host your own. Reducing this metadata further, with padding or optional Tor,
+is on the [Roadmap](ROADMAP.md).
 
 ### Quiet and live delivery
 

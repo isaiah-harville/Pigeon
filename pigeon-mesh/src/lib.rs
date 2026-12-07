@@ -14,8 +14,9 @@
 //! - [`fragment`] — [`Fragment`]ing logical messages into BLE-sized pieces, and
 //!   [`reassembly`], which puts them back together, tolerant of
 //!   reorder/duplication and bounded in memory and time.
-//! - [`envelope`] — the identity-addressed [`SessionEnvelope`] (`sender ‖
-//!   recipient ‖ type ‖ payload`) routed inside a packet's payload.
+//! - [`envelope`] — the addressed [`SessionEnvelope`] (`version ‖ type ‖
+//!   sender ‖ recipient ‖ payload`, the sender always zero) routed inside a
+//!   packet's payload.
 
 pub mod envelope;
 pub mod fragment;

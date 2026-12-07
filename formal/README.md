@@ -2,18 +2,27 @@
 
 MLS itself has published security analyses. The protocol steps that Pigeon
 adds to MLS have none. This directory holds
-[ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of four of
-those steps:
+[ProVerif](https://bblanche.gitlabpages.inria.fr/proverif/) models of each
+of those steps:
 
-- Opening a 1:1 chat from a QR card.
-- Proving ownership of a relay mailbox.
-- Fetching a group Welcome from a relay.
-- A group relay's capability check across a capability replacement.
+- Opening a 1:1 chat from a QR card, and card updates (`first_contact.pv`).
+- Proving ownership of a relay mailbox (`mailbox_ownership.pv`).
+- Fetching a group Welcome from a relay (`welcome_drop.pv`).
+- Joining a group by invite link (`invite_link.pv`).
+- A group relay's capability check across a capability replacement
+  (`group_capability.pv`).
+- Registering a group on a relay, the coordinator's order for commits, and
+  moving a group to a new coordinator (`group_coordination.pv`).
+- Moving an identity to a new phone (`identity_move.pv`).
+- Attachments stored as encrypted blobs on a relay (`attachments.pv`).
+- Edits, deletes, read receipts, and delivery receipts (`message_changes.pv`).
+- Sealing a 1:1 message so a relay sees only its recipient
+  (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 
 ProVerif checks each security property against an attacker who controls the
-network, for any number of users and sessions. In the first three models, the
-attacker also runs every relay. The group capability model checks an honest
-relay against a removed member.
+network, for any number of users and sessions. Each section below says what
+else the attacker controls in that model: every relay, a removed or dishonest
+member, or the nearby link during an identity move.
 
 A pass means the property holds in the model. It does not mean the Rust or
 Swift code is correct, or that ML-KEM-768 and ML-DSA-65 are secure. The model is
@@ -113,6 +122,145 @@ Code: `pigeon-core/src/client/transaction/group_welcome.rs`
 `pigeon-core/src/client/transaction/group_creation.rs`
 (`stage_apply_group_welcome`).
 
+### Joining a group by invite link (`invite_link.pv`)
+
+An admin shares a link that carries a ticket: the group, a fresh invite
+mailbox key, a fresh ML-KEM-768 inbox key, and a random bearer secret. A
+joiner seals a root-signed request to the inbox key. The admin approves or
+declines it with a reply that the invite mailbox key signs and that is sealed
+to the joiner's own reply inbox. An approved joiner sends its join material
+to the inbox, and the admin adds it and sends the Welcome notice the same way
+as the reply ([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+The attacker runs every relay, holds every public key in the run, may receive
+any link, and may hand an honest member a link of its own.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `only-link-holders-can-request` | A request the admin accepts comes from an honest member who was given the link, or the link leaked. | The relay, which sees the invite mailbox, asks to join, and a public link lets it in. |
+| `admin-accepts-only-requests-their-signer-made` | A request the admin accepts as an honest member's was made by that member for this link, and the admin accepts it once. | Someone puts a request in another member's name, and the admin approves a person who never asked. |
+| `joiner-acts-only-on-the-admins-reply` | An approval or decline the joiner acts on is the one the link's admin sent for this request, and the joiner acts on it once. | A relay tells a joiner it was approved or declined when the admin said otherwise. |
+| `admin-adds-only-requests-it-approved` | The admin adds a member through a link only for a request it approved. | A requester on a private link joins after the admin declined it, or before the admin decided. |
+| `admin-adds-only-the-member-who-asked` | An honest member that the admin adds through a request sent its join material for that link and that request, and each material adds it once. | Someone who was approved uses another member's join material, and the admin adds a person who did not ask through this link. |
+| `joiner-joins-only-the-links-group` | A joiner joins only the group the link's admin added it to, with that admin's Welcome, once. | A relay swaps the Welcome notice or the Welcome and puts the joiner in a group of its choosing. |
+| `join-request-stays-secret` | The sealed request, and with it who is asking, stays secret from everyone but the inbox's holder, even when the link leaks. | The relay, or anyone with the link, learns who asked to join. |
+
+Code: `pigeon-core/src/identity/group/invite/ticket.rs`
+(`GroupInviteTicket::digest`), `invite/intent.rs`
+(`GroupInviteIntent::create`, `verify`), `invite/inbox.rs` (`seal_request`,
+`open_request`, `seal_material`, `open_material`, `sign_mailbox_challenge`),
+`identity/group/reply.rs` (`GroupInviteReply::create`, `verify`,
+`GroupInviteReplyInbox::open_reply`, `check_join_request`),
+`identity/group/request.rs` (`GroupJoinRequest`), `identity/group/welcome.rs`
+(`seal_welcome`, `open_welcome`), `identity/group/material.rs`
+(`GroupJoinMaterial::issue_for`, `verify_for_requester`),
+`identity/group/hpke.rs` (`seal`, `KemInbox::open`), `identity/mls.rs`
+(`ReservedKeyPackage::issue`, `leaf_binding_for`), and
+`pigeon-core/src/client/transaction/group_invite/inbox.rs`
+(`stage_create_group_invite`, `stage_start_group_invite_join`,
+`stage_apply_group_invite_inbox_envelope`, `decide_invite_request`) and
+`group_invite/replies.rs` (`stage_apply_group_invite_reply`,
+`invite_welcome_item`). The link itself
+(`Pigeon/Pigeon/Core/Groups/GroupInviteLink.swift`,
+`pigeon-client/src/client/invite.rs` `parse_link`) only carries the ticket
+bytes, and `pigeon-client/src/invite/` only carries ciphertext.
+
+The model gives the attacker more than the real relay sees. It publishes the
+inbox and reply inbox KEM keys, each KeyPackage's init key, and the group's
+ids. So the bearer secret is the only part of the ticket the attacker lacks.
+
+A request is one thread in the model, so a check that finds a stored request
+by id (`request_index`) is a match on that thread's request id. A decline, a
+stale ticket (`Expired`), and a full group (`Full`) all send a reply with no
+join request and end the join, so the model has one declined status for the
+three. A public link approves at once and a private link waits for the
+admin. The model lets the attacker choose each decision, which covers both.
+The inbox's list of consumed request ids is a `restriction`: an inbox accepts
+each request id once.
+
+#### Findings
+
+1. **No attack found.** Every property holds at HEAD.
+2. **The request id is a shared secret, and it does more than it looks.** The
+   joiner's random request id travels only inside the sealed request. The
+   reply and the Welcome notice are sealed under the ticket digest and that
+   request id as associated data, so only the inbox's holder can seal either
+   one for this joiner. Removing either inbox key signature (on the reply in
+   `GroupInviteReply::verify`, or on the notice in `open_welcome`) leaves
+   every property proved. The signatures still matter if the request id
+   leaks: with the request id published, removing both signatures breaks
+   `joiner-acts-only-on-the-admins-reply`, and with the signatures in place it
+   holds. The request id's secrecy also carries two properties that no
+   signature backs. With the request id published, ProVerif breaks
+   `admin-adds-only-the-member-who-asked` and
+   `joiner-joins-only-the-links-group`. In that trace, Mallory sends her own
+   request under the joiner's request id and reply key, the admin approves
+   it, and the joiner accepts the reply, because neither the reply nor the
+   notice names whose request it answers. The code draws the request id from
+   the system's random source and never sends it outside a seal, so this is
+   not an attack on the code.
+3. **Some checks are redundant in the model.** Removing any one of these
+   leaves every property proved:
+   - The inbox key's signature on the reply and on the Welcome notice (see 2).
+   - The `pigeon/mailbox-challenge/v1` domain on both inbox keys' challenge
+     answers. A relay can then get either key to sign any bytes, but the
+     reply and the notice still need the request id to be sealed.
+   - `check_join_request`'s signature and group checks on the joiner's side.
+     The reply that carries the join request is already authenticated.
+   - The admin's material checks other than the requester check: the group
+     match, the reserved consumer (`leaf_binding_for`), the reservation
+     signature, and the member keys signature. The material is sealed to the
+     inbox, so the attacker can only pass on material that a member sent to
+     the attacker's own inbox, and the requester check refuses that.
+   These checks are defense in depth. The member keys and consumer checks
+   also guard the group policy and the direct add path, which this model
+   leaves out.
+4. **`material.member_identity() == intent.requester_identity()` is
+   load-bearing.** Without it, ProVerif finds this attack on
+   `admin-adds-only-the-member-who-asked`:
+   1. Mallory holds Alice's public link to group G. She asks to join, and
+      Alice approves. Mallory opens the reply and keeps Alice's signed join
+      request.
+   2. Mallory makes her own ticket with G's ids and her own inbox keys, and
+      gives Bob the link.
+   3. Bob asks to join through it. Mallory approves with Alice's join request.
+      Bob issues join material reserved for Alice and seals it to Mallory's
+      inbox.
+   4. Mallory seals Bob's material to Alice's inbox under her own approved
+      request. Alice adds Bob, though Bob never asked through her link.
+
+#### Assumptions
+
+- **HPKE is ideal.** Only the KEM private key opens a seal, and only under
+  the same info string and associated data. The four info strings
+  (`pigeon.group-invite.request.v2`, `.material.v2`, `.reply.v2`,
+  `.welcome.v1`) are distinct constants.
+- **The ticket digest is a one-way hash** of the whole ticket, bearer secret
+  included.
+- **MLS is abstracted as in `welcome_drop.pv`.** The KeyPackage is its init
+  key and its issuer's root. The Welcome encapsulates the group secret to the
+  init key and carries a GroupInfo signed by the admin's root.
+- **The inbox keys answer any relay's mailbox challenge.** Both inbox keys
+  sign `pigeon/mailbox-challenge/v1 || nonce` for any nonce, though the code
+  signs only 32-byte nonces.
+
+#### Not covered
+
+- Revoking a link and its expiry. `stage_revoke_group_invite` and expiry
+  delete the invite's inbox state, so nothing remains that could open a
+  request. That is local state, which ProVerif's model of unbounded sessions
+  cannot take back, so the model leaves it out. Use limits
+  (`MAX_REQUESTS_PER_INVITE`, `MAX_ACTIVE_INVITES`, `MAX_INVITE_JOINS`) are
+  left out too.
+- Whether the requester's identity is unlinkable across requests. The model
+  proves the sealed request stays secret, not that the relay cannot tell two
+  requests from the same member apart (an equivalence property).
+- The group policy checks in `decide_invite_request` (admin role, dissolved,
+  stale ticket, member limit, `can_invite`) and the Add commit itself.
+- The joiner does not compare the group it joins with the ticket's group id.
+  It trusts the notice the ticket's inbox key vouches for, so the link is the
+  root of trust. A link from Mallory leads to Mallory's group.
+- Relay URLs, including the check that a notice names the ticket's relay.
+
 ### Group relay capabilities (`group_capability.pv`)
 
 Each MLS commit is followed by an admin's capability replacement. A capability
@@ -138,6 +286,590 @@ Code: `pigeon-relay/src/group/connection/authentication.rs` (`challenge`,
 (`deposit`), and the client transcript in `pigeon-core/src/group/relay.rs`
 (`challenge_transcript`).
 
+### Identity move (`identity_move.pv`)
+
+The old phone sends its identity to a new phone over a nearby link, then
+retires it. The old phone sends a fresh ML-KEM-768 encapsulation key, and the
+new phone encapsulates to it. Both phones derive one AES-256-GCM key for each
+direction and a 12-digit code from the shared secret and the transcript. The
+person holding both phones taps "Codes match" on each only when the two codes
+are equal. The old phone then sends the root seed, scoped signing seeds, core
+checkpoint, and app state. The new phone stages them, and it activates them
+only after the old phone retires the identity and sends a root-signed receipt.
+The attacker controls the nearby link and can be either phone's peer.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `root-seed-stays-secret` | The attacker never learns the root seed. | Someone nearby copies the identity, reads the person's chats, and speaks as them. |
+| `moved-state-stays-secret` | The attacker never learns the scoped signing seeds, core checkpoint, and app state that travel with the root seed. | Someone nearby gets the person's MLS group secrets and signing keys. |
+| `new-phone-stages-only-the-confirmed-old-phones-archive` | The new phone stages only the archive bytes that the old phone in the person's hands sent in this move, and stages each archive once. | An attacker installs an identity it holds on the person's new phone. |
+| `old-phone-sends-only-to-the-confirmed-new-phone` | The old phone sends the archive only under keys that the new phone in the person's hands derived in this move. | An attacker's phone receives the identity in place of the new phone. |
+| `new-phone-activates-only-after-the-old-phone-retires` | The new phone activates an identity only after the old phone that held it retired it in this move, once. | Both phones run the same identity and MLS state, which forks the state and reuses keys. |
+| `move-frames-keep-direction-and-order` | Each frame a phone takes at position n is the frame its peer in this move sealed toward it at position n. | A frame is replayed, reordered, or sent back to its sender, for example a chunk taken twice. |
+
+Code: `Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift` (`accept`,
+`complete`, `deriveKeys`, `seal`, `open`, `associatedData`),
+`IdentityMoveCoordinator.swift` (`connected`, `receiveHello`, `confirmCode`,
+`advanceAfterConfirmation`, `sendArchiveIfNeeded`, `receiveSecure`,
+`receiveChunk`, `receiveArchiveEnd`, `receiveStaged`, `prepareRetirement`,
+`receiveRetired`), `IdentityMoveStage.swift` (`stage`, `acceptRetirement`,
+`activate`, `retirementMessage`, `isValidRetirement`),
+`IdentityMoveSourceJournal.swift` (`prepare`, `receipt`, `finish`),
+`IdentityMoveArchive.swift`, `Pigeon/Pigeon/Core/Session/SessionManager.swift`
+(`prepareIdentityMoveArchive`), `Pigeon/Pigeon/PigeonApp.swift`
+(`retireSourceForMove`), and `Pigeon/Pigeon/Features/Home/IdentityMoveView.swift`
+(`codeContent`, the code the person compares).
+
+The model has a `Person` process for each move. It reads both screens and taps
+both phones only when the codes are equal. A tap answers the code on its own
+screen, so the model passes that code with the tap. Without it, ProVerif
+cannot tell a tap for one code from a tap for another in the same move.
+
+Each phone takes its peer's packets in the order an honest peer sends them.
+The code dispatches on the packet kind (`receiveSecure`). Before both taps,
+any kind but `confirmed` ends the move. After both taps, the channel takes only
+frames the peer sealed, in the peer's order. The model sends the archive as two
+chunks: the transfer id and root seed, then the rest. Two chunks are enough
+for a replayed or swapped chunk to show up.
+
+The root key also answers relay mailbox challenges in the model, before and
+after the move.
+
+#### Findings
+
+1. **A person in the middle can search for a matching code.** This is outside
+   the symbolic model, which treats the code as a full HMAC. The code has 12
+   decimal digits, about 2^40 values, and nothing commits either phone's
+   contribution before the other phone's code is fixed. An attacker in the
+   middle sends its own encapsulation key to the new phone, which shows its
+   code and returns a ciphertext. The attacker decapsulates it and so knows
+   that code. Only then does the attacker send a ciphertext to the old phone,
+   and it can try fresh encapsulations until the old phone's code matches.
+   That takes about 10^12 tries of ML-KEM-768 encapsulation, HKDF, and HMAC,
+   done while the person waits. This is inferred from the code, not
+   measured. A hash commitment from the old phone, revealed after the
+   ciphertext arrives, would leave the attacker one guess in 10^12 per
+   attempt.
+2. **Some checks are redundant in the model.** Removing any one of these
+   leaves every property proved:
+   - The old phone's check in `receiveHello` that the reply names its
+     transfer id.
+   - Each phone's wait for the peer's `confirmed` packet. The person's taps
+     already gate both phones.
+   - The staged digest check in `prepareRetirement`.
+   - The digest check in `receiveArchiveEnd` and the archive's transfer id
+     check.
+   - The receipt signature check in `acceptRetirement`, even when the mailbox
+     challenge loses its domain string.
+   - The transfer id in the frame's associated data, and the transcript in
+     the master key salt and in the code.
+   - The direction byte in the frame's associated data, or the separate key
+     for each direction. Removing both lets a phone take its own frame back
+     and breaks `move-frames-keep-direction-and-order`.
+   - The sequence check or the archive digest check, for the archive.
+     Removing both lets the new phone stage a chunk twice and breaks
+     `new-phone-stages-only-the-confirmed-old-phones-archive`.
+
+   These checks are defense in depth. The receipt signature also guards the
+   staged marker that `activate` reads again at startup, which the model
+   leaves out.
+
+#### Not covered
+
+- Resuming a move. A source whose journal holds a prepared move reuses its
+  transfer id and resends only the receipt. A new phone with a pending stage
+  refuses another transfer id. Startup runs `activate` again after an
+  interrupted import. The model runs each move once with a fresh transfer id.
+- Discarding an unretired stage, the owner authentication before a move, and
+  Clean Slate itself. The model treats retirement as one step.
+- The old phone's freeze. The model does not check that the old phone stops
+  changing its MLS state after it exports the checkpoint.
+- The 12-digit truncation of the code (see finding 1), the archive's size and
+  content bounds, and MultipeerConnectivity's peer selection and encryption.
+- Compromise of either phone, Keychain and file protection classes, and
+  denial of service. The attacker can always make a move fail.
+
+### Attachments (`attachments.pv`)
+
+The sender seals each 1 MiB chunk of an attachment under a fresh AES-256-GCM
+key and stores each sealed chunk on a relay as a blob named by its hash, the
+locator. The MLS message carries a pointer with the locators in order and the
+key ([ADR 0011](../docs/adr/0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md)).
+A group blob put is signed by the uploader's group capability key. The app
+keeps received media on disk sealed under the vault key. The attacker runs
+every relay a reader fetches from. In some groups it is also a member, so it
+holds every attachment key sent there. It always holds the key of a
+capability that a replacement removed. One relay is honest, for the relay
+properties.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `reader-opens-only-the-senders-attachment` | A reader opens an attachment only as its honest sender sealed it: every chunk, in the pointer's order, with that pointer's key. This holds when the attacker is a member who holds the key. | A relay or a member swaps, reorders, or splices chunks, from this attachment or another one, and the reader sees content the sender never sent. |
+| `app-shows-only-the-senders-attachment` | What the app shows for an honest sender's attachment is what that sender sealed, even when a member who holds the key sends a pointer that shares its first chunk. | A member makes the app show their bytes as another member's attachment. See the findings in this section. |
+| `attachment-stays-secret` | In a group with no dishonest member, the plaintext and the key stay secret. | A relay reads the media it stores. |
+| `relay-stores-a-group-blob-only-for-its-signer` | An honest relay stores a group blob under a capability only if that capability's key signed the group, the capability id, the locator, and the reader count. | Someone without the key fills a group's quota, or sets how many fetches a blob gets. |
+| `only-a-current-capability-stores-a-group-blob` | Only a capability in the group's current set stores a group blob. A replaced capability does not. | A removed member keeps storing blobs charged to the group. |
+| `relay-serves-only-the-bytes-a-locator-names` | An honest relay serves under a locator only bytes that hash to it. | Someone who learns a locator first stores other bytes under it. A put of a stored locator changes nothing, so the sender's real blob is never stored and every reader gets an error. |
+| `media-store-opens-only-what-it-saved` | The app's media store opens a segment only as it saved it: the same attachment id, index, segment count, and size. | Someone who can rewrite the app's files moves segments between attachments, reorders them, or cuts them off. |
+
+Code: `pigeon-core/src/attachment/chunk.rs` (`AttachmentSealer::new`, `seal`,
+`AttachmentOpener::open`, `open_all`, `nonce`, `associated_data`),
+`pigeon-core/src/attachment/mod.rs` (`blob_locator`, `blob_put_transcript`),
+`pigeon-core/src/client/transaction/relay_signing.rs` (`sign_group_blob_put`),
+`pigeon-client/src/attachment/transfer.rs` (`upload`, `store_on`, `fetch`),
+`pigeon-relay/src/blob/mod.rs` (`Blob::verify`),
+`pigeon-relay/src/blob/connection.rs` (`store`, `authorize`, `get`),
+`pigeon-relay/src/group/protocol.rs` (`blob_put_transcript`,
+`verify_blob_put`), `pigeon-relay/src/group/store/delivery.rs`
+(`resolve_capability`, `can_append`),
+`Pigeon/Pigeon/Core/Media/MessageAttachment.swift` (`id(of:)`),
+`Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift`
+(`fetchAttachment`), `Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift`
+(`download`), and `Pigeon/Pigeon/Core/Storage/MediaStore.swift` (`save`,
+`segment`, `header`, `readSegment`, `associatedData`).
+
+The MLS message that carries a pointer is a channel that only honest senders
+write to. MLS encrypts it and authenticates its sender: `first_contact.pv`
+proves that for a 1:1 chat, and the MLS analyses under
+[What is not covered](#what-is-not-covered) cover groups. A 1:1 chat is a
+closed group of two whose puts carry no signature, so the model covers it
+with the group runs.
+
+#### Findings
+
+1. **The app named received media by its first locator.** This is fixed.
+   `MessageAttachment.id(of:)` returned the hex of `chunk_locators[0]` as the
+   media store id, and `fetchAttachment` skips the download when the store
+   already holds that id. ProVerif found this attack on
+   `app-shows-only-the-senders-attachment`:
+   1. Alice sends a group message with a two-chunk video. Mallory, a member,
+      receives the pointer: locators `[l0, l1]` and key `k`.
+   2. Mallory seals her own chunk 1 under `k`, with nonce 1 and associated
+      data `"pigeon/attachment-chunk/v1" || 1 || 2`, and stores it on the
+      group relay as `l1'`.
+   3. Mallory sends a message with the pointer `[l0, l1']` and key `k`.
+   4. Bob opens Mallory's attachment first. `download` checks both blobs and
+      saves the result under the id `hex(l0)`.
+   5. Bob opens Alice's attachment. The store already holds `hex(l0)`, so
+      `fetchAttachment` marks it stored and Bob sees Mallory's chunk 1 as
+      Alice's video.
+
+   The core check always held: `pigeon-core` never opens Mallory's chunk
+   under Alice's pointer. `id(of:)` now returns SHA-256 under
+   `pigeon/attachment-media-id/v1` over the whole encoded pointer, so the two
+   pointers name different media. The `media-id-names-the-first-locator`
+   variant puts the old id back, and ProVerif finds the attack again. An
+   unfetched entry saved by an earlier build takes the new id when history
+   loads. An entry an earlier build already stored keeps its old id, because
+   its media is saved under that name. `pigeon-client` and the terminal
+   client keep no media cache.
+2. **Some checks are redundant in the model.** Removing any one of these
+   leaves every property proved:
+   - The chunk index and count in the AES-GCM associated data. The ordered
+     locators in the pointer already bind each blob to its place.
+   - The segment count in the media store's associated data, and the header
+     check that the count matches the size. Each one is enough while the
+     size is bound.
+   - The size in the media store's associated data. The model has no length,
+     so it cannot show what the size guards.
+
+   In a group with no dishonest member, the AES-GCM tag alone also keeps
+   `reader-opens-only-the-senders-attachment`. The locator check is the one
+   that holds against a member who knows the key.
+
+#### Assumptions
+
+- **Two chunks.** Every attachment and every stored media file has two
+  chunks. The size, the padding, and the length and padding checks are left
+  out. Each chunk plaintext stands for its padded bytes.
+- **The relay URL is a hint.** The pointer's relay URL and the card relays a
+  1:1 upload tries are left out. The attacker controls delivery anyway.
+- **The media store's nonce.** CryptoKit draws a random nonce for each
+  segment and keeps it in the box. The model uses one constant nonce, which
+  gives the attacker no more than the code does.
+- **Replaced capabilities stay.** The model keeps every replaced capability
+  and has one replacement. Inactive capabilities in the journal and the
+  `activate` step are left out.
+
+#### Not covered
+
+- Availability. The relay can refuse, delete, or withhold blobs, and a
+  reader then sees an error. The fetch budget (three per reader), the TTL,
+  and the quotas are not modeled.
+- What the relay learns: blob sizes, scopes, reader counts, and timing.
+- A replayed group put. The transcript has no nonce, so a recorded put can
+  store the same blob again after it was deleted, charged to the group.
+  The model treats that as allowed, as the code comment says.
+- Unauthenticated `put_mailbox`, which lets anyone fill a mailbox's blob
+  quota. ADR 0011 accepts this.
+- A dishonest sender. The pointer's name, type, dimensions, and thumbnail
+  are the sender's claims.
+- Replacing a stored media file with an earlier save of the same id, or
+  mixing segments of two saves of the same id and size. The media store
+  property is per segment, and the id names the file, not its version.
+
+### Message changes and receipts (`message_changes.pv`)
+
+Edits, deletes for everyone, read receipts, and delivery receipts are MLS
+application messages in the chat they concern
+([ADR 0014](../docs/adr/0014-message-changes-and-presence-ride-in-mls.md)).
+The model takes MLS as an authenticated channel per chat that tells the
+receiver the sender's credential. It checks what Pigeon adds on top: which root
+key a group message names, which conversation a change lands in, and the checks
+that the core and the hosts run before a change or a receipt touches history.
+The attacker may send in any group and to any member. Every message id is
+public, because a group relay sees group ids in the clear and a member can
+reuse any id it saw.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `group-message-names-its-sender` | A group message is recorded under the root key and group it names only when that root key's holder sent it on that group's channel. This covers texts, reactions, typing, and receipts. | A member posts as another member, or posts into a group it is not in. |
+| `group-change-needs-the-original-sender` | A group edit or delete changes a message only when the message's author sent that change in the same group. | A member rewrites or deletes another member's message. |
+| `group-read-receipt-names-reader-and-message` | A group message shows an honest member as a reader only when that member sent a read receipt that names this message and its sender, in the same group. | A member reuses Alice's message id, and Bob's receipt for the copy shows Alice that Bob read her message. |
+| `group-delivery-receipt-names-its-sender` | A group delivery receipt counts a member only when that member acknowledged this device's message in the same group. | A member marks a message delivered to someone else. |
+| `group-delivery-receipt-counts-only-intended-members` | A group delivery receipt counts a member only when the message was sent to that member. | A member who joined later fills the count, and the message shows "Delivered" while an intended member never got it. |
+| `direct-change-needs-the-original-sender` | A 1:1 edit or delete changes a message only when the message's author sent that change to this user, in the app and in the terminal client. | A contact rewrites or deletes your own message on your phone, or edits a message from another chat. |
+| `direct-read-receipt-comes-from-the-chat` | A 1:1 message shows "read" only when the contact of that chat sent a read receipt that names it. | Another contact marks your message to Bob as read. |
+| `direct-delivery-receipt-comes-from-the-recipient` | The core stops resending a 1:1 message only when its recipient acknowledged it. | Another contact acknowledges your message to Bob, and the core stops resending a message that Bob never got. |
+
+Code: `pigeon-core/src/group/engine/creation.rs` (`decrypt_application`),
+`pigeon-core/src/group/message/content.rs` (`decode_content`),
+`pigeon-core/src/client/transaction/group_messaging/messages.rs` (the receive
+match and the acknowledgement loop) and `changes.rs` (`change_event`),
+`pigeon-core/src/client/transaction/checkpoint.rs`
+(`apply_delivery_acknowledgement`), `pigeon-core/src/client/transaction/snapshot.rs`
+(the `Acknowledgement` branch that clears `pending_outbound`), and
+`pigeon-core/src/message_change.rs` (`check_message_change`, which
+`pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
+call). App: `Pigeon/Pigeon/Core/Session/SessionManager+CoreEvents.swift`
+(`reduceGroupEvent`), `GroupEventReducer.swift` (`reduceMessage`),
+`GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
+`recordRead`), and `SessionManager+MessageChanges.swift` (`absorbDirectEdit`,
+`absorbDirectDeletion`, `changeableDirectMessage`, `original`,
+`absorbDirectReadReceipt`). Terminal client: `pigeon-cli/src/history_changes.rs`
+(`received_mut`, `apply_edit`, `apply_delete`, `mark_read`).
+
+The model has one honest group member process and one honest 1:1 chat process
+for each user. Each sends a message, edits it, deletes it, and runs the
+receiving side. The 1:1 receiving side runs both hosts, the app and the
+terminal client, over the same history.
+
+Edits and deletes share one path in the model, `change(target, what)`. In the
+code they share `check_message_change` and differ only in their time window.
+
+Group delivery receipts have two checks that each make the other redundant.
+The acknowledgement loop skips receipts for another sender's message, and
+`apply_delivery_acknowledgement` compares the ledger's original sender. The
+ledger only holds this device's own messages, so either check alone is enough.
+Removing both breaks `group-delivery-receipt-names-its-sender`.
+
+#### Findings
+
+1. **No attack on the code.** Every property holds at HEAD. Each variant in
+   `mutants.tsv` stands for one check removed, and ProVerif finds the attack it
+   guards against.
+2. **In 1:1 chats, the shared rule's sender comparison does not protect
+   edits. The lookup does.** The app names a received original by the contact
+   of the chat it looked in (`original` returns `contact.id`). The terminal
+   client calls `check` with `from` as both sender and changer. So in both
+   hosts, the comparison passes for any change from the chat's contact. What
+   keeps a contact off your messages is that `changeableDirectMessage` and
+   `received_mut` look only in that contact's chat. In the app, the rule then
+   refuses your own messages, because `original` names them by your root key.
+   In the terminal client, `received_mut` skips them (`!entry.mine`). The
+   variants `app-change-any-chat` and `terminal-change-any-chat` show what a
+   wider lookup would allow. `docs/SECURITY_MODEL.md` §5.10 says the changer
+   must equal the original's authenticated sender. That still holds, but the
+   lookup scope carries it in 1:1 chats, not `check_message_change`. A
+   `pigeon-client` host that keeps one store for every chat must record each
+   original's real sender and pass it to `change::check`.
+3. **Some checks are redundant in the model.** Removing any one of these
+   leaves every property proved:
+   - The original-sender check in `apply_delivery_acknowledgement`, and the
+     acknowledgement loop's skip of other senders' messages. Each covers the
+     other.
+   - `recordRead`'s `senderIdentity != reader`. MLS never hands a member its
+     own messages, so a reader never names itself.
+   - The `mine` check in 1:1 `absorbDirectReadReceipt` and `mark_read`. A
+     contact's receipt for its own message changes nothing that the property
+     covers.
+4. **One check is redundant in the code but not in the model.** `recordRead`'s
+   `mine` check guards `group-read-receipt-names-reader-and-message` in the
+   model, because the model keeps duplicate ids. The app's `reduceMessage`
+   drops a message whose id the conversation already holds. A device holds its
+   own message before anyone can copy the id. So in the app, a copied id never
+   reaches the history next to the original, and the `mine` check is defense
+   in depth. The model has no variant for it.
+
+#### Assumptions
+
+- **MLS is an authenticated channel.** A table per group carries each
+  message with its sender's credential (the member id), and only the holder of
+  a root key can send under its member id. A table per pair of members carries
+  1:1 messages, and the receiver learns the sender's member id.
+  `first_contact.pv` proves that binding for 1:1 chats. MLS's own analyses
+  cover the rest.
+- **OpenMLS never hands a member its own messages.** The model makes this
+  explicit with one `if`.
+- **Membership is open.** The attacker may send in any group. A real member
+  can only send in the groups that admitted it, so the model allows more than
+  the code does. Who belongs to a group is `group_capability.pv`'s and MLS's
+  concern.
+- **History keeps duplicates.** The app and the terminal client drop a second
+  message with an id they already hold in that chat. The model keeps both,
+  which allows more than the code does. `get` may return either entry, which
+  covers the app's `firstIndex`.
+- **Ids are not transformed.** `directHistoryID` hashes a non-UUID application
+  id under `pigeon.direct-history-id.v1` with the sender's member id. A sender
+  can always pick a UUID, which the app uses as is, so the model uses each id
+  as sent.
+
+#### Not covered
+
+- The edit window (15 minutes), the delete window (24 hours), "already
+  deleted", and the empty-text rule. These need a clock or mutable state, and
+  they are a pure local function. `pigeon-core` tests them.
+- Trust levels, directory-vouched contacts, and safety numbers. They are local
+  state, not a protocol. A `DirectoryVouched` contact comes from a card that
+  the host passes to `add_vouched_contact`. `TrustLevel::raised_to` only
+  raises a level. `bind` adds a new contact when a directory names a new
+  member id for an account, and never edits the old one. `mark_verified` is
+  the only path to `VerifiedInPerson`. The host calls it after the user
+  compares safety numbers, and the code cannot check that the comparison
+  happened. The safety number is a deterministic function of the two member
+  ids (5,200 rounds of SHA-512 under `pigeon.safety-number.v2`). So comparing
+  it is comparing member ids, and `first_contact.pv` proves that a chat is
+  bound to the member id on the card. A contact record is keyed by member id
+  and holds no key that a directory could swap.
+- Typing and reactions beyond who sent them. `group-message-names-its-sender`
+  covers the sender. What a host does with them, such as ignoring a reaction
+  to a deleted message, is local state.
+- Blocking ([ADR 0015](../docs/adr/0015-blocking-reaches-into-groups.md)). It
+  filters what a device sends and shows. It does not change which sender a
+  change is checked against.
+- The outer message id on a group ciphertext. `decode_content` requires it to
+  match the id inside, and every event uses the inside one.
+- Event ids (`pigeon.direct-application.event.v2`) and the core's duplicate
+  checks. They make redelivery idempotent and do not decide who may change
+  what.
+- The terminal client's `mark_delivered` and the app's delivery display. The
+  model covers the core's decision to stop resending.
+- Relay delivery classes (`QUIET`, `LIVE`) and what the relay learns from them.
+
+### Group registration, admission, coordinator receipts, and recovery (`group_coordination.pv`)
+
+`group_capability.pv` checks what a capability may do once it is
+authenticated. This model checks the steps around it. An admin registers the
+group's capability set on its relay and pays a proof of work for a new
+coordination id. The relay's coordinator orders the group's MLS commits with
+signed receipts. When the coordinator is down, a majority of the non-owner
+admins can move the group to a replacement coordinator
+([ADR 0009](../docs/adr/0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md),
+[SECURITY_MODEL.md §5.8](../docs/SECURITY_MODEL.md)). The relay is honest in
+the registration part. In the receipt part the attacker also runs any number
+of coordinators of its own and its own groups on the honest relay. In the
+recovery part it holds one of three non-owner admins and one plain member.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `relay-registers-only-what-its-signer-signed` | An honest relay registers a capability set under a key only if that key's holder signed that exact coordination id, generation, permanent controller, and set. | Someone registers a capability set in an admin's name that the admin never signed. |
+| `coordination-id-registered-by-its-admin` (known gap) | Expected to fail. The first registration of a coordination id wins, whoever signs it. | See the findings in this section. |
+| `relay-admits-a-new-group-only-for-work-on-it` | The relay admits a new group only after proof of work over its own fresh nonce and that group's registration. | One proof of work, or work done before the relay's challenge, pays for many registrations. |
+| `member-accepts-only-the-coordinators-order` | A member of a group bound to the honest coordinator accepts a candidate at a sequence only if that coordinator ordered it there for that group. | A network attacker, or the owner of another group on the same relay, puts a commit at a position the coordinator never gave it, so members apply commits in different orders. |
+| `accepted-receipt-extends-the-members-chain` | With any coordinator, honest or not, each receipt a member accepts extends the receipt that member accepted before it, or starts the chain. | A coordinator shows two members different histories that end at the same receipt head, so the receipt head in a recovery proposal no longer pins one history. |
+| `recovery-needs-an-honest-admins-endorsement` | A member applies a recovery only if an honest eligible admin endorsed that exact replacement for the member's own view of the group: epoch, policy, roster, and receipt head. | A non-admin, a removed admin, one malicious admin, or a stale view moves the group to a coordinator of the attacker's choice. |
+
+Code: `pigeon-relay/src/group/protocol.rs` (`verify_registration`,
+`registration_transcript`, `verify_admission_solution`), the `Register` arm
+of `pigeon-relay/src/group/connection/session.rs`,
+`pigeon-relay/src/group/store/registration.rs` (`register_at`,
+`matches_registration`), `pigeon-relay/src/coordinator/store.rs` (`submit`),
+`pigeon-core/src/group/relay.rs` (`GroupRelayRegistration::create`),
+`pigeon-client/src/group_relay/admission.rs` (`solve`),
+`pigeon-core/src/group/coordinator.rs` (`CoordinatorReceipt::verify`,
+`receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`),
+`pigeon-core/src/client/transaction/group_policy/coordinator.rs`
+(`stage_apply_group_coordinator`), `pigeon-core/src/group/recovery.rs`
+(`RecoveryProposal::verify_context`, `RecoveryEndorsement::sign` and
+`verify`, `RecoveryCertificate::new` and `verify`),
+`pigeon-core/src/client/transaction/group_recovery.rs`
+(`stage_apply_group_recovery_proposal`, `try_finalize_group_recovery`,
+`stage_recover_group`), `pigeon-core/src/group/policy/state.rs`
+(`can_endorse_recovery`), `pigeon-core/src/group/policy/transitions.rs`
+(`validate_invariants`), and `pigeon-core/src/identity/group/material.rs`
+(`GroupMemberKeys::verify`).
+
+The coordinator is trusted for ordering only. One relay key signs receipts
+for every group on that relay. A group binds that key when it is created,
+and `pigeon-client`'s `coordinator_key` asks the relay for it anonymously. So
+the coordinator is honest only if the relay was honest when the group was
+created. A dishonest coordinator can sign two receipts for one sequence and
+show each to different members. `accepted-receipt-extends-the-members-chain`
+is what holds then: once two members' histories split, they never again
+share a receipt head. A member that sees both branches freezes its chain,
+which the model leaves out.
+
+Some domain strings carry no claim of their own:
+
+- `pigeon.relay.group.capability.v1` names each capability. The relay checks
+  the key stored with an id, not how the id was derived.
+- `pigeon.relay.group.capability-set.v1` hashes the replacement set into a
+  recovery proposal. `verify_context` recomputes it from inputs the proposal
+  already binds: the policy hash, the roster hash, the base epoch, and the
+  replacement coordination id. It adds no binding.
+- `pigeon.group.roster.v1` feeds capability ids and the proposal. The policy
+  hash already covers the roster.
+
+`pigeon.identity.group-member-keys.v2` does carry a claim: an endorsement
+counts for an admin only under the recovery key that admin's root key bound
+for this group. The `no-member-keys-check` variant shows it.
+
+#### Findings
+
+1. **A plain member can block a recovery by registering its coordination id
+   first.** ProVerif finds this trace on
+   `coordination-id-registered-by-its-admin`:
+   1. An admin starts a recovery in a group with another eligible admin.
+      `stage_begin_group_recovery` sends the proposal, which names the
+      replacement coordination id, to the whole group as an MLS application
+      message. Every member can read it.
+   2. Mallory, a plain member, connects to the replacement relay and sends
+      `register` for that coordination id. Her capability set holds her own
+      key as a controller, and she signs it. `verify_registration` accepts
+      it, she solves the admission challenge, and `register_at` stores it.
+   3. The admins reach quorum. `stage_recover_group` sends their
+      registration for the same coordination id. `register_at` finds a
+      stored group whose registration does not match and refuses it with
+      `AlreadyRegistered`.
+
+   The admins can't authenticate on the replacement relay, so the recovery
+   commit is never ordered and the recovery stalls. The admin who finalized
+   keeps it as a pending mutation, which the core clears only when a
+   coordinator orders a candidate for the group. While it is pending, that
+   admin can't start another recovery. Another admin can, and Mallory can
+   register that proposal's coordination id too. This is denial of service
+   only: members derive their capability ids from the policy, so Mallory's
+   set gives her no access to the group's traffic. The relay can't tell
+   which registration is genuine, because registration is first come and
+   needs no account. Not replayed against the code with a test; each step
+   was read in the code at HEAD.
+2. **Recovery doesn't need an outage or a person's approval.** Any admin can
+   propose any replacement relay and coordinator.
+   `stage_apply_group_recovery_proposal` endorses it automatically when it
+   matches the endorser's view of the group. So one malicious admin can move
+   the group's ordering to a coordinator it runs while the honest non-owner
+   admins' devices are online. The majority rule checks that the endorsers
+   share one view of the group. It does not check that their users agreed.
+   The coordinator is trusted for ordering only, so this gives the admin the
+   power to delay, drop, or fork commits, not to read content.
+3. **Some checks are redundant in the model.** Removing any one of these
+   checks leaves every result unchanged:
+   - The `can_control` filter on the registration signer in
+     `verify_registration`. Anyone may register a new coordination id with
+     their own key as a controller, and honest keys sign only their own
+     registrations.
+   - The `expected_digest == digest` check in the `Register` arm, and the
+     registration hash inside `verify_admission_solution`. Each one alone
+     binds the work to the registration. Removing both breaks
+     `relay-admits-a-new-group-only-for-work-on-it`.
+   - The sequence check in `CoordinatorChain::accept`. The receipt hash
+     commits to the sequence, so the prior-hash check alone keeps the chain.
+     The code still uses the sequence to find forks and repeated receipts.
+   - `can_endorse_recovery` in `RecoveryEndorsement::verify` repeats the
+     `eligible.contains` check in `RecoveryCertificate::verify`.
+
+#### Assumptions
+
+- A capability set has two entries, each an id, a key, and `can_control`.
+  Every honest set in the model has two entries. The relay checks each entry
+  the same way, so a longer set adds no new behavior.
+- A capability id keeps only the coordination id and the key. The epoch,
+  revision, and roster hash are left out.
+- The proof of work is a private function that only the `Solver` process
+  computes, once per event `Worked`. The model says where work is bound. It
+  does not say how much work a solution costs.
+- The honest coordinator signs any sequence and prior hash for any
+  coordination id. This allows more than its log does, so a proof still
+  covers it.
+- A member's chain state lives on a private channel. ProVerif may reuse an
+  old state, which also allows more than the code does.
+- A recovery proposal's context (base epoch, policy revision and hash, roster
+  hash, receipt head) is one name per view of the group. The replacement
+  relay URL, coordination id, coordinator key, and capability-set hash are
+  one term. The roster has three non-owner admins, so a strict majority is
+  two. A certificate with three valid endorsements contains one with two,
+  so the model checks certificates with two endorsements.
+- The roster entry that names an endorser's recovery key comes from the
+  network, as it does for a member who joined through a malicious admin's
+  Welcome. The roles (who is an admin) are fixed.
+
+#### Not covered
+
+- Capability replacement and revocation authority at the relay:
+  `replace_capabilities` requires a current controller, the expected
+  generation, and the same permanent controller, and `revoke_group` requires
+  the permanent controller. `group_capability.pv` covers only the
+  current-set gate.
+- Re-registering a group an operator reclaimed (`reclaim_empty_group`).
+  `register_at` checks that the registration names the same permanent
+  controller key, not that the key's holder signed it.
+- Inactive groups and their reactivation, leases, TTLs, capacity limits, the
+  60-second challenge expiry, the difficulty, and registration rate limits.
+- Fork detection and the frozen chain, the 256-receipt window, candidates
+  that fail MLS or policy validation, and `claimed_base_epoch`, which MLS
+  binds by itself.
+- The recovery's MLS commit (`merge_recovery_candidate`), a group whose only
+  eligible endorser is the owner, rosters of other sizes, and dissolution.
+
+### Sealed sender (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`)
+
+A 1:1 chat message to a peer that has said it opens sealed messages is the
+MLS message wrapped in AES-256-GCM under the chat's MLS exporter secret for
+`pigeon.pairwise-seal.v1`, bound to the recipient's mailbox. The envelope's
+sender field is zero. The receiver tries each chat's key and accepts the
+message inside only if it names that chat
+([ADR 0016](../docs/adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)).
+The attacker runs every relay and holds a chat with each honest user, so it
+can seal messages to that user. Users are current, which advertise and seal,
+or older, which do neither.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `seal-key-stays-secret` | The seal key of a chat between two honest users stays secret. | A relay opens sealed messages and reads which chat each belongs to. |
+| `sealed-message-opens-only-in-its-recipients-mailbox` | A sealed message in an honest chat opens only in the mailbox it was sealed for, as the MLS message the sender sealed. | A relay sends a user's own sealed message back to them, or moves one between mailboxes. |
+| `receiver-names-the-chats-sender` | A message received in an honest chat, sealed or not, was sent by the chat's peer. | Sealing lets someone other than the peer speak in the chat. |
+| `user-seals-only-to-a-peer-that-accepts` | A user seals only to a peer that said so inside MLS. | A relay makes a user seal to an older peer that cannot open the message. |
+| `relay-cannot-tell-which-chat-sent-a-sealed-message` | A relay that knows every mailbox and both chats' group ids cannot tell whether a sealed message to Bob came from Alice's chat or Carol's. This is diff-equivalence. | A relay links the two people in a chat from the messages between them. |
+| `first-contact-reveals-the-chat` (gap) | The group id of an honest chat reaches the attacker. | Not prevented: the messages before the peer's first payload arrives are unsealed. |
+
+Code: `pigeon-core/src/pairwise/seal.rs` (`seal_key`, `seal`, `open`,
+`associated_data`), `pigeon-core/src/client/transaction/pairwise/outbound.rs`
+(`encrypted_item`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
+(`stage_receive_sealed`, `stage_receive_message`, `reset_seal`), and
+`pigeon-mesh/src/envelope.rs` (`SessionEnvelope::anonymous`).
+
+ProVerif never reports diff-equivalence as false, because a biprocess trace
+need not break observational equivalence. `scripts/verify-protocols.sh`
+counts an equivalence query as broken when ProVerif reconstructs a trace, and
+`sealed_sender_unlinkable.pv` turns trace reconstruction on.
+
+#### Assumptions
+
+- **MLS is symmetric authenticated encryption** under the chat secret, with
+  the group id in the clear. `first_contact.pv` covers how the secret is
+  agreed.
+- **The exporter is a random function** of the chat secret.
+
+#### Not covered
+
+- IP addresses, timing, and size. A relay that sees one connection sign in to
+  a mailbox and deposit a sealed message links the two. Padding, cover
+  traffic, and Tor are not implemented.
+- How the recipient reacts. The unlinkability model does not let the
+  attacker watch Bob's replies or receipts.
+- Groups, whose group relay authenticates each member's capability and so
+  names the sender to the relay.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -162,6 +894,59 @@ nothing, so CI runs these on every change too.
 | `replaced-reads-messages` | `can_read` also accepts a replaced capability | replaced capabilities |
 | `rights-fixed-at-authentication` | the relay serves message requests to any authenticated session, including one answered `replaced` | replaced capabilities |
 | `group-challenge-not-taken` | `answer` leaves the pending challenge in place, so an answer can be replayed | group capability authentication |
+| `no-code-comparison` | the person taps "Codes match" without comparing the codes | every identity move property |
+| `old-phone-skips-its-tap` | `advanceAfterConfirmation` on the old phone stops requiring `localConfirmed` | both secrecy properties, old phone authentication |
+| `new-phone-skips-its-tap` | `receiveChunk`, `receiveArchiveEnd`, and `receiveRetired` stop requiring `localConfirmed` | new phone staging, activation, frame order |
+| `no-sequence-check` | `IdentityMoveChannel.open` stops requiring the next sequence number | frame order |
+| `no-chunk-locator-check` | `AttachmentOpener::open` stops comparing the blob's locator with the pointer's | attachment opening |
+| `attachment-key-not-random` | `AttachmentSealer::new` skips `getrandom` and keeps the all-zero key | attachment secrecy |
+| `no-blob-put-signature-check` | `authorize` stops calling `verify_blob_put` | group blob signer |
+| `replaced-capability-stores-blobs` | `authorize` stops checking `can_append`, so a replaced capability stores blobs | current capability |
+| `no-relay-locator-check` | `Blob::verify` stops checking that the bytes hash to the locator | relay locator |
+| `media-ad-drops-id` | `MediaStore.associatedData` leaves out the attachment id | media store |
+| `media-id-names-the-first-locator` | `MessageAttachment.id(of:)` names media by the first chunk locator again | app display |
+| `media-ad-drops-index` | `MediaStore.associatedData` leaves out the segment index | media store |
+| `no-member-id-binding` | `decode_content` stops checking that the content's root key hashes to the MLS sender's member id | group messages, group changes, group read receipts, group delivery receipt sender |
+| `no-content-group-check` | `decode_content` stops checking that the content's group id is the ciphertext's group | group messages, group changes, group delivery receipt sender |
+| `no-original-sender-check` | `check_message_change` stops comparing the changer with the original's sender | group changes, 1:1 changes |
+| `group-change-any-conversation` | `applyEdit` and `applyDeletionForEveryone` look the target up in any group | group changes |
+| `app-names-every-original-by-the-contact` | the app's `original` names this device's own 1:1 messages by the contact too | 1:1 changes |
+| `app-change-any-chat` | `changeableDirectMessage` looks the target up in any 1:1 chat | 1:1 changes |
+| `terminal-changes-own-messages` | `received_mut` stops skipping this user's own messages | 1:1 changes |
+| `terminal-change-any-chat` | `received_mut` looks the target up in any 1:1 chat | 1:1 changes |
+| `read-receipt-for-any-sender` | `change_event` reports read ids whose original sender is someone else | group read receipts |
+| `direct-read-receipt-any-chat` | `absorbDirectReadReceipt` and `mark_read` look the id up in any 1:1 chat | 1:1 read receipts |
+| `ack-from-anyone` | `apply_delivery_acknowledgement` stops checking the ledger's intended members | group delivery receipt count |
+| `ack-any-destination` | the core clears a pending 1:1 item whatever its destination | 1:1 delivery receipts |
+| `no-registration-signature-check` | `verify_registration` stops checking the signature on a registration that answers the admission challenge | registration signature |
+| `stored-registration-skips-signature-check` | `verify_registration` stops checking the signature, and an unsigned copy of a stored registration is answered `registered`. It changes no state. | registration signature |
+| `no-admission-solution-check` | `verify_admission_solution` is not called | admission |
+| `no-receipt-signature-check` | `CoordinatorReceipt::verify` stops checking the coordinator's signature | coordinator order |
+| `no-entry-hash-check` | `CoordinatorReceipt::verify` stops comparing the candidate's SHA-256 with `entry_hash` | coordinator order |
+| `no-receipt-coordination-id-check` | `CoordinatorChain::accept` stops comparing the receipt's coordination id with the group's | coordinator order |
+| `no-prior-receipt-check` | `CoordinatorChain::accept` stops comparing `prior_receipt_hash` with its receipt head | chain |
+| `no-recovery-context-check` | `RecoveryCertificate::verify` skips `verify_context` | recovery |
+| `endorser-signs-any-context` | `stage_apply_group_recovery_proposal` endorses without `RecoveryProposal::verify` | recovery |
+| `duplicate-endorser-counts-twice` | `RecoveryCertificate::new` stops refusing a repeated signer | recovery |
+| `ineligible-endorser-counts` | `RecoveryCertificate::verify` stops checking `eligible.contains` and `can_endorse_recovery` | recovery |
+| `no-member-keys-check` | `validate_invariants` stops calling `GroupMemberKeys::verify` | recovery |
+| `no-endorsement-signature-check` | `RecoveryEndorsement::verify` stops checking the recovery key's signature | recovery |
+| `invite-ticket-without-bearer-secret` | the ticket stops carrying a bearer secret, so its digest is public | link holders |
+| `no-intent-signature-check` | `GroupInviteIntent::verify` stops checking the requester's root signature | requests in another member's name |
+| `invite-request-id-not-consumed` | `open_request` stops refusing a consumed request id | requests in another member's name (replay) |
+| `invite-reply-not-consumed` | the joiner keeps the join Pending after a reply, so a replayed reply applies again | the joiner's reply |
+| `no-approved-progress-check` | the material branch accepts material for a request that is not `Approved` | approved requests |
+| `no-material-requester-check` | the material branch stops comparing the material's member with the request's requester | the member who asked |
+| `invite-material-not-taken` | the request stays `Approved` after its material adds a member | the member who asked (replay) |
+| `no-invite-welcome-hash-check` | `take_fetched_welcome` stops matching the hash in the invite notice | the link's group |
+| `invite-welcome-fetch-not-taken` | `take_fetched_welcome` leaves the pending fetch | the link's group (replay) |
+| `invite-request-unsealed` | `seal_request` sends the intent without HPKE | request secrecy |
+| `seal-key-from-the-group-id` | `seal_key` derives the key from the public group id instead of the MLS exporter | seal key secrecy |
+| `seal-ad-drops-the-recipient` | `associated_data` leaves out the recipient's mailbox | sealed message recipient |
+| `accepts-flag-ignored` | `stage_receive_message` sets `peer_accepts_sealed` for any payload | sealing only to a peer that accepts |
+| `header-names-the-sender` | the session envelope keeps the sender's mailbox | unlinkability |
+| `seal-key-names-the-chat` | `seal_key` derives the key from the group id | unlinkability |
+| `message-left-unsealed` | `encrypted_item` sends the plain MLS message to a peer that accepts sealing | unlinkability |
 
 
 ## Findings
@@ -204,6 +989,21 @@ nothing, so CI runs these on every change too.
    The adder's named-peer check and OpenMLS's own-leaf check are each enough.
    Removing both breaks adder authentication. These checks are defense in
    depth, not weaknesses.
+4. **Later models list their findings in their own sections.** These are the
+   ones that matter most:
+   - The app named stored media by an attachment's first chunk locator, so a
+     dishonest group member could make the app show their bytes as another
+     member's attachment. This is fixed, and
+     `app-shows-only-the-senders-attachment` in
+     [Attachments](#attachments-attachmentspv) now holds.
+   - A plain member can block a group recovery by registering the replacement
+     coordination id first. This is the `coordination-id-registered-by-its-admin`
+     gap in
+     [Group registration](#group-registration-admission-coordinator-receipts-and-recovery-group_coordinationpv).
+   - The 12-digit identity move code lets an attacker in the middle search
+     for a match, because neither phone commits to its input first. The
+     symbolic model can't show this. See
+     [Identity move](#identity-move-identity_movepv).
 
 ## Assumptions
 
@@ -225,8 +1025,8 @@ nothing, so CI runs these on every change too.
 - **The notice channel is given.** `welcome_drop.pv` sends the locator notice
   under a key that only the admin and the member share. The key stands for
   their 1:1 chat, which `first_contact.pv` proves. A member who joins by invite
-  gets the notice sealed to their reply inbox (HPKE) and signed by the invite
-  mailbox key. The model does not cover that path separately.
+  gets the notice sealed to its reply inbox and signed by the invite mailbox
+  key, which `invite_link.pv` covers.
 - **The Welcome-drop attacker is generous.** The model lets the relay build a
   Welcome to the member's KeyPackage for a group of the relay's own. The real
   `GroupEngine::join_welcome` also checks the group policy, which the model
@@ -250,7 +1050,8 @@ nothing, so CI runs these on every change too.
   models with the code by hand.
 - Compromise. No key ever leaks in the models, so they do not check forward
   secrecy or post-compromise security.
-- Privacy and metadata, such as what a relay learns from a KeyPackage.
+- Privacy and metadata beyond sealed sender, such as what a relay learns from
+  a KeyPackage.
 - The crossing-KeyPackage rule (which side creates the chat), the 50-request
   cap, the card inside a message request, blocking, contact removal, and the
   1,024-entry list of removed peers. The model keeps every issue-time floor
@@ -260,10 +1061,22 @@ nothing, so CI runs these on every change too.
   may name. It does not check the relay URLs that the update installs or its
   `issued_at_ms` ordering.
 - Some parts of group capabilities. These are the time and generation bounds
-  on a replaced capability, more than one replacement, registration,
-  dissolution, and the push scope. The group challenge transcript does not
+  on a replaced capability, more than one replacement, dissolution, and the
+  push scope. The group challenge transcript does not
   name the relay either. The model has one honest relay, so it does not check
   whether another relay could forward a member's answer, as
   `challenge-answer-names-the-relay` shows for mailboxes.
-- Invite mailboxes (HPKE requests and replies), the identity move, the group
-  policy, the coordinator's ordering, recovery, and push.
+- The group policy and push.
+- Parts of Pigeon that run no protocol between parties, so there is nothing
+  for ProVerif to check:
+  - The mesh (`pigeon-mesh`), which carries MLS ciphertext and does no
+    cryptography.
+  - The encrypted local store and the `pigeon-client` vault, which seal data
+    under a local key with AES-256-GCM or XChaCha20-Poly1305.
+  - Trust levels and safety numbers, which
+    [Message changes](#message-changes-and-receipts-message_changespv)
+    explains.
+  - Link previews, which only the sender fetches and which then travel
+    inside an MLS message.
+  - Relay TLS, which no message's secrecy depends on.
+- Each section's own "Not covered" list.

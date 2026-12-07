@@ -12,9 +12,11 @@
 //!   challenges us to present that key and sign its nonce under the mailbox
 //!   challenge domain. An envelope is acked only after the core has durably
 //!   applied it (or found it permanently unusable).
-//! * **Sending:** one publish-only connection per recipient relay. Deposits
-//!   carry the core outbound item id as `request_id`, so each `published`
-//!   receipt retires exactly one item; anything unconfirmed is re-sent after a
+//! * **Sending:** one publish-only connection per recipient relay, never the
+//!   authenticated subscription, so a relay cannot tie a deposit to our
+//!   mailbox. Deposits carry a digest of what they deposit as `request_id`
+//!   ([`route::relay_request_id`]), so each `published` receipt retires the
+//!   item it names; anything unconfirmed is re-sent after a
 //!   timeout or reconnect (the recipient's core deduplicates). A quiet item is
 //!   published quietly to a protocol 6 relay and as an ordinary entry to an
 //!   older one. A live item goes out once, as a `live` publish on a protocol
@@ -42,6 +44,7 @@ use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
 use crate::route::{self, RelayDelivery, RelayLink};
 
+mod deposit;
 mod socket;
 pub mod wire;
 #[cfg(test)]
@@ -49,11 +52,12 @@ mod wire_corpus_live_tests;
 #[cfg(test)]
 mod wire_corpus_tests;
 
+use deposit::{in_flight_key, publish, take_held, Queued};
 pub use socket::host;
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
 };
-use wire::{ClientFrame, Delivery, ServerFrame};
+use wire::{ClientFrame, ServerFrame};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
@@ -437,9 +441,10 @@ impl Hub {
                 frame = socket.next() => {
                     match received(frame, &mut last_seen)? {
                         Some(ServerFrame::Published { request_id: Some(id) }) => {
-                            held.retain(|deposit| deposit.item_id != id);
-                            self.client.lock().unwrap().deposit_confirmed(&id);
-                            self.in_flight.lock().unwrap().remove(&(id, url.to_owned()));
+                            for item_id in take_held(held, &id) {
+                                self.client.lock().unwrap().deposit_confirmed(&item_id);
+                                self.in_flight.lock().unwrap().remove(&(item_id, url.to_owned()));
+                            }
                             let _ = self.updates.send(Update::EventsReady);
                             self.kick();
                         }
@@ -448,7 +453,7 @@ impl Hub {
                             // Leave it in flight; it is retried after RESEND_AFTER
                             // without blocking anything queued behind it.
                             if let Some(id) = request_id {
-                                held.retain(|deposit| deposit.item_id != id);
+                                take_held(held, &id);
                             }
                         }
                         _ => {}
@@ -461,35 +466,3 @@ impl Hub {
 
 /// A dropped relay that had nothing left and that no contact still uses.
 struct Drained;
-
-/// A deposit handed to a relay's publisher, and when.
-struct Queued {
-    deposit: Deposit,
-    at: Instant,
-}
-
-/// One deposit of an item on one relay.
-fn in_flight_key(deposit: &Deposit) -> (String, String) {
-    (deposit.item_id.clone(), deposit.relay_url.clone())
-}
-
-/// Publishes `deposit` as `carried` says: an ordinary entry, quietly, or live.
-async fn publish(
-    socket: &mut Socket,
-    deposit: &Deposit,
-    carried: RelayDelivery,
-) -> Result<(), String> {
-    let delivery = match carried {
-        RelayDelivery::StoreQuietly => Some(Delivery::Quiet),
-        RelayDelivery::Live => Some(Delivery::Live),
-        RelayDelivery::Store => None,
-        RelayDelivery::Wait | RelayDelivery::Retire => return Ok(()),
-    };
-    let frame = ClientFrame::Publish {
-        recipient: hex::encode(deposit.recipient),
-        ciphertext: &deposit.frame,
-        request_id: &deposit.item_id,
-        delivery,
-    };
-    send(socket, &frame).await
-}

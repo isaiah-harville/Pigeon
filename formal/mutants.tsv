@@ -17,3 +17,56 @@ fetch-not-taken	welcome_drop	member-joins-only-a-noticed-welcome	in(net, welcome
 replaced-reads-messages	group_capability	replaced-capability-reads-only-the-coordinator-log	    event MessageAccess(group, generation, key)	    event MessageAccess(group, generation, key) else get replaced(=group, =generation, =id, =key) in event MessageAccess(group, generation, key)
 rights-fixed-at-authentication	group_capability	replaced-capability-reads-only-the-coordinator-log	  if request = message_request then (	  event MessageAccess(group, generation, key); if request = message_request then (
 group-challenge-not-taken	group_capability	relay-grants-a-capability-only-to-its-key-holder	  in(net, answer: bitstring);	  ! in(net, answer: bitstring);
+no-code-comparison	identity_move	root-seed-stays-secret,moved-state-stays-secret,new-phone-stages-only-the-confirmed-old-phones-archive,old-phone-sends-only-to-the-confirmed-new-phone,new-phone-activates-only-after-the-old-phone-retires,move-frames-keep-direction-and-order	  if source_code = destination_code then	  if true then
+old-phone-skips-its-tap	identity_move	root-seed-stays-secret,moved-state-stays-secret,old-phone-sends-only-to-the-confirmed-new-phone	  in(source_tap, =code);	  (* no tap *)
+new-phone-skips-its-tap	identity_move	new-phone-stages-only-the-confirmed-old-phones-archive,new-phone-activates-only-after-the-old-phone-retires,move-frames-keep-direction-and-order	  in(destination_tap, =code);	  (* no tap *)
+no-sequence-check	identity_move	move-frames-keep-direction-and-order	  if sequence = expected then	  if true then
+no-chunk-locator-check	attachments	reader-opens-only-the-senders-attachment	if blob_locator(blob) = expected then	if true then
+attachment-key-not-random	attachments	attachment-stays-secret	new k: key;	let k = zero_key in
+no-blob-put-signature-check	attachments	relay-stores-a-group-blob-only-for-its-signer	if checksign(signature, key, blob_put_transcript(group, id, locator, readers)) then	if true then
+replaced-capability-stores-blobs	attachments	only-a-current-capability-stores-a-group-blob	get current(=group, =id, =key) in	if true then
+no-relay-locator-check	attachments	relay-serves-only-the-bytes-a-locator-names	blob_locator(blob) = locator.	true.
+media-ad-drops-id	attachments	media-store-opens-only-what-it-saved	media_ad(id, index, count, size).	media_ad(no_id, index, count, size).
+media-ad-drops-index	attachments	media-store-opens-only-what-it-saved	media_ad(id, index, count, size).	media_ad(id, 0, count, size).
+no-member-id-binding	message_changes	group-message-names-its-sender,group-change-needs-the-original-sender,group-read-receipt-names-reader-and-message,group-delivery-receipt-names-its-sender	    if member_id(sender) = sender_credential then	    if true then
+no-content-group-check	message_changes	group-message-names-its-sender,group-change-needs-the-original-sender,group-delivery-receipt-names-its-sender	    if content_group = g then	    if true then
+no-original-sender-check	message_changes	group-change-needs-the-original-sender,direct-change-needs-the-original-sender	(original: bitstring, changer: bitstring) = original = changer.	(original: bitstring, changer: bitstring) = true.
+group-change-any-conversation	message_changes	group-change-needs-the-original-sender	 suchthat change_group = content_group in	 in
+app-names-every-original-by-the-contact	message_changes	direct-change-needs-the-original-sender	  if author = me then root_id(own) else peer.	  peer.
+app-change-any-chat	message_changes	direct-change-needs-the-original-sender	 suchthat app_chat = peer in	 in
+terminal-changes-own-messages	message_changes	direct-change-needs-the-original-sender	       if entry_author <> me then	       if true then
+terminal-change-any-chat	message_changes	direct-change-needs-the-original-sender	 suchthat cli_chat = peer in	 in
+read-receipt-for-any-sender	message_changes	group-read-receipt-names-reader-and-message	      if read_original = own then	      if true then
+direct-read-receipt-any-chat	message_changes	direct-read-receipt-comes-from-the-chat	 suchthat read_chat = peer in	 in
+ack-from-anyone	message_changes	group-delivery-receipt-counts-only-intended-members	      get intended(=own, =content_group, =x, =sender) in
+ack-any-destination	message_changes	direct-delivery-receipt-comes-from-the-recipient	      if destination = peer then	      if true then
+no-registration-signature-check	group_coordination	relay-registers-only-what-its-signer-signed	    if checksign(signature2, signer2, transcript2) then	    if true then
+no-admission-solution-check	group_coordination	relay-admits-a-new-group-only-for-work-on-it	    if admission_check(solution, nonce, sha256(transcript2)) then	    if true then
+no-receipt-signature-check	group_coordination	member-accepts-only-the-coordinators-order	    if checksign(signature, key, transcript) then	    if true then
+no-entry-hash-check	group_coordination	member-accepts-only-the-coordinators-order	    if sha256(candidate) = entry_hash then	    if true then
+no-receipt-coordination-id-check	group_coordination	member-accepts-only-the-coordinators-order	    if receipt_coordination_id = coordination_id then	    if true then
+no-prior-receipt-check	group_coordination	accepted-receipt-extends-the-members-chain	    if prior = head then	    if true then
+no-recovery-context-check	group_coordination	recovery-needs-an-honest-admins-endorsement	  let recovery_proposal(=group, =state, replacement: bitstring) = proposal in	  let recovery_proposal(=group, proposal_state: bitstring, replacement: bitstring) = proposal in
+endorser-signs-any-context	group_coordination	recovery-needs-an-honest-admins-endorsement	  let recovery_proposal(=group, =state, proposed: bitstring) = proposal in	  let recovery_proposal(=group, proposal_state: bitstring, proposed: bitstring) = proposal in
+duplicate-endorser-counts-twice	group_coordination	recovery-needs-an-honest-admins-endorsement	  if signer1 <> signer2 then	  if true then
+ineligible-endorser-counts	group_coordination	recovery-needs-an-honest-admins-endorsement	  if signer2 = a1 || signer2 = a2 || signer2 = a3 then	  if true then
+no-member-keys-check	group_coordination	recovery-needs-an-honest-admins-endorsement	  if checksign(binding2, signer2, member_keys_transcript(group, owner, signer2, recovery2)) then	  if true then
+no-endorsement-signature-check	group_coordination	recovery-needs-an-honest-admins-endorsement	  if checksign(endorsement2, recovery2, recovery_transcript(proposal)) then	  if true then
+stored-registration-skips-signature-check	group_coordination	relay-registers-only-what-its-signer-signed	  if checksign(signature, signer, registration_transcript(coordination_id, generation, controller, capability_set)) then	  if true then
+invite-ticket-without-bearer-secret	invite_link	only-link-holders-can-request	let t = ticket(group, spk(inbox_key), kem_pk(inbox_kem), bearer_secret) in	let t = ticket(group, spk(inbox_key), kem_pk(inbox_kem), group) in
+no-intent-signature-check	invite_link	admin-accepts-only-requests-their-signer-made	if checksign(intent_signature, requester, intent_message) then	if true then
+invite-request-id-not-consumed	invite_link	admin-accepts-only-requests-their-signer-made	event Consumes(digest, request_id, consumed_stamp);	(* consumed check dropped *)
+invite-reply-not-consumed	invite_link	joiner-acts-only-on-the-admins-reply	in(net, sealed_reply: bitstring);	! in(net, sealed_reply: bitstring);
+no-approved-progress-check	invite_link	admin-adds-only-requests-it-approved	if progress = approved then	if true then
+no-material-requester-check	invite_link	admin-adds-only-the-member-who-asked	if member = requester then	if true then
+invite-material-not-taken	invite_link	admin-adds-only-the-member-who-asked	in(net, sealed_material: bitstring);	! in(net, sealed_material: bitstring);
+no-invite-welcome-hash-check	invite_link	joiner-joins-only-the-links-group	if welcome_hash(welcome) = notice_hash then	if true then
+invite-welcome-fetch-not-taken	invite_link	joiner-joins-only-the-links-group	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
+invite-request-unsealed	invite_link	join-request-stays-secret	out(net, hpke_seal(inbox_kem, request_info, digest, intent));	out(net, intent);
+media-id-names-the-first-locator	attachments	app-shows-only-the-senders-attachment	letfun media_name(l0: bitstring, l1: bitstring, k: key) = media_id(l0, l1, k).	letfun media_name(l0: bitstring, l1: bitstring, k: key) = l0.
+seal-key-from-the-group-id	sealed_sender	seal-key-stays-secret	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
+seal-ad-drops-the-recipient	sealed_sender	sealed-message-opens-only-in-its-recipients-mailbox	letfun seal_ad(mailbox: bitstring) = (seal_domain, mailbox).	letfun seal_ad(mailbox: bitstring) = seal_domain.
+accepts-flag-ignored	sealed_sender	user-seals-only-to-a-peer-that-accepts	if accepts = true then insert peer_accepts(self, g).	insert peer_accepts(self, g).
+header-names-the-sender	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	out(net, (zero_sender, bob,	out(net, (sender, bob,
+seal-key-names-the-chat	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
+message-left-unsealed	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	sealed(n, gcm(seal_key(s, g), n, seal_ad(bob), inner))	inner
