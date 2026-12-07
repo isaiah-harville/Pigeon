@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-07 (beta)
+
+1:1 messages are sealed: once both people run 2.4.0, a relay sees who a
+message is for but not who sent it or which chat it belongs to. Adding a
+contact still shows the relay both people, and the relay still sees IP
+addresses. This release also fixes a relay crash on the first push and an
+attachment bug where one group member could make the app show their bytes as
+another member's. Use relay 0.8.1.
+
+### For relay operators
+
+- Deploy relay image `v0.8.1` with app 2.4.0, the terminal client 0.4.1, and `pigeon-client` 0.5.2. It fixes the crash on the first APNs push; operators running push must update. It needs no configuration changes, and app 2.3.x keeps working with it.
+
 ### Added
 
 - Sealed sender for 1:1 chats ([ADR 0016](docs/adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)). Once your contact's app says it can open sealed messages, each message to them is sealed under a key only your chat holds, so a relay sees who a message is for but not who sent it or which chat it belongs to. Before, the chat id in every message let a relay link the two people in a chat. Adding a contact still shows the relay both of you, and the relay still sees your IP address. Chats with someone on 2.3 stay unsealed until they update. `formal/sealed_sender.pv` and `formal/sealed_sender_unlinkable.pv` model it. App 2.4.0, `pigeon-core` 0.4.0.
