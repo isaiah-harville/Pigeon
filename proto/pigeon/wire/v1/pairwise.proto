@@ -20,6 +20,12 @@ message PairwiseEnvelope {
     bytes welcome = 13;
     // A TLS-encoded MLSMessage holding a PrivateMessage in the chat's group.
     bytes message = 14;
+    // A `message` sealed so that a relay can't see its group id (ADR 0016):
+    // a 12-byte nonce, then AES-256-GCM under the chat's seal key with
+    // "pigeon.pairwise-seal.v1" || the recipient's mailbox address as
+    // associated data. Sent only to a contact whose payloads set
+    // accepts_sealed.
+    bytes sealed = 15;
   }
 }
 
@@ -39,6 +45,8 @@ message PairwisePayload {
   // The sender's own contact card, only on the first message of a message
   // request. Its member id must be the authenticated sender's.
   bytes sender_contact_card = 6;
+  // The sender opens `sealed` envelopes, so replies may be sealed (ADR 0016).
+  bool accepts_sealed = 7;
   oneof body {
     PairwiseGroupControl group_control = 10;
     DirectApplication direct_application = 11;
@@ -183,6 +191,12 @@ message StoredPairwiseContact {
   // This client's own relays, sent as hints with its KeyPackage. Empty means
   // the KeyPackage names relay_url.
   repeated string own_relay_urls = 13;
+  // The 32-byte key that seals this chat's messages: the MLS exporter secret
+  // for "pigeon.pairwise-seal.v1". Empty until derived; cleared with the chat.
+  bytes seal_key = 14;
+  // An authenticated payload in this chat set accepts_sealed, so this client
+  // seals what it sends here. Cleared when the chat is replaced.
+  bool peer_accepts_sealed = 15;
 }
 
 message QueuedPairwisePayload {
