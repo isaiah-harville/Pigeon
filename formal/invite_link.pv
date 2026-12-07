@@ -1,0 +1,333 @@
+(* Joining a group by invite link (ADR 0005, SECURITY_MODEL.md sections 5.8
+   and 6.1, "Invite inboxes hide who is joining").
+
+   An admin makes a ticket: the group, a fresh invite mailbox key, a fresh
+   ML-KEM-768 inbox key, and a random bearer secret. The link carries the
+   ticket. A joiner seals a root-signed intent to the inbox key. The admin
+   approves or declines with a reply signed by the invite mailbox key and
+   sealed to the joiner's reply inbox. An approved joiner sends its join
+   material to the inbox. The admin adds it, drops the Welcome on the group
+   relay (welcome_drop.pv), and sends the locator notice, signed by the invite
+   mailbox key and sealed to the reply inbox. Every seal is HPKE with its own
+   info string and the ticket digest, or the ticket digest and the request
+   id, as associated data.
+
+   Code: pigeon-core/src/identity/group/invite/ (ticket.rs
+   `GroupInviteTicket::digest`, intent.rs `GroupInviteIntent::create` and
+   `verify`, inbox.rs `seal_request`, `open_request`, `seal_material`,
+   `open_material`, `sign_mailbox_challenge`), identity/group/reply.rs
+   (`GroupInviteReply::create` and `verify`, `GroupInviteReplyInbox::open_reply`,
+   `check_join_request`), identity/group/request.rs (`GroupJoinRequest`),
+   identity/group/welcome.rs (`seal_welcome`, `open_welcome`),
+   identity/group/material.rs (`GroupJoinMaterial::issue_for`,
+   `verify_for_requester`), identity/mls.rs (`ReservedKeyPackage::issue`,
+   `leaf_binding_for`), and pigeon-core/src/client/transaction/group_invite/
+   (inbox.rs `stage_start_group_invite_join`,
+   `stage_apply_group_invite_inbox_envelope`, `decide_invite_request`;
+   replies.rs `stage_apply_group_invite_reply`, `invite_welcome_item`).
+
+   The attacker is the network and every relay. It also gets every public key
+   in the run: the invite and reply inboxes' signing and KEM keys, each
+   KeyPackage's init key, and the group's ids. The real relay learns less. An
+   admin may leak a link to the attacker, so the attacker can request to
+   join like anyone. Honest members are both admins and joiners, and they
+   join any link they are given, the attacker's own included. HPKE is
+   symbolic: only the KEM private key opens a seal, and only under the same
+   info string and associated data. MLS is abstracted as in welcome_drop.pv. *)
+
+free net: channel.
+free link: channel [private].
+
+type sigkey.
+type verkey.
+type kemkey.
+type kempub.
+type key.
+type stamp.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* RFC 9180 HPKE base mode over ML-KEM-768 (identity/group/hpke.rs `seal`
+   and `KemInbox::open`). *)
+fun kem_pk(kemkey): kempub.
+fun hpke_seal(kempub, bitstring, bitstring, bitstring): bitstring.
+fun hpke_open(kemkey, bitstring, bitstring, bitstring): bitstring
+  reduc forall dk: kemkey, info: bitstring, aad: bitstring, m: bitstring;
+    hpke_open(dk, info, aad, hpke_seal(kem_pk(dk), info, aad, m)) = m.
+const request_info: bitstring.   (* "pigeon.group-invite.request.v2" *)
+const material_info: bitstring.  (* "pigeon.group-invite.material.v2" *)
+const reply_info: bitstring.     (* "pigeon.group-invite.reply.v2" *)
+const welcome_info: bitstring.   (* "pigeon.group-invite.welcome.v1" *)
+fun reply_aad(bitstring, bitstring): bitstring [data].
+
+(* The MLS Welcome, as in welcome_drop.pv. *)
+fun kem_ct(kempub, bitstring): bitstring.
+fun kem_ss(kempub, bitstring): key.
+fun kem_decap(kemkey, bitstring): key
+  reduc forall dk: kemkey, r: bitstring; kem_decap(dk, kem_ct(kem_pk(dk), r)) = kem_ss(kem_pk(dk), r).
+fun aead(key, bitstring): bitstring.
+fun aead_open(key, bitstring): bitstring
+  reduc forall k: key, m: bitstring; aead_open(k, aead(k, m)) = m.
+fun welcome_key(key): key.
+fun confirmation_tag(key): bitstring.
+fun group_info_tbs(bitstring, verkey, bitstring): bitstring [data].
+fun welcome_hash(bitstring): bitstring.   (* "pigeon/welcome-drop/v1" *)
+fun notice(bitstring, bitstring): bitstring [data].
+
+(* The ticket: group id, coordination id, and relay URL (one value here), the
+   invite mailbox key, the inbox KEM key, and the bearer secret. The digest
+   is SHA-256 of the encoded ticket. *)
+fun ticket(bitstring, verkey, kempub, bitstring): bitstring [data].
+fun ticket_digest(bitstring): bitstring.
+
+(* What each key signs, one constructor per domain string. *)
+fun intent_transcript(bitstring, verkey, bitstring, verkey, kempub): bitstring [data].
+  (* "pigeon.identity.group-invite-intent.v2", signed by the joiner's root *)
+fun join_request_transcript(bitstring, verkey, verkey): bitstring [data].
+  (* "pigeon.identity.group-join-request.v2", signed by the admin's root *)
+fun reply_transcript(bitstring, bitstring, bitstring, bitstring): bitstring [data].
+  (* "pigeon.identity.group-invite-reply.v1", signed by the invite mailbox key *)
+fun welcome_transcript(bitstring, bitstring, bitstring): bitstring [data].
+  (* "pigeon.identity.group-invite-welcome.v1", signed by the invite mailbox key *)
+fun member_keys_transcript(bitstring, verkey, verkey): bitstring [data].
+  (* "pigeon.identity.group-member-keys.v2", signed by the joiner's root *)
+fun reservation_message(verkey, bitstring): bitstring [data].
+  (* "pigeon.mls.key-package.consumer.v1", signed by the joiner's root *)
+fun mailbox_challenge_transcript(bitstring): bitstring [data].
+  (* "pigeon/mailbox-challenge/v1", signed by both inbox keys *)
+
+fun join_request_body(bitstring, verkey, verkey, bitstring): bitstring [data].
+fun key_package(kempub, verkey): bitstring [data].
+fun join_material(bitstring, bitstring, verkey, bitstring, verkey, bitstring): bitstring [data].
+
+const approved: bitstring.
+const rejected: bitstring.
+const no_request: bitstring.
+
+event HonestRoot(sigkey).
+event IssuedInvite(bitstring).
+event LeakedLink(bitstring).
+event SentRequest(verkey, bitstring, bitstring).
+event Consumes(bitstring, bitstring, stamp).
+event AcceptedRequest(bitstring, verkey, bitstring).
+event AdminReplied(bitstring, bitstring, bitstring, bitstring).
+event AppliedReply(verkey, bitstring, bitstring, bitstring, bitstring).
+event SentMaterial(verkey, bitstring, bitstring).
+event AddedByLink(bitstring, verkey, bitstring).
+event AddedMember(bitstring, verkey, bitstring, key).
+event JoinedByLink(verkey, bitstring, bitstring, key).
+
+(* open_request refuses a request id the inbox already consumed, and the
+   consumed ids live in the inbox state for the invite's life. *)
+restriction d: bitstring, r: bitstring, s1: stamp, s2: stamp;
+  event(Consumes(d, r, s1)) && event(Consumes(d, r, s2)) ==> s1 = s2.
+
+(* Each inbox key answers any relay's mailbox challenge
+   (GroupInviteInbox::sign_mailbox_challenge,
+   GroupInviteReplyInbox::sign_mailbox_challenge). *)
+let MailboxKey(k: sigkey) =
+  ! in(net, nonce: bitstring);
+  out(net, sign(k, mailbox_challenge_transcript(nonce))).
+
+(* The joiner. stage_start_group_invite_join, then
+   stage_apply_group_invite_reply: the reply while Pending, the Welcome
+   notice once Approved. *)
+let Joiner(root: sigkey, t: bitstring) =
+  let root_pub = spk(root) in
+  let ticket(group: bitstring, inbox_pub: verkey, inbox_kem: kempub, bearer: bitstring) = t in
+  let digest = ticket_digest(t) in
+  new request_id: bitstring;
+  new reply_key: sigkey;
+  new reply_kem: kemkey;
+  out(net, (spk(reply_key), kem_pk(reply_kem)));
+  (MailboxKey(reply_key)) | (
+  let intent = (digest, root_pub, request_id, spk(reply_key), kem_pk(reply_kem),
+    sign(root, intent_transcript(digest, root_pub, request_id, spk(reply_key), kem_pk(reply_kem)))) in
+  event SentRequest(root_pub, digest, request_id);
+  out(net, hpke_seal(inbox_kem, request_info, digest, intent));
+  (* open_reply: the reply inbox opens one reply, and the join leaves Pending. *)
+  in(net, sealed_reply: bitstring);
+  let (=digest, =request_id, status: bitstring, join_request: bitstring, reply_signature: bitstring) =
+    hpke_open(reply_kem, reply_info, reply_aad(digest, request_id), sealed_reply) in
+  if checksign(reply_signature, inbox_pub, reply_transcript(digest, request_id, status, join_request)) then
+  if status = approved then (
+    (* check_join_request: the admin's signed request for this ticket's group. *)
+    let join_request_body(request_group: bitstring, consumer: verkey, owner: verkey, request_signature: bitstring) = join_request in
+    if checksign(request_signature, consumer, join_request_transcript(request_group, consumer, owner)) then
+    if request_group = group then
+    event AppliedReply(root_pub, digest, request_id, status, join_request);
+    (* GroupJoinMaterial::issue_for, reserved for the admin who signed. *)
+    new init_key: kemkey;
+    let package = key_package(kem_pk(init_key), root_pub) in
+    out(net, kem_pk(init_key));
+    let material = join_material(group, package, consumer,
+      sign(root, reservation_message(consumer, package)), root_pub,
+      sign(root, member_keys_transcript(group, owner, root_pub))) in
+    event SentMaterial(root_pub, digest, request_id);
+    out(net, hpke_seal(inbox_kem, material_info, digest, (digest, request_id, material)));
+    (* open_welcome, then stage_fetch_welcome. *)
+    in(net, sealed_notice: bitstring);
+    let (=digest, =request_id, notice_bytes: bitstring, notice_signature: bitstring) =
+      hpke_open(reply_kem, welcome_info, reply_aad(digest, request_id), sealed_notice) in
+    if checksign(notice_signature, inbox_pub, welcome_transcript(digest, request_id, notice_bytes)) then
+    let notice(locator: bitstring, notice_hash: bitstring) = notice_bytes in
+    out(net, locator);
+    (* take_fetched_welcome and stage_apply_group_welcome. *)
+    in(net, welcome: bitstring);
+    if welcome_hash(welcome) = notice_hash then
+    let (encapsulated: bitstring, sealed_info: bitstring) = welcome in
+    let group_secret = kem_decap(init_key, encapsulated) in
+    let (joined_group: bitstring, committer_pub: verkey, info_signature: bitstring) =
+      aead_open(welcome_key(group_secret), sealed_info) in
+    if checksign(info_signature, committer_pub,
+        group_info_tbs(joined_group, committer_pub, confirmation_tag(group_secret))) then
+    event JoinedByLink(root_pub, digest, joined_group, group_secret)
+  ) else (
+    if join_request = no_request then
+    event AppliedReply(root_pub, digest, request_id, status, join_request)
+  )).
+
+(* After the decision: stage_apply_group_invite_inbox_envelope's material
+   branch, then the Add commit, its Welcome drop, and invite_welcome_item. *)
+let AdminMaterial(root: sigkey, group: bitstring, owner: verkey, inbox_key: sigkey,
+    inbox_kem: kemkey, digest: bitstring, requester: verkey, request_id: bitstring,
+    reply_kem: kempub, progress: bitstring) =
+  in(net, sealed_material: bitstring);
+  let (=digest, =request_id, material: bitstring) =
+    hpke_open(inbox_kem, material_info, digest, sealed_material) in
+  if progress = approved then
+  let join_material(material_group: bitstring, package: bitstring, consumer: verkey,
+      reservation: bitstring, member: verkey, keys_signature: bitstring) = material in
+  if material_group = group then
+  if member = requester then
+  (* verify_for_requester: leaf_binding_for(actor), GroupMemberKeys::verify. *)
+  if consumer = spk(root) then
+  let key_package(init_pub: kempub, =member) = package in
+  if checksign(reservation, member, reservation_message(consumer, package)) then
+  if checksign(keys_signature, member, member_keys_transcript(group, owner, member)) then
+  event AddedByLink(digest, member, request_id);
+  new encapsulation_randomness: bitstring;
+  new locator: bitstring;
+  let group_secret = kem_ss(init_pub, encapsulation_randomness) in
+  let info = (group, spk(root),
+    sign(root, group_info_tbs(group, spk(root), confirmation_tag(group_secret)))) in
+  let welcome = (kem_ct(init_pub, encapsulation_randomness), aead(welcome_key(group_secret), info)) in
+  event AddedMember(digest, member, group, group_secret);
+  out(net, (locator, welcome));
+  let notice_bytes = notice(locator, welcome_hash(welcome)) in
+  out(net, hpke_seal(reply_kem, welcome_info, reply_aad(digest, request_id),
+    (digest, request_id, notice_bytes, sign(inbox_key, welcome_transcript(digest, request_id, notice_bytes))))).
+
+(* One request to one invite: open_request, then decide_invite_request. A
+   public link approves at once; a private one waits for the admin. *)
+let AdminRequest(root: sigkey, group: bitstring, owner: verkey, inbox_key: sigkey,
+    inbox_kem: kemkey, digest: bitstring) =
+  in(net, sealed_request: bitstring);
+  let (=digest, requester: verkey, request_id: bitstring, reply_address: verkey,
+      reply_kem: kempub, intent_signature: bitstring) =
+    hpke_open(inbox_kem, request_info, digest, sealed_request) in
+  let intent_message = intent_transcript(digest, requester, request_id, reply_address, reply_kem) in
+  if checksign(intent_signature, requester, intent_message) then
+  new consumed_stamp: stamp;
+  event Consumes(digest, request_id, consumed_stamp);
+  event AcceptedRequest(digest, requester, request_id);
+  in(net, approve: bool);
+  if approve then (
+    let join_request = join_request_body(group, spk(root), owner,
+      sign(root, join_request_transcript(group, spk(root), owner))) in
+    event AdminReplied(digest, request_id, approved, join_request);
+    out(net, hpke_seal(reply_kem, reply_info, reply_aad(digest, request_id),
+      (digest, request_id, approved, join_request,
+       sign(inbox_key, reply_transcript(digest, request_id, approved, join_request)))));
+    AdminMaterial(root, group, owner, inbox_key, inbox_kem, digest, requester, request_id, reply_kem, approved)
+  ) else (
+    event AdminReplied(digest, request_id, rejected, no_request);
+    out(net, hpke_seal(reply_kem, reply_info, reply_aad(digest, request_id),
+      (digest, request_id, rejected, no_request,
+       sign(inbox_key, reply_transcript(digest, request_id, rejected, no_request)))));
+    AdminMaterial(root, group, owner, inbox_key, inbox_kem, digest, requester, request_id, reply_kem, rejected)
+  ).
+
+(* stage_create_group_invite: GroupInviteInbox::create. The link reaches
+   honest joiners on a private channel, and the attacker if it leaks. *)
+let Invite(root: sigkey, group: bitstring, owner: verkey) =
+  new inbox_key: sigkey;
+  new inbox_kem: kemkey;
+  new bearer_secret: bitstring;
+  let t = ticket(group, spk(inbox_key), kem_pk(inbox_kem), bearer_secret) in
+  let digest = ticket_digest(t) in
+  event IssuedInvite(digest);
+  out(net, (spk(inbox_key), kem_pk(inbox_kem)));
+  (! out(link, t))
+  | (in(net, leak: bool); if leak then (event LeakedLink(digest); out(net, t)))
+  | (MailboxKey(inbox_key))
+  | (! AdminRequest(root, group, owner, inbox_key, inbox_kem, digest)).
+
+let Admin(root: sigkey) =
+  new group: bitstring;
+  out(net, group);
+  in(net, owner: verkey);
+  ! Invite(root, group, owner).
+
+(* Only someone who holds the link can make a request the admin accepts. *)
+query d: bitstring, requester: verkey, r: bitstring;
+  event(AcceptedRequest(d, requester, r)) ==>
+    event(SentRequest(requester, d, r)) || event(LeakedLink(d)).
+
+(* A request the admin accepts as an honest member's was made by that member,
+   for this link, and is accepted once. *)
+query d: bitstring, k: sigkey, r: bitstring;
+  inj-event(AcceptedRequest(d, spk(k), r)) && event(HonestRoot(k)) ==>
+    inj-event(SentRequest(spk(k), d, r)).
+
+(* A reply the joiner acts on, approval or decline, is the one the link's
+   admin sent for this request, and it acts on it once. *)
+query j: verkey, d: bitstring, r: bitstring, status: bitstring, request: bitstring;
+  inj-event(AppliedReply(j, d, r, status, request)) && event(IssuedInvite(d)) ==>
+    inj-event(AdminReplied(d, r, status, request)).
+
+(* The admin adds a member only through a request it approved. *)
+query d: bitstring, member: verkey, r: bitstring, request: bitstring;
+  event(AddedByLink(d, member, r)) ==> event(AdminReplied(d, r, approved, request)).
+
+(* An honest member the admin adds through a request sent join material for
+   that link and that request, and each material adds it once. *)
+query d: bitstring, k: sigkey, r: bitstring;
+  inj-event(AddedByLink(d, spk(k), r)) && event(HonestRoot(k)) ==>
+    inj-event(SentMaterial(spk(k), d, r)).
+
+(* A joiner joins only the group the link's admin added it to, with that
+   admin's Welcome, once. *)
+query j: verkey, d: bitstring, g: bitstring, s: key;
+  inj-event(JoinedByLink(j, d, g, s)) && event(IssuedInvite(d)) ==>
+    inj-event(AddedMember(d, j, g, s)).
+
+(* The sealed request, and with it who is asking, stays secret from everyone
+   but the inbox's holder, even when the link leaks. *)
+query j: verkey, d: bitstring, r: bitstring;
+  event(SentRequest(j, d, r)) && event(IssuedInvite(d)) && attacker(r) ==> false.
+
+(* Sanity: each honest run completes. ProVerif reports each as false. *)
+query d: bitstring, j: verkey, r: bitstring;
+  event(AcceptedRequest(d, j, r)).
+query j: verkey, d: bitstring, r: bitstring, request: bitstring;
+  event(AppliedReply(j, d, r, rejected, request)).
+query d: bitstring, j: verkey, r: bitstring;
+  event(AddedByLink(d, j, r)).
+query j: verkey, d: bitstring, g: bitstring, s: key;
+  event(JoinedByLink(j, d, g, s)).
+
+process
+  ! new root: sigkey;
+    event HonestRoot(root);
+    out(net, spk(root));
+    (
+      (! Admin(root))
+    | (! in(link, t: bitstring); Joiner(root, t))
+    | (! in(net, t: bitstring); Joiner(root, t))
+    )

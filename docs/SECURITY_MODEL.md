@@ -50,10 +50,12 @@ your device, and there is no central Pigeon service to register with.
 The protocol steps Pigeon adds on top of MLS have symbolic models in
 [`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md).
 The models cover first contact and card updates (§5.7), relay mailbox
-ownership (§6.1), Welcome drops (§5.8), and group relay capabilities across a
-replacement (§5.8). ProVerif proves their authentication, secrecy, and replay
-properties against an attacker who controls the network and every relay. For
-group capabilities, the attacker controls the network and a removed member.
+ownership (§6.1), Welcome drops and invite links (§5.8), group relay
+capabilities, registration, coordinator receipts, and recovery (§5.8),
+attachments (§5.9), edits and receipts (§5.10), and the identity move (§4).
+ProVerif proves their authentication, secrecy, and replay properties against
+an attacker who controls the network and, in most models, every relay. Some
+models also give the attacker a removed or dishonest member.
 The proofs assume ML-KEM-768 and ML-DSA-65 are secure. The models don't cover
 MLS, the primitives, or the Rust and Swift code. `scripts/verify-protocols.sh`
 runs them.
@@ -206,6 +208,13 @@ metadata but never plaintext.
     encapsulation key, and the new phone returns a 1,088-byte ciphertext. A
     65-byte P-256 hello from an older build is refused with a message to update
     both phones.
+  - Neither phone commits to its input before the other phone's code is
+    fixed. So an attacker in the middle can learn the new phone's code, then
+    try fresh encapsulations to the old phone until its code matches. That is
+    about 10^12 tries while the person waits. A hash commitment from the old
+    phone would leave one guess. This estimate comes from the
+    [identity move model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+    review. It was not measured.
   - AES-GCM frames, one key for each direction, carry the root seed, scoped
     signing seeds, the live core checkpoint, contacts, and group metadata over
     a nearby transport. Saved direct and group message history is left out.
@@ -630,6 +639,17 @@ coordinator binding.
   until the connection returns.
 - The result is an ordinary MLS epoch change. Stale, replayed, minority, or
   removed-member certificates fail closed.
+- Endorsing admins' devices sign a matching proposal on their own, with no
+  prompt and no check that the coordinator is really down. So one malicious
+  admin can move the group's ordering to a coordinator it runs. That
+  coordinator can delay, drop, or fork commits, but it can't read them.
+- **Known gap: a member can block a recovery.** The proposal names the
+  replacement coordination id, and every member reads it. Registration on a
+  relay is first come, so a plain member can register that id first. The
+  admins' registration is then refused, and the recovery stalls. The member
+  gains no access to the group. The
+  [group coordination model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+  finds this trace.
 
 Recovery restores the authority to coordinate. It doesn't restore a
 connection.
@@ -667,6 +687,18 @@ the MLS message
   never use a received file name as a path. The app seals received media under
   the vault key with `completeFileProtectionUntilFirstUserAuthentication` and
   surfaces a failed save. The notification extension never sees a pointer.
+
+**Known gap: the app names stored media by the first chunk locator.** The
+core opens a pointer only with every chunk in order. But the app saves a
+received attachment under the hex of its first locator and skips the download
+when that name is already stored. A dishonest group member can send a pointer
+that shares another member's first chunk and replaces the rest. If you open
+that one first, the app later shows those bytes as the other member's
+attachment. A 1:1 sender can do the same to its own earlier attachment, which
+skips the edit history. Single-chunk attachments, `pigeon-client`, and the
+terminal client are not affected. The
+[attachments model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+finds this trace.
 
 What an attacker gains: a relay, or anyone who can read its disk, learns each
 blob's padded size, its scope, its reader count, and when it was stored and

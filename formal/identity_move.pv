@@ -1,0 +1,317 @@
+(* Identity move: the old phone sends its root seed, scoped signing seeds,
+   and core checkpoint to a new phone over a nearby link, then retires
+   (SECURITY_MODEL.md section 4, the phone-to-phone move; ADR 0002 for
+   ML-KEM-768).
+
+   The old phone (the source) sends a fresh ML-KEM-768 encapsulation key. The
+   new phone (the destination) encapsulates to it. Both derive the channel keys
+   and a 12-digit code from the shared secret and the transcript. Each phone
+   shows its code, and the person holding both phones taps "Codes match" on
+   each only when the two codes are equal. No archive frame is sent or taken
+   before both taps.
+
+   Code: Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift (`accept`,
+   `complete`, `deriveKeys`, `seal`, `open`, `associatedData`),
+   IdentityMoveCoordinator.swift (`connected`, `receiveHello`, `confirmCode`,
+   `advanceAfterConfirmation`, `sendArchiveIfNeeded`, `receiveSecure`,
+   `receiveChunk`, `receiveArchiveEnd`, `receiveStaged`, `prepareRetirement`,
+   `receiveRetired`), IdentityMoveStage.swift (`stage`, `acceptRetirement`,
+   `activate`, `retirementMessage`, `isValidRetirement`),
+   IdentityMoveSourceJournal.swift (`prepare`, `receipt`, `finish`),
+   IdentityMoveArchive.swift, and Pigeon/Pigeon/Features/Home/IdentityMoveView.swift
+   (`codeContent`, the code the person compares).
+
+   The attacker controls the nearby link. MultipeerConnectivity's own
+   encryption is defense in depth only (MCSession has no security identity),
+   so the model leaves it out. The root key also answers relay mailbox
+   challenges, so the model gives the attacker that signing oracle too.
+
+   Each phone takes its peer's packets in the order an honest peer sends
+   them. The code dispatches on the packet kind (receiveSecure). Before both
+   taps, any kind but "confirmed" ends the move (`fail`). After both taps,
+   the channel takes only frames the peer sealed, in the peer's order. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+type kemkey.
+type kempub.
+type key.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* ML-KEM-768 as an IND-CCA KEM: only the decapsulation key opens a
+   ciphertext, and the shared secret is fresh per encapsulation. *)
+fun kem_pk(kemkey): kempub.
+fun kem_ct(kempub, bitstring): bitstring.
+fun kem_ss(kempub, bitstring): key.
+fun kem_decap(kemkey, bitstring): key
+  reduc forall dk: kemkey, r: bitstring; kem_decap(dk, kem_ct(kem_pk(dk), r)) = kem_ss(kem_pk(dk), r).
+
+(* IdentityMoveChannel.deriveKeys. The transcript is
+   "pigeon.identity-move.handshake.v2" || transfer id || encapsulation key ||
+   ciphertext. The master key is HKDF-SHA256 of the shared secret, salted with
+   SHA-256 of the transcript, under "pigeon.identity-move.master.v2". Each
+   direction's key is HKDF-SHA256 of the master key under
+   "pigeon.identity-move.source-to-destination.v2" or
+   "pigeon.identity-move.destination-to-source.v2". The code is HMAC-SHA256 of
+   "pigeon.identity-move.display-code.v2" || transcript under the master key,
+   cut to 12 digits. *)
+fun handshake_transcript(bitstring, kempub, bitstring): bitstring [data].
+fun master_key(key, bitstring): key.
+fun direction_key(key, bitstring): key.
+fun display_code(key, bitstring): bitstring.
+const source_to_destination: bitstring.
+const destination_to_source: bitstring.
+
+(* AES-256-GCM with associated data. The associated data is
+   "pigeon.identity-move.frame.v2" || transfer id || direction byte (1 from
+   the source, 2 from the destination) || 8-byte sequence
+   (IdentityMoveChannel.associatedData). *)
+fun aead(key, bitstring, bitstring): bitstring.
+reduc forall k: key, ad: bitstring, m: bitstring; aead_open(k, ad, aead(k, ad, m)) = m.
+fun frame_ad(bitstring, bitstring, nat): bitstring [data].
+const from_source: bitstring.
+const from_destination: bitstring.
+
+fun sha256(bitstring): bitstring.
+
+(* What the root key signs: the retirement receipt
+   (IdentityMoveStage.retirementMessage, "pigeon.identity-move.retired.v2" ||
+   transfer id || archive digest) and the mailbox challenge
+   (pigeon-core/src/identity/contact.rs mailbox_challenge_transcript,
+   "pigeon/mailbox-challenge/v1"). *)
+fun retirement_message(bitstring, bitstring): bitstring [data].
+fun mailbox_challenge_transcript(bitstring): bitstring [data].
+
+(* Packets (IdentityMoveCoordinator.Packet). The two hellos are sent in the
+   clear (kind byte 0). Every other packet travels inside a channel frame
+   (kind byte 1): version byte, sequence, and AES-GCM box. *)
+fun source_hello(bitstring, kempub): bitstring [data].
+fun destination_hello(bitstring, bitstring): bitstring [data].
+fun frame(nat, bitstring): bitstring [data].
+const confirmed_packet: bitstring.
+fun chunk_packet(bitstring): bitstring [data].
+fun end_packet(bitstring): bitstring [data].
+fun staged_packet(bitstring): bitstring [data].
+fun retired_packet(bitstring): bitstring [data].
+const done_packet: bitstring.
+
+(* The archive (IdentityMoveArchive), split into the two chunks
+   sendArchiveIfNeeded sends: the first carries the transfer id and the root
+   seed, the second the scoped seeds, the core checkpoint, and app state. *)
+fun archive_head(bitstring, sigkey): bitstring [data].
+
+(* IdentityMoveChannel.seal and open. open refuses a frame whose sequence is
+   not the next one it expects, then opens the box with associated data for
+   the peer's direction. *)
+letfun seal_frame(k: key, transfer: bitstring, direction: bitstring, sequence: nat, packet: bitstring) =
+  frame(sequence, aead(k, frame_ad(transfer, direction, sequence), packet)).
+letfun open_frame(k: key, transfer: bitstring, direction: bitstring, expected: nat, received: bitstring) =
+  let frame(sequence: nat, box: bitstring) = received in
+  if sequence = expected then
+  aead_open(k, frame_ad(transfer, direction, sequence), box).
+
+event HonestRoot(sigkey).
+event MovedState(bitstring).
+event DestinationAgreed(bitstring, bitstring, key).
+event SentArchive(bitstring, bitstring, verkey, bitstring, key).
+event Staged(bitstring, bitstring, verkey, bitstring).
+event SourceRetired(bitstring, bitstring, verkey).
+event Activated(bitstring, bitstring, verkey).
+event SourceFinished(bitstring, bitstring).
+event SealedFrame(bitstring, bitstring, nat, bitstring).
+event AcceptedFrame(bitstring, bitstring, nat, bitstring).
+
+(* The old phone. `move` names this move attempt, so the queries can say which
+   new phone the person paired it with. The transfer id is fresh: a source
+   whose journal holds a prepared move reuses that id to resume, which the
+   model leaves out. *)
+let Source(seed: sigkey, move: bitstring, source_screen: channel, source_tap: channel) =
+  new transfer: bitstring;
+  new decapsulation_key: kemkey;
+  let encapsulation_key = kem_pk(decapsulation_key) in
+  out(net, source_hello(transfer, encapsulation_key));
+  (* receiveHello: the reply must name this transfer. complete decapsulates. *)
+  in(net, destination_hello(=transfer, ciphertext: bitstring));
+  let transcript = handshake_transcript(transfer, encapsulation_key, ciphertext) in
+  let master = master_key(kem_decap(decapsulation_key, ciphertext), transcript) in
+  let send_key = direction_key(master, source_to_destination) in
+  let receive_key = direction_key(master, destination_to_source) in
+  (* phase = .compareCode: the screen shows the code while the phone waits
+     for the tap, so the output runs beside the rest. *)
+  let code = display_code(master, transcript) in
+  out(source_screen, code) | (
+  (* confirmCode: the person tapped "Codes match" under this code. *)
+  in(source_tap, =code);
+  event SealedFrame(move, from_source, 0, confirmed_packet);
+  out(net, seal_frame(send_key, transfer, from_source, 0, confirmed_packet));
+  (* receiveSecure "confirmed": peerConfirmed. advanceAfterConfirmation then
+     starts sendArchiveIfNeeded. *)
+  in(net, frame0: bitstring);
+  let packet0 = open_frame(receive_key, transfer, from_destination, 0, frame0) in
+  event AcceptedFrame(move, from_destination, 0, packet0);
+  if packet0 = confirmed_packet then
+  (* prepareIdentityMoveArchive freezes the session and exports the state. *)
+  new state: bitstring;
+  event MovedState(state);
+  let head = archive_head(transfer, seed) in
+  let digest = sha256((head, state)) in
+  event SentArchive(move, transfer, spk(seed), (head, state), master);
+  event SealedFrame(move, from_source, 1, chunk_packet(head));
+  out(net, seal_frame(send_key, transfer, from_source, 1, chunk_packet(head)));
+  event SealedFrame(move, from_source, 2, chunk_packet(state));
+  out(net, seal_frame(send_key, transfer, from_source, 2, chunk_packet(state)));
+  event SealedFrame(move, from_source, 3, end_packet(digest));
+  out(net, seal_frame(send_key, transfer, from_source, 3, end_packet(digest)));
+  (* receiveStaged and prepareRetirement: the staged digest must be the one
+     sent. journal.prepare signs the receipt before the retirement. *)
+  in(net, frame1: bitstring);
+  let packet1 = open_frame(receive_key, transfer, from_destination, 1, frame1) in
+  event AcceptedFrame(move, from_destination, 1, packet1);
+  let staged_packet(staged_digest: bitstring) = packet1 in
+  if staged_digest = digest then
+  let receipt = sign(seed, retirement_message(transfer, digest)) in
+  (* action.retireSource runs Clean Slate. journal.receipt returns the receipt
+     only once the current identity is no longer the old root. *)
+  event SourceRetired(move, transfer, spk(seed));
+  event SealedFrame(move, from_source, 4, retired_packet(receipt));
+  out(net, seal_frame(send_key, transfer, from_source, 4, retired_packet(receipt)));
+  (* receiveSecure "done": journal.finish. *)
+  in(net, frame2: bitstring);
+  let packet2 = open_frame(receive_key, transfer, from_destination, 2, frame2) in
+  event AcceptedFrame(move, from_destination, 2, packet2);
+  if packet2 = done_packet then
+  event SourceFinished(move, transfer)).
+
+(* The new phone. It takes any transfer id from the hello (a pending stage
+   for another id is refused, which the model leaves out). *)
+let Destination(move: bitstring, destination_screen: channel, destination_tap: channel) =
+  in(net, source_hello(transfer: bitstring, encapsulation_key: kempub));
+  (* accept: encapsulate to the source's key, derive the keys and the code. *)
+  new randomness: bitstring;
+  let ciphertext = kem_ct(encapsulation_key, randomness) in
+  let transcript = handshake_transcript(transfer, encapsulation_key, ciphertext) in
+  let master = master_key(kem_ss(encapsulation_key, randomness), transcript) in
+  let send_key = direction_key(master, destination_to_source) in
+  let receive_key = direction_key(master, source_to_destination) in
+  event DestinationAgreed(move, transfer, master);
+  out(net, destination_hello(transfer, ciphertext));
+  let code = display_code(master, transcript) in
+  out(destination_screen, code) | (
+  (* confirmCode: the person tapped "Codes match" under this code.
+     receiveChunk, receiveArchiveEnd, and receiveRetired require it. *)
+  in(destination_tap, =code);
+  event SealedFrame(move, from_destination, 0, confirmed_packet);
+  out(net, seal_frame(send_key, transfer, from_destination, 0, confirmed_packet));
+  in(net, frame0: bitstring);
+  let packet0 = open_frame(receive_key, transfer, from_source, 0, frame0) in
+  event AcceptedFrame(move, from_source, 0, packet0);
+  if packet0 = confirmed_packet then
+  (* receiveChunk: append each chunk. *)
+  in(net, frame1: bitstring);
+  let packet1 = open_frame(receive_key, transfer, from_source, 1, frame1) in
+  event AcceptedFrame(move, from_source, 1, packet1);
+  let chunk_packet(first_chunk: bitstring) = packet1 in
+  in(net, frame2: bitstring);
+  let packet2 = open_frame(receive_key, transfer, from_source, 2, frame2) in
+  event AcceptedFrame(move, from_source, 2, packet2);
+  let chunk_packet(second_chunk: bitstring) = packet2 in
+  (* receiveArchiveEnd: the digest must match the received bytes, and the
+     archive must name this transfer. Then stage.stage. *)
+  in(net, frame3: bitstring);
+  let packet3 = open_frame(receive_key, transfer, from_source, 3, frame3) in
+  event AcceptedFrame(move, from_source, 3, packet3);
+  let end_packet(digest: bitstring) = packet3 in
+  if digest = sha256((first_chunk, second_chunk)) then
+  let archive_head(archive_transfer: bitstring, seed: sigkey) = first_chunk in
+  if archive_transfer = transfer then
+  event Staged(move, transfer, spk(seed), (first_chunk, second_chunk));
+  event SealedFrame(move, from_destination, 1, staged_packet(digest));
+  out(net, seal_frame(send_key, transfer, from_destination, 1, staged_packet(digest)));
+  (* receiveRetired: acceptRetirement checks the receipt against the staged
+     root key, transfer id, and digest. Then stage.activate. *)
+  in(net, frame4: bitstring);
+  let packet4 = open_frame(receive_key, transfer, from_source, 4, frame4) in
+  event AcceptedFrame(move, from_source, 4, packet4);
+  let retired_packet(receipt: bitstring) = packet4 in
+  if checksign(receipt, spk(seed), retirement_message(transfer, digest)) then
+  event Activated(move, transfer, spk(seed));
+  event SealedFrame(move, from_destination, 2, done_packet);
+  out(net, seal_frame(send_key, transfer, from_destination, 2, done_packet))).
+
+(* The person holding both phones reads both screens (IdentityMoveView
+   codeContent) and taps "Codes match" on each only when the codes are equal.
+   The screens and taps are private to the two phones in the person's hands.
+   A tap answers the code on that screen, so each tap carries that code. *)
+let Person(source_screen: channel, destination_screen: channel, source_tap: channel, destination_tap: channel) =
+  in(source_screen, source_code: bitstring);
+  in(destination_screen, destination_code: bitstring);
+  if source_code = destination_code then
+  (out(source_tap, source_code) | out(destination_tap, destination_code)).
+
+(* The root key answers any relay's mailbox challenge, before and after the
+   move. *)
+let MailboxOwner(seed: sigkey) =
+  in(net, nonce: bitstring);
+  out(net, sign(seed, mailbox_challenge_transcript(nonce))).
+
+(* Secrecy: the attacker never learns the root seed, or the scoped seeds and
+   core checkpoint that travel with it. *)
+query seed: sigkey;
+  event(HonestRoot(seed)) && attacker(seed) ==> false.
+query state: bitstring;
+  event(MovedState(state)) && attacker(state) ==> false.
+
+(* The new phone stages only the archive the old phone in the person's hands
+   sent in this move, and stages each archive once. *)
+query move: bitstring, transfer: bitstring, root: verkey, archive: bitstring, master: key;
+  inj-event(Staged(move, transfer, root, archive)) ==>
+    inj-event(SentArchive(move, transfer, root, archive, master)).
+
+(* The old phone sends the archive only under keys that the new phone in the
+   person's hands derived in this move. *)
+query move: bitstring, transfer: bitstring, root: verkey, archive: bitstring, master: key;
+  event(SentArchive(move, transfer, root, archive, master)) ==>
+    event(DestinationAgreed(move, transfer, master)).
+
+(* The new phone activates an identity only after the old phone that held it
+   retired it in this move. *)
+query move: bitstring, transfer: bitstring, root: verkey;
+  inj-event(Activated(move, transfer, root)) ==> inj-event(SourceRetired(move, transfer, root)).
+
+(* Each frame a phone takes at position n is the frame its peer in this move
+   sealed toward it at position n. *)
+query move: bitstring, direction: bitstring, position: nat, packet: bitstring;
+  event(AcceptedFrame(move, direction, position, packet)) ==>
+    event(SealedFrame(move, direction, position, packet)).
+
+(* Sanity: a move completes on both phones. ProVerif reports each as false. *)
+query move: bitstring, transfer: bitstring, root: verkey;
+  event(Activated(move, transfer, root)).
+query move: bitstring, transfer: bitstring;
+  event(SourceFinished(move, transfer)).
+
+process
+  ! new seed: sigkey;
+    event HonestRoot(seed);
+    out(net, spk(seed));
+    (
+      (! new move: bitstring;
+         new source_screen: channel;
+         new destination_screen: channel;
+         new source_tap: channel;
+         new destination_tap: channel;
+         (
+           Source(seed, move, source_screen, source_tap)
+         | Destination(move, destination_screen, destination_tap)
+         | Person(source_screen, destination_screen, source_tap, destination_tap)
+         ))
+    | (! MailboxOwner(seed))
+    )
