@@ -10,8 +10,7 @@ use super::*;
 const ME: [u8; 32] = [0xAA; 32];
 
 fn frame(kind: EnvelopeType, recipient: [u8; 32], packet_id: Vec<u8>) -> (Vec<u8>, Vec<u8>) {
-    let envelope =
-        SessionEnvelope::new(kind, vec![0xBB; 32], recipient.to_vec(), vec![1, 2, 3]).encode();
+    let envelope = SessionEnvelope::anonymous(kind, recipient.to_vec(), vec![1, 2, 3]).encode();
     let packet = MeshPacket::new(packet_id, 1, envelope.clone()).encode();
     (packet, envelope)
 }

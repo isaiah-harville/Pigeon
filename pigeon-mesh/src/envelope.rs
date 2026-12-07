@@ -1,14 +1,18 @@
-//! Identity-addressed envelope carried inside a mesh packet's payload.
+//! Addressed envelope carried inside a mesh packet's payload.
 //!
 //! The mesh itself is broadcast/flood: a packet reaches many devices. This
-//! envelope says who a message is from and for, and what kind of payload it
-//! carries, so the right device routes it to the right session. It carries
-//! opaque bytes; it performs no cryptography.
+//! envelope says who a message is for and what kind of payload it carries, so
+//! the right device routes it to the right session. It carries opaque bytes;
+//! it performs no cryptography.
 
 /// Protocol version byte at the head of every envelope.
 pub const VERSION: u8 = 1;
-/// Length of a sender/recipient identity key, in bytes.
+/// Length of the sender and recipient fields, in bytes.
 pub const ID_SIZE: usize = 32;
+/// The sender field every client writes. A relay or a nearby device sees the
+/// header in the clear, so naming the sender there would tell it who wrote to
+/// whom. The field stays in the header so older clients still decode it.
+pub const ANONYMOUS_SENDER: [u8; ID_SIZE] = [0; ID_SIZE];
 /// Fixed header size: `version(1) ‖ type(1) ‖ sender(32) ‖ recipient(32)`.
 pub const HEADER_SIZE: usize = 66;
 
@@ -55,8 +59,10 @@ impl EnvelopeType {
     }
 }
 
-/// An identity-addressed envelope. `sender`/`recipient` are 32-byte identity
-/// public keys; `payload` is opaque ciphertext.
+/// An addressed envelope. `recipient` is the 32-byte mailbox address (or, for
+/// [`EnvelopeType::GroupMls`], group id) it is routed to; `payload` is opaque
+/// ciphertext. `sender` is [`ANONYMOUS_SENDER`] on everything a client sends
+/// ([`SessionEnvelope::anonymous`]); no receiver reads it.
 ///
 /// Wire layout (66-byte header): `version(1) ‖ type(1) ‖ sender(32) ‖
 /// recipient(32) ‖ payload`.
@@ -76,6 +82,11 @@ impl SessionEnvelope {
             recipient,
             payload,
         }
+    }
+
+    /// An envelope with the [`ANONYMOUS_SENDER`], the only kind a client sends.
+    pub fn anonymous(kind: EnvelopeType, recipient: Vec<u8>, payload: Vec<u8>) -> Self {
+        Self::new(kind, ANONYMOUS_SENDER.to_vec(), recipient, payload)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -119,6 +130,17 @@ mod tests {
             assert_eq!(encoded[1], wire_byte);
             assert_eq!(SessionEnvelope::decode(&encoded).unwrap(), env);
         }
+    }
+
+    #[test]
+    fn an_anonymous_envelope_writes_zeros_where_the_sender_was() {
+        let env = SessionEnvelope::anonymous(EnvelopeType::Pairwise, id(0x42), b"c".to_vec());
+        let encoded = env.encode();
+
+        assert_eq!(encoded.len(), HEADER_SIZE + 1);
+        assert_eq!(encoded[2..2 + ID_SIZE], [0; ID_SIZE]);
+        assert_eq!(encoded[2 + ID_SIZE..HEADER_SIZE], id(0x42)[..]);
+        assert_eq!(SessionEnvelope::decode(&encoded).unwrap(), env);
     }
 
     #[test]

@@ -153,3 +153,16 @@ fn group_and_malformed_items_are_left_out_and_order_is_kept() {
         [routed("b", &[FIRST]), routed("a", &[FIRST])]
     );
 }
+
+#[test]
+fn the_relay_request_id_is_a_digest_of_what_the_relay_stores() {
+    let id = relay_request_id(&MAILBOX, &[1, 2, 3]);
+
+    assert_eq!(
+        id,
+        "3b490c5cc14023041cfe6b23ecb4e1204d2d2805a2d317fb0b4dc01a521bd479"
+    );
+    assert_eq!(id, relay_request_id(&MAILBOX, &[1, 2, 3]));
+    assert_ne!(id, relay_request_id(&MAILBOX, &[1, 2, 4]));
+    assert_ne!(id, relay_request_id(&[8; 32], &[1, 2, 3]));
+}

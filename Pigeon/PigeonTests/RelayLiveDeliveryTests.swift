@@ -42,7 +42,7 @@ final class RelayLiveDeliveryTests: XCTestCase {
   }
 
   func testAPairwiseLiveItemWithNoOpenRelayIsAcknowledgedUnsent() {
-    let transport = PairwiseRelayTransport(sender: Data(repeating: 1, count: 32))
+    let transport = PairwiseRelayTransport()
     defer { transport.disconnect() }
     var delivered: [String] = []
     transport.onEffectDelivered = {
@@ -55,35 +55,20 @@ final class RelayLiveDeliveryTests: XCTestCase {
     XCTAssertEqual(delivered, ["typing"])
   }
 
-  func testAPairwiseLiveItemRidesAnotherOpenConnectionToItsRelayOnce() throws {
-    let transport = PairwiseRelayTransport(sender: Data(repeating: 1, count: 32))
+  func testAPairwiseLiveItemKeepsAConnectionOfItsOwnOpenToItsRelayForTheNext() {
+    let transport = PairwiseRelayTransport()
     defer { transport.disconnect() }
-    var published: [(URL, [String: Any])] = []
-    transport.publishLiveElsewhere = {
-      published.append(($0, $1))
-      return true
-    }
-    var delivered: [String] = []
-    transport.onEffectDelivered = {
-      delivered.append($0)
-      return false
-    }
-    let pending = snapshot([item("typing", .live)])
+    transport.onEffectDelivered = { _ in true }
 
-    transport.reconfigure(snapshot: pending)
-    transport.reconfigure(snapshot: pending)
+    transport.reconfigure(snapshot: snapshot([item("typing", .live)]))
+    XCTAssertEqual(transport.openRelays, [relay])
+    transport.reconfigure(snapshot: snapshot([]))
 
-    XCTAssertEqual(published.map(\.0), [relay])
-    let frame = try XCTUnwrap(published.first?.1)
-    XCTAssertEqual(frame["type"] as? String, "publish")
-    XCTAssertEqual(frame["delivery"] as? String, "live")
-    XCTAssertEqual(frame["recipient"] as? String, mailbox.hexEncoded)
-    XCTAssertEqual(frame["request_id"] as? String, "typing")
-    XCTAssertEqual(delivered, ["typing", "typing"])
+    XCTAssertEqual(transport.openRelays, [relay], "it stays open for the next typing signal")
   }
 
   func testAPairwiseLiveItemTheCoreDidNotTakeIsAcknowledgedOnTheNextSnapshot() {
-    let transport = PairwiseRelayTransport(sender: Data(repeating: 1, count: 32))
+    let transport = PairwiseRelayTransport()
     defer { transport.disconnect() }
     var accepts = false
     var attempts: [String] = []
