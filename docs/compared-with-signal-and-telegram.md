@@ -21,7 +21,7 @@ Pigeon is safer today.
 | Post-quantum key exchange | ML-KEM-768 only | X25519 and ML-KEM together | No |
 | Post-quantum signatures | ML-DSA-65 | No. Identity keys are Curve25519 | No |
 | Server source code | Open (AGPL-3.0) | Open (AGPL-3.0) | Closed |
-| Hides the sender from the server | Not yet | Yes (sealed sender) | No |
+| Hides the sender from the server | 1:1 chats, after first contact (sealed sender) | Yes (sealed sender) | No |
 | Several devices on one account | No. You move the identity | Yes. Linked devices | Yes. Cloud sync |
 | Independent audit | Not yet | Yes | Not of the server |
 
@@ -144,11 +144,14 @@ cloud chats.
   security team. Pigeon has none of these yet. The
   [security review](SECURITY_REVIEW.md) lists what must happen before an
   audit.
-- **Metadata.** Signal's sealed sender hides who sent a message from Signal's
-  servers, and its contact discovery and group system hide your contacts and
-  groups. A Pigeon relay sees IP addresses, timing, message sizes, and which
-  mailbox address receives each message. Sealed-sender addressing, padding,
-  and Tor routing are planned, not built.
+- **Metadata.** Both seal 1:1 messages, so the server doesn't see who sent
+  one. A Pigeon relay still sees the first contact between two people, and
+  the group relay sees which member posts in a group. Signal's contact
+  discovery and group system hide your contacts and groups. A Pigeon relay
+  sees IP addresses, timing, message sizes, and which mailbox address
+  receives each message
+  ([ADR 0016](adr/0016-one-to-one-messages-are-sealed-to-the-recipient.md)).
+  Padding and Tor routing are planned, not built.
 - **Recovery after a compromise.** Signal's ratchet heals after each round
   trip. If someone copies Signal's session state from your phone, they lose
   access once you and your contact exchange new messages. A Pigeon 1:1 chat
