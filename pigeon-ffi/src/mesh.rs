@@ -90,7 +90,8 @@ pub enum EnvelopeType {
     GroupMls = 8,
 }
 
-/// An identity-addressed envelope routed inside a packet payload.
+/// An addressed envelope routed inside a packet payload. Clients send it with
+/// an all-zero `sender`.
 #[uniffi::remote(Record)]
 pub struct SessionEnvelope {
     pub kind: EnvelopeType,
