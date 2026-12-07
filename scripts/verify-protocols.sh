@@ -32,7 +32,7 @@ for arg in "$@"; do
   esac
 done
 if [[ ${#models[@]} -eq 0 ]]; then
-  models=(first_contact mailbox_ownership welcome_drop group_capability)
+  models=(first_contact mailbox_ownership welcome_drop group_capability invite_link identity_move attachments message_changes group_coordination)
 fi
 for model in "${models[@]}"; do
   if [[ ! -f "formal/$model.pv" ]]; then

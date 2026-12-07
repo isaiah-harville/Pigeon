@@ -123,13 +123,13 @@ These items are new or unusual, and none has had outside review.
    never read an Ed25519 seed as an ML-DSA-65 seed. The phone-to-phone move
    runs an ML-KEM-768 handshake with HKDF-SHA256 and AES-GCM frames.
 
-Items 5 and 6, card updates, relay mailbox ownership, and group relay
-capabilities across a replacement have ProVerif models in
+Items 5, 6, and 7, card updates, relay mailbox ownership, invite links, group
+relay capabilities, registration, coordinator receipts, recovery,
+attachments, and edits and receipts have ProVerif models in
 [`formal/`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md).
 Check that each model matches the code it names. Check that its assumptions
-hold: ideal primitives, an abstracted MLS, and the issue-time rule written as a
-restriction. The models leave out compromise, privacy, invite mailboxes,
-identity move, and group policy.
+hold: ideal primitives, an abstracted MLS, and the restrictions each model
+states. The models leave out compromise, privacy, and group policy.
 
 ### Should address
 

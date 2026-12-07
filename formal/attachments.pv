@@ -1,0 +1,300 @@
+(* Encrypted attachments stored as blobs on a relay (ADR 0011,
+   docs/design/attachments.md, SECURITY_MODEL.md section 5.9).
+
+   The sender draws a fresh key per attachment, seals each chunk with
+   AES-256-GCM (nonce = chunk index, associated data
+   "pigeon/attachment-chunk/v1" || index || count), and stores each sealed
+   chunk as a blob named SHA-256("pigeon/attachment-blob/v1" || blob). The
+   pointer, with the locators in order and the key, rides in the MLS message.
+   A group blob put is signed by the uploader's group capability key over
+   "pigeon/blob-put/v1" || coordination id || capability id || locator ||
+   readers. The app keeps received media sealed under the vault key in
+   segments bound by "pigeon/media-segment/v1" || id || index || count || size.
+
+   Code: pigeon-core/src/attachment/chunk.rs (`AttachmentSealer::new`,
+   `seal`, `AttachmentOpener::open`, `nonce`, `associated_data`),
+   pigeon-core/src/attachment/mod.rs (`blob_locator`, `blob_put_transcript`),
+   pigeon-core/src/client/transaction/relay_signing.rs
+   (`sign_group_blob_put`), pigeon-client/src/attachment/transfer.rs
+   (`upload`, `fetch`), pigeon-relay/src/blob/mod.rs (`Blob::verify`),
+   pigeon-relay/src/blob/connection.rs (`store`, `authorize`, `get`),
+   pigeon-relay/src/group/protocol.rs (`verify_blob_put`),
+   pigeon-relay/src/group/store/delivery.rs (`resolve_capability`,
+   `can_append`), Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift
+   (`fetchAttachment`), Pigeon/Pigeon/Core/Media/MessageAttachment.swift
+   (`id(of:)`), Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift
+   (`download`), and Pigeon/Pigeon/Core/Storage/MediaStore.swift (`save`,
+   `segment`, `header`, `readSegment`, `associatedData`).
+
+   The attacker is the network and every relay a reader fetches from. In some
+   groups it is also a member, so it holds the attachment key of every
+   pointer sent there and a current capability key. It always holds the key
+   of a capability that a replacement removed. The MLS message that carries a
+   pointer is a table only honest senders write: MLS encrypts it and
+   authenticates its sender (first_contact.pv for a 1:1 chat, the MLS
+   analyses in README.md for a group). A 1:1 chat is a closed group of two
+   whose puts carry no signature; the attacker learns the same blobs either
+   way.
+
+   Every attachment has two chunks. Size, padding, and the length checks are
+   left out: each chunk plaintext stands for its padded bytes. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+type key.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* AES-256-GCM: key, nonce, associated data, plaintext. *)
+fun gcm(key, nat, bitstring, bitstring): bitstring.
+fun gcm_open(key, nat, bitstring, bitstring): bitstring
+  reduc forall k: key, n: nat, a: bitstring, m: bitstring; gcm_open(k, n, a, gcm(k, n, a, m)) = m.
+
+(* chunk.rs associated_data: "pigeon/attachment-chunk/v1" || u32be(index) ||
+   u32be(count). mod.rs blob_locator: SHA-256("pigeon/attachment-blob/v1" ||
+   blob). mod.rs blob_put_transcript: "pigeon/blob-put/v1" || coordination
+   id || capability id || locator || u32be(readers). group/protocol.rs
+   challenge_transcript: "pigeon.relay.group.challenge.v2" || coordination
+   id || capability id || nonce. MediaStore.swift associatedData:
+   "pigeon/media-segment/v1" || id || index || count || size. *)
+fun chunk_aad(nat, nat): bitstring [data].
+fun blob_locator(bitstring): bitstring.
+fun blob_put_transcript(bitstring, bitstring, bitstring, bitstring): bitstring [data].
+fun group_challenge_transcript(bitstring, bitstring, bitstring): bitstring [data].
+fun media_ad(bitstring, nat, bitstring, bitstring): bitstring [data].
+(* MediaStore.segmentCount. *)
+fun segment_count(bitstring): bitstring.
+
+(* The all-zero key AttachmentSealer::new starts from before getrandom fills
+   it, for the attachment-key-not-random variant. *)
+const zero_key: key.
+(* The sender a reader's app records for a message from the dishonest
+   member. *)
+const dishonest_sender: verkey.
+(* An attachment id the attacker cannot name, for the media-ad-drops-id
+   variant. *)
+const no_id: bitstring.
+
+(* The pointer the MLS message carries: (group, sender, locators, key). *)
+table mls(bitstring, verkey, bitstring, bitstring, key).
+(* The relay's capability store. resolve_capability finds current and
+   replaced capabilities; can_append only current ones. *)
+table capabilities(bitstring, bitstring, verkey).
+table current(bitstring, bitstring, verkey).
+table blobs(bitstring, bitstring).
+(* The app's media store, by device and attachment id. *)
+table media(bitstring, bitstring, bitstring, bitstring).
+
+event ClosedGroup(bitstring).
+event HonestKey(verkey).
+event Current(bitstring, bitstring, verkey).
+event Sealed(bitstring, verkey, bitstring, bitstring, key, bitstring, bitstring).
+event Opened(bitstring, bitstring, verkey, bitstring, bitstring, key, bitstring, bitstring).
+event Showed(bitstring, bitstring, verkey, bitstring, bitstring, key, bitstring, bitstring).
+event SignedPut(bitstring, bitstring, verkey, bitstring, bitstring).
+event StoredGroupBlob(bitstring, bitstring, verkey, bitstring, bitstring).
+event Served(bitstring, bitstring).
+event SavedSegment(bitstring, bitstring, nat, bitstring, bitstring, bitstring).
+event ReadSegment(bitstring, bitstring, nat, bitstring, bitstring, bitstring).
+
+(* chunk.rs AttachmentOpener::open: the blob must hash to the locator the
+   pointer lists at this index, then open under the key, nonce(index), and
+   associated_data(index, count). *)
+letfun open_chunk(k: key, index: nat, expected: bitstring, blob: bitstring) =
+  if blob_locator(blob) = expected then
+  gcm_open(k, index, chunk_aad(index, 2), blob).
+
+(* pigeon-relay/src/blob/mod.rs Blob::verify. *)
+letfun blob_matches(locator: bitstring, blob: bitstring) =
+  blob_locator(blob) = locator.
+
+(* MediaStore.swift associatedData. *)
+letfun media_associated_data(id: bitstring, index: nat, count: bitstring, size: bitstring) =
+  media_ad(id, index, count, size).
+
+(* One chunk's group put: transfer.rs store_on asks the core to sign it
+   (relay_signing.rs sign_group_blob_put) and sends it with the blob. *)
+let PutGroup(group: bitstring, cap: sigkey, cap_id: bitstring, readers: bitstring, blob: bitstring) =
+  let locator = blob_locator(blob) in
+  event SignedPut(group, cap_id, spk(cap), locator, readers);
+  out(net, (locator, group, cap_id, readers,
+    sign(cap, blob_put_transcript(group, cap_id, locator, readers)), blob)).
+
+(* The sender: AttachmentSealer::new draws the key, seal makes each blob,
+   upload stores every chunk, and only then the message goes out. *)
+let Sender(group: bitstring, cap: sigkey, cap_id: bitstring, closed: bool) =
+  new k: key;
+  new m0: bitstring;
+  new m1: bitstring;
+  in(net, readers: bitstring);
+  let b0 = gcm(k, 0, chunk_aad(0, 2), m0) in
+  let b1 = gcm(k, 1, chunk_aad(1, 2), m1) in
+  let l0 = blob_locator(b0) in
+  let l1 = blob_locator(b1) in
+  event Sealed(group, spk(cap), l0, l1, k, m0, m1);
+  PutGroup(group, cap, cap_id, readers, b0) | PutGroup(group, cap, cap_id, readers, b1) | (
+    insert mls(group, spk(cap), l0, l1, k);
+    if closed = false then out(net, (l0, l1, k))
+  ).
+
+(* The capability key also answers the group relay's challenge. *)
+let Challenged(group: bitstring, cap: sigkey) =
+  in(net, (id: bitstring, nonce: bitstring));
+  out(net, sign(cap, group_challenge_transcript(group, id, nonce))).
+
+(* A reader's app. MessageAttachment.id(of:) names received media by its
+   first locator. fetchAttachment marks it stored, with no fetch, when the
+   media store already holds that id; otherwise AttachmentTransfer.download
+   fetches each locator in order (transfer.rs fetch in pigeon-client), opens
+   every chunk, and saves the whole attachment only when all opened. *)
+let Show(device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring, k: key) =
+  get media(=device, =l0, m0, m1) in
+    event Showed(device, group, sender, l0, l1, k, m0, m1)
+  else
+    in(net, (b0: bitstring, b1: bitstring));
+    let m0 = open_chunk(k, 0, l0, b0) in
+    let m1 = open_chunk(k, 1, l1, b1) in
+    event Opened(device, group, sender, l0, l1, k, m0, m1);
+    insert media(device, l0, m0, m1);
+    event Showed(device, group, sender, l0, l1, k, m0, m1).
+
+let Reader(group: bitstring, closed: bool) =
+  new device: bitstring;
+  (! get mls(=group, sender, l0, l1, k) in Show(device, group, sender, l0, l1, k))
+| (if closed = false then
+    ! in(net, (l0: bitstring, l1: bitstring, k: key));
+    Show(device, group, dishonest_sender, l0, l1, k)).
+
+(* An honest relay. connection.rs store: put_mailbox needs no
+   authentication; put_group runs authorize (resolve_capability,
+   verify_blob_put, then can_append), then Blob::verify. get serves by
+   locator alone. *)
+let Relay() =
+  (! in(net, (locator: bitstring, recipient: bitstring, blob: bitstring));
+     if blob_matches(locator, blob) then
+     insert blobs(locator, blob))
+| (! in(net, (locator: bitstring, group: bitstring, id: bitstring, readers: bitstring,
+       signature: bitstring, blob: bitstring));
+     get capabilities(=group, =id, key) in
+     if checksign(signature, key, blob_put_transcript(group, id, locator, readers)) then
+     get current(=group, =id, =key) in
+     if blob_matches(locator, blob) then
+     event StoredGroupBlob(group, id, key, locator, readers);
+     insert blobs(locator, blob))
+| (! in(net, locator: bitstring);
+     get blobs(=locator, blob) in
+     event Served(locator, blob);
+     out(net, blob)).
+
+(* MediaStore.swift on one device. save seals each segment under the vault
+   key; segment reads the header, checks count = segmentCount(size), and
+   opens the segment with associatedData. The attacker can read and rewrite
+   the files but not the vault key. CryptoKit's random nonce rides in the
+   box, so the model's nonce is constant. *)
+let MediaStore() =
+  new vault: key;
+  new device: bitstring;
+  (! in(net, (id: bitstring, size: bitstring));
+     new s0: bitstring;
+     new s1: bitstring;
+     let count = segment_count(size) in
+     event SavedSegment(device, id, 0, count, size, s0);
+     event SavedSegment(device, id, 1, count, size, s1);
+     out(net, ((count, size),
+       gcm(vault, 0, media_associated_data(id, 0, count, size), s0),
+       gcm(vault, 0, media_associated_data(id, 1, count, size), s1))))
+| (! in(net, (id: bitstring, index: nat, (count: bitstring, size: bitstring), box: bitstring));
+     if count = segment_count(size) then
+     let segment = gcm_open(vault, 0, media_associated_data(id, index, count, size), box) in
+     event ReadSegment(device, id, index, count, size, segment)).
+
+(* A reader opens an attachment only as the honest sender sealed it: every
+   chunk, in order, from that pointer. This holds even when the attacker is a
+   group member who holds the key. *)
+query device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring,
+    k: key, m0: bitstring, m1: bitstring;
+  event(Opened(device, group, sender, l0, l1, k, m0, m1)) && sender <> dishonest_sender ==>
+    event(Sealed(group, sender, l0, l1, k, m0, m1)).
+
+(* Known gap: the app names received media by its first locator only, so a
+   member who holds the key can make another member's attachment show bytes
+   it chose. ProVerif is expected to find it. *)
+query device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring,
+    k: key, m0: bitstring, m1: bitstring;
+  event(Showed(device, group, sender, l0, l1, k, m0, m1)) && sender <> dishonest_sender ==>
+    event(Sealed(group, sender, l0, l1, k, m0, m1)).
+
+(* Secrecy: in a group with no dishonest member, the relay learns neither
+   the plaintext nor the key. *)
+query group: bitstring, sender: verkey, l0: bitstring, l1: bitstring, k: key,
+    m0: bitstring, m1: bitstring;
+  event(Sealed(group, sender, l0, l1, k, m0, m1)) && event(ClosedGroup(group)) && attacker(m0) ==> false.
+
+(* An honest relay stores a group blob only under a signature by the named
+   capability's key over that group, capability id, locator, and readers. *)
+query group: bitstring, id: bitstring, cap: sigkey, locator: bitstring, readers: bitstring;
+  event(HonestKey(spk(cap))) && event(StoredGroupBlob(group, id, spk(cap), locator, readers)) ==>
+    event(SignedPut(group, id, spk(cap), locator, readers)).
+
+(* Only a capability in the current set stores a group blob. *)
+query group: bitstring, id: bitstring, key: verkey, locator: bitstring, readers: bitstring;
+  event(StoredGroupBlob(group, id, key, locator, readers)) ==> event(Current(group, id, key)).
+
+(* An honest relay serves under a locator only the bytes it names. *)
+query locator: bitstring, blob: bitstring;
+  event(Served(locator, blob)) ==> locator = blob_locator(blob).
+
+(* The media store opens a segment only as it saved it: same attachment id,
+   index, count, and size. *)
+query device: bitstring, id: bitstring, index: nat, count: bitstring, size: bitstring, segment: bitstring;
+  event(ReadSegment(device, id, index, count, size, segment)) ==>
+    event(SavedSegment(device, id, index, count, size, segment)).
+
+(* Sanity: each honest run completes. ProVerif reports each as false, with
+   the trace that reaches it. *)
+query device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring,
+    k: key, m0: bitstring, m1: bitstring;
+  event(Opened(device, group, sender, l0, l1, k, m0, m1)) && event(ClosedGroup(group)) ==> false.
+query group: bitstring, id: bitstring, cap: sigkey, locator: bitstring, readers: bitstring;
+  event(HonestKey(spk(cap))) && event(StoredGroupBlob(group, id, spk(cap), locator, readers)) ==> false.
+query locator: bitstring, blob: bitstring;
+  event(Served(locator, blob)).
+query device: bitstring, id: bitstring, index: nat, count: bitstring, size: bitstring, segment: bitstring;
+  event(ReadSegment(device, id, index, count, size, segment)).
+
+(* Each group has one honest sender with a current capability and a member
+   that a replacement removed, whose key the attacker holds. A group that is
+   not closed also has a dishonest current member. *)
+process
+  Relay()
+| (! MediaStore())
+| (! in(net, closed: bool);
+     new group: bitstring;
+     new cap: sigkey;
+     new cap_id: bitstring;
+     new removed: sigkey;
+     new removed_id: bitstring;
+     event HonestKey(spk(cap));
+     event Current(group, cap_id, spk(cap));
+     insert capabilities(group, cap_id, spk(cap));
+     insert current(group, cap_id, spk(cap));
+     insert capabilities(group, removed_id, spk(removed));
+     out(net, (group, cap_id, spk(cap), removed, removed_id));
+     (if closed = true then event ClosedGroup(group)
+      else
+        new dishonest: sigkey;
+        new dishonest_id: bitstring;
+        event Current(group, dishonest_id, spk(dishonest));
+        insert capabilities(group, dishonest_id, spk(dishonest));
+        insert current(group, dishonest_id, spk(dishonest));
+        out(net, (dishonest, dishonest_id)))
+   | (! Sender(group, cap, cap_id, closed))
+   | (! Challenged(group, cap))
+   | (! Reader(group, closed)))

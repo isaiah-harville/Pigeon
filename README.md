@@ -101,12 +101,13 @@ suite's code points are still provisional, and the Rust ML-DSA-65 crate is not
 audited. Pigeon's identity binding, wire formats, transports, persistence, and
 UI safety flows are project code that still needs independent review.
 
-[formal/](formal/README.md) holds ProVerif models of first contact, relay
-mailbox ownership, Welcome drops, and the group relay's capability check. They
-prove authentication, secrecy, and replay properties, assuming the primitives
-are secure. In the first three models the attacker controls every relay; the
-capability model checks an honest relay against a removed member. They do not
-cover the implementation.
+[formal/](formal/README.md) holds ProVerif models of each protocol step
+Pigeon adds on top of MLS: first contact, relay mailbox ownership, Welcome
+drops, invite links, the group relay's capabilities, registration, coordinator
+receipts, and recovery, the identity move, attachments, and edits and
+receipts. They prove authentication, secrecy, and replay properties against an
+attacker who controls the network and, in most models, every relay, assuming
+the primitives are secure. They do not cover the implementation.
 
 See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 
