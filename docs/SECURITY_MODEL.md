@@ -688,17 +688,15 @@ the MLS message
   the vault key with `completeFileProtectionUntilFirstUserAuthentication` and
   surfaces a failed save. The notification extension never sees a pointer.
 
-**Known gap: the app names stored media by the first chunk locator.** The
-core opens a pointer only with every chunk in order. But the app saves a
-received attachment under the hex of its first locator and skips the download
-when that name is already stored. A dishonest group member can send a pointer
-that shares another member's first chunk and replaces the rest. If you open
-that one first, the app later shows those bytes as the other member's
-attachment. A 1:1 sender can do the same to its own earlier attachment, which
-skips the edit history. Single-chunk attachments, `pigeon-client`, and the
-terminal client are not affected. The
+The app names stored media by SHA-256 under `pigeon/attachment-media-id/v1`
+over the whole encoded pointer, and it skips a download only when media
+under that name is stored. So a member who sends a pointer that shares
+another member's first chunk gets media of its own, and the app never shows
+those bytes as the other member's attachment. Media that an earlier build
+stored keeps the name it is saved under, the hex of its first chunk locator.
+The
 [attachments model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
-finds this trace.
+checks this.
 
 What an attacker gains: a relay, or anyone who can read its disk, learns each
 blob's padded size, its scope, its reader count, and when it was stored and

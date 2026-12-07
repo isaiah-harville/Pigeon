@@ -41,7 +41,7 @@ extension SessionCoreIntegrationTests {
     XCTAssertEqual(message.attachments.count, 1)
     XCTAssertEqual(message.attachments.first?.state, .remote)
     XCTAssertEqual(message.attachments.first?.thumbnail, Data([0xFF, 0xD8, 0xFF]))
-    XCTAssertEqual(message.attachments.first?.id, attachment.chunkLocators.first?.hexEncoded)
+    XCTAssertEqual(message.attachments.first?.id, MessageAttachment.id(of: attachment))
     XCTAssertEqual(message.attachments.summary, "Photo")
     XCTAssertFalse(fixture.manager.attachmentTransfers.isActive(message.attachments[0].id))
   }
