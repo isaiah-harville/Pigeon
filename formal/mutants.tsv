@@ -63,3 +63,4 @@ invite-material-not-taken	invite_link	admin-adds-only-the-member-who-asked	in(ne
 no-invite-welcome-hash-check	invite_link	joiner-joins-only-the-links-group	if welcome_hash(welcome) = notice_hash then	if true then
 invite-welcome-fetch-not-taken	invite_link	joiner-joins-only-the-links-group	in(net, welcome: bitstring);	! in(net, welcome: bitstring);
 invite-request-unsealed	invite_link	join-request-stays-secret	out(net, hpke_seal(inbox_kem, request_info, digest, intent));	out(net, intent);
+media-id-names-the-first-locator	attachments	app-shows-only-the-senders-attachment	letfun media_name(l0: bitstring, l1: bitstring, k: key) = media_id(l0, l1, k).	letfun media_name(l0: bitstring, l1: bitstring, k: key) = l0.

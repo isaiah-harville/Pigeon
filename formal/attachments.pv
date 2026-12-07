@@ -91,6 +91,10 @@ table current(bitstring, bitstring, verkey).
 table blobs(bitstring, bitstring).
 (* The app's media store, by device and attachment id. *)
 table media(bitstring, bitstring, bitstring, bitstring).
+(* MessageAttachment.id(of:): SHA-256 under "pigeon/attachment-media-id/v1"
+   over the encoded pointer, which holds every locator and the key. *)
+fun media_id(bitstring, bitstring, key): bitstring.
+letfun media_name(l0: bitstring, l1: bitstring, k: key) = media_id(l0, l1, k).
 
 event ClosedGroup(bitstring).
 event HonestKey(verkey).
@@ -149,20 +153,20 @@ let Challenged(group: bitstring, cap: sigkey) =
   in(net, (id: bitstring, nonce: bitstring));
   out(net, sign(cap, group_challenge_transcript(group, id, nonce))).
 
-(* A reader's app. MessageAttachment.id(of:) names received media by its
-   first locator. fetchAttachment marks it stored, with no fetch, when the
-   media store already holds that id; otherwise AttachmentTransfer.download
+(* A reader's app. MessageAttachment.id(of:) names received media by a hash
+   of the whole pointer. fetchAttachment marks it stored, with no fetch, when
+   the media store already holds that id; otherwise AttachmentTransfer.download
    fetches each locator in order (transfer.rs fetch in pigeon-client), opens
    every chunk, and saves the whole attachment only when all opened. *)
 let Show(device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring, k: key) =
-  get media(=device, =l0, m0, m1) in
+  get media(=device, =media_name(l0, l1, k), m0, m1) in
     event Showed(device, group, sender, l0, l1, k, m0, m1)
   else
     in(net, (b0: bitstring, b1: bitstring));
     let m0 = open_chunk(k, 0, l0, b0) in
     let m1 = open_chunk(k, 1, l1, b1) in
     event Opened(device, group, sender, l0, l1, k, m0, m1);
-    insert media(device, l0, m0, m1);
+    insert media(device, media_name(l0, l1, k), m0, m1);
     event Showed(device, group, sender, l0, l1, k, m0, m1).
 
 let Reader(group: bitstring, closed: bool) =
@@ -223,9 +227,9 @@ query device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bi
   event(Opened(device, group, sender, l0, l1, k, m0, m1)) && sender <> dishonest_sender ==>
     event(Sealed(group, sender, l0, l1, k, m0, m1)).
 
-(* Known gap: the app names received media by its first locator only, so a
-   member who holds the key can make another member's attachment show bytes
-   it chose. ProVerif is expected to find it. *)
+(* What the app shows for an honest sender's attachment is what that sender
+   sealed, even when a member who holds the key sends a pointer that shares
+   its first chunk. *)
 query device: bitstring, group: bitstring, sender: verkey, l0: bitstring, l1: bitstring,
     k: key, m0: bitstring, m1: bitstring;
   event(Showed(device, group, sender, l0, l1, k, m0, m1)) && sender <> dishonest_sender ==>

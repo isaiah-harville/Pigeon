@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PigeonFFI
 
@@ -27,8 +28,8 @@ nonisolated struct MessageAttachment: Identifiable, Equatable, Codable, Sendable
     case missing
   }
 
-  /// The media store key: `local-<uuid>` before upload, then the first chunk
-  /// locator in hex, so every reader of a message names its media alike.
+  /// The media store key: `local-<uuid>` before upload, then `id(of:)`, so
+  /// every reader of a message names its media alike.
   var id: String
   let mediaType: String
   let fileName: String?
@@ -79,12 +80,46 @@ nonisolated struct MessageAttachment: Identifiable, Equatable, Codable, Sendable
       pointer: pointer.encoded, state: .remote)
   }
 
+  /// SHA-256 over the whole encoded pointer, so two pointers that share a
+  /// chunk never share stored media. The pointer holds every locator and the
+  /// key.
   static func id(of pointer: PigeonAttachmentPointer) -> String {
-    pointer.chunkLocators.first?.hexEncoded ?? "missing-locator"
+    var hash = SHA256()
+    hash.update(data: Data(mediaIDDomain.utf8))
+    hash.update(data: pointer.encoded)
+    return Data(hash.finalize()).hexEncoded
   }
+
+  private static let mediaIDDomain = "pigeon/attachment-media-id/v1"
 
   static func localID() -> String {
     "local-\(UUID().uuidString.lowercased())"
+  }
+}
+
+nonisolated extension MessageAttachment {
+  /// Earlier builds named received media by the first chunk locator. An entry
+  /// with no media on disk yet takes `id(of:)`; a stored one keeps the name
+  /// its media is saved under.
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    mediaType = try container.decode(String.self, forKey: .mediaType)
+    fileName = try container.decodeIfPresent(String.self, forKey: .fileName)
+    size = try container.decode(UInt64.self, forKey: .size)
+    width = try container.decode(UInt32.self, forKey: .width)
+    height = try container.decode(UInt32.self, forKey: .height)
+    durationMilliseconds = try container.decode(UInt32.self, forKey: .durationMilliseconds)
+    thumbnail = try container.decode(Data.self, forKey: .thumbnail)
+    pointer = try container.decodeIfPresent(Data.self, forKey: .pointer)
+    state = try container.decode(State.self, forKey: .state)
+    switch state {
+    case .remote, .fetchFailed, .saveFailed, .missing:
+      if let encoded = pointer, let decoded = try? PigeonAttachmentPointer(encoded: encoded) {
+        id = Self.id(of: decoded)
+      }
+    case .uploading, .uploadFailed, .stored: break
+    }
   }
 }
 

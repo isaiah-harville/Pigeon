@@ -31,7 +31,7 @@ identity_move	move-frames-keep-direction-and-order	property	event(AcceptedFrame(
 identity_move	sanity-new-phone-activates	sanity	not event(Activated(
 identity_move	sanity-old-phone-finishes	sanity	not event(SourceFinished(
 attachments	reader-opens-only-the-senders-attachment	property	event(Opened(
-attachments	app-shows-only-the-senders-attachment	gap	event(Showed(
+attachments	app-shows-only-the-senders-attachment	property	event(Showed(
 attachments	attachment-stays-secret	property	not (event(Sealed(
 attachments	relay-stores-a-group-blob-only-for-its-signer	property	event(HonestKey(
 attachments	only-a-current-capability-stores-a-group-blob	property	event(StoredGroupBlob(

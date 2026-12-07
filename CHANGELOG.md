@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- ProVerif models of invite links, the identity move, attachments, edits and receipts, and group registration, coordinator receipts, and recovery, so every protocol step Pigeon adds on top of MLS has one. `scripts/verify-protocols.sh` runs all nine. The models record one known gap: a plain member can block a group recovery by registering the replacement coordination id first. That costs the group its recovery, not its privacy.
+
 ### Fixed
 
+- The app no longer shows one group member's attachment bytes as another's. It named received media by the first chunk's locator only, so a member who shared that chunk could fill the cache first. Stored media is now named by a hash of the whole attachment pointer. App 2.3.5.
 - The relay no longer crashes the first time it sends an APNs push. `jsonwebtoken` 10 needs a crypto backend chosen at build time; none was, so signing the APNs token panicked and took the relay down. It now uses `aws_lc_rs`, which the workspace already ships. Relay 0.8.1; operators running push should update.
 
 ## [2.3.4] - 2026-12-06 (beta)

@@ -403,7 +403,7 @@ properties.
 | Property | Statement | Harm it prevents |
 | --- | --- | --- |
 | `reader-opens-only-the-senders-attachment` | A reader opens an attachment only as its honest sender sealed it: every chunk, in the pointer's order, with that pointer's key. This holds when the attacker is a member who holds the key. | A relay or a member swaps, reorders, or splices chunks, from this attachment or another one, and the reader sees content the sender never sent. |
-| `app-shows-only-the-senders-attachment` (known gap) | Expected to fail. The app can show another member's bytes for an honest sender's attachment. | See the findings in this section. |
+| `app-shows-only-the-senders-attachment` | What the app shows for an honest sender's attachment is what that sender sealed, even when a member who holds the key sends a pointer that shares its first chunk. | A member makes the app show their bytes as another member's attachment. See the findings in this section. |
 | `attachment-stays-secret` | In a group with no dishonest member, the plaintext and the key stay secret. | A relay reads the media it stores. |
 | `relay-stores-a-group-blob-only-for-its-signer` | An honest relay stores a group blob under a capability only if that capability's key signed the group, the capability id, the locator, and the reader count. | Someone without the key fills a group's quota, or sets how many fetches a blob gets. |
 | `only-a-current-capability-stores-a-group-blob` | Only a capability in the group's current set stores a group blob. A replaced capability does not. | A removed member keeps storing blobs charged to the group. |
@@ -435,10 +435,10 @@ with the group runs.
 
 #### Findings
 
-1. **The app names received media by its first locator.**
-   `MessageAttachment.id(of:)` uses the hex of `chunk_locators[0]` as the
-   media store id. `fetchAttachment` skips the download when the store
-   already holds that id. ProVerif finds this attack on
+1. **The app named received media by its first locator.** This is fixed.
+   `MessageAttachment.id(of:)` returned the hex of `chunk_locators[0]` as the
+   media store id, and `fetchAttachment` skips the download when the store
+   already holds that id. ProVerif found this attack on
    `app-shows-only-the-senders-attachment`:
    1. Alice sends a group message with a two-chunk video. Mallory, a member,
       receives the pointer: locators `[l0, l1]` and key `k`.
@@ -452,17 +452,15 @@ with the group runs.
       `fetchAttachment` marks it stored and Bob sees Mallory's chunk 1 as
       Alice's video.
 
-   A scratch program replayed steps 1 to 3 against `pigeon-core` at HEAD.
-   `AttachmentOpener` opens Mallory's pointer, and the two pointers share
-   their first locator. Steps 4 and 5 follow from the Swift code. A sender
-   in a 1:1 chat can do the same to its own earlier message, which skips the
-   edit window and edit history of ADR 0014. The core check holds:
-   `pigeon-core` never opens Mallory's chunk under Alice's pointer. The flaw
-   is the app's cache key. Naming stored media by the whole pointer, or by a
-   hash of its locators and key, would close it. Without a dishonest member,
-   the attack fails: the closed-group runs prove the property.
-   `pigeon-client` and the terminal client keep no media cache, so they are
-   not affected.
+   The core check always held: `pigeon-core` never opens Mallory's chunk
+   under Alice's pointer. `id(of:)` now returns SHA-256 under
+   `pigeon/attachment-media-id/v1` over the whole encoded pointer, so the two
+   pointers name different media. The `media-id-names-the-first-locator`
+   variant puts the old id back, and ProVerif finds the attack again. An
+   unfetched entry saved by an earlier build takes the new id when history
+   loads. An entry an earlier build already stored keeps its old id, because
+   its media is saved under that name. `pigeon-client` and the terminal
+   client keep no media cache.
 2. **Some checks are redundant in the model.** Removing any one of these
    leaves every property proved:
    - The chunk index and count in the AES-GCM associated data. The ordered
@@ -855,6 +853,7 @@ nothing, so CI runs these on every change too.
 | `replaced-capability-stores-blobs` | `authorize` stops checking `can_append`, so a replaced capability stores blobs | current capability |
 | `no-relay-locator-check` | `Blob::verify` stops checking that the bytes hash to the locator | relay locator |
 | `media-ad-drops-id` | `MediaStore.associatedData` leaves out the attachment id | media store |
+| `media-id-names-the-first-locator` | `MessageAttachment.id(of:)` names media by the first chunk locator again | app display |
 | `media-ad-drops-index` | `MediaStore.associatedData` leaves out the segment index | media store |
 | `no-member-id-binding` | `decode_content` stops checking that the content's root key hashes to the MLS sender's member id | group messages, group changes, group read receipts, group delivery receipt sender |
 | `no-content-group-check` | `decode_content` stops checking that the content's group id is the ciphertext's group | group messages, group changes, group delivery receipt sender |
@@ -935,10 +934,11 @@ nothing, so CI runs these on every change too.
    depth, not weaknesses.
 4. **Later models list their findings in their own sections.** These are the
    ones that matter most:
-   - The app names stored media by an attachment's first chunk locator, so a
-     dishonest group member can make the app show their bytes as another
-     member's attachment. This is the `app-shows-only-the-senders-attachment`
-     gap in [Attachments](#attachments-attachmentspv).
+   - The app named stored media by an attachment's first chunk locator, so a
+     dishonest group member could make the app show their bytes as another
+     member's attachment. This is fixed, and
+     `app-shows-only-the-senders-attachment` in
+     [Attachments](#attachments-attachmentspv) now holds.
    - A plain member can block a group recovery by registering the replacement
      coordination id first. This is the `coordination-id-registered-by-its-admin`
      gap in
