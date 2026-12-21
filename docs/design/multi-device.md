@@ -400,11 +400,12 @@ jobs shared the machine, so a quiet run may be faster.
 
 The core holds at most 1,024 contacts, and each device counts as one, so 341
 people with three devices each fill it. At 34 KB for each chat, that is about
-35 MB of the 64 MiB checkpoint. The core also shares one budget of 1,024 outbound items and 16 MiB among all chats, and a
-message to four devices takes four of those items. D3 sizes these limits by
-device, on top of the limit fixes already under way in the core. A message to
-four devices costs four commands today. D3 sends to all of them in one
-command, opens chats when they are first used, and stores each chat apart.
+35 MB of the 64 MiB checkpoint. All chats also share one budget of 1,024 outbound
+items and 16 MiB. Limit fixes are already under way in the core.
+
+A message to four devices costs four commands and four of those items today. D3
+sends to all of them in one command and sizes the limits by device. It opens a
+chat when it is first used and stores each chat apart.
 
 **A bug on `main`.** If a contact's KeyPackage arrives before the host vouches
 for them, the core files them as a message request. `add_vouched_contact` does
