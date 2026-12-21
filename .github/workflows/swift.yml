@@ -84,6 +84,7 @@ jobs:
         with:
           name: pigeon-ffi-xcframework
           if-no-files-found: error
+          retention-days: 1
           path: |
             Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
             Pigeon/PigeonFFI/Sources/PigeonFFI/Generated
