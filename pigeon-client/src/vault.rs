@@ -288,7 +288,13 @@ fn create_private_dir(dir: &Path) -> Result<(), VaultError> {
 /// Writes `bytes` to a sibling temp file, fsyncs it, renames it over `path`,
 /// then fsyncs the directory so the rename itself is durable.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
-    let tmp = path.with_extension("tmp");
+    Ok(write_durably(&path.with_extension("tmp"), path, bytes)?)
+}
+
+/// Writes `bytes` to `tmp` (owner-only), fsyncs it, renames it to `target`,
+/// and fsyncs the directory. Returns only once all of it is on stable
+/// storage, so a crash leaves `target` whole or absent.
+pub(crate) fn write_durably(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     {
         let mut options = OpenOptions::new();
         options.create(true).truncate(true).write(true);
@@ -297,13 +303,13 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut file = options.open(&tmp)?;
+        let mut file = options.open(tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    fs::rename(&tmp, path)?;
+    fs::rename(tmp, target)?;
     #[cfg(unix)]
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = target.parent() {
         File::open(parent)?.sync_all()?;
     }
     Ok(())

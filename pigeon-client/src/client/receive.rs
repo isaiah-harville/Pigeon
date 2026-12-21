@@ -3,8 +3,19 @@
 
 use pigeon_core::wire_proto as proto;
 
-use super::{now_ms, Client, Received};
+use super::{now_ms, Client, ClientError, Disposition, Received};
 use crate::route;
+use crate::spool::Spool;
+use crate::vault::VaultError;
+
+/// What [`Client::receive_spool`] did with the spool's entries.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SpoolApplied {
+    /// Entries the core consumed and the spool deleted.
+    pub applied: u32,
+    /// Entries the core could not take now; they stay for the next call.
+    pub kept: u32,
+}
 
 impl Client {
     /// Applies one relay envelope (the base64-decoded `ciphertext` field).
@@ -28,5 +39,23 @@ impl Client {
             Ok(()) => Received::Applied,
             Err(error) => Received::Refused(error),
         }
+    }
+
+    /// Applies every spooled envelope, oldest first, through [`Client::receive`],
+    /// and deletes each one the core consumed. Call it before the hub starts,
+    /// so an entry applied before a crash replays inside the core's window of
+    /// recent commands and yields no second event.
+    pub fn receive_spool(&mut self, spool: &Spool) -> Result<SpoolApplied, ClientError> {
+        let mut outcome = SpoolApplied::default();
+        for entry in spool.entries().map_err(VaultError::from)? {
+            match self.receive(&entry.envelope).disposition() {
+                Disposition::Consumed => {
+                    spool.remove(entry).map_err(VaultError::from)?;
+                    outcome.applied += 1;
+                }
+                Disposition::Retry => outcome.kept += 1,
+            }
+        }
+        Ok(outcome)
     }
 }
