@@ -6,9 +6,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use pigeon_client::wake::WakeDir;
+use pigeon_core::{MemberId, SigningKeypair};
 use pigeon_ffi::sdk::{
-    messaging_identity_exists, MessagingClient, MessagingConfig, MessagingError, Relationship,
-    TrustLevel,
+    drain_mailbox_to_spool, messaging_identity_exists, MessagingClient, MessagingConfig,
+    MessagingError, Relationship, SpoolDrain, TrustLevel, WakeDrain,
 };
 use tempfile::TempDir;
 
@@ -216,6 +218,84 @@ fn starting_and_stopping_twice_is_harmless() {
     ada.stop();
     ada.stop();
     assert!(!ada.is_started());
+}
+
+#[test]
+fn the_root_seed_is_the_key_whose_digest_is_the_member_id() {
+    let home = tempfile::tempdir().unwrap();
+    let ada = create(&home, "Ada");
+    let seed: [u8; 32] = ada.root_seed().unwrap().try_into().unwrap();
+    let key = SigningKeypair::from_seed(&seed);
+    assert_eq!(
+        hex::encode(MemberId::of(&key.public_key()).as_bytes()),
+        ada.member_id()
+    );
+}
+
+#[test]
+fn a_drain_needs_a_32_byte_seed_and_the_wake_settings() {
+    let home = tempfile::tempdir().unwrap();
+    let wake = home.path().join("wake").to_string_lossy().into_owned();
+    let short = drain_mailbox_to_spool(vec![1; 31], wake.clone(), 1_000);
+    assert!(
+        matches!(short, Err(MessagingError::Invalid { .. })),
+        "{short:?}"
+    );
+    assert!(matches!(
+        drain_mailbox_to_spool(vec![1; 32], wake, 1_000),
+        Ok(None)
+    ));
+}
+
+#[test]
+fn a_drain_reports_a_relay_it_cannot_reach_and_spools_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let closed = "ws://127.0.0.1:1/ws".to_owned();
+    let ada = MessagingClient::create(
+        config(&home.path().join("Ada"), "a passphrase"),
+        "Ada".into(),
+        vec![closed.clone()],
+    )
+    .unwrap();
+    let wake = home.path().join("wake").to_string_lossy().into_owned();
+    ada.write_wake_settings(wake.clone()).unwrap();
+
+    let drained = drain_mailbox_to_spool(ada.root_seed().unwrap(), wake.clone(), 2_000).unwrap();
+
+    assert_eq!(
+        drained,
+        Some(WakeDrain {
+            spooled: 0,
+            unreachable: vec![closed],
+        })
+    );
+    assert_eq!(
+        ada.receive_spooled(wake).unwrap(),
+        SpoolDrain {
+            applied: 0,
+            kept: 0
+        }
+    );
+}
+
+#[test]
+fn the_push_token_is_checked_and_written_to_the_wake_settings() {
+    let home = tempfile::tempdir().unwrap();
+    let ada = create(&home, "Ada");
+    let wake = home.path().join("wake");
+    let refused = ada.set_push_token(Some("not hex".into()));
+    assert!(
+        matches!(refused, Err(MessagingError::Invalid { .. })),
+        "{refused:?}"
+    );
+
+    ada.set_push_token(Some("a1b2c3".into())).unwrap();
+    ada.write_wake_settings(wake.to_string_lossy().into_owned())
+        .unwrap();
+
+    let settings = WakeDir::new(wake).load().unwrap().unwrap();
+    assert_eq!(settings.push_token.unwrap().as_str(), "a1b2c3");
+    assert_eq!(settings.relays, vec![RELAY.to_owned()]);
 }
 
 /// Drives a future to completion on this thread, as a foreign executor would.
