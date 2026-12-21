@@ -2345,7 +2345,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-client"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "argon2",
  "base64 0.22.1",
