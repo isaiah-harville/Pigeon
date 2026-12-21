@@ -65,10 +65,10 @@ impl WakeDir {
         Spool::new(self.dir.join(SPOOL_DIR))
     }
 
-    /// Replaces `wake.json`. Returns once it is on stable storage, so a
-    /// drain never reads half of it.
+    /// Makes the spool and replaces `wake.json`. Returns once it is on
+    /// stable storage, so a drain never reads half of it.
     pub fn save(&self, settings: &WakeSettings) -> io::Result<()> {
-        fs::create_dir_all(&self.dir)?;
+        fs::create_dir_all(self.dir.join(SPOOL_DIR))?;
         let file = SettingsFile {
             relays: settings.relays.clone(),
             push_token: settings

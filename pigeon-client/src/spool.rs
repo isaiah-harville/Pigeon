@@ -88,12 +88,12 @@ impl Spool {
 
     /// Stores one envelope. Returns only once the file and its directory
     /// entry are on stable storage. An envelope already here is not stored
-    /// again.
+    /// again. A missing directory is refused, not made, so a drain that
+    /// outlives the host turning background delivery off acks nothing more.
     pub fn store(&self, envelope: &[u8]) -> Result<(), SpoolError> {
         if envelope.len() > Self::MAX_ENTRY_BYTES {
             return Err(SpoolError::TooLarge);
         }
-        fs::create_dir_all(&self.dir)?;
         let digest = hex::encode(Sha256::digest(envelope));
         let suffix = format!("-{digest}.{EXTENSION}");
         let mut count = 0;
@@ -210,11 +210,11 @@ mod tests {
     #[test]
     fn a_stored_envelope_survives_a_new_spool_on_the_same_directory() {
         let dir = tempfile::tempdir().unwrap();
-        Spool::new(dir.path().join("spool"))
+        Spool::new(dir.path().to_path_buf())
             .store(b"sealed")
             .unwrap();
 
-        let entries = Spool::new(dir.path().join("spool")).entries().unwrap();
+        let entries = Spool::new(dir.path().to_path_buf()).entries().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].envelope, b"sealed");
         let name = file_name(&entries[0].path);
@@ -336,6 +336,17 @@ mod tests {
         let left = Spool::new(dir.path().to_path_buf()).entries().unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].envelope, b"keep");
+    }
+
+    #[test]
+    fn a_missing_directory_refuses_to_store_and_is_not_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let removed = dir.path().join("removed");
+        assert!(matches!(
+            Spool::new(removed.clone()).store(b"sealed"),
+            Err(SpoolError::Io(error)) if error.kind() == io::ErrorKind::NotFound
+        ));
+        assert!(!removed.exists());
     }
 
     #[test]
