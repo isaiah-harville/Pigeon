@@ -9,40 +9,60 @@ struct GroupReductionContext {
   let showsReadReceipts: Bool
 }
 
+extension PigeonCoreEvent {
+  /// Nil for an event of a 1:1 chat.
+  var groupID: Data? {
+    switch body {
+    case .groupCreated(let value): value.groupID
+    case .groupMessageReceived(let value): value.groupID
+    case .groupReactionReceived(let value): value.groupID
+    case .groupPolicyChanged(let value): value.groupID
+    case .groupDeliveryChanged(let value): value.groupID
+    case .groupSecurityWarning(let value): value.groupID
+    case .groupInviteeNotAdded(let value): value.groupID
+    case .groupMessageEdited(let value): value.groupID
+    case .groupMessageDeleted(let value): value.groupID
+    case .groupMessagesRead(let value): value.groupID
+    case .groupTypingChanged(let value): value.groupID
+    case .directApplicationReceived: nil
+    }
+  }
+}
+
+/// Other members choose what is in an event, so no reduction can fail: one
+/// that does not fit this history is consumed with no effect. A failure here
+/// would keep the event pending and stop every later command.
 enum GroupEventReducer {
   static func reduce(
     _ event: PigeonCoreEvent,
     into conversation: inout GroupConversation,
     context: GroupReductionContext
-  ) throws {
-    guard !conversation.hasProcessed(event.id) else { return }
+  ) {
+    guard event.groupID == conversation.id, !conversation.hasProcessed(event.id) else { return }
     let localIdentity = context.localIdentity
     switch event.body {
     case .groupCreated(let value):
-      try reduceCreated(value, eventID: event.id, into: &conversation, localIdentity: localIdentity)
+      reduceCreated(value, eventID: event.id, into: &conversation, localIdentity: localIdentity)
     case .groupMessageReceived(let value):
-      try reduceMessage(value, into: &conversation, localIdentity: localIdentity)
+      reduceMessage(value, into: &conversation, localIdentity: localIdentity)
     case .groupMessageEdited, .groupMessageDeleted, .groupMessagesRead:
-      try reduceChange(event.body, into: &conversation, context: context)
-    case .groupTypingChanged:
+      reduceChange(event.body, into: &conversation, context: context)
+    case .groupTypingChanged, .directApplicationReceived:
       return
     case .groupReactionReceived(let value):
-      try reduceReaction(value, into: &conversation)
+      reduceReaction(value, into: &conversation)
     case .groupPolicyChanged(let value):
-      try reducePolicy(value, eventID: event.id, into: &conversation, localIdentity: localIdentity)
+      reducePolicy(value, eventID: event.id, into: &conversation, localIdentity: localIdentity)
     case .groupDeliveryChanged(let value):
-      try reduceDelivery(value, into: &conversation)
+      reduceDelivery(value, into: &conversation)
     case .groupSecurityWarning(let value):
-      try reduceWarning(value, eventID: event.id, into: &conversation)
+      reduceWarning(value, eventID: event.id, into: &conversation)
     case .groupInviteeNotAdded(let value):
-      try requireGroup(value.groupID, in: conversation)
       conversation.messages.append(
         GroupChatEntry(
           id: event.id, senderIdentity: nil, mine: false,
           content: .status(.inviteeNotAdded(subject: value.inviteeIdentity, reason: value.reason)),
           epoch: value.epoch))
-    case .directApplicationReceived:
-      throw GroupEventReductionError.unsupportedEvent
     }
     conversation.markProcessed(event.id)
   }
@@ -50,16 +70,11 @@ enum GroupEventReducer {
   private static func reduceReaction(
     _ event: PigeonGroupReactionReceivedEvent,
     into conversation: inout GroupConversation
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
-    guard isCanonicalMessageID(event.messageID), isCanonicalMessageID(event.targetMessageID) else {
-      throw GroupEventReductionError.invalidMessageID
-    }
-    guard let index = conversation.messages.firstIndex(where: { $0.id == event.targetMessageID })
-    else {
-      throw GroupEventReductionError.missingTargetMessage
-    }
-    guard conversation.messages[index].content != .deletedForEveryone else { return }
+  ) {
+    guard isCanonicalMessageID(event.targetMessageID),
+      let index = conversation.messages.firstIndex(where: { $0.id == event.targetMessageID }),
+      conversation.messages[index].content != .deletedForEveryone
+    else { return }
     conversation.messages[index].reactions[event.senderIdentity] =
       event.reaction.isEmpty ? nil : event.reaction
   }
@@ -67,16 +82,12 @@ enum GroupEventReducer {
   private static func reduceDelivery(
     _ event: PigeonGroupDeliveryChangedEvent,
     into conversation: inout GroupConversation
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
-    guard isCanonicalMessageID(event.messageID) else {
-      throw GroupEventReductionError.invalidMessageID
-    }
-    guard let index = conversation.messages.firstIndex(where: { $0.id == event.messageID }) else {
-      throw GroupEventReductionError.missingTargetMessage
-    }
+  ) {
+    guard isCanonicalMessageID(event.messageID), let state = delivery(from: event.state),
+      let index = conversation.messages.firstIndex(where: { $0.id == event.messageID })
+    else { return }
     conversation.messages[index].delivery = GroupDeliverySummary(
-      state: try delivery(from: event.state),
+      state: state,
       deliveredCount: event.deliveredCount,
       intendedCount: event.intendedCount)
   }
@@ -86,8 +97,7 @@ enum GroupEventReducer {
     eventID: String,
     into conversation: inout GroupConversation,
     localIdentity: Data
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
+  ) {
     conversation.messages.append(
       GroupChatEntry(
         id: eventID,
@@ -101,15 +111,11 @@ enum GroupEventReducer {
     _ event: PigeonGroupMessageReceivedEvent,
     into conversation: inout GroupConversation,
     localIdentity: Data
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
-    guard isCanonicalMessageID(event.messageID) else {
-      throw GroupEventReductionError.invalidMessageID
-    }
-    guard let text = String(data: event.body, encoding: .utf8) else {
-      throw GroupEventReductionError.invalidMessageBody
-    }
+  ) {
+    guard isCanonicalMessageID(event.messageID) else { return }
     if !conversation.messages.contains(where: { $0.id == event.messageID }) {
+      // swiftlint:disable:next optional_data_string_conversion
+      let text = String(decoding: event.body, as: UTF8.self)
       var entry = GroupChatEntry(
         id: event.messageID,
         senderIdentity: event.senderIdentity,
@@ -135,14 +141,14 @@ enum GroupEventReducer {
     eventID: String,
     into conversation: inout GroupConversation,
     localIdentity: Data
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
+  ) {
+    guard let status = status(from: event) else { return }
     conversation.messages.append(
       GroupChatEntry(
         id: eventID,
         senderIdentity: event.actorIdentity,
         mine: event.actorIdentity == localIdentity,
-        content: .status(try status(from: event)),
+        content: .status(status),
         epoch: event.epoch))
   }
 
@@ -150,8 +156,7 @@ enum GroupEventReducer {
     _ event: PigeonGroupSecurityWarningEvent,
     eventID: String,
     into conversation: inout GroupConversation
-  ) throws {
-    try requireGroup(event.groupID, in: conversation)
+  ) {
     conversation.messages.append(
       GroupChatEntry(
         id: eventID,
@@ -161,18 +166,9 @@ enum GroupEventReducer {
         epoch: event.epoch))
   }
 
-  static func requireGroup(
-    _ groupID: Data,
-    in conversation: GroupConversation
-  ) throws {
-    guard groupID == conversation.id else {
-      throw GroupEventReductionError.unsupportedEvent
-    }
-  }
-
   private static func status(
     from event: PigeonGroupPolicyChangedEvent
-  ) throws -> GroupStatusEvent {
+  ) -> GroupStatusEvent? {
     switch event.kind {
     case .memberAdded:
       return .memberAdded(actor: event.actorIdentity, subject: event.subjectIdentity)
@@ -193,13 +189,13 @@ enum GroupEventReducer {
     case .dissolved:
       return .dissolved(actor: event.actorIdentity)
     case .unspecified, .unknown:
-      throw GroupEventReductionError.unsupportedEvent
+      return nil
     }
   }
 
   private static func delivery(
     from state: PigeonGroupDeliveryState
-  ) throws -> GroupDeliveryStatus {
+  ) -> GroupDeliveryStatus? {
     switch state {
     case .sending: return .sending
     case .sent: return .sent
@@ -208,7 +204,7 @@ enum GroupEventReducer {
     case .failed: return .failed
     case .expired: return .expired
     case .unspecified, .unknown:
-      throw GroupEventReductionError.unsupportedEvent
+      return nil
     }
   }
 }

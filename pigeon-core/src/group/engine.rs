@@ -5,6 +5,8 @@ pub(crate) use creation::admit_member;
 pub(crate) use mutation::carries_proposal;
 mod mutation;
 mod roster;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Debug)]
 pub struct GroupEngine {

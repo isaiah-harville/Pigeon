@@ -4,6 +4,10 @@ import PigeonFFI
 extension SessionManager {
   /// Saves the reduced app history before removing the events from the core
   /// checkpoint, so a failed save leaves the events to replay.
+  ///
+  /// Until its events are removed, every core command absorbs them again and
+  /// fails the same way. So this throws only for a failure of this device,
+  /// which a retry can outlast. Whatever another person sends is consumed.
   @discardableResult
   func absorbCoreEvents(_ events: [PigeonCoreEvent]) throws -> PigeonCoreSnapshot? {
     guard !events.isEmpty else { return nil }
@@ -22,7 +26,7 @@ extension SessionManager {
       default:
         break
       }
-      if let arrival = try reduceGroupEvent(event, into: &candidate) { arrivals.append(arrival) }
+      if let arrival = reduceGroupEvent(event, into: &candidate) { arrivals.append(arrival) }
     }
     if candidate != groupConversations {
       groupConversations = candidate
@@ -43,8 +47,8 @@ extension SessionManager {
   /// event adds for the first time, so it can be announced after the save.
   private func reduceGroupEvent(
     _ event: PigeonCoreEvent, into candidate: inout [Data: GroupConversation]
-  ) throws -> (groupID: Data, entryID: String)? {
-    guard let groupID = groupID(for: event) else { throw PlatformError.InvalidOutput }
+  ) -> (groupID: Data, entryID: String)? {
+    guard let groupID = event.groupID else { return nil }
     var incoming: String?
     if case .groupMessageReceived(let received) = event.body, received.senderIdentity != myID {
       incoming = received.messageID
@@ -52,7 +56,7 @@ extension SessionManager {
     }
     var conversation = candidate[groupID] ?? GroupConversation(id: groupID)
     let isNew = !conversation.hasProcessed(event.id)
-    try GroupEventReducer.reduce(
+    GroupEventReducer.reduce(
       event, into: &conversation,
       context: GroupReductionContext(
         localIdentity: myID, now: Date(),

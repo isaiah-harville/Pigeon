@@ -46,22 +46,40 @@ extension SessionManager {
   }
 
   func absorbDirectCoreEvent(_ event: PigeonDirectApplicationReceivedEvent) throws {
-    let contact = try contactForDirectCoreEvent(event)
+    guard let contact = contactForDirectCoreEvent(event) else { return }
     if try applyDirectCoreApplication(event.application, from: contact) {
-      try enqueueDirectAcknowledgement(messageID: event.application.id, to: contact)
+      try dropIfRefused {
+        try enqueueDirectAcknowledgement(messageID: event.application.id, to: contact)
+      }
     }
   }
 
+  /// Runs a core command that a received event asks for. The core refuses some
+  /// for good, such as a receipt to a contact it no longer has, and those are
+  /// dropped. A failure of this device is thrown, so the event is retried.
+  /// Returns whether the command ran.
+  @discardableResult
+  func dropIfRefused(_ command: () throws -> Void) throws -> Bool {
+    do {
+      try command()
+      return true
+    } catch {
+      guard TransportMessageDisposition(pairwiseFailure: error) == .consumed else { throw error }
+      return false
+    }
+  }
+
+  /// Nil when the sender is not a contact and cannot become a request.
   private func contactForDirectCoreEvent(
     _ event: PigeonDirectApplicationReceivedEvent
-  ) throws -> Contact {
+  ) -> Contact? {
     if let index = contacts.firstIndex(where: { $0.id == event.senderMemberID }) {
       return contacts[index]
     }
     guard stagedIncomingRequestCount < Self.maximumIncomingRequests,
       let card = try? ContactCard(bytes: event.senderContactCard),
       card.memberID == event.senderMemberID
-    else { throw PlatformError.InvalidOutput }
+    else { return nil }
     let sanitized = DisplayName.sanitize(card.name)
     let contact = Contact(
       card: card.card,
@@ -135,7 +153,7 @@ extension SessionManager {
       kind = .relayRecommendation
       relayURLs = RelaySettings.sanitizeSharedRelayURLs(urls)
     default:
-      throw PlatformError.InvalidOutput
+      return
     }
     try recordDirectSystemEvent(
       applicationID: application.id, text: text, kind: kind,
@@ -196,7 +214,7 @@ extension SessionManager {
     switch mode {
     case .relay: applyTransport(useBluetooth: false, for: contact.id, announce: true)
     case .local: applyTransport(useBluetooth: true, for: contact.id, announce: true)
-    case .unknown: throw PlatformError.InvalidOutput
+    case .unknown: return
     }
     guard isPersistenceHealthy else { throw PlatformError.Unavailable }
   }

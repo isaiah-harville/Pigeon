@@ -17,6 +17,9 @@
 
 ### Fixed
 
+- What someone else sends can no longer stop the app from messaging. If you joined a group and a member then reacted to a message from before you joined, the app could not place the reaction and kept trying. Until it succeeded, every chat stopped sending and receiving, and the app could not unlock after a restart. It now ignores a reaction or receipt for a message it does not have, shows group text it cannot read with replacement characters, and drops anything else it cannot use. Only a failure on your own device, such as a failed save, is retried. A phone that is already stuck recovers when it updates. App 2.4.1.
+- Group messages and edits must be valid UTF-8, as 1:1 messages already had to be. The core refuses anything else and carries on with the next message. `pigeon-core` 0.4.2.
+- A message sent twice under the same id no longer stays in the queue for good. In `pigeon-client` it held back every later event, and the app sent its receipt again on every command. App 2.4.1, `pigeon-client` 0.5.4, `PigeonClientSDK` 0.5.4, `pigeonwire` 0.5.4, `pigeon-cli` 0.4.2.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)

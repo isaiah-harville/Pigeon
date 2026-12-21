@@ -218,7 +218,7 @@ final class GroupMessageChangeTests: XCTestCase {
     _ event: PigeonCoreEvent, into conversation: inout GroupConversation, at now: Date,
     showsReadReceipts: Bool = true
   ) throws {
-    try GroupEventReducer.reduce(
+    GroupEventReducer.reduce(
       event, into: &conversation,
       context: GroupReductionContext(
         localIdentity: alice, now: now, showsReadReceipts: showsReadReceipts))

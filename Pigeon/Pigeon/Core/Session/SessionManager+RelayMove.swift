@@ -107,15 +107,19 @@ extension SessionManager {
     // Runs inside event absorption, so it calls the core directly rather than
     // through `executeCore`, which would absorb the same events again.
     guard !isIdentityMoveFrozen, let coreClient else { throw PlatformError.Unavailable }
-    _ = try coreClient.execute(
-      PigeonCoreCommand(
-        id: "register-pairwise-contact:\(UUID().uuidString.lowercased())",
-        body: .registerPairwiseContact(
-          PigeonRegisterPairwiseContact(
-            contactCard: card.card.encoded,
-            relayURL: (updated.preferredRelayURL ?? updated.relayURLs.first)?.absoluteString ?? "",
-            relationship: updated.requestState == .outgoing ? .outgoingRequest : .contact,
-            ownRelayURLs: relayURLs.prefix(4).map(\.absoluteString)))))
+    let registered = try dropIfRefused {
+      _ = try coreClient.execute(
+        PigeonCoreCommand(
+          id: "register-pairwise-contact:\(UUID().uuidString.lowercased())",
+          body: .registerPairwiseContact(
+            PigeonRegisterPairwiseContact(
+              contactCard: card.card.encoded,
+              relayURL: (updated.preferredRelayURL ?? updated.relayURLs.first)?.absoluteString
+                ?? "",
+              relationship: updated.requestState == .outgoing ? .outgoingRequest : .contact,
+              ownRelayURLs: relayURLs.prefix(4).map(\.absoluteString)))))
+    }
+    guard registered else { return false }
     contacts[index] = updated
     guard persist() else { throw PlatformError.Unavailable }
     refreshRelay()
