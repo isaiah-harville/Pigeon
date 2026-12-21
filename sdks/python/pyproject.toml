@@ -1,0 +1,61 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pigeonwire"
+version = "0.5.2"
+description = "Pigeon's end-to-end encrypted messaging client, for servers, bots, and scripts."
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["messaging", "e2ee", "mls", "post-quantum", "relay"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Rust",
+  "Topic :: Communications :: Chat",
+  "Topic :: Security :: Cryptography",
+]
+
+[project.urls]
+Documentation = "https://docs.pigeonwire.app/pigeon-client/python/"
+Source = "https://github.com/isaiah-harville/Pigeon"
+
+[dependency-groups]
+dev = [
+  "pytest>=8,<10",
+  "ruff>=0.17,<0.18",
+  "ty>=1.5,<2",
+]
+
+[tool.maturin]
+manifest-path = "../../pigeon-ffi/Cargo.toml"
+bindings = "uniffi"
+features = ["sdk"]
+profile = "sdk"
+# UniFFI reads the bindings from the library's symbol table, which a full strip
+# removes on Linux, leaving a wheel with no Python module.
+config = ['profile.sdk.strip="debuginfo"']
+locked = true
+python-source = "src"
+module-name = "pigeon.ffi"
+
+[tool.uv]
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "src/pigeon/__init__.py" },
+  { file = "../../Cargo.lock" },
+  { file = "../../pigeon-*/src/**/*.rs" },
+  { file = "../../pigeon-core/proto/**/*.proto" },
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -13,8 +13,9 @@ Pick the entry point that matches your app:
 | --- | --- | --- |
 | Rust, such as a service, a desktop app, or a CLI | The `pigeon-client` crate | [Rust quickstart](rust.md) |
 | Swift, on iOS 26 or macOS 26 with Apple silicon | The `PigeonClientSDK` Swift package | [Swift quickstart](swift.md) |
+| Python 3.10 or newer, such as a server, a bot, or a script | The `pigeonwire` package, imported as `pigeon` | [Python quickstart](python.md) |
 
-Both guides send a message between two users through a relay. Read the
+Each guide sends a message between two users through a relay. Read the
 [event contract](events.md) and [trust levels](trust.md) before you build
 screens on top of the client.
 
@@ -68,8 +69,8 @@ its status line.
 
 ## License
 
-`pigeon-client`, `pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, and the Swift
-package are [MPL-2.0](https://www.mozilla.org/MPL/2.0/)
+`pigeon-client`, `pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, the Swift
+package, and the Python package are [MPL-2.0](https://www.mozilla.org/MPL/2.0/)
 ([ADR 0007](../adr/0007-the-sdk-path-is-mpl-2-0.md)). A closed-source app can
 embed them. If you change a Pigeon source file, that file stays MPL-2.0, and you
 must offer its source to the people you ship the app to. Your own files keep

@@ -2,8 +2,8 @@
 # The repository check: Rust formatting, lints, tests, file length, and the
 # classical-crypto bans (Swift CryptoKit and cargo-deny).
 # With --all (macOS only), also rebuilds both FFI XCFrameworks (the app's and
-# the messaging SDK's), runs their Swift tests, and compiles the iOS app for a
-# generic device.
+# the messaging SDK's), runs their Swift tests, compiles the iOS app for a
+# generic device, and builds, lints, and tests the Python package.
 #
 # Usage: scripts/check.sh [--all]
 set -euo pipefail
@@ -55,4 +55,12 @@ if [[ "$all" == true ]]; then
   step swift test --package-path Pigeon/PigeonClientSDK
   step xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+  if ! command -v uv >/dev/null 2>&1; then
+    echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2
+    exit 1
+  fi
+  step uv run --directory sdks/python --locked ruff format --check
+  step uv run --directory sdks/python --locked ruff check
+  step uv run --directory sdks/python --locked ty check
+  step uv run --directory sdks/python --locked pytest
 fi

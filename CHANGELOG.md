@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A Python package, `pigeonwire`, imported as `pigeon`, for servers, bots, and scripts. It wraps `pigeon-client` through the same UniFFI bindings as the Swift SDK, and adds `updates` and `drain_events` for the event contract. Wheels build for macOS arm64 and Linux x86_64 and arm64; none is published yet. See the [Python quickstart](pigeon-client/docs/python.md). `pigeonwire` 0.5.2.
+
 ### Fixed
 
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.

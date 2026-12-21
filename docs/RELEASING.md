@@ -24,6 +24,7 @@ component's manifest, and you change it in an ordinary reviewed pull request.
 | Terminal client | `pigeon-cli/Cargo.toml` |
 | Client library | `pigeon-client/Cargo.toml` |
 | Swift messaging SDK | `Pigeon/PigeonClientSDK/VERSION` |
+| Python messaging SDK | `sdks/python/pyproject.toml` |
 
 All versions use semantic versioning. The release-version workflow
 (`.github/workflows/release-versions.yml`) fails a pull request that changes
@@ -36,8 +37,8 @@ bumping its version:
 - `pigeon-mesh`
 - `pigeon-relay`
 
-The workflow does not check `pigeon-cli`, `pigeon-client`, or
-`PigeonClientSDK`. Bump those by hand under the policy below. A change to
+The workflow does not check `pigeon-cli`, `pigeon-client`, `PigeonClientSDK`,
+or the Python package. Bump those by hand under the policy below. A change to
 documentation only needs no bump.
 
 Every merge to `main` publishes the `latest` website and relay container
@@ -74,9 +75,10 @@ tag or check that version. You install `pigeon-cli` from source with
 
 ## Embedding SDK
 
-The embedding SDK is two products under one policy, the `pigeon-client` crate
-and the `PigeonClientSDK` Swift package. Each has its own version, in
-`pigeon-client/Cargo.toml` and `Pigeon/PigeonClientSDK/VERSION`. The embedding
+The embedding SDK is three products under one policy: the `pigeon-client`
+crate, the `PigeonClientSDK` Swift package, and the `pigeonwire` Python
+package. Each has its own version, in `pigeon-client/Cargo.toml`,
+`Pigeon/PigeonClientSDK/VERSION`, and `sdks/python/pyproject.toml`. The embedding
 guide is [Embed Pigeon in your app](pigeon-client/index.md).
 
 Both stay below 1.0 while the API settles:
@@ -90,8 +92,8 @@ Both stay below 1.0 while the API settles:
   such as a fix, a new function, or a dependency update.
 - Bump the minor version when the client stops speaking a relay protocol
   version, because the embedder must then upgrade its relays too.
-- Bump `PigeonClientSDK` whenever the `pigeon-client` version it wraps changes,
-  by at least the same kind of bump.
+- Bump `PigeonClientSDK` and `pigeonwire` whenever the `pigeon-client` version
+  they wrap changes, by at least the same kind of bump.
 
 Each release states the relay protocols that the client speaks. Today the
 client speaks relay mailbox protocols 5 and 6, which also carry invite
@@ -130,6 +132,22 @@ To package locally on a Mac, run:
 bash pigeon-ffi/build-xcframework.sh --sdk
 scripts/package-sdk.sh
 ```
+
+### Building the Python SDK
+
+The `Python SDK` workflow (`.github/workflows/python.yml`) builds a wheel for
+macOS arm64 and for Linux x86_64 and arm64 (manylinux 2.28), and runs the
+package's tests against a live relay with each wheel
+(`scripts/e2e.sh --python`). It uploads the wheels as workflow artifacts and
+publishes nothing to PyPI.
+
+To build and test the wheel locally, run:
+
+```sh
+scripts/e2e.sh --python
+```
+
+The wheel lands in `target/python-wheels/`.
 
 ## iOS 2.0 release gates
 
