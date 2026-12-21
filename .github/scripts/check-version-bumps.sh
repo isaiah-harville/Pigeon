@@ -59,7 +59,7 @@ require_bump "website" site/VERSION \
 
 require_bump "pigeon-core" pigeon-core/Cargo.toml \
   "pigeon-core/src/*" "pigeon-core/tests/*" "pigeon-core/build.rs" \
-  "pigeon-core/Cargo.toml" "proto/*"
+  "pigeon-core/Cargo.toml" "pigeon-core/proto/*"
 
 require_bump "pigeon-mesh" pigeon-mesh/Cargo.toml \
   "pigeon-mesh/src/*" "pigeon-mesh/tests/*" "pigeon-mesh/Cargo.toml"

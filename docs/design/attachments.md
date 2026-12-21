@@ -52,7 +52,7 @@ and every client compute locators with one function.
 The crate uses `aes-gcm` 0.10.3, the AES-GCM that `openmls_rust_crypto`
 already compiles in. It adds no crate to `Cargo.lock`.
 
-## Wire: `proto/pigeon/wire/v1/attachment.proto`
+## Wire: `pigeon-core/proto/pigeon/wire/v1/attachment.proto`
 
 ```proto
 message AttachmentPointer {

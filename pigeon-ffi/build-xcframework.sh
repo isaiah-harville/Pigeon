@@ -137,16 +137,16 @@ cp "$GEN_DIR"/*.swift "$GENERATED_SWIFT_DIR/"
 if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
   echo "==> Generating Swift protobuf bindings"
   protoc \
-    --proto_path="$CRATE_DIR/../proto" \
+    --proto_path="$CRATE_DIR/../pigeon-core/proto" \
     --swift_out="$GENERATED_SWIFT_DIR" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/attachment.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/identity.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/link_preview.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/pairwise.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/group.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/group_membership.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/message_change.proto" \
-    "$CRATE_DIR/../proto/pigeon/wire/v1/client.proto"
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/attachment.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/identity.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/link_preview.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/pairwise.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/group.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/group_membership.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/message_change.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/client.proto"
 fi
 
 echo "==> Writing $PRODUCT.sha256"

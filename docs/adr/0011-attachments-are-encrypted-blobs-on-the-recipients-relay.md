@@ -27,7 +27,7 @@ small **attachment pointer** inside MLS.
   two, and seals each chunk with AES-256-GCM (nonce = chunk index, associated
   data = domain, index, and chunk count). Each sealed chunk is a blob named by
   its **locator**, `SHA-256("pigeon/attachment-blob/v1" || ciphertext)`.
-- **Pointer.** `AttachmentPointer` (`proto/pigeon/wire/v1/attachment.proto`)
+- **Pointer.** `AttachmentPointer` (`pigeon-core/proto/pigeon/wire/v1/attachment.proto`)
   carries the relay URL, the locators in order, the key, the plaintext size,
   the media type, an optional file name, dimensions, duration, and a JPEG
   thumbnail of at most 16 KiB. It rides in `DirectMessage` and `GroupText`, so

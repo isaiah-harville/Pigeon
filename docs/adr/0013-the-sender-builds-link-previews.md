@@ -19,7 +19,7 @@ anyone's behalf either.
 ## Decision
 
 The sender's app builds the preview and sends it inside the end-to-end
-encrypted message, as a `LinkPreview` (`proto/pigeon/wire/v1/link_preview.proto`):
+encrypted message, as a `LinkPreview` (`pigeon-core/proto/pigeon/wire/v1/link_preview.proto`):
 URL, title, site name, description, and an optional image: the index of
 an image attachment in the same message
 ([ADR 0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md)).

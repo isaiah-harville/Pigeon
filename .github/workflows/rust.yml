@@ -64,8 +64,8 @@ jobs:
           package: pigeon-mesh
           docs: "true"
 
-      - name: Check crates.io package
-        run: cargo package -p pigeon-mesh --locked
+      - name: Check crates.io packages
+        run: cargo package -p pigeon-mesh -p pigeon-core -p pigeon-client --locked
 
   pigeon-ffi:
     name: pigeon-ffi

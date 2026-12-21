@@ -1,15 +1,14 @@
 [package]
 name = "pigeon-core"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version.workspace = true
 description = "Pigeon's end-to-end-encrypted messaging core: groups and 1:1 chats on MLS suite 0x0051, with an ML-DSA-65 root key bound to every MLS leaf."
 license = "MPL-2.0"
 repository = "https://github.com/isaiah-harville/Pigeon"
 readme = "README.md"
-# The build currently consumes the canonical schema from the workspace-level
-# proto directory, which crates.io packages cannot include.
-publish = false
+keywords = ["messaging", "e2ee", "mls", "post-quantum"]
+categories = ["cryptography", "network-programming"]
 
 [dependencies]
 prost.workspace = true
