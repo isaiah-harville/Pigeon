@@ -303,6 +303,15 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// The relay keeps no reader's place in the log, so this is all it can say
+    /// about whether one has something to fetch.
+    pub fn has_candidate_since(&self, coordination_id: &[u8; 32], since: u64) -> bool {
+        self.logs
+            .get(coordination_id)
+            .and_then(|log| log.candidates.back())
+            .is_some_and(|candidate| candidate.timestamp >= since)
+    }
+
     pub fn expire_at(&mut self, now: u64) {
         if let Err(error) = self
             .journal

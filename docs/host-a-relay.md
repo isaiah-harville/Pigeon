@@ -104,6 +104,8 @@ refuses to start and names the variable.
 | `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases: `mailboxes.sqlite3`, `groups.sqlite3`, `coordinator.sqlite3`, `invites.sqlite3`, `welcome_drops.sqlite3`, and `blobs.sqlite3`. |
 | `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws`, `/group/ws`, and `/blob/ws`. |
 | `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB, and that `/blob/ws` connections hold beyond 16 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
+| `PIGEON_RELAY_MAX_OUTBOUND_BYTES` | `134217728` (128 MiB) | Relay-wide ceiling on group pages, Welcomes, and blobs that clients have asked for and not read yet. One client IP may hold a quarter of it. At least one group frame (6007468 bytes). |
+| `PIGEON_RELAY_MAILBOX_IDLE_SECS` | `90` | How long a connection that reads a mailbox or invite inbox may send nothing, not even a WebSocket ping, before the relay closes it. Pigeon's clients ping every 15 to 20 seconds; the app's invite readers reconnect every 60, so keep it above 60. |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long the relay keeps an undelivered pairwise envelope. |
 | `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
@@ -175,7 +177,7 @@ variables at startup.
 | `PIGEON_APNS_KEY_PEM` | unset | The `.p8` auth key as inline PEM. Takes precedence over `PIGEON_APNS_KEY_PATH`. |
 | `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
 | `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
-| `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. |
+| `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. Deposits inside the gap get one push when it ends, if anything still waits. |
 | `PIGEON_APNS_ALERT_TITLE` | `New message` | Title of every push alert. At most 120 printable characters; empty means the default. It is the same for every message, so it must not name a sender or a chat. |
 | `PIGEON_APNS_ALERT_BODY` | `Open Pigeon to read your message.` | Body of every push alert, under the same rules. An app's notification service extension usually replaces both; iOS shows them when the extension does not finish in time. |
 
@@ -342,6 +344,8 @@ friends works the same as a large one.
   Without this setting, all proxied clients share one per-IP quota. Keep the
   relay port private, and have the proxy overwrite `X-Real-IP` with the client
   IP it observes.
+- **Readers per mailbox.** Two connections may read one mailbox or invite inbox
+  at once. A third replaces the oldest, which the relay closes.
 - **Sizing.** The `MAX_TOTAL_BYTES` settings cap stored ciphertext. Each
   connection can also hold one partly received message. Without the shared
   budget, a connection holds up to about 521 KiB on `/group/ws` and 257 KiB on
@@ -360,6 +364,14 @@ friends works the same as a large one.
   frame beyond that, about 1 MiB, from the same budget. The 781 MiB figure
   above leaves blob frames out, so add about 1 MiB for each blob upload you
   expect at once.
+  Replies count too. A connection queues about 257 KiB of replies, one largest
+  envelope, and up to 256 small frames of at most 1 KiB. The relay reads no
+  further request from a client that leaves more unread, and mail stays in the
+  store until there is room to send it. A larger reply reserves all its bytes
+  from `PIGEON_RELAY_MAX_OUTBOUND_BYTES`. The relay closes a connection whose
+  client takes no bytes for 60 seconds, or whose reply waits 60 seconds for
+  that budget. With the defaults, unread replies hold at most 1,024 × 513 KiB +
+  128 MiB, about 641 MiB, and one client IP at most 48 MiB.
   A Welcome deposit is an ordinary authenticated group frame, so it counts
   against the same frame limit and inbound budget. The
   `PIGEON_WELCOME_DROP_*` limits cap stored drops. A full relay answers

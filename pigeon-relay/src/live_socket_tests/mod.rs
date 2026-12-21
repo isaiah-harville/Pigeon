@@ -18,6 +18,7 @@ mod group;
 mod group_signal;
 mod mailbox;
 mod mailbox_delivery;
+mod outbound;
 mod replaced;
 mod welcome;
 
@@ -65,10 +66,10 @@ impl Socket {
     pub(super) fn upgrade(address: SocketAddr, path: &str) -> Self {
         let mut stream = TcpStream::connect(address).unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         stream
-            .set_write_timeout(Some(Duration::from_secs(3)))
+            .set_write_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).unwrap();
         let mut response = Vec::new();
@@ -107,6 +108,12 @@ impl Socket {
 
     pub(super) fn try_send_binary(&mut self, payload: &[u8]) -> std::io::Result<()> {
         self.write_frame(0x82, payload.len(), payload)
+    }
+
+    /// Sends a ping and reads its pong.
+    pub(super) fn ping(&mut self) {
+        self.write_frame(0x89, 0, &[]).unwrap();
+        assert_eq!(self.read_frame().0, 0x0a);
     }
 
     fn write_frame(&mut self, head: u8, announced: usize, payload: &[u8]) -> std::io::Result<()> {
@@ -195,7 +202,7 @@ impl Socket {
             matches!(result, Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock || error.kind() == std::io::ErrorKind::TimedOut)
         );
         self.0
-            .set_read_timeout(Some(Duration::from_secs(3)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
     }
 }

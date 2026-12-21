@@ -4,14 +4,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::mpsc;
-
 pub(crate) mod connection;
 pub(crate) mod protocol;
 pub(crate) mod store;
 
 use crate::durable::{DurableError, GroupJournal};
-use protocol::GroupServerMsg;
+use crate::socket::outbound::Outbox;
 use store::{Config, GroupCapability, Store};
 
 #[derive(Clone)]
@@ -75,7 +73,7 @@ impl Service {
 pub struct Subscriber {
     pub connection_id: u64,
     pub capability: GroupCapability,
-    pub tx: mpsc::Sender<GroupServerMsg>,
+    pub outbox: Outbox,
     /// The session negotiated protocol 10, so it reads `signal` frames.
     pub signals: bool,
 }

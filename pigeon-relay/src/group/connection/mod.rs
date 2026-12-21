@@ -53,6 +53,8 @@ impl FromRef<AppState> for ConnectionState {
 const GROUP_FRAMES: FrameLimits = FrameLimits {
     before_auth: MAX_GROUP_PRE_AUTH_FRAME_BYTES,
     after_auth: MAX_GROUP_FRAME_BYTES,
+    // The app sends no pings on group sockets, so silence says nothing.
+    idle: None,
 };
 
 pub async fn ws_handler(

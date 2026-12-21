@@ -21,21 +21,22 @@ use crate::group;
 use crate::group::protocol::verify_blob_put;
 use crate::group::store::StoreError;
 use crate::limits::{MAX_BLOB_BYTES, MAX_BLOB_TEXT_FRAME_BYTES};
-use crate::socket::{Frame, FrameLimits, Message, Socket, SocketLimits, Upgraded};
+use crate::socket::outbound::{Closed, Outbox, SMALL_FRAME_BYTES};
+use crate::socket::{Frame, FrameLimits, Socket, SocketLimits, Upgraded};
 
 /// Text frames stay small; only the frame after a put header may be a blob.
 const BLOB_FRAMES: FrameLimits = FrameLimits {
     before_auth: MAX_BLOB_TEXT_FRAME_BYTES,
     after_auth: MAX_BLOB_BYTES,
+    idle: None,
 };
 
 /// The bytes of one blob frame: its payload and a masked client frame header
 /// with a 64-bit length.
 const BLOB_FRAME_READ_BYTES: usize = MAX_BLOB_BYTES + 14;
 
-/// Replies a connection may queue, so a client that pipelines `get`s and
-/// stops reading holds a few blobs in relay memory, not hundreds.
-const OUTBOUND_CAPACITY: usize = 4;
+/// Room for a `get`'s reply: the blob and the `blob` frame before it.
+const BLOB_REPLY_BYTES: usize = MAX_BLOB_BYTES + SMALL_FRAME_BYTES;
 
 #[derive(Clone)]
 pub struct ConnectionState {
@@ -54,18 +55,6 @@ impl FromRef<AppState> for ConnectionState {
     }
 }
 
-enum Outbound {
-    Reply(BlobServerMsg),
-    Bytes(Vec<u8>),
-}
-
-fn encode(outbound: Outbound) -> Option<Message> {
-    match outbound {
-        Outbound::Reply(message) => serde_json::to_string(&message).ok().map(Message::Text),
-        Outbound::Bytes(bytes) => Some(Message::Binary(bytes)),
-    }
-}
-
 pub async fn ws_handler(
     State(state): State<ConnectionState>,
     connection: Option<ConnectInfo<SocketAddr>>,
@@ -78,7 +67,7 @@ pub async fn ws_handler(
 }
 
 async fn handle_socket(upgraded: Upgraded, state: ConnectionState) {
-    let (mut socket, tx) = Socket::split_encoded(upgraded, OUTBOUND_CAPACITY, encode);
+    let (mut socket, outbox) = Socket::split(upgraded);
     let mut negotiated = false;
     let mut pending: Option<PendingPut> = None;
     loop {
@@ -90,37 +79,54 @@ async fn handle_socket(upgraded: Upgraded, state: ConnectionState) {
         let Some(frame) = socket.next_frame(limit, negotiated).await else {
             return;
         };
-        let replies = match (pending.take(), frame) {
-            (Some(put), Frame::Binary(bytes)) => vec![Outbound::Reply(store(&state, put, bytes))],
-            (Some(put), Frame::Text(text)) => {
-                let locator = match put {
+        let put = pending.take();
+        let answered = match frame {
+            Frame::Binary(bytes) => {
+                let reply = match put {
+                    Some(put) => store(&state, put, bytes),
+                    None => error(None, Reason::Protocol),
+                };
+                outbox.send(&reply).await
+            }
+            Frame::Text(text) => {
+                let abandoned = put.map(|put| match put {
                     Ok(header) => Some(header.locator),
                     Err(locator) => locator,
-                };
-                let mut replies = vec![Outbound::Reply(error(locator.as_ref(), Reason::Protocol))];
-                replies.extend(handle_text(&state, &mut negotiated, &mut pending, &text));
-                replies
+                });
+                answer_text(
+                    &state,
+                    &outbox,
+                    &mut negotiated,
+                    &mut pending,
+                    abandoned,
+                    &text,
+                )
+                .await
             }
-            (None, Frame::Binary(_)) => vec![Outbound::Reply(error(None, Reason::Protocol))],
-            (None, Frame::Text(text)) => handle_text(&state, &mut negotiated, &mut pending, &text),
         };
-        for reply in replies {
-            if tx.send(reply).await.is_err() {
-                return;
-            }
+        if answered.is_err() {
+            return;
         }
     }
 }
 
-fn handle_text(
+/// `abandoned` is the put this text frame arrived in place of the blob for.
+async fn answer_text(
     state: &ConnectionState,
+    outbox: &Outbox,
     negotiated: &mut bool,
     pending: &mut Option<PendingPut>,
+    abandoned: Option<Option<[u8; 32]>>,
     text: &str,
-) -> Vec<Outbound> {
+) -> Result<(), Closed> {
+    if let Some(locator) = abandoned {
+        outbox
+            .send(&error(locator.as_ref(), Reason::Protocol))
+            .await?;
+    }
     let message = match serde_json::from_str::<BlobClientMsg>(text) {
         Ok(message) if text.len() <= MAX_BLOB_TEXT_FRAME_BYTES => message,
-        _ => return vec![Outbound::Reply(error(None, Reason::Protocol))],
+        _ => return outbox.send(&error(None, Reason::Protocol)).await,
     };
     let reply = match message {
         BlobClientMsg::Hello {
@@ -135,33 +141,36 @@ fn handle_text(
         _ if !*negotiated => error(None, Reason::Protocol),
         BlobClientMsg::PutMailbox(put) => {
             *pending = Some(put.parse());
-            return Vec::new();
+            return Ok(());
         }
         BlobClientMsg::PutGroup(put) => {
             *pending = Some(put.parse());
-            return Vec::new();
+            return Ok(());
         }
-        BlobClientMsg::Get { locator } => return get(state, &locator),
+        BlobClientMsg::Get { locator } => return get(state, outbox, &locator).await,
     };
-    vec![Outbound::Reply(reply)]
+    outbox.send(&reply).await
 }
 
-fn get(state: &ConnectionState, locator: &str) -> Vec<Outbound> {
+/// Waits for room before it reads the blob, so a fetch is spent only on a
+/// client that is taking what it asked for.
+async fn get(state: &ConnectionState, outbox: &Outbox, locator: &str) -> Result<(), Closed> {
     let Some(locator) = super::protocol::decode_fixed(locator) else {
-        return vec![Outbound::Reply(error(None, Reason::Protocol))];
+        return outbox.send(&error(None, Reason::Protocol)).await;
     };
-    match state.blobs.fetch(locator, now()) {
-        Some(bytes) => vec![
-            Outbound::Reply(BlobServerMsg::Blob {
-                locator: hex::encode(locator),
-                size: bytes.len() as u64,
-            }),
-            Outbound::Bytes(bytes),
-        ],
-        None => vec![Outbound::Reply(BlobServerMsg::Missing {
-            locator: hex::encode(locator),
-        })],
-    }
+    let room = outbox.reserve(BLOB_REPLY_BYTES).await?;
+    let Some(bytes) = state.blobs.fetch(locator, now()) else {
+        let locator = hex::encode(locator);
+        return outbox
+            .send_in(room, &BlobServerMsg::Missing { locator })
+            .await;
+    };
+    let header = BlobServerMsg::Blob {
+        locator: hex::encode(locator),
+        size: bytes.len() as u64,
+    };
+    outbox.send(&header).await?;
+    outbox.send_bytes_in(room, bytes).await
 }
 
 fn store(state: &ConnectionState, put: PendingPut, bytes: Vec<u8>) -> BlobServerMsg {

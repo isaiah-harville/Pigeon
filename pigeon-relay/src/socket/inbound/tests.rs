@@ -15,7 +15,11 @@ fn budget(shared: &Arc<Semaphore>, limit: usize) -> Arc<InboundBudget> {
 }
 
 fn endless(budget: &Arc<InboundBudget>) -> LimitedRead<Repeat> {
-    LimitedRead::new(tokio::io::repeat(1), budget.clone())
+    LimitedRead::new(
+        tokio::io::repeat(1),
+        budget.clone(),
+        Arc::new(Activity::new()),
+    )
 }
 
 async fn read_bytes(reader: &mut LimitedRead<Repeat>, mut count: usize) -> io::Result<()> {

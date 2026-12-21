@@ -12,17 +12,17 @@ use tokio::sync::Semaphore;
 use crate::clock::now;
 use crate::config::RelayConfig;
 use crate::durable::{self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal};
+use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push::{ApnsGateway, PushRegistry};
 use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
 use crate::socket_admission::SocketAdmission;
 use crate::{blob, coordinator, group, invite, mailbox, welcome};
 
-pub const SUBSCRIBER_CHANNEL_CAPACITY: usize = 256;
-
 #[derive(Clone)]
 pub struct AppState {
     pub(crate) mailbox: mailbox::Service,
+    pub(crate) mailbox_idle: Duration,
     pub(crate) group: group::Service,
     pub(crate) group_admission_difficulty: u8,
     pub(crate) invite: invite::Service,
@@ -56,6 +56,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
 
     Ok(AppState {
         mailbox,
+        mailbox_idle: config.mailbox_idle,
         group: group::Service::durable(config.group, group_journal, now())?,
         group_admission_difficulty: config.group_admission_difficulty,
         invite: invite::Service::open(&config.state_dir, config.invite, now())?,
@@ -74,7 +75,8 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         sockets: SocketLimits {
             slots: Arc::new(Semaphore::new(config.max_connections)),
             inbound_bytes: Arc::new(Semaphore::new(config.max_inbound_bytes)),
-            admission: SocketAdmission::default(),
+            outbound_bytes: Arc::new(Semaphore::new(config.max_outbound_bytes)),
+            admission: SocketAdmission::new(outbound_share(config.max_outbound_bytes)),
             trusted_proxy_ip: config.trusted_proxy_ip,
         },
     })
@@ -109,6 +111,12 @@ pub async fn expiry_loop(state: AppState) {
     }
 }
 
+/// One address may hold a quarter of the outbound budget, and always enough
+/// for one group frame.
+fn outbound_share(max_outbound_bytes: usize) -> usize {
+    (max_outbound_bytes / 4).max(MAX_GROUP_FRAME_BYTES)
+}
+
 fn coordinator_signer(seed: Option<[u8; SEED_BYTES]>) -> SigningKey {
     if let Some(seed) = seed {
         return SigningKey::from_seed(&seed);
@@ -141,7 +149,9 @@ mod tests {
         RelayConfig {
             bind_addr: "127.0.0.1:0".into(),
             max_connections: 2,
-            max_inbound_bytes: crate::limits::MAX_GROUP_FRAME_BYTES,
+            max_inbound_bytes: MAX_GROUP_FRAME_BYTES,
+            max_outbound_bytes: MAX_GROUP_FRAME_BYTES,
+            mailbox_idle: Duration::from_secs(90),
             trusted_proxy_ip: None,
             mailbox: mailbox::store::Config {
                 ttl_secs: 60,

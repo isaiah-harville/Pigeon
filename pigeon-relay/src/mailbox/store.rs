@@ -3,15 +3,13 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use tokio::sync::mpsc;
-
 use super::protocol::ServerMsg;
+use super::subscriber::Subscriber;
 use crate::durable::{fail_stop, MailboxEnvelopeRecord, MailboxJournal};
 
 /// A mailbox address (see `mailbox_address`).
 pub const ADDRESS_BYTES: usize = 32;
 pub const MAX_CIPHERTEXT_LEN: usize = 256 * 1024;
-const MAX_SUBSCRIBERS_PER_MAILBOX: usize = 2;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -26,20 +24,8 @@ pub struct StoredEnvelope {
     pub id: String,
     pub ciphertext: String,
     pub ts: u64,
-}
-
-pub struct Subscriber {
-    pub conn_id: u64,
-    pub tx: mpsc::Sender<ServerMsg>,
-    /// The session negotiated protocol 6, so it reads `signal` frames.
-    pub signals: bool,
-}
-
-/// Drops closed readers and this connection's earlier subscription, then says
-/// whether one more reader fits. Shared by pairwise and invite mailboxes.
-pub fn has_room_for(subscribers: &mut Vec<Subscriber>, conn_id: u64) -> bool {
-    subscribers.retain(|s| s.conn_id != conn_id && !s.tx.is_closed());
-    subscribers.len() < MAX_SUBSCRIBERS_PER_MAILBOX
+    /// Deposit order within this process. Ids are only unique.
+    seq: u64,
 }
 
 #[derive(Default)]
@@ -89,6 +75,7 @@ pub enum Deposit {
 pub struct Store {
     mailboxes: HashMap<String, Mailbox>,
     total_bytes: usize,
+    last_seq: u64,
     journal: MailboxJournal,
 }
 
@@ -115,49 +102,55 @@ impl Store {
             .subscribers
     }
 
+    /// The first envelope deposited after `cursor`, which then moves past it.
+    pub fn next_after(&self, mailbox: &str, cursor: &mut u64) -> Option<ServerMsg> {
+        let queue = &self.mailboxes.get(mailbox)?.queue;
+        let index = queue.partition_point(|envelope| envelope.seq <= *cursor);
+        let envelope = queue.get(index)?;
+        *cursor = envelope.seq;
+        Some(ServerMsg::Envelope {
+            id: envelope.id.clone(),
+            ciphertext: envelope.ciphertext.clone(),
+            ts: envelope.ts,
+        })
+    }
+
     /// Hands a `signal` to the mailbox's protocol 6 readers. An address no one
     /// reads gets no mailbox entry.
     pub fn signal(&mut self, mailbox: &str, signal: &ServerMsg) {
         let Some(entry) = self.mailboxes.get_mut(mailbox) else {
             return;
         };
-        entry.subscribers.retain(|subscriber| {
-            !subscriber.signals
-                || !matches!(
-                    subscriber.tx.try_send(signal.clone()),
-                    Err(mpsc::error::TrySendError::Closed(_))
-                )
-        });
+        entry
+            .subscribers
+            .retain(|subscriber| !subscriber.signals || subscriber.outbox.offer(signal));
     }
 
-    pub fn deposit(&mut self, mailbox: &str, envelope: StoredEnvelope, config: &Config) -> Deposit {
-        if !self.mailboxes.contains_key(mailbox) && self.mailboxes.len() >= config.max_mailboxes {
+    pub fn deposit(&mut self, record: &MailboxEnvelopeRecord, config: &Config) -> Deposit {
+        if !self.mailboxes.contains_key(&record.mailbox)
+            && self.mailboxes.len() >= config.max_mailboxes
+        {
             return Deposit::AtCapacity;
         }
-        let record = MailboxEnvelopeRecord {
-            mailbox: mailbox.to_owned(),
-            id: envelope.id.clone(),
-            ciphertext: envelope.ciphertext.clone(),
-            timestamp: envelope.ts,
-        };
-        let evicted = self.insert(mailbox, envelope, config);
+        let evicted = self.insert(record, config);
         // Durable before the caller replies `published`; a failed write stops
         // the relay rather than acknowledge a deposit a restart would lose.
-        if let Err(error) = self.journal.deposit(&record, &evicted) {
+        if let Err(error) = self.journal.deposit(record, &evicted) {
             fail_stop(error);
         }
         Deposit::Stored
     }
 
-    fn insert(
-        &mut self,
-        mailbox: &str,
-        envelope: StoredEnvelope,
-        config: &Config,
-    ) -> Vec<(String, String)> {
-        let size = envelope.ciphertext.len();
-        let entry = self.mailboxes.entry(mailbox.to_string()).or_default();
-        entry.push(envelope);
+    fn insert(&mut self, record: &MailboxEnvelopeRecord, config: &Config) -> Vec<(String, String)> {
+        self.last_seq += 1;
+        let size = record.ciphertext.len();
+        let entry = self.mailboxes.entry(record.mailbox.clone()).or_default();
+        entry.push(StoredEnvelope {
+            id: record.id.clone(),
+            ciphertext: record.ciphertext.clone(),
+            ts: record.timestamp,
+            seq: self.last_seq,
+        });
         self.total_bytes += size;
 
         let mut evicted = Vec::new();
@@ -165,7 +158,7 @@ impl Store {
         while entry.queue.len() > config.max_queue {
             if let Some(old) = entry.pop_front() {
                 dropped += old.ciphertext.len();
-                evicted.push((mailbox.to_owned(), old.id));
+                evicted.push((record.mailbox.clone(), old.id));
             }
         }
         self.total_bytes -= dropped;
@@ -203,6 +196,7 @@ impl Store {
         let mut store = Self {
             mailboxes: HashMap::new(),
             total_bytes: 0,
+            last_seq: 0,
             journal,
         };
         let mut max_id = 0;
@@ -218,12 +212,7 @@ impl Store {
                 evicted.push((record.mailbox, record.id));
                 continue;
             }
-            let envelope = StoredEnvelope {
-                id: record.id,
-                ciphertext: record.ciphertext,
-                ts: record.timestamp,
-            };
-            evicted.extend(store.insert(&record.mailbox, envelope, config));
+            evicted.extend(store.insert(&record, config));
         }
         for (mailbox, id) in &evicted {
             if let Err(error) = store.journal.ack(mailbox, id) {

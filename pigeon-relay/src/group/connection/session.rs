@@ -7,7 +7,6 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
 
 use super::authentication;
 use super::delivery::{
@@ -26,33 +25,103 @@ use crate::group::protocol::{
 };
 use crate::group::store::{GroupCapability, StoreError};
 use crate::group::RegistrationAttempts;
+use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push;
 use crate::signal::SignalBudget;
+use crate::socket::outbound::{Closed, Outbox};
 use crate::socket::{Socket, Upgraded};
+
+/// One connection's protocol state.
+struct Session {
+    state: ConnectionState,
+    connection_id: u64,
+    outbox: Outbox,
+    negotiated: Option<u32>,
+    signals: SignalBudget,
+    pending: authentication::Pending,
+    authenticated: Option<GroupCapability>,
+    registration_attempts: RegistrationAttempts,
+    registration_challenge: Option<([u8; 32], [u8; 32], u64)>,
+    welcome_fetches: WelcomeFetches,
+}
 
 pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
-    let (mut socket, tx) = Socket::split::<GroupServerMsg>(socket);
-    let mut negotiated = None;
-    let mut signals = SignalBudget::default();
-    let mut pending: authentication::Pending = None;
-    let mut authenticated: Option<GroupCapability> = None;
-    let mut registration_attempts = RegistrationAttempts::default();
-    let mut registration_challenge: Option<([u8; 32], [u8; 32], u64)> = None;
-    let mut welcome_fetches = WelcomeFetches::default();
+    let (mut socket, outbox) = Socket::split(socket);
+    let mut session = Session {
+        state,
+        connection_id,
+        outbox,
+        negotiated: None,
+        signals: SignalBudget::default(),
+        pending: None,
+        authenticated: None,
+        registration_attempts: RegistrationAttempts::default(),
+        registration_challenge: None,
+        welcome_fetches: WelcomeFetches::default(),
+    };
+    while let Some(text) = socket.next_text(session.authenticated.is_some()).await {
+        if session.answer(&text).await.is_err() {
+            break;
+        }
+    }
+    remove_subscriber(
+        &session.state,
+        session.authenticated.as_ref(),
+        connection_id,
+    );
+}
 
-    while let Some(text) = socket.next_text(authenticated.is_some()).await {
-        let Ok(message) = serde_json::from_str::<GroupClientMsg>(&text) else {
-            reply(&tx, malformed_error());
-            continue;
+/// Whether the reply can be as large as a group frame.
+fn answers_with_a_page(message: &GroupClientMsg) -> bool {
+    matches!(
+        message,
+        GroupClientMsg::Fetch { .. }
+            | GroupClientMsg::CoordinatorFetch { .. }
+            | GroupClientMsg::FetchWelcome { .. }
+    )
+}
+
+impl Session {
+    async fn answer(&mut self, text: &str) -> Result<(), Closed> {
+        let gated = match serde_json::from_str::<GroupClientMsg>(text) {
+            Ok(message) => gate_group_message(message, &mut self.negotiated),
+            Err(_) => GroupProtocolGate::Reply(malformed_error()),
         };
-        let message = match gate_group_message(message, &mut negotiated) {
-            GroupProtocolGate::Reply(response) => {
-                reply(&tx, response);
-                continue;
-            }
+        let message = match gated {
             GroupProtocolGate::Proceed(message) => message,
+            GroupProtocolGate::Reply(response) => return self.outbox.send(&response).await,
         };
+        if answers_with_a_page(&message) {
+            let room = self.outbox.reserve(MAX_GROUP_FRAME_BYTES).await?;
+            let response = self.handle(message);
+            self.outbox.send_in(room, &response).await?;
+        } else {
+            let response = self.handle(message);
+            self.outbox.send(&response).await?;
+        }
+        if let Some(capability) = self.authenticated.as_ref() {
+            let mut store = self.state.service.store.lock().unwrap();
+            if store.can_read(capability) || store.can_append(capability) {
+                store.touch(capability.coordination_id, now());
+            }
+        }
+        Ok(())
+    }
+
+    fn handle(&mut self, message: GroupClientMsg) -> GroupServerMsg {
+        let Self {
+            state,
+            connection_id,
+            outbox,
+            negotiated,
+            signals,
+            pending,
+            authenticated,
+            registration_attempts,
+            registration_challenge,
+            welcome_fetches,
+        } = self;
         match message {
             GroupClientMsg::Register {
                 coordination_id,
@@ -63,8 +132,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 admission_solution,
             } => {
                 if !registration_attempts.admit() {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 }
                 let result = verify_registration(
                     &coordination_id,
@@ -113,15 +181,11 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                             }
                             let mut nonce = [0_u8; 32];
                             rand::thread_rng().fill_bytes(&mut nonce);
-                            registration_challenge = Some((nonce, digest, now));
-                            reply(
-                                &tx,
-                                GroupServerMsg::RegistrationChallenge {
-                                    nonce: B64.encode(nonce),
-                                    difficulty: state.admission_difficulty,
-                                },
-                            );
-                            return Ok(None);
+                            *registration_challenge = Some((nonce, digest, now));
+                            return Ok(GroupServerMsg::RegistrationChallenge {
+                                nonce: B64.encode(nonce),
+                                difficulty: state.admission_difficulty,
+                            });
                         }
                     }
                     let mut store = state.service.store.lock().unwrap();
@@ -135,71 +199,55 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     {
                         return Err(StoreError::AtCapacity);
                     }
-                    store.register_at(registration, now).map(Some)
+                    store.register_at(registration, now)?;
+                    Ok(GroupServerMsg::Registered)
                 });
                 match result {
-                    Ok(Some(_)) => reply(&tx, GroupServerMsg::Registered),
-                    Ok(None) => {}
-                    Err(StoreError::AtCapacity) => reply(&tx, capacity_error()),
-                    Err(_) => reply(&tx, generic_error()),
+                    Ok(response) => response,
+                    Err(StoreError::AtCapacity) => capacity_error(),
+                    Err(_) => generic_error(),
                 }
             }
             GroupClientMsg::Authenticate {
                 coordination_id,
                 capability_id,
-            } => {
-                let response = authentication::challenge(
-                    &state,
-                    &mut pending,
-                    &coordination_id,
-                    &capability_id,
-                );
-                reply(&tx, response);
-            }
-            GroupClientMsg::Auth { signature } => {
-                let response = authentication::answer(
-                    &state,
-                    connection_id,
-                    &tx,
-                    &mut pending,
-                    &mut authenticated,
-                    &signature,
-                    negotiated >= Some(GROUP_SIGNAL_PROTOCOL_VERSION),
-                );
-                reply(&tx, response);
-            }
+            } => authentication::challenge(state, pending, &coordination_id, &capability_id),
+            GroupClientMsg::Auth { signature } => authentication::answer(
+                state,
+                *connection_id,
+                outbox,
+                pending,
+                authenticated,
+                &signature,
+                *negotiated >= Some(GROUP_SIGNAL_PROTOCOL_VERSION),
+            ),
             GroupClientMsg::Append { ciphertext, quiet } => {
-                if quiet.is_some() && negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
-                    reply(&tx, protocol_10_required());
-                    continue;
+                if quiet.is_some() && *negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
+                    return protocol_10_required();
                 }
                 let Some(capability) = authenticated.as_ref() else {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 };
-                let response = live::append(&state, capability, &ciphertext, quiet == Some(true));
-                reply(&tx, response);
+                live::append(state, capability, &ciphertext, quiet == Some(true))
             }
             GroupClientMsg::Signal { ciphertext } => {
-                let response = if negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
+                if *negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
                     protocol_10_required()
                 } else {
                     live::signal(
-                        &state,
-                        connection_id,
+                        state,
+                        *connection_id,
                         authenticated.as_ref(),
-                        &mut signals,
+                        signals,
                         &ciphertext,
                     )
-                };
-                reply(&tx, response);
+                }
             }
             GroupClientMsg::Fetch { after_cursor } => {
                 let Some(capability) = authenticated.as_ref() else {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 };
-                let response = match state
+                match state
                     .service
                     .store
                     .lock()
@@ -218,8 +266,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     )
                     .unwrap_or_else(|_| generic_error()),
                     Err(_) => generic_error(),
-                };
-                reply(&tx, response);
+                }
             }
             GroupClientMsg::Advance { sequence } => {
                 let result = authenticated.as_ref().map_or(Err(()), |capability| {
@@ -231,7 +278,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                         .advance(capability, sequence)
                         .map_err(|_| ())
                 });
-                reply(&tx, ok_or_error(result));
+                ok_or_error(result)
             }
             GroupClientMsg::ReplaceCapabilities {
                 expected_generation,
@@ -264,10 +311,10 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 });
                 if result.is_ok() {
                     if let Some(capability) = authenticated.as_ref() {
-                        prune_subscribers(&state, capability.coordination_id);
+                        prune_subscribers(state, capability.coordination_id);
                     }
                 }
-                reply(&tx, ok_or_error(result));
+                ok_or_error(result)
             }
             GroupClientMsg::RevokeGroup {
                 expected_generation,
@@ -283,10 +330,10 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 });
                 if result.is_ok() {
                     if let Some(capability) = authenticated.as_ref() {
-                        wake_and_push_readers(&state, capability.coordination_id);
+                        wake_and_push_readers(state, capability.coordination_id);
                     }
                 }
-                reply(&tx, ok_or_error(result));
+                ok_or_error(result)
             }
             GroupClientMsg::RegisterPush { token } => {
                 let result = authenticated.as_ref().is_some_and(|capability| {
@@ -298,14 +345,11 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                             token,
                         )
                 });
-                reply(
-                    &tx,
-                    if result {
-                        GroupServerMsg::Ok
-                    } else {
-                        generic_error()
-                    },
-                );
+                if result {
+                    GroupServerMsg::Ok
+                } else {
+                    generic_error()
+                }
             }
             GroupClientMsg::UnregisterPush { token } => {
                 if let Some(capability) = authenticated.as_ref() {
@@ -313,31 +357,26 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                         &push_scope(capability.coordination_id, capability.capability_id),
                         &token,
                     );
-                    reply(&tx, GroupServerMsg::Ok);
+                    GroupServerMsg::Ok
                 } else {
-                    reply(&tx, generic_error());
+                    generic_error()
                 }
             }
             GroupClientMsg::CoordinatorKey => {
                 let public_key = state.coordinator.store.lock().unwrap().public_key();
-                reply(
-                    &tx,
-                    GroupServerMsg::CoordinatorKey {
-                        public_key: hex::encode(public_key.as_bytes()),
-                    },
-                );
+                GroupServerMsg::CoordinatorKey {
+                    public_key: hex::encode(public_key.as_bytes()),
+                }
             }
             GroupClientMsg::CoordinatorSubmit {
                 claimed_base_epoch,
                 candidate,
             } => {
                 let Some(capability) = authenticated.as_ref() else {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 };
                 if !state.service.store.lock().unwrap().can_append(capability) {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 }
                 let result = B64.decode(candidate).map_err(|_| ()).and_then(|candidate| {
                     if candidate.is_empty() {
@@ -365,21 +404,17 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                 });
                 match result {
                     Ok(receipt) => {
-                        wake_and_push_readers(&state, capability.coordination_id);
-                        reply(
-                            &tx,
-                            GroupServerMsg::CoordinatorReceipt {
-                                receipt: receipt.into(),
-                            },
-                        );
+                        wake_and_push_readers(state, capability.coordination_id);
+                        GroupServerMsg::CoordinatorReceipt {
+                            receipt: receipt.into(),
+                        }
                     }
-                    Err(()) => reply(&tx, generic_error()),
+                    Err(()) => generic_error(),
                 }
             }
             GroupClientMsg::CoordinatorFetch { after_sequence } => {
                 let Some(capability) = authenticated.as_ref() else {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 };
                 if !state
                     .service
@@ -388,8 +423,7 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     .unwrap()
                     .can_read_coordinator(capability, now())
                 {
-                    reply(&tx, generic_error());
-                    continue;
+                    return generic_error();
                 }
                 let candidates = state
                     .coordinator
@@ -400,41 +434,17 @@ pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
                     .into_iter()
                     .map(CandidateWire::from)
                     .collect();
-                reply(
-                    &tx,
-                    batch_candidates(candidates).unwrap_or_else(|_| generic_error()),
-                );
+                batch_candidates(candidates).unwrap_or_else(|_| generic_error())
             }
             GroupClientMsg::DepositWelcome {
                 locator,
                 welcome,
                 readers,
-            } => {
-                let response = welcome_drop::deposit(
-                    &state,
-                    authenticated.as_ref(),
-                    &locator,
-                    &welcome,
-                    readers,
-                );
-                reply(&tx, response);
-            }
+            } => welcome_drop::deposit(state, authenticated.as_ref(), &locator, &welcome, readers),
             GroupClientMsg::FetchWelcome { locator } => {
-                let response = welcome_drop::fetch(&state, &mut welcome_fetches, &locator);
-                reply(&tx, response);
+                welcome_drop::fetch(state, welcome_fetches, &locator)
             }
             GroupClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),
         }
-        if let Some(capability) = authenticated.as_ref() {
-            let mut store = state.service.store.lock().unwrap();
-            if store.can_read(capability) || store.can_append(capability) {
-                store.touch(capability.coordination_id, now());
-            }
-        }
     }
-    remove_subscriber(&state, authenticated.as_ref(), connection_id);
-}
-
-fn reply(tx: &mpsc::Sender<GroupServerMsg>, message: GroupServerMsg) {
-    let _ = tx.try_send(message);
 }

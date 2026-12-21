@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::ConnectionState;
+use crate::clock::now;
 use crate::coordinator::protocol::CandidateWire;
 use crate::group::protocol::{GroupEntryWire, GroupServerMsg};
 use crate::group::store::{GroupCapability, Store};
@@ -21,15 +22,14 @@ pub(super) fn prune_subscribers(state: &ConnectionState, coordination_id: [u8; 3
         .get_mut(&coordination_id)
     {
         subscribers.retain(|subscriber| {
-            store.can_read(&subscriber.capability) && !subscriber.tx.is_closed()
+            store.can_read(&subscriber.capability) && !subscriber.outbox.is_closed()
         });
     }
 }
 
 fn wake_authorized_subscribers(store: &Store, subscribers: &mut Vec<Subscriber>) {
     subscribers.retain(|subscriber| {
-        store.can_read(&subscriber.capability)
-            && (subscriber.tx.try_send(GroupServerMsg::Wake).is_ok() || !subscriber.tx.is_closed())
+        store.can_read(&subscriber.capability) && subscriber.outbox.offer(&GroupServerMsg::Wake)
     });
 }
 
@@ -77,14 +77,38 @@ fn bounded_items<T: Serialize>(items: Vec<T>, overhead: usize) -> Result<Vec<T>,
 
 pub(super) fn wake_and_push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
     wake_readers(state, coordination_id);
-    for reader_key in state
+    push_readers(state, coordination_id);
+}
+
+pub(super) fn push_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
+    let deposited_at = now();
+    let readers = state
         .service
         .store
         .lock()
         .unwrap()
-        .reader_keys(&coordination_id)
-    {
-        push::notify_deposit(state.push.clone(), push_scope(coordination_id, reader_key));
+        .reader_keys(&coordination_id);
+    for reader in readers {
+        let (groups, coordinator) = (state.service.clone(), state.coordinator.clone());
+        push::notify_deposit(
+            state.push.clone(),
+            push_scope(coordination_id, reader),
+            move || match groups.store.lock().unwrap().unread(
+                &coordination_id,
+                &reader,
+                deposited_at,
+            ) {
+                Some(unread) => {
+                    unread
+                        || coordinator
+                            .store
+                            .lock()
+                            .unwrap()
+                            .has_candidate_since(&coordination_id, deposited_at)
+                }
+                None => false,
+            },
+        );
     }
 }
 
@@ -156,13 +180,13 @@ pub(super) fn wake_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
 mod tests {
     use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
-    use tokio::sync::mpsc;
 
     use super::*;
     use crate::group::store::{CapabilityRegistration, Config, GroupRegistration};
     use crate::group::tests::{open_store, temp_store};
     use crate::limits::MAX_GROUP_ITEM_BYTES;
     use crate::signing::tests::test_key;
+    use crate::socket::outbound::tests::socket;
 
     #[test]
     fn group_pages_at_512_entries_and_within_encoded_frame_limit() {
@@ -292,19 +316,19 @@ mod tests {
         let group = store.register_at(registration, 0).unwrap();
         let removed = group.capability(2);
         let retained = group.capability(1);
-        let (removed_tx, mut removed_rx) = mpsc::channel(2);
-        let (retained_tx, mut retained_rx) = mpsc::channel(2);
+        let (removed_outbox, mut removed_client) = socket();
+        let (retained_outbox, mut retained_client) = socket();
         let mut subscribers = vec![
             Subscriber {
                 connection_id: 1,
                 capability: removed,
-                tx: removed_tx,
+                outbox: removed_outbox,
                 signals: false,
             },
             Subscriber {
                 connection_id: 2,
                 capability: retained.clone(),
-                tx: retained_tx,
+                outbox: retained_outbox,
                 signals: false,
             },
         ];
@@ -335,12 +359,12 @@ mod tests {
             .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
             .unwrap();
         wake_authorized_subscribers(&store, &mut subscribers);
-        assert!(removed_rx.try_recv().is_err());
-        assert!(matches!(retained_rx.try_recv(), Ok(GroupServerMsg::Wake)));
+        assert_eq!(removed_client.read(), None);
+        assert_eq!(retained_client.read().unwrap()["type"], "wake");
         assert_eq!(subscribers.len(), 1);
         wake_authorized_subscribers(&store, &mut subscribers);
-        assert!(removed_rx.try_recv().is_err());
-        assert!(matches!(retained_rx.try_recv(), Ok(GroupServerMsg::Wake)));
+        assert_eq!(removed_client.read(), None);
+        assert_eq!(retained_client.read().unwrap()["type"], "wake");
     }
 
     #[test]

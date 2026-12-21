@@ -26,6 +26,10 @@ use serde::Serialize;
 
 use crate::config::{ApnsAlert, ApnsConfig, ApnsKey};
 
+mod window;
+
+use window::{Due, Windows};
+
 /// APNs tokens are 64 hex chars or somewhat longer. This cap sits well above
 /// any real token while bounding memory against junk registrations.
 const MAX_TOKEN_LEN: usize = 200;
@@ -104,19 +108,43 @@ pub fn classify_apns_status(status: u16) -> PushOutcome {
 
 pub struct PushRegistry {
     tokens: Mutex<HashMap<String, Vec<String>>>,
-    last_push: Mutex<HashMap<String, Instant>>,
-    min_interval: Duration,
-    gateway: Option<ApnsGateway>,
+    windows: Windows,
+    gateway: Option<Gateway>,
     #[cfg(test)]
     notified: Mutex<Vec<String>>,
 }
 
+enum Gateway {
+    Apns(Box<ApnsGateway>),
+    /// Keeps the token and time of every push instead of sending it.
+    #[cfg(test)]
+    Recorder(Mutex<Vec<(tokio::time::Instant, String)>>),
+}
+
+impl Gateway {
+    async fn send(&self, token: &str) -> PushOutcome {
+        match self {
+            Self::Apns(gateway) => gateway.send(token).await,
+            #[cfg(test)]
+            Self::Recorder(pushes) => {
+                let push = (tokio::time::Instant::now(), token.to_owned());
+                pushes.lock().unwrap().push(push);
+                PushOutcome::Delivered
+            }
+        }
+    }
+}
+
 impl PushRegistry {
     pub fn new(gateway: Option<ApnsGateway>, min_interval: Duration) -> Self {
+        let gateway = gateway.map(|gateway| Gateway::Apns(Box::new(gateway)));
+        Self::with_gateway(gateway, min_interval)
+    }
+
+    fn with_gateway(gateway: Option<Gateway>, min_interval: Duration) -> Self {
         Self {
             tokens: Mutex::new(HashMap::new()),
-            last_push: Mutex::new(HashMap::new()),
-            min_interval,
+            windows: Windows::new(min_interval),
             gateway,
             #[cfg(test)]
             notified: Mutex::default(),
@@ -160,9 +188,9 @@ impl PushRegistry {
         tokens.retain(|t| t != token);
         if tokens.is_empty() {
             map.remove(mailbox);
-            // Otherwise the clock accumulates for every mailbox that ever
+            // Otherwise windows accumulate for every mailbox that ever
             // registered.
-            self.last_push.lock().unwrap().remove(mailbox);
+            self.windows.forget(mailbox);
         }
     }
 
@@ -174,43 +202,48 @@ impl PushRegistry {
             .cloned()
             .unwrap_or_default()
     }
-
-    fn should_push_at(&self, mailbox: &str, now: Instant) -> bool {
-        let mut last = self.last_push.lock().unwrap();
-        match last.get(mailbox) {
-            Some(t) if now.duration_since(*t) < self.min_interval => false,
-            _ => {
-                last.insert(mailbox.to_string(), now);
-                true
-            }
-        }
-    }
 }
 
-pub fn notify_deposit(registry: Arc<PushRegistry>, mailbox: String) {
+/// Wakes the devices registered for `mailbox`, now or when its push interval
+/// ends. A push that waited is sent only if `has_mail` still says so then.
+pub fn notify_deposit(
+    registry: Arc<PushRegistry>,
+    mailbox: String,
+    has_mail: impl FnOnce() -> bool + Send + 'static,
+) {
     #[cfg(test)]
     registry.notified.lock().unwrap().push(mailbox.clone());
-    if !registry.enabled() {
+    if !registry.enabled() || registry.tokens_for(&mailbox).is_empty() {
         return;
     }
-    let tokens = registry.tokens_for(&mailbox);
-    if tokens.is_empty() {
-        return;
-    }
-    if !registry.should_push_at(&mailbox, Instant::now()) {
+    let due = registry
+        .windows
+        .deposit(&mailbox, tokio::time::Instant::now());
+    if due == Due::AlreadyPending {
         return;
     }
     tokio::spawn(async move {
-        push_all(&registry, &mailbox, tokens).await;
+        if let Due::AtEndOf(opened) = due {
+            tokio::time::sleep_until(registry.windows.end_of(opened)).await;
+            let push = registry.windows.end_pending(&mailbox, opened)
+                && has_mail()
+                && registry
+                    .windows
+                    .reopen(&mailbox, tokio::time::Instant::now());
+            if !push {
+                return;
+            }
+        }
+        push_all(&registry, &mailbox).await;
     });
 }
 
-async fn push_all(registry: &PushRegistry, mailbox: &str, tokens: Vec<String>) {
+async fn push_all(registry: &PushRegistry, mailbox: &str) {
     let Some(gateway) = &registry.gateway else {
         return;
     };
     let mut dead = Vec::new();
-    for token in tokens {
+    for token in registry.tokens_for(mailbox) {
         if gateway.send(&token).await == PushOutcome::Unregister {
             dead.push(token);
         }
@@ -317,114 +350,4 @@ impl ApnsGateway {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn registry() -> PushRegistry {
-        PushRegistry::new(None, Duration::from_secs(30))
-    }
-
-    #[test]
-    fn signing_a_provider_token_does_not_panic() {
-        let claims = Claims {
-            iss: "TEAMID".into(),
-            iat: 0,
-        };
-        let token = encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &EncodingKey::from_secret(b"relay-test"),
-        );
-        assert!(token.is_ok());
-    }
-
-    #[test]
-    fn default_alert_text_matches_the_released_payload_byte_for_byte() {
-        assert_eq!(
-            payload(&ApnsAlert::default()),
-            r#"{"aps":{"alert":{"title":"New message","body":"Open Pigeon to read your message."},"mutable-content":1}}"#
-        );
-    }
-
-    #[test]
-    fn alert_text_from_config_keeps_the_payload_content_free_and_mutable() {
-        let alert = ApnsAlert {
-            title: "Acme Chat".into(),
-            body: "You have a \"new\" message".into(),
-        };
-        let payload: serde_json::Value = serde_json::from_str(&payload(&alert)).unwrap();
-        assert_eq!(
-            payload,
-            serde_json::json!({"aps": {
-                "alert": {"title": "Acme Chat", "body": "You have a \"new\" message"},
-                "mutable-content": 1,
-            }})
-        );
-    }
-
-    #[test]
-    fn valid_token_requires_nonempty_bounded_hex() {
-        assert!(is_valid_token("00aabb"));
-        assert!(!is_valid_token(""));
-        assert!(!is_valid_token("zz"));
-        assert!(!is_valid_token(&"a".repeat(MAX_TOKEN_LEN + 1)));
-    }
-
-    #[test]
-    fn register_and_unregister_track_tokens() {
-        let r = registry();
-        assert!(r.register("mb", "aa".into()));
-        assert!(r.register("mb", "bb".into()));
-        assert!(r.register("mb", "aa".into()));
-        let mut tokens = r.tokens_for("mb");
-        tokens.sort();
-        assert_eq!(tokens, vec!["aa".to_string(), "bb".to_string()]);
-
-        r.unregister("mb", "aa");
-        assert_eq!(r.tokens_for("mb"), vec!["bb".to_string()]);
-        r.unregister("mb", "bb");
-        assert!(r.tokens_for("mb").is_empty());
-        assert!(r.tokens.lock().unwrap().get("mb").is_none());
-    }
-
-    #[test]
-    fn a_mailbox_keeps_only_its_most_recent_tokens() {
-        let r = registry();
-        for i in 0..(MAX_TOKENS_PER_MAILBOX + 5) {
-            assert!(r.register("mb", format!("{i:02x}")));
-        }
-        let tokens = r.tokens_for("mb");
-        assert_eq!(tokens.len(), MAX_TOKENS_PER_MAILBOX);
-        assert!(!tokens.contains(&"00".to_string()));
-        assert!(tokens.contains(&format!("{:02x}", MAX_TOKENS_PER_MAILBOX + 4)));
-    }
-
-    #[test]
-    fn unregistering_the_last_token_clears_the_coalescing_clock() {
-        let r = registry();
-        r.register("mb", "aa".into());
-        assert!(r.should_push_at("mb", Instant::now()));
-        assert!(r.last_push.lock().unwrap().contains_key("mb"));
-
-        r.unregister("mb", "aa");
-        assert!(!r.last_push.lock().unwrap().contains_key("mb"));
-    }
-
-    #[test]
-    fn coalescing_suppresses_pushes_inside_the_window() {
-        let r = registry();
-        let t0 = Instant::now();
-        assert!(r.should_push_at("mb", t0));
-        assert!(!r.should_push_at("mb", t0 + Duration::from_secs(5)));
-        assert!(r.should_push_at("mb", t0 + Duration::from_secs(31)));
-    }
-
-    #[test]
-    fn classify_only_drops_token_on_410() {
-        assert_eq!(classify_apns_status(200), PushOutcome::Delivered);
-        assert_eq!(classify_apns_status(410), PushOutcome::Unregister);
-        assert_eq!(classify_apns_status(400), PushOutcome::Failed);
-        assert_eq!(classify_apns_status(429), PushOutcome::Failed);
-        assert_eq!(classify_apns_status(500), PushOutcome::Failed);
-    }
-}
+mod tests;

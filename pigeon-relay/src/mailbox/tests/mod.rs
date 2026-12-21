@@ -8,12 +8,12 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
 
 use super::protocol::{
     gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
+use crate::mailbox::store::{is_valid_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
 use crate::mailbox::{
     challenge_transcript, mailbox_address, register_push, unregister_push, verify_ownership,
     Publication, Service, PUSH_UNREGISTERED,
@@ -21,10 +21,7 @@ use crate::mailbox::{
 use crate::push::PushRegistry;
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
-use crate::{
-    app::SUBSCRIBER_CHANNEL_CAPACITY,
-    mailbox::store::{is_valid_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN},
-};
+use crate::socket::outbound::tests::{socket, TestSocket};
 
 mod corpus;
 mod delivery;
@@ -69,22 +66,47 @@ fn bounded_state(
     }
 }
 
-fn publish(state: &TestState, tx: &mpsc::Sender<ServerMsg>, recipient: String, ciphertext: String) {
+fn publish(state: &TestState, recipient: String, ciphertext: String) -> ServerMsg {
+    publish_as(state, recipient, ciphertext, None)
+}
+
+fn publish_as(
+    state: &TestState,
+    recipient: String,
+    ciphertext: String,
+    request_id: Option<String>,
+) -> ServerMsg {
     state.mailbox.publish(
         &state.message_ids,
         &state.push,
-        tx,
         Publication {
             recipient,
             ciphertext,
-            request_id: None,
+            request_id,
             delivery: None,
         },
-    );
+    )
 }
 
-fn channel() -> (mpsc::Sender<ServerMsg>, mpsc::Receiver<ServerMsg>) {
-    mpsc::channel(SUBSCRIBER_CHANNEL_CAPACITY)
+/// Subscribes a new connection to `mailbox` and starts its delivery.
+fn read_mailbox(state: &TestState, mailbox: &str, conn_id: u64) -> TestSocket {
+    let (outbox, client) = socket();
+    let service = state.mailbox.clone();
+    let new_mail = service.subscribe(mailbox, conn_id, outbox.clone(), false);
+    let mailbox = mailbox.to_owned();
+    tokio::spawn(async move { service.deliver(&mailbox, outbox, new_mail).await });
+    client
+}
+
+/// Everything the relay has sent the client once it has nothing more to do.
+async fn received(client: &mut TestSocket) -> Vec<String> {
+    let mut ciphertexts = Vec::new();
+    while let Ok(Some(frame)) =
+        tokio::time::timeout(Duration::from_millis(100), client.next()).await
+    {
+        ciphertexts.push(frame["ciphertext"].as_str().unwrap().to_owned());
+    }
+    ciphertexts
 }
 
 fn addr(byte: u8) -> String {

@@ -10,12 +10,11 @@ use std::time::Instant;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 
-use super::delivery::{generic_error, push_scope, wake_readers};
+use super::delivery::{generic_error, push_readers, wake_readers};
 use super::ConnectionState;
 use crate::clock::now;
 use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;
-use crate::push;
 use crate::signal::SignalBudget;
 
 pub(super) fn protocol_10_required() -> GroupServerMsg {
@@ -44,18 +43,7 @@ pub(super) fn append(
     };
     wake_readers(state, capability.coordination_id);
     if !quiet {
-        for reader_key in state
-            .service
-            .store
-            .lock()
-            .unwrap()
-            .reader_keys(&capability.coordination_id)
-        {
-            push::notify_deposit(
-                state.push.clone(),
-                push_scope(capability.coordination_id, reader_key),
-            );
-        }
+        push_readers(state, capability.coordination_id);
     }
     GroupServerMsg::Appended {
         sequence: receipt.sequence,
@@ -98,7 +86,7 @@ pub(super) fn signal(
             let reaches = subscriber.signals
                 && subscriber.connection_id != connection_id
                 && store.can_read(&subscriber.capability);
-            !reaches || subscriber.tx.try_send(frame.clone()).is_ok() || !subscriber.tx.is_closed()
+            !reaches || subscriber.outbox.offer(&frame)
         });
     }
     GroupServerMsg::Ok

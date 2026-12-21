@@ -4,7 +4,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
@@ -17,7 +17,7 @@ use super::protocol::{
 };
 use super::store::{parse_address, ADDRESS_BYTES};
 use super::{
-    is_valid_request_id, register_push, send_error, unregister_push, verify_ownership, Publication,
+    error, is_valid_request_id, register_push, unregister_push, verify_ownership, Publication,
     Service,
 };
 use crate::app::AppState;
@@ -25,14 +25,18 @@ use crate::invite;
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;
 use crate::push::PushRegistry;
 use crate::signal::SignalBudget;
+use crate::socket::outbound::Outbox;
 use crate::socket::{FrameLimits, Socket, SocketLimits, Upgraded};
 
 /// Publishing is anonymous, so a mailbox socket needs the same limit before
 /// and after it authenticates.
-const MAILBOX_FRAMES: FrameLimits = FrameLimits {
-    before_auth: MAX_MAILBOX_FRAME_BYTES,
-    after_auth: MAX_MAILBOX_FRAME_BYTES,
-};
+fn mailbox_frames(idle: Duration) -> FrameLimits {
+    FrameLimits {
+        before_auth: MAX_MAILBOX_FRAME_BYTES,
+        after_auth: MAX_MAILBOX_FRAME_BYTES,
+        idle: Some(idle),
+    }
+}
 
 #[derive(Clone)]
 pub struct ConnectionState {
@@ -41,6 +45,7 @@ pub struct ConnectionState {
     message_ids: Arc<AtomicU64>,
     invite: invite::Service,
     sockets: SocketLimits,
+    idle: Duration,
 }
 
 impl FromRef<AppState> for ConnectionState {
@@ -51,6 +56,7 @@ impl FromRef<AppState> for ConnectionState {
             message_ids: state.connection_ids.clone(),
             invite: state.invite.clone(),
             sockets: state.sockets.clone(),
+            idle: state.mailbox_idle,
         }
     }
 }
@@ -77,211 +83,212 @@ pub async fn ws_handler(
     sockets.upgrade(
         request,
         connection,
-        MAILBOX_FRAMES,
+        mailbox_frames(state.idle),
         move |socket, peer_ip| handle_socket(socket, state, peer_ip),
     )
 }
 
+/// One connection's protocol state.
+struct Session {
+    state: ConnectionState,
+    peer_ip: IpAddr,
+    conn_id: u64,
+    outbox: Outbox,
+    negotiated: Option<u32>,
+    signals: SignalBudget,
+    pending_challenge: Option<PendingChallenge>,
+    authenticated: Option<Subscription>,
+}
+
 async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr) {
     let conn_id = state.message_ids.fetch_add(1, Ordering::Relaxed);
-    let (mut socket, tx) = Socket::split::<ServerMsg>(socket);
-
-    let mut pending_challenge: Option<PendingChallenge> = None;
-    let mut authenticated: Option<Subscription> = None;
-    let mut negotiated = None;
-    let mut signals = SignalBudget::default();
-
-    while let Some(text) = socket.next_text(authenticated.is_some()).await {
-        let Ok(cmsg) = serde_json::from_str::<ClientMsg>(&text) else {
-            send_error(&tx, "malformed message", None);
-            continue;
+    let (mut socket, outbox) = Socket::split(socket);
+    let mut session = Session {
+        state,
+        peer_ip,
+        conn_id,
+        outbox,
+        negotiated: None,
+        signals: SignalBudget::default(),
+        pending_challenge: None,
+        authenticated: None,
+    };
+    while let Some(text) = socket.next_text(session.authenticated.is_some()).await {
+        let reply = match serde_json::from_str::<ClientMsg>(&text) {
+            Err(_) => Some(error("malformed message", None)),
+            Ok(message) => match gate_protocol_message(message, &mut session.negotiated) {
+                ProtocolGate::Reply(reply) => Some(reply),
+                ProtocolGate::Proceed(message) => session.handle(message).await,
+            },
         };
-
-        let cmsg = match gate_protocol_message(cmsg, &mut negotiated) {
-            ProtocolGate::Reply(response) => {
-                let _ = tx.try_send(response);
-                continue;
+        if let Some(reply) = reply {
+            if session.outbox.send(&reply).await.is_err() {
+                break;
             }
-            ProtocolGate::Proceed(message) => message,
-        };
+        }
+    }
+    session.leave_mailbox();
+}
 
-        let is_invite_subscribe = matches!(&cmsg, ClientMsg::InviteSubscribe { .. });
-        match cmsg {
+impl Session {
+    async fn handle(&mut self, message: ClientMsg) -> Option<ServerMsg> {
+        match message {
             ClientMsg::Publish {
                 recipient,
                 ciphertext,
                 request_id,
                 delivery,
-            } => {
-                if !is_valid_request_id(request_id.as_deref()) {
-                    send_error(&tx, "invalid request id", None);
-                    continue;
-                }
-                if delivery.is_some() && negotiated < Some(DELIVERY_PROTOCOL_VERSION) {
-                    send_error(&tx, "delivery requires mailbox protocol 6", request_id);
-                    continue;
-                }
-                if delivery == Some(Delivery::Live) && !signals.admit(Instant::now()) {
-                    send_error(&tx, "live publish rate exceeded", request_id);
-                    continue;
-                }
-                state.service.publish(
-                    &state.message_ids,
-                    &state.push,
-                    &tx,
-                    Publication {
-                        recipient,
-                        ciphertext,
-                        request_id,
-                        delivery,
-                    },
-                );
-            }
+            } => Some(self.publish(Publication {
+                recipient,
+                ciphertext,
+                request_id,
+                delivery,
+            })),
             ClientMsg::InvitePublish {
                 recipient,
                 ciphertext,
                 request_id,
-            } => {
-                if !state.sockets.admission.admit_invite(peer_ip) {
-                    send_error(&tx, "invite publish rate exceeded", request_id);
-                    continue;
-                }
-                if !is_valid_request_id(request_id.as_deref()) {
-                    send_error(&tx, "invalid request id", None);
-                    continue;
-                }
-                let Some(mailbox) = parse_address(&recipient) else {
-                    send_error(&tx, "invalid recipient", request_id);
-                    continue;
-                };
-                match state
-                    .invite
-                    .deposit(mailbox, ciphertext, crate::clock::now())
-                {
-                    Ok(id) => {
-                        let _ = tx.try_send(ServerMsg::Published { id, request_id });
-                    }
-                    Err(invite::StoreError::AtCapacity) => {
-                        send_error(&tx, "relay at capacity", request_id);
-                    }
-                    Err(invite::StoreError::InvalidCiphertext) => {
-                        send_error(&tx, "invalid ciphertext", request_id);
-                    }
-                }
-            }
-            ClientMsg::Subscribe { mailbox } | ClientMsg::InviteSubscribe { mailbox } => {
-                let invite = is_invite_subscribe;
-                let Some(address) = parse_address(&mailbox) else {
-                    send_error(&tx, "invalid mailbox", None);
-                    continue;
-                };
-                let mut nonce = [0u8; 32];
-                rand::thread_rng().fill_bytes(&mut nonce);
-                let _ = tx.try_send(ServerMsg::Challenge {
-                    nonce: B64.encode(nonce),
-                });
-                pending_challenge = Some(PendingChallenge {
-                    subscription: Subscription {
-                        mailbox,
-                        address,
-                        invite,
-                    },
-                    nonce,
-                });
-            }
+            } => Some(self.publish_invite(&recipient, ciphertext, request_id)),
+            ClientMsg::Subscribe { mailbox } => Some(self.challenge(mailbox, false)),
+            ClientMsg::InviteSubscribe { mailbox } => Some(self.challenge(mailbox, true)),
             ClientMsg::Auth {
                 public_key,
                 signature,
-            } => {
-                let Some(PendingChallenge {
-                    subscription,
-                    nonce,
-                }) = pending_challenge.take()
-                else {
-                    send_error(&tx, "subscribe first", None);
-                    continue;
-                };
-                if !verify_ownership(&subscription.address, &public_key, &nonce, &signature) {
-                    send_error(&tx, "authentication failed", None);
-                    continue;
-                }
-                if subscription.invite
-                    && !state
-                        .invite
-                        .subscribe(subscription.address, conn_id, tx.clone())
-                {
-                    send_error(&tx, "invite subscriber capacity", None);
-                    continue;
-                }
-                if let Some(previous) = &authenticated {
-                    if previous.invite
-                        && (!subscription.invite || previous.mailbox != subscription.mailbox)
-                    {
-                        state.invite.unsubscribe(previous.address, conn_id);
-                    } else if subscription.invite {
-                        state.service.remove_subscriber(&previous.mailbox, conn_id);
-                    }
-                }
-                if !subscription.invite {
-                    let previous_pairwise = authenticated
-                        .as_ref()
-                        .filter(|previous| !previous.invite)
-                        .map(|previous| previous.mailbox.as_str());
-                    state.service.switch_subscription(
-                        previous_pairwise,
-                        &subscription.mailbox,
-                        conn_id,
-                        tx.clone(),
-                        negotiated >= Some(DELIVERY_PROTOCOL_VERSION),
-                    );
-                    let _ = tx.try_send(ServerMsg::Ok {
-                        detail: "authenticated".into(),
-                    });
-                    let service = state.service.clone();
-                    let backlog_mailbox = subscription.mailbox.clone();
-                    let backlog_tx = tx.clone();
-                    tokio::spawn(async move {
-                        service.flush_queue(&backlog_mailbox, &backlog_tx).await;
-                    });
-                }
-                authenticated = Some(subscription);
-            }
-            ClientMsg::Ack { id } => match &authenticated {
+            } => self.authenticate(&public_key, &signature).await,
+            ClientMsg::Ack { id } => match &self.authenticated {
                 Some(subscription) if subscription.invite => {
-                    state.invite.ack(subscription.address, &id);
+                    self.state.invite.ack(subscription.address, &id);
+                    None
                 }
-                Some(subscription) => state.service.ack(&subscription.mailbox, &id),
-                None => send_error(&tx, "not authenticated", None),
+                Some(subscription) => {
+                    self.state.service.ack(&subscription.mailbox, &id);
+                    None
+                }
+                None => Some(error("not authenticated", None)),
             },
-            ClientMsg::RegisterPush { token } => {
-                register_push(
-                    &state.push,
-                    &tx,
-                    authenticated.as_ref().map(|s| s.mailbox.as_str()),
-                    authenticated.as_ref().is_some_and(|s| s.invite),
-                    token,
-                );
-            }
-            ClientMsg::UnregisterPush { token } => {
-                unregister_push(
-                    &state.push,
-                    &tx,
-                    authenticated.as_ref().map(|s| s.mailbox.as_str()),
-                    authenticated.as_ref().is_some_and(|s| s.invite),
-                    &token,
-                );
-            }
+            ClientMsg::RegisterPush { token } => Some(register_push(
+                &self.state.push,
+                self.authenticated.as_ref().map(|s| s.mailbox.as_str()),
+                self.authenticated.as_ref().is_some_and(|s| s.invite),
+                token,
+            )),
+            ClientMsg::UnregisterPush { token } => Some(unregister_push(
+                &self.state.push,
+                self.authenticated.as_ref().map(|s| s.mailbox.as_str()),
+                self.authenticated.as_ref().is_some_and(|s| s.invite),
+                &token,
+            )),
             ClientMsg::Hello { .. } => unreachable!("hello handled by protocol gate"),
         }
     }
 
-    if let Some(subscription) = authenticated {
+    fn publish(&mut self, publication: Publication) -> ServerMsg {
+        if !is_valid_request_id(publication.request_id.as_deref()) {
+            return error("invalid request id", None);
+        }
+        if publication.delivery.is_some() && self.negotiated < Some(DELIVERY_PROTOCOL_VERSION) {
+            return error(
+                "delivery requires mailbox protocol 6",
+                publication.request_id,
+            );
+        }
+        if publication.delivery == Some(Delivery::Live) && !self.signals.admit(Instant::now()) {
+            return error("live publish rate exceeded", publication.request_id);
+        }
+        self.state
+            .service
+            .publish(&self.state.message_ids, &self.state.push, publication)
+    }
+
+    fn publish_invite(
+        &self,
+        recipient: &str,
+        ciphertext: String,
+        request_id: Option<String>,
+    ) -> ServerMsg {
+        if !self.state.sockets.admission.admit_invite(self.peer_ip) {
+            return error("invite publish rate exceeded", request_id);
+        }
+        if !is_valid_request_id(request_id.as_deref()) {
+            return error("invalid request id", None);
+        }
+        let Some(mailbox) = parse_address(recipient) else {
+            return error("invalid recipient", request_id);
+        };
+        match self
+            .state
+            .invite
+            .deposit(mailbox, ciphertext, crate::clock::now())
+        {
+            Ok(id) => ServerMsg::Published { id, request_id },
+            Err(invite::StoreError::AtCapacity) => error("relay at capacity", request_id),
+            Err(invite::StoreError::InvalidCiphertext) => error("invalid ciphertext", request_id),
+        }
+    }
+
+    fn challenge(&mut self, mailbox: String, invite: bool) -> ServerMsg {
+        let Some(address) = parse_address(&mailbox) else {
+            return error("invalid mailbox", None);
+        };
+        let mut nonce = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut nonce);
+        self.pending_challenge = Some(PendingChallenge {
+            subscription: Subscription {
+                mailbox,
+                address,
+                invite,
+            },
+            nonce,
+        });
+        ServerMsg::Challenge {
+            nonce: B64.encode(nonce),
+        }
+    }
+
+    /// Checks the answer to the pending challenge, then sends `ok` followed by
+    /// the mailbox's mail.
+    async fn authenticate(&mut self, public_key: &str, signature: &str) -> Option<ServerMsg> {
+        let Some(PendingChallenge {
+            subscription,
+            nonce,
+        }) = self.pending_challenge.take()
+        else {
+            return Some(error("subscribe first", None));
+        };
+        if !verify_ownership(&subscription.address, public_key, &nonce, signature) {
+            return Some(error("authentication failed", None));
+        }
+        self.leave_mailbox();
+        let outbox = self.outbox.clone();
+        let authenticated = ServerMsg::Ok {
+            detail: "authenticated".into(),
+        };
         if subscription.invite {
-            state.invite.unsubscribe(subscription.address, conn_id);
+            let invite = self.state.invite.clone();
+            let address = subscription.address;
+            let new_mail = invite.subscribe(address, self.conn_id, outbox.clone());
+            self.outbox.send(&authenticated).await.ok()?;
+            tokio::spawn(async move { invite.deliver(address, outbox, new_mail).await });
         } else {
-            state
+            let service = self.state.service.clone();
+            let mailbox = subscription.mailbox.clone();
+            let signals = self.negotiated >= Some(DELIVERY_PROTOCOL_VERSION);
+            let new_mail = service.subscribe(&mailbox, self.conn_id, outbox.clone(), signals);
+            self.outbox.send(&authenticated).await.ok()?;
+            tokio::spawn(async move { service.deliver(&mailbox, outbox, new_mail).await });
+        }
+        self.authenticated = Some(subscription);
+        None
+    }
+
+    fn leave_mailbox(&mut self) {
+        match self.authenticated.take() {
+            Some(left) if left.invite => self.state.invite.unsubscribe(left.address, self.conn_id),
+            Some(left) => self
+                .state
                 .service
-                .remove_subscriber(&subscription.mailbox, conn_id);
+                .remove_subscriber(&left.mailbox, self.conn_id),
+            None => {}
         }
     }
 }

@@ -6,32 +6,64 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tokio::sync::Semaphore;
+
 const MAX_SOCKETS_PER_IP: usize = 32;
 const MAX_INVITE_DEPOSITS_PER_IP_MINUTE: usize = 12;
 const MAX_TRACKED_IPS: usize = 4096;
 
-#[derive(Default)]
 struct Entry {
     sockets: usize,
     invite_window: Option<(Instant, usize)>,
+    outbound_bytes: Arc<Semaphore>,
 }
 
-#[derive(Clone, Default)]
-pub struct SocketAdmission(Arc<Mutex<HashMap<IpAddr, Entry>>>);
+#[derive(Clone)]
+pub struct SocketAdmission {
+    entries: Arc<Mutex<HashMap<IpAddr, Entry>>>,
+    /// The part of the relay's outbound byte budget one address may hold.
+    outbound_share: usize,
+}
 
 pub struct SocketPermit {
     admission: SocketAdmission,
     address: IpAddr,
+    outbound_bytes: Arc<Semaphore>,
+}
+
+impl SocketPermit {
+    pub fn outbound_bytes(&self) -> Arc<Semaphore> {
+        self.outbound_bytes.clone()
+    }
 }
 
 impl SocketAdmission {
-    pub fn acquire(&self, address: IpAddr) -> Option<SocketPermit> {
-        let mut entries = self.0.lock().unwrap();
-        prune(&mut entries);
+    pub fn new(outbound_share: usize) -> Self {
+        Self {
+            entries: Arc::default(),
+            outbound_share,
+        }
+    }
+
+    fn entry<'a>(
+        &self,
+        entries: &'a mut HashMap<IpAddr, Entry>,
+        address: IpAddr,
+    ) -> Option<&'a mut Entry> {
+        prune(entries);
         if !entries.contains_key(&address) && entries.len() >= MAX_TRACKED_IPS {
             return None;
         }
-        let entry = entries.entry(address).or_default();
+        Some(entries.entry(address).or_insert_with(|| Entry {
+            sockets: 0,
+            invite_window: None,
+            outbound_bytes: Arc::new(Semaphore::new(self.outbound_share)),
+        }))
+    }
+
+    pub fn acquire(&self, address: IpAddr) -> Option<SocketPermit> {
+        let mut entries = self.entries.lock().unwrap();
+        let entry = self.entry(&mut entries, address)?;
         if entry.sockets >= MAX_SOCKETS_PER_IP {
             return None;
         }
@@ -39,16 +71,15 @@ impl SocketAdmission {
         Some(SocketPermit {
             admission: self.clone(),
             address,
+            outbound_bytes: entry.outbound_bytes.clone(),
         })
     }
 
     pub fn admit_invite(&self, address: IpAddr) -> bool {
-        let mut entries = self.0.lock().unwrap();
-        prune(&mut entries);
-        if !entries.contains_key(&address) && entries.len() >= MAX_TRACKED_IPS {
+        let mut entries = self.entries.lock().unwrap();
+        let Some(entry) = self.entry(&mut entries, address) else {
             return false;
-        }
-        let entry = entries.entry(address).or_default();
+        };
         let now = Instant::now();
         let (start, count) = entry.invite_window.get_or_insert((now, 0));
         if now.duration_since(*start) >= Duration::from_secs(60) {
@@ -86,7 +117,7 @@ fn prune(entries: &mut HashMap<IpAddr, Entry>) {
 
 impl Drop for SocketPermit {
     fn drop(&mut self) {
-        let mut entries = self.admission.0.lock().unwrap();
+        let mut entries = self.admission.entries.lock().unwrap();
         if let Some(entry) = entries.get_mut(&self.address) {
             entry.sockets -= 1;
             if entry.sockets == 0 && entry.invite_window.is_none() {
@@ -102,7 +133,7 @@ mod tests {
 
     #[test]
     fn socket_limit_is_per_ip_and_released_on_drop() {
-        let admission = SocketAdmission::default();
+        let admission = SocketAdmission::new(1);
         let first: IpAddr = "192.0.2.1".parse().unwrap();
         let second: IpAddr = "192.0.2.2".parse().unwrap();
         let permits: Vec<_> = (0..MAX_SOCKETS_PER_IP)
@@ -116,7 +147,7 @@ mod tests {
 
     #[test]
     fn invite_rate_is_per_ip() {
-        let admission = SocketAdmission::default();
+        let admission = SocketAdmission::new(1);
         let first: IpAddr = "192.0.2.1".parse().unwrap();
         let second: IpAddr = "192.0.2.2".parse().unwrap();
         for _ in 0..MAX_INVITE_DEPOSITS_PER_IP_MINUTE {
