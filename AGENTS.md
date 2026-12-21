@@ -38,7 +38,9 @@ The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
 on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
 [ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
-under `proto/pigeon/wire/v1/`. The golden relay frames (mailbox protocols 5
+under `pigeon-core/proto/pigeon/wire/v1/`, inside the crate so it ships in
+the crates.io package; `pigeon-ffi/build-xcframework.sh` generates the
+Swift types from the same files. The golden relay frames (mailbox protocols 5
 and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay, `pigeon-client`,
 and `PigeonTests` all test against them, so change a frame in all three at
 once. The old Swift `PigeonCrypto` package has been
@@ -154,7 +156,7 @@ policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
 with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
-schemas are split by domain under `proto/pigeon/wire/v1/`. Behavioral tests live
+schemas are split by domain under `pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `pigeon-core/tests/`.
 
 `Pigeon/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
@@ -303,7 +305,7 @@ scripts/check.sh --all   # also both XCFrameworks, their Swift tests, and iOS de
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
-`pigeon-ffi`, `proto/`, or the app. While iterating, these narrower commands
+`pigeon-ffi`, `pigeon-core/proto/`, `proto/`, or the app. While iterating, these narrower commands
 are optional:
 
 ```sh

@@ -27,7 +27,7 @@ rustc-ice-*.txt
 
 ## Rust FFI build artifacts produced by pigeon-ffi/build-xcframework.sh:
 ## the compiled XCFramework and generated Swift bindings. These are
-## regenerated from pigeon-ffi/src/lib.rs and proto/ rather than
+## regenerated from pigeon-ffi/src/lib.rs and pigeon-core/proto/ rather than
 ## version-controlled — run that script (CI does too) before building the app or
 ## the PigeonFFI package. Hand-written Swift in Pigeon/PigeonFFI/Sources/PigeonFFI/
 ## IS tracked.

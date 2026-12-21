@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
+
 ## [2.4.0] - 2026-12-07 (beta)
 
 1:1 messages are sealed: once both people run 2.4.0, a relay sees who a

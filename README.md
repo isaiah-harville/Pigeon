@@ -62,7 +62,8 @@ The transports run at the same time and carry the same ciphertext:
 - `pigeon-client/`: the headless client library the terminal client and the
   Swift SDK are built on.
 - `pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
-- `proto/`: the protobuf wire schema.
+- `pigeon-core/proto/`: the protobuf wire schema.
+- `proto/relay/`: the golden relay frames the relay, the client, and the app test against.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
 
@@ -115,7 +116,7 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 ## License
 
 The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`,
-`Pigeon/PigeonClientSDK`, the protobuf schema in `proto/`, and the `formal/`
+`Pigeon/PigeonClientSDK`, the protobuf schema in `pigeon-core/proto/`, and the `formal/`
 models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
 harness are AGPL-3.0-only. The iOS app is source-available. See
 [LICENSING.md](LICENSING.md) for the repository license map.

@@ -32,7 +32,7 @@ bumping its version:
 
 - the iOS app
 - the website
-- `pigeon-core`, including `proto/`
+- `pigeon-core`, including its wire schemas in `pigeon-core/proto/`
 - `pigeon-mesh`
 - `pigeon-relay`
 
@@ -51,25 +51,26 @@ build, store, or attach a second copy of the source.
 
 ## Rust crates
 
-Maintainers are still deciding whether to publish `pigeon-mesh` on crates.io.
-CI checks its package on every relevant change. Publication stays manual until
-maintainers configure a crates.io trusted publisher and approve the first
-release.
+`pigeon-mesh`, `pigeon-core`, and `pigeon-client` are the crates an embedder
+adds from crates.io. CI packages all three on every relevant change, in
+dependency order, without publishing:
 
-`pigeon-core` is also a useful public library, but it cannot be published yet.
-Its build reads the canonical protobuf schema from the workspace's `proto/`
-directory, and a crates.io package cannot contain that directory. `pigeon-ffi`
-is an internal bridge for the Apple build, not a component with its own
-releases. Cargo requires a version in its manifest, but Pigeon does not tag or
-check that version.
+```sh
+cargo package -p pigeon-mesh -p pigeon-core -p pigeon-client --locked
+```
 
-You install `pigeon-cli` from source with `cargo install --path pigeon-cli`.
-`pigeon-cli` and `pigeon-client`, the library it is built on, depend on
-`pigeon-core`, so neither can be published to crates.io either. Embedders
-depend on `pigeon-client` from Git, pinned to a commit. `pigeon-relay` ships as
-a container image. Every workspace crate except `pigeon-mesh` sets
-`publish = false`. Those crates are `pigeon-core`, `pigeon-ffi`,
-`pigeon-client`, `pigeon-cli`, `pigeon-relay`, and the test-only `pigeon-e2e`.
+`pigeon-core` keeps its protobuf wire schemas in `pigeon-core/proto/`, inside
+the crate, so its package carries them. None of the three is published yet.
+Publication stays manual until maintainers configure a crates.io trusted
+publisher and approve the first release. Until then, embedders depend on
+`pigeon-client` from Git, pinned to a commit.
+
+`pigeon-ffi` is an internal bridge for the Apple build, not a component with
+its own releases. Cargo requires a version in its manifest, but Pigeon does not
+tag or check that version. You install `pigeon-cli` from source with
+`cargo install --path pigeon-cli`. `pigeon-relay` ships as a container image.
+`pigeon-ffi`, `pigeon-cli`, `pigeon-relay`, and the test-only `pigeon-e2e` set
+`publish = false`.
 
 ## Embedding SDK
 
