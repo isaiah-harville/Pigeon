@@ -376,7 +376,8 @@ post-quantum TLS proxy, on unmodified `pigeon-core` and `pigeon-client` at
 It also found two problems.
 
 **State cost.** Each client command rewrites and seals the whole checkpoint. The
-times below are medians of 21 on an M5 Pro, release build, one device.
+times below are medians of 21 on an M5 Pro, release build, one device. Other
+jobs shared the machine, so a quiet run may be faster.
 
 | Device chats | Checkpoint | One send | One receive |
 | --- | --- | --- | --- |
