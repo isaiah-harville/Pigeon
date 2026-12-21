@@ -176,7 +176,7 @@ variables at startup.
 | `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
 | `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
 | `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. |
-| `PIGEON_APNS_ALERT_TITLE` | `New message` | Title of every push alert. 1 to 120 printable characters. It is the same for every message, so it must not name a sender or a chat. |
+| `PIGEON_APNS_ALERT_TITLE` | `New message` | Title of every push alert. At most 120 printable characters; empty means the default. It is the same for every message, so it must not name a sender or a chat. |
 | `PIGEON_APNS_ALERT_BODY` | `Open Pigeon to read your message.` | Body of every push alert, under the same rules. An app's notification service extension usually replaces both; iOS shows them when the extension does not finish in time. |
 
 The `.p8` key is a secret. Mount it read-only, and keep it out of images and

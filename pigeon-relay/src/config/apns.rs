@@ -104,14 +104,13 @@ fn alert_text(
     variable: &'static str,
     default: String,
 ) -> Result<String, ConfigError> {
-    let Some(text) = lookup(variable) else {
+    let Some(text) = lookup(variable).filter(|text| !text.is_empty()) else {
         return Ok(default);
     };
-    let chars = text.chars().count();
-    if chars == 0 || chars > MAX_ALERT_CHARS || text.chars().any(char::is_control) {
+    if text.chars().count() > MAX_ALERT_CHARS || text.chars().any(char::is_control) {
         return Err(ConfigError::new(
             variable,
-            "must be 1 to 120 printable characters, the same for every message",
+            "must be at most 120 printable characters, the same for every message",
         ));
     }
     Ok(text)
@@ -162,6 +161,13 @@ mod tests {
         assert_eq!(alert(&[]), Ok(ApnsAlert::default()));
         assert_eq!(
             alert(&[
+                ("PIGEON_APNS_ALERT_TITLE", ""),
+                ("PIGEON_APNS_ALERT_BODY", "")
+            ]),
+            Ok(ApnsAlert::default())
+        );
+        assert_eq!(
+            alert(&[
                 ("PIGEON_APNS_ALERT_TITLE", "Acme Chat"),
                 ("PIGEON_APNS_ALERT_BODY", "You have a new message."),
             ]),
@@ -175,7 +181,6 @@ mod tests {
     #[test]
     fn alert_text_must_be_short_and_printable() {
         for (variable, value) in [
-            ("PIGEON_APNS_ALERT_TITLE", String::new()),
             ("PIGEON_APNS_ALERT_TITLE", "x".repeat(MAX_ALERT_CHARS + 1)),
             ("PIGEON_APNS_ALERT_BODY", "line one\nline two".into()),
         ] {
