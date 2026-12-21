@@ -49,6 +49,11 @@ with the root seed alone.
     entry only after the core has sealed its checkpoint.
   - The existing `next_event` and `ack` contract hands each message to the
     host, keyed by a stable event id.
+  - `BackgroundDelivery.disable` applies the spool before it deletes it,
+    because the relay no longer holds those envelopes. It first moves the
+    directory aside, so an extension still draining finds no spool and acks
+    nothing more. `Spool::store` never creates a missing directory for the
+    same reason.
 - **Overlap is deduplicated three times.** The spool names each file by the
   SHA-256 of the envelope. The core skips a command it has applied (the last
   1,024). The host deduplicates by event id. Running `receiveSpooled` before

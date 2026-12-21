@@ -192,8 +192,18 @@ it. A message that reaches both the spool and a live connection, or that the
 app applies twice after a crash, is still one event, and your `record` skips
 an id it has already stored.
 
-Call `disable()` when the user deletes their identity or turns background
-delivery off. It deletes the seed copy, the settings, and the spool.
+iOS runs the extension for a push while your app is open too, so call
+`receiveSpooled` again when a notification arrives in the foreground, for
+example in `userNotificationCenter(_:willPresent:withCompletionHandler:)`.
+It is safe while the client is started.
+
+When the user turns background delivery off, call `disable(applyingTo:)`
+with the open client. It deletes the seed copy, applies what the spool still
+holds, and then deletes the settings and the spool. The extension already
+told the relay to delete those messages, so the spool holds the only copy.
+If the client cannot apply every entry yet, `disable` throws `Unapplied` and
+keeps them; call it again later. Pass `nil` only when you delete the
+identity itself.
 
 ### 6. Drain from a background task (optional)
 

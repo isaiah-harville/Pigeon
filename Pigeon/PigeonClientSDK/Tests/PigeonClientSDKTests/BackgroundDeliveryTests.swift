@@ -20,7 +20,7 @@ final class BackgroundDeliveryTests: XCTestCase {
   }
 
   override func tearDownWithError() throws {
-    try? delivery.disable()
+    try? delivery.disable(applyingTo: nil)
     try? FileManager.default.removeItem(at: home)
   }
 
@@ -41,17 +41,31 @@ final class BackgroundDeliveryTests: XCTestCase {
     let drained = await delivery.drain(budget: .seconds(2))
     XCTAssertEqual(drained, WakeDrain(spooled: 0, unreachable: ["ws://127.0.0.1:1/ws"]))
 
-    try delivery.disable()
+    try delivery.disable(applyingTo: ada)
 
     XCTAssertFalse(FileManager.default.fileExists(atPath: delivery.directory.path))
     try delivery.enable(for: ada)
     try FileManager.default.removeItem(at: settings)
     let withoutSettings = await delivery.drain(budget: .seconds(2))
     XCTAssertNil(withoutSettings)
-    try delivery.disable()
+    try delivery.disable(applyingTo: ada)
     try ada.writeWakeSettings(dir: delivery.directory.path)
     let withoutSeed = await delivery.drain(budget: .seconds(2))
     XCTAssertNil(withoutSeed)
+  }
+
+  func testDisableAppliesWhatTheSpoolHoldsBeforeDeletingIt() throws {
+    let ada = try client()
+    try delivery.enable(for: ada)
+    let entry = delivery.directory.appendingPathComponent("spool", isDirectory: true)
+      .appendingPathComponent("000000000000001-\(String(repeating: "ab", count: 32)).envelope")
+    try Data("not an envelope for Ada".utf8).write(to: entry)
+
+    XCTAssertEqual(try delivery.disable(applyingTo: ada), SpoolDrain(applied: 1, kept: 0))
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: delivery.directory.path))
+    let siblings = try FileManager.default.contentsOfDirectory(atPath: home.path)
+    XCTAssertEqual(siblings.filter { $0.contains("wake") }, [])
   }
 
   func testAnEmptySpoolAppliesNothing() throws {

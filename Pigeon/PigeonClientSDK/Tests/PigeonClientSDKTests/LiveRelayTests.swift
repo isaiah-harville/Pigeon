@@ -121,7 +121,7 @@ final class LiveRelayTests: XCTestCase {
     let delivery = BackgroundDelivery(
       directory: home.appendingPathComponent("bob-wake", isDirectory: true),
       keychainService: "pigeon-sdk-tests-\(UUID().uuidString)", keychainAccessGroup: nil)
-    defer { try? delivery.disable() }
+    defer { try? delivery.disable(applyingTo: bob.client) }
     let deviceToken = Data(repeating: 0xa1, count: 32)
     // --8<-- [start:enable]
     try bob.client.setPushToken(deviceToken)

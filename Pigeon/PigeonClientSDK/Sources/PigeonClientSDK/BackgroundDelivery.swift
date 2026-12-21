@@ -44,20 +44,53 @@ public struct BackgroundDelivery: Sendable {
     try client.writeWakeSettings(dir: directory.path)
   }
 
-  /// Deletes the seed item, the wake settings, and the spool. Call it when
-  /// the identity is deleted or the user turns background delivery off.
-  public func disable() throws {
+  /// Turns background delivery off: deletes the seed item, then applies the
+  /// spool to `client` and deletes the directory. The extension acked every
+  /// spooled envelope, so the spool holds the only copy. Pass `nil` only when
+  /// the identity itself is being deleted and its mail with it. Throws
+  /// `Unapplied`, and keeps the directory, when the client could not take
+  /// every entry yet; call it again later.
+  @discardableResult
+  public func disable(applyingTo client: MessagingClient?) throws -> SpoolDrain {
     let status = SecItemDelete(seedQuery() as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw Failure(status: status)
     }
-    if FileManager.default.fileExists(atPath: directory.path) {
-      try FileManager.default.removeItem(at: directory)
+    guard FileManager.default.fileExists(atPath: directory.path) else {
+      return SpoolDrain(applied: 0, kept: 0)
+    }
+    // An extension still draining finds the spool gone and acks nothing more.
+    let retired = directory.deletingLastPathComponent()
+      .appendingPathComponent(".\(directory.lastPathComponent)-\(UUID().uuidString)")
+    try FileManager.default.moveItem(at: directory, to: retired)
+    let drained: SpoolDrain
+    do {
+      drained = try client?.receiveSpooled(dir: retired.path) ?? SpoolDrain(applied: 0, kept: 0)
+    } catch {
+      try? FileManager.default.moveItem(at: retired, to: directory)
+      throw error
+    }
+    guard drained.kept == 0 else {
+      try FileManager.default.moveItem(at: retired, to: directory)
+      throw Unapplied(kept: drained.kept)
+    }
+    try FileManager.default.removeItem(at: retired)
+    return drained
+  }
+
+  /// `disable` found spooled messages the client could not apply yet, so it
+  /// kept them.
+  public struct Unapplied: Error, CustomStringConvertible {
+    public let kept: UInt32
+    public var description: String {
+      "\(kept) spooled messages could not be applied yet, so background delivery stays "
+        + "on for them; call disable again once the client can apply them"
     }
   }
 
-  /// Applies what the extension spooled. Call it before `start`; the
-  /// messages then arrive through `nextEvent` like any other.
+  /// Applies what the extension spooled. Call it before `start`, and again
+  /// when a notification arrives while the app is open, since the extension
+  /// also runs then. The messages arrive through `nextEvent` like any other.
   @discardableResult
   public func receiveSpooled(into client: MessagingClient) throws -> SpoolDrain {
     try client.receiveSpooled(dir: directory.path)
