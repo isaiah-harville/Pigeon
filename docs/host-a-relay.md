@@ -159,10 +159,13 @@ evicts stored ones.
 | `PIGEON_RELAY_BLOB_TOTAL_BYTES` | `10737418240` (10 GiB) | Hard ceiling on stored blobs. Budget this much disk. |
 
 The official relay also runs an APNs push gateway, configured by the variables
-below. A self-hosted relay leaves them unset and never sends pushes. The
-gateway starts only when the team ID, the key ID, the topic, and one of the two
-key variables are all set. When only some of them are set, the relay names the
-missing variables at startup.
+below. So does the relay of an app that embeds the Pigeon SDK, with that app's
+own key and bundle ID (see
+[Background execution on iOS](pigeon-client/swift.md#background-execution-on-ios)).
+Any other relay leaves them unset and never sends pushes. The gateway starts
+only when the team ID, the key ID, the topic, and one of the two key variables
+are all set. When only some of them are set, the relay names the missing
+variables at startup.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -173,6 +176,8 @@ missing variables at startup.
 | `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
 | `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
 | `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. |
+| `PIGEON_APNS_ALERT_TITLE` | `New message` | Title of every push alert. 1 to 120 printable characters. It is the same for every message, so it must not name a sender or a chat. |
+| `PIGEON_APNS_ALERT_BODY` | `Open Pigeon to read your message.` | Body of every push alert, under the same rules. An app's notification service extension usually replaces both; iOS shows them when the extension does not finish in time. |
 
 The `.p8` key is a secret. Mount it read-only, and keep it out of images and
 logs.

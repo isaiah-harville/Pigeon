@@ -3,8 +3,10 @@
 
 //! APNs wake-up gateway shared by mailbox and group delivery.
 //!
-//! Only the holder of the app's APNs `.p8` key can push to the Pigeon bundle id,
-//! so only the official relay configures this gateway. Other relays never push.
+//! Only the holder of an app's APNs `.p8` key can push to that app's bundle id,
+//! so only the official relay configures this gateway for Pigeon, and an app
+//! that embeds the SDK runs its own relay with its own key and alert text.
+//! A relay without a key never pushes.
 //!
 //! The push is content-free: a fixed visible alert with no sender, content, or
 //! count. The gateway still learns that a device token's mailbox received mail at
@@ -22,7 +24,7 @@ use std::time::{Duration, Instant};
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 
-use crate::config::{ApnsConfig, ApnsKey};
+use crate::config::{ApnsAlert, ApnsConfig, ApnsKey};
 
 /// APNs tokens are 64 hex chars or somewhat longer. This cap sits well above
 /// any real token while bounding memory against junk registrations.
@@ -50,7 +52,27 @@ const MAX_PUSH_MAILBOXES: usize = 50_000;
 /// each push: it drains the still-encrypted mailbox into the device's spool so
 /// the relay copy can be released while the phone is locked. The extension
 /// never decrypts; if it cannot run, this fixed alert is shown unchanged.
-const PUSH_PAYLOAD: &str = r#"{"aps":{"alert":{"title":"New message","body":"Open Pigeon to read your message."},"mutable-content":1}}"#;
+#[derive(Serialize)]
+struct Payload<'a> {
+    aps: Aps<'a>,
+}
+
+#[derive(Serialize)]
+struct Aps<'a> {
+    alert: &'a ApnsAlert,
+    #[serde(rename = "mutable-content")]
+    mutable_content: u8,
+}
+
+fn payload(alert: &ApnsAlert) -> String {
+    serde_json::to_string(&Payload {
+        aps: Aps {
+            alert,
+            mutable_content: 1,
+        },
+    })
+    .expect("the push payload always serializes")
+}
 
 /// An APNs provider JWT is valid for up to an hour; refresh comfortably inside
 /// that so a cached token never expires mid-flight.
@@ -218,6 +240,7 @@ pub struct ApnsGateway {
     topic: String,
     host: String,
     encoding_key: EncodingKey,
+    payload: String,
     jwt: Mutex<Option<CachedJwt>>,
 }
 
@@ -244,6 +267,7 @@ impl ApnsGateway {
             topic: config.topic,
             host: config.host,
             encoding_key,
+            payload: payload(&config.alert),
             jwt: Mutex::new(None),
         })
     }
@@ -282,7 +306,7 @@ impl ApnsGateway {
             .header("apns-push-type", "alert")
             .header("apns-priority", "10")
             .header("content-type", "application/json")
-            .body(PUSH_PAYLOAD)
+            .body(self.payload.clone())
             .send()
             .await;
         match resp {
@@ -315,16 +339,27 @@ mod tests {
     }
 
     #[test]
-    fn push_payload_is_content_free_and_mutable() {
-        let payload: serde_json::Value = serde_json::from_str(PUSH_PAYLOAD).unwrap();
-        assert_eq!(payload["aps"]["mutable-content"], 1);
-        assert_eq!(payload.as_object().unwrap().len(), 1);
-        let aps = payload["aps"].as_object().unwrap();
+    fn default_alert_text_matches_the_released_payload_byte_for_byte() {
         assert_eq!(
-            aps.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["alert", "mutable-content"]
+            payload(&ApnsAlert::default()),
+            r#"{"aps":{"alert":{"title":"New message","body":"Open Pigeon to read your message."},"mutable-content":1}}"#
         );
-        assert_eq!(payload["aps"]["alert"]["title"], "New message");
+    }
+
+    #[test]
+    fn alert_text_from_config_keeps_the_payload_content_free_and_mutable() {
+        let alert = ApnsAlert {
+            title: "Acme Chat".into(),
+            body: "You have a \"new\" message".into(),
+        };
+        let payload: serde_json::Value = serde_json::from_str(&payload(&alert)).unwrap();
+        assert_eq!(
+            payload,
+            serde_json::json!({"aps": {
+                "alert": {"title": "Acme Chat", "body": "You have a \"new\" message"},
+                "mutable-content": 1,
+            }})
+        );
     }
 
     #[test]
