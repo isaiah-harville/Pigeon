@@ -1,0 +1,476 @@
+# Several devices per person
+
+Issue #263, unit D1. Decision record:
+[ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
+Nothing here is built yet. The design is for any app that embeds the SDK.
+
+## Words
+
+| Word | Meaning |
+| --- | --- |
+| Device | One SDK client: one root key, member id, mailbox, and MLS leaf per chat |
+| Person | A set of 1 to 8 devices |
+| Device list | A signed statement of an account's devices |
+| Directory | The host server that signs device lists |
+| Own device | Another device of the same person |
+| History entry | One sealed fact, such as a message, an edit, or a deletion |
+
+## What each choice follows
+
+Each source was read for this design. "Differs" says where Pigeon departs.
+
+| Choice | Follows | Differs, and why |
+| --- | --- | --- |
+| Each device has its own key and leaf | [Sesame](https://signal.org/docs/specifications/sesame/) supports per-device identity keys. [RFC 9750 §3.7](https://www.rfc-editor.org/rfc/rfc9750.html) allows several clients for one user, each with its own keys. | No difference. Signal ships per-user keys. |
+| Server lists the devices | Sesame's server holds the record of users and devices. [iMessage](https://support.apple.com/guide/security/how-imessage-sends-and-receives-messages-sec70e68c949/web) gets every device's key from Apple's directory. | The list is signed, so group members can each check it. |
+| Signed, versioned list | [WhatsApp](https://www.whatsapp.com/security/WhatsApp-Security-Whitepaper.pdf) (version 10, 30 October 2026) signs a device list and stamps it with a time. | WhatsApp's primary phone signs. Here the host's server signs, because no device is primary and the user takes no step. [Wire](https://wire.com/hubfs/Whitepapers/-wire-security-whitepaper.pdf) also trusts an organization's authority, which issues X.509 credentials to clients. |
+| Peers compare lists inside messages | WhatsApp's "In Chat Device Consistency" puts both list times in every message. | Pigeon sends the version and a digest, so two lists with one version are caught. |
+| 1:1 fan-out over pairwise chats | Sesame, WhatsApp "client-fanout", and iMessage encrypt once per device. | The pairwise session is a two-member MLS group instead of Double Ratchet (ADR 0004). |
+| One leaf per device in groups | RFC 9750, Wire, and [XMTP](https://docs.xmtp.org/llms-full.txt) | No difference. |
+| Any member may commit a listed device change | RFC 9750 §6.4 leaves membership rules to the application. [RFC 9420 §12.1.8](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.1.8) lets a signer the group already trusts propose adds and removes. | The directory signs one list instead of one proposal per group and epoch, so it never learns which groups exist. |
+| Trust falls when an unverified device appears | Wire "degrades" a verified conversation when a participant adds a client that is not verified. | No difference. |
+| Notices | [RFC 9750 §8.4.3.1](https://www.rfc-editor.org/rfc/rfc9750.html) says to show membership changes. Wire tells existing clients about a new one. [Apple](https://support.apple.com/118247) warns in the conversation. | No difference. |
+| Sealed iCloud history | [Messages in iCloud](https://support.apple.com/102651) keeps messages in iCloud under a key on the user's trusted devices. | The SDK seals entries itself, because CloudKit's keys are not exclusive to the user by default. It never copies the key into iCloud Backup, which Messages does by default. |
+| Approval before old messages | Signal [asks on the phone](https://signal.org/blog/a-synchronized-start-for-linked-devices/) before it sends history. Matrix shares keys only with verified devices of the same user. | Signal scans a QR code. Here the device joins chats first and asks later. |
+| The approval code | [Matrix SAS](https://spec.matrix.org/latest/client-server-api/#short-authentication-string-sas-verification): commit, reveal, compare three four-digit numbers. | Matrix commits to an ephemeral key. MLS already authenticates the two devices, so Pigeon commits to a nonce. Only the older device has a button. |
+| Recovery key | [Signal](https://signal.org/blog/introducing-secure-backups/) shows a 64-character key. WhatsApp offers a [64-digit key](https://engineering.fb.com/2021/09/10/security/whatsapp-e2ee-backups/). | Pigeon adds check characters, as [Labyrinth](https://engineering.fb.com/wp-content/uploads/2023/12/theLabyrintHencryptedMessagestorageProtocol_12-6-2023.pdf) does. |
+| New backup key when a device leaves | Labyrinth specifies a new epoch when a device is revoked. | Pigeon wraps each key to the recovery key's ML-KEM key. [Matrix](https://spec.matrix.org/latest/client-server-api/#server-side-key-backups) also encrypts backups to a public key. |
+
+Four choices have no shipped precedent that we found:
+
+- The server, not a device, signs the whole list.
+- One signed list authorizes commits in every group.
+- An earlier device can reject a later one.
+- A device joins chats without approval but needs approval for old messages.
+  iMessage does the first half and Signal the second. We found no system that
+  does both this way.
+
+Key transparency ([draft-ietf-keytrans-protocol-06](https://datatracker.ietf.org/doc/draft-ietf-keytrans-protocol/))
+would let users audit a directory. Apple runs it for iMessage. It is still a
+draft and needs a log service, so it is not part of this design.
+
+### Would any system send old messages on the directory's word alone?
+
+We found none that is end-to-end encrypted.
+
+| System | What a new device needs for old messages |
+| --- | --- |
+| Signal | The user scans a QR code on the phone and chooses to send history |
+| WhatsApp | The primary phone links the device and signs its key |
+| Messages in iCloud | Membership in the user's iCloud Keychain |
+| Messenger (Labyrinth) | A recovery code, held by the user, behind a PIN, or in a cloud drive |
+| Matrix | A verified session or the backup key |
+| Wire | A backup file and its password |
+| XMTP | A wallet signature. Sync is on by default. [XIP-64](https://improve.xmtp.org/t/xip-64-message-transfer/917), a draft, says that default "created an attack vector" and asks for an action on the existing device. |
+
+## Device model: the two shapes compared
+
+| | One root key, many leaves | One key per device, grouped into a person (chosen) |
+| --- | --- | --- |
+| New device setup | Needs the root private key from an old device or a server | Makes its own key |
+| `AGENTS.md`: identity keys never leave the device | Broken | Kept |
+| Relay mailbox | Shared, since the address is a hash of the root key. One device's `ack` deletes the other's mail. | One per device, as today |
+| A person's own messages | OpenMLS does not return a member's own messages, so a shared leaf would hide them from the other devices | Each device has its own leaf, so it decrypts them |
+| Leaf binding (extension `0xf002`) | Needs the root key at each new KeyPackage | Unchanged |
+| One leaf, capability key, recovery key, receipt, and 1:1 chat per member id | Rewritten in `pigeon-core` and the relay | Kept |
+| Lost device | Root key is exposed, so the person needs a new identity | Remove one device |
+
+| | One MLS group per 1:1 chat | Fan-out over device pairs (chosen) |
+| --- | --- | --- |
+| Commits | Every device change. Needs an ordering service. | None |
+| Two devices change the set at once | One commit loses and retries | Nothing to order |
+| Relay | Sees a lasting group with one capability per device | Sees sealed messages to mailboxes |
+| ADR 0016 seal key | Changes with each epoch | Unchanged |
+| Bytes to add a device | At least a 49 KB commit and a 46 KB Welcome (measured for 2 members) | A 16 KB KeyPackage and a 28 KB Welcome per peer device (ADR 0004) |
+| Bytes per message | One copy, about 5.5 KB | About 3.5 KB for each other device |
+
+## Data shapes
+
+```proto
+// Signed bytes are "pigeon.device-list.v1" || body, with an empty ML-DSA context.
+message SignedDeviceList {
+  bytes body = 1;       // an encoded DeviceList, verified before it is decoded
+  bytes signature = 2;  // ML-DSA-65, 3,309 bytes
+}
+message DeviceList {
+  bytes directory_key_hash = 1;  // SHA-256 of the signing key
+  string account = 2;            // at most 256 bytes
+  uint64 version = 3;            // only rises
+  int64 issued_at_ms = 4;
+  repeated ListedDevice devices = 5;  // 0 to 8, sorted by member id
+}
+message ListedDevice {
+  bytes contact_card = 1;   // version 4 card: member id, mailbox, relays
+  uint64 added_version = 2; // the list version that first held it
+}
+// New fields of PairwisePayload, inside MLS.
+message PersonHeader {
+  string sender_account = 1;
+  string recipient_account = 2;
+  ListStamp sender_list = 3;     // version and SHA-256 of the body
+  ListStamp recipient_list = 4;
+  string conversation_id = 5;    // set only on a copy to an own device
+}
+```
+
+```rust
+enum PersonId {
+    /// SHA-256("pigeon.person.v1", directory key hash, account).
+    Account([u8; 32]),
+    /// A contact with no directory: one device.
+    Device(MemberId),
+}
+struct Person {
+    id: PersonId,
+    list: Option<HeldList>,            // the newest verified list
+    first_seen: BTreeMap<MemberId, u64>,
+    rejected: BTreeMap<MemberId, MemberId>, // rejected device -> who rejected it
+}
+/// The one place that decides who receives. 1:1 chats and groups both call it.
+fn effective_devices(person: &Person) -> Vec<MemberId>;
+```
+
+`effective_devices` is the listed devices, minus each one rejected by an older
+device that is still listed.
+
+A device counts as part of an account only if the list names it **and** it
+names that account in its own `PersonHeader`. Otherwise someone could list
+another person's device under their own account. A device refuses a payload
+whose `recipient_account` is not its own.
+
+## Adding and removing devices
+
+**The directory.** A device signs in to the host and uploads its card. The host
+adds it, raises the version, signs, and publishes. Go 1.27 signs with the
+standard library's `crypto/mldsa`, which the prototype checked against
+`pigeon-core`. The signing key belongs in a secret store. An app can pin two
+keys, so a host can move from one to the next.
+
+**Every client** runs the same steps when it gets a list. It gets one from the
+host, inside a chat from the person's device, or in a group commit.
+
+1. Check the signature against the pinned key. Refuse a version that is not
+   higher than the one held.
+2. Store the list.
+3. Compare `effective_devices` with the chats and leaves held. Open what is
+   missing and drop what is extra.
+4. Record one notice per change.
+
+Step 3 reads state, not history, so running it twice or after a crash gives the
+same result. Two devices that run it at once in a 1:1 chat share nothing. ADR
+0004 already settles crossing KeyPackages.
+
+| Case | Result |
+| --- | --- |
+| A KeyPackage arrives before the list | The first payload carries the sender's signed list. The core raises the waiting request to a contact. |
+| A client is offline during a change | It applies the newest list when it returns. Lists are whole, so it can skip versions. |
+| A peer quotes a newer list | The client asks the host for it, and uses the copy in the chat if there is one. |
+| Two lists share a version but not a digest | The client keeps the first, and emits `DirectoryConflict`. |
+| The list is empty, or shares no device with the old one | The chat stays. The notice says every device was replaced. |
+| A listed device sends nothing | Its mailbox entries expire on the relay after 30 days. A host should drop devices it has not seen for 60 days. |
+
+A client refreshes a person's list before it sends if its copy is older than 24
+hours. If the host cannot be reached, it sends to the list it holds.
+
+### What a removed device can still read
+
+- Everything it received before.
+- 1:1 messages from a peer that has not yet applied the new list.
+- Group messages until the removing commit lands. After that, only the later
+  commits' count, size, and time, for the bounded period in ADR 0009.
+- **Sealed iCloud history, if it is still signed in to the same Apple
+  Account.** See [what removal cannot do](multi-device-history.md#what-removal-cannot-do).
+
+It cannot rejoin with an old list, because each client keeps the highest
+version it has seen. A KeyPackage from it opens only a message request.
+
+### "Not mine"
+
+The user taps **Not mine** on a device notice or an approval prompt. That
+device sends `RejectDevice { member_id }` to its own devices and to its 1:1
+peers, and commits it in the person's groups.
+
+- A rejection counts only from a device that joined before the rejected one, as
+  the receiver saw it. A ghost is newer than the real devices, so it cannot
+  reject them.
+- A rejection ends when its sender leaves the list. A stolen old phone could
+  otherwise block the user's new one for good.
+- A receiver that meets the person for the first time has only the directory's
+  `added_version` to go by.
+
+The directory can answer by listing a new key, which starts a new notice, or by
+dropping the real devices, which every chat shows. The app should also offer
+the host's own "sign out everywhere".
+
+## Groups
+
+Policy version 5 replaces the flat member list in the group context.
+
+```proto
+message GroupPerson {
+  bytes person_id = 1;
+  bytes directory_key_hash = 2;     // empty for a person with no directory
+  uint64 list_version = 3;
+  repeated bytes device_ids = 4;    // in the order they joined
+  repeated Rejection rejected = 5;  // rejected id, and who rejected it
+}
+```
+
+- `owner_person_id` and `admin_person_ids` replace the member ids. Every device
+  of an admin is an admin. Recovery endorsements count persons, not devices.
+- The member-keys signature binds to the owner's person id instead of the
+  owner's root key, so it stays valid when the owner replaces a device.
+- **`SyncDevices { person_id, list }`** is a new action that any member may
+  commit. The commit's candidate carries the signed list, and every member
+  checks it. The new leaves must equal `effective_devices`. One commit can add
+  and remove.
+- **`RejectDevice { member_id }`** may be committed by an earlier device of the
+  same person. It removes the leaf.
+- Any device of a person may leave for the whole person. An admin removes a
+  person, never one device.
+
+**Who commits.** The person's own online device goes first. Other members wait
+60 seconds times their place in the roster, up to 10 minutes. If two still
+collide, the coordinator orders one. The other sees the leaves already match
+and stops. A member can add a device only after it has a 1:1 chat with it,
+which is how join requests travel today. The person's own devices
+always have one. This relies on the core fix for an admin who cannot add someone.
+
+**Limits.** 128 leaves, counting devices. That is 128 people with one device, 64
+with two, or 42 with three. `create_group` counts every device and refuses a
+group that does not fit. If a full group cannot take a new device, the client
+emits `DeviceNotAdded`. The person keeps the group on their other devices.
+
+**What a dishonest directory can do in a group.** It can add a ghost to the
+owner, and the ghost can then use the owner's role. It cannot do that without a
+notice in the group.
+
+## What reaches a person's other devices
+
+One rule covers 1:1 chats. A payload goes to every device of the peer, and a
+copy goes to every own device with `conversation_id` set. Groups need no copy,
+because each leaf decrypts every message.
+
+| Event | Peer's devices | Own devices |
+| --- | --- | --- |
+| Message, edit, delete, reaction | yes | yes |
+| Read receipt | yes | yes, and it clears the unread mark |
+| Delivery receipt | the peer's devices | no |
+| Typing | yes, live only | no |
+| Block, unblock, request accepted or declined | no | yes |
+| Mark as verified | no | **no** |
+
+- A client accepts an edit or delete when the sender and the original's sender
+  are the same person. `check_message_change` takes person ids.
+- Copies to own devices are `QUIET` (ADR 0014). The relay stores them without a
+  push, so sending from a phone does not alert the user's tablet.
+- "Read by N" counts persons. The core reports a group read receipt for
+  messages that any own device sent.
+- A block names a person and covers devices listed later.
+- "Verified" does not sync. A ghost own device could otherwise mark anyone as
+  verified.
+
+**Suspended apps.** Each device has its own mailbox, push token, and spool, so
+[ADR 0017](../adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)
+applies to each one unchanged. A push for one device's mailbox wakes that device.
+Its extension signs with that device's root seed and writes to its own spool. The
+relay deletes that device's copy only, and no device waits for another. A quiet
+copy sends no push, so it is collected on the next push or launch, and within the
+relay's 30 days. A device's list and approval messages take the same path, and
+nothing is decrypted before launch.
+
+**Safety numbers** stay per device pair. A person's page lists each device with
+its own level and number. The person shows "verified in person" only when every
+effective device is.
+
+## Old messages
+
+A new device gets old messages by one of three routes: sealed history in the
+user's iCloud, a tap of approval on an older device, or a recovery key. The host
+picks which to offer. With none, it gets new messages only.
+[Old messages on a new device](multi-device-history.md) specifies all three, along
+with deleting, rotation, and losing every device.
+
+## What the relay learns
+
+- It sees equal-sized entries reach the same mailboxes within seconds. That
+  links one person's devices.
+- Copies to the sender's own devices put the sender's mailboxes in the same
+  burst as the recipient's. That can show who talks to whom, which ADR 0016 hid.
+- It sees more traffic: `peer devices + own other devices` entries per message
+  instead of one.
+
+Clients deposit the own-device copies on a separate connection, after a random
+delay of 2 to 30 seconds. That raises the relay's cost and is not proof. Hiding
+it would need cover traffic or a mix network. The group relay sees one more
+capability per device.
+
+## Public API
+
+```rust
+// pigeon-client
+Client::with_directory_keys(keys: Vec<SigningPublicKey>)
+Client::apply_device_list(&mut self, list: &[u8]) -> Result<Person, ClientError>
+Client::person(&self, id: &PersonId) -> Option<&Person>
+Client::send_text(&mut self, to: &PersonId, text: &str) -> Result<String, ClientError>
+Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
+Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
+Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
+
+trait HistoryKeys { fn all(&self) -> Vec<HistoryKey>; fn add(&self, key: HistoryKey); }
+trait HistoryStore { fn put(&self, e: SealedEntry); fn remove(&self, name: EntryName); fn changes(&self, since: Cursor) -> Changes; }
+```
+
+```swift
+// PigeonClientSDK
+let client = try MessagingClient.open(
+  directory: url, passphrase: key,
+  directoryKeys: [DirectoryKey(pinned)],
+  history: .iCloud(container: "iCloud.com.example.app.messages"))
+
+try await client.apply(deviceList: signedBytes)
+let messages = try await client.history(in: conversation, last: 50) // in memory
+```
+
+`HistoryOption` is `.none`, `.iCloud(container:)`, or `.store(_:)`. The default is
+`.none`, so no host syncs by accident.
+
+New events: `DeviceAdded`, `DeviceRemoved`, `AllDevicesReplaced`,
+`DeviceRejected`, `DirectoryConflict`, `DeviceNotAdded`, `ThisDeviceRemoved`,
+`HistoryApprovalWanted`, `HistoryImported`, `HistoryStoreFull`, and
+`ConversationRenamed` for the change of key below. With SDK history on, the
+client records each message before it hands the event over, so a host stores
+nothing.
+
+## Hosts without accounts
+
+The Pigeon app has no directory. It can turn on sealed iCloud history once it
+runs on the SDK. A replacement phone then gets old messages back. It still
+needs a way to say that two devices are one person.
+
+The same core allows it. A device list can be signed by a key that belongs to
+the person instead of a directory. An existing device scans the new one's QR
+code, signs a list, and sends it inside each chat. Contacts accept that key
+because a device they already know introduced it. That is WhatsApp's model. The
+work left is the signer type, the QR step, and handing the signing key to a new
+device over MLS. That key is identity material, so it must never sync. D11
+covers it.
+
+## Compatibility
+
+- **App 2.4.0 and SDK 0.5.2.** They ignore the new payload fields. They see each
+  device as its own contact and their edits work only from the sending device.
+- **Groups.** Join material gains the policy versions a client can read. A group
+  starts at version 5 only if every member can. Version 4 groups stay as they
+  are: an admin adds each device as a plain member, and the owner's device cannot
+  be removed. A 2.4.0 client cannot join a version 5 group.
+- **Stored state.** New checkpoint and directory fields are additions. An
+  `AccountBinding` becomes a person with one device. Its conversation id changes
+  from the member id to the person id, and `ConversationRenamed` tells the host
+  once.
+- **`add_vouched_contact`** stays for hosts with one device per account.
+
+## Prototype
+
+The prototype ran three to four real clients against a real relay behind the
+post-quantum TLS proxy, on unmodified `pigeon-core` and `pigeon-client` at
+`b980712f`. A Go program signed the lists. The output is in the pull request.
+
+| Question | Result |
+| --- | --- |
+| Can a third device join a live 1:1 chat? | Yes. Each message reached all devices once, under one id. |
+| Does Go's signature verify in `pigeon-core`? | Yes. A changed list and an older version were refused. |
+| Does a removed device get anything? | Nothing in 3 s after removal, and its own message was refused. |
+| Can a group hold two leaves of one person? | Yes. The second device saw the first one's messages. |
+| Does history arrive without duplicates? | Yes. 1.7 MB and 20,005 records arrived, and 3 already held were skipped. |
+| Does an approval stay with one device? | Yes. A ghost listed beside the real tablet showed a different code and got no old message. The prototype used six digits. |
+| Do three writers agree? | Yes, in 300 random schedules. No deleted message came back. |
+
+It also found two problems.
+
+**State cost.** Each client command rewrites and seals the whole checkpoint. The
+times below are medians of 21 on an M5 Pro, release build, one device. Other
+jobs shared the machine, so a quiet run may be faster.
+
+| Device chats | Checkpoint | One send | One receive |
+| --- | --- | --- | --- |
+| 50 | 1.7 MB | 58 ms | 59 ms |
+| 100 | 3.4 MB | 107 ms | 106 ms |
+| 200 | 6.8 MB | 234 ms | 237 ms |
+
+The core holds at most 1,024 contacts, and each device counts as one, so 341
+people with three devices each fill it. At 34 KB for each chat, that is about
+35 MB of the 64 MiB checkpoint. All chats also share one budget of 1,024 outbound
+items and 16 MiB. Limit fixes are already under way in the core.
+
+A message to four devices costs four commands and four of those items today. D3
+sends to all of them in one command and sizes the limits by device. It opens a
+chat when it is first used and stores each chat apart.
+
+**A bug on `main`.** If a contact's KeyPackage arrives before the host vouches
+for them, the core files them as a message request. `add_vouched_contact` does
+not raise it, and every send fails with `InvalidSignature`. New devices will hit
+this order often. D2 starts with the fix.
+
+### Not proven
+
+- A version 5 policy commit that adds and removes leaves in one step.
+- iCloud Keychain and CloudKit on real devices, and on a Mac.
+- Send time on a phone.
+- How well delays hide the link between sender and recipient.
+- The approval gap above, and the new ProVerif models.
+
+## Formal models
+
+| Model | Change |
+| --- | --- |
+| `device_list.pv` (new) | A client accepts only a list the directory signed, never an older one. A device joins a person only if both the list and the device say so. A documented gap: a dishonest directory adds a device. |
+| `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
+| `sealed_history.pv` (new) | The store learns no entry and cannot forge one. A device without the key learns nothing. A documented gap: a removed device that keeps the synced key. |
+| `first_contact.pv` | The person header, and a list on the first payload |
+| `message_changes.pv` | An edit or delete needs a device of the same person |
+| `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
+| `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |
+
+## Security model wording to add
+
+For `docs/SECURITY_MODEL.md` §4, when the code lands:
+
+> A host's directory can list several devices for one account. Whoever controls
+> the directory or its signing key can add a device that reads new messages in
+> that account's chats, writes as that person, and uses their group roles. Every
+> chat shows a notice when a device is added. The device never receives old
+> messages unless the user approves it on a device they already have and the
+> codes match, or it holds the user's history key or recovery key. A person is
+> shown as verified in person only while every one of their devices is.
+
+For a new section on history:
+
+> An app can keep history in the user's iCloud. The SDK seals each entry before
+> CloudKit gets it, with or without Advanced Data Protection. Apple sees the
+> number, padded size, and times of entries. The history key is the only Pigeon
+> key that syncs, through iCloud Keychain. Anyone who controls a device in the
+> user's iCloud Keychain can read that history, including a device the user
+> removed from the app's account but not from their Apple Account.
+
+`AGENTS.md` changes with the same pull requests. "Do not add cloud sync" gains
+"except history sealed by the SDK (ADR 0018)". The Keychain rule gains "the
+history key is the only synchronizable item".
+
+## Implementation pull requests
+
+Each needs `scripts/check.sh --all` and `scripts/e2e.sh`. None touches a host's
+repository.
+
+| Id | PR | Depends on |
+| --- | --- | --- |
+| D2 | `feat(core): signed device lists and persons`, after its own `fix(client): vouch for a contact whose KeyPackage came first`. `device_list.pv`, golden lists under `proto/`. | R2 |
+| D3 | `feat(client): send 1:1 messages to every device`. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
+| D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. | D2 |
+| D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test, a run on two real devices and a Mac. | D4 |
+| D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |
+| D7 | `feat(client): keep group devices in step` | D3, D6 |
+| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples | D3, D7 |
+| D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
+| D10 | `feat(sdk): recovery-key backup` | D4 |
+| D11 | `feat(sdk): link devices without a directory` | D8, D9 |
