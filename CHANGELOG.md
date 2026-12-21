@@ -2,17 +2,22 @@
 
 ## [Unreleased]
 
+### For relay operators
+
+- Relay 0.9.0 adds `PIGEON_APNS_ALERT_TITLE` and `PIGEON_APNS_ALERT_BODY`, the text of every push alert. They default to Pigeon's text, so a relay that does not set them sends the same payload as before. An app that embeds `PigeonClientSDK` sets them on its own relay.
+
 ### Added
 
 - A Python package, `pigeonwire`, imported as `pigeon`, for servers, bots, and scripts. It wraps `pigeon-client` through the same UniFFI bindings as the Swift SDK, and adds `updates` and `drain_events` for the event contract. Wheels build for macOS arm64 and Linux x86_64 and arm64; none is published yet. See the [Python quickstart](pigeon-client/docs/python.md). `pigeonwire` 0.5.2.
-
-### Fixed
-
-- The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
+- An iOS app that embeds `PigeonClientSDK` receives 1:1 messages while iOS suspends it ([ADR 0017](docs/adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)). The app's own relay pushes. Its notification service extension, a subclass of `PigeonNotificationService`, moves the mailbox into a spool on the device without opening the vault, and the app applies the spool with `receiveSpooled` before `start`. Each message is still recorded once. The extension reads a Keychain copy of the root seed, so someone who can read the app's Keychain after first unlock can empty the user's mailbox and sign as them, but cannot read messages. A group message alone does not wake the app yet. `pigeon-client` 0.5.3 adds `Spool`, `Client::receive_spool`, `Client::root_seed`, `Hub::set_push_token`, and `drain_to_spool`. `PigeonClientSDK` 0.5.3 adds `BackgroundDelivery`, `PigeonNotificationService`, and `setPushToken`.
 
 ### Changed
 
 - The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
+
+### Fixed
+
+- The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)
 

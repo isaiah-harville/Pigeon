@@ -159,8 +159,12 @@ routing, padding, and cover traffic, on top of sealed sender.
   known instance. It keeps both links for redundancy and falls back to the
   current behavior when the instance is unknown. It waits for on-device BLE
   verification, because it must not risk the delivery path.
-- **The SDK's relay connections stop when iOS suspends the host app.** Keeping
-  `pigeon-client`'s tokio runtime connected in the background is not solved.
+- **SDK background delivery is not tested on a device.** A host that runs its
+  own relay with its APNs key receives 1:1 messages while iOS suspends it,
+  through its notification service extension and a spool
+  ([ADR 0017](adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)).
+  The extension's memory on a device is unmeasured. A group message alone does
+  not wake the host, and the client never unregisters a push token.
 - **Historical relay metadata is unbounded.** Inactive group authorization and
   coordinator receipt heads must survive to stop rollback, so these durable
   records grow over time. The relay needs a database budget, capacity

@@ -112,15 +112,121 @@ Every throwing call throws `MessagingError`:
 
 ## Background execution on iOS
 
-The relay connections run on two threads inside the client. iOS suspends your
-app shortly after it leaves the foreground, and those threads and their
-connections stop with it. This SDK has not been tested on a device in the
-background.
+iOS suspends your app shortly after it leaves the foreground, and the
+client's relay connections stop with it. Call `stop()` when the app moves to
+the background, and `start()` when it becomes active.
 
-- While the app is suspended, nothing is sent or received. Queued messages stay
-  sealed in the vault, and relays hold incoming messages until the app runs
-  again.
-- Call `stop()` when the app moves to the background, and `start()` when it
-  becomes active.
-- Push wake-ups and a notification service extension are not part of this SDK.
-  If you build an extension, it must never open the vault.
+While the app is suspended, it can still receive. Your relay sends a push for
+each new message. Your notification service extension then moves the user's
+mailbox from the relay into a spool on the device, and the app reads the spool
+when it runs again. The extension never opens the vault and never decrypts.
+[ADR 0017](../adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)
+records the design.
+
+### 1. Run your own relay with your APNs key
+
+Only the holder of your app's APNs key can push to your app, so the Pigeon
+relay cannot wake it. Run [`pigeon-relay`](../host-a-relay.md) with your key,
+and set `PIGEON_APNS_TOPIC` to your app's bundle ID. Set
+`PIGEON_APNS_ALERT_TITLE` and `PIGEON_APNS_ALERT_BODY` to your app's text.
+The alert is the same for every message. It never names a sender or a chat.
+
+Create each user with your relay in `relays`, so their card advertises it.
+The relay keeps push tokens in memory, so it forgets them when it restarts.
+The app registers again each time it connects.
+
+### 2. Add a notification service extension
+
+Add a Notification Service Extension target to your app, and link
+`PigeonClientSDK` to it. Give the app and the extension these capabilities:
+
+- **App Groups**, with one group shared by both. The wake directory lives in
+  its container.
+- **Keychain Sharing**, with one access group shared by both and nothing
+  else. It holds a copy of the user's root seed.
+- **Push Notifications**, on the app.
+
+### 3. Subclass `PigeonNotificationService`
+
+Make the extension's principal class a subclass of
+`PigeonNotificationService`. Return your app's `BackgroundDelivery` from
+`delivery`, and set your own alert text in `alert`.
+
+```swift
+--8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift:extension"
+```
+
+On each push, the extension drains the mailbox for up to 20 seconds, then
+shows the alert. It writes each envelope to the spool and syncs it to disk
+before it tells the relay to delete it. If iOS ends the extension first, the
+alert still shows and the rest stays on the relay.
+
+### 4. Set the push token, then enable
+
+Register for remote notifications. Pass the device token from
+`application(_:didRegisterForRemoteNotificationsWithDeviceToken:)` to
+`setPushToken`, then call `enable` with the same `BackgroundDelivery` the
+extension uses:
+
+```swift
+--8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:enable"
+```
+
+`enable` copies the root seed into the shared Keychain item and writes
+`wake.json`: the relays the user advertises, the push token, and the relay CA
+path. Call it again after `setRelays` and after each new token. The client
+registers the token on each relay the user advertises when it connects.
+
+### 5. Receive the spool before `start`
+
+Each time the app comes to the foreground, call `receiveSpooled` before
+`start()`:
+
+```swift
+--8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:resume"
+```
+
+Spooled messages become events like any other, and `drainEvents` hands them
+to your `record`. An entry leaves the spool only after the client has sealed
+it. A message that reaches both the spool and a live connection, or that the
+app applies twice after a crash, is still one event, and your `record` skips
+an id it has already stored.
+
+Call `disable()` when the user deletes their identity or turns background
+delivery off. It deletes the seed copy, the settings, and the spool.
+
+### 6. Drain from a background task (optional)
+
+A `BGAppRefreshTask` can call `drain()` too. It catches mail that arrived
+while a relay had forgotten the token, and its connection registers the
+token again. iOS decides when the task runs.
+
+### What an attacker gains
+
+`enable` keeps a copy of the root seed outside the vault. The item stays on
+this device, never syncs, and is readable after the first unlock since boot.
+Someone who can read your app's Keychain on a phone that has been unlocked
+since boot can then do two things:
+
+- Sign in to the user's mailbox on their relays, and drain it. That deletes
+  ciphertext the user has not received yet. They still cannot read it.
+- Sign as the user's root identity, for example to pose as them to a new
+  contact.
+
+They do not get history, MLS keys, or contacts, which stay in the vault. If
+you use `KeychainPassphrase`, the same reader can already read the passphrase
+and open the vault, so the copy adds nothing new. If users type their
+passphrase, background delivery gives up its protection for the root key.
+Offer it as a choice.
+
+Your relay learns which device token belongs to which mailbox, and when mail
+arrives. Apple sees when your app gets a push. Neither sees content.
+
+### What it does not do yet
+
+- A group message alone does not wake the app. The group relay keeps it, and
+  the app reads it after `start()`.
+- The client never unregisters a token. A relay keeps it until the relay
+  restarts or APNs reports it invalid.
+- The extension's memory use on a device is not measured. iOS ends an
+  extension that uses more than about 24 MB.

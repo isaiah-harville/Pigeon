@@ -71,11 +71,17 @@ deleted; do not reintroduce it.
 - `Pigeon/PigeonClientSDK/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
-  `MessagingClient`. The embedding guide (`pigeon-client/docs/`, published
-  as "Embed Pigeon") states the host contract and that iOS background
-  suspension of the client's tokio runtime is unsolved. Its code samples come
+  `MessagingClient`. `BackgroundDelivery.swift` and
+  `PigeonNotificationService.swift` let a host receive while iOS suspends it:
+  the host's own relay pushes, its extension drains the mailbox into a spool
+  with a Keychain copy of the root seed and never opens the vault, and the
+  host applies the spool before `start`
+  ([ADR 0017](docs/adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)).
+  The embedding guide (`pigeon-client/docs/`, published as "Embed Pigeon")
+  states the host contract and the background steps. Its code samples come
   from `pigeon-client/examples/quickstart.rs` and the SDK's
-  `QuickstartTests.swift`, so they compile in `scripts/check.sh`.
+  `QuickstartTests.swift`, `LiveRelayTests.swift`, and
+  `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
 - `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
@@ -177,7 +183,10 @@ directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, edits, d
 `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
-frames), `group_relay/` (group relay protocol 9 and 10 connections: which to open,
+frames, push token registration in `push.rs`, and the vault-free mailbox drain
+in `drain.rs`), `spool.rs` (the envelope spool between relay and core: store,
+then ack; apply, then remove), `wake.rs` (the wake settings beside the spool),
+`group_relay/` (group relay protocol 9 and 10 connections: which to open,
 admission work, one session's state, the relay coordinator's key,
 receipts, and candidates, and Welcome drop fetches), `invite/` (invite and
 reply inboxes over the mailbox protocol: reading and publishing), `tls.rs` (the
@@ -194,7 +203,9 @@ directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
 (groups through the client's groups API, and a large group's owner and
-members). Scenarios live in `pigeon-e2e/tests/`.
+members), `wake.rs` (a loopback stand-in for APNs, and a drain as the
+notification service extension runs it). Scenarios live in
+`pigeon-e2e/tests/`.
 
 `pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
 `fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
@@ -358,11 +369,13 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order).
+order, a suspended peer woken by a push whose mailbox drains into a spool and
+is recorded once, and a crash after applying a spooled entry).
 It needs cargo and uv, not Xcode, and takes seconds once built.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
-example: three SDK clients chat 1:1, form a group, and one joins it by link.
+example: three SDK clients chat 1:1, form a group, and one joins it by link,
+and a stopped client receives through the spool exactly once.
 `scripts/e2e.sh --python` builds the Python wheel (or takes
 `$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart included, against
 that relay.

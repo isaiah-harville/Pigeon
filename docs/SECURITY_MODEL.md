@@ -985,6 +985,13 @@ federated. The official Pigeon relay also runs a small APNs gateway.
 Self-hosted and third-party relays leave it unconfigured and never push, and
 their users get best-effort background reception.
 
+An app that embeds `PigeonClientSDK` runs its own relay with its own APNs key,
+and that relay pushes to that app the same way, with the app's own fixed alert
+text. Its extension drains the mailbox with a Keychain copy of the root seed
+and never opens the vault.
+[ADR 0017](adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)
+states what that copy exposes.
+
 Push is on by default. Turning off **Push wake-ups** in **Relays** settings
 falls back to best-effort background reception.
 
