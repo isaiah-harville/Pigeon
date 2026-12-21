@@ -14,13 +14,14 @@ auditable code over clever abstractions.
 
 Keep the reusable protocol, cryptography, mesh, and relay packages open source
 and copyleft. The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`,
-`pigeon-client`, `proto/`, and the `formal/` models) is `MPL-2.0`, so closed
-apps can embed Pigeon while changes to Pigeon's own files stay open.
+`pigeon-client`, `sdks/python/`, `proto/`, and the `formal/` models) is
+`MPL-2.0`, so closed apps can embed Pigeon while changes to Pigeon's own
+files stay open.
 `pigeon-relay`, `pigeon-cli`, and the test-only `pigeon-e2e` are
 `AGPL-3.0-only`, so a modified relay offered as a network service must publish
 its source. See
 [ADR 0007](docs/adr/0007-the-sdk-path-is-mpl-2-0.md). New source files in an
-MPL-2.0 path carry `// SPDX-License-Identifier: MPL-2.0`. The iOS app and
+MPL-2.0 path carry `// SPDX-License-Identifier: MPL-2.0` (`#` in Python). The iOS app and
 app-specific code are source-available but not open source; commercial use,
 redistribution as an app, and App Store/TestFlight publication require
 permission from the Pigeon maintainers.
@@ -96,6 +97,12 @@ deleted; do not reintroduce it.
   acknowledges it to the core, and sends its delivery receipt, only after the
   host calls `ack(id)`. Every host records an event durably before acking and
   deduplicates by id (ADR 0006).
+- `sdks/python/` (`MPL-2.0`) is the Python package (`pigeonwire`, imported as
+  `pigeon`): maturin builds a wheel from `pigeon-ffi` with the `sdk` feature
+  and profile, and UniFFI generates `pigeon.ffi`, which is gitignored. The
+  hand-written `pigeon/__init__.py` re-exports it and adds `updates` and
+  `drain_events`. The Python quickstart in the embedding guide comes from its
+  `tests/test_quickstart.py`.
 - `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, output, and its
   message history, sealed in the same vault under its own label.
@@ -204,7 +211,8 @@ Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` and `pigeon-client/src/`
 (per-module), `pigeon-ffi/src/` and `pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
 needs `--features sdk`), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
 `Pigeon/PigeonClientSDK/Tests/` (SDK from Swift; its live tests run under
-`scripts/e2e.sh --swift`),
+`scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
+test runs under `scripts/e2e.sh --python`),
 and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
 `docs/HOW_IT_WORKS.md`, `docs/ROADMAP.md`.
 
@@ -300,13 +308,13 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 
 ```sh
 scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
-scripts/check.sh --all   # also both XCFrameworks, their Swift tests, and iOS device build (macOS)
+scripts/check.sh --all   # also both XCFrameworks, their Swift tests, iOS device build, and the Python package (macOS)
 ```
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
-`pigeon-ffi`, `pigeon-core/proto/`, `proto/`, or the app. While iterating, these narrower commands
-are optional:
+`pigeon-ffi`, `pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
+While iterating, these narrower commands are optional:
 
 ```sh
 cargo test --manifest-path pigeon-core/Cargo.toml      # Rust messaging core
@@ -317,6 +325,8 @@ swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across
 bash pigeon-ffi/build-xcframework.sh --sdk             # the messaging SDK's XCFramework
 swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live tests skipped)
 scripts/e2e.sh --swift                                 # the SDK from Swift against a real relay
+uv run --directory sdks/python pytest                  # the SDK from Python (builds it; live test skipped)
+scripts/e2e.sh --python                                # the Python wheel against a real relay
 scripts/measure-sdk-size.sh                            # bytes each XCFramework adds to a linked iOS app
 xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
@@ -353,6 +363,9 @@ It needs cargo and uv, not Xcode, and takes seconds once built.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link.
+`scripts/e2e.sh --python` builds the Python wheel (or takes
+`$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart included, against
+that relay.
 The Rust suite is a
 release gate, not a PR check. `.github/workflows/e2e.yml` runs it before the
 relay image or the SDK package is published, and on pull requests that change

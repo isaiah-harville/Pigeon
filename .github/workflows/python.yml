@@ -1,0 +1,111 @@
+name: Python SDK
+
+# Builds the Python package's wheels and runs its tests, the quickstart
+# included, against a live relay with each wheel. Uploads the wheels as
+# workflow artifacts and publishes nothing. See docs/RELEASING.md.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "sdks/python/**"
+      - "pigeon-ffi/**"
+      - "pigeon-client/**"
+      - "pigeon-core/**"
+      - "pigeon-mesh/**"
+      - "pigeon-e2e/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/e2e.sh"
+      - ".github/workflows/python.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Ruff and ty
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Check formatting
+        run: uv run --directory sdks/python --locked ruff format --check
+
+      - name: Lint
+        run: uv run --directory sdks/python --locked ruff check
+
+      # ty reads the generated bindings, so this step builds the package.
+      - name: Check types
+        run: uv run --directory sdks/python --locked ty check
+
+  wheel:
+    name: Wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            runner: macos-26
+            target: aarch64-apple-darwin
+            manylinux: "off"
+          - name: Linux x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+          - name: Linux arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the wheel with the size-tuned sdk profile
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: sdks/python
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --out dist
+
+      # The manylinux build runs in a container as root.
+      - name: Take back the files the container wrote
+        if: runner.os == 'Linux'
+        run: sudo chown -R "$(id -u):$(id -g)" target sdks/python/dist
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run the tests against a live relay with the wheel
+        run: |
+          wheel=$(echo sdks/python/dist/*.whl)
+          ls -l "$wheel"
+          PIGEON_PYTHON_WHEEL="$wheel" scripts/e2e.sh --python
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.target }}
+          path: sdks/python/dist/*.whl
+          if-no-files-found: error

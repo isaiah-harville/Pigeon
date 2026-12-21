@@ -8,17 +8,21 @@
 # against the same relay and proxy served by `pigeon-e2e`'s `world` example.
 # It builds the SDK XCFramework first; no simulator is involved.
 #
-# Usage: scripts/e2e.sh [--swift]
+# With --python, runs the Python package's tests (sdks/python) against that
+# relay. It builds the wheel first, or tests the wheel at $PIGEON_PYTHON_WHEEL,
+# and installs it into a fresh environment beside the locked test tools.
+#
+# Usage: scripts/e2e.sh [--swift | --python]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-swift=false
+sdk=""
 case "${1:-}" in
   "") ;;
-  --swift) swift=true ;;
+  --swift | --python) sdk="${1#--}" ;;
   *)
-    echo "usage: scripts/e2e.sh [--swift]" >&2
+    echo "usage: scripts/e2e.sh [--swift | --python]" >&2
     exit 2
     ;;
 esac
@@ -33,12 +37,9 @@ echo "==> proxy Python: $(uv run --no-project --managed-python python -c 'import
 echo "==> cargo build --locked -p pigeon-relay"
 cargo build --locked -p pigeon-relay
 
-if [[ "$swift" == true ]]; then
-  if [[ "$(uname -s)" != Darwin ]]; then
-    echo "error: --swift runs swift test against an XCFramework and needs macOS with Xcode." >&2
-    exit 2
-  fi
-  bash pigeon-ffi/build-xcframework.sh --sdk
+# Serves the harness relay until this script exits, and sets relay_url and
+# relay_ca for the SDK tests.
+start_world() {
   cargo build --locked -p pigeon-e2e --example world
   work=$(mktemp -d)
   # The world runs until its standard input closes; fd 3 holds it open.
@@ -56,10 +57,38 @@ if [[ "$swift" == true ]]; then
     cat "$work/world.out" >&2
     exit 1
   fi
+}
+
+if [[ "$sdk" == swift ]]; then
+  if [[ "$(uname -s)" != Darwin ]]; then
+    echo "error: --swift runs swift test against an XCFramework and needs macOS with Xcode." >&2
+    exit 2
+  fi
+  bash pigeon-ffi/build-xcframework.sh --sdk
+  start_world
   echo "==> swift test --package-path Pigeon/PigeonClientSDK against $relay_url"
   PIGEON_SDK_RELAY_URL="$relay_url" PIGEON_SDK_RELAY_CA="$relay_ca" \
     swift test --package-path Pigeon/PigeonClientSDK
   echo "==> Swift SDK suite passed in $(($(date +%s) - started)) s"
+  exit 0
+fi
+
+if [[ "$sdk" == python ]]; then
+  wheel="${PIGEON_PYTHON_WHEEL:-}"
+  if [[ -z "$wheel" ]]; then
+    rm -rf target/python-wheels
+    echo "==> uv build --wheel sdks/python"
+    uv build --wheel --out-dir target/python-wheels sdks/python
+    wheel=$(echo target/python-wheels/*.whl)
+  fi
+  wheel=$(cd "$(dirname "$wheel")" && pwd)/$(basename "$wheel")
+  start_world
+  export UV_PROJECT_ENVIRONMENT="$work/venv"
+  uv sync --directory sdks/python --locked --no-install-project
+  echo "==> pytest sdks/python with $(basename "$wheel") against $relay_url"
+  PIGEON_SDK_RELAY_URL="$relay_url" PIGEON_SDK_RELAY_CA="$relay_ca" \
+    uv run --directory sdks/python --no-sync --with "$wheel" pytest -v -rs
+  echo "==> Python SDK suite passed in $(($(date +%s) - started)) s"
   exit 0
 fi
 echo "==> cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1"
