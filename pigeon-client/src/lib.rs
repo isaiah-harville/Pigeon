@@ -32,3 +32,5 @@ pub mod spool;
 pub mod tls;
 #[cfg(feature = "runtime")]
 pub mod vault;
+#[cfg(feature = "runtime")]
+pub mod wake;
