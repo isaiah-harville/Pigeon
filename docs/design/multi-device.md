@@ -398,8 +398,9 @@ jobs shared the machine, so a quiet run may be faster.
 | 100 | 3.4 MB | 107 ms | 106 ms |
 | 200 | 6.8 MB | 234 ms | 237 ms |
 
-At 34 KB for each chat, the 64 MiB limit is about 1,900 device chats. The core
-also shares one budget of 1,024 outbound items and 16 MiB among all chats, and a
+The core holds at most 1,024 contacts, and each device counts as one, so 341
+people with three devices each fill it. At 34 KB for each chat, that is about
+35 MB of the 64 MiB checkpoint. The core also shares one budget of 1,024 outbound items and 16 MiB among all chats, and a
 message to four devices takes four of those items. D3 sizes these limits by
 device, on top of the limit fixes already under way in the core. A message to
 four devices costs four commands today. D3 sends to all of them in one
