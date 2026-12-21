@@ -36,6 +36,18 @@ bash pigeon-ffi/build-xcframework.sh
 CI builds them the same way before it builds the app or runs the `PigeonFFI`
 Swift tests. There is no committed copy to go stale.
 
+## Generate bindings
+
+The `uniffi-bindgen` binary in this crate needs the `bindgen` feature, which
+keeps UniFFI's generator out of the library and so out of the XCFrameworks.
+Point it at a library built from this crate, such as
+`target/release/libpigeon_ffi.dylib`:
+
+```sh
+cargo run --features bindgen --bin uniffi-bindgen -- generate \
+  --library <library> --language <swift or python> --out-dir <dir>
+```
+
 ## Build only arm64
 
 Every iOS device is arm64, and the app runs on a Mac only as an iPad app on

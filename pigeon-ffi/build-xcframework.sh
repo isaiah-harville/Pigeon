@@ -104,7 +104,7 @@ MAC_LIB="$APPLE_BUILD_DIR/$MAC_TARGET/$PROFILE/$LIB_NAME"
 echo "==> Generating Swift bindings + C headers (matched generator)"
 # --library mode reads the namespace/metadata straight from the built dylib so
 # the generator and the linked uniffi version can never drift apart.
-cargo run --locked --bin uniffi-bindgen -- generate \
+cargo run --locked --features bindgen --bin uniffi-bindgen -- generate \
   --library "$DEVICE_LIB" \
   --language swift \
   --out-dir "$GEN_DIR"

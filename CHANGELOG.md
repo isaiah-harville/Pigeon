@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
+
 ### Changed
 
 - The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.

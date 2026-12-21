@@ -16,13 +16,14 @@ name = "pigeon_ffi"
 # In-crate bindgen so the generator version always matches the linked uniffi.
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
 
 [dependencies]
 pigeon-core = { version = "=0.4.1", path = "../pigeon-core" }
 # The transport-agnostic mesh core, surfaced to Swift through this same bridge
 # so the app links one XCFramework. pigeon-mesh stays binding-free itself.
 pigeon-mesh = { version = "=0.3.2", path = "../pigeon-mesh" }
-uniffi = { version = "0.31", features = ["cli"] }
+uniffi = "0.31"
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
 pigeon-client = { version = "=0.5.2", path = "../pigeon-client", default-features = false }
@@ -35,6 +36,7 @@ prost.workspace = true
 # XCFramework (`build-xcframework.sh --sdk`). The app's product leaves it off,
 # so the app links no tokio, rustls, or relay code through this crate.
 sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex"]
+bindgen = ["uniffi/cli"]
 
 [[test]]
 name = "sdk"

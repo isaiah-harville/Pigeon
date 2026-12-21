@@ -107,8 +107,8 @@ and live delivery only where the relay chose 6 or 10. Its relay TLS offers only
 The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
 maintainer starts it. It runs the end-to-end suite, builds the SDK with
 `pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
-live relay. `--sdk` builds with the workspace's `sdk` Cargo profile, which uses
-fat LTO and optimizes for size, so the zip holds the size-tuned libraries.
+live relay. `--sdk` builds with the workspace's `sdk` Cargo profile, which
+optimizes for size, so the zip holds the size-tuned libraries.
 `scripts/measure-sdk-size.sh` measures how much the SDK adds to an app. Then
 `scripts/package-sdk.sh` writes these files to `target/sdk-dist/`:
 
