@@ -40,6 +40,12 @@ fn client_frames() -> Vec<(&'static str, ClientFrame<'static>)> {
         ("client-auth", ClientFrame::auth(&public_key, &signature)),
         ("client-ack", ClientFrame::Ack { id: ENVELOPE_ID }),
         (
+            "client-register_push",
+            ClientFrame::RegisterPush {
+                token: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            },
+        ),
+        (
             "client-publish",
             ClientFrame::Publish {
                 recipient: hex::encode([0xcd; 32]),
@@ -107,18 +113,14 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
 }
 
 #[test]
-fn the_client_covers_every_mailbox_frame_but_push_and_the_v5_hello() {
+fn the_client_covers_every_mailbox_frame_but_unregister_push_and_the_v5_hello() {
     let covered = client_frames()
         .into_iter()
         .map(|(name, _)| name)
         .chain(server_frames().into_iter().map(|(name, _)| name));
     assert_eq!(
         uncovered(MAILBOX, covered),
-        [
-            "client-hello",
-            "client-register_push",
-            "client-unregister_push"
-        ]
+        ["client-hello", "client-unregister_push"]
     );
 }
 

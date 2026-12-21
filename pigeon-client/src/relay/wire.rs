@@ -49,6 +49,11 @@ pub enum ClientFrame<'a> {
     Ack {
         id: &'a str,
     },
+    /// An APNs device token for the authenticated mailbox, so the relay
+    /// wakes the device on each ordinary deposit.
+    RegisterPush {
+        token: &'a str,
+    },
     /// `delivery` only on a protocol 6 session.
     Publish {
         recipient: String,
