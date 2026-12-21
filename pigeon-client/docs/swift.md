@@ -133,7 +133,16 @@ The alert is the same for every message. It never names a sender or a chat.
 
 Create each user with your relay in `relays`, so their card advertises it.
 The relay keeps push tokens in memory, so it forgets them when it restarts.
-The app registers again each time it connects.
+The app registers again each time it connects. One relay pushes to one APNs
+host, so a debug build that gets sandbox tokens needs a relay with
+`PIGEON_APNS_HOST=api.sandbox.push.apple.com`.
+
+If your own server already sends pushes, it can wake the extension instead.
+Any push with `"mutable-content": 1` runs it, and the extension drains on
+every push it gets. Your server then decides when to push, for example when
+your app tells it that one user messaged another. Your server learns that
+from your app, not from the relay. The relay then needs no APNs key, and
+your app does not call `setPushToken`.
 
 ### 2. Add a notification service extension
 
@@ -210,6 +219,22 @@ identity itself.
 A `BGAppRefreshTask` can call `drain()` too. It catches mail that arrived
 while a relay had forgotten the token, and its connection registers the
 token again. iOS decides when the task runs.
+
+### 7. Launched in the background while the phone is locked
+
+iOS can launch your app in the background before the user unlocks the phone.
+If your vault opens then, because its passphrase is in the Keychain at
+`afterFirstUnlock` (as with `KeychainPassphrase`), run the client as usual.
+If it does not, because the user types the passphrase or it needs Face ID,
+do not wait for it. Call `drain()`, which needs only the seed copy, and leave
+the client closed. Nothing is decrypted, and the relay deletes an envelope
+only after the spool holds it. The app applies the spool after unlock.
+
+The client also writes while the screen is locked, whenever it is running
+then. Keep your app's data protection at the iOS default,
+`completeUntilFirstUserAuthentication`, for the storage directory and the
+wake directory. With `complete`, every write fails while the phone is
+locked, and a write that fails is a message the client cannot take.
 
 ### What an attacker gains
 

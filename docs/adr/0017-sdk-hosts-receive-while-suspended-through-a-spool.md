@@ -65,6 +65,23 @@ with the root seed alone.
   Rust. So the extension uses `pigeon-client`'s `X25519MLKEM768`-only TLS and
   frames.
 
+- **The Pigeon app uses the same design** when it moves onto the SDK. Each
+  locked-device path in `AGENTS.md` maps onto it:
+  - *Running, then locked.* The started client keeps receiving. The storage
+    and wake directories stay at `completeUntilFirstUserAuthentication`, so
+    every write still lands.
+  - *Cold background relaunch while locked.* If the vault cannot open, the
+    app calls `drain()` instead of buffering in memory. Nothing is decrypted,
+    and nothing is acked before the spool holds it.
+  - *Push while the app is not running.* The extension spools, and the app
+    applies the spool after unlock.
+  The spool's file format is the app's `MailboxSpool` format. Bluetooth plays
+  no part.
+- **A host's own server may send the wake-up** instead of the relay. Any push
+  with `mutable-content` runs the extension, and it drains on every push.
+  The relay then holds no APNs key and no token. The host's server learns
+  only what the host app tells it.
+
 ## What an attacker gains
 
 - **A copy of the root seed in the Keychain.** If the host uses
@@ -120,8 +137,9 @@ with the root seed alone.
 
 ## Consequences
 
-- An SDK host that runs its own relay with its APNs key receives 1:1 messages
-  while iOS suspends it, and records each one once after it resumes.
+- An SDK host receives 1:1 messages while iOS suspends it, and records each
+  one once after it resumes. It needs a relay that holds its APNs key, or a
+  server of its own that sends the wake-up.
 - A group message alone does not wake the host. The group relay keeps its log,
   and the host reads it after `start`.
 - The SDK sends no `unregister_push`. A relay keeps a token until it restarts
@@ -130,4 +148,4 @@ with the root seed alone.
 - The extension links the SDK's static library. Its peak memory on a device is
   not measured yet. Measure it under Instruments before release.
 - The app and the SDK keep two spool implementations with one file format
-  until the app adopts the Rust spool.
+  until the app moves onto the SDK and its Swift spool is deleted.
