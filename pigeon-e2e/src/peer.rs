@@ -11,7 +11,7 @@ use pigeon_client::card;
 use pigeon_client::client::{Attestation, Client};
 use pigeon_client::directory::Contact;
 use pigeon_client::event::{Event, EventBody};
-use pigeon_client::relay::{Hub, Update};
+use pigeon_client::relay::{Hub, PushToken, Update};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
 use pigeon_core::SigningPublicKey;
@@ -47,6 +47,7 @@ pub struct Peer {
     sent: Vec<(String, String)>,
     unclaimed: VecDeque<EventBody>,
     statuses: VecDeque<String>,
+    push_token: Option<PushToken>,
 }
 
 struct Online {
@@ -69,6 +70,7 @@ impl Peer {
             sent: Vec::new(),
             unclaimed: VecDeque::new(),
             statuses: VecDeque::new(),
+            push_token: None,
         }
     }
 
@@ -112,6 +114,7 @@ impl Peer {
             .expect("start the peer's runtime");
         let (tx, updates) = mpsc::unbounded_channel();
         let hub = Hub::new(client, tx, self.tls.clone());
+        hub.set_push_token(self.push_token.clone());
         {
             let _entered = runtime.enter();
             hub.start(true);
@@ -121,6 +124,11 @@ impl Peer {
             updates,
             runtime,
         });
+    }
+
+    /// The APNs token this peer registers each time it goes online.
+    pub fn set_push_token(&mut self, token: &str) {
+        self.push_token = Some(PushToken::parse(token).expect("a hex push token"));
     }
 
     /// Stops receiving and sending. The client and its vault stay open.

@@ -13,11 +13,22 @@ pub struct Relay {
     state_dir: PathBuf,
     port: u16,
     coordinator_seed: String,
+    env: Vec<(&'static str, String)>,
     process: Process,
 }
 
 impl Relay {
     pub fn start(paths: &Paths, state_dir: PathBuf) -> Self {
+        Self::start_with_env(paths, state_dir, Vec::new())
+    }
+
+    /// Starts a relay with extra environment variables, such as a push
+    /// gateway's.
+    pub fn start_with_env(
+        paths: &Paths,
+        state_dir: PathBuf,
+        env: Vec<(&'static str, String)>,
+    ) -> Self {
         if !paths.relay_bin.is_file() {
             panic!(
                 "no relay binary at {}. Run scripts/e2e.sh, which builds it, or set PIGEON_E2E_RELAY_BIN",
@@ -26,12 +37,13 @@ impl Relay {
         }
         let port = free_port();
         let coordinator_seed = random_hex::<32>();
-        let process = spawn(&paths.relay_bin, &state_dir, port, &coordinator_seed);
+        let process = spawn(&paths.relay_bin, &state_dir, port, &coordinator_seed, &env);
         Self {
             bin: paths.relay_bin.clone(),
             state_dir,
             port,
             coordinator_seed,
+            env,
             process,
         }
     }
@@ -95,16 +107,24 @@ impl Relay {
             &self.state_dir,
             self.port,
             &self.coordinator_seed,
+            &self.env,
         );
     }
 }
 
-fn spawn(bin: &Path, state_dir: &Path, port: u16, coordinator_seed: &str) -> Process {
+fn spawn(
+    bin: &Path,
+    state_dir: &Path,
+    port: u16,
+    coordinator_seed: &str,
+    env: &[(&'static str, String)],
+) -> Process {
     let mut command = Command::new(bin);
     command
         .env("PIGEON_RELAY_ADDR", format!("127.0.0.1:{port}"))
         .env("PIGEON_RELAY_STATE_DIR", state_dir)
-        .env("PIGEON_COORDINATOR_MLDSA65_SEED_HEX", coordinator_seed);
+        .env("PIGEON_COORDINATOR_MLDSA65_SEED_HEX", coordinator_seed)
+        .envs(env.iter().map(|(name, value)| (name, value)));
     let mut process = Process::spawn("pigeon-relay", command);
     process.wait_for_line("pigeon-relay listening");
     process
