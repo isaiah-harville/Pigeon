@@ -24,9 +24,10 @@ swift test --package-path Pigeon/PigeonClientSDK
 The first command builds `pigeon-ffi` with its `sdk` feature, as arm64 only,
 for iOS devices, the iOS simulator, and macOS. It writes
 `PigeonClientSDKBindings.xcframework` and `Sources/PigeonClientSDK/Generated/`.
-The SDK builds with the workspace's `sdk` profile, which uses fat LTO and
-optimizes for size. It adds about 6.8 MB to an arm64 iOS app, as measured by
-`scripts/measure-sdk-size.sh`.
+The SDK builds with the workspace's `sdk` profile, which optimizes for size.
+It adds about 6.7 MB to an arm64 iOS app, as measured by
+`scripts/measure-sdk-size.sh`. The release zip of the XCFramework is about
+39 MB.
 
 `swift test` runs the offline tests and skips the live ones. To run the live
 tests against a real relay behind the post-quantum TLS proxy, run this command:

@@ -91,7 +91,7 @@ swift_layer() {
   shift 2
   local gen="$WORK/gen-$out"
   mkdir -p "$gen/headers"
-  cargo run --locked --quiet --bin uniffi-bindgen -- generate \
+  cargo run --locked --quiet --features bindgen --bin uniffi-bindgen -- generate \
     --library "$lib" --language swift --out-dir "$gen" >&2
   mv "$gen"/*.h "$gen/headers/"
   mv "$gen"/*.modulemap "$gen/headers/module.modulemap"
