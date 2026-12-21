@@ -140,17 +140,16 @@ impl RelayConfig {
             })
             .transpose()?;
 
+        let mailbox_total = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_TOTAL_BYTES", 512 * MIB)?;
         let mailbox = MailboxConfig {
             ttl_secs: parse_u64(&mut lookup, "PIGEON_RELAY_TTL_SECS", DEFAULT_TTL_SECS)?,
-            max_queue: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_QUEUE", 1_000)?,
-            max_mailboxes: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_MAILBOXES", 10_000)?,
-            max_total_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_RELAY_MAX_TOTAL_BYTES",
-                512 * 1024 * 1024,
-            )?,
+            max_queue: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_QUEUE", 2_000)?,
+            max_mailbox_bytes: share(&mut lookup, "PIGEON_RELAY_MAX_MAILBOX_BYTES", mailbox_total)?,
+            max_mailboxes: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_MAILBOXES", 20_000)?,
+            max_total_bytes: mailbox_total,
         };
         let group_ttl_secs = parse_u64(&mut lookup, "PIGEON_GROUP_TTL_SECS", DEFAULT_TTL_SECS)?;
+        let group_total = parse_usize(&mut lookup, "PIGEON_GROUP_MAX_TOTAL_BYTES", 512 * MIB)?;
         let group = GroupConfig {
             ttl_secs: group_ttl_secs,
             lease_secs: parse_u64(&mut lookup, "PIGEON_GROUP_LEASE_SECS", DEFAULT_TTL_SECS)?,
@@ -166,11 +165,8 @@ impl RelayConfig {
                 MAX_GROUP_ITEM_BYTES,
             )?,
             max_entries_per_group: parse_usize(&mut lookup, "PIGEON_GROUP_MAX_ENTRIES", 10_000)?,
-            max_total_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_GROUP_MAX_TOTAL_BYTES",
-                512 * 1024 * 1024,
-            )?,
+            max_group_bytes: share(&mut lookup, "PIGEON_GROUP_MAX_GROUP_BYTES", group_total)?,
+            max_total_bytes: group_total,
             max_fetch_batch_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_GROUP_MAX_FETCH_BYTES",
@@ -250,8 +246,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
             group.max_entry_bytes,
-            group.max_total_bytes,
-            WITHIN_TOTAL,
+            group.max_group_bytes,
+            "must not exceed PIGEON_GROUP_MAX_GROUP_BYTES",
         )?;
         at_most(
             "PIGEON_GROUP_MAX_FETCH_BYTES",
@@ -260,6 +256,8 @@ impl RelayConfig {
             WITHIN_TOTAL,
         )?;
 
+        let coordinator_total =
+            parse_usize(&mut lookup, "PIGEON_COORDINATOR_MAX_TOTAL_BYTES", 256 * MIB)?;
         let coordinator = CoordinatorConfig {
             max_logs: parse_usize(&mut lookup, "PIGEON_COORDINATOR_MAX_LOGS", group.max_groups)?,
             max_candidates_per_log: parse_usize(
@@ -282,11 +280,12 @@ impl RelayConfig {
                 "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
                 MAX_GROUP_ITEM_BYTES,
             )?,
-            max_total_bytes: parse_usize(
+            max_log_bytes: share(
                 &mut lookup,
-                "PIGEON_COORDINATOR_MAX_TOTAL_BYTES",
-                256 * 1024 * 1024,
+                "PIGEON_COORDINATOR_MAX_LOG_BYTES",
+                coordinator_total,
             )?,
+            max_total_bytes: coordinator_total,
             max_fetch_batch_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_COORDINATOR_MAX_FETCH_BYTES",
@@ -303,8 +302,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
             coordinator.max_candidate_bytes,
-            coordinator.max_total_bytes,
-            WITHIN_TOTAL,
+            coordinator.max_log_bytes,
+            "must not exceed PIGEON_COORDINATOR_MAX_LOG_BYTES",
         )?;
         at_most(
             "PIGEON_COORDINATOR_MAX_FETCH_BYTES",
@@ -407,6 +406,18 @@ impl RelayConfig {
             state_dir,
         })
     }
+}
+
+/// The part of a total one mailbox or group may use: 64 MiB, or all of a
+/// smaller total.
+fn share(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    variable: &'static str,
+    total: usize,
+) -> Result<usize, ConfigError> {
+    let bytes = parse_usize(lookup, variable, total.min(64 * MIB))?;
+    at_most(variable, bytes, total, WITHIN_TOTAL)?;
+    Ok(bytes)
 }
 
 /// A relay-wide byte budget that whole group frames are charged to.

@@ -13,6 +13,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::durable::{self, fail_stop, DurableError};
 use crate::limits::MAX_GROUP_CAPABILITIES;
+use crate::quota::{Budget, Demand};
+use crate::source::Source;
 
 #[cfg(test)]
 mod tests;
@@ -72,16 +74,18 @@ impl Service {
 
     pub fn deposit(
         &self,
+        source: &Source,
         coordination_id: [u8; 32],
         locator: [u8; 32],
         welcome: &[u8],
         readers: u32,
         now: u64,
     ) -> Result<(), DepositError> {
-        self.0
-            .lock()
-            .unwrap()
-            .deposit(coordination_id, locator, welcome, readers, now)
+        let mut store = self.0.lock().unwrap();
+        if !source.admit(&[store.demand(welcome.len())]) {
+            return Err(DepositError::AtCapacity);
+        }
+        store.deposit(coordination_id, locator, welcome, readers, now)
     }
 
     pub fn fetch(&self, locator: [u8; 32], now: u64) -> Option<Vec<u8>> {
@@ -90,6 +94,16 @@ impl Service {
 }
 
 impl Store {
+    fn demand(&self, size: usize) -> Demand {
+        let used = stored_bytes(&self.connection);
+        Demand::new(
+            Budget::WelcomeBytes,
+            used,
+            self.config.max_total_bytes,
+            size,
+        )
+    }
+
     pub fn open(dir: &Path, config: Config, now: u64) -> Result<Self, DurableError> {
         let mut connection = durable::open(&dir.join(WELCOME_DATABASE))?;
         durable::migrate(&mut connection, SCHEMA, WELCOME_SCHEMA_VERSION)?;
@@ -146,16 +160,10 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap_or_else(|error| fail_stop(error.into()));
-        let total_bytes: i64 = transaction
-            .query_row(
-                "SELECT COALESCE(SUM(LENGTH(welcome)), 0) FROM drops",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or_else(|error| fail_stop(error.into()));
+        let total_bytes = stored_bytes(&transaction);
         if group_drops as usize >= self.config.max_per_group
             || (group_bytes as usize).saturating_add(welcome.len()) > self.config.max_group_bytes
-            || (total_bytes as usize).saturating_add(welcome.len()) > self.config.max_total_bytes
+            || total_bytes.saturating_add(welcome.len()) > self.config.max_total_bytes
         {
             return Err(DepositError::AtCapacity);
         }
@@ -218,4 +226,15 @@ impl Store {
         )?;
         Ok(())
     }
+}
+
+fn stored_bytes(connection: &Connection) -> usize {
+    let bytes: i64 = connection
+        .query_row(
+            "SELECT COALESCE(SUM(LENGTH(welcome)), 0) FROM drops",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or_else(|error| fail_stop(error.into()));
+    bytes as usize
 }

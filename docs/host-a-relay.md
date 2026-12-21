@@ -108,8 +108,9 @@ refuses to start and names the variable.
 | `PIGEON_RELAY_MAILBOX_IDLE_SECS` | `90` | How long a connection that reads a mailbox or invite inbox may send nothing, not even a WebSocket ping, before the relay closes it. Pigeon's clients ping every 15 to 20 seconds; the app's invite readers reconnect every 60, so keep it above 60. |
 | `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long the relay keeps an undelivered pairwise envelope. |
-| `PIGEON_RELAY_MAX_QUEUE` | `1000` | Maximum envelopes kept per pairwise mailbox. |
-| `PIGEON_RELAY_MAX_MAILBOXES` | `10000` | Maximum pairwise mailboxes held at once. |
+| `PIGEON_RELAY_MAX_QUEUE` | `2000` | Maximum envelopes kept per pairwise mailbox. A full mailbox refuses new mail. |
+| `PIGEON_RELAY_MAX_MAILBOX_BYTES` | `67108864` (64 MiB), or the total if that is smaller | Maximum ciphertext kept per pairwise mailbox. At most `PIGEON_RELAY_MAX_TOTAL_BYTES`. |
+| `PIGEON_RELAY_MAX_MAILBOXES` | `20000` | Maximum pairwise mailboxes that hold mail at once. |
 | `PIGEON_RELAY_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on stored pairwise ciphertext. |
 | `PIGEON_GROUP_TTL_SECS` | `2592000` (30 days) | Lifetime of group ciphertext, and how long members can still read a group after it is dissolved. |
 | `PIGEON_GROUP_REPLACED_CAPABILITY_TTL_SECS` | value of `PIGEON_GROUP_TTL_SECS` | How long a member capability that a membership change replaced can still read the group's coordinator log, and nothing else. A member that was offline uses it to learn its new capability. It also ends after 16 later replacements. |
@@ -119,6 +120,7 @@ refuses to start and names the variable.
 | `PIGEON_GROUP_MAX_CAPABILITIES` | `128` | Maximum member capabilities per group. At most 128. |
 | `PIGEON_GROUP_MAX_ENTRY_BYTES` | `4456448` (4.25 MiB) | Maximum opaque group entry, which is one 4 MiB MLS object plus its envelope. At most the default. |
 | `PIGEON_GROUP_MAX_ENTRIES` | `10000` | Maximum entries kept per group. |
+| `PIGEON_GROUP_MAX_GROUP_BYTES` | `67108864` (64 MiB), or the total if that is smaller | Maximum ciphertext kept per group. At least `PIGEON_GROUP_MAX_ENTRY_BYTES`. |
 | `PIGEON_GROUP_MAX_TOTAL_BYTES` | `536870912` (512 MiB) | Hard ceiling on group ciphertext. |
 | `PIGEON_GROUP_MAX_FETCH_BYTES` | `4194304` (4 MiB) | Maximum group fetch response. |
 | `PIGEON_INVITE_TTL_SECS` | `604800` (7 days) | How long the relay keeps opaque invite requests and replies. At most one year. |
@@ -134,6 +136,7 @@ refuses to start and names the variable.
 | `PIGEON_WELCOME_DROP_MAX_TOTAL_BYTES` | `1073741824` (1 GiB) | Hard ceiling on stored Welcome drops. At least `PIGEON_WELCOME_DROP_MAX_GROUP_BYTES`. |
 | `PIGEON_COORDINATOR_MAX_PER_EPOCH` | `256` | Candidate commits kept per group epoch. |
 | `PIGEON_COORDINATOR_MAX_PER_CAPABILITY_PER_EPOCH` | `8` | Candidate commits kept per member capability per epoch. At most `PIGEON_COORDINATOR_MAX_PER_EPOCH`. |
+| `PIGEON_COORDINATOR_MAX_LOG_BYTES` | `67108864` (64 MiB), or the total if that is smaller | Maximum candidate commits kept per group, in bytes. A 128-member group's ordinary commit is under 256 KiB. |
 | `PIGEON_COORDINATOR_MAX_LOGS` | value of `PIGEON_GROUP_MAX_GROUPS` | Maximum group logs holding candidates. Receipt heads stay on disk. |
 | `PIGEON_COORDINATOR_MAX_CANDIDATES_PER_LOG` | `10000` | Maximum candidates kept per group log. |
 | `PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES` | `4456448` (4.25 MiB) | Maximum opaque MLS candidate, which is one 4 MiB MLS object plus its envelope. At most the default. |
@@ -198,11 +201,19 @@ explicit recovery in the app.
 
 `PIGEON_RELAY_MAX_MAILBOXES` and `PIGEON_RELAY_MAX_TOTAL_BYTES` cap pairwise
 storage. They matter because anyone can deposit. A sender is anonymous to the
-relay, so there is no account to rate limit. Past the mailbox limit, the relay
-refuses a deposit to a new mailbox, and existing mailboxes keep working. Past
-the byte limit, each deposit evicts the oldest envelope from the mailbox that
-holds the most. An address that floods the relay loses its own mail first, not
-everyone else's.
+relay, so there is no account to rate limit. Past a limit,
+the relay refuses the new deposit with `relay at capacity` and never drops mail
+it accepted. The sender's client keeps the message and tries again.
+
+Refusing means that a flood can block a mailbox until its owner next connects
+and takes the mail, or until the envelopes expire. To keep one sender from
+doing that alone, the first half of each limit is open to everyone, and in the
+second half each client IP has an allowance: 1/64 of the limit at once (always
+enough for one item), refilled at the rate that fills that half in a week. The
+same rule covers mailboxes, each mailbox's queue and bytes, group entries,
+commits, Welcomes, blobs, invites, and active groups. A relay under half of its
+limits holds no one back. The counters live in memory, never in logs or on
+disk.
 
 ## 2. Terminate TLS
 
@@ -338,7 +349,9 @@ friends works the same as a large one.
 ## Operating notes
 
 - **Connection limits.** The relay caps all WebSockets globally. It limits each
-  client IP to 32 sockets and 12 invite publishes per minute. Set
+  client IP to 32 sockets, 12 invite publishes per minute, and 60 new groups at
+  once, then one every two minutes. An IPv6 client counts by its /64 network.
+  Set
   `PIGEON_TRUSTED_PROXY_IP` to the exact TCP peer address that the relay sees
   for your proxy. The relay trusts the `X-Real-IP` header only from that peer.
   Without this setting, all proxied clients share one per-IP quota. Keep the
@@ -346,7 +359,9 @@ friends works the same as a large one.
   IP it observes.
 - **Readers per mailbox.** Two connections may read one mailbox or invite inbox
   at once. A third replaces the oldest, which the relay closes.
-- **Sizing.** The `MAX_TOTAL_BYTES` settings cap stored ciphertext. Each
+- **Sizing.** The `MAX_TOTAL_BYTES` settings cap stored ciphertext. An active
+  group also takes about 100 bytes of memory for each member capability, 26 KB
+  at most; its public keys, up to 0.5 MB, stay on disk. Each
   connection can also hold one partly received message. Without the shared
   budget, a connection holds up to about 521 KiB on `/group/ws` and 257 KiB on
   `/ws`, plus one 4 KiB read. An authenticated `/group/ws` connection can

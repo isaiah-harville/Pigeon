@@ -141,7 +141,7 @@ fn cut_over_state_opens_under_a_new_coordinator_key_and_is_not_purged_again() {
 
     assert!(GroupJournal::open(directory.path())
         .unwrap()
-        .load(0)
+        .active_groups(0)
         .unwrap()
         .is_empty());
     assert!(CoordinatorJournal::open(directory.path(), &key)
@@ -162,7 +162,7 @@ fn cut_over_state_opens_under_a_new_coordinator_key_and_is_not_purged_again() {
     assert_eq!(
         GroupJournal::open(directory.path())
             .unwrap()
-            .load(0)
+            .active_groups(0)
             .unwrap()
             .len(),
         1

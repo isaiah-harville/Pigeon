@@ -9,6 +9,7 @@ use super::ConnectionState;
 use crate::clock::now;
 use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;
+use crate::source::Source;
 use crate::welcome::DepositError;
 
 /// Fetches one connection may make, so a socket cannot pull many 4 MiB drops.
@@ -19,6 +20,7 @@ pub(super) struct WelcomeFetches(usize);
 
 pub(super) fn deposit(
     state: &ConnectionState,
+    source: &Source,
     capability: Option<&GroupCapability>,
     locator: &str,
     welcome: &str,
@@ -34,6 +36,7 @@ pub(super) fn deposit(
         return generic_error();
     };
     match state.welcome.deposit(
+        source,
         capability.coordination_id,
         locator,
         &welcome,

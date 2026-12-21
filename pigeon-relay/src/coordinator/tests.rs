@@ -254,6 +254,20 @@ fn receipt_under_another_domain_or_key_is_refused() {
     assert_eq!(Signature::from_bytes(&[0; SIGNATURE_BYTES - 1]), None);
 }
 
+#[test]
+fn one_log_cannot_hold_more_than_its_byte_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut limits = store_config();
+    limits.max_log_bytes = 10;
+    let mut store = open_store(&directory, limits, 0);
+    store.submit([1; 32], [1; 32], 0, vec![1; 6], 1).unwrap();
+    assert_eq!(
+        store.submit([1; 32], [2; 32], 0, vec![2; 6], 1),
+        Err(StoreError::AtCapacity)
+    );
+    assert!(store.submit([2; 32], [2; 32], 0, vec![2; 6], 1).is_ok());
+}
+
 fn store_config() -> Config {
     Config {
         max_logs: 4,
@@ -261,6 +275,7 @@ fn store_config() -> Config {
         max_candidates_per_epoch: 3,
         max_candidates_per_capability_per_epoch: 2,
         max_candidate_bytes: 1024,
+        max_log_bytes: 1024,
         max_total_bytes: 4096,
         max_fetch_batch_bytes: 2048,
         ttl_secs: 60,

@@ -7,6 +7,7 @@
 - Relay 0.9.0 adds `PIGEON_APNS_ALERT_TITLE` and `PIGEON_APNS_ALERT_BODY`, the text of every push alert. They default to Pigeon's text, so a relay that does not set them sends the same payload as before. An app that embeds `PigeonClientSDK` sets them on its own relay.
 
 - Relay 0.9.1 bounds the replies it holds for clients that do not read them. `PIGEON_RELAY_MAX_OUTBOUND_BYTES` (128 MiB) and `PIGEON_RELAY_MAILBOX_IDLE_SECS` (90) are new; the defaults need no change. State directories and released clients keep working.
+- Relay 0.9.2 refuses mail it has no room for instead of dropping mail it accepted, and adds `PIGEON_RELAY_MAX_MAILBOX_BYTES`, `PIGEON_GROUP_MAX_GROUP_BYTES`, and `PIGEON_COORDINATOR_MAX_LOG_BYTES` (64 MiB each). If you set `PIGEON_TRUSTED_PROXY_IP` wrongly or not at all behind a proxy, all clients share one source's limits; check it before you update. See [Host a relay](docs/host-a-relay.md).
 
 ### Added
 
@@ -23,6 +24,10 @@
 - What someone else sends can no longer stop the app from messaging. If you joined a group and a member then reacted to a message from before you joined, the app could not place the reaction and kept trying. Until it succeeded, every chat stopped sending and receiving, and the app could not unlock after a restart. It now ignores a reaction or receipt for a message it does not have, shows group text it cannot read with replacement characters, and drops anything else it cannot use. Only a failure on your own device, such as a failed save, is retried. A phone that is already stuck recovers when it updates. App 2.4.1.
 - Group messages and edits must be valid UTF-8, as 1:1 messages already had to be. The core refuses anything else and carries on with the next message. `pigeon-core` 0.4.2.
 - A message sent twice under the same id no longer stays in the queue for good. In `pigeon-client` it held back every later event, and the app sent its receipt again on every command. App 2.4.1, `pigeon-client` 0.5.4, `PigeonClientSDK` 0.5.4, `pigeonwire` 0.5.4, `pigeon-cli` 0.4.2.
+- The relay never deletes mail it accepted to make room. A full mailbox, or a full relay, used to drop its oldest mail, and a restart deleted whatever was past the limits. Now the new message is refused, and the sender's app keeps it and tries again. Relay 0.9.2.
+- One client can no longer use up the relay's storage for everyone. Past half of any limit, each source address has a small allowance, and mailboxes, groups, and commit logs have byte limits of their own. IPv6 clients count by /64 network, not by single address. Relay 0.9.2.
+- A group's public keys stay on disk, so 10,000 registered groups take megabytes of relay memory instead of gigabytes. Relay 0.9.2.
+- Mail sent to a mailbox address written in uppercase reaches its owner, including mail stored before the update, and envelope ids no longer show how much mail a relay handles. Relay 0.9.2.
 - The relay stays up when a client asks for data and does not read it. Replies were bounded by count, not bytes, so four idle readers of one large group entry took the relay from 42 MB to 2.9 GB; the same load now peaks at 94 MB. Relay 0.9.1.
 - Mail that arrives while a long backlog is being delivered reaches the same connection, in order. Before, the relay skipped it once 256 envelopes were waiting, and it arrived only after a reconnect. Relay 0.9.1.
 - A new connection always gets a mailbox's live mail. When two older connections were still open, often dead ones, the relay said `authenticated` and delivered nothing new. The newest now replaces the oldest, and the relay closes mailbox readers that send nothing for 90 seconds. Relay 0.9.1.

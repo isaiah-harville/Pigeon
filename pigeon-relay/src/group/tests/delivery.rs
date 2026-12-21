@@ -263,3 +263,26 @@ fn a_waiting_push_is_still_due_only_while_the_reader_has_something_to_fetch() {
     assert!(coordinator.has_candidate_since(group.id(), 5));
     assert!(!coordinator.has_candidate_since(group.id(), 6));
 }
+
+#[test]
+fn one_group_cannot_store_past_its_own_byte_limit() {
+    let mut limits = config();
+    limits.max_group_bytes = 10;
+    let (_directory, mut store) = temp_store(limits);
+    let full = store.register_at(registration(2), 0).unwrap();
+    let mut second = registration(2);
+    second.coordination_id = [8; 32];
+    let other = store.register_at(second, 0).unwrap();
+    let first = store.append(&full.capability(0), vec![1; 6], 1).unwrap();
+    assert_eq!(
+        store.append(&full.capability(0), vec![2; 6], 1),
+        Err(StoreError::AtCapacity)
+    );
+    assert!(store.append(&other.capability(0), vec![2; 6], 1).is_ok());
+    for reader in 0..2 {
+        store
+            .advance(&full.capability(reader), first.sequence)
+            .unwrap();
+    }
+    assert!(store.append(&full.capability(0), vec![2; 6], 1).is_ok());
+}

@@ -63,7 +63,7 @@ pub async fn ws_handler(
     request: Request,
 ) -> impl IntoResponse {
     let sockets = state.sockets.clone();
-    sockets.upgrade(request, connection, GROUP_FRAMES, move |socket, _| {
-        handle_socket(socket, state)
+    sockets.upgrade(request, connection, GROUP_FRAMES, move |socket, source| {
+        handle_socket(socket, state, source)
     })
 }

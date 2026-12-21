@@ -33,6 +33,7 @@ use crate::signing::PublicKey;
 mod coordinator;
 mod cutover;
 mod group;
+mod group_authorization;
 mod group_schema;
 mod mailbox;
 
@@ -42,10 +43,8 @@ pub use coordinator::{CandidateWrite, CoordinatorJournal, LogRecord};
 pub use cutover::run as post_quantum_cutover;
 #[cfg(test)]
 pub use group::GROUP_DATABASE;
-pub use group::{
-    reclaim_empty_group, CapabilityRecord, GroupAuthorization, GroupJournal, GroupRecord,
-    ReplacedCapabilityRecord,
-};
+pub use group::{reclaim_empty_group, CapabilityRecord, GroupJournal, GroupRecord};
+pub use group_authorization::{GroupAuthorization, ReplacedAt};
 pub use mailbox::{MailboxEnvelopeRecord, MailboxJournal};
 
 #[derive(Debug)]

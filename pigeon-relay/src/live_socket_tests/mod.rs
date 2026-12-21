@@ -20,6 +20,7 @@ mod mailbox;
 mod mailbox_delivery;
 mod outbound;
 mod replaced;
+mod storage;
 mod welcome;
 
 pub(super) fn config(directory: &tempfile::TempDir) -> RelayConfig {

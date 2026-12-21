@@ -28,7 +28,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
-use crate::socket_admission::{client_ip, SocketAdmission};
+use crate::source::{client_ip, Source, Sources};
 
 mod activity;
 mod handshake;
@@ -82,13 +82,13 @@ pub struct SocketLimits {
     /// Bytes of the largest queued replies, shared across the relay (see
     /// `outbound`).
     pub outbound_bytes: Arc<Semaphore>,
-    pub admission: SocketAdmission,
+    pub sources: Sources,
     pub trusted_proxy_ip: Option<IpAddr>,
 }
 
 impl SocketLimits {
-    /// Takes a global slot and a per-address slot, then upgrades. Both slots
-    /// are held until `handle` returns.
+    /// Takes a global slot and one of the source's, then upgrades. `handle` holds
+    /// the source's slot for as long as it keeps the `Source`.
     pub fn upgrade<F, Fut>(
         &self,
         request: Request,
@@ -97,7 +97,7 @@ impl SocketLimits {
         handle: F,
     ) -> Response
     where
-        F: FnOnce(Upgraded, IpAddr) -> Fut + Send + 'static,
+        F: FnOnce(Upgraded, Source) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
         let (mut parts, _) = request.into_parts();
@@ -112,17 +112,16 @@ impl SocketLimits {
             &parts.headers,
             self.trusted_proxy_ip,
         );
-        let Some(ip_slot) = self.admission.acquire(peer_ip) else {
+        let Some(source) = self.sources.open_socket(peer_ip) else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
         let inbound_bytes = self.inbound_bytes.clone();
         let outbound = SharedBudget {
-            source: ip_slot.outbound_bytes(),
+            source: source.outbound_bytes(),
             relay: self.outbound_bytes.clone(),
         };
         tokio::spawn(async move {
             let _slot = slot;
-            let _ip_slot = ip_slot;
             let Ok(upgraded) = on_upgrade.await else {
                 return;
             };
@@ -142,7 +141,7 @@ impl SocketLimits {
                 activity,
                 limits,
             };
-            handle(upgraded, peer_ip).await;
+            handle(upgraded, source).await;
         });
         handshake::switching_protocols(accept)
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +27,7 @@ use crate::push::PushRegistry;
 use crate::signal::SignalBudget;
 use crate::socket::outbound::Outbox;
 use crate::socket::{FrameLimits, Socket, SocketLimits, Upgraded};
+use crate::source::Source;
 
 /// Publishing is anonymous, so a mailbox socket needs the same limit before
 /// and after it authenticates.
@@ -42,7 +43,7 @@ fn mailbox_frames(idle: Duration) -> FrameLimits {
 pub struct ConnectionState {
     service: Service,
     push: Arc<PushRegistry>,
-    message_ids: Arc<AtomicU64>,
+    connection_ids: Arc<AtomicU64>,
     invite: invite::Service,
     sockets: SocketLimits,
     idle: Duration,
@@ -53,7 +54,7 @@ impl FromRef<AppState> for ConnectionState {
         Self {
             service: state.mailbox.clone(),
             push: state.push.clone(),
-            message_ids: state.connection_ids.clone(),
+            connection_ids: state.connection_ids.clone(),
             invite: state.invite.clone(),
             sockets: state.sockets.clone(),
             idle: state.mailbox_idle,
@@ -84,14 +85,14 @@ pub async fn ws_handler(
         request,
         connection,
         mailbox_frames(state.idle),
-        move |socket, peer_ip| handle_socket(socket, state, peer_ip),
+        move |socket, source| handle_socket(socket, state, source),
     )
 }
 
 /// One connection's protocol state.
 struct Session {
     state: ConnectionState,
-    peer_ip: IpAddr,
+    source: Source,
     conn_id: u64,
     outbox: Outbox,
     negotiated: Option<u32>,
@@ -100,12 +101,12 @@ struct Session {
     authenticated: Option<Subscription>,
 }
 
-async fn handle_socket(socket: Upgraded, state: ConnectionState, peer_ip: IpAddr) {
-    let conn_id = state.message_ids.fetch_add(1, Ordering::Relaxed);
+async fn handle_socket(socket: Upgraded, state: ConnectionState, source: Source) {
+    let conn_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, outbox) = Socket::split(socket);
     let mut session = Session {
         state,
-        peer_ip,
+        source,
         conn_id,
         outbox,
         negotiated: None,
@@ -197,7 +198,7 @@ impl Session {
         }
         self.state
             .service
-            .publish(&self.state.message_ids, &self.state.push, publication)
+            .publish(&self.source, &self.state.push, publication)
     }
 
     fn publish_invite(
@@ -206,7 +207,7 @@ impl Session {
         ciphertext: String,
         request_id: Option<String>,
     ) -> ServerMsg {
-        if !self.state.sockets.admission.admit_invite(self.peer_ip) {
+        if !self.source.admit_invite() {
             return error("invite publish rate exceeded", request_id);
         }
         if !is_valid_request_id(request_id.as_deref()) {
@@ -218,7 +219,7 @@ impl Session {
         match self
             .state
             .invite
-            .deposit(mailbox, ciphertext, crate::clock::now())
+            .deposit(&self.source, mailbox, ciphertext, crate::clock::now())
         {
             Ok(id) => ServerMsg::Published { id, request_id },
             Err(invite::StoreError::AtCapacity) => error("relay at capacity", request_id),
@@ -230,6 +231,8 @@ impl Session {
         let Some(address) = parse_address(&mailbox) else {
             return error("invalid mailbox", None);
         };
+        // Uppercase hex names the same mailbox.
+        let mailbox = hex::encode(address);
         let mut nonce = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut nonce);
         self.pending_challenge = Some(PendingChallenge {

@@ -51,6 +51,13 @@ impl MailboxJournal {
 
     pub fn load(&self, cutoff: u64) -> Result<Vec<MailboxEnvelopeRecord>, DurableError> {
         self.expire(cutoff)?;
+        // Relays before 0.9.2 stored mail for an address in uppercase hex under
+        // that spelling, where its owner never saw it.
+        self.connection.execute(
+            "UPDATE OR IGNORE envelopes SET mailbox = lower(mailbox)
+             WHERE mailbox != lower(mailbox)",
+            [],
+        )?;
         let mut statement = self
             .connection
             .prepare("SELECT mailbox, id, ciphertext, timestamp FROM envelopes ORDER BY seq")?;
@@ -67,13 +74,8 @@ impl MailboxJournal {
         Ok(records)
     }
 
-    pub fn deposit(
-        &mut self,
-        record: &MailboxEnvelopeRecord,
-        evicted: &[(String, String)],
-    ) -> Result<(), DurableError> {
-        let transaction = self.connection.transaction()?;
-        transaction.execute(
+    pub fn deposit(&self, record: &MailboxEnvelopeRecord) -> Result<(), DurableError> {
+        self.connection.execute(
             "INSERT INTO envelopes (mailbox, id, ciphertext, timestamp) VALUES (?1, ?2, ?3, ?4)",
             params![
                 record.mailbox,
@@ -82,13 +84,6 @@ impl MailboxJournal {
                 to_sql(record.timestamp)
             ],
         )?;
-        for (mailbox, id) in evicted {
-            transaction.execute(
-                "DELETE FROM envelopes WHERE mailbox = ?1 AND id = ?2",
-                params![mailbox, id],
-            )?;
-        }
-        transaction.commit()?;
         Ok(())
     }
 
@@ -126,28 +121,24 @@ mod mailbox_journal_tests {
     fn envelopes_survive_reopen_in_deposit_order_until_acked_or_expired() {
         let directory = tempfile::tempdir().unwrap();
         {
-            let mut journal = MailboxJournal::open(directory.path()).unwrap();
-            journal
-                .deposit(&record("aa", "0000000000000009", 100), &[])
-                .unwrap();
-            journal
-                .deposit(&record("aa", "0000000000000002", 200), &[])
-                .unwrap();
-            journal
-                .deposit(&record("bb", "0000000000000003", 50), &[])
-                .unwrap();
-            journal
-                .deposit(
-                    &record("aa", "0000000000000004", 300),
-                    &[("aa".into(), "0000000000000009".into())],
-                )
-                .unwrap();
+            let journal = MailboxJournal::open(directory.path()).unwrap();
+            for record in [
+                record("aa", "0000000000000009", 100),
+                record("aa", "0000000000000002", 200),
+                record("bb", "0000000000000003", 50),
+                record("aa", "0000000000000001", 300),
+            ] {
+                journal.deposit(&record).unwrap();
+            }
             journal.ack("aa", "0000000000000002").unwrap();
         }
         let journal = MailboxJournal::open(directory.path()).unwrap();
         assert_eq!(
             journal.load(60).unwrap(),
-            vec![record("aa", "0000000000000004", 300)]
+            vec![
+                record("aa", "0000000000000009", 100),
+                record("aa", "0000000000000001", 300)
+            ]
         );
         assert!(journal.load(400).unwrap().is_empty());
     }

@@ -12,18 +12,15 @@
 
 use std::collections::HashMap;
 
-use super::{
-    CapabilityState, Config, GroupCapability, Store, StoredGroup, CAPABILITY_ID_BYTES,
-    GROUP_ID_BYTES,
-};
-use crate::signing::PublicKey;
+use super::{CapabilityState, Config, GroupCapability, Store, StoredGroup, CAPABILITY_ID_BYTES};
+use crate::signing::KeyDigest;
 
 /// How many replacements a retired capability outlives.
 pub const REPLACED_GENERATIONS: u64 = 16;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct ReplacedCapability {
-    pub public_key: PublicKey,
+    pub key: KeyDigest,
     pub replaced_at: u64,
     /// The authorization generation the replacement that retired it moved to.
     pub replaced_generation: u64,
@@ -52,7 +49,7 @@ impl StoredGroup {
                 self.replaced.insert(
                     capability_id,
                     ReplacedCapability {
-                        public_key: state.public_key,
+                        key: state.key,
                         replaced_at: now,
                         replaced_generation: generation,
                     },
@@ -86,7 +83,7 @@ impl StoredGroup {
         capability_id: &[u8; CAPABILITY_ID_BYTES],
         now: u64,
         config: &Config,
-    ) -> Option<PublicKey> {
+    ) -> Option<KeyDigest> {
         self.replaced
             .get(capability_id)
             .filter(|replaced| {
@@ -96,7 +93,7 @@ impl StoredGroup {
                     config.replaced_capability_ttl_secs,
                 )
             })
-            .map(|replaced| replaced.public_key)
+            .map(|replaced| replaced.key)
     }
 }
 
@@ -107,28 +104,12 @@ impl Store {
         self.groups
             .get(&capability.coordination_id)
             .and_then(|group| group.replaced_key(&capability.capability_id, now, &self.config))
-            == Some(capability.public_key)
+            .is_some_and(|key| key.is_of(&capability.public_key))
     }
 
     /// Whether `capability` may read the group's coordinator log: a current
     /// reader, or a replaced capability within its bounds.
     pub fn can_read_coordinator(&self, capability: &GroupCapability, now: u64) -> bool {
         self.can_read(capability) || self.is_replaced(capability, now)
-    }
-
-    pub(super) fn replaced_capability(
-        &self,
-        coordination_id: [u8; GROUP_ID_BYTES],
-        capability_id: [u8; CAPABILITY_ID_BYTES],
-        now: u64,
-    ) -> Option<GroupCapability> {
-        self.groups
-            .get(&coordination_id)
-            .and_then(|group| group.replaced_key(&capability_id, now, &self.config))
-            .map(|public_key| GroupCapability {
-                coordination_id,
-                capability_id,
-                public_key,
-            })
     }
 }

@@ -13,6 +13,7 @@ use core::fmt;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use ml_dsa::{EncodedSignature, EncodedVerifyingKey, Keypair, MlDsa65};
+use sha2::{Digest, Sha256};
 
 pub const PUBLIC_KEY_BYTES: usize = 1952;
 pub const SIGNATURE_BYTES: usize = 3309;
@@ -40,6 +41,10 @@ impl PublicKey {
         &self.0
     }
 
+    pub fn digest(&self) -> KeyDigest {
+        KeyDigest(Sha256::digest(self.0).into())
+    }
+
     pub fn verify(&self, message: &[u8], signature: &Signature) -> bool {
         let key =
             ml_dsa::VerifyingKey::<MlDsa65>::decode(&EncodedVerifyingKey::<MlDsa65>::from(self.0));
@@ -51,6 +56,17 @@ impl PublicKey {
 impl fmt::Debug for PublicKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "PublicKey({}…)", hex::encode(&self.0[..4]))
+    }
+}
+
+/// The SHA-256 of a public key, which stands in for it in memory: 32 bytes
+/// instead of 1,952.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyDigest([u8; 32]);
+
+impl KeyDigest {
+    pub fn is_of(&self, key: &PublicKey) -> bool {
+        *self == key.digest()
     }
 }
 

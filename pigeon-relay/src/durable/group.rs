@@ -54,19 +54,6 @@ pub struct GroupRecord {
     pub entries: Vec<EntryRecord>,
 }
 
-pub struct GroupAuthorization<'a> {
-    pub permanent_controller_public_key: PublicKey,
-    pub authorization_generation: u64,
-    pub next_sequence: u64,
-    pub revoked_at: Option<u64>,
-    pub registered_at: u64,
-    pub last_activity_at: u64,
-    pub coordinator_active: bool,
-    pub capabilities: &'a [CapabilityRecord],
-    pub replaced: &'a [ReplacedCapabilityRecord],
-    pub first_live_sequence: u64,
-}
-
 const GROUP_COLUMNS: &str = "coordination_id, permanent_controller_public_key, \
     authorization_generation, next_sequence, revoked_at, registered_at, coordinator_active, \
     last_activity_at";
@@ -89,7 +76,7 @@ fn group_from_row(row: &Row<'_>) -> Result<GroupRecord, DurableError> {
 }
 
 pub struct GroupJournal {
-    connection: Connection,
+    pub(super) connection: Connection,
 }
 
 impl GroupJournal {
@@ -100,22 +87,35 @@ impl GroupJournal {
         Ok(Self { connection })
     }
 
-    pub fn load(&self, cutoff: u64) -> Result<Vec<GroupRecord>, DurableError> {
-        let mut groups = Vec::new();
-        let mut statement = self.connection.prepare(&format!(
-            "SELECT {GROUP_COLUMNS} FROM groups
+    /// The groups to load at startup, one `load_group` at a time so their
+    /// public keys are never all in memory together.
+    pub fn active_groups(&self, cutoff: u64) -> Result<Vec<[u8; 32]>, DurableError> {
+        let mut statement = self.connection.prepare(
+            "SELECT coordination_id FROM groups
              WHERE inactive = 0
                AND (revoked_at IS NULL OR revoked_at >= ?1)
-             ORDER BY coordination_id"
-        ))?;
+             ORDER BY coordination_id",
+        )?;
         let mut rows = statement.query(params![to_sql(cutoff)])?;
+        let mut ids = Vec::new();
         while let Some(row) = rows.next()? {
-            groups.push(group_from_row(row)?);
+            ids.push(fixed(row.get(0)?, "group id")?);
         }
-        for group in &mut groups {
-            self.load_group_contents(group, cutoff)?;
-        }
-        Ok(groups)
+        Ok(ids)
+    }
+
+    pub fn load_group(
+        &self,
+        coordination_id: &[u8; 32],
+        cutoff: u64,
+    ) -> Result<GroupRecord, DurableError> {
+        let mut group = self.connection.query_row(
+            &format!("SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1"),
+            params![coordination_id.as_slice()],
+            |row| Ok(group_from_row(row)),
+        )??;
+        self.load_group_contents(&mut group, cutoff)?;
+        Ok(group)
     }
 
     fn load_group_contents(
@@ -245,13 +245,7 @@ impl GroupJournal {
             return Err(DurableError::Corrupt("inactive group disappeared"));
         }
         transaction.commit()?;
-        let mut group = self.connection.query_row(
-            &format!("SELECT {GROUP_COLUMNS} FROM groups WHERE coordination_id = ?1"),
-            params![coordination_id.as_slice()],
-            |row| Ok(group_from_row(row)),
-        )??;
-        self.load_group_contents(&mut group, cutoff)?;
-        Ok(group)
+        self.load_group(coordination_id, cutoff)
     }
 
     pub fn mark_inactive(&mut self, coordination_id: &[u8; 32]) -> Result<(), DurableError> {
@@ -289,90 +283,6 @@ impl GroupJournal {
         stored
             .map(|(bytes, terminal)| Ok((public_key(bytes, "retired controller key")?, terminal)))
             .transpose()
-    }
-
-    pub fn sync_authorization(
-        &mut self,
-        coordination_id: &[u8; 32],
-        group: &GroupAuthorization<'_>,
-    ) -> Result<(), DurableError> {
-        let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "INSERT INTO groups (coordination_id, permanent_controller_public_key,
-                                 authorization_generation, next_sequence, revoked_at,
-                                 registered_at, coordinator_active, last_activity_at, inactive)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)
-             ON CONFLICT (coordination_id) DO UPDATE SET
-                 permanent_controller_public_key = excluded.permanent_controller_public_key,
-                 authorization_generation = excluded.authorization_generation,
-                 next_sequence = excluded.next_sequence,
-                 revoked_at = excluded.revoked_at,
-                 registered_at = excluded.registered_at,
-                 coordinator_active = excluded.coordinator_active,
-                 last_activity_at = excluded.last_activity_at,
-                 inactive = 0",
-            params![
-                coordination_id.as_slice(),
-                group.permanent_controller_public_key.as_bytes().as_slice(),
-                to_sql(group.authorization_generation),
-                to_sql(group.next_sequence),
-                group.revoked_at.map(to_sql),
-                to_sql(group.registered_at),
-                group.coordinator_active,
-                to_sql(group.last_activity_at),
-            ],
-        )?;
-        transaction.execute(
-            "DELETE FROM capabilities WHERE coordination_id = ?1",
-            params![coordination_id.as_slice()],
-        )?;
-        {
-            let mut insert = transaction.prepare_cached(
-                "INSERT INTO capabilities (coordination_id, capability_id, public_key,
-                                           can_append, can_read, can_control, cursor)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )?;
-            for capability in group.capabilities {
-                insert.execute(params![
-                    coordination_id.as_slice(),
-                    capability.capability_id.as_slice(),
-                    capability.public_key.as_bytes().as_slice(),
-                    capability.can_append,
-                    capability.can_read,
-                    capability.can_control,
-                    to_sql(capability.cursor),
-                ])?;
-            }
-        }
-        transaction.execute(
-            "DELETE FROM replaced_capabilities WHERE coordination_id = ?1",
-            params![coordination_id.as_slice()],
-        )?;
-        {
-            let mut insert = transaction.prepare_cached(
-                "INSERT INTO replaced_capabilities (coordination_id, capability_id, public_key,
-                                                    replaced_at, replaced_generation)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-            )?;
-            for replaced in group.replaced {
-                insert.execute(params![
-                    coordination_id.as_slice(),
-                    replaced.capability_id.as_slice(),
-                    replaced.public_key.as_bytes().as_slice(),
-                    to_sql(replaced.replaced_at),
-                    to_sql(replaced.replaced_generation),
-                ])?;
-            }
-        }
-        transaction.execute(
-            "DELETE FROM entries WHERE coordination_id = ?1 AND sequence < ?2",
-            params![
-                coordination_id.as_slice(),
-                to_sql(group.first_live_sequence)
-            ],
-        )?;
-        transaction.commit()?;
-        Ok(())
     }
 
     pub fn append_entry(

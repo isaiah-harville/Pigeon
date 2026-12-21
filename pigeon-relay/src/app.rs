@@ -16,7 +16,7 @@ use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push::{ApnsGateway, PushRegistry};
 use crate::signing::{SigningKey, SEED_BYTES};
 use crate::socket::SocketLimits;
-use crate::socket_admission::SocketAdmission;
+use crate::source::Sources;
 use crate::{blob, coordinator, group, invite, mailbox, welcome};
 
 #[derive(Clone)]
@@ -48,7 +48,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
     let signer = coordinator_signer(config.coordinator_signing_seed);
     let group_journal = GroupJournal::open(&config.state_dir)?;
     let coordinator_journal = CoordinatorJournal::open(&config.state_dir, &signer.public_key())?;
-    let (mailbox, first_id) = mailbox::Service::durable(
+    let mailbox = mailbox::Service::durable(
         config.mailbox,
         MailboxJournal::open(&config.state_dir)?,
         now(),
@@ -69,14 +69,12 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         welcome: welcome::Service::open(&config.state_dir, config.welcome, now())?,
         blobs: blob::Service::open(&config.state_dir, config.blob, now())?,
         push: Arc::new(PushRegistry::new(gateway, config.apns_min_interval)),
-        // Envelope and connection ids share this counter; start past every
-        // persisted envelope id so a restart never reuses one.
-        connection_ids: Arc::new(AtomicU64::new(first_id)),
+        connection_ids: Arc::default(),
         sockets: SocketLimits {
             slots: Arc::new(Semaphore::new(config.max_connections)),
             inbound_bytes: Arc::new(Semaphore::new(config.max_inbound_bytes)),
             outbound_bytes: Arc::new(Semaphore::new(config.max_outbound_bytes)),
-            admission: SocketAdmission::new(outbound_share(config.max_outbound_bytes)),
+            sources: Sources::new(outbound_share(config.max_outbound_bytes)),
             trusted_proxy_ip: config.trusted_proxy_ip,
         },
     })
@@ -156,6 +154,7 @@ mod tests {
             mailbox: mailbox::store::Config {
                 ttl_secs: 60,
                 max_queue: 8,
+                max_mailbox_bytes: 1024,
                 max_mailboxes: 8,
                 max_total_bytes: 1024,
             },
@@ -166,6 +165,7 @@ mod tests {
                 max_capabilities_per_group: 128,
                 max_entry_bytes: 256,
                 max_entries_per_group: 8,
+                max_group_bytes: 1024,
                 max_total_bytes: 1024,
                 max_fetch_batch_bytes: 512,
                 replaced_capability_ttl_secs: 60,
@@ -185,6 +185,7 @@ mod tests {
                 max_candidates_per_epoch: 8,
                 max_candidates_per_capability_per_epoch: 2,
                 max_candidate_bytes: 256,
+                max_log_bytes: 1024,
                 max_total_bytes: 1024,
                 max_fetch_batch_bytes: 512,
                 ttl_secs: 60,

@@ -11,6 +11,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::{Blob, Config, PutError, Scope};
 use crate::durable::{self, fail_stop, DurableError};
 use crate::limits::MAX_GROUP_CAPABILITIES;
+use crate::quota::{Budget, Demand};
+use crate::source::Source;
 
 pub(crate) const BLOB_DATABASE: &str = "blobs.sqlite3";
 const BLOB_SCHEMA_VERSION: i64 = 1;
@@ -89,8 +91,25 @@ impl Service {
         }
     }
 
-    pub fn put(&self, scope: Scope, blob: &Blob, readers: u32, now: u64) -> Result<(), PutError> {
-        self.0.lock().unwrap().put(scope, blob, readers, now)
+    pub fn put(
+        &self,
+        source: &Source,
+        scope: Scope,
+        blob: &Blob,
+        readers: u32,
+        now: u64,
+    ) -> Result<(), PutError> {
+        let mut store = self.0.lock().unwrap();
+        let demand = Demand {
+            budget: Budget::BlobBytes,
+            used: store.total_bytes,
+            limit: store.config.max_total_bytes,
+            amount: blob.bytes().len() as u64,
+        };
+        if !source.admit(&[demand]) {
+            return Err(PutError::AtCapacity);
+        }
+        store.put(scope, blob, readers, now)
     }
 
     pub fn fetch(&self, locator: [u8; 32], now: u64) -> Option<Vec<u8>> {

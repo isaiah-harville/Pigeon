@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use sha2::{Digest, Sha256};
 
 use crate::durable::{fail_stop, CandidateWrite, CoordinatorJournal, DurableError, LogRecord};
+use crate::quota::{Budget, Demand};
 use crate::signing::{PublicKey, Signature, SigningKey};
 
 /// The same domain `pigeon-core` verifies receipts under.
@@ -18,6 +19,8 @@ pub struct Config {
     pub max_candidates_per_epoch: usize,
     pub max_candidates_per_capability_per_epoch: usize,
     pub max_candidate_bytes: usize,
+    /// Candidate bytes one group's log may hold.
+    pub max_log_bytes: usize,
     pub max_total_bytes: usize,
     pub max_fetch_batch_bytes: usize,
     pub ttl_secs: u64,
@@ -158,6 +161,11 @@ impl Store {
         self.signer.public_key()
     }
 
+    pub fn demand(&self, size: usize) -> Demand {
+        let limit = self.config.max_total_bytes;
+        Demand::new(Budget::CoordinatorBytes, self.total_bytes, limit, size)
+    }
+
     pub fn submit(
         &mut self,
         coordination_id: [u8; 32],
@@ -221,7 +229,14 @@ impl Store {
         if self.total_bytes.saturating_add(candidate.len()) > self.config.max_total_bytes {
             return Err(StoreError::AtCapacity);
         }
-        if log.candidates.len() >= self.config.max_candidates_per_log {
+        let log_bytes: usize = log
+            .candidates
+            .iter()
+            .map(|entry| entry.candidate.len())
+            .sum();
+        if log.candidates.len() >= self.config.max_candidates_per_log
+            || log_bytes.saturating_add(candidate.len()) > self.config.max_log_bytes
+        {
             return Err(StoreError::AtCapacity);
         }
         let sequence = log.next_sequence;

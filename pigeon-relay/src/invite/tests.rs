@@ -3,6 +3,7 @@ use std::time::Duration;
 use super::{Config, Service, Store, StoreError};
 use crate::mailbox::protocol::ServerMsg;
 use crate::socket::outbound::tests::{socket, TestSocket};
+use crate::source::tests::source;
 
 /// `(id, ciphertext)` of everything stored for `mailbox`, oldest first.
 fn stored(store: &Store, mailbox: [u8; 32]) -> Vec<(String, String)> {
@@ -72,10 +73,14 @@ async fn a_reader_gets_stored_then_live_deposits_once_each() {
     let directory = tempfile::tempdir().unwrap();
     let service = Service::open(directory.path(), config(), 1).unwrap();
     let address = [7; 32];
-    let first = service.deposit(address, "stored".into(), 1).unwrap();
+    let first = service
+        .deposit(&source(), address, "stored".into(), 1)
+        .unwrap();
     let mut reader = read_inbox(&service, address, 42);
     assert_eq!(reader.next().await.unwrap()["id"], first.as_str());
-    let second = service.deposit(address, "live".into(), 1).unwrap();
+    let second = service
+        .deposit(&source(), address, "live".into(), 1)
+        .unwrap();
     assert_eq!(reader.next().await.unwrap()["id"], second.as_str());
     let more = tokio::time::timeout(Duration::from_secs(1), reader.next());
     assert!(more.await.is_err());
@@ -106,7 +111,9 @@ async fn a_third_inbox_reader_replaces_the_oldest() {
     let mut readers: Vec<_> = (1..=3)
         .map(|connection_id| read_inbox(&service, address, connection_id))
         .collect();
-    service.deposit(address, "opaque".into(), 1).unwrap();
+    service
+        .deposit(&source(), address, "opaque".into(), 1)
+        .unwrap();
     assert_eq!(readers[0].next().await, None);
     assert_eq!(readers[1].next().await.unwrap()["ciphertext"], "opaque");
     assert_eq!(readers[2].next().await.unwrap()["ciphertext"], "opaque");
