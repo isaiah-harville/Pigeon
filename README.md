@@ -24,10 +24,11 @@ link previews, blocking, and every transport.
   from macOS, Linux, or Windows, interoperable with the app, with edits,
   deletes for everyone, and read receipts. See the
   [terminal client guide](docs/terminal-client.md).
-- **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`): 1:1 chats,
-  groups, invite links, attachments, edits, deletes, read receipts, and typing
-  over relays, for a Rust or Swift app. The Swift SDK does not send attachments
-  yet. Neither the crate nor the Swift package is published yet. See
+- **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`,
+  `sdks/python/`): 1:1 chats, groups, invite links, attachments, edits,
+  deletes, read receipts, and typing over relays, for a Rust, Swift, or Python
+  app. The Swift and Python SDKs do not send attachments yet. None of them is
+  published yet. See
   [Embed Pigeon in your app](docs/pigeon-client/index.md).
 
 ## Project sites
@@ -116,7 +117,7 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 ## License
 
 The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`,
-`Pigeon/PigeonClientSDK`, the protobuf schema in `pigeon-core/proto/`, and the `formal/`
-models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
+`Pigeon/PigeonClientSDK`, `sdks/python`, the protobuf schema in
+`pigeon-core/proto/`, and the `formal/` models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
 harness are AGPL-3.0-only. The iOS app is source-available. See
 [LICENSING.md](LICENSING.md) for the repository license map.

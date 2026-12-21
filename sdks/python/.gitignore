@@ -1,0 +1,3 @@
+# Written by maturin on an editable install (`uv sync`, `uv run`) and by `uv build`.
+/src/pigeon/ffi/
+/dist/

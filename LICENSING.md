@@ -11,6 +11,7 @@ the whole repository.
 | `pigeon-ffi/` | [MPL-2.0](pigeon-ffi/LICENSE) | UniFFI bridge for `pigeon-core` and `pigeon-mesh`, and for `pigeon-client` with its `sdk` feature. Same terms as the crates it wraps. |
 | `pigeon-mesh/` | [MPL-2.0](pigeon-mesh/LICENSE) | Reusable Rust mesh crate for framing, fragmentation, flood routing, and the session envelope. Same terms as `pigeon-core`. |
 | `pigeon-client/` | [MPL-2.0](pigeon-client/LICENSE) | Headless client library with the vault, messaging engine, and relay delivery, for other apps to embed. Same terms as `pigeon-core`. |
+| `sdks/python/` | [MPL-2.0](sdks/python/LICENSE) | Python package that embeds the messaging SDK in servers, bots, and scripts. Same terms as `pigeon-core`. |
 | `proto/` | [MPL-2.0](proto/LICENSE) | Protobuf wire schema and the golden relay frame corpus (`proto/relay/`) shared by the SDK crates, the relay, and the app. |
 | `formal/` | [MPL-2.0](formal/LICENSE) | ProVerif models of the protocol. Same terms as the protocol code they model. |
 | `pigeon-cli/` | GNU AGPL-3.0-only (`license` field in `pigeon-cli/Cargo.toml`) | Terminal client built on `pigeon-client`. It links MPL-2.0 crates, which MPL-2.0 §3.3 permits in a larger work under the GNU licenses. |
