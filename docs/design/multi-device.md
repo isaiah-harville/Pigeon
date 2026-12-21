@@ -70,8 +70,9 @@ We found none that is end-to-end encrypted.
 | New device setup | Needs the root private key from an old device or a server | Makes its own key |
 | `AGENTS.md`: identity keys never leave the device | Broken | Kept |
 | Relay mailbox | Shared, since the address is a hash of the root key. One device's `ack` deletes the other's mail. | One per device, as today |
+| A person's own messages | OpenMLS does not return a member's own messages, so a shared leaf would hide them from the other devices | Each device has its own leaf, so it decrypts them |
 | Leaf binding (extension `0xf002`) | Needs the root key at each new KeyPackage | Unchanged |
-| One leaf per member id | Rewritten | Kept |
+| One leaf, capability key, recovery key, receipt, and 1:1 chat per member id | Rewritten in `pigeon-core` and the relay | Kept |
 | Lost device | Root key is exposed, so the person needs a new identity | Remove one device |
 
 | | One MLS group per 1:1 chat | Fan-out over device pairs (chosen) |
@@ -232,7 +233,8 @@ message GroupPerson {
 60 seconds times their place in the roster, up to 10 minutes. If two still
 collide, the coordinator orders one. The other sees the leaves already match
 and stops. A member can add a device only after it has a 1:1 chat with it,
-which is how join requests travel today.
+which is how join requests travel today. The person's own devices
+always have one. This relies on the core fix for an admin who cannot add someone.
 
 **Limits.** 128 leaves, counting devices. That is 128 people with one device, 64
 with two, or 42 with three. `create_group` counts every device and refuses a
@@ -260,11 +262,22 @@ because each leaf decrypts every message.
 
 - A client accepts an edit or delete when the sender and the original's sender
   are the same person. `check_message_change` takes person ids.
+- Copies to own devices are `QUIET` (ADR 0014). The relay stores them without a
+  push, so sending from a phone does not alert the user's tablet.
 - "Read by N" counts persons. The core reports a group read receipt for
   messages that any own device sent.
 - A block names a person and covers devices listed later.
 - "Verified" does not sync. A ghost own device could otherwise mark anyone as
   verified.
+
+**Suspended apps.** Each device has its own mailbox, push token, and spool, so
+[ADR 0017](../adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)
+applies to each one unchanged. A push for one device's mailbox wakes that device.
+Its extension signs with that device's root seed and writes to its own spool. The
+relay deletes that device's copy only, and no device waits for another. A quiet
+copy sends no push, so it is collected on the next push or launch, and within the
+relay's 30 days. A device's list and approval messages take the same path, and
+nothing is decrypted before launch.
 
 **Safety numbers** stay per device pair. A person's page lists each device with
 its own level and number. The person shows "verified in person" only when every
@@ -385,8 +398,11 @@ jobs shared the machine, so a quiet run may be faster.
 | 100 | 3.4 MB | 107 ms | 106 ms |
 | 200 | 6.8 MB | 234 ms | 237 ms |
 
-At 34 KB for each chat, the 64 MiB limit is about 1,900 device chats. A message
-to four devices costs four commands today. D3 sends to all of them in one
+At 34 KB for each chat, the 64 MiB limit is about 1,900 device chats. The core
+also shares one budget of 1,024 outbound items and 16 MiB among all chats, and a
+message to four devices takes four of those items. D3 sizes these limits by
+device, on top of the limit fixes already under way in the core. A message to
+four devices costs four commands today. D3 sends to all of them in one
 command, opens chats when they are first used, and stores each chat apart.
 
 **A bug on `main`.** If a contact's KeyPackage arrives before the host vouches
