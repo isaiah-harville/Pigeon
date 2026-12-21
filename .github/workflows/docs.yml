@@ -30,6 +30,7 @@ on:
       - "pigeon-client/docs/**"
       - "pigeon-client/examples/**"
       - "Pigeon/PigeonClientSDK/Tests/**"
+      - "sdks/python/tests/**"
       - "CONTRIBUTING.md"
       - "README.md"
       - "zensical.toml"
