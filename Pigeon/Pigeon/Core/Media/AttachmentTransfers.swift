@@ -31,9 +31,12 @@ final class AttachmentTransfers {
     for id in ids { progress[id] = nil }
   }
 
+  /// Closes the sockets too, because a pending receive ignores cancellation.
+  /// Each transfer then ends as failed, with Retry.
   func cancelAll() {
     for task in tasks.values { task.cancel() }
-    tasks.removeAll()
-    progress.removeAll()
+    session.getAllTasks { sockets in
+      for socket in sockets { socket.cancel() }
+    }
   }
 }

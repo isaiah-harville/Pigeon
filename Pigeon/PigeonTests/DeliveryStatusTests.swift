@@ -106,21 +106,22 @@ final class DeliveryStatusTests: XCTestCase {
     XCTAssertEqual(store.delivery(messageID: acked.id, contactID: contact), .delivered)
   }
 
-  func testExpiredMessageRevivesForResend() {
+  func testAResentMessageGetsAFullDeliveryWindow() throws {
     let store = ConversationStore()
     let contact = Data([0x05])
     let week: TimeInterval = 7 * 24 * 60 * 60
-    var old = message(.sent)
-    old.date = Date().addingTimeInterval(-(week + 60))
+    let now = Date()
+    var old = message(.expired)
+    old.date = now.addingTimeInterval(-(week + 60))
     store.record(old, for: contact, ephemeral: false)
-    _ = store.expireStale(retention: week, now: Date())
-    XCTAssertTrue(store.pending(for: contact).isEmpty, "retired before resend")
 
-    let revived = store.reviveExpired(contactID: contact)
+    store.markResending(messageID: old.id, contactID: contact, now: now)
 
-    XCTAssertEqual(revived, [old.id])
+    XCTAssertFalse(store.expireStale(retention: week, now: now.addingTimeInterval(60)))
     XCTAssertEqual(store.delivery(messageID: old.id, contactID: contact), .sending)
-    XCTAssertEqual(store.pending(for: contact).count, 1, "revived back into the queue")
+    let relaunched = try roundTrip(try XCTUnwrap(store.message(old.id, contactID: contact)))
+    XCTAssertEqual(
+      relaunched.lastSentAt.timeIntervalSince(now), 0, accuracy: 1, "a relaunch keeps the window")
   }
 
   func testSentMessageBecomesDeliveredOnAck() throws {

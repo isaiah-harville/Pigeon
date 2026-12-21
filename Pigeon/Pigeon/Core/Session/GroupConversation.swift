@@ -9,6 +9,18 @@ struct GroupConversation: Identifiable, Equatable, Codable {
   private(set) var processedEventIDs: [String] = []
   /// Entries up to this moment were cleared on this device and stay hidden.
   private(set) var clearedThrough: Date?
+  private(set) var formerRelays: FormerRelays?
+
+  struct FormerRelays: Equatable, Codable {
+    var urls: [String]
+  }
+
+  mutating func rememberFormerRelay(_ url: String) {
+    var urls = formerRelays?.urls ?? []
+    guard !urls.contains(url) else { return }
+    urls.append(url)
+    formerRelays = FormerRelays(urls: urls)
+  }
 
   var visibleMessages: [GroupChatEntry] {
     guard let clearedThrough else { return messages }

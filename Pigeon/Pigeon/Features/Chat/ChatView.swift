@@ -328,7 +328,7 @@ extension ChatView {
     if message.attachments.contains(where: { $0.state == .uploadFailed }) {
       session.retryAttachmentUpload(messageID: message.id, contact: contact)
     } else {
-      session.retryDelivery(to: contact)
+      session.resend(message, to: contact)
     }
   }
 
@@ -356,7 +356,7 @@ extension ChatView {
         onReact: { session.toggleReaction($0, for: message, in: contact) },
         onReply: { reply(to: message) },
         onRetry: message.mine && message.pending
-          ? { session.retryDelivery(to: contact) } : nil,
+          ? { retry(message) } : nil,
         onEdit: session.canEdit(message, in: contact) ? { beginEdit(message) } : nil,
         onDeleteForEveryone: session.canDeleteForEveryone(message, in: contact)
           ? { messageToDeleteForEveryone = message } : nil,

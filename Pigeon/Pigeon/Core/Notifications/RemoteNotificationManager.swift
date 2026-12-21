@@ -12,17 +12,24 @@
 
     private(set) var deviceToken: String?
 
+    /// Reports a token APNs issued, or nil once pushes are turned off. Before
+    /// either is known it stays silent: nil would unregister the token the
+    /// relays already hold.
     var onToken: ((String?) -> Void)? {
-      didSet { onToken?(deviceToken) }
+      didSet { if let deviceToken { onToken?(deviceToken) } }
     }
-
-    private init() {}
 
     func enable() {
       let center = UNUserNotificationCenter.current()
-      center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-        guard granted else { return }
-        Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
+      center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+        let denied = !granted && error == nil
+        Task { @MainActor in
+          if granted {
+            UIApplication.shared.registerForRemoteNotifications()
+          } else if denied {
+            self.disable()
+          }
+        }
       }
     }
 

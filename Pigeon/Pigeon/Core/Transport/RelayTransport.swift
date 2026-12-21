@@ -40,6 +40,10 @@ final class RelayTransport: Transport {
   var recipients: () -> [Data] = { [] }
   var relaysForRecipient: (Data) -> [URL] = { _ in [] }
 
+  /// A signal is never stored and only the unlocked app can use it, so one that
+  /// arrives while locked is dropped rather than announced as a message.
+  var acceptsSignals: () -> Bool = { true }
+
   /// Sent only to our own authenticated relays, which already know our mailbox,
   /// never to publish-only contact relays. Relays without a push gateway reply
   /// to a registration with an error that is ignored.
@@ -227,13 +231,18 @@ extension RelayTransport {
       case .envelope(let envelope):
         consume(envelope, from: url, over: connection, socket: socket)
       case .signal(let ciphertext):
-        _ = onMessage?(ciphertext, "relay:\(host(url))")
+        receiveSignal(ciphertext, from: url)
       case .pushUnregistered:
         confirmPushRemoval(over: connection, relay: url)
       case .ignored:
         break
       }
     }
+  }
+
+  func receiveSignal(_ ciphertext: Data, from url: URL) {
+    guard acceptsSignals() else { return }
+    _ = onMessage?(ciphertext, "relay:\(host(url))")
   }
 
   private func consume(

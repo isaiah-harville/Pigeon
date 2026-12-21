@@ -71,7 +71,8 @@ final class ConversationStore {
     for contactID in Array(conversations.keys) {
       let stale = (conversations[contactID] ?? []).filter { message in
         guard message.mine, let status = message.delivery else { return false }
-        return status.expired(age: now.timeIntervalSince(message.date), retention: retention)
+        return status.expired(
+          age: now.timeIntervalSince(message.lastSentAt), retention: retention)
       }
       for message in stale {
         setDelivery(.expired, messageID: message.id, contactID: contactID)
@@ -81,10 +82,13 @@ final class ConversationStore {
     return changed
   }
 
-  func reviveExpired(contactID: Data) -> [UUID] {
-    let expired = (conversations[contactID] ?? []).filter { $0.mine && $0.delivery == .expired }
-    for message in expired { setDelivery(.sending, messageID: message.id, contactID: contactID) }
-    return expired.map(\.id)
+  /// Restarts the delivery window, which would otherwise count from the first
+  /// send and expire an old message again at once.
+  func markResending(messageID: UUID, contactID: Data, now: Date) {
+    mutate(messageID: messageID, contactID: contactID) { message in
+      message.resentAt = now
+      message.delivery = .sending
+    }
   }
 
   func setTransport(_ channel: TransportChannel?, messageID: UUID, contactID: Data) {

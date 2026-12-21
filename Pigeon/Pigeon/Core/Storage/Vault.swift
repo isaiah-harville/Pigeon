@@ -1,9 +1,8 @@
 import CryptoKit
 import Foundation
 import LocalAuthentication
-import Security
 
-enum VaultError: Error {
+nonisolated enum VaultError: Error {
   case accessControlFailed
   case keychainFailed(OSStatus)
   case authenticationFailed
@@ -14,8 +13,6 @@ enum VaultError: Error {
 @Observable
 final class Vault {
 
-  nonisolated private static let service = "com.isaiah-harville.Pigeon.vault"
-  nonisolated private static let account = "vault.dek"
   nonisolated private static let initializedKey = "pigeon.vault.initialized"
 
   private(set) var isUnlocked = false
@@ -53,15 +50,15 @@ final class Vault {
     }
   }
 
-  /// Updating the active Keychain item preserves its access control atomically.
   func replaceKeyAfterCleanSlate(with keyData: Data) throws {
-    try Self.promoteCleanSlateKey(keyData)
+    try Self.replaceStoredKeyAfterCleanSlate(with: keyData)
     key = SymmetricKey(data: keyData)
     isUnlocked = true
   }
 
   nonisolated static func replaceStoredKeyAfterCleanSlate(with keyData: Data) throws {
-    try promoteCleanSlateKey(keyData)
+    try VaultKeychain.device.replace(with: keyData, reason: "Finish erasing Pigeon data")
+    UserDefaults.standard.set(true, forKey: initializedKey)
   }
 
   // Keychain work runs off the main actor because reading a presence-gated
@@ -79,96 +76,22 @@ final class Vault {
   }
 
   nonisolated private static func loadOrCreateKeySync(reason: String) throws -> Data {
-    let context = LAContext()
-    context.localizedReason = reason
-
-    let readQuery: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecAttrAccount as String: account,
-      kSecReturnData as String: true,
-      kSecMatchLimit as String: kSecMatchLimitOne,
-      kSecUseAuthenticationContext as String: context,
-    ]
-    var result: CFTypeRef?
-    let status = SecItemCopyMatching(readQuery as CFDictionary, &result)
-    switch status {
-    case errSecSuccess:
-      guard let data = result as? Data else { throw VaultError.keychainFailed(status) }
-      UserDefaults.standard.set(true, forKey: initializedKey)
-      return data
-    case errSecItemNotFound:
+    let keychain = VaultKeychain.device
+    let data: Data
+    if let stored = try keychain.load(reason: reason) {
+      data = stored
+    } else {
       // A lost DEK must never silently start a fresh encrypted history under
       // the existing identity and trust root.
       try checkNewKeyCreationAllowed(
         wasInitialized: UserDefaults.standard.bool(forKey: initializedKey))
-      let data = try createKey()
-      UserDefaults.standard.set(true, forKey: initializedKey)
-      return data
-    case errSecUserCanceled, errSecAuthFailed:
-      throw VaultError.authenticationFailed
-    default:
-      throw VaultError.keychainFailed(status)
+      data = try keychain.create()
     }
+    UserDefaults.standard.set(true, forKey: initializedKey)
+    return data
   }
 
   nonisolated static func checkNewKeyCreationAllowed(wasInitialized: Bool) throws {
     if wasInitialized { throw VaultError.missingStoredKey }
-  }
-
-  nonisolated private static func createKey() throws -> Data {
-    let keyData = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-
-    // Only a device with no biometrics *and* no passcode may store the DEK
-    // ungated (e.g. a dev Mac) — otherwise the app couldn't run at all there.
-    // Everywhere else the presence gate is mandatory: a failure to apply it is
-    // surfaced, never silently downgraded to an item any process running as this
-    // app could read whenever the device is unlocked.
-    return try store(keyData, presenceGated: canGateOnPresence)
-  }
-
-  nonisolated private static func promoteCleanSlateKey(_ keyData: Data) throws {
-    guard keyData.count == 32 else { throw VaultError.authenticationFailed }
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecAttrAccount as String: account,
-    ]
-    let status = SecItemUpdate(
-      query as CFDictionary,
-      [kSecValueData as String: keyData] as CFDictionary)
-    if status == errSecItemNotFound {
-      _ = try store(keyData, presenceGated: canGateOnPresence)
-    } else if status != errSecSuccess {
-      throw VaultError.keychainFailed(status)
-    }
-    let stored = try loadOrCreateKeySync(reason: "Finish erasing Pigeon data")
-    guard stored == keyData else { throw VaultError.authenticationFailed }
-    UserDefaults.standard.set(true, forKey: initializedKey)
-  }
-
-  nonisolated private static var canGateOnPresence: Bool {
-    LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
-  }
-
-  nonisolated private static func store(_ keyData: Data, presenceGated: Bool) throws -> Data {
-    var query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
-      kSecAttrAccount as String: account,
-      kSecValueData as String: keyData,
-    ]
-    if presenceGated {
-      guard
-        let access = SecAccessControlCreateWithFlags(
-          nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, nil)
-      else { throw VaultError.accessControlFailed }
-      query[kSecAttrAccessControl as String] = access
-    } else {
-      query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-    }
-    let status = SecItemAdd(query as CFDictionary, nil)
-    guard status == errSecSuccess else { throw VaultError.keychainFailed(status) }
-    return keyData
   }
 }

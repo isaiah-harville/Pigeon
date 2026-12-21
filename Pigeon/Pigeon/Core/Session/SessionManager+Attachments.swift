@@ -128,7 +128,9 @@ extension SessionManager {
   func uploadAttachments(
     _ attachments: [MessageAttachment], scope: AttachmentUploadScope
   ) async throws -> [MessageAttachment] {
-    guard let store = mediaStore else { throw AttachmentTransferError.uploadFailed }
+    guard let store = mediaStore, connectivityEnabled else {
+      throw AttachmentTransferError.uploadFailed
+    }
     defer { attachmentTransfers.clearProgress(attachments.map(\.id)) }
     var uploads: [UploadedAttachment] = []
     for attachment in attachments {
@@ -194,7 +196,15 @@ extension SessionManager {
       setAttachmentState(.stored, id: attachment.id, at: location)
       return
     }
+    guard connectivityEnabled else {
+      setAttachmentState(.fetchFailed, id: attachment.id, at: location)
+      return
+    }
     guard let pointer = try? PigeonAttachmentPointer(encoded: encoded) else { return }
+    guard holdsAttachments(relayURL: pointer.relayURL, at: location) else {
+      setAttachmentState(.missing, id: attachment.id, at: location)
+      return
+    }
     let transfer = AttachmentTransfer(
       store: store, session: attachmentTransfers.session,
       progress: attachmentTransfers.reporter(for: attachment.id))

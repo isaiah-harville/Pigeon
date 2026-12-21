@@ -139,6 +139,7 @@ enum StartupBootstrap {
     notifier.handlesIncomingItself = { [weak session] in
       session.map { $0.isUnlocked && $0.isAppActive } ?? false
     }
+    notifier.onRelayPush = { [weak session] in session?.relayPushArrived() }
     #if os(iOS)
       RemoteNotificationManager.shared.onToken = { [weak session] token in
         session?.relay?.setPushToken(token)

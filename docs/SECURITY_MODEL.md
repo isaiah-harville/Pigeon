@@ -142,7 +142,14 @@ metadata but never plaintext.
   - The extension never decrypts and never touches core or MLS state. After
     the vault is unlocked, the app drains the spool through the live inbound
     path. It deletes an entry only after the core has durably consumed it.
+  - While the app is open, it also drains the spool on each relay push and each
+    time a relay connects, because the extension can take a message off the
+    relay before the app's own connection does.
   - Plaintext and history stay behind the biometric-gated vault.
+  - A phone with no passcode has no owner to ask for, so its vault key is
+    stored without the presence gate. The first unlock after a passcode is set
+    stores the key again behind the gate. A verified gated copy exists before
+    the old item is deleted.
   - A locked startup only loads an existing identity. It can never generate or
     replace one before protected data is available.
 - MLS signing, group capability, and group recovery private keys are always
@@ -218,6 +225,11 @@ metadata but never plaintext.
   - AES-GCM frames, one key for each direction, carry the root seed, scoped
     signing seeds, the live core checkpoint, contacts, and group metadata over
     a nearby transport. Saved direct and group message history is left out.
+  - Before it exports the checkpoint, the old phone seals the extension's spool
+    and drains it. The extension can't acknowledge an envelope to a relay
+    after that, so later mail waits on the relay for the new phone. If a
+    spooled envelope can't be read, the move stops. Cancelling the move, or
+    the next unlock after a crash, opens the spool again.
   - The receiving phone stages identity seeds in `ThisDeviceOnly` Keychain
     slots and stages the checkpoint under a random vault key. It activates
     only after it records a root-signed retirement receipt. The old phone sends
@@ -694,6 +706,14 @@ the MLS message
   capability over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
   locator || u32be(readers)`. Reads need only the locator. Blobs are deleted
   after three fetches per reader or after their TTL (30 days by default).
+- **Where the app fetches.** The relay in a pointer is the sender's claim, and
+  connecting to a server shows it the reader's IP address. So the app fetches a
+  1:1 attachment only over `wss://` from a relay this device uses or dropped in
+  the last 60 days: a contact can store a blob until a dropped relay is no
+  longer read (30 days), and the relay keeps it for 30 more. It fetches a group
+  attachment only from the group's current relay or one the group used before.
+  Any other attachment shows as no longer available, and the app doesn't
+  connect.
 - **Hosts.** Photos are re-encoded without metadata by default, and videos are
   transcoded with metadata removed. Hosts decode images with pixel caps and
   never use a received file name as a path. The app seals received media under
