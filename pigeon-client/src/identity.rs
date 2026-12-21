@@ -107,6 +107,11 @@ impl CliIdentity {
     pub fn sign_mailbox_challenge(&self, nonce: &[u8; 32]) -> Signature {
         self.key.sign_mailbox_challenge(nonce)
     }
+
+    /// The root key's seed, unsealed from the vault.
+    pub fn root_seed(&self) -> Result<Zeroizing<[u8; 32]>, VaultError> {
+        stored_seed(&self.vault, IDENTITY_LABEL)?.ok_or(VaultError::NotInitialized)
+    }
 }
 
 fn fresh_key(vault: &Vault, label: &str) -> Result<SigningKeypair, VaultError> {
@@ -117,15 +122,18 @@ fn fresh_key(vault: &Vault, label: &str) -> Result<SigningKeypair, VaultError> {
 }
 
 fn stored_key(vault: &Vault, label: &str) -> Result<Option<SigningKeypair>, VaultError> {
+    Ok(stored_seed(vault, label)?.map(|seed| SigningKeypair::from_seed(&seed)))
+}
+
+fn stored_seed(vault: &Vault, label: &str) -> Result<Option<Zeroizing<[u8; 32]>>, VaultError> {
     let Some(seed) = vault.load(label)? else {
         return Ok(None);
     };
-    let seed: Zeroizing<[u8; 32]> = Zeroizing::new(
-        seed.as_slice()
-            .try_into()
-            .map_err(|_| VaultError::Corrupt("identity seed length"))?,
-    );
-    Ok(Some(SigningKeypair::from_seed(&seed)))
+    let seed = seed
+        .as_slice()
+        .try_into()
+        .map_err(|_| VaultError::Corrupt("identity seed length"))?;
+    Ok(Some(Zeroizing::new(seed)))
 }
 
 /// The root key serves the root and relay purposes, the MLS key the MLS

@@ -18,6 +18,7 @@ mod link_previews;
 mod moves;
 mod relays;
 mod requests;
+mod spool;
 mod trust;
 mod welcome;
 

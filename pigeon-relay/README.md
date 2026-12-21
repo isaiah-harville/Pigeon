@@ -93,14 +93,17 @@ stop until they do. Check the group's history before you reclaim it.
 
 ### APNs push gateway
 
-The push gateway runs on the official deployment only. An APNs push to the
-Pigeon bundle ID must be signed with the app's `.p8` key, so push cannot be
-federated, and the official relay is the only one that sets the
-`PIGEON_APNS_*` variables. Without them, the relay refuses `register_push` and never pushes. With them, it sends a
+An APNs push to an app must be signed with that app's `.p8` key, so push
+cannot be federated. For the Pigeon app, the official relay is the only one
+that sets the `PIGEON_APNS_*` variables. An app that embeds the Pigeon SDK runs
+its own relay with its own key, its bundle ID as `PIGEON_APNS_TOPIC`, and its
+own `PIGEON_APNS_ALERT_TITLE` and `PIGEON_APNS_ALERT_BODY`. Without a key, the
+relay refuses `register_push` and never pushes. With one, it sends a
 content-free wake-up alert for each ordinary deposit, at most once every
 `PIGEON_APNS_MIN_INTERVAL_SECS` for each mailbox or group reader. A `quiet` or
 `live` publish never pushes. The gateway keeps device tokens in
-memory only, and the push payload carries no sender, content, or count.
+memory only, and the push payload carries no sender, content, or count. The
+alert text is the same for every push.
 [SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
 exposes.
 

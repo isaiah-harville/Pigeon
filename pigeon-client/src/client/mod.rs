@@ -35,11 +35,13 @@ use pigeon_core::{
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 pub use crate::route::Disposition;
 pub use group::Group;
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
+pub use receive::SpoolApplied;
 pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
@@ -118,6 +120,14 @@ impl Client {
     /// Answers a relay mailbox challenge with the root identity key.
     pub fn sign_relay_challenge(&self, nonce: &[u8; 32]) -> Signature {
         self.identity.sign_mailbox_challenge(nonce)
+    }
+
+    /// The 32-byte ML-DSA-65 root seed, for a platform key store that lets a
+    /// process without the vault drain the mailbox
+    /// ([`relay::drain_to_spool`](crate::relay::drain_to_spool)). Whoever
+    /// holds it can empty the mailbox and sign as this identity.
+    pub fn root_seed(&self) -> Result<Zeroizing<[u8; 32]>, ClientError> {
+        Ok(self.identity.root_seed()?)
     }
 
     pub fn name(&self) -> &str {

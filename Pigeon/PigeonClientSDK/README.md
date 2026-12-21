@@ -39,11 +39,22 @@ scripts/e2e.sh --swift
 ## Embedding guide
 
 The guide in [pigeon-client/docs](../../pigeon-client/docs/index.md) covers the
-Swift and Rust quickstarts, the event contract, trust levels, errors, and the
-limits of background execution on iOS. It is published as
+Swift and Rust quickstarts, the event contract, trust levels, errors, and how
+an app receives while iOS suspends it. It is published as
 [Embed Pigeon in your app](https://docs.pigeonwire.app/pigeon-client/). The
 Swift quickstart's code is `Tests/PigeonClientSDKTests/QuickstartTests.swift`,
 which `scripts/e2e.sh --swift` runs against a live relay.
+
+## Receiving while suspended
+
+`BackgroundDelivery` and `PigeonNotificationService` let an iOS app receive
+while iOS suspends it. The app's own relay pushes, and the app's notification
+service extension moves the mailbox into a spool in the app group's
+container. It never opens the vault. The app applies the spool with
+`receiveSpooled` before `start`. The extension needs a copy of the root seed
+in a Keychain item shared with the app. The guide's
+[background section](../../pigeon-client/docs/swift.md#background-execution-on-ios)
+lists the steps and what that copy exposes.
 
 ## Versions and packaging
 

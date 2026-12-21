@@ -17,6 +17,7 @@ mod event;
 mod groups;
 mod link_preview;
 mod types;
+mod wake;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -24,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use pigeon_client::card;
 use pigeon_client::client::{self, Attestation, Client, ClientError};
 use pigeon_client::directory;
-use pigeon_client::relay::{Hub, Update};
+use pigeon_client::relay::{Hub, PushToken, Update};
 use pigeon_client::tls::{self, ClientConfig, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
 use tokio::runtime::Runtime;
@@ -38,6 +39,7 @@ pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
     InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
 };
+pub use wake::{drain_mailbox_to_spool, SpoolDrain, WakeDrain};
 
 /// Whether `storage_dir` holds a Pigeon identity, so a host knows whether to
 /// `create` or `open`.
@@ -50,6 +52,8 @@ pub fn messaging_identity_exists(storage_dir: String) -> bool {
 pub struct MessagingClient {
     client: Arc<Mutex<Client>>,
     tls: Arc<ClientConfig>,
+    relay_ca_file: Option<String>,
+    push_token: Mutex<Option<PushToken>>,
     updates_sender: mpsc::UnboundedSender<Update>,
     updates: tokio::sync::Mutex<mpsc::UnboundedReceiver<Update>>,
     online: Mutex<Option<Online>>,
@@ -76,24 +80,24 @@ impl MessagingClient {
         client::validate_relays(&relays).map_err(|error| MessagingError::Invalid {
             message: error.to_string(),
         })?;
-        let tls = relay_tls(&config)?;
+        let tls = relay_tls(config.relay_ca_file.as_deref())?;
         let vault = Vault::create(
             Path::new(&config.storage_dir),
             &config.passphrase,
             KdfCost::default(),
         )?;
         let client = Client::create(Arc::new(vault), &name, relays)?;
-        Ok(Self::assemble(client, tls))
+        Ok(Self::assemble(client, tls, config.relay_ca_file))
     }
 
     /// Opens the identity in the storage directory. Events the host had not
     /// acknowledged before are returned by `next_event` again.
     #[uniffi::constructor]
     pub fn open(config: MessagingConfig) -> Result<Arc<Self>, MessagingError> {
-        let tls = relay_tls(&config)?;
+        let tls = relay_tls(config.relay_ca_file.as_deref())?;
         let vault = Vault::open(Path::new(&config.storage_dir), &config.passphrase)?;
         let client = Client::open(Arc::new(vault))?;
-        Ok(Self::assemble(client, tls))
+        Ok(Self::assemble(client, tls, config.relay_ca_file))
     }
 
     /// Connects to this user's relays, each group's relay, and each invite
@@ -116,6 +120,7 @@ impl MessagingClient {
             self.updates_sender.clone(),
             self.tls.clone(),
         );
+        hub.set_push_token(self.push_token.lock().expect("push token lock").clone());
         {
             let _entered = runtime.enter();
             hub.start(true);
@@ -315,11 +320,17 @@ impl MessagingClient {
 }
 
 impl MessagingClient {
-    fn assemble(client: Client, tls: Arc<ClientConfig>) -> Arc<Self> {
+    fn assemble(
+        client: Client,
+        tls: Arc<ClientConfig>,
+        relay_ca_file: Option<String>,
+    ) -> Arc<Self> {
         let (updates_sender, updates) = mpsc::unbounded_channel();
         Arc::new(Self {
             client: Arc::new(Mutex::new(client)),
             tls,
+            relay_ca_file,
+            push_token: Mutex::new(None),
             updates_sender,
             updates: tokio::sync::Mutex::new(updates),
             online: Mutex::new(None),
@@ -350,8 +361,8 @@ impl Drop for MessagingClient {
     }
 }
 
-fn relay_tls(config: &MessagingConfig) -> Result<Arc<ClientConfig>, MessagingError> {
-    let roots = match &config.relay_ca_file {
+fn relay_tls(relay_ca_file: Option<&str>) -> Result<Arc<ClientConfig>, MessagingError> {
+    let roots = match relay_ca_file {
         Some(path) => TlsRoots::with_pem_file(Path::new(path))
             .map_err(|message| MessagingError::Invalid { message })?,
         None => TlsRoots::WebPki,

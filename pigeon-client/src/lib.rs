@@ -27,6 +27,10 @@ mod invite;
 pub mod relay;
 pub mod route;
 #[cfg(feature = "runtime")]
+pub mod spool;
+#[cfg(feature = "runtime")]
 pub mod tls;
 #[cfg(feature = "runtime")]
 pub mod vault;
+#[cfg(feature = "runtime")]
+pub mod wake;

@@ -96,4 +96,74 @@ final class LiveRelayTests: XCTestCase {
     XCTAssertEqual(try cy.client.joins().first?.progress, .joined)
     XCTAssertTrue(cy.client.contacts().isEmpty, "a member by link is not a contact")
   }
+
+  func testASuspendedClientReceivesThroughTheSpoolExactlyOnce() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let relay = environment["PIGEON_SDK_RELAY_URL"],
+      let relayCA = environment["PIGEON_SDK_RELAY_CA"]
+    else {
+      throw XCTSkip("set PIGEON_SDK_RELAY_URL and PIGEON_SDK_RELAY_CA; scripts/e2e.sh --swift does")
+    }
+    let home = try temporaryHome()
+    defer { try? FileManager.default.removeItem(at: home) }
+    let ada = try Host(name: "Ada", home: home, relays: [relay], relayCA: relayCA)
+    let bob = try Host(name: "Bob", home: home, relays: [relay], relayCA: relayCA)
+    let (adaId, bobId) = (ada.memberId, bob.memberId)
+    _ = try ada.client.addContact(card: bob.client.cardQrPayload(), mutual: true)
+    _ = try bob.client.addContact(card: ada.client.cardQrPayload(), mutual: true)
+    try await ada.goOnline()
+    try await bob.goOnline()
+    _ = try ada.client.sendText(memberId: bobId, text: "before the pause")
+    try await bob.expect("Ada's first message") { body in
+      guard case .message(_, _, let text, _, _) = body else { return false }
+      return text == "before the pause"
+    }
+    let delivery = BackgroundDelivery(
+      directory: home.appendingPathComponent("bob-wake", isDirectory: true),
+      keychainService: "pigeon-sdk-tests-\(UUID().uuidString)", keychainAccessGroup: nil)
+    defer { try? delivery.disable(applyingTo: bob.client) }
+    let deviceToken = Data(repeating: 0xa1, count: 32)
+    // --8<-- [start:enable]
+    try bob.client.setPushToken(deviceToken)
+    try delivery.enable(for: bob.client)
+    // --8<-- [end:enable]
+    bob.client.stop()
+
+    let texts = ["while Bob was suspended", "and again"]
+    for text in texts {
+      let id = try ada.client.sendText(memberId: bobId, text: text)
+      try await ada.expect("the relay stored \(text)") { body in
+        if case .sent(let sent) = body { return sent == id }
+        return false
+      }
+    }
+    let drained = await delivery.drain(budget: .seconds(10))
+    XCTAssertEqual(drained, WakeDrain(spooled: 2, unreachable: []))
+    // --8<-- [start:resume]
+    let applied = try delivery.receiveSpooled(into: bob.client)
+    try await bob.goOnline()
+    // --8<-- [end:resume]
+    XCTAssertEqual(applied, SpoolDrain(applied: 2, kept: 0))
+    for text in texts {
+      try await bob.expect(text) { body in
+        guard case .message(let from, _, let said, _, _) = body else { return false }
+        return from.memberId == adaId && said == text
+      }
+    }
+    try await ada.expect("Bob's receipts") { body in
+      if case .delivered(let to, _) = body { return to.memberId == bobId }
+      return false
+    }
+
+    let again = await delivery.drain(budget: .seconds(3))
+    XCTAssertEqual(again, WakeDrain(spooled: 0, unreachable: []))
+    XCTAssertEqual(try delivery.receiveSpooled(into: bob.client), SpoolDrain(applied: 0, kept: 0))
+    for text in texts {
+      XCTAssertEqual(
+        try bob.recordedCount { body in
+          guard case .message(_, _, let said, _, _) = body else { return false }
+          return said == text
+        }, 1, text)
+    }
+  }
 }

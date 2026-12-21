@@ -45,6 +45,10 @@ use crate::invite::InviteRelays;
 use crate::route::{self, RelayDelivery, RelayLink};
 
 mod deposit;
+mod drain;
+#[cfg(test)]
+mod drain_tests;
+mod push;
 mod socket;
 pub mod wire;
 #[cfg(test)]
@@ -53,6 +57,8 @@ mod wire_corpus_live_tests;
 mod wire_corpus_tests;
 
 use deposit::{in_flight_key, publish, take_held, Queued};
+pub use drain::{drain_to_spool, DrainReport};
+pub use push::PushToken;
 pub use socket::host;
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
@@ -96,6 +102,7 @@ pub struct Hub {
     tls: Arc<ClientConfig>,
     groups: GroupRelays,
     invites: InviteRelays,
+    push_token: Arc<Mutex<Option<PushToken>>>,
 }
 
 impl Hub {
@@ -131,6 +138,7 @@ impl Hub {
             online: Arc::default(),
             groups,
             invites,
+            push_token: Arc::default(),
         }
     }
 
@@ -227,6 +235,7 @@ impl Hub {
             ServerFrame::Ok {} => {}
             other => return Err(unexpected("ok", other)),
         }
+        self.register_push(&mut socket, url).await?;
         self.online.lock().unwrap().insert(url.to_owned());
         self.status(format!("receiving on {}", host(url)));
 

@@ -71,6 +71,12 @@ final class Host: @unchecked Sendable {
     return started.duration(to: .now)
   }
 
+  /// How many recorded events match, after recording what is pending.
+  func recordedCount(_ matches: (EventBody) -> Bool) throws -> Int {
+    try drain()
+    return locked { recorded.filter { matches($0.body) }.count }
+  }
+
   func waitUntil(_ what: String, _ condition: @escaping @Sendable () throws -> Bool) async throws {
     let started = ContinuousClock.now
     while try !condition() {

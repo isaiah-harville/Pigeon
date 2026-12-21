@@ -21,7 +21,7 @@ mod apns;
 mod blob;
 
 use self::apns::apns_config;
-pub use self::apns::{ApnsConfig, ApnsKey};
+pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey};
 use self::blob::blob_config;
 
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
@@ -364,7 +364,7 @@ impl RelayConfig {
         )?;
 
         let blob = blob_config(&mut lookup)?;
-        let apns = apns_config(&mut lookup);
+        let apns = apns_config(&mut lookup)?;
         let apns_min_interval =
             Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
         if lookup(ED25519_COORDINATOR_SEED_VARIABLE).is_some() {
