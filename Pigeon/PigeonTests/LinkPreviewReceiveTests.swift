@@ -5,22 +5,67 @@ import XCTest
 
 @testable import Pigeon
 
-/// Records every request the URL loading system starts while it is
-/// registered, without sending any.
+/// Records every request started while it is installed, in shared and in
+/// ephemeral sessions, and fails each one without sending it.
 private final class RecordingURLProtocol: URLProtocol, @unchecked Sendable {
   nonisolated(unsafe) static var requested: [URL] = []
   private static let lock = NSLock()
 
   override class func canInit(with request: URLRequest) -> Bool {
     lock.withLock { requested.append(request.url ?? URL(fileURLWithPath: "/")) }
-    return false
+    return true
+  }
+
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+  }
+  override func stopLoading() {}
+
+  static func install() {
+    reset()
+    registerClass(RecordingURLProtocol.self)
+    swapEphemeralConfiguration()
+  }
+
+  static func uninstall() {
+    swapEphemeralConfiguration()
+    unregisterClass(RecordingURLProtocol.self)
+  }
+
+  private static func swapEphemeralConfiguration() {
+    let original = class_getClassMethod(
+      URLSessionConfiguration.self, #selector(getter: URLSessionConfiguration.ephemeral))
+    let recorded = class_getClassMethod(
+      URLSessionConfiguration.self, #selector(getter: URLSessionConfiguration.recordedEphemeral))
+    if let original, let recorded { method_exchangeImplementations(original, recorded) }
   }
 
   static func reset() { lock.withLock { requested = [] } }
   static var hosts: [String] { lock.withLock { requested.compactMap { $0.host() } } }
 }
 
+extension URLSessionConfiguration {
+  /// Stands in for `ephemeral` while the two are swapped, so inside it this
+  /// name is the original.
+  @objc fileprivate class var recordedEphemeral: URLSessionConfiguration {
+    let configuration = recordedEphemeral
+    configuration.protocolClasses = [RecordingURLProtocol.self]
+    return configuration
+  }
+}
+
 extension SessionCoreIntegrationTests {
+  func testTheRecorderSeesAPreviewFetch() async {
+    RecordingURLProtocol.install()
+    defer { RecordingURLProtocol.uninstall() }
+
+    let preview = await LinkPreviewFetcher().preview(for: "https://sender.example/a")
+
+    XCTAssertNil(preview)
+    XCTAssertTrue(RecordingURLProtocol.hosts.contains("sender.example"))
+  }
+
   /// ADR 0013: the receiver never fetches a link. Receiving a text with a
   /// link and its preview, recording it, and drawing it starts no request.
   func testReceivingALinkWithItsPreviewMakesNoNetworkRequest() throws {
@@ -34,9 +79,8 @@ extension SessionCoreIntegrationTests {
       url: "https://watch.example/p?id=7", title: "A page", siteName: "Watch",
       description: "Opened by the sender only", imageAttachmentIndex: nil)
 
-    URLProtocol.registerClass(RecordingURLProtocol.self)
-    RecordingURLProtocol.reset()
-    defer { URLProtocol.unregisterClass(RecordingURLProtocol.self) }
+    RecordingURLProtocol.install()
+    defer { RecordingURLProtocol.uninstall() }
 
     try fixture.manager.absorbCoreEvents([
       PigeonCoreEvent(
@@ -62,9 +106,6 @@ extension SessionCoreIntegrationTests {
     XCTAssertNotNil(renderer.uiImage)
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
 
-    XCTAssertFalse(
-      LinkPreviewFetcher.startedHosts.all.contains("watch.example"),
-      "receiving must never fetch a preview")
     XCTAssertFalse(
       RecordingURLProtocol.hosts.contains("watch.example"),
       "receiving must never load the link: \(RecordingURLProtocol.requested)")

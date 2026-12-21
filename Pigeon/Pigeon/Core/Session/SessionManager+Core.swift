@@ -262,6 +262,9 @@ extension SessionManager {
 
   func acknowledgeCoreOutbound(_ itemID: String) -> Bool {
     guard isUnlocked, isPersistenceHealthy else { return false }
+    // Saved first: once the core drops the item, nothing else says a relay has
+    // the message.
+    guard markTakenByRelay(itemID) else { return false }
     do {
       try executeCore(
         PigeonCoreCommand(

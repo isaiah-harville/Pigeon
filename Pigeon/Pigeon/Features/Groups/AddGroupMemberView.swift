@@ -20,34 +20,38 @@ struct AddGroupMemberView: View {
 
   var body: some View {
     NavigationStack {
-      List {
-        ForEach(candidates) { contact in
-          Button {
-            add(contact)
-          } label: {
-            HStack(spacing: 12) {
-              Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 42)
-              Text(contact.displayName).foregroundStyle(.primary)
-              Spacer()
-              Image(systemName: "plus.circle.fill")
-            }
+      memberList
+        .navigationTitle("Add Member")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { dismiss() }
           }
         }
-        if candidates.isEmpty {
-          ContentUnavailableView(
-            "No contacts to add", systemImage: "person.badge.plus",
-            description: Text(
-              "Eligible contacts need an accepted, current Pigeon contact card."))
-        }
-        if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
-      }
     }
-    .navigationTitle("Add Member")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .cancellationAction) {
-        Button("Cancel") { dismiss() }
+  }
+
+  private var memberList: some View {
+    List {
+      ForEach(candidates) { contact in
+        Button {
+          add(contact)
+        } label: {
+          HStack(spacing: 12) {
+            Avatar(mark: .initials(contact.displayName), seed: contact.id, size: 42)
+            Text(contact.displayName).foregroundStyle(.primary)
+            Spacer()
+            Image(systemName: "plus.circle.fill")
+          }
+        }
       }
+      if candidates.isEmpty {
+        ContentUnavailableView(
+          "No contacts to add", systemImage: "person.badge.plus",
+          description: Text(
+            "Eligible contacts need an accepted, current Pigeon contact card."))
+      }
+      if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
     }
   }
 

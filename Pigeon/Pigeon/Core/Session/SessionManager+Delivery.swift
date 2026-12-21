@@ -122,9 +122,27 @@ extension SessionManager {
     }
   }
 
+  /// A 1:1 item's id is its message's id. Returns false when the new status
+  /// could not be saved.
+  func markTakenByRelay(_ itemID: String) -> Bool {
+    guard let id = UUID(uuidString: itemID),
+      let contactID = conversationStore.contactID(awaitingRelay: id)
+    else { return true }
+    setDelivery(.sent, messageID: id, contactID: contactID)
+    return persist()
+  }
+
+  /// Until the contact's app answers, the core holds their messages, which can
+  /// take days and is not a failure.
+  private func waitsForChat(_ contactID: Data) -> Bool {
+    guard let state = try? coreClient?.stateSnapshot().pairwiseContacts else { return false }
+    return state.contains { $0.memberID == contactID && !$0.established }
+  }
+
   func armDeliveryDeadline(messageID: UUID, contactID: Data) {
     Task { [weak self] in
       try? await Task.sleep(for: .seconds(Self.deliveryConfidenceWindow))
+      guard self?.waitsForChat(contactID) == false else { return }
       self?.conversationStore.failIfStillSending(messageID: messageID, contactID: contactID)
       self?.persist()
     }
@@ -132,7 +150,7 @@ extension SessionManager {
 
   func reconcileDeliveryStatuses(now: Date) {
     let window = Self.deliveryConfidenceWindow
-    for contact in contacts {
+    for contact in contacts where !waitsForChat(contact.id) {
       for message in conversationStore.pending(for: contact.id) where message.delivery == .sending {
         if message.delivery?.timedOut(
           age: now.timeIntervalSince(message.lastSentAt), window: window)

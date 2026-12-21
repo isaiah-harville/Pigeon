@@ -100,58 +100,10 @@ extension PersistedState {
   }
 }
 
-struct PersistedSession: Codable {
-  var pickle: Data?
-  var pendingInitiation: Data?
-  var lastInitiationIn: Data?
-  var acceptedInitiationDigests: [Data]
-
-  var isEmpty: Bool {
-    pickle == nil && pendingInitiation == nil && lastInitiationIn == nil
-      && acceptedInitiationDigests.isEmpty
-  }
-
-  init(
-    pickle: Data?, pendingInitiation: Data?, lastInitiationIn: Data?,
-    acceptedInitiationDigests: [Data]
-  ) {
-    self.pickle = pickle
-    self.pendingInitiation = pendingInitiation
-    self.lastInitiationIn = lastInitiationIn
-    self.acceptedInitiationDigests = acceptedInitiationDigests
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case pickle, pendingInitiation, lastInitiationIn, acceptedInitiationDigests
-  }
-
-  init(from decoder: Decoder) throws {
-    let values = try decoder.container(keyedBy: CodingKeys.self)
-    pickle = try values.decodeIfPresent(Data.self, forKey: .pickle)
-    pendingInitiation = try values.decodeIfPresent(Data.self, forKey: .pendingInitiation)
-    lastInitiationIn = try values.decodeIfPresent(Data.self, forKey: .lastInitiationIn)
-    acceptedInitiationDigests =
-      try values.decodeIfPresent([Data].self, forKey: .acceptedInitiationDigests) ?? []
-  }
-}
-
-/// The retired store of an install from before post-quantum Pigeon. Its fields
-/// exist so a save can overwrite them empty; nothing reads them.
-struct PersistedCrypto: Codable {
-  var olmAccountPickle: Data?
-  var olmFallbackKey: Data?
-  var fallbackRotatedAt: Double?
-  var sessions: [String: PersistedSession] = [:]
-
-  init() {}
-}
-
-/// One recoverable full-state generation. This record is sealed before either
-/// split destination is replaced, so startup can finish an interrupted commit
-/// without combining conversation state and ratchets from different saves.
+/// One recoverable full save. It is sealed before the store is replaced, so
+/// startup can finish an interrupted commit.
 struct PersistedStateTransaction: Codable {
   let bulk: PersistedState
-  let crypto: PersistedCrypto
 }
 
 struct EncryptedStoreIO {

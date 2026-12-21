@@ -13,7 +13,7 @@ struct DroppedRelays: Codable, Equatable {
   static let lifetime: TimeInterval = 30 * 24 * 3_600
 
   struct Relay: Codable, Equatable {
-    let url: URL
+    var url: URL
     let droppedAt: Date
     /// False until the card update leaving this relay out went to every
     /// contact. Until then nothing says who may still deposit here.
@@ -41,6 +41,10 @@ struct DroppedRelays: Codable, Equatable {
     for url in previous where !current.contains(url) && !relays.contains(where: { $0.url == url }) {
       relays.append(Relay(url: url, droppedAt: now, announced: false, awaiting: []))
     }
+  }
+
+  mutating func mapURLs(_ transform: (URL) -> URL) {
+    for index in relays.indices { relays[index].url = transform(relays[index].url) }
   }
 
   /// The advertised relays changed, so contacts need the newest card.

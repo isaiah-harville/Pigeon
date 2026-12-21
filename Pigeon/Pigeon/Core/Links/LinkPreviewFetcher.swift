@@ -1,7 +1,7 @@
 import Foundation
 import PigeonFFI
 
-/// Builds a link preview on the sender's phone (ADR 0011). The fetch is
+/// Builds a link preview on the sender's phone (ADR 0013). The fetch is
 /// bounded and anonymous: an ephemeral session with no cookies, cache, or
 /// stored credentials, at most `maximumRedirects` redirects to public http(s)
 /// hosts, `maximumBytes` of HTML, and `timeout` seconds in all. It never runs
@@ -15,9 +15,6 @@ struct LinkPreviewFetcher: Sendable {
   static let maximumRedirects = 3
 
   private let session: URLSession
-  /// The host of every preview fetch this process started. Tests use it to
-  /// show that receiving a link never fetches it.
-  static let startedHosts = StartedHosts()
 
   init() {
     let configuration = URLSessionConfiguration.ephemeral
@@ -37,7 +34,6 @@ struct LinkPreviewFetcher: Sendable {
   /// when the page has nothing to show or the fetch broke a bound.
   func preview(for link: String) async -> PigeonLinkPreview? {
     guard let url = URL(string: link), LinkHost.isFetchable(url) else { return nil }
-    Self.startedHosts.record(url.host() ?? "")
     var request = URLRequest(url: url, timeoutInterval: Self.timeout)
     request.httpShouldHandleCookies = false
     do {
@@ -77,14 +73,6 @@ struct LinkPreviewFetcher: Sendable {
     }
     return ""
   }
-}
-
-final class StartedHosts: @unchecked Sendable {
-  private let lock = NSLock()
-  private var hosts: [String] = []
-
-  func record(_ host: String) { lock.withLock { hosts.append(host) } }
-  var all: [String] { lock.withLock { hosts } }
 }
 
 /// Follows at most `LinkPreviewFetcher.maximumRedirects` redirects, each to

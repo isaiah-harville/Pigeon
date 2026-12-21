@@ -41,6 +41,29 @@ final class MediaStoreTests: XCTestCase {
       data.subdata(in: MediaStore.segmentBytes..<(2 * MediaStore.segmentBytes)))
   }
 
+  func testCleaningUpDoesNotBreakASaveInProgress() async throws {
+    let (source, data) = try plaintextFile(MediaStore.segmentBytes * 8)
+    let store = try XCTUnwrap(store)
+    let save = Task.detached { try store.save("photo-1", from: source) }
+    let partial = directory.appendingPathComponent("photo-1.media.partial")
+    while !FileManager.default.fileExists(atPath: partial.path) { await Task.yield() }
+
+    store.removeAll(except: ["photo-1"])
+
+    try await save.value
+    XCTAssertEqual(try store.data("photo-1"), data)
+  }
+
+  func testCleaningUpDeletesAPartialFileACrashLeft() throws {
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let partial = directory.appendingPathComponent("photo-1.media.partial")
+    try Data("half".utf8).write(to: partial)
+
+    store.removeAll(except: ["photo-1"])
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: partial.path))
+  }
+
   func testTheFileOnDiskIsNotThePlaintext() throws {
     let (source, data) = try plaintextFile(4096)
     try store.save("file-1", from: source)

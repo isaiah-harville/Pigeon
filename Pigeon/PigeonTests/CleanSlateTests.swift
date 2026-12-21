@@ -76,10 +76,10 @@ final class CleanSlateTests: XCTestCase {
     let persistence = SessionPersistence()
     _ = try persistence.attach(store)
     XCTAssertTrue(store.save(PersistedState(myName: "Before")))
-    XCTAssertTrue(crypto.save(PersistedCrypto()))
+    XCTAssertTrue(crypto.save(["olm": "account"]))
     XCTAssertTrue(
       transaction.save(
-        PersistedStateTransaction(bulk: PersistedState(), crypto: PersistedCrypto())))
+        PersistedStateTransaction(bulk: PersistedState())))
     XCTAssertTrue(
       core.save(
         PersistedCoreCheckpoint(
@@ -90,7 +90,7 @@ final class CleanSlateTests: XCTestCase {
     XCTAssertTrue(persistence.wipeAll())
 
     XCTAssertNil(try store.load(PersistedState.self))
-    XCTAssertNil(try crypto.load(PersistedCrypto.self))
+    XCTAssertNil(try crypto.load([String: String].self))
     XCTAssertNil(try transaction.load(PersistedStateTransaction.self))
     XCTAssertNil(try core.load(PersistedCoreCheckpoint.self))
   }
@@ -112,7 +112,7 @@ final class CleanSlateTests: XCTestCase {
     let persistence = SessionPersistence()
     _ = try persistence.attach(store)
     XCTAssertTrue(store.save(PersistedState(myName: "Before")))
-    XCTAssertTrue(store.companion(suffix: ".crypto").save(PersistedCrypto()))
+    XCTAssertTrue(store.companion(suffix: ".crypto").save(["olm": "account"]))
 
     XCTAssertFalse(persistence.wipeAll())
     XCTAssertTrue(persistence.wipeAll())
@@ -148,7 +148,7 @@ final class CleanSlateTests: XCTestCase {
     XCTAssertEqual(newMLSKey.count, 1952)
     XCTAssertNotEqual(newMLSKey, oldMLSKey)
     XCTAssertNil(try store.load(PersistedState.self))
-    XCTAssertNil(try store.companion(suffix: ".crypto").load(PersistedCrypto.self))
+    XCTAssertNil(try store.companion(suffix: ".crypto").load([String: String].self))
   }
 
   func testSessionCleanSlateEmptiesTheNotificationSpool() async throws {

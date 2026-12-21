@@ -37,6 +37,17 @@
 - Opening the app no longer asks relays to forget a push token that is still valid.
 - If you set a passcode after installing Pigeon, the next unlock puts the storage key behind Face ID or the passcode.
 - Someone typing no longer raises a "New message" notification while Pigeon is locked.
+- Join requests name a contact you already have, with their verified badge, and show the safety number for every requester. Every request used to say "Unknown requester" and show raw hex. App 2.4.3.
+- Pigeon hides its whole screen, open sheets included, in the app switcher and while the screen is recorded or mirrored. Sheets used to show through, and the app switcher showed your chats.
+- Group Info and Add Member have their titles and buttons again.
+- The contact scanner keeps scanning after a code it can't use, and says when Pigeon isn't allowed to use the camera.
+- Join Group asks for the invite link only. An invite is too long for a QR code, so there was never one to scan.
+- An edit or a delete for everyone that Pigeon refuses in a 1:1 chat now says why, and keeps the text you typed.
+- A 1:1 message shows "Sent" once a relay has it. It used to show "Sent" as soon as it was queued, even with no connection.
+- Link previews are never fetched from a local or numeric address written with a trailing dot, or in hex or octal.
+- A phone with more than eight relays, or a relay added with a user name in its URL, can move to a new phone. The move used to fail.
+- A staged move whose data is damaged can be discarded.
+- Cleaning up old media no longer breaks an attachment that is still downloading.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)

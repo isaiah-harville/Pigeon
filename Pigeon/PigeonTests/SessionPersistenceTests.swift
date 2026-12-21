@@ -79,23 +79,27 @@ final class SessionPersistenceTests: XCTestCase {
     XCTAssertNil(resaved["olmFallbackKey"])
   }
 
-  func testFirstCoreOwnedSaveRetiresLegacyPairwiseBlob() throws {
+  func testAnOlderInstallOpensAndItsRetiredCryptoFileIsDeletedForGood() throws {
+    struct OlderTransaction: Encodable {
+      let bulk: PersistedState
+      let crypto = ["olmAccountPickle": Data("account".utf8)]
+    }
     let store = freshStore()
-    var crypto = PersistedCrypto()
-    crypto.olmAccountPickle = Data("account".utf8)
-    crypto.olmFallbackKey = Data(repeating: 3, count: 32)
-    XCTAssertTrue(store.companion(suffix: ".crypto").save(crypto))
+    defer { wipeStoreFamily(store) }
+    let retired = store.companion(suffix: ".crypto")
+    XCTAssertTrue(retired.save(["olmAccountPickle": Data("account".utf8)]))
+    XCTAssertTrue(store.save(PersistedState(myName: "Before")))
+    XCTAssertTrue(
+      store.companion(suffix: ".transaction")
+        .save(OlderTransaction(bulk: PersistedState(myName: "Alice"))))
     let persistence = SessionPersistence()
-    _ = try persistence.attach(store)
 
-    XCTAssertTrue(persistence.save(snapshot(name: "Alice")))
+    XCTAssertEqual(
+      try persistence.attach(store).myName, "Alice", "an interrupted older save is finished")
+    XCTAssertTrue(persistence.save(snapshot(name: "Alice B")))
 
-    let retired = try XCTUnwrap(
-      store.companion(suffix: ".crypto").load(PersistedCrypto.self))
-    XCTAssertNil(retired.olmAccountPickle)
-    XCTAssertNil(retired.olmFallbackKey)
-    XCTAssertTrue(retired.sessions.isEmpty)
-    XCTAssertEqual(try SessionPersistence().attach(store).myName, "Alice")
+    XCTAssertNil(try retired.load([String: Data].self))
+    XCTAssertEqual(try SessionPersistence().attach(store).myName, "Alice B")
   }
 
   func testBulkWriteFailureRecoversJournaledGeneration() throws {

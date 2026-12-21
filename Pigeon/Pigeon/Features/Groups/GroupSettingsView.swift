@@ -30,11 +30,11 @@ struct GroupSettingsView: View {
   var body: some View {
     NavigationStack {
       settingsContent
-    }
-    .navigationTitle("Group Info")
-    .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        .navigationTitle("Group Info")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
     }
     .alert("Change Group Name", isPresented: $showRename) {
       TextField("Group name", text: $proposedName)

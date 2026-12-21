@@ -241,6 +241,10 @@ metadata but never plaintext.
     frozen before any core transaction or link resubscription. A corrupt
     record blocks restore. The app removes the record before the old session
     can resume after a cancelled move.
+- **The screen.** The app covers its whole scene, sheets included, while iOS
+  records or mirrors the screen, and whenever it leaves the foreground, so the
+  app switcher shows no chats. iOS reports a still screenshot only after it is
+  taken, so the app can't block one.
 
 > **How identity binds to a chat.** A 1:1 chat is a two-member MLS group. Each
 > side accepts the other's MLS leaf only if the leaf's root key hashes to the
