@@ -290,7 +290,10 @@ Only the owner can read the directory (`0700`) and its files (`0600`). It holds
 the following:
 
 - Your ML-DSA-65 identity seeds, the messaging core's checkpoint, and your
-  contacts and message history. The checkpoint is the MLS state of every chat.
+  contacts and message history. The checkpoint is the MLS state of every chat,
+  in one file for each chat and an index, `checkpoint.sealed`, that names them.
+  The file names are random. An older `pigeon` refuses a vault that this one
+  has written.
   Each file is sealed with XChaCha20-Poly1305 under a key derived from your
   passphrase with Argon2id (64 MiB, 3 passes). Each file binds its purpose as
   associated data.

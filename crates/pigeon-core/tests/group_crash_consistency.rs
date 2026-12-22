@@ -8,9 +8,7 @@ use common::{
     coordinator_candidate_signed, coordinator_submission, created_group_id, decode_outbound, event,
     outbound, outbound_of, receipt_hash, snapshot,
 };
-use pigeon_core::{
-    ClientCommand, Error, GroupCiphertext, GroupMessageOutcome, StateStore, wire_proto,
-};
+use pigeon_core::{ClientCommand, Error, GroupCiphertext, GroupMessageOutcome, wire_proto};
 use prost::Message;
 
 #[test]
@@ -37,7 +35,7 @@ fn failed_send_checkpoint_releases_no_ciphertext_and_retry_is_durable() {
         Err(Error::Persistence(_))
     ));
     assert_eq!(client.checkpoint_generation(), generation);
-    assert_eq!(store.load().unwrap().unwrap().generation, generation);
+    assert_eq!(store.generation(), generation);
 
     store.set_fail_replace(false);
     let output = client.execute(send).unwrap();
@@ -58,7 +56,7 @@ fn failed_send_checkpoint_releases_no_ciphertext_and_retry_is_durable() {
     let outbound = decode_outbound(&output.outbound[0]);
     assert_eq!(outbound.kind, wire_proto::OutboundKind::GroupMessage as i32);
     assert!(GroupCiphertext::decode(&outbound.payload).is_ok());
-    assert_eq!(store.load().unwrap().unwrap().generation, generation + 1);
+    assert_eq!(store.generation(), generation + 1);
 }
 
 #[test]
@@ -108,10 +106,7 @@ fn failed_recovery_checkpoint_releases_no_coordinator_work_and_retry_is_durable(
         Err(Error::Persistence(_))
     ));
     assert_eq!(client.checkpoint_generation(), generation_before_recovery);
-    assert_eq!(
-        store.load().unwrap().unwrap().generation,
-        generation_before_recovery
-    );
+    assert_eq!(store.generation(), generation_before_recovery);
 
     store.set_fail_replace(false);
     let recovered = client.execute(command).unwrap();

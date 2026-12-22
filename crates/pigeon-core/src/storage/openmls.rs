@@ -1,5 +1,5 @@
-use std::collections::HashMap;
-use std::sync::RwLock;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use openmls::prelude::{KeyPackage, KeyPackageBundle};
 use openmls_rust_crypto::{MemoryStorage, RustCrypto};
@@ -7,6 +7,7 @@ use openmls_traits::OpenMlsProvider;
 use openmls_traits::storage::StorageProvider;
 use zeroize::Zeroize;
 
+use super::mls_state::{by_owner, owner_of};
 use super::openmls_codec::{decode_json, encode_json};
 use crate::Error;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
@@ -15,7 +16,7 @@ use crate::wire::MAX_MLS_OBJECT_BYTES;
 /// with the compact codec in `openmls_codec`; version 1 stored OpenMLS's JSON.
 const CHECKPOINT_FORMAT: u8 = 2;
 /// How `MemoryStorage` starts the storage key of a KeyPackage.
-const KEY_PACKAGE_LABEL: &[u8] = b"KeyPackage";
+pub(super) const KEY_PACKAGE_LABEL: &[u8] = b"KeyPackage";
 const MAX_STORAGE_ENTRIES: usize = 65_536;
 const MAX_STORAGE_BYTES: usize = 64 * MAX_MLS_OBJECT_BYTES;
 
@@ -58,6 +59,8 @@ impl OpenMlsProvider for TransactionalOpenMlsProvider {
 pub struct TransactionalOpenMlsStorage {
     provider: TransactionalOpenMlsProvider,
     imported: HashMap<Vec<u8>, ImportedEntry>,
+    /// Whether the client has KeyPackages that were not imported.
+    pub(super) lacks_key_packages: bool,
 }
 
 #[derive(Debug)]
@@ -72,73 +75,69 @@ impl TransactionalOpenMlsStorage {
     }
 
     pub fn from_checkpoint(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > MAX_STORAGE_BYTES {
-            return Err(Error::ResourceLimit("OpenMLS checkpoint bytes"));
-        }
-        let (&format, bytes) = bytes.split_first().ok_or(Error::Serialization)?;
-        if format != CHECKPOINT_FORMAT {
-            return Err(Error::UnsupportedVersion {
-                kind: "OpenMLS checkpoint",
-                version: u32::from(format),
-            });
-        }
-        let mut cursor = Cursor::new(bytes);
-        let count = cursor.read_u32()? as usize;
-        if count > MAX_STORAGE_ENTRIES {
-            return Err(Error::ResourceLimit("OpenMLS storage entries"));
-        }
-        let mut values = HashMap::with_capacity(count);
-        let mut imported = HashMap::with_capacity(count);
+        let mut storage = Self::new();
+        storage.import(bytes)?;
+        Ok(storage)
+    }
+
+    pub fn export_checkpoint(&self) -> Result<Vec<u8>, Error> {
+        self.encode(self.provider.storage.values.read().unwrap().iter())
+    }
+
+    /// Adds the entries of a checkpoint that holds none of those already here.
+    pub(super) fn import(&mut self, checkpoint: &[u8]) -> Result<(), Error> {
+        let mut cursor = Cursor::new(checkpoint);
+        let count = read_entry_count(&mut cursor)?;
+        let values = self.provider.storage.values.get_mut().unwrap();
         for _ in 0..count {
-            let key = cursor.read_bytes()?;
-            let compact = cursor.read_bytes()?;
+            let key = cursor.read_bytes()?.to_vec();
+            let compact = cursor.read_bytes()?.to_vec();
             let json = decode_json(&compact)?;
             values.insert(key.clone(), json.clone());
-            imported.insert(key, ImportedEntry { json, compact });
+            self.imported.insert(key, ImportedEntry { json, compact });
         }
         if !cursor.is_finished() {
             return Err(Error::Serialization);
         }
-        Ok(Self {
-            provider: TransactionalOpenMlsProvider {
-                crypto: RustCrypto::default(),
-                storage: MemoryStorage {
-                    values: RwLock::new(values),
-                },
-            },
-            imported,
-        })
+        Ok(())
     }
 
-    pub fn export_checkpoint(&self) -> Result<Vec<u8>, Error> {
+    pub(super) fn imported_owners(&self) -> HashSet<Vec<u8>> {
+        self.imported.keys().map(|key| owner_of(key)).collect()
+    }
+
+    pub(super) fn encode_by_owner(&self) -> Result<BTreeMap<Vec<u8>, Vec<u8>>, Error> {
         let values = self.provider.storage.values.read().unwrap();
-        if values.len() > MAX_STORAGE_ENTRIES {
-            return Err(Error::ResourceLimit("OpenMLS storage entries"));
-        }
-        let mut entries: Vec<_> = values.iter().collect();
-        entries.sort_unstable_by(|left, right| left.0.cmp(right.0));
-        let mut output = vec![CHECKPOINT_FORMAT];
-        write_u32(&mut output, entries.len())?;
-        let mut compact = Vec::new();
-        for (key, value) in entries {
-            write_bytes(&mut output, key)?;
-            match self.imported.get(key).filter(|entry| entry.json == *value) {
-                Some(entry) => write_bytes(&mut output, &entry.compact)?,
-                None => {
-                    compact.clear();
-                    encode_json(value, &mut compact)?;
-                    write_bytes(&mut output, &compact)?;
+        by_owner(values.iter().map(|(key, value)| (key.as_slice(), value)))
+            .into_iter()
+            .map(|(owner, entries)| Ok((owner, self.encode(entries)?)))
+            .collect()
+    }
+
+    fn encode<'a>(
+        &self,
+        entries: impl IntoIterator<Item = (impl AsRef<[u8]> + 'a, &'a Vec<u8>)>,
+    ) -> Result<Vec<u8>, Error> {
+        let encoded = entries
+            .into_iter()
+            .map(|(key, value)| {
+                let key = key.as_ref().to_vec();
+                match self.imported.get(&key).filter(|entry| entry.json == *value) {
+                    Some(entry) => Ok((key, Cow::Borrowed(entry.compact.as_slice()))),
+                    None => {
+                        let mut compact = Vec::new();
+                        encode_json(value, &mut compact)?;
+                        Ok((key, Cow::Owned(compact)))
+                    }
                 }
-            }
-            if output.len() > MAX_STORAGE_BYTES {
-                return Err(Error::ResourceLimit("OpenMLS checkpoint bytes"));
-            }
-        }
-        Ok(output)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        write_entries(encoded)
     }
 
     /// Every KeyPackage whose private keys are stored.
     pub(crate) fn key_packages(&self) -> Result<Vec<KeyPackage>, Error> {
+        self.require_key_packages()?;
         self.provider
             .storage
             .values
@@ -161,6 +160,15 @@ impl TransactionalOpenMlsStorage {
             .map_err(|_| Error::Serialization)?;
         StorageProvider::delete_key_package(&self.provider.storage, &reference)
             .map_err(|_| Error::Serialization)
+    }
+
+    /// Fails unless this storage was opened with the KeyPackages, so that one
+    /// it does not hold is never taken for one that does not exist.
+    pub(crate) fn require_key_packages(&self) -> Result<(), Error> {
+        if self.lacks_key_packages {
+            return Err(Error::Serialization);
+        }
+        Ok(())
     }
 
     pub fn entry_count(&self) -> usize {
@@ -187,6 +195,45 @@ impl Drop for TransactionalOpenMlsStorage {
     }
 }
 
+/// Reads the format byte and the entry count that start a checkpoint.
+pub(super) fn read_entry_count(cursor: &mut Cursor) -> Result<usize, Error> {
+    if cursor.bytes.len() > MAX_STORAGE_BYTES {
+        return Err(Error::ResourceLimit("OpenMLS checkpoint bytes"));
+    }
+    let format = *cursor.bytes.first().ok_or(Error::Serialization)?;
+    if format != CHECKPOINT_FORMAT {
+        return Err(Error::UnsupportedVersion {
+            kind: "OpenMLS checkpoint",
+            version: u32::from(format),
+        });
+    }
+    cursor.position = 1;
+    let count = cursor.read_u32()? as usize;
+    if count > MAX_STORAGE_ENTRIES {
+        return Err(Error::ResourceLimit("OpenMLS storage entries"));
+    }
+    Ok(count)
+}
+
+pub(super) fn write_entries<K: AsRef<[u8]>, V: AsRef<[u8]>>(
+    mut entries: Vec<(K, V)>,
+) -> Result<Vec<u8>, Error> {
+    if entries.len() > MAX_STORAGE_ENTRIES {
+        return Err(Error::ResourceLimit("OpenMLS storage entries"));
+    }
+    entries.sort_unstable_by(|left, right| left.0.as_ref().cmp(right.0.as_ref()));
+    let mut output = vec![CHECKPOINT_FORMAT];
+    write_u32(&mut output, entries.len())?;
+    for (key, compact) in entries {
+        write_bytes(&mut output, key.as_ref())?;
+        write_bytes(&mut output, compact.as_ref())?;
+        if output.len() > MAX_STORAGE_BYTES {
+            return Err(Error::ResourceLimit("OpenMLS checkpoint bytes"));
+        }
+    }
+    Ok(output)
+}
+
 fn write_u32(output: &mut Vec<u8>, value: usize) -> Result<(), Error> {
     let value = u32::try_from(value).map_err(|_| Error::Serialization)?;
     output.extend_from_slice(&value.to_be_bytes());
@@ -199,13 +246,13 @@ fn write_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
-struct Cursor<'a> {
+pub(super) struct Cursor<'a> {
     bytes: &'a [u8],
     position: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
+    pub(super) fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, position: 0 }
     }
 
@@ -221,7 +268,7 @@ impl<'a> Cursor<'a> {
         Ok(u32::from_be_bytes(bytes))
     }
 
-    fn read_bytes(&mut self) -> Result<Vec<u8>, Error> {
+    pub(super) fn read_bytes(&mut self) -> Result<&'a [u8], Error> {
         let length = self.read_u32()? as usize;
         let end = self
             .position
@@ -230,13 +277,12 @@ impl<'a> Cursor<'a> {
         let bytes = self
             .bytes
             .get(self.position..end)
-            .ok_or(Error::Serialization)?
-            .to_vec();
+            .ok_or(Error::Serialization)?;
         self.position = end;
         Ok(bytes)
     }
 
-    fn is_finished(&self) -> bool {
+    pub(super) fn is_finished(&self) -> bool {
         self.position == self.bytes.len()
     }
 }

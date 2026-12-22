@@ -1,9 +1,9 @@
 use super::outbound::holds_opening;
-use super::{contact_index, local_member, pairwise_relationship, with_mls};
+use super::{chat_of, contact_index, local_member, pairwise_relationship, with_mls};
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::group_policy::cancel_invitations;
 use crate::identity::{ContactCard, MemberId, is_relay_url};
-use crate::storage::StateStore;
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{MAX_BLOCKED_PAIRWISE_MEMBERS, MAX_PENDING_OUTBOUND_ENTRIES, proto};
 use crate::{Error, SecureIdentity, pairwise};
 
@@ -69,7 +69,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Ok(Vec::new());
         }
-        with_mls(candidate, |storage, candidate| {
+        let scope = MlsScope::groups([]).and_key_packages();
+        with_mls(candidate, scope, |storage, candidate| {
             if !candidate.pairwise_contacts[index]
                 .pending_key_package_ref
                 .is_empty()
@@ -185,7 +186,8 @@ pub(super) fn forget_contact(
     index: usize,
 ) -> Result<proto::RetiredPairwisePeer, Error> {
     let contact = candidate.pairwise_contacts.remove(index);
-    with_mls(candidate, |storage, _| {
+    let scope = chat_of(&contact).and_key_packages();
+    with_mls(candidate, scope, |storage, _| {
         if !contact.group_id.is_empty() {
             pairwise::delete(storage, group_id(&contact.group_id)?)?;
         }

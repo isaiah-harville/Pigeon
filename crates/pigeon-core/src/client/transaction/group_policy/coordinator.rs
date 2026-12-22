@@ -6,7 +6,7 @@ use super::membership::{
 };
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
 use crate::client::transaction::group_invitation::{
     hold_pending_invitees, settle_in_flight_invitees,
 };
@@ -18,7 +18,7 @@ use crate::group::{
     RecoveryControlKind, RecoveryProposal, relay_capability_id,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -123,8 +123,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let canonical_is_local = pending.as_ref().is_some_and(|pending| {
             pending.coordinator_candidate == opaque_candidate && pending.commit == mutation.commit()
         });
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = if let Some(pending) = pending.as_ref().filter(|_| canonical_is_local) {
             let next_policy = PigeonGroupPolicy::decode(&pending.next_policy)?;
             let event = decode_event(pending, next_policy.revision())?;
@@ -203,7 +202,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if !engine.policy().members().contains(&local_identity) {
             engine.delete(&mls_storage)?;
         }
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
         updated.coordinator_chain = chain.encode();
         candidate.groups[group_index] = updated;
@@ -351,11 +350,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let action = action_from_change(change, actor)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let pending = engine.stage_candidate(&self.identity, &mut mls_storage, action)?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         let coordinator_candidate =
             GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
         candidate

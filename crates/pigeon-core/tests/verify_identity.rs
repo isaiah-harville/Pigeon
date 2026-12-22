@@ -5,7 +5,7 @@ mod common;
 
 use common::chat::*;
 use common::{TestIdentity, checkpoint, sealed};
-use pigeon_core::{Error, MemoryStateStore, PigeonClient, StateStore, wire_proto};
+use pigeon_core::{Error, MemoryStateStore, PigeonClient, WholeStateStore, wire_proto};
 
 fn opened_with(state: wire_proto::ClientCheckpoint, identity: TestIdentity) -> Client {
     let mut state = state;

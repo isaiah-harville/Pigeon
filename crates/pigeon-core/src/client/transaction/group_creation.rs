@@ -1,8 +1,8 @@
 use prost::Message;
 
 use super::PigeonClient;
-use super::checkpoint::consume_key_packages;
 use super::checkpoint::stored_group;
+use super::checkpoint::{consume_key_packages, open_mls, save_mls};
 use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
 use super::group_welcome::keep_group_welcome;
 use super::limits::available_effect_bytes;
@@ -17,7 +17,7 @@ use crate::group::{
 use crate::identity::{
     GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
 };
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 const JOIN_MATERIAL_ID_SUFFIX: &str = ":material";
@@ -125,11 +125,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if undelivered >= MAX_UNDELIVERED_JOIN_MATERIALS {
             return Err(Error::ResourceLimit("undelivered group join materials"));
         }
-        let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
-            TransactionalOpenMlsStorage::new()
-        } else {
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
-        };
+        let mut mls_storage = open_mls(candidate, MlsScope::groups([]).and_key_packages())?;
         let material = GroupJoinMaterial::issue_for(
             &self.identity,
             request.requester_identity(),
@@ -138,7 +134,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             request.coordination_id(),
             &mut mls_storage,
         )?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
                 item_id: format!("{command_id}{JOIN_MATERIAL_ID_SUFFIX}"),
@@ -251,11 +247,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map(|bytes| GroupJoinMaterial::decode(bytes))
             .collect::<Result<Vec<_>, _>>()?;
         let mut build = |batch: usize| -> Result<(CreatedGroup, BatchCost), Error> {
-            let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
-                TransactionalOpenMlsStorage::new()
-            } else {
-                TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
-            };
+            let mut mls_storage = open_mls(candidate, MlsScope::groups([]))?;
             let (engine, initial_commit, welcome) = GroupEngine::create_configured(
                 &self.identity,
                 &mut mls_storage,
@@ -298,7 +290,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .iter()
                 .map(|material| material.package_hash()),
         );
-        candidate.openmls_checkpoint = created.mls_storage.export_checkpoint()?;
+        save_mls(candidate, &created.mls_storage)?;
         candidate.groups.push(stored_group(&created.engine));
         let policy = created.engine.policy();
         let first_effect = output.outbound.len();

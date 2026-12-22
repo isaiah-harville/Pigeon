@@ -160,8 +160,9 @@ routing, padding, and cover traffic, on top of sealed sender.
   records grow over time. The relay needs a database budget, capacity
   monitoring, and an archival or maintenance procedure that never resets a
   group's sequence.
-- **Checkpoint and BLE memory costs are unmeasured on devices.** Each core
-  command clones and serializes the whole checkpoint. The core refuses a command
+- **Checkpoint and BLE memory costs are unmeasured on devices.** In the app, each
+  core command serializes and seals the whole checkpoint. The SDK writes only
+  the chats a command changes. The core refuses a command
   that grows it past 64 MiB, and opens one of up to 256 MiB so a client over the
   limit can shrink. BLE reassembly has a 4 MiB budget across sources. That is about
   5.6 MB of heap at worst, inferred from a Mac measurement in PQ-7. Raising

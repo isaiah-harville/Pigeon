@@ -11,8 +11,8 @@ use std::sync::Mutex;
 
 use base64::engine::general_purpose::STANDARD;
 use pigeon_core::{
-    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, SigningKeypair, StateStore,
-    StorageError,
+    IdentityError, IdentityPurpose, SealedCheckpoint, SecureIdentity, SigningKeypair, StorageError,
+    WholeStateStore,
 };
 use serde::Deserialize;
 
@@ -213,7 +213,7 @@ impl AppStore {
     }
 }
 
-impl StateStore for AppStore {
+impl WholeStateStore for AppStore {
     fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
         if self.blind.get() {
             return Err(StorageError::Unavailable);
@@ -242,7 +242,7 @@ impl StateStore for AppStore {
 
 pub(super) type AppCore<S> = PigeonClient<S, Keychain>;
 
-pub(super) fn send_from_app<S: StateStore>(
+pub(super) fn send_from_app<S: WholeStateStore>(
     core: &mut AppCore<S>,
     to: MemberId,
     text: &str,

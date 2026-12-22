@@ -3,20 +3,20 @@
 use super::*;
 use crate::identity::{IdentityError, IdentityPurpose, Signature, SigningKeypair};
 
-struct Keys {
+pub(crate) struct Keys {
     root: SigningKeypair,
     mls: SigningKeypair,
 }
 
 impl Keys {
-    fn new(seed: u8) -> Self {
+    pub(crate) fn new(seed: u8) -> Self {
         Self {
             root: SigningKeypair::from_seed(&[seed; 32]),
             mls: SigningKeypair::from_seed(&[seed.wrapping_add(100); 32]),
         }
     }
 
-    fn member(&self) -> MemberId {
+    pub(crate) fn member(&self) -> MemberId {
         MemberId::of(&self.root.public_key())
     }
 

@@ -5,8 +5,8 @@
 
 use base64::engine::general_purpose::STANDARD;
 use pigeon_core::{
-    Error as CoreError, IdentityPurpose, MemoryStateStore, SealedCheckpoint, StateStore,
-    StorageError,
+    Error as CoreError, IdentityPurpose, MemoryStateStore, SealedCheckpoint, StorageError,
+    WholeStateStore,
 };
 
 use super::app_state::*;
@@ -126,7 +126,7 @@ fn the_old_code_can_neither_go_on_nor_start_again_after_an_import() {
 #[test]
 fn an_old_client_that_moved_on_during_the_import_stops_it() {
     struct Racing(AppStore, AppCore<AppStore>, MemberId);
-    impl StateStore for Racing {
+    impl WholeStateStore for Racing {
         fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
             self.0.load()
         }

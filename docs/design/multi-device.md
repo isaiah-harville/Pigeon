@@ -2,8 +2,8 @@
 
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
-D2 is built: signed lists, persons, and the header. The rest is not. The design
-is for any app that embeds the SDK.
+D2 is built: signed lists, persons, and the header. Of D3, each chat is stored
+apart. The rest is not built. The design is for any app that embeds the SDK.
 
 **What works today.** A client checks and keeps lists, and tells the host which
 devices a person has and which ones speak for them. It does not act on a list.
@@ -447,15 +447,29 @@ post-quantum TLS proxy, on unmodified `pigeon-core` and `pigeon-client` at
 
 It also found two problems.
 
-**State cost.** Each client command rewrites and seals the whole checkpoint. The
-times below are medians of 21 on an M5 Pro, release build, one device. Other
-jobs shared the machine, so a quiet run may be faster.
+**State cost.** Each client command rewrote and sealed the whole checkpoint. The
+prototype took 234 ms for one send with 200 chats. D3 stores each chat apart. The
+times below are medians of 21 on an M5 Pro in a release build, before and after,
+measured the same day with other jobs on the machine.
+`scripts/measure-send-time.sh` repeats them.
 
 | Device chats | Checkpoint | One send | One receive |
 | --- | --- | --- | --- |
-| 50 | 1.7 MB | 58 ms | 59 ms |
-| 100 | 3.4 MB | 107 ms | 106 ms |
-| 200 | 6.8 MB | 234 ms | 237 ms |
+| 50 | 1.7 MB | 32 ms, now 13 ms | 32 ms, now 13 ms |
+| 100 | 3.4 MB | 63 ms, now 18 ms | 64 ms, now 18 ms |
+| 200 | 6.8 MB | 111 ms, now 15 ms | 118 ms, now 17 ms |
+
+What is left is four flushes to the drive: the chat's file, the directory, the
+index, and the directory again. It no longer grows with the number of chats.
+Taking apart an existing vault of 200 chats takes 0.7 s, once.
+
+**How chats are kept apart.** The core compares the generation it made with the
+one before and hands the store each part that differs: a contact with their chat,
+a group's MLS state, an unused KeyPackage, or a person. Nothing has to report a
+change, so nothing can forget to. The store writes the changed parts to new files
+and then replaces the index that names every part. A store may also keep taking
+the whole checkpoint as one object, in the format every release has read. The app
+does, so its `CoreCheckpointStore`, its phone move, and an import did not change.
 
 The core holds at most 1,024 contacts, and each device counts as one, so 341
 people with three devices each fill it. At 34 KB for each chat, that is about
@@ -467,7 +481,7 @@ large cards.
 
 A message to four devices costs four commands and four of those items today. D3
 sends to all of them in one command and sizes the limits by device. It opens a
-chat when it is first used and stores each chat apart.
+chat when it is first used.
 
 **A bug, since fixed.** If a contact's KeyPackage arrived before the host vouched
 for them, the core filed them as a message request, `add_vouched_contact` did not

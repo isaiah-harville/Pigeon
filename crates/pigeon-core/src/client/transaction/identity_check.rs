@@ -5,9 +5,10 @@ use openmls::prelude::{GroupId, MlsGroup};
 use openmls_traits::OpenMlsProvider;
 
 use super::PigeonClient;
+use super::checkpoint::open_mls;
 use crate::Error;
 use crate::identity::{IdentityPurpose, MlsLeafBinding, SecureIdentity, SigningPublicKey};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::proto;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -17,12 +18,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// the root or the MLS signing key is another one. A checkpoint with no
     /// chats and no groups names no identity, so any passes.
     pub fn verify_identity(&self) -> Result<(), Error> {
-        if self.state.openmls_checkpoint.is_empty() {
+        if self.state.mls_states.is_empty() {
             return Ok(());
         }
         let root = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let mls = self.identity.ensure_public_key(IdentityPurpose::Mls)?;
-        let storage = TransactionalOpenMlsStorage::from_checkpoint(&self.state.openmls_checkpoint)?;
+        let storage = open_mls(&self.state, MlsScope::everything())?;
         for group_id in group_ids(&self.state) {
             let group =
                 MlsGroup::load(storage.provider().storage(), &GroupId::from_slice(group_id))
