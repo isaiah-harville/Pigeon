@@ -12,15 +12,19 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Default)]
 struct State {
     waiting: Vec<(String, String)>,
+    connections: usize,
+    open: usize,
     subscriptions: usize,
     published: Vec<String>,
     push_tokens: Vec<String>,
     ignores_unregister: bool,
+    holds_receipts: bool,
     /// The protocols of a relay that speaks none of this client's.
     incompatible: Option<(u32, u32)>,
 }
@@ -29,6 +33,7 @@ struct State {
 pub(super) struct TestRelay {
     pub(super) url: String,
     state: Arc<Mutex<State>>,
+    hang_ups: watch::Sender<()>,
 }
 
 impl TestRelay {
@@ -47,6 +52,11 @@ impl TestRelay {
         self.state.lock().unwrap().ignores_unregister = true;
     }
 
+    /// Takes every publish without confirming it.
+    pub(super) fn hold_receipts(&self) {
+        self.state.lock().unwrap().holds_receipts = true;
+    }
+
     pub(super) fn push_tokens(&self) -> Vec<String> {
         self.state.lock().unwrap().push_tokens.clone()
     }
@@ -55,11 +65,24 @@ impl TestRelay {
         let relay = Self {
             url: format!("ws://{}/ws", listener.local_addr().unwrap()),
             state: Arc::default(),
+            hang_ups: watch::Sender::new(()),
         };
-        let state = relay.state.clone();
+        let (state, hang_ups) = (relay.state.clone(), relay.hang_ups.clone());
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(serve(stream, state.clone()));
+                let (state, mut hung_up) = (state.clone(), hang_ups.subscribe());
+                tokio::spawn(async move {
+                    {
+                        let mut state = state.lock().unwrap();
+                        state.connections += 1;
+                        state.open += 1;
+                    }
+                    tokio::select! {
+                        () = serve(stream, state.clone()) => {}
+                        _ = hung_up.changed() => {}
+                    }
+                    state.lock().unwrap().open -= 1;
+                });
             }
         });
         relay
@@ -78,6 +101,21 @@ impl TestRelay {
     pub(super) fn waiting(&self) -> Vec<String> {
         let state = self.state.lock().unwrap();
         state.waiting.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Drops every open connection, and keeps accepting new ones.
+    pub(super) fn hang_up(&self) {
+        self.hang_ups.send_replace(());
+    }
+
+    /// Connections accepted so far.
+    pub(super) fn connections(&self) -> usize {
+        self.state.lock().unwrap().connections
+    }
+
+    /// Connections open now.
+    pub(super) fn open(&self) -> usize {
+        self.state.lock().unwrap().open
     }
 
     pub(super) fn subscriptions(&self) -> usize {
@@ -138,7 +176,11 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
             }
             "publish" => {
                 let id = frame["request_id"].as_str().unwrap();
-                state.lock().unwrap().published.push(id.into());
+                let mut state = state.lock().unwrap();
+                state.published.push(id.into());
+                if state.holds_receipts {
+                    continue;
+                }
                 vec![json!({"type": "published", "id": "1", "request_id": id})]
             }
             _ => Vec::new(),

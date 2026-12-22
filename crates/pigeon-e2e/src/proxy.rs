@@ -23,7 +23,7 @@ pub enum ProxyGroups {
 pub struct TlsProxy {
     port: u16,
     openssl: String,
-    _process: Process,
+    process: Process,
 }
 
 impl TlsProxy {
@@ -48,12 +48,22 @@ impl TlsProxy {
         Self {
             port,
             openssl: python.openssl,
-            _process: process,
+            process,
         }
     }
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// How many connections the relay behind this proxy holds now.
+    pub fn relay_connections(&self) -> usize {
+        self.process
+            .output()
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_prefix("relay connections: ")?.parse().ok())
+            .unwrap_or(0)
     }
 
     /// The proxy's `ssl.OPENSSL_VERSION`, such as `OpenSSL 3.5.6 7 Apr 2026`.

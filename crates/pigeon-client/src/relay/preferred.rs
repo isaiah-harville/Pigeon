@@ -15,24 +15,18 @@ use crate::client::Deposit;
 /// How long the preferred relay has a deposit to itself.
 const ALONE: Duration = Duration::from_secs(10);
 
-/// What the outbox knows about the relays it publishes to.
-pub(super) struct Links<'a> {
-    /// Relays whose last connection failed.
-    pub failing: &'a HashSet<String>,
-    /// Relays with an open connection, by protocol.
-    pub open: &'a HashMap<String, u32>,
-}
-
 /// When each item that waits for a preferred relay was first seen.
 #[derive(Default)]
 pub(super) struct Waiting(HashMap<String, Instant>);
 
 impl Waiting {
     /// The deposits to publish at `now`, and when more of them are due.
+    /// `failing` holds the relays whose last connection failed. One that is
+    /// only closed, because nothing was left to send, is not among them.
     pub(super) fn release(
         &mut self,
         deposits: Vec<Deposit>,
-        links: &Links,
+        failing: &HashSet<String>,
         now: Instant,
     ) -> (Vec<Deposit>, Option<Instant>) {
         let preferred: HashMap<String, String> = deposits
@@ -51,10 +45,10 @@ impl Waiting {
                 };
                 // A live item is sent once or never, so it cannot wait.
                 if deposit.delivery == OutboundDelivery::Live {
-                    return !links.open.contains_key(first);
+                    return failing.contains(first);
                 }
                 let due = *self.0.entry(deposit.item_id.clone()).or_insert(now) + ALONE;
-                if links.failing.contains(first) || due <= now {
+                if failing.contains(first) || due <= now {
                     return true;
                 }
                 next = Some(next.map_or(due, |next: Instant| next.min(due)));
@@ -93,49 +87,37 @@ mod tests {
     #[test]
     fn the_other_relays_wait_for_the_preferred_one_and_then_take_over() {
         let start = Instant::now();
-        let (failing, open) = (HashSet::new(), HashMap::from([(FIRST.to_owned(), 6)]));
-        let links = Links {
-            failing: &failing,
-            open: &open,
-        };
+        let failing = HashSet::new();
         let mut waiting = Waiting::default();
         let stored = || item("a", OutboundDelivery::Unspecified);
 
-        let (released, next) = waiting.release(stored(), &links, start);
+        let (released, next) = waiting.release(stored(), &failing, start);
         assert_eq!(relays(&released), [FIRST]);
         assert_eq!(next, Some(start + ALONE));
-        let (released, next) = waiting.release(stored(), &links, start + ALONE);
+        let (released, next) = waiting.release(stored(), &failing, start + ALONE);
         assert_eq!(relays(&released), [FIRST, OTHER]);
         assert_eq!(next, None);
 
-        waiting.release(Vec::new(), &links, start + ALONE);
-        let (released, _) = waiting.release(stored(), &links, start + ALONE);
+        waiting.release(Vec::new(), &failing, start + ALONE);
+        let (released, _) = waiting.release(stored(), &failing, start + ALONE);
         assert_eq!(relays(&released), [FIRST], "a new item waits on its own");
     }
 
     #[test]
     fn a_preferred_relay_that_is_down_holds_nothing() {
-        let (failing, open) = (HashSet::from([FIRST.to_owned()]), HashMap::new());
-        let links = Links {
-            failing: &failing,
-            open: &open,
-        };
+        let failing = HashSet::from([FIRST.to_owned()]);
         let mut waiting = Waiting::default();
         for delivery in [OutboundDelivery::Unspecified, OutboundDelivery::Live] {
-            let (released, _) = waiting.release(item("a", delivery), &links, Instant::now());
+            let (released, _) = waiting.release(item("a", delivery), &failing, Instant::now());
             assert_eq!(relays(&released), [FIRST, OTHER], "{delivery:?}");
         }
     }
 
     #[test]
-    fn typing_goes_to_the_preferred_relay_alone_while_it_is_connected() {
-        let (failing, open) = (HashSet::new(), HashMap::from([(FIRST.to_owned(), 6)]));
-        let links = Links {
-            failing: &failing,
-            open: &open,
-        };
+    fn typing_goes_to_the_preferred_relay_alone_unless_it_failed() {
+        let failing = HashSet::new();
         let live = item("a", OutboundDelivery::Live);
-        let (released, next) = Waiting::default().release(live, &links, Instant::now());
+        let (released, next) = Waiting::default().release(live, &failing, Instant::now());
         assert_eq!(relays(&released), [FIRST]);
         assert_eq!(next, None);
     }

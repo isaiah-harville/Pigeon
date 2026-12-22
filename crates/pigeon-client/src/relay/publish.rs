@@ -3,16 +3,19 @@
 
 //! The outbox: one publish-only connection per recipient relay. Each watches
 //! the deposits still pending for its relay, so what it has to send is
-//! bounded by the core's pending set however long the relay is away.
+//! bounded by the core's pending set however long the relay is away. A
+//! connection shows the relay this user's address, so it ends once the relay
+//! has stored everything, or [`LIVE_LINGER`] after the last live item.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, watch};
-use tokio::time::{interval, timeout};
+use tokio::time::{interval, sleep_until, timeout};
 
-use super::preferred::{Links, Waiting};
+use super::preferred::Waiting;
+use super::published::Published;
 use super::wire::{self, ClientFrame, Delivery, ServerFrame};
 use super::{
     back_off, connect, heartbeat, host, ping, received, send, Hub, LinkError, Socket, Update,
@@ -21,16 +24,40 @@ use super::{
 use crate::client::Deposit;
 use crate::route::{self, RelayDelivery, RelayLink};
 
-/// How long a relay may take to answer a publish, and how long before one it
-/// refused is tried again.
-const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 /// Live items waiting for a connection to send them. More are dropped: a
 /// typing indicator is worth nothing late.
 const MAX_LIVE: usize = 32;
 
+/// How long a connection stays open after a live item, so the next one finds
+/// it open.
+const LIVE_LINGER: Duration = Duration::from_secs(120);
+
+/// How long a relay may take to read a goodbye before the socket is dropped.
+const GOODBYE_WITHIN: Duration = Duration::from_secs(1);
+
+/// What keeps a publisher running.
+#[derive(Default)]
+struct Work {
+    /// What the relay has to store.
+    deposits: Vec<Deposit>,
+    /// When it stops waiting for the next live item.
+    linger: Option<tokio::time::Instant>,
+}
+
+impl Work {
+    fn is_done(&self) -> bool {
+        self.deposits.is_empty() && self.lingers_until().is_none()
+    }
+
+    fn lingers_until(&self) -> Option<tokio::time::Instant> {
+        self.linger
+            .filter(|until| *until > tokio::time::Instant::now())
+    }
+}
+
 /// One relay's publisher, as the outbox feeds it.
 pub(super) struct Publisher {
-    pending: watch::Sender<Vec<Deposit>>,
+    work: watch::Sender<Work>,
     live: mpsc::Sender<Live>,
 }
 
@@ -38,16 +65,22 @@ impl Publisher {
     /// Replaces what the relay has to store. A deposit is sealed into a new
     /// packet each time it is listed, so items are compared by id.
     fn set_pending(&self, deposits: Vec<Deposit>) {
-        self.pending.send_if_modified(|current| {
-            let same = current
+        self.work.send_if_modified(|work| {
+            let same = work
+                .deposits
                 .iter()
                 .map(|deposit| &deposit.item_id)
                 .eq(deposits.iter().map(|deposit| &deposit.item_id));
             if !same {
-                *current = deposits;
+                work.deposits = deposits;
             }
             !same
         });
+    }
+
+    fn linger(&self) {
+        self.work
+            .send_modify(|work| work.linger = Some(tokio::time::Instant::now() + LIVE_LINGER));
     }
 }
 
@@ -75,7 +108,7 @@ impl Hub {
 
     /// Hands each publisher what it has to send, and returns when a deposit
     /// that waits for a preferred relay is due elsewhere.
-    fn dispatch_pending(&self, waiting: &mut Waiting) -> Option<Instant> {
+    pub(super) fn dispatch_pending(&self, waiting: &mut Waiting) -> Option<Instant> {
         let deposits = match self.client.lock().unwrap().pending_deposits() {
             Ok(deposits) => deposits,
             Err(error) => {
@@ -83,14 +116,8 @@ impl Hub {
                 return None;
             }
         };
-        let (deposits, next) = waiting.release(
-            deposits,
-            &Links {
-                failing: &self.failing.lock().unwrap(),
-                open: &self.publishing.lock().unwrap(),
-            },
-            Instant::now(),
-        );
+        let (deposits, next) =
+            waiting.release(deposits, &self.failing.lock().unwrap(), Instant::now());
         let mut publishers = self.publishers.lock().unwrap();
         let mut pending: HashMap<String, Vec<Deposit>> = HashMap::new();
         let mut spent = Vec::new();
@@ -105,9 +132,13 @@ impl Hub {
                 .entry(deposit.relay_url.clone())
                 .or_insert_with(|| self.publisher(&deposit.relay_url));
             match route::relay_delivery(deposit.delivery, link(protocol)) {
-                RelayDelivery::Retire => spent.push(deposit.item_id),
+                RelayDelivery::Retire => {
+                    spent.push(deposit.item_id);
+                    publisher.linger();
+                }
                 RelayDelivery::Live => {
                     spent.push(deposit.item_id.clone());
+                    publisher.linger();
                     let at = Instant::now();
                     let _ = publisher.live.try_send(Live { deposit, at });
                 }
@@ -132,29 +163,56 @@ impl Hub {
     }
 
     fn publisher(&self, url: &str) -> Publisher {
-        let (pending, waiting) = watch::channel(Vec::new());
+        let (work, waiting) = watch::channel(Work::default());
         let (live, signals) = mpsc::channel(MAX_LIVE);
         let (hub, url) = (self.clone(), url.to_owned());
         self.tasks
             .spawn(async move { hub.supervise_publisher(url, waiting, signals).await });
-        Publisher { pending, live }
+        Publisher { work, live }
+    }
+
+    /// Lets go of the publisher for `url` if it is `done`. The outbox hands
+    /// out work under the same lock, so a deposit is either seen here or
+    /// starts another publisher, and never reaches one that is ending.
+    fn release_publisher(
+        &self,
+        url: &str,
+        work: &watch::Receiver<Work>,
+        done: impl Fn(&Work) -> bool,
+    ) -> bool {
+        let mut publishers = self.publishers.lock().unwrap();
+        let done = done(&work.borrow());
+        if done {
+            publishers.remove(url);
+            self.publishing.lock().unwrap().remove(url);
+        }
+        done
     }
 
     async fn supervise_publisher(
         self,
         url: String,
-        mut pending: watch::Receiver<Vec<Deposit>>,
+        mut work: watch::Receiver<Work>,
         mut live: mpsc::Receiver<Live>,
     ) {
         let mut backoff = INITIAL_BACKOFF;
+        let mut published = Published::new(Instant::now());
         loop {
             let started = Instant::now();
-            let served = self.serve_publisher(&url, &mut pending, &mut live).await;
-            self.publishing.lock().unwrap().remove(&url);
-            match served {
-                Ok(()) => return,
-                Err(error) => self.status(format!("cannot deliver via {}: {error}", host(&url))),
+            let Err(error) = self
+                .serve_publisher(&url, &mut work, &mut live, &mut published)
+                .await
+            else {
+                return;
+            };
+            let was_open = self.publishing.lock().unwrap().remove(&url).is_some();
+            // A relay that hangs up with nothing left to store has not failed.
+            if was_open
+                && self.release_publisher(&url, &work, |work| published.has_all(&work.deposits))
+            {
+                return;
             }
+            self.status(format!("cannot deliver via {}: {error}", host(&url)));
             if self.failing.lock().unwrap().insert(url.clone()) {
                 self.outbox_changed.notify_one();
             }
@@ -162,14 +220,19 @@ impl Hub {
                 backoff = INITIAL_BACKOFF;
             }
             back_off(&mut backoff).await;
+            if self.release_publisher(&url, &work, |work| work.deposits.is_empty()) {
+                return;
+            }
         }
     }
 
+    /// Publishes on one connection until nothing keeps it open.
     async fn serve_publisher(
         &self,
         url: &str,
-        pending: &mut watch::Receiver<Vec<Deposit>>,
+        work: &mut watch::Receiver<Work>,
         live: &mut mpsc::Receiver<Live>,
+        published: &mut Published,
     ) -> Result<(), LinkError> {
         let (mut socket, protocol) = connect(url, &self.tls).await?;
         let opened = Instant::now();
@@ -182,9 +245,9 @@ impl Hub {
         let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
         let mut recheck = interval(OUTBOX_SWEEP);
-        let mut published = Published::new(opened);
+        published.reconnected(opened);
         loop {
-            let due = published.due(&pending.borrow_and_update(), Instant::now());
+            let due = published.due(&work.borrow_and_update().deposits, Instant::now());
             for deposit in due {
                 let carried = route::relay_delivery(deposit.delivery, link);
                 publish(&mut socket, &deposit, carried).await?;
@@ -194,10 +257,17 @@ impl Hub {
                     "the relay did not confirm a message".into(),
                 ));
             }
+            if self.release_publisher(url, work, Work::is_done) {
+                let _ = timeout(GOODBYE_WITHIN, socket.close(None)).await;
+                return Ok(());
+            }
+            let lingers_until = work.borrow().lingers_until();
             tokio::select! {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
                 _ = recheck.tick() => {}
-                changed = pending.changed() => {
+                () = sleep_until(lingers_until.unwrap_or_else(tokio::time::Instant::now)),
+                    if lingers_until.is_some() => {}
+                changed = work.changed() => {
                     if changed.is_err() {
                         return Ok(());
                     }
@@ -256,142 +326,4 @@ async fn publish(
         delivery,
     };
     send(socket, &frame).await
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Answer {
-    None,
-    Stored,
-    Refused,
-}
-
-/// What one connection published and what the relay answered, by item id.
-struct Published {
-    items: HashMap<String, (String, Answer, Instant)>,
-    last_answer: Instant,
-}
-
-impl Published {
-    fn new(opened: Instant) -> Self {
-        Self {
-            items: HashMap::new(),
-            last_answer: opened,
-        }
-    }
-
-    /// The pending deposits to publish now: each once, and one the relay
-    /// refused again after a while. They count as published from `now`.
-    fn due(&mut self, pending: &[Deposit], now: Instant) -> Vec<Deposit> {
-        self.items
-            .retain(|id, _| pending.iter().any(|deposit| deposit.item_id == *id));
-        let due: Vec<_> = pending
-            .iter()
-            .filter(|deposit| match self.items.get(&deposit.item_id) {
-                None => true,
-                Some((_, answer, at)) => *answer == Answer::Refused && now - *at > ANSWER_WITHIN,
-            })
-            .cloned()
-            .collect();
-        for deposit in &due {
-            self.items.insert(
-                deposit.item_id.clone(),
-                (deposit.request_id.clone(), Answer::None, now),
-            );
-        }
-        due
-    }
-
-    /// Whether the relay left a publish unanswered and answers nothing else
-    /// either.
-    fn stalled(&self, now: Instant) -> bool {
-        now - self.last_answer > ANSWER_WITHIN
-            && self
-                .items
-                .values()
-                .any(|(_, answer, at)| *answer == Answer::None && now - *at > ANSWER_WITHIN)
-    }
-
-    /// The relay stored `request_id`. Returns the items it retires; each
-    /// stays noted until it leaves the pending set, so it is not published
-    /// again meanwhile.
-    fn stored(&mut self, request_id: &str, now: Instant) -> Vec<String> {
-        self.answer(request_id, Answer::Stored, now)
-    }
-
-    fn refused(&mut self, request_id: &str, now: Instant) {
-        self.answer(request_id, Answer::Refused, now);
-    }
-
-    fn answer(&mut self, request_id: &str, given: Answer, now: Instant) -> Vec<String> {
-        self.last_answer = now;
-        let mut answered = Vec::new();
-        for (item_id, (request, answer, at)) in &mut self.items {
-            if request == request_id {
-                (*answer, *at) = (given, now);
-                answered.push(item_id.clone());
-            }
-        }
-        answered
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn deposit(id: &str) -> Deposit {
-        Deposit {
-            item_id: id.into(),
-            request_id: format!("request-{id}"),
-            relay_url: "wss://relay.example/ws".into(),
-            recipient: [1; 32],
-            frame: String::new(),
-            delivery: Default::default(),
-            fallback: false,
-        }
-    }
-
-    fn ids(deposits: Vec<Deposit>) -> Vec<String> {
-        deposits.into_iter().map(|d| d.item_id).collect()
-    }
-
-    const LATER: Duration = Duration::from_secs(31);
-
-    #[test]
-    fn an_item_is_published_once_until_it_leaves_the_pending_set() {
-        let start = Instant::now();
-        let mut published = Published::new(start);
-        let pending = [deposit("a"), deposit("b")];
-        assert_eq!(ids(published.due(&pending, start)), ["a", "b"]);
-        assert!(published.due(&pending, start + LATER).is_empty());
-        assert_eq!(published.stored("request-a", start + LATER), ["a"]);
-        assert!(published.due(&pending, start + LATER * 2).is_empty());
-        assert!(published.due(&[], start + LATER * 2).is_empty());
-        assert_eq!(ids(published.due(&pending, start + LATER * 2)), ["a", "b"]);
-    }
-
-    #[test]
-    fn a_refused_item_is_published_again_after_a_while() {
-        let start = Instant::now();
-        let mut published = Published::new(start);
-        let pending = [deposit("a")];
-        published.due(&pending, start);
-        published.refused("request-a", start);
-        assert!(published.due(&pending, start).is_empty());
-        assert!(!published.stalled(start + LATER));
-        assert_eq!(ids(published.due(&pending, start + LATER)), ["a"]);
-    }
-
-    #[test]
-    fn a_relay_stalls_only_when_it_answers_nothing() {
-        let start = Instant::now();
-        let mut published = Published::new(start);
-        assert!(!published.stalled(start + LATER), "nothing was asked");
-        published.due(&[deposit("a"), deposit("b")], start);
-        assert!(!published.stalled(start));
-        assert!(published.stalled(start + LATER));
-        published.stored("request-a", start + LATER);
-        assert!(!published.stalled(start + LATER), "it still answers");
-        assert!(published.stalled(start + LATER * 2));
-    }
 }

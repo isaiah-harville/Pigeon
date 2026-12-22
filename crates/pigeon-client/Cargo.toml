@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-client"
-version = "0.16.0"
+version = "0.16.1"
 edition = "2021"
 rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."
@@ -67,6 +67,7 @@ required-features = ["runtime"]
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

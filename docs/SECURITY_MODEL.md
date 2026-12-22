@@ -952,11 +952,18 @@ Pigeon keeps the trust cost low:
   relays if it claims a mailbox that an opened chat owns, or a mailbox that
   another unopened card also claims.
 - **The app connects to a contact's relay only to use it.** Any connection
-  shows that relay your IP address. Listing or opening a chat makes none.
+  shows that relay your IP address. Listing or opening a chat makes none. The
+  same goes for every client built on `pigeon-client`: the terminal client and
+  apps that embed the SDK.
   - It connects to send that contact a 1:1 item, and disconnects once a relay
     has stored it. Delivery and read receipts are items too, so receiving a
     message or reading a new one connects. After a typing indicator, the
-    connection stays open for up to two minutes for the next one.
+    connection stays open for up to two minutes for the next one. If the
+    relay drops a connection while nothing waits to be stored, `pigeon-client`
+    does not reopen it.
+  - It connects to ask to join a group by link. It then stays connected to the
+    invite's relay, reading a reply inbox made for that request, until it has
+    joined or the request ends.
   - It connects to upload an attachment, and when you check a relay that a
     contact recommends.
   - A group's members all stay connected to the group's relay, which may be a

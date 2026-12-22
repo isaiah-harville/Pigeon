@@ -157,7 +157,10 @@ which takes message ids, or `mark_group_read`, which takes each message's
 sender and id and leaves out messages from a blocked member or someone no
 longer in the group, and typing with `set_typing` and `set_group_typing`. Typing is
 sent only on a relay connection open at that moment, and only to a relay that
-speaks the newer protocols. Otherwise it is dropped. None of these events
+speaks the newer protocols. Otherwise it is dropped. In a 1:1 chat, the first
+signal usually finds no connection to the contact's relay and only opens one, so
+repeat it every few seconds while the user types. The connection closes two
+minutes after the last signal. None of these events
 owes a delivery receipt, and none should raise a notification.
 
 In Swift, `checkMessageChange(change:original:changer:nowMs:)` returns a

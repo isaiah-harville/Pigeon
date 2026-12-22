@@ -3,6 +3,8 @@
 
 //! 1:1 scenarios over a real relay and a real post-quantum TLS proxy.
 
+use std::time::{Duration, Instant};
+
 use pigeon_client::change::{self, MessageChange, MessageChangeRefusal, Original, EDIT_WINDOW_MS};
 use pigeon_client::client::{now_ms, Disposition};
 use pigeon_client::directory::{Relationship, TrustLevel};
@@ -10,7 +12,7 @@ use pigeon_client::event::EventBody;
 use pigeon_e2e::scenario::{
     copies, delivery, is_delivered, is_message, pair, wait_until_delivered, Delivery,
 };
-use pigeon_e2e::{take_envelope_without_ack, Peer, World};
+use pigeon_e2e::{take_envelope_without_ack, Peer, World, DEADLINE};
 
 fn paired(world: &World) -> (Peer, Peer) {
     let mut alice = world.peer("Alice");
@@ -199,12 +201,16 @@ fn an_edit_a_delete_a_read_receipt_and_typing_cross_the_relay() {
             if by.name == "Bob" && *message_ids == vec![id.clone()])
     });
 
-    bob.client().set_typing(&to_alice, true).expect("typing");
-    bob.kick();
-    alice.expect(
-        "Bob typing",
-        |b| matches!(b, EventBody::Typing { from, typing: true } if from.name == "Bob"),
-    );
+    // The first signal only opens the connection, so a host repeats it.
+    let started = Instant::now();
+    while !alice.recorded().iter().any(|event| {
+        matches!(&event.body, EventBody::Typing { from, typing: true } if from.name == "Bob")
+    }) {
+        assert!(started.elapsed() < DEADLINE, "Bob's typing never arrived");
+        bob.client().set_typing(&to_alice, true).expect("typing");
+        bob.kick();
+        std::thread::sleep(Duration::from_secs(1));
+    }
 
     alice
         .client()

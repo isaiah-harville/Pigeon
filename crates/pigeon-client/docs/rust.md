@@ -73,6 +73,10 @@ inbox. It runs on the current tokio runtime and shares the `Client` with your
 app through a mutex. The hub reports to every listener of the `Updates` you
 give it.
 
+A connection shows a relay the user's IP address, so the hub connects to a
+contact's relay only to send them something. It disconnects once the relay has
+stored it, or two minutes after the last typing signal.
+
 ```rust
 --8<-- "crates/pigeon-client/examples/quickstart.rs:online"
 ```
