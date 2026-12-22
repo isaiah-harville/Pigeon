@@ -339,7 +339,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 
 ```sh
 scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto bans
-scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, and the Python package (macOS)
+scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).

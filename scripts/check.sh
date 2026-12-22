@@ -3,7 +3,8 @@
 # formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
 # With --all (macOS only), also rebuilds the XCFramework the app and the
 # messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
-# generic device, and builds, lints, and tests the Python package.
+# generic device and its tests for the simulator, and builds, lints, and tests
+# the Python package.
 #
 # Usage: scripts/check.sh [--all]
 set -euo pipefail
@@ -57,6 +58,8 @@ if [[ "$all" == true ]]; then
   step swift test --package-path sdks/swift
   step xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+  step xcodebuild build-for-testing -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
+    -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
   if ! command -v uv >/dev/null 2>&1; then
     echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2
     exit 1
