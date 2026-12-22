@@ -5,7 +5,6 @@ extension PigeonSendDirectApplication {
     var body = Pigeon_Wire_V1_SendDirectApplication()
     body.recipientMemberID = recipientMemberID
     body.application = try application.proto()
-    body.localOnly = localOnly
     body.senderContactCard = senderContactCard
     return body
   }

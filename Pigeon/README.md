@@ -11,9 +11,8 @@ The `Pigeon/` directory contains the iOS SwiftUI app and Xcode project.
 - `Pigeon/Core/Contacts/` — contact model and QR contact-card wire format.
 - `Pigeon/Core/Session/` — central session coordinator, Noise handshakes,
   per-contact `SecureSession`s, conversations, and messaging.
-- `Pigeon/Core/Transport/` — BLE, relay, composite transport, relay settings,
-  and relay latency measurement.
-- `Pigeon/Core/Mesh/` — mesh service over any `Transport`.
+- `Pigeon/Core/Transport/` — relay connections, relay settings, and relay
+  latency measurement.
 - `Pigeon/Core/Storage/` — encrypted storage and vault key management.
 - `Pigeon/Features/` — SwiftUI feature screens.
 - `PigeonShareExtension/` — share extension that hands a shared link or text
@@ -31,6 +30,6 @@ commercial use, redistribution as an app, and App Store/TestFlight publication
 require permission from the Pigeon maintainers.
 
 The app links the `PigeonFFI` package — the Rust `pigeon-core` messaging core
-and `pigeon-mesh` transport layer, both bridged via UniFFI and shipped as one
+and the `pigeon-mesh` relay framing, both bridged via UniFFI and shipped as one
 XCFramework. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
 modified messaging-core file stays open. `pigeon-relay` is AGPL-3.0-only.

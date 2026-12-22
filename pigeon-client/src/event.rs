@@ -217,6 +217,5 @@ pub enum GroupChange {
     AdminDemoted { member: String },
     Renamed { name: String },
     RelayChanged { relay_url: String },
-    MeshChanged { enabled: bool },
     Dissolved,
 }

@@ -69,7 +69,7 @@ string. Use it only for deduplication and `ack`.
 | `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
 | `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. Acknowledge it without recording it. |
 | `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
-| `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, mesh on or off, or the group dissolved. |
+| `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
 | `GroupSecurityWarning { group_id, code, evidence }` | `.groupSecurityWarning` | The core refused coordinator evidence for the group. Code 1 is a coordinator fork, and code 2 is a rejected coordinator entry. Show it prominently. |
 | `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, a shared relay, or a contact's relay change, as one line of text. |

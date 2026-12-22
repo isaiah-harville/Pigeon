@@ -135,7 +135,6 @@ impl ClientCommand {
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),
                 application: Some(application),
-                local_only: false,
                 sender_contact_card,
             }),
         )

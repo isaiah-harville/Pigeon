@@ -24,7 +24,7 @@ final class SessionPersistence {
     var conversations: [Data: [ChatMessage]]
     var groupConversations: [Data: GroupConversation]
     var ephemeralContactIDs: Set<Data>
-    var bluetoothChatIDs: Set<Data>
+    var localChatIDs: Set<Data>
     var activeConversationIDs: Set<Data>
     var blockedContacts: [BlockedContact]
     var myName: String
@@ -40,7 +40,7 @@ final class SessionPersistence {
     var conversations: [Data: [ChatMessage]]
     var groupConversations: [Data: GroupConversation] = [:]
     var ephemeralContactIDs: Set<Data>
-    var bluetoothChatIDs: Set<Data>
+    var localChatIDs: Set<Data> = []
     var activeConversationIDs: Set<Data> = []
     var blockedContacts: [BlockedContact] = []
     var myName: String
@@ -66,7 +66,7 @@ final class SessionPersistence {
       conversations: Self.decodeConversations(bulk.conversations),
       groupConversations: try Self.decodeGroupConversations(bulk.groupConversations),
       ephemeralContactIDs: Self.decodeIDs(bulk.ephemeralContactIDs),
-      bluetoothChatIDs: Self.decodeIDs(bulk.bluetoothContactIDs),
+      localChatIDs: Self.decodeIDs(bulk.bluetoothContactIDs),
       activeConversationIDs: Self.decodeIDs(bulk.activeConversationIDs),
       blockedContacts: bulk.blockedContacts.map { blocked in
         BlockedContact(id: blocked.id, displayName: blocked.name)
@@ -231,7 +231,7 @@ extension SessionPersistence {
       conversations: conversationsByKey,
       groupConversations: groupConversationsByKey,
       ephemeralContactIDs: snapshot.ephemeralContactIDs.map { $0.base64EncodedString() },
-      bluetoothContactIDs: snapshot.bluetoothChatIDs.map { $0.base64EncodedString() },
+      bluetoothContactIDs: snapshot.localChatIDs.map { $0.base64EncodedString() },
       activeConversationIDs: snapshot.activeConversationIDs.map { $0.base64EncodedString() },
       blockedContacts: snapshot.blockedContacts.map { blocked in
         PersistedBlockedContact(id: blocked.id, name: blocked.displayName)

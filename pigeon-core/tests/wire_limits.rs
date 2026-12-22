@@ -24,7 +24,6 @@ fn excessive_repeated_members_are_rejected_after_bounded_decode() {
                 name: "Friends".into(),
                 member_identities: vec![vec![7u8; 32]; MAX_GROUP_MEMBERS + 1],
                 relay_url: "https://relay.example".into(),
-                mesh_enabled: false,
                 coordinator_public_key: pigeon_core::SigningKeypair::from_seed(&[60; 32])
                     .public_key()
                     .to_vec(),
@@ -74,7 +73,6 @@ fn oversized_direct_message_is_rejected_before_crypto_state_changes() {
                         },
                     )),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             },
         )),

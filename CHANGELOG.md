@@ -17,6 +17,16 @@
 - `close()` ends an SDK client: its relay connections, transfers, and `updates` streams end, and its storage directory can be opened again as soon as it returns. In Rust, `Hub::stop` waits until every relay task has ended. `pigeon-client` 0.8.0.
 - A host can choose the id of a text, a group text, or an edit. Sending again under the same id after a crash sends nothing twice.
 
+### Removed
+
+- **Pigeon no longer delivers messages over Bluetooth or local Wi-Fi** ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)). Every message goes over a relay, so Pigeon needs a network. App 2.5.0.
+  - A 1:1 chat you had set to **Local** moves to relays the first time you unlock the updated app. The chat says so, and messages that were waiting for someone nearby go to your contact's relays.
+  - Your contact's app is told to use relays too. If they run 2.4 or older and set the chat to **Local** again, their messages do not reach you until they switch back or update. Messages an older app had queued for nearby delivery wait until it updates.
+  - With every relay off, nobody can reach you. The app says so above your chats and does not turn a relay on for you. If a contact has no relay, the chat says so, and messages wait until they share a new contact link.
+  - Pigeon no longer asks for Bluetooth. It asks for the local network only when you move your identity to a new phone.
+- `pigeon-mesh` 0.4.0 keeps only the packet and session envelope around relay items, whose bytes are unchanged. Fragmentation, reassembly, routing, and the seen cache are gone.
+- `pigeon-core` 0.6.0 drops `mesh_enabled` from `ClientCommand::create_group`, and `local_only` from commands and outbound items. A group keeps the `mesh_enabled` value it has. In `pigeon-client` 0.9.0, `route::Pairwise` has a `relay_url` instead of `links`, and `GroupChange::MeshChanged` is gone, also from `PigeonClientSDK` 0.9.0 and `pigeonwire` 0.9.0. `pigeon-cli` 0.4.6.
+
 ### Changed
 
 - `pigeon-core` 0.5.2 removes `EpochBuffer`, `DeliveryLedger`, `KeyPackagePool`, `select_canonical_candidate`, and `ClientCommand::apply_group_join_request`, which nothing used.

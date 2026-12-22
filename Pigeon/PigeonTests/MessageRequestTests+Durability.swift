@@ -79,7 +79,7 @@ extension MessageRequestTests {
     XCTAssertEqual(request.requestState, .incoming)
     b.blockContact(request)
 
-    bus.disconnect(b.myID)
+    bus.disconnect(b)
     let relaunched = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
     XCTAssertTrue(relaunched.blockedContactIDs.contains(a.memberID))
   }
@@ -106,7 +106,7 @@ extension MessageRequestTests {
       a.canSendMessage(to: try XCTUnwrap(a.contacts.first { $0.id == b.memberID })),
       "re-importing the same contact link must not reset the introduction limit")
 
-    bus.disconnect(a.myID)
+    bus.disconnect(a)
     let relaunched = try launchSession(seed: seedA, key: keyA, file: fileA, bus: bus)
     let restored = try XCTUnwrap(relaunched.contacts.first { $0.id == b.memberID })
     XCTAssertFalse(relaunched.canSendMessage(to: restored))

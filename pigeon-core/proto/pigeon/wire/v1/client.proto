@@ -88,7 +88,8 @@ message SendPairwiseControl {
 message SendDirectApplication {
   bytes recipient_member_id = 1;
   DirectApplication application = 2;
-  bool local_only = 3;
+  reserved 3;
+  reserved "local_only";
   // This client's own card, on the first message of a message request only.
   bytes sender_contact_card = 4;
 }
@@ -107,7 +108,8 @@ message CreateGroup {
   string name = 1;
   repeated bytes member_identities = 2;
   string relay_url = 3;
-  bool mesh_enabled = 4;
+  reserved 4;
+  reserved "mesh_enabled";
   bytes coordinator_public_key = 5;
 }
 
@@ -175,7 +177,8 @@ message ChangeGroupPolicy {
   GroupPolicyChangeKind kind = 2;
   bytes subject_identity = 3;
   string string_value = 4;
-  bool bool_value = 5;
+  reserved 5;
+  reserved "bool_value";
 }
 
 // Encrypts the queued delivery receipts for one group, or for every group when
@@ -260,7 +263,9 @@ message OutboundItem {
   // For OUTBOUND_KIND_PAIRWISE, the recipient's 32-byte relay mailbox address.
   bytes destination = 4;
   bytes payload = 5;
-  bool local_only = 6;
+  // An old mark for nearby delivery only. A stored item that has it goes to a relay.
+  reserved 6;
+  reserved "local_only";
   OutboundDelivery delivery = 7;
 }
 
@@ -351,7 +356,8 @@ message GroupState {
   string name = 5;
   string relay_url = 6;
   bytes coordination_id = 7;
-  bool mesh_enabled = 8;
+  reserved 8;
+  reserved "mesh_enabled";
   uint64 epoch = 9;
   uint64 policy_revision = 10;
   bool dissolved = 11;

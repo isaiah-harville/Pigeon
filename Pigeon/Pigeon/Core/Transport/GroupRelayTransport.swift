@@ -110,7 +110,7 @@ extension GroupRelayTransport {
           groupID: source.groupID, ownerIdentity: source.ownerIdentity,
           adminIdentities: source.adminIdentities, memberIdentities: source.memberIdentities,
           name: source.name, relayURL: item.relayURL,
-          coordinationID: registration.coordinationID, meshEnabled: source.meshEnabled,
+          coordinationID: registration.coordinationID,
           epoch: source.epoch + 1,
           policyRevision: registration.authorizationGeneration, dissolved: source.dissolved,
           capabilityPublicKey: source.capabilityPublicKey, capabilityID: local.capabilityID,

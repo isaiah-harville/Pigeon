@@ -50,9 +50,6 @@ extension SessionManager {
     refreshRelay()
   }
 
-  var status: TransportStatus { mesh.status }
-  var connectedPeerCount: Int { mesh.connectedPeerCount }
-
   var relayLinkState: RelayTransport.LinkState { relay?.linkState ?? .disabled }
 
   var relayHosts: [String] { relay?.onlineRelayHosts ?? [] }
@@ -81,7 +78,7 @@ extension SessionManager {
   ) async throws {
     guard isUnlocked else { throw CleanSlateError.wipeFailed }
     await relay?.unregisterPushForCleanSlate()
-    mesh.setConnectivityEnabled(false)
+    relay?.setEnabled(false)
     disconnectRelays()
     attachmentTransfers.cancelAll()
     do {
@@ -111,7 +108,7 @@ extension SessionManager {
 
   func refreshChats() async {
     note(.refreshingChats)
-    mesh.refreshConnections()
+    relay?.refreshConnections()
     flushOnConnectivity()
     try? await Task.sleep(for: .milliseconds(350))
     flushOnConnectivity()
@@ -119,13 +116,15 @@ extension SessionManager {
 
   var hasRelay: Bool { !relayURLs.isEmpty }
 
-  func usesBluetooth(_ contact: Contact) -> Bool {
-    bluetoothChatIDs.contains(contact.id) || !hasRelay
+  func link(to contact: Contact) -> ChatLink {
+    if !connectivityEnabled { return .connectivityOff }
+    if advertisedRelays(for: contact).isEmpty { return .contactHasNoRelay }
+    if !hasRelay { return .noRelayOfMine }
+    return relayHosts.first.map { .relay(host: $0) } ?? .connecting
   }
 
-  func chosenLinkReachable(for contact: Contact) -> Bool {
-    if usesBluetooth(contact) { return connectedPeerCount > 0 }
-    return relay?.canReach(recipientRelays: advertisedRelays(for: contact)) ?? false
+  func isReachable(_ contact: Contact) -> Bool {
+    relay?.canReach(recipientRelays: advertisedRelays(for: contact)) ?? false
   }
 
   func relayHost(for contactID: Data) -> String? {
@@ -136,8 +135,7 @@ extension SessionManager {
   }
 
   func outboundChannel(for contact: Contact) -> TransportChannel? {
-    if usesBluetooth(contact) { return .bluetooth }
-    return relayHost(for: contact.id).map { .relay(host: $0) }
+    relayHost(for: contact.id).map { .relay(host: $0) }
   }
 
   var relayEntries: [RelayEntry] { RelaySettings.entries() }

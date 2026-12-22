@@ -9,7 +9,6 @@ public struct PigeonGroupState: Equatable, Sendable {
   public let name: String
   public let relayURL: String
   public let coordinationID: Data
-  public let meshEnabled: Bool
   public let epoch: UInt64
   public let policyRevision: UInt64
   public let dissolved: Bool
@@ -25,7 +24,7 @@ public struct PigeonGroupState: Equatable, Sendable {
   public init(
     groupID: Data, ownerIdentity: Data, adminIdentities: [Data],
     memberIdentities: [Data], name: String, relayURL: String, coordinationID: Data,
-    meshEnabled: Bool, epoch: UInt64, policyRevision: UInt64, dissolved: Bool,
+    epoch: UInt64, policyRevision: UInt64, dissolved: Bool,
     capabilityPublicKey: Data, capabilityID: Data, coordinatorPublicKey: Data,
     coordinatorSequence: UInt64 = 0, localLeavePending: Bool = false,
     pendingInviteeIdentities: [Data] = []
@@ -37,7 +36,6 @@ public struct PigeonGroupState: Equatable, Sendable {
     self.name = name
     self.relayURL = relayURL
     self.coordinationID = coordinationID
-    self.meshEnabled = meshEnabled
     self.epoch = epoch
     self.policyRevision = policyRevision
     self.dissolved = dissolved

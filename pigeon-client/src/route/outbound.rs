@@ -2,18 +2,16 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use pigeon_core::{wire_proto as proto, SigningPublicKey, SIGNING_PUBLIC_KEY_BYTES};
-use prost::Message;
 
 use super::group;
-use super::{Action, Pairwise, PairwiseLinks, Unroutable};
+use super::{Action, Pairwise, Unroutable};
 use crate::card;
 
 /// Maps one core outbound item to the action that delivers it.
 ///
 /// Checks run in a fixed order, so one malformed item always gets one answer:
 /// the kind, then the destination, then the payload, then the relay URL, then
-/// the payload's own fields. `local_only` matters only to 1:1 items; the core
-/// sets it on no other kind.
+/// the payload's own fields.
 pub fn route(item: &proto::OutboundItem) -> Result<Action, Unroutable> {
     use proto::OutboundKind as Kind;
     let kind = Kind::try_from(item.kind).map_err(|_| Unroutable::Kind(item.kind))?;
@@ -72,32 +70,11 @@ pub fn route(item: &proto::OutboundItem) -> Result<Action, Unroutable> {
 
 fn pairwise(item: &proto::OutboundItem) -> Result<Pairwise, Unroutable> {
     let recipient = destination32(item)?;
-    let payload = payload(item)?.to_vec();
-    let links = if item.local_only {
-        PairwiseLinks::NearbyOnly
-    } else {
-        let relay_url = card::is_valid_relay_url(&item.relay_url).then(|| item.relay_url.clone());
-        if opens_chat(&payload) {
-            PairwiseLinks::RelayAndNearbyIfReachable { relay_url }
-        } else {
-            PairwiseLinks::Relay { relay_url }
-        }
-    };
     Ok(Pairwise {
         recipient,
-        payload,
-        links,
+        payload: payload(item)?.to_vec(),
+        relay_url: card::is_valid_relay_url(&item.relay_url).then(|| item.relay_url.clone()),
     })
-}
-
-/// A KeyPackage or Welcome opens a 1:1 chat. The core addresses it to the
-/// relay, so a chat the host reaches only over nearby links needs it there too.
-fn opens_chat(payload: &[u8]) -> bool {
-    use proto::pairwise_envelope::Body;
-    matches!(
-        proto::PairwiseEnvelope::decode(payload).map(|envelope| envelope.body),
-        Ok(Some(Body::KeyPackage(_) | Body::Welcome(_)))
-    )
 }
 
 fn destination32(item: &proto::OutboundItem) -> Result<[u8; 32], Unroutable> {

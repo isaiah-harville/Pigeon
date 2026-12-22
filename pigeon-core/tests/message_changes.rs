@@ -255,7 +255,6 @@ fn direct(id: &str, to: MemberId, body: Direct) -> Result<ClientCommand, Error> 
                     application_id: id.to_owned(),
                     body: Some(body),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             },
         )),

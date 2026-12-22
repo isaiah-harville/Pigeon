@@ -1,21 +1,19 @@
 # Pigeon
 
-Pigeon is an end-to-end encrypted mesh messaging framework for federated servers.
+Pigeon is an end-to-end encrypted messaging framework for federated servers.
 
-Peers exchange messages over a Bluetooth Low Energy mesh and same-network
-Wi-Fi when they are nearby, and over federated zero-knowledge relays when they
-are not. Every transport carries the same end-to-end ciphertext, so no
-transport, relay, or mesh hop can read a message.
+Peers exchange messages over federated zero-knowledge relays. A relay stores
+ciphertext until the recipient fetches it, and cannot read a message.
 
 The project is pre-release and has not been independently audited.
 [How Pigeon works](docs/HOW_IT_WORKS.md) is an illustrated walkthrough of keys,
 trust, opening a chat, message keys, groups, attachments, edits and receipts,
-link previews, blocking, and every transport.
+link previews, blocking, and relays.
 
 ## Clients
 
-- **iPhone app** (`Pigeon/`): 1:1 chats over the Bluetooth mesh, local Wi-Fi,
-  and relays, group chats over relays, and delivery while the phone is locked.
+- **iPhone app** (`Pigeon/`): 1:1 and group chats over relays, and delivery
+  while the phone is locked.
   It sends photos, videos, and files, edits and deletes for everyone, read
   receipts, typing indicators, reactions, and link previews built by the
   sender. Chats can be muted, pinned, archived, and searched on the phone, and
@@ -40,24 +38,20 @@ link previews, blocking, and every transport.
 
 ## How devices reach each other
 
-The transports run at the same time and carry the same ciphertext:
-
-- **Bluetooth LE mesh.** Local delivery in range, with no server and no
-  internet connection.
-- **Local Wi-Fi.** Same-network delivery over Multipeer Connectivity, also
-  with no server.
-- **Relay.** Delivery to peers on other networks, such as cellular. A mailbox
-  you can host yourself forwards ciphertext addressed by a hash of a public key.
-  It cannot read messages, but it sees connection metadata such as who connects
-  and when. Relays are on by default and can be turned off. The
-  [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff, and
-  [Host a relay](docs/host-a-relay.md) shows how to run one.
+Every message goes through a relay, a mailbox you can host yourself. It holds
+ciphertext addressed by a hash of a public key, so the two phones never have to
+be online at the same time. A relay cannot read messages, but it sees connection
+metadata such as who connects and when. A new install uses the official relay.
+You can turn it off and use your own. With every relay off you receive no
+messages. The [security model](docs/SECURITY_MODEL.md) §6.1 covers the tradeoff,
+and [Host a relay](docs/host-a-relay.md) shows how to run one.
 
 ## Repository layout
 
 - `Pigeon/`: the SwiftUI app, its notification service extension, the
   `PigeonFFI` Swift package, and the `PigeonClientSDK` Swift package.
-- `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core and mesh crates.
+- `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core, and the framing
+  around every relay item.
 - `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
 - `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
 - `pigeon-client/`: the headless client library the terminal client and the

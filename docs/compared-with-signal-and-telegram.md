@@ -16,7 +16,6 @@ Pigeon is safer today.
 | End-to-end encrypted by default | Every chat, 1:1 and group | Every chat, 1:1 and group | No. Only opt-in 1:1 secret chats |
 | Group encryption | MLS (RFC 9420) | Signal's own group system over pairwise sessions | None. Groups are cloud chats |
 | What you sign up with | Nothing. A key made on your phone | A phone number | A phone number |
-| Works with no internet | Yes. Bluetooth mesh and local Wi-Fi | No | No |
 | Who runs the servers | Anyone. Federated relays you can host | Signal only | Telegram only |
 | Post-quantum key exchange | ML-KEM-768 only | X25519 and ML-KEM together | No |
 | Post-quantum signatures | ML-DSA-65 | No. Identity keys are Curve25519 | No |
@@ -40,17 +39,6 @@ QR code in person or by opening a contact link they send you. No server ever
 learns a phone number, an email address, or a name you didn't type into a
 contact card yourself.
 
-### It works without the internet
-
-Signal and Telegram need a connection to their servers. During an outage, on a
-plane, or where the network is shut down, they stop.
-
-Pigeon phones in range talk over Bluetooth LE and same-network Wi-Fi with no
-server at all. Nearby Pigeon phones forward ciphertext they can't read, so a
-message can cross a crowd. When the same contact is far away, the same
-ciphertext goes through a relay instead. See
-[Delivery and privacy](DELIVERY_AND_PRIVACY.md) for how each transport works.
-
 ### No single operator
 
 Signal runs the only Signal service, and Telegram runs the only Telegram
@@ -62,7 +50,7 @@ be reached at, and anyone can run one on a small server.
 [Host a relay](host-a-relay.md) shows how. A relay stores ciphertext addressed
 by a hash of a public key. It can't read messages, sign as anyone, or hand
 your mailbox to someone else. It can still drop messages and see metadata,
-which the [security model](SECURITY_MODEL.md#61-relay-transport-for-remote-delivery-on-by-default)
+which the [security model](SECURITY_MODEL.md#61-relay-transport)
 describes.
 
 ### Post-quantum for every key, including signatures
@@ -132,7 +120,7 @@ Swift code is correct.
 
 ### Open protocol code you can embed
 
-Pigeon's messaging core, mesh, and client library are `MPL-2.0`, so another app
+Pigeon's messaging core and client library are `MPL-2.0`, so another app
 can embed Pigeon messaging. See [Embed Pigeon](pigeon-client/index.md). Signal's
 `libsignal` is open source under AGPL-3.0. Telegram publishes its client apps,
 but its server is closed, so nobody outside Telegram can check how it handles

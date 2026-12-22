@@ -26,7 +26,6 @@ fn failed_send_checkpoint_releases_no_ciphertext_and_retry_is_durable() {
         "create",
         "Birds",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     );
     let group_id = created_group_id(&created);
     let send = ClientCommand::send_group_text("send-1", group_id, b"hello".to_vec(), "").unwrap();
@@ -78,7 +77,6 @@ fn failed_recovery_checkpoint_releases_no_coordinator_work_and_retry_is_durable(
         "create-recovery",
         "Recovery Birds",
         coordinator.root_public(),
-        false,
     );
     let group_id = created_group_id(&created);
     let coordination_id = outbound_of(&created, wire_proto::OutboundKind::GroupCoordinator)

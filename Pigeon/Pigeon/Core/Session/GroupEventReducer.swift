@@ -182,8 +182,6 @@ enum GroupEventReducer {
       return .adminDemoted(actor: event.actorIdentity, subject: event.subjectIdentity)
     case .nameChanged:
       return .nameChanged(actor: event.actorIdentity, name: event.name)
-    case .meshChanged:
-      return .meshChanged(actor: event.actorIdentity, enabled: event.meshEnabled)
     case .relayChanged:
       return .relayChanged(actor: event.actorIdentity, relayURL: event.relayURL)
     case .dissolved:

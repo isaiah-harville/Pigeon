@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use pigeon_core::wire_proto as proto;
 use sha2::{Digest, Sha256};
 
-use super::{route, Action, Pairwise, PairwiseLinks};
+use super::{route, Action, Pairwise};
 use crate::card;
 
 /// A 1:1 contact the core knows, as routing sees it.
@@ -25,8 +25,7 @@ pub struct PairwiseContact {
 const REQUEST_ID_DOMAIN: &[u8] = b"pigeon/mailbox-request-id/v1";
 
 /// One 1:1 item and the relays it is deposited on. `relays` is empty when no
-/// relay serves it; it then travels only over the nearby links its
-/// [`PairwiseLinks`] name, or stays pending in the core.
+/// relay serves it; it then stays pending in the core.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairwiseDelivery {
     pub item_id: String,
@@ -52,7 +51,7 @@ pub fn relay_request_id(recipient: &[u8; 32], payload: &[u8]) -> String {
 /// An item goes to every relay on its recipient's latest card, so one relay
 /// being down does not hold it, and a relay URL the core chose but no 1:1
 /// transport serves does not drop it. An item for a mailbox no card names
-/// keeps the relay the core chose. Local-only items never reach a relay.
+/// keeps the relay the core chose.
 pub fn pairwise_deliveries(
     items: &[proto::OutboundItem],
     contacts: &[PairwiseContact],
@@ -75,14 +74,9 @@ pub fn pairwise_deliveries(
 }
 
 fn relays(pairwise: &Pairwise, advertised: &HashMap<[u8; 32], Vec<String>>) -> Vec<String> {
-    let core = match &pairwise.links {
-        PairwiseLinks::NearbyOnly => return Vec::new(),
-        PairwiseLinks::Relay { relay_url }
-        | PairwiseLinks::RelayAndNearbyIfReachable { relay_url } => relay_url,
-    };
     match advertised.get(&pairwise.recipient) {
         Some(card) if !card.is_empty() => card.clone(),
-        _ => core.iter().cloned().collect(),
+        _ => pairwise.relay_url.iter().cloned().collect(),
     }
 }
 

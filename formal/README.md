@@ -1076,8 +1076,8 @@ nothing, so CI runs these on every change too.
 - The group policy and push.
 - Parts of Pigeon that run no protocol between parties, so there is nothing
   for ProVerif to check:
-  - The mesh (`pigeon-mesh`), which carries MLS ciphertext and does no
-    cryptography.
+  - The framing of relay items (`pigeon-mesh`), which carries MLS ciphertext
+    and does no cryptography.
   - The encrypted local store and the `pigeon-client` vault, which seal data
     under a local key with AES-256-GCM or XChaCha20-Poly1305.
   - Trust levels and safety numbers, which

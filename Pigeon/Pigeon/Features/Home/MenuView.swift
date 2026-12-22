@@ -46,13 +46,6 @@ struct MenuView: View {
       } label: {
         relayRow
       }
-
-      HStack {
-        Label("Bluetooth status", systemImage: "dot.radiowaves.left.and.right")
-        Spacer()
-        statusIndicator
-      }
-      LabeledContent("Connected peers", value: "\(session.connectedPeerCount)")
     } header: {
       Text("Connectivity")
     } footer: {
@@ -73,16 +66,9 @@ struct MenuView: View {
 
   private var relayFooter: String {
     """
-    Relays reach contacts over the internet; Bluetooth handles nearby delivery. \
-    Relays are federated and open source, so you can host your own.
+    Relays store encrypted messages until your contacts' phones pick them up. \
+    They are federated and open source, so you can host your own.
     """
-  }
-
-  private var statusIndicator: some View {
-    HStack(spacing: 6) {
-      Circle().fill(statusColor).frame(width: 8, height: 8)
-      Text(session.status.rawValue).foregroundStyle(.secondary)
-    }
   }
 
   private var identityCardSection: some View {
@@ -173,15 +159,6 @@ struct MenuView: View {
 }
 
 extension MenuView {
-  private var statusColor: Color {
-    if session.connectedPeerCount > 0 { return .green }
-    switch session.status {
-    case .scanning: return .orange
-    case .idle: return .secondary
-    case .unauthorized, .poweredOff: return .red
-    }
-  }
-
   private var relayColor: Color {
     switch session.relayLinkState {
     case .online: return .green

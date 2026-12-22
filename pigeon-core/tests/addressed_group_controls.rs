@@ -52,7 +52,6 @@ fn creating_a_group_with_someone_who_is_not_a_contact_is_refused() {
             ],
             "https://relay.example",
             TestIdentity::new(COORDINATOR).root_public(),
-            false,
         )
         .unwrap(),
     );
@@ -132,7 +131,6 @@ fn a_control_an_older_core_held_for_a_stranger_is_dropped_on_the_next_command() 
         relay_url: "https://relay.example".to_owned(),
         destination: TestIdentity::new(STRANGER).root_public().to_vec(),
         payload: vec![1; 7_000],
-        local_only: false,
         ..Default::default()
     });
     let bytes = state.encode_to_vec();

@@ -35,13 +35,13 @@ pub use message_change::{
     MessageChangeVerdict, OriginalMessageView,
 };
 
-/// The transport-agnostic mesh surface (framing, fragmentation, routing,
-/// envelope), wrapping `pigeon-mesh`. Carries opaque bytes only — no crypto.
+/// The packet and session envelope framing of relay items, from `pigeon-mesh`.
+/// Carries opaque bytes only, no crypto.
 mod mesh;
 
 /// Outbound routing and inbound dispositions from `pigeon_client::route`.
 mod route;
-/// 1:1 relays and nearby legs from `pigeon_client::route`.
+/// 1:1 relays from `pigeon_client::route`.
 mod route_pairwise;
 
 /// The embeddable messaging SDK over `pigeon-client`.

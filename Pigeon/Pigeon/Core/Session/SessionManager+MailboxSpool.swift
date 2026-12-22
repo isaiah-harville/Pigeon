@@ -15,7 +15,7 @@ extension SessionManager {
     else { return 0 }
     var consumed = 0
     for entry in entries {
-      guard mesh.receiveSpooled(entry.data) == .consumed else { continue }
+      guard receive(entry.data) == .consumed else { continue }
       mailboxSpool.remove(entry)
       consumed += 1
     }

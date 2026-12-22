@@ -336,7 +336,6 @@ fn leaving_one_group_does_not_hold_up_receipts_in_it_or_another() {
                 Vec::new(),
                 "https://relay.example",
                 TestIdentity::new(COORDINATOR).root_public(),
-                false,
             )
             .unwrap(),
         )

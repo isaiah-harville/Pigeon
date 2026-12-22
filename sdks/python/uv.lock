@@ -43,7 +43,7 @@ wheels = [
 
 [[package]]
 name = "pigeonwire"
-version = "0.8.3"
+version = "0.9.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

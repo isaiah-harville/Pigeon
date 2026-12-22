@@ -1,19 +1,19 @@
 [package]
 name = "pigeon-mesh"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2021"
 rust-version.workspace = true
-description = "Pigeon's transport-agnostic mesh layer: packet framing + dedup/TTL flood routing, BLE-sized fragmentation/reassembly, and the addressed session envelope. Carries opaque ciphertext; performs no cryptography."
+description = "The packet and addressed envelope around every 1:1 item on a Pigeon relay. Carries opaque ciphertext; performs no cryptography."
 license = "MPL-2.0"
 repository = "https://github.com/isaiah-harville/Pigeon"
 readme = "README.md"
-keywords = ["mesh", "messaging", "offline", "transport"]
+keywords = ["messaging", "relay", "framing"]
 categories = ["network-programming"]
 
 [dependencies]
 # Only dependency: OS entropy for fresh 16-byte packet ids (uniqueness, not
-# secrecy). Matches the entropy source pigeon-core uses, and keeps the mesh
-# layer free of any crypto/protocol dependency so it ports cleanly per platform.
+# secrecy). Matches the entropy source pigeon-core uses, and keeps this
+# crate free of any crypto or protocol dependency.
 getrandom.workspace = true
 
 [lints]

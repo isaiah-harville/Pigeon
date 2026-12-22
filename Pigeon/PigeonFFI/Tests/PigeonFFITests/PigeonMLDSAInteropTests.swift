@@ -56,7 +56,6 @@ final class PigeonMLDSAInteropTests: XCTestCase {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Birds", memberIdentities: [], relayURL: "wss://relay.example",
-            meshEnabled: false,
             coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
     let groupID = try XCTUnwrap(client.stateSnapshot().groups.first?.groupID)
     let now: Int64 = 1_800_000_000_000
@@ -97,7 +96,6 @@ final class PigeonMLDSAInteropTests: XCTestCase {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Birds", memberIdentities: [], relayURL: "wss://relay.example",
-            meshEnabled: false,
             coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
     let groupID = try XCTUnwrap(owner.stateSnapshot().groups.first?.groupID)
     _ = try owner.execute(

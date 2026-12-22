@@ -10,10 +10,10 @@ design, and [SECURITY_REVIEW.md](SECURITY_REVIEW.md) has the audit to-do list.
 - **Platforms.** iOS is the only app target. On Apple Silicon Macs the app runs
   unmodified as an iPad app, so there is no separate macOS or Catalyst target.
   visionOS is dropped. The terminal client runs on macOS, Linux, and Windows.
-- **Topology.** Every transport forwards ciphertext it can't read. The
-  transports are the BLE mesh, local Wi-Fi, and relays.
-- **Remote delivery.** A self-hostable, federated, zero-knowledge relay is on by
-  default, and so are content-free push wake-ups. You can turn either off.
+- **Delivery.** Every message goes over self-hostable, federated,
+  zero-knowledge relays. Pigeon no longer delivers over Bluetooth or local
+  Wi-Fi ([ADR 0020](adr/0020-pigeon-delivers-only-over-relays.md)). The official
+  relay and content-free push wake-ups are on by default. You can turn either off.
   Pigeon never trusts a relay for confidentiality, authentication, or
   integrity.
 - **Locked delivery.** Receiving while the phone is locked is always on. No
@@ -39,10 +39,9 @@ design, and [SECURITY_REVIEW.md](SECURITY_REVIEW.md) has the audit to-do list.
   id, signs each of the member's MLS leaf keys. There are no accounts or phone
   numbers. Trust comes from an in-person QR exchange and a safety-number
   comparison.
-- **Mesh.** The shared Rust `pigeon-mesh` crate holds framing, dedup and TTL
-  flood routing, BLE fragmentation, and the session envelope. It carries opaque
-  ciphertext and holds no crypto. Its headers are small and fixed-width, not
-  protobuf, so packets fit small BLE MTUs.
+- **Framing.** The shared Rust `pigeon-mesh` crate holds the packet and session
+  envelope around every 1:1 relay item. It carries opaque ciphertext and holds
+  no crypto.
 
 ## Shipped in 2.0
 
@@ -123,11 +122,6 @@ changelog has the details.
 
 These transports would carry the same end-to-end ciphertext:
 
-- **Longer local reach.** Wi-Fi Aware for links with no infrastructure, and
-  LoRa for off-grid text over kilometers. LoRa needs extra hardware.
-- **Delay-tolerant data mules.** A device holds ciphertext addressed to someone
-  else and delivers it when it next meets them. People carrying phones connect
-  groups of devices that have no link between them.
 - **Tor hidden services** for metadata privacy, as Briar uses them.
 - **Direct peer-to-peer over the internet.** NAT traversal usually needs a TURN
   relay, so this helps only partly.
@@ -155,16 +149,6 @@ routing, padding, and cover traffic, on top of sealed sender.
 - **Provisional MLS code points and an unaudited `ml-dsa`.** If the final RFC
   gives the suite a different value, that is another clean break. See
   [SECURITY_REVIEW.md](SECURITY_REVIEW.md#audit-scope-post-quantum-release).
-- **Two BLE links per pair.** Two dual-role devices form two
-  central-to-peripheral links, so each message crosses BLE twice. Mesh dedup
-  drops the duplicate, so this costs efficiency, not correctness.
-  CoreBluetooth shows the same peer as a `CBPeripheral` and a `CBCentral` under
-  unrelated UUIDs and hides the MAC address. The app can't match the two roles
-  without its own handshake. The planned fix advertises a per-process instance
-  ID, exchanges it over each link, and suppresses the redundant notify to a
-  known instance. It keeps both links for redundancy and falls back to the
-  current behavior when the instance is unknown. It waits for on-device BLE
-  verification, because it must not risk the delivery path.
 - **SDK background delivery is not tested on a device.** A host that runs its
   own relay with its APNs key receives 1:1 messages while iOS suspends it,
   through its notification service extension and a spool

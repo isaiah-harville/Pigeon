@@ -6,13 +6,16 @@ import PigeonFFI
 final class SessionManager {
 
   let identity: IdentityManager
-  let mesh: MeshService
+  /// Reads this device's mailboxes. Nil in tests that open no network.
   let relay: RelayTransport?
+  /// Sends 1:1 items to contacts' mailboxes.
+  let pairwiseRelay: (any PairwiseDepositing)?
 
   var contacts: [Contact] = []
   let conversationStore = ConversationStore()
   var ephemeralContactIDs: Set<Data> = []
-  var bluetoothChatIDs: Set<Data> = []
+  /// Chats an earlier version kept off relays. See `moveLocalChatsToRelays`.
+  var localChatIDs: Set<Data> = []
   var activeConversationIDs: Set<Data> = []
   var blockedContacts: [BlockedContact] = []
   var conversationSettings = ConversationSettingsBook()
@@ -59,7 +62,6 @@ final class SessionManager {
     { identity in CoreIdentityProvider(rootIdentity: identity) }
   private(set) var coreCheckpointStore: CoreCheckpointStore?
   @ObservationIgnored private(set) lazy var groupRelay = makeGroupRelay()
-  @ObservationIgnored private(set) lazy var pairwiseRelay = makePairwiseRelay()
   @ObservationIgnored private(set) lazy var groupInviteRelay = makeGroupInviteRelay()
   @ObservationIgnored var resolveGroupCoordinatorKey = GroupRelayCoordinatorKey.resolve
   @ObservationIgnored var makeSourceMoveJournal: () throws -> IdentityMoveSourceJournal = {
@@ -74,7 +76,6 @@ final class SessionManager {
   var groupRelayCapacityLimited: Set<Data> = []
   var groupConversations: [Data: GroupConversation] = [:]
   var coreSnapshotGeneration: UInt64 = 0
-  var meshedPairwiseOutboundIDs: Set<String> = []
   @ObservationIgnored var mediaStore: MediaStore?
   @ObservationIgnored var mailboxSpool: MailboxSpool? = .shared
   let attachmentTransfers = AttachmentTransfers()
@@ -91,35 +92,22 @@ final class SessionManager {
   var relayURLs: [URL] = RelaySettings.urls()
 
   convenience init(identity: IdentityManager) {
-    self.init(identity: identity, mesh: nil)
-  }
-
-  convenience init(identity: IdentityManager, mesh: MeshService?) {
-    self.init(identity: identity, mesh: mesh, persistence: SessionPersistence())
+    self.init(
+      identity: identity,
+      relay: RelayTransport(
+        mailbox: Self.mailboxOwner(identity), enabled: ConnectivitySettings.isEnabled,
+        pushStore: .standard),
+      pairwiseRelay: PairwiseRelayTransport())
   }
 
   init(
-    identity: IdentityManager, mesh: MeshService?, persistence: SessionPersistence
+    identity: IdentityManager, relay: RelayTransport?,
+    pairwiseRelay: (any PairwiseDepositing)?
   ) {
     self.identity = identity
-    self.persistence = persistence
-    if let mesh {
-      self.mesh = mesh
-      self.relay = nil
-    } else {
-      let connectivityEnabled = ConnectivitySettings.isEnabled
-      let relay = RelayTransport(
-        mailbox: Self.mailboxOwner(identity), enabled: connectivityEnabled,
-        pushStore: .standard)
-      self.mesh = MeshService(
-        transport: CompositeTransport([
-          PeerTransport(enabled: connectivityEnabled),
-          LocalWiFiTransport(enabled: connectivityEnabled),
-          relay,
-        ]))
-      self.relay = relay
-      self.mesh.setConnectivityEnabled(connectivityEnabled)
-    }
+    self.persistence = SessionPersistence()
+    self.relay = relay
+    self.pairwiseRelay = pairwiseRelay
     if let relay {
       relay.recipients = { [weak self] in self?.relayEligibleContactIDs ?? [] }
       relay.relaysForRecipient = { [weak self] key in
@@ -130,13 +118,17 @@ final class SessionManager {
       }
       relay.acceptsSignals = { [weak self] in self?.isUnlocked ?? false }
       relay.onDrained = { [weak self] url in self?.relayDrained(url) ?? false }
+      relay.onMessage = { [weak self] packet in self?.receive(packet) ?? .retryAfterRestart }
+      relay.onConnectivity = { [weak self] in self?.flushOnConnectivity() }
       relay.reconfigure(
         RelaySettings.urls(), draining: RelaySettings.droppedRelays.reading(now: Date()))
     }
-    self.mesh.onMessage = { [weak self] data, channel in
-      self?.handleInbound(data, channel: channel) ?? .retryAfterRestart
+    pairwiseRelay?.onEffectDelivered = { [weak self] itemID in
+      self?.acknowledgeCoreOutbound(itemID) ?? false
     }
-    self.mesh.onConnectivity = { [weak self] in self?.flushOnConnectivity() }
+    pairwiseRelay?.cardRelays = { [weak self] memberID in
+      self?.contacts.first { $0.id == memberID }?.relayURLs ?? []
+    }
   }
 
   /// Signs with the ML-DSA-65 root directly, not through the core client: a
@@ -175,6 +167,7 @@ final class SessionManager {
   private func resumeSession(_ coreClient: PigeonCoreClient) throws {
     try refreshGroupInvites()
     try registerPairwiseContacts()
+    moveLocalChatsToRelays()
     guard persist() else { throw SessionPersistenceError.unreadableStore }
     pruneMedia()
     Self.clearViewingCopies()
@@ -183,7 +176,6 @@ final class SessionManager {
     }
     let snapshot = try coreClient.stateSnapshot()
     reconfigureRelays(snapshot: snapshot)
-    fanOutPairwiseMesh(snapshot: snapshot)
     refreshRelay()
     flushGroupAcknowledgements()
     // Envelopes buffered while locked were never acked, so the relay still
@@ -242,13 +234,6 @@ extension SessionManager {
     let channel = outboundChannel(for: contact)
     if message.transport != channel {
       setTransport(channel, messageID: message.id, contactID: contact.id)
-    }
-    let relayConfirms = relay != nil && !usesBluetooth(contact)
-    if !relayConfirms,
-      conversationStore.delivery(messageID: message.id, contactID: contact.id) != .delivered
-    {
-      setDelivery(.sent, messageID: message.id, contactID: contact.id)
-      persist()
     }
   }
 

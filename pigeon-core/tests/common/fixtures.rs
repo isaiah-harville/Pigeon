@@ -100,7 +100,6 @@ pub fn create_group() -> ClientCommand {
         ],
         "https://relay.example",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     )
     .unwrap()
 }
@@ -134,7 +133,6 @@ pub fn create_group_with_members<S: StateStore + Default>(
     command_id: &str,
     name: &str,
     coordinator: SigningPublicKey,
-    mesh_enabled: bool,
 ) -> CreatedGroup<S> {
     let [mut owner, mut bob, mut carol] = group_clients(owner_store, seeds);
     let pending = owner
@@ -148,7 +146,6 @@ pub fn create_group_with_members<S: StateStore + Default>(
                 ],
                 "https://relay.example",
                 coordinator,
-                mesh_enabled,
             )
             .unwrap(),
         )
@@ -199,7 +196,6 @@ pub fn create_anchored_group() -> AnchoredGroup {
         "command-1",
         "Friends",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     );
     let coordinator = outbound_of(&created, wire_proto::OutboundKind::GroupCoordinator);
     let coordination_id = coordinator.destination.as_slice().try_into().unwrap();
@@ -300,7 +296,6 @@ pub fn three_member_group() -> ThreeMemberGroup {
         "create-receipts",
         "Receipt Birds",
         TestIdentity::new(61).root_public(),
-        false,
     );
     let (welcome, released) = deposit_welcome(&mut owner, "deposit-receipts");
     join_from_notice(

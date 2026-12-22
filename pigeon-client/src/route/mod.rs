@@ -32,7 +32,7 @@ use pigeon_core::wire_proto as proto;
 /// What the core asks a transport to do with one outbound item.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// A 1:1 envelope for a recipient's relay mailbox and nearby links.
+    /// A 1:1 envelope for a recipient's relay mailbox.
     Pairwise(Pairwise),
     /// A group ciphertext appended to the group relay log.
     GroupAppend {
@@ -81,30 +81,15 @@ pub enum Action {
     },
 }
 
-/// A 1:1 envelope and the links it travels over.
+/// A 1:1 envelope for a recipient's relay mailbox.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pairwise {
     pub recipient: [u8; 32],
     pub payload: Vec<u8>,
-    pub links: PairwiseLinks,
-}
-
-/// Which links carry a 1:1 envelope. The relay and nearby legs are
-/// independent: a KeyPackage or Welcome opens the chat, so it also goes over
-/// nearby links when the host reaches the recipient there.
-///
-/// `relay_url` is the relay the core chose, or `None` when no 1:1 transport
-/// serves it. Either way the relays on the recipient's latest card take its
-/// place ([`pairwise_deliveries`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PairwiseLinks {
-    /// The relay mailbox only.
-    Relay { relay_url: Option<String> },
-    /// The relay mailbox, plus nearby links when the host reaches the
-    /// recipient there.
-    RelayAndNearbyIfReachable { relay_url: Option<String> },
-    /// Nearby links only: the core marked the item local-only.
-    NearbyOnly,
+    /// The relay the core chose, or `None` when no 1:1 transport serves it.
+    /// Either way the relays on the recipient's latest card take its place
+    /// ([`pairwise_deliveries`]).
+    pub relay_url: Option<String>,
 }
 
 /// Why no transport serves an outbound item.

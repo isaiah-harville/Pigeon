@@ -58,7 +58,6 @@ fn envelope_item(
     item_id: String,
     contact: &proto::StoredPairwiseContact,
     body: proto::pairwise_envelope::Body,
-    local_only: bool,
 ) -> proto::OutboundItem {
     proto::OutboundItem {
         item_id,
@@ -70,7 +69,6 @@ fn envelope_item(
             body: Some(body),
         }
         .encode_to_vec(),
-        local_only,
         ..Default::default()
     }
 }

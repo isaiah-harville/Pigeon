@@ -35,6 +35,9 @@ struct ChatsListView: View {
         contactList
       }
     }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if !session.hasRelay { NoRelayBanner() }
+    }
     .overlay(alignment: .bottomTrailing) {
       newConversationMenu
     }

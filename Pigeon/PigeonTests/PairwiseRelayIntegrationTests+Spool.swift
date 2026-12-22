@@ -12,16 +12,15 @@ extension PairwiseRelayIntegrationTests {
   private struct Pair {
     let alice: SessionManager
     let bob: SessionManager
-    let bobTransport: BusTransport
-    let bobKey: SymmetricKey
-    let bobFile: String
+    let bobStore: EncryptedStore
+    /// Makes every later write to Bob's store fail.
+    let failWrites: () -> Void
     let bobOnAlice: Contact
     let aliceOnBob: Contact
     let spool: MailboxSpool
   }
 
   private func withPair(_ body: (Pair) async throws -> Void) async throws {
-    let bus = TestBus()
     let aliceKey = SymmetricKey(size: .bits256)
     let bobKey = SymmetricKey(size: .bits256)
     let aliceFile = "spool-alice-\(UUID().uuidString).store"
@@ -30,21 +29,30 @@ extension PairwiseRelayIntegrationTests {
       .appendingPathComponent("spool-\(UUID().uuidString)", isDirectory: true)
     defer {
       wipeStoreFamily(aliceKey, aliceFile)
-      wipeStoreFamily(bobKey, bobFile)
       try? FileManager.default.removeItem(at: directory)
     }
-    let (alice, aliceTransport) = try launch(key: aliceKey, file: aliceFile, bus: bus)
-    let (bob, bobTransport) = try launch(key: bobKey, file: bobFile, bus: bus)
+    let alice = try launch(EncryptedStore(key: aliceKey, fileName: aliceFile))
+    var writesFail = false
+    let bobStore = EncryptedStore(
+      key: bobKey,
+      url: FileManager.default.temporaryDirectory.appendingPathComponent(bobFile),
+      io: EncryptedStoreIO(
+        write: { data, target, options in
+          if writesFail { throw CocoaError(.fileWriteOutOfSpace) }
+          try data.write(to: target, options: options)
+        },
+        remove: { try FileManager.default.removeItem(at: $0) }))
+    let bob = try launch(bobStore)
     alice.setMyName("Alice")
     bob.setMyName("Bob")
     let bobOnAlice = try addInPerson(bob, to: alice)
     let aliceOnBob = try addInPerson(alice, to: bob)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     let spool = MailboxSpool(directory: directory)
     bob.mailboxSpool = spool
     try await body(
       Pair(
-        alice: alice, bob: bob, bobTransport: bobTransport, bobKey: bobKey, bobFile: bobFile,
+        alice: alice, bob: bob, bobStore: bobStore, failWrites: { writesFail = true },
         bobOnAlice: bobOnAlice, aliceOnBob: aliceOnBob, spool: spool))
   }
 
@@ -86,7 +94,7 @@ extension PairwiseRelayIntegrationTests {
     try await withPair { pair in
       try spoolMessage("hello", pair)
 
-      pair.bobTransport.onConnectivity?()
+      pair.bob.flushOnConnectivity()
 
       XCTAssertEqual(texts(pair), ["hello"])
     }
@@ -112,7 +120,7 @@ extension PairwiseRelayIntegrationTests {
 
       pair.bob.cancelIdentityMove()
       try spoolMessage("after the cancel", pair)
-      pair.bobTransport.onConnectivity?()
+      pair.bob.flushOnConnectivity()
       XCTAssertEqual(texts(pair), ["before the move", "after the cancel"])
     }
   }
@@ -120,7 +128,7 @@ extension PairwiseRelayIntegrationTests {
   func testAMoveStopsWhenASpooledMessageCannotBeRead() async throws {
     try await withPair { pair in
       try spoolMessage("hello", pair)
-      pair.bob.mesh.onMessage = { _, _ in .retryAfterRestart }
+      pair.failWrites()
 
       XCTAssertThrowsError(try pair.bob.prepareIdentityMoveArchive(transferID: UUID()))
 
@@ -134,11 +142,11 @@ extension PairwiseRelayIntegrationTests {
     try await withPair { pair in
       try pair.spool.seal()
       let relaunched = SessionManager(
-        identity: pair.bob.identity, mesh: MeshService(transport: NoopTransport()))
+        identity: pair.bob.identity, relay: nil, pairwiseRelay: nil)
       relaunched.makeCoreIdentityProvider = pair.bob.makeCoreIdentityProvider
       relaunched.mailboxSpool = pair.spool
 
-      try relaunched.attachStore(EncryptedStore(key: pair.bobKey, fileName: pair.bobFile))
+      try relaunched.attachStore(pair.bobStore)
 
       XCTAssertNoThrow(try pair.spool.store(Data([1])))
     }
@@ -155,7 +163,7 @@ extension PairwiseRelayIntegrationTests {
         pair.alice.resend(lost, to: pair.bobOnAlice)
         let frames = try relayFrames(from: pair.alice, to: pair.bob)
         XCTAssertEqual(frames.count, 1, "resend \(round) sends the message")
-        for frame in frames { XCTAssertEqual(pair.bobTransport.deliver(frame), .consumed) }
+        for frame in frames { XCTAssertEqual(pair.bob.receive(frame), .consumed) }
         XCTAssertEqual(texts(pair), ["lost"])
         dropQueued(pair)
       }

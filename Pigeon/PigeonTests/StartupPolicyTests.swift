@@ -117,7 +117,7 @@ final class StartupPolicyTests: XCTestCase {
   func testLockedEnvelopeIsUnacknowledgedAndDrainedAfterVaultUnlock() throws {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: randomSeed()))
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: NoopTransport()))
+    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: nil)
     var notificationCount = 0
     manager.onIncomingNotification = { notificationCount += 1 }
     let envelope = SessionEnvelope.anonymous(
@@ -125,7 +125,7 @@ final class StartupPolicyTests: XCTestCase {
       payload: Data([1, 2, 3]))
 
     XCTAssertEqual(
-      manager.handleInbound(envelope.encoded(), channel: .relay(host: "relay.example")),
+      manager.handleInbound(envelope.encoded()),
       .retryAfterRestart)
     XCTAssertFalse(manager.lockedInbox.isEmpty)
     XCTAssertEqual(notificationCount, 1)

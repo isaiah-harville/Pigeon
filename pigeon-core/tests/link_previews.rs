@@ -58,7 +58,6 @@ fn direct_text(
                         },
                     )),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             },
         ),

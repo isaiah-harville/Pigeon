@@ -59,6 +59,7 @@ struct PersistedState: Codable {
   var conversations: [String: [ChatMessage]] = [:]
   var groupConversations: [String: GroupConversation] = [:]
   var ephemeralContactIDs: [String] = []
+  /// Chats a version up to 2.4 kept off relays, until they are moved to them.
   var bluetoothContactIDs: [String] = []
   var activeConversationIDs: [String] = []
   var blockedContacts: [PersistedBlockedContact] = []

@@ -1,7 +1,7 @@
 (* First contact: Alice scans Bob's card, sends a KeyPackage, and joins the
    two-member MLS chat Bob creates (ADR 0004, SECURITY_MODEL.md section 5.7).
 
-   The attacker is the network: every relay, every mesh forwarder, and any
+   The attacker is the network: every relay, and any
    number of members whose root keys it generated itself. Each honest member
    also answers relay mailbox challenges, because the same root key signs
    those (Rust: pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`,

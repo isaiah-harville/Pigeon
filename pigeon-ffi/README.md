@@ -3,7 +3,7 @@
 `pigeon-ffi` holds the UniFFI bindings that Swift uses to reach three crates:
 
 - [`pigeon-core`](../pigeon-core), Pigeon's MLS messaging core.
-- [`pigeon-mesh`](../pigeon-mesh), the mesh layer.
+- [`pigeon-mesh`](../pigeon-mesh), the framing of relay items.
 - The pure 1:1 routing rules in the `route` module of
   [`pigeon-client`](../pigeon-client).
 

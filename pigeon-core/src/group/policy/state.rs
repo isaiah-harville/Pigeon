@@ -35,30 +35,10 @@ impl PigeonGroupPolicy {
     pub fn new(
         group_id: GroupId,
         owner: SigningPublicKey,
-        member_keys: Vec<GroupMemberKeys>,
-        name: impl Into<String>,
-        relay_url: impl Into<String>,
-        coordinator: CoordinatorBinding,
-    ) -> Result<Self, PolicyError> {
-        Self::new_with_mesh(
-            group_id,
-            owner,
-            member_keys,
-            name,
-            relay_url,
-            coordinator,
-            false,
-        )
-    }
-
-    pub(crate) fn new_with_mesh(
-        group_id: GroupId,
-        owner: SigningPublicKey,
         mut member_keys: Vec<GroupMemberKeys>,
         name: impl Into<String>,
         relay_url: impl Into<String>,
         coordinator: CoordinatorBinding,
-        mesh_enabled: bool,
     ) -> Result<Self, PolicyError> {
         member_keys.sort_unstable_by_key(GroupMemberKeys::member_identity);
         let members = member_keys
@@ -77,7 +57,7 @@ impl PigeonGroupPolicy {
             relay_url: relay_url.into(),
             coordination_id: coordinator.coordination_id,
             coordinator_public_key: coordinator.public_key,
-            mesh_enabled,
+            mesh_enabled: false,
             revision: 0,
             dissolved: false,
         };
@@ -160,6 +140,9 @@ impl PigeonGroupPolicy {
         self.coordinator_public_key
     }
 
+    /// Whether an older version let this group use nearby links. It changes
+    /// nothing, but it is part of the authenticated policy, so it is kept.
+    #[doc(hidden)]
     pub fn mesh_enabled(&self) -> bool {
         self.mesh_enabled
     }

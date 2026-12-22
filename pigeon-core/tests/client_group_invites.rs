@@ -35,7 +35,6 @@ fn owner_with_group() -> TestClient {
             name: "Open Event".to_owned(),
             member_identities: vec![],
             relay_url: "https://relay.example/group".to_owned(),
-            mesh_enabled: false,
             coordinator_public_key: TestIdentity::new(COORDINATOR).root_public().to_vec(),
         }),
     );
@@ -266,7 +265,6 @@ fn public_request_waits_for_pending_mutation_then_auto_approves_on_receipt() {
             kind: wire_proto::GroupPolicyChangeKind::NameChanged as i32,
             subject_identity: Vec::new(),
             string_value: "Changed".to_owned(),
-            bool_value: false,
         }),
     );
     let submission =

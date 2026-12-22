@@ -133,7 +133,6 @@ extension PigeonChangeGroupPolicy {
     body.kind = try kind.proto()
     body.subjectIdentity = subjectIdentity
     body.stringValue = stringValue
-    body.boolValue = boolValue
     return body
   }
 }

@@ -133,7 +133,6 @@ impl Client {
             identities,
             relay_url,
             coordinator,
-            false,
         )?)
     }
 
@@ -258,7 +257,6 @@ impl Client {
                 kind: kind as i32,
                 subject_identity,
                 string_value,
-                bool_value: false,
             }),
         )
     }
@@ -375,11 +373,9 @@ fn change(changed: &proto::GroupPolicyChanged) -> Option<GroupChange> {
         Kind::RelayChanged => GroupChange::RelayChanged {
             relay_url: changed.relay_url.clone(),
         },
-        Kind::MeshChanged => GroupChange::MeshChanged {
-            enabled: changed.mesh_enabled,
-        },
         Kind::Dissolved => GroupChange::Dissolved,
-        Kind::Unspecified => return None,
+        // An old group setting that no longer does anything.
+        Kind::MeshChanged | Kind::Unspecified => return None,
     })
 }
 

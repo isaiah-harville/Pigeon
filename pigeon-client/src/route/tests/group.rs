@@ -36,19 +36,6 @@ fn group_relay_kinds_need_a_32_byte_destination_and_a_payload() {
 }
 
 #[test]
-fn local_only_does_not_change_a_group_route() {
-    let mut message = item(Kind::GroupMessage, &ID, vec![8; 10]);
-    message.local_only = true;
-    assert_eq!(
-        route(&message),
-        Ok(Action::GroupAppend {
-            coordination_id: ID,
-            ciphertext: vec![8; 10],
-        })
-    );
-}
-
-#[test]
 fn a_registration_carries_its_relay_url() {
     assert_eq!(
         route(&item(

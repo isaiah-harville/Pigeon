@@ -37,7 +37,6 @@ fn created() -> CreatedGroup<MemoryStateStore> {
         "create",
         "Friends",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     )
 }
 

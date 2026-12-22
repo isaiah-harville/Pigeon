@@ -5,7 +5,7 @@
 //! keeps or deletes each inbound relay copy by the same rules as the terminal
 //! client and the SDK. The app's transports perform what these return.
 
-use pigeon_client::route::{self, Action, Disposition, PairwiseLinks, Unroutable};
+use pigeon_client::route::{self, Action, Disposition, Unroutable};
 use pigeon_core::{
     wire_proto as proto, Error as CoreError, IdentityError, PolicyError, StorageError,
 };
@@ -19,7 +19,7 @@ pub enum OutboundRoute {
     Pairwise {
         recipient: Vec<u8>,
         payload: Vec<u8>,
-        links: RoutedPairwiseLinks,
+        relay_url: Option<String>,
     },
     GroupAppend {
         coordination_id: Vec<u8>,
@@ -58,14 +58,6 @@ pub enum OutboundRoute {
         address: Vec<u8>,
         ciphertext: Vec<u8>,
     },
-}
-
-/// Mirrors [`pigeon_client::route::PairwiseLinks`].
-#[derive(Debug, PartialEq, uniffi::Enum)]
-pub enum RoutedPairwiseLinks {
-    Relay { relay_url: Option<String> },
-    RelayAndNearbyIfReachable { relay_url: Option<String> },
-    NearbyOnly,
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -139,7 +131,6 @@ pub fn route_outbound_item(
     relay_url: String,
     destination: Vec<u8>,
     payload: Vec<u8>,
-    local_only: bool,
 ) -> Result<OutboundRoute, RouteError> {
     let item = proto::OutboundItem {
         item_id: String::new(),
@@ -147,7 +138,6 @@ pub fn route_outbound_item(
         relay_url,
         destination,
         payload,
-        local_only,
         ..Default::default()
     };
     route::route(&item)
@@ -186,25 +176,13 @@ pub fn pairwise_failure_disposition(error: PigeonError) -> InboundDisposition {
     }
 }
 
-impl From<PairwiseLinks> for RoutedPairwiseLinks {
-    fn from(links: PairwiseLinks) -> Self {
-        match links {
-            PairwiseLinks::Relay { relay_url } => Self::Relay { relay_url },
-            PairwiseLinks::RelayAndNearbyIfReachable { relay_url } => {
-                Self::RelayAndNearbyIfReachable { relay_url }
-            }
-            PairwiseLinks::NearbyOnly => Self::NearbyOnly,
-        }
-    }
-}
-
 impl From<Action> for OutboundRoute {
     fn from(action: Action) -> Self {
         match action {
             Action::Pairwise(pairwise) => Self::Pairwise {
                 recipient: pairwise.recipient.to_vec(),
                 payload: pairwise.payload,
-                links: pairwise.links.into(),
+                relay_url: pairwise.relay_url,
             },
             Action::GroupAppend {
                 coordination_id,
@@ -335,7 +313,6 @@ mod tests {
             "https://relay.example".into(),
             ID.to_vec(),
             payload,
-            false,
         )
     }
 
@@ -395,7 +372,7 @@ mod tests {
     #[test]
     fn an_unroutable_item_says_why() {
         assert_eq!(
-            route_outbound_item(99, String::new(), ID.to_vec(), vec![1], false),
+            route_outbound_item(99, String::new(), ID.to_vec(), vec![1]),
             Err(RouteError::Kind)
         );
         assert_eq!(

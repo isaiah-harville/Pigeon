@@ -24,7 +24,6 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
     var receiver: SessionManager? = try launchSession(
       seed: receiverSeed, key: receiverKey, file: receiverFile, bus: bus)
     try exchangeCards(sender, try XCTUnwrap(receiver))
-    let receiverID = try XCTUnwrap(receiver).myID
     let receiverMemberID = try XCTUnwrap(receiver).memberID
     let receiverOnSender = try XCTUnwrap(sender.contacts.first { $0.id == receiverMemberID })
 
@@ -35,7 +34,7 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
       ).last?.text,
       "before termination")
 
-    bus.disconnect(receiverID)
+    bus.disconnect(try XCTUnwrap(receiver))
     receiver = nil
     sender.send("while terminated", to: receiverOnSender)
 

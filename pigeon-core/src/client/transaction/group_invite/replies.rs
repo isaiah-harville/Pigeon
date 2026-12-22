@@ -311,7 +311,6 @@ pub(super) fn invite_outbound(
             relay_url: ticket.relay_url().to_owned(),
             destination: destination.to_vec(),
             payload,
-            local_only: false,
             ..Default::default()
         },
     }
@@ -350,7 +349,6 @@ pub(in crate::client::transaction) fn invite_welcome_item(
                     relay_url: ticket.relay_url().to_owned(),
                     destination: intent.reply_address().to_vec(),
                     payload: inbox.seal_welcome(&ticket, &intent, notice)?,
-                    local_only: false,
                     ..Default::default()
                 },
             }));

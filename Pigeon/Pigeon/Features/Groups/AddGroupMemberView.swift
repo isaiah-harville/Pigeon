@@ -60,7 +60,7 @@ struct AddGroupMemberView: View {
     do {
       try session.changeGroupPolicy(
         .memberAdded, in: group, subjectIdentity: root,
-        stringValue: "", boolValue: false)
+        stringValue: "")
       dismiss()
     } catch {
       errorMessage =

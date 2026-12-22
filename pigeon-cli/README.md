@@ -6,8 +6,7 @@ It uses the same messaging core as the app (`pigeon-core`, where each 1:1 chat
 is a two-member MLS group), the same contact cards and safety numbers, and the
 same relay mailbox protocol.
 
-It handles direct messages only. The Bluetooth and Wi-Fi mesh and MLS group
-chats stay on the phone.
+It handles direct messages only. MLS group chats stay on the phone.
 
 The full setup and usage guide is
 [docs/terminal-client.md](../docs/terminal-client.md). The documentation site

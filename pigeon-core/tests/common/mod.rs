@@ -97,7 +97,6 @@ pub fn creation(
             coordination_id,
             TestIdentity::new(COORDINATOR).root_public(),
         ),
-        mesh_enabled: false,
     }
 }
 

@@ -28,7 +28,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Solo", memberIdentities: [],
-            relayURL: "wss://relay.example/ws", meshEnabled: false,
+            relayURL: "wss://relay.example/ws",
             coordinatorPublicKey: coordinator.publicKey))))
     let group = try XCTUnwrap(owner.manager.groups.first)
 
@@ -51,7 +51,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Solo", memberIdentities: [],
-            relayURL: "wss://relay.example/ws", meshEnabled: false,
+            relayURL: "wss://relay.example/ws",
             coordinatorPublicKey: coordinator.publicKey))))
     let group = try XCTUnwrap(owner.manager.groups.first)
     let longestCommandID =
@@ -62,7 +62,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         body: .changeGroupPolicy(
           PigeonChangeGroupPolicy(
             groupID: group.groupID, kind: .nameChanged, subjectIdentity: Data(),
-            stringValue: "Renamed", boolValue: false))))
+            stringValue: "Renamed"))))
     let item = try XCTUnwrap(
       try XCTUnwrap(owner.manager.coreClient).stateSnapshot().pendingOutbound.first {
         $0.kind == .groupCoordinator
@@ -138,10 +138,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: seed, count: 32)))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(
-        transport: BusTransport(
-          identity: identity.publicKey, bus: TestBus())))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     let scopedStores = ScopedStoreFactory()
     manager.makeCoreIdentityProvider = {
       CoreIdentityProvider(rootIdentity: $0, storeFactory: scopedStores)
@@ -203,7 +200,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Birds", memberIdentities: members.map(\.myID),
-            relayURL: relayURL.absoluteString, meshEnabled: false,
+            relayURL: relayURL.absoluteString,
             coordinatorPublicKey: coordinator.publicKey))))
     let (receipt, submission) = try admit(
       members, to: owner, invited: created, through: coordinator)

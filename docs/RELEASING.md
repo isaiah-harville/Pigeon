@@ -20,7 +20,7 @@ component's manifest, and you change it in an ordinary reviewed pull request.
 | Website | `site/VERSION` |
 | Relay | `pigeon-relay/Cargo.toml` |
 | Messaging core | `pigeon-core/Cargo.toml` |
-| Mesh library | `pigeon-mesh/Cargo.toml` |
+| Relay item framing | `pigeon-mesh/Cargo.toml` |
 | Terminal client | `pigeon-cli/Cargo.toml` |
 | Client library | `pigeon-client/Cargo.toml` |
 | Swift messaging SDK | `Pigeon/PigeonClientSDK/VERSION` |
@@ -171,19 +171,18 @@ The 2.0 device items are these:
 - Scan a v4 QR code and verify the contact end to end.
 - Verify locked-device delivery on all three paths: a running app, a cold
   relaunch while locked, and the notification extension spool.
-- Measure ML-DSA-65 sign and verify time, one BLE hop for a 3.4 KB message, and
-  the notification extension's peak memory while it spools a large commit.
+- Measure ML-DSA-65 sign and verify time, and the notification extension's peak memory while it spools a large commit.
 - Exchange a message between the terminal client and the app over a relay.
 
 ## iOS 1.4 release gates
 
 Before you distribute the group-chat and device-move build, record a passing
 reviewed CI run. Then complete these checks on two physical iPhones. Simulators
-cannot reproduce the BLE and Multipeer behavior, and they cannot test locked
-background delivery.
+cannot reproduce the Multipeer link of a device move, and they cannot test
+locked background delivery.
 
 - Create a group and join it through public and private invites. Send and
-  receive across BLE and relay links. Remove a member, rotate the group
+  receive over the group relay. Remove a member, rotate the group
   capability, and verify that the removed member cannot send or receive.
 - Lock a running recipient and verify that messages are durably recorded.
   Relaunch the app cold while locked. Unlock, and verify that relay redelivery

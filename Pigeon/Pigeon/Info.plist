@@ -17,15 +17,11 @@
 	</array>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_pigeon-mesh._tcp</string>
-		<string>_pigeon-mesh._udp</string>
 		<string>_pigeon-move._tcp</string>
 		<string>_pigeon-move._udp</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
-		<string>bluetooth-peripheral</string>
-		<string>bluetooth-central</string>
 		<string>remote-notification</string>
 	</array>
 </dict>

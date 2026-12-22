@@ -125,6 +125,8 @@ message DirectEphemeralState {
   bool enabled = 1;
 }
 
+// Which links a chat uses. Pigeon delivers over relays only: it sends RELAY to
+// a peer that may still have the chat set to LOCAL, and ignores LOCAL.
 enum DirectTransportMode {
   DIRECT_TRANSPORT_MODE_UNSPECIFIED = 0;
   DIRECT_TRANSPORT_MODE_RELAY = 1;
@@ -206,7 +208,8 @@ message StoredPairwiseContact {
 message QueuedPairwisePayload {
   string item_id = 1;
   bytes payload = 2;
-  bool local_only = 3;
+  reserved 3;
+  reserved "local_only";
 }
 
 // A removed contact's KeyPackage floor, so a replayed KeyPackage cannot reopen

@@ -62,6 +62,6 @@ extension SessionManager {
     }
     return try changeGroupPolicy(
       .relayChanged, in: group, subjectIdentity: Data(),
-      stringValue: relayURL.absoluteString, boolValue: false)
+      stringValue: relayURL.absoluteString)
   }
 }

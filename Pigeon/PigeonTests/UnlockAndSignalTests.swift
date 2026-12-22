@@ -62,8 +62,7 @@ extension SessionCoreIntegrationTests {
             PigeonSendDirectApplication(
               recipientMemberID: me,
               application: PigeonDirectApplication(
-                id: index == 0 ? messageID : UUID().uuidString, body: body),
-              localOnly: false))))
+                id: index == 0 ? messageID : UUID().uuidString, body: body)))))
       for item in sent.outbound {
         _ = try core.execute(
           PigeonCoreCommand(
@@ -95,14 +94,13 @@ extension SessionCoreIntegrationTests {
     let envelope = SessionEnvelope.anonymous(
       type: .pairwise, recipient: try XCTUnwrap(locked.myMailboxAddress), payload: Data([1]))
     let relay = try XCTUnwrap(locked.relay)
-    let url = try XCTUnwrap(URL(string: "wss://relay.invalid/ws"))
 
-    relay.receiveSignal(MeshRouter().originate(envelope.encoded()).encoded(), from: url)
+    let packet = relayMeshPacket(payload: envelope.encoded()).encoded()
+    relay.receiveSignal(packet)
     XCTAssertEqual(notifications, 0)
     XCTAssertTrue(locked.lockedInbox.isEmpty)
 
-    let packet = MeshRouter().originate(envelope.encoded()).encoded()
-    XCTAssertEqual(relay.onMessage?(packet, "relay:relay.invalid"), .retryAfterRestart)
+    XCTAssertEqual(relay.onMessage?(packet), .retryAfterRestart)
     XCTAssertEqual(notifications, 1)
   }
 }

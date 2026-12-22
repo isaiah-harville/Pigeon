@@ -10,7 +10,8 @@ message PendingGroupCreation {
   string name = 2;
   repeated bytes member_identities = 3;
   string relay_url = 4;
-  bool mesh_enabled = 5;
+  reserved 5;
+  reserved "mesh_enabled";
   repeated bytes join_materials = 6;
   repeated string join_request_ids = 7;
   bytes coordinator_public_key = 8;

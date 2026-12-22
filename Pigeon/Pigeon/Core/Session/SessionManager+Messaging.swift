@@ -3,14 +3,21 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
-  func handleInbound(_ data: Data, channel: TransportChannel) -> TransportMessageDisposition {
+  /// Applies one relay item, which arrived live or through the mailbox spool.
+  /// The core takes each envelope once, whichever copy comes first.
+  func receive(_ packet: Data) -> TransportMessageDisposition {
+    guard let packet = try? MeshPacket(decoding: packet) else { return .consumed }
+    return handleInbound(packet.payload)
+  }
+
+  func handleInbound(_ data: Data) -> TransportMessageDisposition {
     guard let envelope = try? SessionEnvelope(decoding: data) else { return .consumed }
     if envelope.type == .groupMls { return .consumed }
     guard envelope.recipient == myMailboxAddress else {
       return .consumed
     }
     guard isUnlocked else {
-      bufferWhileLocked(data, channel: channel)
+      bufferWhileLocked(data)
       return .retryAfterRestart
     }
     guard isPersistenceHealthy, !isIdentityMoveFrozen else { return .retryAfterRestart }

@@ -28,7 +28,7 @@ extension MLSRelayIntegrationTests {
     try settle(owner, carol)
     let invited = try owner.changeGroupPolicy(
       .memberAdded, in: try XCTUnwrap(owner.groups.first), subjectIdentity: carol.myID,
-      stringValue: "", boolValue: false)
+      stringValue: "")
     let (receipt, submission) = try admit(
       [carol], to: owner, invited: invited, through: coordinator)
     XCTAssertTrue(
@@ -89,8 +89,7 @@ extension MLSRelayIntegrationTests {
 
   private func relaunch(_ session: Session) throws -> SessionManager {
     let restored = SessionManager(
-      identity: session.manager.identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: session.manager.identity, relay: nil, pairwiseRelay: nil)
     restored.makeCoreIdentityProvider = session.manager.makeCoreIdentityProvider
     try restored.attachStore(session.store)
     return restored

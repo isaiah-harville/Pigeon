@@ -47,20 +47,17 @@ public struct PigeonCreateGroup: Equatable, Sendable {
   public let name: String
   public let memberIdentities: [Data]
   public let relayURL: String
-  public let meshEnabled: Bool
   public let coordinatorPublicKey: Data
 
   public init(
     name: String,
     memberIdentities: [Data],
     relayURL: String,
-    meshEnabled: Bool,
     coordinatorPublicKey: Data
   ) {
     self.name = name
     self.memberIdentities = memberIdentities
     self.relayURL = relayURL
-    self.meshEnabled = meshEnabled
     self.coordinatorPublicKey = coordinatorPublicKey
   }
 }
@@ -115,20 +112,17 @@ public struct PigeonChangeGroupPolicy: Equatable, Sendable {
   public let kind: PigeonGroupPolicyChangeKind
   public let subjectIdentity: Data
   public let stringValue: String
-  public let boolValue: Bool
 
   public init(
     groupID: Data,
     kind: PigeonGroupPolicyChangeKind,
     subjectIdentity: Data = Data(),
-    stringValue: String = "",
-    boolValue: Bool = false
+    stringValue: String = ""
   ) {
     self.groupID = groupID
     self.kind = kind
     self.subjectIdentity = subjectIdentity
     self.stringValue = stringValue
-    self.boolValue = boolValue
   }
 }
 
@@ -158,7 +152,6 @@ public enum PigeonGroupPolicyChangeKind: Equatable, Sendable {
   case adminPromoted
   case adminDemoted
   case nameChanged
-  case meshChanged
   case relayChanged
   case dissolved
   case unknown(Int)
@@ -234,19 +227,17 @@ public struct PigeonGroupCreatedEvent: Equatable, Sendable {
   public let ownerIdentity: Data
   public let name: String
   public let relayURL: String
-  public let meshEnabled: Bool
   public let epoch: UInt64
   public let policyRevision: UInt64
 
   public init(
     groupID: Data, ownerIdentity: Data, name: String, relayURL: String,
-    meshEnabled: Bool, epoch: UInt64, policyRevision: UInt64
+    epoch: UInt64, policyRevision: UInt64
   ) {
     self.groupID = groupID
     self.ownerIdentity = ownerIdentity
     self.name = name
     self.relayURL = relayURL
-    self.meshEnabled = meshEnabled
     self.epoch = epoch
     self.policyRevision = policyRevision
   }
@@ -310,13 +301,12 @@ public struct PigeonGroupPolicyChangedEvent: Equatable, Sendable {
   public let epoch: UInt64
   public let policyRevision: UInt64
   public let name: String
-  public let meshEnabled: Bool
   public let relayURL: String
 
   public init(
     kind: PigeonGroupPolicyChangeKind, groupID: Data, actorIdentity: Data,
     subjectIdentity: Data, epoch: UInt64, policyRevision: UInt64, name: String,
-    meshEnabled: Bool, relayURL: String
+    relayURL: String
   ) {
     self.kind = kind
     self.groupID = groupID
@@ -325,7 +315,6 @@ public struct PigeonGroupPolicyChangedEvent: Equatable, Sendable {
     self.epoch = epoch
     self.policyRevision = policyRevision
     self.name = name
-    self.meshEnabled = meshEnabled
     self.relayURL = relayURL
   }
 

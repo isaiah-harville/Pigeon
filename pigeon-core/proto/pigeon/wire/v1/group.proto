@@ -19,6 +19,8 @@ message PigeonGroupPolicy {
   string name = 7;
   string relay_url = 8;
   bytes coordination_id = 9;
+  // Unused, but authenticated and shown to released apps: kept as each group
+  // has it, and false in new groups.
   bool mesh_enabled = 10;
   uint64 revision = 11;
   bool dissolved = 12;
@@ -70,7 +72,8 @@ message GroupCreated {
   bytes owner_identity = 2;
   string name = 3;
   string relay_url = 4;
-  bool mesh_enabled = 5;
+  reserved 5;
+  reserved "mesh_enabled";
   uint64 epoch = 6;
   uint64 policy_revision = 7;
 }
@@ -141,7 +144,8 @@ message GroupPolicyChanged {
   uint64 epoch = 5;
   uint64 policy_revision = 6;
   string name = 7;
-  bool mesh_enabled = 8;
+  reserved 8;
+  reserved "mesh_enabled";
   string relay_url = 9;
 }
 
@@ -386,7 +390,7 @@ message GroupReadReceipt {
   repeated GroupAcknowledgedMessage messages = 1;
 }
 
-// Sent only as a group relay signal or over nearby links; never stored.
+// Sent only as a group relay signal; never stored.
 message GroupTyping {
   bool typing = 1;
 }

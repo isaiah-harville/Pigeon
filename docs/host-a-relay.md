@@ -1,9 +1,8 @@
 # Host a relay
 
 A Pigeon relay is a blind ciphertext mailbox. It stores and forwards opaque
-blobs, each addressed by a digest of the recipient's public key. People use it
-to reach each other when they are out of Bluetooth and local Wi-Fi range and on
-different networks.
+blobs, each addressed by a digest of the recipient's public key. Every Pigeon
+message travels over one.
 
 A relay cannot read your messages. It holds no message keys, keeps no
 accounts, and never sees plaintext. The only key it holds is its own group
@@ -335,8 +334,8 @@ or for 30 days at most.
 
 You can keep several relays enabled at once, so that one relay going down does
 not stop delivery. You can also disable the recommended relay and use only
-your own. With every relay disabled, Pigeon uses no server, and peers reach you
-only over Bluetooth and local Wi-Fi.
+your own. With every relay disabled, nobody can deliver messages to you, and the
+app says so.
 
 ## Federation
 

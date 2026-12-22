@@ -155,7 +155,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 derived_item_id("pairwise-welcome", chat.as_bytes()),
                 contact,
                 proto::pairwise_envelope::Body::Welcome(welcome),
-                false,
             )];
             items.extend(self.flush_queued(storage, candidate, index)?);
             Ok(Some(items))

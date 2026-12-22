@@ -72,7 +72,6 @@ impl Flock {
                         Vec::new(),
                         "https://relay.example",
                         TestIdentity::new(COORDINATOR).root_public(),
-                        false,
                     )
                     .unwrap(),
                 )
@@ -122,7 +121,6 @@ impl Flock {
                     (0..invitees.len()).map(invitee_identity).collect(),
                     "https://relay.example",
                     TestIdentity::new(COORDINATOR).root_public(),
-                    false,
                 )
                 .unwrap(),
             )

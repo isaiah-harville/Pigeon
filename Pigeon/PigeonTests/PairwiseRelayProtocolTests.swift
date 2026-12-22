@@ -5,7 +5,7 @@ import XCTest
 @testable import Pigeon
 
 final class PairwiseRelayProtocolTests: XCTestCase {
-  func testPublishedPairwisePayloadCanPassThroughMeshReceiverAndNamesNoSender() throws {
+  func testAPublishedPacketHasOneHopAndNamesNoSender() throws {
     let recipient = Data(repeating: 2, count: 32)
     let payload = Data([3, 4, 5])
 
@@ -20,11 +20,8 @@ final class PairwiseRelayProtocolTests: XCTestCase {
     let encodedCiphertext = try XCTUnwrap(object["ciphertext"])
     let ciphertext = try XCTUnwrap(Data(base64Encoded: encodedCiphertext))
     let packet = try MeshPacket(decoding: ciphertext)
-    let reception = MeshRouter().ingest(packet)
-    XCTAssertNil(reception.relay)
-    let envelopeBytes = try XCTUnwrap(reception.deliver)
-    XCTAssertEqual(envelopeBytes[2..<34], Data(count: 32))
-    let envelope = try SessionEnvelope(decoding: envelopeBytes)
+    XCTAssertEqual(packet.ttl, 1, "released apps forward any other packet to nearby phones")
+    let envelope = try SessionEnvelope(decoding: packet.payload)
     XCTAssertEqual(envelope.type, EnvelopeType.pairwise)
     XCTAssertEqual(envelope.sender, Data(count: 32))
     XCTAssertEqual(envelope.recipient, recipient)

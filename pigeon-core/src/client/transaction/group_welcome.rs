@@ -129,7 +129,6 @@ pub(super) fn stage_send_group_welcomes(
                         readers: kept.copies.len() as u32,
                     }
                     .encode_to_vec(),
-                    local_only: false,
                     ..Default::default()
                 },
             });
@@ -162,7 +161,6 @@ pub(super) fn stage_send_group_welcomes(
                         relay_url: kept.relay_url.clone(),
                         destination: copy.destination,
                         payload: kept.notice.clone(),
-                        local_only: false,
                         ..Default::default()
                     },
                 },
@@ -254,7 +252,6 @@ pub(super) fn stage_fetch_welcome(
             relay_url: parsed.relay_url,
             destination: parsed.locator,
             payload: notice.to_vec(),
-            local_only: false,
             ..Default::default()
         },
     });

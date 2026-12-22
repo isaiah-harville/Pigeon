@@ -6,12 +6,11 @@ public struct PigeonCoreOutboundItem: Equatable, Sendable {
   public let relayURL: String
   public let destination: Data
   public let payload: Data
-  public let localOnly: Bool
   public let delivery: PigeonCoreOutboundDelivery
 
   public init(
     id: String, kind: PigeonCoreOutboundKind, relayURL: String,
-    destination: Data, payload: Data, localOnly: Bool = false,
+    destination: Data, payload: Data,
     delivery: PigeonCoreOutboundDelivery = .unspecified
   ) {
     self.id = id
@@ -19,7 +18,6 @@ public struct PigeonCoreOutboundItem: Equatable, Sendable {
     self.relayURL = relayURL
     self.destination = destination
     self.payload = payload
-    self.localOnly = localOnly
     self.delivery = delivery
   }
 }
@@ -30,7 +28,7 @@ public enum PigeonCoreOutboundDelivery: Equatable, Sendable {
   case unspecified
   /// Stored, but never a push: edits, deletes, and read receipts.
   case quiet
-  /// Never stored: typing. Only open relay connections and nearby links get it.
+  /// Never stored: typing. Only open relay connections get it.
   case live
   case unknown(Int)
 }

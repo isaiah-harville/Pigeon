@@ -244,6 +244,10 @@ fn owner_settings_and_dissolution_are_canonical_mls_epochs() {
     assert_eq!(alice.group.epoch(), 4);
     assert_eq!(alice.group.policy(), bob.group.policy());
     assert!(
+        alice.group.policy().mesh_enabled(),
+        "the setting an older version made survives later commits"
+    );
+    assert!(
         alice
             .group
             .stage_candidate(

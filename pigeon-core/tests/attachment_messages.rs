@@ -40,7 +40,6 @@ fn direct(
                         },
                     )),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             },
         )),
@@ -145,7 +144,6 @@ fn a_group_message_carries_its_attachments_to_every_member() {
         "create",
         "Photo Birds",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     );
     let group_id = created_group_id(&created);
     let (welcome, released) = deposit_welcome(&mut owner, "deposit");

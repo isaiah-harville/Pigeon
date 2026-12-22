@@ -75,7 +75,7 @@ struct AdvancedSettingsView: View {
       Text("Faraday")
     } footer: {
       Text(
-        "On allows Bluetooth, local Wi-Fi, and internet relays. "
+        "Pigeon sends and receives through internet relays. "
           + "Turn it off to stop all connectivity.")
     }
   }

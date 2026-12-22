@@ -84,7 +84,7 @@ final class SharedLinkInboxTests: XCTestCase {
   @MainActor
   func testSharedDraftPrefillsOnlyTheChosenChatAndOnlyOnce() throws {
     let identity = try IdentityManager(store: InMemoryKeyStore(seed: randomSeed()))
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: NoopTransport()))
+    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: nil)
     let chosen = Data(repeating: 1, count: 32)
     manager.pendingSharedDraft = SharedDraft(chatID: chosen, text: "hello")
 

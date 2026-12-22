@@ -18,7 +18,6 @@ fn owner_only_group() -> ClientCommand {
         vec![],
         "https://relay.example",
         TestIdentity::new(COORDINATOR).root_public(),
-        false,
     )
     .unwrap()
 }
@@ -72,7 +71,6 @@ fn snapshot_rebuilds_group_projection_without_advancing_checkpoint() {
     );
     assert_eq!(group.epoch, 1);
     assert_eq!(group.policy_revision, 0);
-    assert!(!group.mesh_enabled);
     assert!(!group.dissolved);
 }
 

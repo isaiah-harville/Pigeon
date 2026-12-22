@@ -232,7 +232,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     relay_url: stored.relay_url.clone(),
                     destination: prior.coordination_id().to_vec(),
                     payload: ciphertext.encode(),
-                    local_only: false,
                     ..Default::default()
                 },
             });
@@ -267,7 +266,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     relay_url: prior.relay_url().to_owned(),
                     destination: prior.coordination_id().to_vec(),
                     payload: control.encode(),
-                    local_only: false,
                     ..Default::default()
                 },
             });
@@ -441,7 +439,6 @@ fn policy_changed_events(
                     epoch: engine.epoch(),
                     policy_revision: event.revision,
                     name: engine.policy().name().to_owned(),
-                    mesh_enabled: engine.policy().mesh_enabled(),
                     relay_url: engine.policy().relay_url().to_owned(),
                 },
             )),

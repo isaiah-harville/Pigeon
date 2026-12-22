@@ -315,7 +315,7 @@ final class GroupRelayProtocolTests: XCTestCase {
       groupID: coordinationID, ownerIdentity: coordinationID,
       adminIdentities: [], memberIdentities: [], name: "test",
       relayURL: "https://relay.example", coordinationID: coordinationID,
-      meshEnabled: false, epoch: 1, policyRevision: 1, dissolved: false,
+      epoch: 1, policyRevision: 1, dissolved: false,
       capabilityPublicKey: coordinationID, capabilityID: coordinationID,
       coordinatorPublicKey: coordinationID, coordinatorSequence: 0)
   }

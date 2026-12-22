@@ -91,7 +91,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         relay_url: stored.relay_url.clone(),
                         destination: engine.policy().coordination_id().to_vec(),
                         payload: ciphertext.encode(),
-                        local_only: false,
                         ..Default::default()
                     },
                 });

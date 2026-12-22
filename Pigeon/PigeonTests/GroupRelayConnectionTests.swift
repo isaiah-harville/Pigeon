@@ -192,7 +192,7 @@ final class GroupRelayConnectionTests: XCTestCase {
       adminIdentities: [Data(repeating: 2, count: 32)],
       memberIdentities: [Data(repeating: 2, count: 32)],
       name: "Birds", relayURL: "wss://relay.example/group",
-      coordinationID: Data(repeating: 3, count: 32), meshEnabled: false,
+      coordinationID: Data(repeating: 3, count: 32),
       epoch: 9, policyRevision: 9, dissolved: false,
       capabilityPublicKey: Data(repeating: 4, count: 32),
       capabilityID: Data(repeating: 5, count: 32),

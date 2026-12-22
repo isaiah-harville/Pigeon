@@ -39,7 +39,7 @@ final class LiveRelayTests: XCTestCase {
     // one address, so a finished test's sessions must let theirs go.
     for session in sessions {
       session.relay?.setEnabled(false)
-      session.pairwiseRelay.disconnect()
+      session.pairwiseRelay?.disconnect()
       session.groupRelay.disconnect()
       session.groupInviteRelay.disconnect()
     }
@@ -253,17 +253,17 @@ final class LiveRelayTests: XCTestCase {
     }
     try a.changeGroupPolicy(
       .adminPromoted, in: try XCTUnwrap(a.groups.first), subjectIdentity: b.myID,
-      stringValue: "", boolValue: false)
+      stringValue: "")
     try await waitUntil("Bob sees his promotion") {
       b.groups.first?.adminIdentities.contains(b.myID) == true
     }
 
     try a.changeGroupPolicy(
       .nameChanged, in: try XCTUnwrap(a.groups.first), subjectIdentity: Data(),
-      stringValue: "Swifts", boolValue: false)
+      stringValue: "Swifts")
     try b.changeGroupPolicy(
       .adminPromoted, in: try XCTUnwrap(b.groups.first), subjectIdentity: c.myID,
-      stringValue: "", boolValue: false)
+      stringValue: "")
 
     try await waitUntil("both admins end on the commit ordered first") {
       guard let first = a.groups.first, let second = b.groups.first else { return false }
@@ -295,9 +295,9 @@ final class LiveRelayTests: XCTestCase {
     let bobRelay = try XCTUnwrap(b.relay)
     let consume = bobRelay.onMessage
     var arrivals = 0
-    bobRelay.onMessage = { message, peer in
+    bobRelay.onMessage = { packet in
       arrivals += 1
-      return consume?(message, peer) ?? .retryAfterRestart
+      return consume?(packet) ?? .retryAfterRestart
     }
 
     let bob = try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID })

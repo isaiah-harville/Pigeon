@@ -29,7 +29,7 @@ final class MessageActionsTests: XCTestCase {
     bob.deleteForMe(doomed, in: aliceOnBob)
 
     XCTAssertEqual(bob.messages(with: aliceOnBob).filter { !$0.system }.map(\.text), ["keep"])
-    bus.disconnect(bob.myID)
+    bus.disconnect(bob)
     let relaunched = try launchSession(seed: seedB, key: keyB, file: "actions-b.store", bus: bus)
     XCTAssertEqual(
       relaunched.messages(with: aliceOnBob).filter { !$0.system }.map(\.text), ["keep"])
