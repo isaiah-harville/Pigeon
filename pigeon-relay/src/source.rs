@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
 
-use axum::http::HeaderMap;
 use tokio::sync::Semaphore;
 use tokio::time::{Duration, Instant};
 
@@ -174,17 +173,6 @@ fn source_of(address: IpAddr) -> IpAddr {
     }
 }
 
-pub fn client_ip(peer: IpAddr, headers: &HeaderMap, trusted_proxy: Option<IpAddr>) -> IpAddr {
-    if trusted_proxy.map(|proxy| proxy.to_canonical()) != Some(peer.to_canonical()) {
-        return peer;
-    }
-    headers
-        .get("x-real-ip")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<IpAddr>().ok())
-        .unwrap_or(peer)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -257,16 +245,5 @@ pub(crate) mod tests {
             assert!(sources.open_socket(address).unwrap().admit_invite());
         }
         assert!(sources.entries.lock().unwrap().len() <= MAX_TRACKED);
-    }
-
-    #[test]
-    fn forwarded_address_requires_matching_trusted_proxy() {
-        let peer = ip("127.0.0.1");
-        let mut headers = HeaderMap::new();
-        headers.insert("x-real-ip", "192.0.2.9".parse().unwrap());
-        assert_eq!(client_ip(peer, &headers, None), peer);
-        assert_eq!(client_ip(peer, &headers, Some(peer)), ip("192.0.2.9"));
-        let mapped = ip("::ffff:127.0.0.1");
-        assert_eq!(client_ip(mapped, &headers, Some(peer)), ip("192.0.2.9"));
     }
 }

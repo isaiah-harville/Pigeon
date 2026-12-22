@@ -261,3 +261,16 @@ fn blob_bounds_reject_unbounded_or_unfillable_settings() {
     .unwrap();
     assert_eq!(config.blob.max_scope_bytes, 1_048_592);
 }
+
+#[test]
+fn trusted_proxies_are_addresses_or_ranges_but_never_everyone() {
+    let parse = |value: &str| {
+        RelayConfig::from_lookup(|key| (key == "PIGEON_TRUSTED_PROXY_IP").then(|| value.into()))
+    };
+    assert!(parse("10.0.0.5").is_ok());
+    assert!(parse("10.0.0.5, 10.42.0.0/24").is_ok());
+    for refused in ["0.0.0.0/0", "traefik"] {
+        let error = parse(refused).unwrap_err();
+        assert_eq!(error.variable(), "PIGEON_TRUSTED_PROXY_IP");
+    }
+}

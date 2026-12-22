@@ -75,7 +75,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
             inbound_bytes: Arc::new(Semaphore::new(config.max_inbound_bytes)),
             outbound_bytes: Arc::new(Semaphore::new(config.max_outbound_bytes)),
             sources: Sources::new(outbound_share(config.max_outbound_bytes)),
-            trusted_proxy_ip: config.trusted_proxy_ip,
+            trusted_proxies: config.trusted_proxies,
         },
     })
 }
@@ -142,6 +142,7 @@ mod tests {
 
     use super::*;
     use crate::config::RelayConfig;
+    use crate::proxy::TrustedProxies;
 
     fn test_config() -> RelayConfig {
         RelayConfig {
@@ -150,7 +151,7 @@ mod tests {
             max_inbound_bytes: MAX_GROUP_FRAME_BYTES,
             max_outbound_bytes: MAX_GROUP_FRAME_BYTES,
             mailbox_idle: Duration::from_secs(90),
-            trusted_proxy_ip: None,
+            trusted_proxies: TrustedProxies::default(),
             mailbox: mailbox::store::Config {
                 ttl_secs: 60,
                 max_queue: 8,

@@ -327,17 +327,7 @@ impl Store {
                 now.saturating_sub(self.config.ttl_secs),
             )
             .unwrap_or_else(|error| fail_stop(error));
-        let record_bytes = record
-            .entries
-            .iter()
-            .map(|entry| entry.ciphertext.len())
-            .sum::<usize>();
-        validate_record(
-            &record,
-            &self.config,
-            self.total_bytes.saturating_sub(record_bytes),
-        )
-        .unwrap_or_else(|error| fail_stop(error));
+        validate_record(&record).unwrap_or_else(|error| fail_stop(error));
         self.groups
             .insert(record.coordination_id, StoredGroup::from_record(record));
         Ok(())

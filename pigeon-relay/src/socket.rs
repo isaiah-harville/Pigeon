@@ -24,19 +24,24 @@ use hyper_util::rt::TokioIo;
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep_until, timeout, Duration, Instant};
+use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
+use tokio_tungstenite::tungstenite::protocol::frame::Frame as WireFrame;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
-use crate::source::{client_ip, Source, Sources};
+use crate::proxy::TrustedProxies;
+use crate::source::{Source, Sources};
 
 mod activity;
 mod handshake;
 mod inbound;
+mod listener;
 pub mod outbound;
 
 use activity::Activity;
 use inbound::{InboundBudget, LimitedRead};
+pub use listener::listen;
 use outbound::{Outbound, Outbox, SharedBudget};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -44,6 +49,12 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the network may take none of a waiting frame before the client
 /// counts as gone. A slow client that keeps reading never reaches it.
 const WRITE_STALL: Duration = Duration::from_secs(60);
+
+/// The largest WebSocket frame the relay sends. A longer message goes out as
+/// several. tungstenite copies each frame into a buffer it keeps for the life
+/// of the socket, so one whole group page would hold megabytes on a socket
+/// that has long since read it.
+const FRAGMENT_BYTES: usize = 64 * 1024;
 
 /// How long a closing connection may take to accept its close frame.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -83,7 +94,7 @@ pub struct SocketLimits {
     /// `outbound`).
     pub outbound_bytes: Arc<Semaphore>,
     pub sources: Sources,
-    pub trusted_proxy_ip: Option<IpAddr>,
+    pub trusted_proxies: TrustedProxies,
 }
 
 impl SocketLimits {
@@ -107,12 +118,9 @@ impl SocketLimits {
         let Ok(slot) = self.slots.clone().try_acquire_owned() else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
-        let peer_ip = client_ip(
-            connection.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |value| value.0.ip()),
-            &parts.headers,
-            self.trusted_proxy_ip,
-        );
-        let Some(source) = self.sources.open_socket(peer_ip) else {
+        let peer = connection.map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |value| value.0.ip());
+        let client_ip = self.trusted_proxies.client_ip(peer, &parts.headers);
+        let Some(source) = self.sources.open_socket(client_ip) else {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         };
         let inbound_bytes = self.inbound_bytes.clone();
@@ -239,7 +247,7 @@ async fn write(
 ) {
     while let Some((frame, _room)) = outbound.next().await {
         let written = tokio::select! {
-            result = sink.send(frame) => result.is_ok(),
+            sent = send(&mut sink, frame) => sent,
             () = outbound.closing() => false,
             () = activity.written.quiet_for(WRITE_STALL) => false,
         };
@@ -248,6 +256,24 @@ async fn write(
         }
     }
     let _ = timeout(CLOSE_TIMEOUT, sink.close()).await;
+}
+
+/// Returns whether the whole message was sent.
+async fn send(sink: &mut SplitSink<Stream, Message>, message: Message) -> bool {
+    let (kind, payload) = match message {
+        Message::Text(text) if text.len() > FRAGMENT_BYTES => (Data::Text, text.into_bytes()),
+        Message::Binary(bytes) if bytes.len() > FRAGMENT_BYTES => (Data::Binary, bytes),
+        small => return sink.send(small).await.is_ok(),
+    };
+    let last = (payload.len() - 1) / FRAGMENT_BYTES;
+    for (index, fragment) in payload.chunks(FRAGMENT_BYTES).enumerate() {
+        let kind = if index == 0 { kind } else { Data::Continue };
+        let frame = WireFrame::message(fragment.to_vec(), OpCode::Data(kind), index == last);
+        if sink.send(Message::Frame(frame)).await.is_err() {
+            return false;
+        }
+    }
+    true
 }
 
 impl Drop for Socket {

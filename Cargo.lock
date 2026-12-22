@@ -2437,6 +2437,7 @@ dependencies = [
  "hex",
  "hyper",
  "hyper-util",
+ "ipnet",
  "jsonwebtoken",
  "ml-dsa",
  "pigeon-core",

@@ -58,7 +58,7 @@ docker run -d --name pigeon-relay \
   -p 127.0.0.1:8080:8080 \
   -v pigeon-relay-state:/var/lib/pigeon-relay \
   -e PIGEON_COORDINATOR_MLDSA65_SEED_HEX='<stored 64-character hex seed>' \
-  -e PIGEON_TRUSTED_PROXY_IP='<proxy IP seen by the container>' \
+  -e PIGEON_TRUSTED_PROXY_IP='<proxy address or range seen by the container>' \
   ghcr.io/isaiah-harville/pigeon/relay:latest
 ```
 
@@ -106,7 +106,7 @@ refuses to start and names the variable.
 | `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB, and that `/blob/ws` connections hold beyond 16 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_MAX_OUTBOUND_BYTES` | `134217728` (128 MiB) | Relay-wide ceiling on group pages, Welcomes, and blobs that clients have asked for and not read yet. One client IP may hold a quarter of it. At least one group frame (6007468 bytes). |
 | `PIGEON_RELAY_MAILBOX_IDLE_SECS` | `90` | How long a connection that reads a mailbox or invite inbox may send nothing, not even a WebSocket ping, before the relay closes it. Pigeon's clients ping every 15 to 20 seconds; the app's invite readers reconnect every 60, so keep it above 60. |
-| `PIGEON_TRUSTED_PROXY_IP` | unset | IP address of the reverse proxy whose `X-Real-IP` header the relay trusts for per-IP limits. See [Operating notes](#operating-notes). |
+| `PIGEON_TRUSTED_PROXY_IP` | unset | The reverse proxies whose `X-Real-IP` header the relay trusts for per-IP limits: IP addresses and CIDR ranges, separated by commas. Ranges that cover every address are refused. See [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_TTL_SECS` | `2592000` (30 days) | How long the relay keeps an undelivered pairwise envelope. |
 | `PIGEON_RELAY_MAX_QUEUE` | `2000` | Maximum envelopes kept per pairwise mailbox. A full mailbox refuses new mail. |
 | `PIGEON_RELAY_MAX_MAILBOX_BYTES` | `67108864` (64 MiB), or the total if that is smaller | Maximum ciphertext kept per pairwise mailbox. At most `PIGEON_RELAY_MAX_TOTAL_BYTES`. |
@@ -351,12 +351,16 @@ friends works the same as a large one.
 - **Connection limits.** The relay caps all WebSockets globally. It limits each
   client IP to 32 sockets, 12 invite publishes per minute, and 60 new groups at
   once, then one every two minutes. An IPv6 client counts by its /64 network.
-  Set
-  `PIGEON_TRUSTED_PROXY_IP` to the exact TCP peer address that the relay sees
-  for your proxy. The relay trusts the `X-Real-IP` header only from that peer.
-  Without this setting, all proxied clients share one per-IP quota. Keep the
-  relay port private, and have the proxy overwrite `X-Real-IP` with the client
-  IP it observes.
+  Set `PIGEON_TRUSTED_PROXY_IP` to the TCP peer address that the relay sees for
+  your proxy. The relay trusts the `X-Real-IP` header only from there. Without
+  this setting, all proxied clients share one IP's limits: 32 sockets in all,
+  and one allowance for storage. Keep the relay port private, and have the
+  proxy overwrite `X-Real-IP` with the client IP it observes.
+  If the proxy's address changes, as a pod's does in Kubernetes, use a range,
+  such as `10.42.3.0/24`, or a list, such as `10.0.0.5,10.42.3.0/24`. Every host
+  in a range can claim any client address and so escape the per-IP limits, so
+  the range must hold only the proxy. Where it can't, as with a cluster's whole
+  pod range, let only the proxy reach the relay's port, with a NetworkPolicy.
 - **Readers per mailbox.** Two connections may read one mailbox or invite inbox
   at once. A third replaces the oldest, which the relay closes.
 - **Sizing.** The `MAX_TOTAL_BYTES` settings cap stored ciphertext. An active
@@ -386,11 +390,38 @@ friends works the same as a large one.
   from `PIGEON_RELAY_MAX_OUTBOUND_BYTES`. The relay closes a connection whose
   client takes no bytes for 60 seconds, or whose reply waits 60 seconds for
   that budget. With the defaults, unread replies hold at most 1,024 × 513 KiB +
-  128 MiB, about 641 MiB, and one client IP at most 48 MiB.
+  128 MiB, about 641 MiB, and one client IP at most 48 MiB. The kernel buffers
+  up to 256 KiB more in each direction for a connection that is not being read.
   A Welcome deposit is an ordinary authenticated group frame, so it counts
   against the same frame limit and inbound budget. The
   `PIGEON_WELCOME_DROP_*` limits cap stored drops. A full relay answers
   `capacity` and never evicts a drop to make room.
+- **Small containers.** Mail, group entries, and commits waiting for delivery
+  are held in memory as well as on disk, so the defaults need more than 2 GiB if
+  every limit is reached. In a container with 128 MiB, set:
+
+    ```yaml
+    PIGEON_RELAY_MAX_CONNECTIONS: "512"
+    PIGEON_RELAY_MAX_INBOUND_BYTES: "8388608"      # 8 MiB
+    PIGEON_RELAY_MAX_OUTBOUND_BYTES: "8388608"     # 8 MiB
+    PIGEON_RELAY_MAX_TOTAL_BYTES: "16777216"       # 16 MiB
+    PIGEON_GROUP_MAX_TOTAL_BYTES: "8388608"        # 8 MiB
+    PIGEON_COORDINATOR_MAX_TOTAL_BYTES: "8388608"  # 8 MiB
+    ```
+
+    Under a load test in a container with 128 MiB and a tenth of a CPU, relay
+    0.9.2 peaked at 98 MiB with these values: storage full, 400 open
+    connections, 64 clients that asked for data and never read it, and 16 that
+    stopped halfway through sending 5.9 MB. With the defaults, the same
+    container ran out of memory while storage filled. The values do not cover
+    every connection misbehaving at once, so give the relay more memory if you
+    can. Attachments, Welcomes, and invites stay on disk and need no change.
+
+    Lower limits never delete anything: the relay keeps what it already holds
+    and refuses new items until there is room. That also means a relay already
+    holding more than the new limits needs the memory for it. Relays before
+    0.9.2 refuse to start when a group or commit limit is below what they hold,
+    so update first, then lower the limits.
 - **Backups.** Back up `/var/lib/pigeon-relay` and the coordinator seed as one
   recovery set. Stop the relay for a filesystem copy, or use a SQLite-aware
   snapshot. A copy of only the main database files, taken while WAL files are

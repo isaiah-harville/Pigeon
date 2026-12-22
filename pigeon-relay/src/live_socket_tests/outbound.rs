@@ -144,3 +144,36 @@ async fn a_silent_mailbox_reader_is_disconnected_and_a_pinging_one_is_not() {
     assert_eq!(pinging.receive()["ciphertext"], "bmV3");
     server.abort();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_message_arrives_whole_in_small_frames() {
+    let (state, _directory) = relay();
+    let keys = keys();
+    register(&state, &keys);
+    let (address, server) = start(state).await;
+    let ciphertext = B64.encode(vec![0xa5_u8; 512 * 1024]);
+    let mut writer = Socket::connect(address);
+    writer.authenticate(0, &keys[0]);
+    writer.send(json!({"type":"append","ciphertext":ciphertext}));
+    assert_eq!(writer.receive()["type"], "appended");
+    let mut reader = Socket::connect(address);
+    reader.authenticate(1, &keys[1]);
+    reader.send(json!({"type":"fetch","after_cursor":0}));
+
+    let mut message = Vec::new();
+    let mut opcodes = Vec::new();
+    loop {
+        let (last, opcode, fragment) = reader.read_fragment();
+        assert!(fragment.len() <= 64 * 1024);
+        message.extend(fragment);
+        opcodes.push(opcode);
+        if last {
+            break;
+        }
+    }
+    assert_eq!(opcodes[0], 1);
+    assert!(opcodes.len() > 1 && opcodes[1..].iter().all(|opcode| *opcode == 0));
+    let page: serde_json::Value = serde_json::from_slice(&message).unwrap();
+    assert_eq!(page["entries"][0]["ciphertext"], ciphertext);
+    server.abort();
+}

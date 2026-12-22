@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::fmt;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -14,6 +13,7 @@ use crate::limits::{
     DEFAULT_INVITE_ENTRY_BYTES, MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES,
 };
 use crate::mailbox::store::Config as MailboxConfig;
+use crate::proxy::TrustedProxies;
 use crate::signing::SEED_BYTES;
 use crate::welcome::Config as WelcomeConfig;
 
@@ -31,6 +31,7 @@ const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
 const WITHIN_ONE_ITEM: &str = "must not exceed one MLS object plus its envelope (4.25 MiB)";
 const COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_MLDSA65_SEED_HEX";
 const ED25519_COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_SIGNING_SEED_HEX";
+const TRUSTED_PROXY_VARIABLE: &str = "PIGEON_TRUSTED_PROXY_IP";
 const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 
 #[derive(Clone)]
@@ -41,7 +42,7 @@ pub struct RelayConfig {
     pub max_outbound_bytes: usize,
     /// How long a connection that reads a mailbox may send nothing.
     pub mailbox_idle: Duration,
-    pub trusted_proxy_ip: Option<IpAddr>,
+    pub trusted_proxies: TrustedProxies,
     pub mailbox: MailboxConfig,
     pub group: GroupConfig,
     pub group_admission_difficulty: u8,
@@ -62,7 +63,7 @@ impl fmt::Debug for RelayConfig {
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
             .field("max_inbound_bytes", &self.max_inbound_bytes)
-            .field("trusted_proxy_ip", &self.trusted_proxy_ip)
+            .field("trusted_proxies", &self.trusted_proxies)
             .field("max_inbound_bytes", &self.max_inbound_bytes)
             .field("max_outbound_bytes", &self.max_outbound_bytes)
             .field("mailbox_idle", &self.mailbox_idle)
@@ -132,13 +133,11 @@ impl RelayConfig {
             "PIGEON_RELAY_MAILBOX_IDLE_SECS",
             90,
         )?);
-        let trusted_proxy_ip = lookup("PIGEON_TRUSTED_PROXY_IP")
-            .map(|value| {
-                value.parse::<IpAddr>().map_err(|_| {
-                    ConfigError::new("PIGEON_TRUSTED_PROXY_IP", "must be an IP address")
-                })
-            })
-            .transpose()?;
+        let trusted_proxies = lookup(TRUSTED_PROXY_VARIABLE)
+            .map(|list| TrustedProxies::parse(&list))
+            .transpose()
+            .map_err(|reason| ConfigError::new(TRUSTED_PROXY_VARIABLE, reason))?
+            .unwrap_or_default();
 
         let mailbox_total = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_TOTAL_BYTES", 512 * MIB)?;
         let mailbox = MailboxConfig {
@@ -392,7 +391,7 @@ impl RelayConfig {
             max_inbound_bytes,
             max_outbound_bytes,
             mailbox_idle,
-            trusted_proxy_ip,
+            trusted_proxies,
             mailbox,
             group,
             group_admission_difficulty,

@@ -106,23 +106,8 @@ impl Store {
             total_bytes: 0,
             journal,
         };
-        if records
-            .iter()
-            .filter(|record| !record.candidates.is_empty())
-            .count()
-            > store.config.max_logs
-        {
-            return Err(DurableError::Corrupt(
-                "coordinator log count exceeds configured limit",
-            ));
-        }
         for record in records {
-            validate_log(
-                &record,
-                &store.config,
-                store.total_bytes,
-                &store.signer.public_key(),
-            )?;
+            validate_log(&record, &store.signer.public_key())?;
             let candidates: VecDeque<CoordinatorCandidate> = record
                 .candidates
                 .into_iter()
@@ -355,25 +340,18 @@ impl Store {
     }
 }
 
-fn validate_log(
-    record: &LogRecord,
-    config: &Config,
-    existing_bytes: usize,
-    public_key: &PublicKey,
-) -> Result<(), DurableError> {
-    if record.next_sequence == 0 || record.candidates.len() > config.max_candidates_per_log {
+/// Checks what only damage to the database could break. A log over today's
+/// limits is intact: an operator lowered them after the relay signed it.
+fn validate_log(record: &LogRecord, public_key: &PublicKey) -> Result<(), DurableError> {
+    if record.next_sequence == 0 {
         return Err(DurableError::Corrupt("invalid coordinator log bounds"));
     }
     let mut prior_sequence = None;
     let mut prior_hash = None;
-    let mut bytes = existing_bytes;
-    let mut aggregate_per_epoch = HashMap::<u64, usize>::new();
-    let mut per_capability_epoch = HashMap::<(u64, [u8; 32]), usize>::new();
     for candidate in &record.candidates {
         if candidate.sequence == 0
             || candidate.sequence >= record.next_sequence
             || candidate.candidate.is_empty()
-            || candidate.candidate.len() > config.max_candidate_bytes
             || Sha256::digest(&candidate.candidate).as_slice() != candidate.entry_hash
         {
             return Err(DurableError::Corrupt("invalid coordinator candidate"));
@@ -394,30 +372,6 @@ fn validate_log(
         }
         prior_sequence = Some(candidate.sequence);
         prior_hash = Some(receipt.receipt_hash());
-        bytes = bytes.saturating_add(candidate.candidate.len());
-        if bytes > config.max_total_bytes {
-            return Err(DurableError::Corrupt(
-                "coordinator bytes exceed configured limit",
-            ));
-        }
-        let epoch_count = aggregate_per_epoch
-            .entry(candidate.claimed_base_epoch)
-            .or_default();
-        *epoch_count += 1;
-        let capability_count = per_capability_epoch
-            .entry((
-                candidate.claimed_base_epoch,
-                candidate.submitter_capability_id,
-            ))
-            .or_default();
-        *capability_count += 1;
-        if *epoch_count > config.max_candidates_per_epoch
-            || *capability_count > config.max_candidates_per_capability_per_epoch
-        {
-            return Err(DurableError::Corrupt(
-                "coordinator quota exceeds configured limit",
-            ));
-        }
     }
     if prior_hash.is_some_and(|hash| hash != record.receipt_head) {
         return Err(DurableError::Corrupt("coordinator receipt head mismatch"));

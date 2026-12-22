@@ -29,14 +29,9 @@ impl Store {
             total_bytes: 0,
             journal,
         };
-        if ids.len() > store.config.max_groups {
-            return Err(DurableError::Corrupt(
-                "group count exceeds configured limit",
-            ));
-        }
         for coordination_id in ids {
             let record = store.journal.load_group(&coordination_id, cutoff)?;
-            validate_record(&record, &store.config, store.total_bytes)?;
+            validate_record(&record)?;
             let group = StoredGroup::from_record(record);
             store.total_bytes += group.ciphertext_bytes();
             store.groups.insert(coordination_id, group);
@@ -50,11 +45,6 @@ impl Store {
         store.total_bytes = store
             .total_bytes
             .saturating_add(store.journal.inactive_ciphertext_bytes()?);
-        if store.total_bytes > store.config.max_total_bytes {
-            return Err(DurableError::Corrupt(
-                "group ciphertext bytes exceed configured limit",
-            ));
-        }
         store.expire_at(now);
         Ok(store)
     }

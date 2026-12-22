@@ -255,6 +255,36 @@ fn receipt_under_another_domain_or_key_is_refused() {
 }
 
 #[test]
+fn a_restart_with_lower_limits_keeps_every_signed_candidate() {
+    let directory = tempdir().unwrap();
+    let mut store = open_store(&directory, store_config(), 1);
+    for (log, candidate) in [
+        ([1; 32], b"first"),
+        ([1; 32], b"other"),
+        ([2; 32], b"third"),
+    ] {
+        store
+            .submit(log, [9; 32], 0, candidate.to_vec(), 1)
+            .unwrap();
+    }
+    drop(store);
+    let lower = Config {
+        max_logs: 1,
+        max_candidates_per_log: 1,
+        max_candidates_per_epoch: 1,
+        max_candidates_per_capability_per_epoch: 1,
+        max_candidate_bytes: 1,
+        max_log_bytes: 1,
+        max_total_bytes: 1,
+        ..store_config()
+    };
+    let mut restored = open_store(&directory, lower, 2);
+    assert_eq!(restored.fetch([1; 32], 0).len(), 2);
+    assert_eq!(restored.fetch([2; 32], 0).len(), 1);
+    assert!(restored.submit([1; 32], [9; 32], 1, vec![1], 2).is_err());
+}
+
+#[test]
 fn one_log_cannot_hold_more_than_its_byte_limit() {
     let directory = tempfile::tempdir().unwrap();
     let mut limits = store_config();
