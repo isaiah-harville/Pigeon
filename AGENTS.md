@@ -397,6 +397,10 @@ throwaway simulator that trusts a throwaway CA. It is opt-in (the test skips
 unless `PIGEON_LIVE_RELAY_URL` is set) and needs `uv`. Run it after changing
 how the app talks to relays.
 
+`scripts/app-import-fixture.sh` rewrites the app state that `pigeon-client`'s
+import tests read, from two real app sessions on a throwaway simulator. Run it
+when what the app stores changes shape. Its keys come from fixed test seeds.
+
 Useful discovery command:
 
 ```sh
