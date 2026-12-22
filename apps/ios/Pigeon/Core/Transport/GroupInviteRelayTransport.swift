@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 /// Core owns the private inbox keys, ciphertext, and durable outbound queue.

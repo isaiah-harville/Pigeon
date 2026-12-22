@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		C0FFEE0000000000000000C3 /* PigeonFFI in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000C2 /* PigeonFFI */; };
+		C0FFEE0000000000000000D3 /* PigeonClientSDK in Frameworks */ = {isa = PBXBuildFile; productRef = C0FFEE0000000000000000D2 /* PigeonClientSDK */; };
 		D1150000000000000000001D /* PigeonFFI in Frameworks */ = {isa = PBXBuildFile; productRef = D1150000000000000000001C /* PigeonFFI */; };
+		D1150000000000000000002D /* PigeonClientSDK in Frameworks */ = {isa = PBXBuildFile; productRef = D1150000000000000000002C /* PigeonClientSDK */; };
 		E5B00000000000000000000C /* PigeonNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E5B000000000000000000001 /* PigeonNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A4E0000000000000000000C /* PigeonShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A4E00000000000000000001 /* PigeonShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -136,6 +138,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C0FFEE0000000000000000C3 /* PigeonFFI in Frameworks */,
+				C0FFEE0000000000000000D3 /* PigeonClientSDK in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -144,6 +147,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D1150000000000000000001D /* PigeonFFI in Frameworks */,
+				D1150000000000000000002D /* PigeonClientSDK in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -212,6 +216,7 @@
 			name = Pigeon;
 			packageProductDependencies = (
 				C0FFEE0000000000000000C2 /* PigeonFFI */,
+				C0FFEE0000000000000000D2 /* PigeonClientSDK */,
 			);
 			productName = Pigeon;
 			productReference = BFCCC6E52FE0108F000F4D70 /* Pigeon.app */;
@@ -236,6 +241,7 @@
 			name = PigeonTests;
 			packageProductDependencies = (
 				D1150000000000000000001C /* PigeonFFI */,
+				D1150000000000000000002C /* PigeonClientSDK */,
 			);
 			productName = PigeonTests;
 			productReference = D11500000000000000000001 /* PigeonTests.xctest */;
@@ -319,6 +325,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C0FFEE0000000000000000C1 /* XCLocalSwiftPackageReference "PigeonFFI" */,
+				C0FFEE0000000000000000D1 /* XCLocalSwiftPackageReference "../../sdks/swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = BFCCC6E62FE0108F000F4D70 /* Products */;
@@ -572,7 +579,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -628,7 +635,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -714,7 +721,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -746,7 +753,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.NotificationService";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -778,7 +785,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -810,7 +817,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 2.5.4;
+				MARKETING_VERSION = 2.5.5;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.isaiah-harville.Pigeon.ShareExtension";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -879,6 +886,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = PigeonFFI;
 		};
+		C0FFEE0000000000000000D1 /* XCLocalSwiftPackageReference "../../sdks/swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../sdks/swift;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -886,9 +897,17 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = PigeonFFI;
 		};
+		C0FFEE0000000000000000D2 /* PigeonClientSDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PigeonClientSDK;
+		};
 		D1150000000000000000001C /* PigeonFFI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PigeonFFI;
+		};
+		D1150000000000000000002C /* PigeonClientSDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PigeonClientSDK;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

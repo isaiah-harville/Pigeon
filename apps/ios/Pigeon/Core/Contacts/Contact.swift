@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 enum ContactRequestState: String, Codable {
@@ -43,6 +44,7 @@ struct Contact: Identifiable, Equatable {
 
   /// Where the core addresses chat envelopes for this contact.
   var mailboxAddress: Data {
-    rootIdentity.flatMap { try? PigeonFFI.mailboxAddress(publicKey: $0) } ?? card.mailboxAddress
+    rootIdentity.flatMap { try? PigeonClientSDK.mailboxAddress(publicKey: $0) }
+      ?? card.mailboxAddress
   }
 }

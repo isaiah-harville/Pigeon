@@ -1,9 +1,13 @@
 import CryptoKit
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 import XCTest
 
 @testable import Pigeon
+
+/// The SDK has a `Contact` too.
+typealias Contact = Pigeon.Contact
 
 /// A relay that every session in a test shares. It holds a mailbox's packets
 /// until the session that owns it connects.

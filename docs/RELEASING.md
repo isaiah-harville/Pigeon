@@ -32,7 +32,7 @@ the code, packaging, or deployment files of one of these components without
 bumping its version:
 
 - the iOS app, including its extensions, `apps/ios/Shared`, `apps/ios/PigeonFFI`,
-  and the parts of `pigeon-ffi` it links (all but `crates/pigeon-ffi/src/sdk`)
+  and the parts of `pigeon-ffi` it calls (all but `crates/pigeon-ffi/src/sdk`)
 - the website
 - `pigeon-core`, including its wire schemas in `crates/pigeon-core/proto/`
 - `pigeon-mesh`
@@ -118,8 +118,8 @@ and live delivery only where the relay chose 6 or 10. Its relay TLS offers only
 
 The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
 maintainer starts it. It runs the end-to-end suite, builds the SDK with
-`crates/pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
-live relay. `--sdk` builds with the workspace's `sdk` Cargo profile, which
+`crates/pigeon-ffi/build-xcframework.sh`, and runs the Swift SDK suite against a
+live relay. The script builds with the workspace's `sdk` Cargo profile, which
 optimizes for size, so the zip holds the size-tuned libraries.
 `scripts/measure-sdk-size.sh` measures how much the SDK adds to an app. Then
 `scripts/package-sdk.sh` writes these files to `target/sdk-dist/`:
@@ -140,7 +140,7 @@ a release, and it never replaces an asset that is already there.
 To package locally on a Mac, run:
 
 ```sh
-bash crates/pigeon-ffi/build-xcframework.sh --sdk
+bash crates/pigeon-ffi/build-xcframework.sh
 scripts/package-sdk.sh
 ```
 

@@ -18,5 +18,4 @@ check() {
     )
 }
 
-check apps/ios/PigeonFFI PigeonFFI PigeonFFIBindings
 check sdks/swift PigeonClientSDK PigeonClientSDKBindings

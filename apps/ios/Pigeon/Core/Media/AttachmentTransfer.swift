@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 nonisolated enum AttachmentTransferError: Error, Equatable {

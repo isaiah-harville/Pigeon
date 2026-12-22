@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The repository check: Rust formatting, lints, tests, file length, and the
 # classical-crypto bans (Swift CryptoKit and cargo-deny).
-# With --all (macOS only), also rebuilds both FFI XCFrameworks (the app's and
-# the messaging SDK's), runs their Swift tests, compiles the iOS app for a
+# With --all (macOS only), also rebuilds the XCFramework the app and the
+# messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
 # generic device, and builds, lints, and tests the Python package.
 #
 # Usage: scripts/check.sh [--all]
@@ -51,7 +51,6 @@ step cargo deny check advisories bans licenses sources
 if [[ "$all" == true ]]; then
   step bash crates/pigeon-ffi/build-xcframework.sh
   step swift test --package-path apps/ios/PigeonFFI
-  step bash crates/pigeon-ffi/build-xcframework.sh --sdk
   step swift test --package-path sdks/swift
   step xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO

@@ -26,7 +26,7 @@ tls_port=${PIGEON_LIVE_TLS_PORT:-28443}
 second_relay_port=$((relay_port + 1))
 second_tls_port=$((tls_port + 1))
 
-if [[ ! -d apps/ios/PigeonFFI/PigeonFFIBindings.xcframework ]]; then
+if [[ ! -d sdks/swift/PigeonClientSDKBindings.xcframework ]]; then
   echo "error: the XCFramework is missing. Run bash crates/pigeon-ffi/build-xcframework.sh first." >&2
   exit 2
 fi

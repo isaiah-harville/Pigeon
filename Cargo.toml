@@ -38,7 +38,7 @@ all = { level = "warn", priority = -1 }
 strip = true
 
 [profile.sdk]
-# PigeonClientSDK (`build-xcframework.sh --sdk`). scripts/measure-sdk-size.sh
+# PigeonClientSDK (`build-xcframework.sh`). scripts/measure-sdk-size.sh
 # measures what it adds to a linked app. No LTO: under fat LTO, ML-DSA key
 # setup overflows the stack of a Swift concurrency thread.
 inherits = "release"
@@ -51,4 +51,22 @@ opt-level = "z"
 opt-level = 3
 
 [profile.sdk.package.blake2]
+opt-level = 3
+
+# The app runs the core on its main thread. With these at "z", creating a
+# thirteen-member group took two to three times the CPU time it takes with
+# `release`. pigeon-core also holds the OpenMLS generics it instantiates.
+[profile.sdk.package.pigeon-core]
+opt-level = 3
+
+[profile.sdk.package.openmls_rust_crypto]
+opt-level = 3
+
+[profile.sdk.package.ml-dsa]
+opt-level = 3
+
+[profile.sdk.package.module-lattice]
+opt-level = 3
+
+[profile.sdk.package.keccak]
 opt-level = 3

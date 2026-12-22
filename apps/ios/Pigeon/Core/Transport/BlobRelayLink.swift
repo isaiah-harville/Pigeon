@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 /// One short-lived `/blob/ws` socket. Storing a blob needs no session, and a

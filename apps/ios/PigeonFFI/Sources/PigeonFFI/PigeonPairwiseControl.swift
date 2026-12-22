@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 
 /// A contact's encoded version 4 card. Until the chat exists, the core sends a
 /// KeyPackage to the card's mailbox and queues what is sent to the contact. An

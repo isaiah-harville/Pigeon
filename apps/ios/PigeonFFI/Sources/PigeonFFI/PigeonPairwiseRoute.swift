@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 
 extension PigeonCoreOutboundItem {
   /// Each routable 1:1 item in `items`, in order, with the relays

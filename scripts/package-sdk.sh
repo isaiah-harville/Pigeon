@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packages the Swift messaging SDK for distribution, from the XCFramework that
-# `crates/pigeon-ffi/build-xcframework.sh --sdk` built with the size-tuned `sdk`
+# `crates/pigeon-ffi/build-xcframework.sh` built with the size-tuned `sdk`
 # Cargo profile. Writes to target/sdk-dist/:
 #
 #   PigeonClientSDKBindings.xcframework.zip         the release asset
@@ -28,11 +28,11 @@ package=sdks/swift
 framework="$package/PigeonClientSDKBindings.xcframework"
 generated="$package/Sources/PigeonClientSDK/Generated"
 if [[ ! -d "$framework" || ! -d "$generated" ]]; then
-  echo "error: $framework or $generated is missing. Run \`bash crates/pigeon-ffi/build-xcframework.sh --sdk\` first." >&2
+  echo "error: $framework or $generated is missing. Run \`bash crates/pigeon-ffi/build-xcframework.sh\` first." >&2
   exit 1
 fi
 (cd "$package" && shasum -a 256 -c --quiet PigeonClientSDKBindings.sha256) || {
-  echo "error: the built SDK does not match $package/PigeonClientSDKBindings.sha256. Rebuild it with \`bash crates/pigeon-ffi/build-xcframework.sh --sdk\` from this commit." >&2
+  echo "error: the built SDK does not match $package/PigeonClientSDKBindings.sha256. Rebuild it with \`bash crates/pigeon-ffi/build-xcframework.sh\` from this commit." >&2
   exit 1
 }
 

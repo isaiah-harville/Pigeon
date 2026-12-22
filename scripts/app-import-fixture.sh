@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 fixture="$(pwd)/crates/pigeon-client/src/client/tests/app_state.json"
 
-if [[ ! -d apps/ios/PigeonFFI/PigeonFFIBindings.xcframework ]]; then
+if [[ ! -d sdks/swift/PigeonClientSDKBindings.xcframework ]]; then
   echo "error: the XCFramework is missing. Run bash crates/pigeon-ffi/build-xcframework.sh first." >&2
   exit 2
 fi

@@ -1,4 +1,5 @@
 import CryptoKit
+import PigeonClientSDK
 import PigeonFFI
 import XCTest
 

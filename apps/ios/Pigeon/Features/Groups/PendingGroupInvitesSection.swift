@@ -1,3 +1,4 @@
+import PigeonClientSDK
 import PigeonFFI
 import SwiftUI
 

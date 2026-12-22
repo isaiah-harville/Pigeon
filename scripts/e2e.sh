@@ -64,7 +64,7 @@ if [[ "$sdk" == swift ]]; then
     echo "error: --swift runs swift test against an XCFramework and needs macOS with Xcode." >&2
     exit 2
   fi
-  bash crates/pigeon-ffi/build-xcframework.sh --sdk
+  bash crates/pigeon-ffi/build-xcframework.sh
   start_world
   echo "==> swift test --package-path sdks/swift against $relay_url"
   PIGEON_SDK_RELAY_URL="$relay_url" PIGEON_SDK_RELAY_CA="$relay_ca" \

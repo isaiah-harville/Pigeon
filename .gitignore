@@ -31,7 +31,6 @@ rustc-ice-*.txt
 ## version-controlled — run that script (CI does too) before building the app or
 ## the PigeonFFI package. Hand-written Swift in apps/ios/PigeonFFI/Sources/PigeonFFI/
 ## IS tracked.
-apps/ios/PigeonFFI/PigeonFFIBindings.xcframework/
 apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/
 sdks/swift/PigeonClientSDKBindings.xcframework/
 sdks/swift/Sources/PigeonClientSDK/Generated/

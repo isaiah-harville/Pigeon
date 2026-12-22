@@ -16,7 +16,7 @@ Pigeon repository. You need Xcode 26, `rustup`, and `protoc` with
 `protoc-gen-swift` (`brew install protobuf swift-protobuf`).
 
 ```sh
-bash crates/pigeon-ffi/build-xcframework.sh --sdk
+bash crates/pigeon-ffi/build-xcframework.sh
 ```
 
 The script builds `sdks/swift/PigeonClientSDKBindings.xcframework`

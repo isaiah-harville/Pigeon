@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import SwiftProtobuf
 
 /// An attachment pointer as it rides in a message. The core validated it

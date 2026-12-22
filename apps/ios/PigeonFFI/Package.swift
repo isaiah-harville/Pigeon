@@ -11,14 +11,14 @@ let package = Package(
     .library(name: "PigeonFFI", targets: ["PigeonFFI"])
   ],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.38.0")
+    .package(name: "PigeonClientSDK", path: "../../../sdks/swift"),
+    .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.38.0"),
   ],
   targets: [
-    .binaryTarget(name: "PigeonFFIBindings", path: "PigeonFFIBindings.xcframework"),
     .target(
       name: "PigeonFFI",
       dependencies: [
-        "PigeonFFIBindings",
+        .product(name: "PigeonClientSDK", package: "PigeonClientSDK"),
         .product(name: "SwiftProtobuf", package: "swift-protobuf"),
       ],
       swiftSettings: [

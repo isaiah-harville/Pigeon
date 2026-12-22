@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 /// Blob protocol 1 on a relay's `/blob/ws`: text frames are JSON, and a

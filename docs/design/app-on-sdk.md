@@ -112,8 +112,7 @@ Steps 1 to 4 are done.
 4. `feat(sdk)`: connections and transfers: typed relay state, probe, reconnect,
    push unregister, progress, cancel, and the state export for a phone move.
 5. `build(app)`: link the SDK's XCFramework only. It exports the old `FfiClient`
-   too, so the old engine still runs. Two XCFrameworks built from the same crate
-   probably cannot be linked together; that is not tested.
+   too, so the old engine still runs. Done in app 2.5.5.
 6. `refactor(app)`: history. Reducers take an event type the app owns, members are
    named by member id, and the silent-sender code goes.
 7. `refactor(app)`: the switch. On the first unlock, with no relay open:

@@ -84,7 +84,7 @@ runs them.
 │ Relays   blind mailboxes and group relays        │
 │          Move opaque ciphertext only.            │
 ├──────────────────────────────────────────────────┤
-│ pigeon-core (Rust, via the PigeonFFI XCFramework)│
+│ pigeon-core (Rust, via the SDK XCFramework)      │
 │   MLS suite 0x0051 (OpenMLS) for 1:1 and group   │
 │   chats · root binding in every leaf             │
 ├──────────────────────────────────────────────────┤

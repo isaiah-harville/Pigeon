@@ -38,9 +38,9 @@ prost.workspace = true
 core-foundation = { version = "0.10", features = ["mac_os_10_8_features"], optional = true }
 
 [features]
-# The embeddable messaging SDK: bindings for pigeon-client, built as a second
-# XCFramework (`build-xcframework.sh --sdk`). The app's product leaves it off,
-# so the app links no tokio, rustls, or relay code through this crate.
+# The messaging SDK: bindings for pigeon-client. The XCFramework
+# (`build-xcframework.sh`) and the Python wheel turn it on. Without it, the crate
+# has no tokio, rustls, or relay code.
 sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex", "dep:zeroize", "dep:core-foundation"]
 bindgen = ["uniffi/cli"]
 
