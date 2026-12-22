@@ -169,6 +169,7 @@ impl Session {
             },
             ClientMsg::RegisterPush { token } => Some(register_push(
                 &self.state.push,
+                &self.source,
                 self.authenticated.as_ref().map(|s| s.mailbox.as_str()),
                 self.authenticated.as_ref().is_some_and(|s| s.invite),
                 token,

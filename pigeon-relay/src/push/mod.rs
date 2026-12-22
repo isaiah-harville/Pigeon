@@ -11,40 +11,34 @@
 //! The push is content-free: a fixed visible alert with no sender, content, or
 //! count. The gateway still learns that a device token's mailbox received mail at
 //! a given time, which is more metadata than the blind relay alone holds.
-//! Device tokens live in memory only and are never journaled; clients
-//! re-register after each authenticated subscribe.
+//! Device tokens are kept in memory and in one owner-only database, so alerts
+//! keep working after a restart, and only while the relay has a gateway (see
+//! `registrations`). They are never logged. Clients re-register after each
+//! authenticated subscribe, which renews them.
 //!
 //! A token is bound to a mailbox or group capability only after the connection
 //! has proven it holds that key, so push adds no new trust path.
 
-use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde::Serialize;
 
-use crate::config::{ApnsAlert, ApnsConfig, ApnsKey};
+use crate::config::{ApnsAlert, ApnsConfig, ApnsKey, PushConfig};
+use crate::durable::{DurableError, PushJournal};
+use crate::source::Source;
 
+mod registrations;
 mod window;
 
+use registrations::Registrations;
 use window::{Due, Windows};
 
 /// APNs tokens are 64 hex chars or somewhat longer. This cap sits well above
 /// any real token while bounding memory against junk registrations.
 const MAX_TOKEN_LEN: usize = 200;
-
-/// Device tokens kept per mailbox. One user may legitimately run Pigeon on a
-/// handful of devices; past that, the oldest registration for that mailbox is
-/// dropped. Without a cap, a mailbox's key holder could register unbounded
-/// tokens — and since keys are free to generate, so is the abuse.
-const MAX_TOKENS_PER_MAILBOX: usize = 8;
-
-/// Mailboxes tracked in the push registry at once. Registration past this is
-/// refused rather than evicting someone else's wake-ups; tokens are re-sent by
-/// clients after every authenticated subscribe, so a refused registration heals
-/// on the next reconnect once there is room.
-const MAX_PUSH_MAILBOXES: usize = 50_000;
 
 /// The entire push payload: a fixed, visible alert that carries no sender,
 /// content, or count — just a generic prompt to open the app. A *visible* alert
@@ -106,17 +100,23 @@ pub fn classify_apns_status(status: u16) -> PushOutcome {
     }
 }
 
+/// A relay without a gateway has neither registrations nor windows.
 pub struct PushRegistry {
-    tokens: Mutex<HashMap<String, Vec<String>>>,
-    windows: Windows,
-    gateway: Option<Gateway>,
+    active: Option<Active>,
     #[cfg(test)]
     notified: Mutex<Vec<String>>,
 }
 
+struct Active {
+    gateway: Gateway,
+    registrations: Mutex<Registrations>,
+    windows: Windows,
+}
+
 enum Gateway {
     Apns(Box<ApnsGateway>),
-    /// Keeps the token and time of every push instead of sending it.
+    /// Keeps the token and time of every push instead of sending it, and
+    /// reports `tests::DEAD_TOKEN` as no longer active.
     #[cfg(test)]
     Recorder(Mutex<Vec<(tokio::time::Instant, String)>>),
 }
@@ -129,30 +129,55 @@ impl Gateway {
             Self::Recorder(pushes) => {
                 let push = (tokio::time::Instant::now(), token.to_owned());
                 pushes.lock().unwrap().push(push);
-                PushOutcome::Delivered
+                if token == tests::DEAD_TOKEN {
+                    PushOutcome::Unregister
+                } else {
+                    PushOutcome::Delivered
+                }
             }
         }
     }
 }
 
 impl PushRegistry {
-    pub fn new(gateway: Option<ApnsGateway>, min_interval: Duration) -> Self {
-        let gateway = gateway.map(|gateway| Gateway::Apns(Box::new(gateway)));
-        Self::with_gateway(gateway, min_interval)
-    }
-
-    fn with_gateway(gateway: Option<Gateway>, min_interval: Duration) -> Self {
+    pub fn disabled() -> Self {
         Self {
-            tokens: Mutex::new(HashMap::new()),
-            windows: Windows::new(min_interval),
-            gateway,
+            active: None,
             #[cfg(test)]
             notified: Mutex::default(),
         }
     }
 
+    pub fn open(
+        gateway: ApnsGateway,
+        config: &PushConfig,
+        dir: &Path,
+        now: u64,
+    ) -> Result<Self, DurableError> {
+        Self::with_gateway(Gateway::Apns(Box::new(gateway)), config, dir, now)
+    }
+
+    fn with_gateway(
+        gateway: Gateway,
+        config: &PushConfig,
+        dir: &Path,
+        now: u64,
+    ) -> Result<Self, DurableError> {
+        let journal = PushJournal::open(dir)?;
+        let registrations = Registrations::open(journal, config.token_ttl_days, now)?;
+        Ok(Self {
+            active: Some(Active {
+                gateway,
+                registrations: Mutex::new(registrations),
+                windows: Windows::new(config.min_interval),
+            }),
+            #[cfg(test)]
+            notified: Mutex::default(),
+        })
+    }
+
     pub fn enabled(&self) -> bool {
-        self.gateway.is_some()
+        self.active.is_some()
     }
 
     /// Every mailbox or group scope a deposit asked to wake, gateway or not.
@@ -162,32 +187,38 @@ impl PushRegistry {
     }
 
     /// The caller must already have verified that the connection owns
-    /// `mailbox`. Returns false only when the registry is full; a mailbox at its
-    /// token cap evicts its oldest token instead.
-    pub fn register(&self, mailbox: &str, token: String) -> bool {
-        let mut map = self.tokens.lock().unwrap();
-        if !map.contains_key(mailbox) && map.len() >= MAX_PUSH_MAILBOXES {
-            return false;
-        }
-        let tokens = map.entry(mailbox.to_string()).or_default();
-        if tokens.iter().any(|t| t == &token) {
-            return true;
-        }
-        tokens.push(token);
-        while tokens.len() > MAX_TOKENS_PER_MAILBOX {
-            tokens.remove(0);
-        }
-        true
+    /// `mailbox`. Returns false only when there is no room for another
+    /// mailbox; one at its token cap drops the token renewed longest ago.
+    pub fn register(&self, source: &Source, mailbox: &str, token: String, now: u64) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            let mut registrations = active.registrations.lock().unwrap();
+            registrations.register(source, mailbox, token, now)
+        })
     }
 
     pub fn unregister(&self, mailbox: &str, token: &str) {
-        let mut map = self.tokens.lock().unwrap();
-        let Some(tokens) = map.get_mut(mailbox) else {
-            return;
-        };
-        tokens.retain(|t| t != token);
-        if tokens.is_empty() {
-            map.remove(mailbox);
+        if let Some(active) = &self.active {
+            active.unregister(mailbox, token);
+        }
+    }
+
+    pub fn expire(&self, now: u64) {
+        if let Some(active) = &self.active {
+            for mailbox in active.registrations.lock().unwrap().expire(now) {
+                active.windows.forget(&mailbox);
+            }
+        }
+    }
+}
+
+impl Active {
+    fn unregister(&self, mailbox: &str, token: &str) {
+        if self
+            .registrations
+            .lock()
+            .unwrap()
+            .unregister(mailbox, token)
+        {
             // Otherwise windows accumulate for every mailbox that ever
             // registered.
             self.windows.forget(mailbox);
@@ -195,12 +226,15 @@ impl PushRegistry {
     }
 
     fn tokens_for(&self, mailbox: &str) -> Vec<String> {
-        self.tokens
-            .lock()
-            .unwrap()
-            .get(mailbox)
-            .cloned()
-            .unwrap_or_default()
+        self.registrations.lock().unwrap().tokens(mailbox)
+    }
+
+    async fn push_all(&self, mailbox: &str) {
+        for token in self.tokens_for(mailbox) {
+            if self.gateway.send(&token).await == PushOutcome::Unregister {
+                self.unregister(mailbox, &token);
+            }
+        }
     }
 }
 
@@ -213,44 +247,34 @@ pub fn notify_deposit(
 ) {
     #[cfg(test)]
     registry.notified.lock().unwrap().push(mailbox.clone());
-    if !registry.enabled() || registry.tokens_for(&mailbox).is_empty() {
+    let Some(active) = &registry.active else {
+        return;
+    };
+    if active.tokens_for(&mailbox).is_empty() {
         return;
     }
-    let due = registry
+    let due = active
         .windows
         .deposit(&mailbox, tokio::time::Instant::now());
     if due == Due::AlreadyPending {
         return;
     }
+    let registry = registry.clone();
     tokio::spawn(async move {
+        let Some(active) = &registry.active else {
+            return;
+        };
         if let Due::AtEndOf(opened) = due {
-            tokio::time::sleep_until(registry.windows.end_of(opened)).await;
-            let push = registry.windows.end_pending(&mailbox, opened)
+            tokio::time::sleep_until(active.windows.end_of(opened)).await;
+            let push = active.windows.end_pending(&mailbox, opened)
                 && has_mail()
-                && registry
-                    .windows
-                    .reopen(&mailbox, tokio::time::Instant::now());
+                && active.windows.reopen(&mailbox, tokio::time::Instant::now());
             if !push {
                 return;
             }
         }
-        push_all(&registry, &mailbox).await;
+        active.push_all(&mailbox).await;
     });
-}
-
-async fn push_all(registry: &PushRegistry, mailbox: &str) {
-    let Some(gateway) = &registry.gateway else {
-        return;
-    };
-    let mut dead = Vec::new();
-    for token in registry.tokens_for(mailbox) {
-        if gateway.send(&token).await == PushOutcome::Unregister {
-            dead.push(token);
-        }
-    }
-    for token in dead {
-        registry.unregister(mailbox, &token);
-    }
 }
 
 /// APNs provider-token claims. Apple reads the rest from the JWT header `kid`

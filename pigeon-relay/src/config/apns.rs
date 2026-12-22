@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::Serialize;
 
-use super::ConfigError;
+use super::{at_most, parse_u64, ConfigError};
 
 /// The longest alert title or body an operator may set, in characters.
 const MAX_ALERT_CHARS: usize = 120;
@@ -43,6 +44,32 @@ impl Default for ApnsAlert {
 pub enum ApnsKey {
     Pem(String),
     Path(PathBuf),
+}
+
+/// How a relay with a gateway pushes.
+#[derive(Clone, Debug)]
+pub struct PushConfig {
+    pub min_interval: Duration,
+    /// Days a registration is kept without being renewed.
+    pub token_ttl_days: u64,
+}
+
+pub(super) fn push_config(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<PushConfig, ConfigError> {
+    const TTL_VARIABLE: &str = "PIGEON_APNS_TOKEN_TTL_DAYS";
+    let min_interval = parse_u64(lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?;
+    let token_ttl_days = parse_u64(lookup, TTL_VARIABLE, 90)?;
+    at_most(
+        TTL_VARIABLE,
+        token_ttl_days,
+        365,
+        "must be at most one year",
+    )?;
+    Ok(PushConfig {
+        min_interval: Duration::from_secs(min_interval),
+        token_ttl_days,
+    })
 }
 
 /// A partial configuration logs the names of the missing variables. Key

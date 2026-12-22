@@ -29,6 +29,7 @@ pub enum Budget {
     WelcomeBytes,
     BlobBytes,
     InviteBytes,
+    PushMailboxes,
 }
 
 /// What one request would take from a budget.

@@ -274,3 +274,19 @@ fn trusted_proxies_are_addresses_or_ranges_but_never_everyone() {
         assert_eq!(error.variable(), "PIGEON_TRUSTED_PROXY_IP");
     }
 }
+
+#[test]
+fn push_registrations_are_kept_90_days_and_at_most_a_year() {
+    let days = |value: Option<&str>| {
+        RelayConfig::from_lookup(|key| {
+            value
+                .filter(|_| key == "PIGEON_APNS_TOKEN_TTL_DAYS")
+                .map(Into::into)
+        })
+        .map(|config| config.push.token_ttl_days)
+    };
+    assert_eq!(days(None).unwrap(), 90);
+    assert_eq!(days(Some("365")).unwrap(), 365);
+    let error = days(Some("366")).unwrap_err();
+    assert_eq!(error.variable(), "PIGEON_APNS_TOKEN_TTL_DAYS");
+}

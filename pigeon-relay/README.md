@@ -104,9 +104,16 @@ relay refuses `register_push` and never pushes. With one, it sends a
 content-free wake-up alert for each ordinary deposit, at most once every
 `PIGEON_APNS_MIN_INTERVAL_SECS` for each mailbox or group reader. Deposits
 inside that interval get one push when it ends, unless the mailbox is empty by
-then. A `quiet` or `live` publish never pushes. The gateway keeps device tokens in
-memory only, and the push payload carries no sender, content, or count. The
+then. A `quiet` or `live` publish never pushes. The push payload carries no sender, content, or count. The
 alert text is the same for every push.
+
+The gateway keeps each registration on disk, so alerts keep working after a
+restart: the mailbox address, the device token, and the day it was last
+registered. Whoever gets the relay's disk can link a push token to a mailbox,
+but reads no message. A registration is deleted when the client unregisters it,
+when APNs reports the token dead, or after `PIGEON_APNS_TOKEN_TTL_DAYS` (90)
+without renewal. A relay without a push gateway keeps none
+([ADR 0019](../docs/adr/0019-the-relay-keeps-push-registrations-on-disk.md)).
 [SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
 exposes.
 

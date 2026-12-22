@@ -64,7 +64,7 @@ fn bounded_state(
         _directory: Some(directory),
         mailbox,
         source: source(),
-        push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
+        push: Arc::new(PushRegistry::disabled()),
     }
 }
 
@@ -177,6 +177,6 @@ fn durable_state(dir: &std::path::Path, max_queue: usize, now: u64) -> TestState
         _directory: None,
         mailbox,
         source: source(),
-        push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
+        push: Arc::new(PushRegistry::disabled()),
     }
 }

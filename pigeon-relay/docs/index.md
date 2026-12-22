@@ -49,7 +49,8 @@ this metadata until a TTL or cursor reclamation removes it.
 
 The pairwise journal holds each envelope's mailbox address, relay-assigned ID,
 timestamp, and opaque ciphertext until the envelope is acknowledged or expires.
-APNs device tokens stay in memory only.
+A relay with a push gateway keeps device tokens on disk, for
+90 days without renewal.
 
 ## Backups
 
