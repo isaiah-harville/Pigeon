@@ -12,7 +12,7 @@ Run these from the repository root:
 ```sh
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 swiftlint lint --strict
-git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
+sh scripts/check-swift-format.sh
 ```
 
 ## App-specific expectations

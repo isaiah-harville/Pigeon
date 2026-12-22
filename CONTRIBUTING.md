@@ -33,6 +33,7 @@ scripts/check.sh --all
 - two ignored `pigeon-core` group-size tests
 - the 500-line file-length check
 - `scripts/check-swift-classical-crypto.sh`
+- `scripts/check-swift-format.sh`, with the swift-format in Xcode
 - `cargo deny check advisories bans licenses sources`
 
 The ban list in `deny.toml` stops a workspace crate from depending directly on
@@ -69,7 +70,7 @@ Docs and Swift style have their own commands:
 uv run --group docs zensical build --strict
 uv run python .github/scripts/check-docs-nav.py
 swiftlint lint --strict
-git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
+sh scripts/check-swift-format.sh
 ```
 
 ## Security expectations
