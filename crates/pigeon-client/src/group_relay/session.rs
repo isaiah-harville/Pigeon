@@ -162,13 +162,7 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
     {
         Step::Nothing => Ok(()),
         Step::Signal(ciphertext) => {
-            let coordination_id = connection.target.coordination_id;
-            shared
-                .client
-                .lock()
-                .unwrap()
-                .apply_group_signal(&coordination_id, ciphertext);
-            shared.core_changed();
+            apply_signals(connection, shared, vec![ciphertext]);
             Ok(())
         }
         Step::Apply(entries) => {
@@ -188,6 +182,8 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
                 }
             }
             connection.applied(last);
+            let held = connection.take_held_signals();
+            apply_signals(connection, shared, held);
             if last.is_some() {
                 shared.core_changed();
             }
@@ -218,6 +214,18 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
             }
             Ok(())
         }
+    }
+}
+
+fn apply_signals(connection: &Connection, shared: &Shared, signals: Vec<Vec<u8>>) {
+    let coordination_id = connection.target.coordination_id;
+    for ciphertext in signals {
+        shared
+            .client
+            .lock()
+            .unwrap()
+            .apply_group_signal(&coordination_id, ciphertext);
+        shared.core_changed();
     }
 }
 

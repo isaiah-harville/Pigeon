@@ -187,7 +187,7 @@ the vault or the host's key store, and the core checkpoint store), `card.rs` (co
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, contact changes that survive a crash between core and directory in
 `contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
-`group_sends.rs`, message ids the host is never told in `quiet.rs`, and invite links in `invite.rs`),
+`group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `tasks.rs` (background tasks that stop

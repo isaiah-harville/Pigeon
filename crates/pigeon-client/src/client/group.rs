@@ -284,7 +284,7 @@ impl Client {
     }
 
     /// A core group event as a host event. This device's own texts and
-    /// reactions, and delivery progress, are settled without one.
+    /// reactions are settled without one.
     pub(super) fn read_group_event(&self, body: proto::app_event::Body) -> Reading {
         match group_event(body, &self.public_identity()) {
             Some(body) => Reading::of(body),
@@ -330,6 +330,14 @@ pub(super) fn group_event(
                 } else {
                     format!("reacted {}", card::sanitize_message(&reaction.reaction))
                 },
+            }
+        }
+        Body::GroupDeliveryChanged(delivery) if delivery.delivered_count > 0 => {
+            EventBody::GroupDelivered {
+                group_id: hex::encode(&delivery.group_id),
+                message_id: delivery.message_id,
+                delivered: delivery.delivered_count,
+                intended: delivery.intended_count,
             }
         }
         Body::GroupPolicyChanged(changed) => EventBody::GroupChanged {

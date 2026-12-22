@@ -11,39 +11,9 @@
 
 use std::collections::{HashSet, VecDeque};
 
+pub use super::operation::Operation;
 use super::plan::{Effect, EffectAction, Target};
 use super::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame, PROTOCOL_VERSION};
-
-/// One request to the relay.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Operation {
-    Effect(Effect),
-    /// Entries after the relay's cursor for this capability.
-    FetchMessages,
-    /// Moves the relay's cursor past entries the core has durably applied.
-    Advance(u64),
-    /// Coordinator candidates after this sequence.
-    FetchCoordinator(u64),
-}
-
-impl Operation {
-    /// The request's frame on a protocol 10 (`quiet_and_live`) or 9 session.
-    /// A coordinator fetch the core asked for reads after
-    /// `coordinator_sequence`, the group's sequence when it is sent.
-    pub fn frame(&self, coordinator_sequence: u64, quiet_and_live: bool) -> ClientFrame {
-        match self {
-            Self::Effect(effect) => effect.action.frame(coordinator_sequence, quiet_and_live),
-            // The relay reads from the later of this and its stored cursor.
-            Self::FetchMessages => ClientFrame::Fetch { after_cursor: 0 },
-            Self::Advance(sequence) => ClientFrame::Advance {
-                sequence: *sequence,
-            },
-            Self::FetchCoordinator(sequence) => ClientFrame::CoordinatorFetch {
-                after_sequence: *sequence,
-            },
-        }
-    }
-}
 
 /// What the session does with a frame after the connection read it.
 #[derive(Debug, PartialEq)]
@@ -109,6 +79,10 @@ pub enum Access {
     CatchUp,
 }
 
+/// More signals than this wait only when something is wrong. The oldest go
+/// first.
+const MAX_HELD_SIGNALS: usize = 8;
+
 #[derive(Debug)]
 pub struct Connection {
     pub target: Target,
@@ -121,6 +95,10 @@ pub struct Connection {
     /// The last page was empty and no `wake` has come since.
     read_backlog: bool,
     needs_coordinator_fetch: bool,
+    /// This session has read its whole backlog at least once.
+    was_current: bool,
+    /// Signals that came between a `wake` and the entries it announced.
+    held_signals: VecDeque<Vec<u8>>,
     authorization: Authorization,
     quiet_and_live: bool,
     /// Live items to acknowledge to the core unsent.
@@ -141,6 +119,8 @@ impl Connection {
             needs_message_fetch: false,
             read_backlog: false,
             needs_coordinator_fetch: false,
+            was_current: false,
+            held_signals: VecDeque::new(),
             authorization: Authorization {
                 required: confirms_authorization,
                 confirmed: false,
@@ -259,6 +239,8 @@ impl Connection {
         self.access = access;
         self.fetched_after_connect = false;
         self.read_backlog = false;
+        self.was_current = false;
+        self.held_signals.clear();
     }
 
     pub fn catching_up(&self) -> bool {
@@ -357,8 +339,17 @@ impl Connection {
                 }
             },
             // A signal comes after everything in the log. Applied before the
-            // backlog, it would age out the keys of the messages it skips.
+            // backlog, it would age out the keys of the messages it skips. So
+            // it waits for entries that just arrived, but not for the backlog
+            // of a new session, which can take too long for it to matter.
             ServerFrame::Signal { ciphertext } if self.read_backlog => Ok(Step::Signal(ciphertext)),
+            ServerFrame::Signal { ciphertext } if self.was_current => {
+                if self.held_signals.len() == MAX_HELD_SIGNALS {
+                    self.held_signals.pop_front();
+                }
+                self.held_signals.push_back(ciphertext);
+                Ok(Step::Nothing)
+            }
             ServerFrame::Signal { .. } => Ok(Step::Nothing),
             ServerFrame::Ok => match self.awaiting.take() {
                 Some(Operation::Effect(
@@ -448,6 +439,17 @@ impl Connection {
             self.queue.push_front(Operation::Advance(sequence));
         } else {
             self.read_backlog = !self.needs_message_fetch;
+            self.was_current |= self.read_backlog;
+        }
+    }
+
+    /// The signals to apply after [`Connection::applied`]: those that waited
+    /// for the backlog, once it is read.
+    pub fn take_held_signals(&mut self) -> Vec<Vec<u8>> {
+        if self.read_backlog {
+            std::mem::take(&mut self.held_signals).into()
+        } else {
+            Vec::new()
         }
     }
 
@@ -468,18 +470,7 @@ impl Connection {
     fn unexpected(&self, frame: &str) -> Unexpected {
         let awaiting = match &self.awaiting {
             None => "nothing",
-            Some(Operation::FetchMessages) => "a fetch",
-            Some(Operation::Advance(_)) => "an advance",
-            Some(Operation::FetchCoordinator(_)) => "a coordinator fetch",
-            Some(Operation::Effect(effect)) => match effect.action {
-                EffectAction::Append { .. } if effect.is_live() => "a signal",
-                EffectAction::Append { .. } => "an append",
-                EffectAction::Register(_) => "a registration",
-                EffectAction::Control(_) => "a capability change",
-                EffectAction::Submit { .. } => "a coordinator submission",
-                EffectAction::FetchCoordinator => "a coordinator fetch",
-                EffectAction::DepositWelcome { .. } => "a Welcome deposit",
-            },
+            Some(operation) => operation.name(),
         };
         Unexpected(format!(
             "group relay sent {frame} while this client awaited {awaiting}"

@@ -28,6 +28,7 @@
 mod admission;
 mod connection;
 mod coordinator;
+mod operation;
 pub(crate) mod plan;
 mod session;
 #[cfg(test)]
@@ -37,6 +38,7 @@ pub mod wire;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rustls::ClientConfig;
 use tokio::sync::{mpsc, Notify};
@@ -129,14 +131,31 @@ impl GroupRelays {
         let relays = self.clone();
         self.shared.tasks.spawn(async move {
             loop {
+                let wait = relays.send_receipts();
                 relays.reconcile();
-                let _ = timeout(OUTBOX_SWEEP, relays.shared.changed.notified()).await;
+                let _ = timeout(wait, relays.shared.changed.notified()).await;
             }
         });
     }
 
     pub(crate) fn kick(&self) {
         self.shared.changed.notify_one();
+    }
+
+    /// Queues the group receipts that are due, and returns how long the loop
+    /// may wait for the next ones.
+    fn send_receipts(&self) -> Duration {
+        let mut client = self.shared.client.lock().unwrap();
+        match client.send_due_group_receipts(Instant::now()) {
+            Err(error) if !error.needs_keys() => self
+                .shared
+                .status(format!("group delivery receipts wait: {error}")),
+            _ => {}
+        }
+        client.next_group_receipts().map_or(OUTBOX_SWEEP, |due| {
+            due.saturating_duration_since(Instant::now())
+                .min(OUTBOX_SWEEP)
+        })
     }
 
     fn reconcile(&self) {

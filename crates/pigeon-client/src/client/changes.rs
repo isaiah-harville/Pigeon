@@ -12,7 +12,7 @@ use pigeon_core::{wire_proto as proto, MemberId, MAX_GROUP_APPLICATION_BYTES};
 use super::events::Reading;
 use super::group::member_hex;
 use super::send::{message_body, message_id as chosen_id, retry_key};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
+use super::{new_uuid, now_ms, Client, ClientError, Contact, Relationship};
 use crate::card;
 use crate::change::MAX_READ_RECEIPT_IDS;
 use crate::event::{ContactRef, EventBody};
@@ -163,7 +163,8 @@ impl Client {
     /// sender's hex member id (the `from` of its `GroupMessage` event) and
     /// its message id, in receipts of at most [`MAX_READ_RECEIPT_IDS`].
     /// Messages from a blocked member are left out, so blocking someone stops
-    /// telling them when this user opened the group.
+    /// telling them when this user opened the group. So are those from someone
+    /// no longer in the group, who could not read the receipt.
     pub fn mark_group_read(
         &mut self,
         group_id: &str,
@@ -173,18 +174,17 @@ impl Client {
         let read = messages
             .iter()
             .filter(|(sender, _)| !self.is_blocked(sender))
-            .map(|(sender, message_id)| {
+            .filter_map(|(sender, message_id)| {
                 let identity = state
                     .member_identities
                     .iter()
-                    .find(|identity| member_hex(identity).as_deref() == Some(sender))
-                    .ok_or_else(|| GroupError::UnknownMember(sender.clone()))?;
-                Ok(proto::GroupReadMessage {
+                    .find(|identity| member_hex(identity).as_deref() == Some(sender))?;
+                Some(proto::GroupReadMessage {
                     original_sender_identity: identity.clone(),
                     message_id: message_id.clone(),
                 })
             })
-            .collect::<Result<Vec<_>, ClientError>>()?;
+            .collect::<Vec<_>>();
         for batch in read.chunks(MAX_READ_RECEIPT_IDS) {
             self.send_group_change(proto::client_command::Body::SendGroupReadReceipts(
                 proto::SendGroupReadReceipts {

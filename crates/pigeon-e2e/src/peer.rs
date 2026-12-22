@@ -367,11 +367,12 @@ impl Peer {
     fn drain(&mut self) {
         loop {
             let next = self.client().next_event().expect("next event");
-            let Some(event) = next else { break };
+            let Some(event) = next else { return };
             if self.record(&event) {
                 self.unclaimed.push_back(event.body.clone());
             }
             self.client().ack(&event.id).expect("acknowledge the event");
+            self.kick();
         }
     }
 

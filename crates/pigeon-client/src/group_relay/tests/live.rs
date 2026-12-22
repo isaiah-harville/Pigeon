@@ -11,7 +11,7 @@ use proto::OutboundDelivery as Delivery;
 
 use super::super::connection::{Access, Connection, Operation, Step};
 use super::super::plan::{plan, View};
-use super::super::wire::{ClientFrame, ServerFrame};
+use super::super::wire::{ClientFrame, Entry, ServerFrame};
 use super::*;
 
 fn item(id: &str, delivery: Delivery) -> Effect {
@@ -153,8 +153,53 @@ fn an_inbound_signal_is_handed_over_only_once_the_backlog_is_read() {
     ));
     assert_eq!(connection.on_frame(signal()), Ok(Step::Signal(vec![4, 2])));
 
-    assert_eq!(connection.on_frame(ServerFrame::Wake), Ok(Step::Nothing));
-    assert_eq!(connection.on_frame(signal()), Ok(Step::Nothing));
+    assert!(
+        connection.take_held_signals().is_empty(),
+        "a signal during a new session's backlog is dropped"
+    );
+}
+
+#[test]
+fn a_signal_that_overtakes_new_entries_waits_for_them() {
+    let mut connection = session(10, Vec::new());
+    let entries = |entries| ServerFrame::Entries { entries };
+    connection.next();
+    connection.on_frame(entries(Vec::new())).unwrap();
+    connection.applied(None);
+    connection.next();
+    connection
+        .on_frame(ServerFrame::CoordinatorCandidates {
+            candidates: Vec::new(),
+        })
+        .unwrap();
+
+    connection.on_frame(ServerFrame::Wake).unwrap();
+    let typing = ServerFrame::Signal {
+        ciphertext: vec![4, 2],
+    };
+    assert_eq!(connection.on_frame(typing), Ok(Step::Nothing));
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
+    let entry = Entry {
+        sequence: 1,
+        ciphertext: vec![7],
+        timestamp: 0,
+    };
+    assert!(matches!(
+        connection.on_frame(entries(vec![entry])),
+        Ok(Step::Apply(_))
+    ));
+    connection.applied(Some(1));
+    assert!(
+        connection.take_held_signals().is_empty(),
+        "there may be more"
+    );
+
+    assert_eq!(connection.next(), Some(Operation::Advance(1)));
+    connection.on_frame(ServerFrame::Ok).unwrap();
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
+    connection.on_frame(entries(Vec::new())).unwrap();
+    connection.applied(None);
+    assert_eq!(connection.take_held_signals(), [vec![4, 2]]);
 }
 
 #[test]

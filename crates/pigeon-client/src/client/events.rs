@@ -97,16 +97,18 @@ impl Client {
                 return Ok(());
             }
         }
-        let pending = self
-            .snapshot()?
+        let snapshot = self.snapshot()?;
+        let pending = snapshot
             .pending_events
             .into_iter()
             .find(|event| event.event_id == id);
         let Some(event) = pending else {
             return Ok(());
         };
-        let reading = self.read(event)?;
-        self.settle(id, reading.receipt)
+        let reading = self.read(event.clone())?;
+        self.settle(id, reading.receipt)?;
+        self.schedule_group_receipt(&event, &snapshot.groups);
+        Ok(())
     }
 
     /// Marks an outbound item as stored by its relay. It stays pending in the

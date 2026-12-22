@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-cli"
-version = "0.4.6"
+version = "0.4.7"
 edition = "2021"
 rust-version.workspace = true
 description = "Terminal Pigeon client: end-to-end-encrypted direct messaging over federated zero-knowledge relays."
@@ -13,7 +13,7 @@ name = "pigeon"
 path = "src/main.rs"
 
 [dependencies]
-pigeon-client = { version = "=0.11.0", path = "../pigeon-client" }
+pigeon-client = { version = "=0.12.0", path = "../pigeon-client" }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync", "time", "signal"] }
 zeroize.workspace = true
 serde.workspace = true

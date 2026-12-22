@@ -46,15 +46,15 @@ with `sdk/`.
 
 | Behavior | App | SDK today | A1 |
 | --- | --- | --- | --- |
-| Batched delivery receipts | `SM+GroupAcknowledgements.swift:9` | Never flushed on a timer, so others' counts stall | Add first. It affects SDK and terminal peers now |
-| Delivery counts | `Core/Session/GroupEventReducer.swift:82` | Dropped (`client/group.rs:352`) | Add an event |
+| Batched delivery receipts | `SM+GroupAcknowledgements.swift:9` | Never flushed on a timer, so others' counts stall | Done in 0.12.0, on the app's schedule, and only for messages the host acknowledged |
+| Delivery counts | `Core/Session/GroupEventReducer.swift:82` | Dropped (`client/group.rs:352`) | Done in 0.12.0: `GroupDelivered`. A message starts as sending, and `Sent` says the relay has it, as in a 1:1 chat |
 | Reply target | `SM+GroupMessaging.swift:48` | Always empty (`client/group.rs:178`) | Add both ways |
 | Reaction target, and sending one | `SM+GroupReactions.swift:9` | Sent from Rust only; target dropped (`client/group.rs:323`) | Add the call and a typed event |
 | Move a group to another relay | `SM+GroupRecovery.swift:50` | Received only (`client/group.rs:373`) | Add to the SDK |
 | Recover a group on another relay | `SM+GroupRecovery.swift:15` | No call | Add to the SDK |
 | "Relay full" and "Registering" | `SM+GroupRelayCapacity.swift:5` | A status line (`group_relay/session.rs:338`) | Add a typed state per group |
-| Expire invites and joins | `SM+GroupInvites.swift:65` | Never refreshed (`client/invite.rs:284`) | Add at open and start |
-| Read receipts for a former member's message | `SM+ReadReceipts.swift:53` | One fails the whole batch (`client/changes.rs:176`) | Fix in the SDK |
+| Expire invites and joins | `SM+GroupInvites.swift:65` | Never refreshed (`client/invite.rs:284`) | Done in 0.12.0, at open and while connected |
+| Read receipts for a former member's message | `SM+ReadReceipts.swift:53` | One fails the whole batch (`client/changes.rs:176`) | Done in 0.12.0: left out, because a former member cannot read it |
 | Members named by root key in history | `Core/Session/GroupConversation.swift:55` | Member ids | Migrate the app's history |
 
 ### Relays, push, and the connection
@@ -100,10 +100,10 @@ import keeps relays that only hold attachments.
 
 Only one step changes which engine runs. Each PR leaves the app shippable.
 
-1. `fix(client)`: flush group receipts on a timer, refresh invites, and skip former
-   members in read receipts.
+1. `fix(client)`: flush group receipts on a timer and report delivery counts, refresh
+   invites, and skip former members in read receipts.
 2. `feat(sdk)`: typed message content: replies, timestamps, previews, reactions,
-   delivery counts, screenshot notices, ephemeral chats, and recommendations. It
+   screenshot notices, ephemeral chats, and recommendations. It
    replaces the `Activity` text lines.
 3. `feat(sdk)`: contacts and groups: remove, rename yourself, block by member id,
    request from a contact, contact flags, resend, preferred relay, group relay

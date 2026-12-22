@@ -147,6 +147,7 @@ pub fn print_event(body: &EventBody, history: &History) {
         | EventBody::GroupTyping { .. }
         | EventBody::GroupCreated { .. }
         | EventBody::GroupMessage { .. }
+        | EventBody::GroupDelivered { .. }
         | EventBody::GroupActivity { .. }
         | EventBody::GroupChanged { .. }
         | EventBody::GroupInviteeNotAdded { .. }

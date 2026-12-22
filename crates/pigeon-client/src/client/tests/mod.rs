@@ -15,6 +15,7 @@ mod attachments;
 mod changes;
 mod contact_steps;
 pub(crate) mod coordinator;
+mod group_receipts;
 mod groups;
 mod host_keys;
 mod import;
