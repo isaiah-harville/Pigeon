@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Privacy Policy for Pigeon, an encrypted messaging app."
+      content="Privacy Policy for Pigeon, an offline-capable encrypted messaging app."
     />
     <meta name="theme-color" content="#07111f" />
     <title>Privacy Policy | Pigeon</title>
@@ -42,18 +42,19 @@
       <main class="policy" aria-labelledby="policy-title">
         <p class="eyebrow">Privacy Policy</p>
         <h1 id="policy-title">Pigeon Privacy Policy</h1>
-        <p class="updated">Effective date: December 22, 2026</p>
+        <p class="updated">Effective date: December 5, 2026</p>
 
         <section>
           <h2>Overview</h2>
           <p>
-            Pigeon is an encrypted messaging app. It is designed
+            Pigeon is an offline-capable encrypted messaging app. It is designed
             to minimize data collection: no advertising, no tracking SDKs, no
             analytics pipeline, and no required account with Pigeon.
           </p>
           <p>
             This policy explains what information Pigeon stores locally, what
-            may be visible to relay servers, and what we do not collect.
+            may be visible to nearby devices or relay servers, and what
+            we do not collect.
           </p>
         </section>
 
@@ -88,9 +89,9 @@
         <section>
           <h2>Messages And Encryption</h2>
           <p>
-            Pigeon messages are end-to-end encrypted between devices. Relays
-            move encrypted data and are not supposed to receive plaintext message
-            content.
+            Pigeon messages are end-to-end encrypted between devices. Transport
+            layers, including Bluetooth peers and optional relays, move encrypted
+            data and are not supposed to receive plaintext message content.
           </p>
           <p>
             Recipients can read messages you send to them. Anyone with access to
@@ -100,24 +101,24 @@
         </section>
 
         <section>
-          <h2>Moving To A New Phone</h2>
+          <h2>Bluetooth And Local Discovery</h2>
           <p>
-            Pigeon uses the local network only while you move your identity to a
-            new phone. The two phones then find each other directly, and what
-            they exchange is encrypted. Someone nearby may be able to detect
-            that a move is taking place, but not read it. Pigeon does not
-            deliver messages over Bluetooth or the local network.
+            Pigeon uses Bluetooth and the local Wi-Fi network to discover and
+            communicate with nearby devices. Nearby observers may be able to
+            detect this radio and network activity and related metadata, such as
+            the fact that a device is using Pigeon nearby. Local transport
+            metadata is not the same as message plaintext.
           </p>
         </section>
 
         <section>
           <h2>Relays</h2>
           <p>
-            Pigeon delivers every message through relay servers. The official
-            Pigeon relay is turned on by default, and you can add other relays.
-            You can turn any relay off in settings, or turn off all
-            connectivity. With every relay off, contacts cannot deliver messages
-            to you.
+            Pigeon uses relay servers for delivery when devices are not in local
+            range. The official Pigeon relay is turned on by default, and you
+            can add other relays. You can turn any relay off in settings, or
+            turn off all connectivity. With every relay off, Pigeon operates
+            without Pigeon relay infrastructure.
           </p>
           <p>
             A relay may receive mailbox public keys, encrypted ciphertext,
@@ -223,7 +224,8 @@
           <h2>Your Choices</h2>
           <ul>
             <li>
-              You can turn off the official relay and use relays you choose.
+              You can turn off relays to use only local Bluetooth and Wi-Fi
+              transport.
             </li>
             <li>You can turn off push wake-ups.</li>
             <li>You can turn off link previews.</li>
