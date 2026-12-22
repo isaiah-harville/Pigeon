@@ -151,6 +151,7 @@ fn an_expired_or_revoked_link_is_refused_by_name_and_its_inbox_is_not_read() {
     std::thread::sleep(std::time::Duration::from_millis(3_100));
     assert_eq!(invite_error(joiner.join(&brief.link)), InviteError::Expired);
     assert!(admin.invite_work().unwrap().inboxes.is_empty());
+    assert!(admin.invites().unwrap().is_empty(), "it is no longer live");
 
     let revoked = admin
         .create_invite(&group_id, InviteMode::Private, now_ms() + DAY_MS)
@@ -179,6 +180,37 @@ fn an_expired_or_revoked_link_is_refused_by_name_and_its_inbox_is_not_read() {
         InviteError::UnknownInvite
     );
     assert_eq!(progress_of(&joiner, &revoked.link), InviteProgress::Pending);
+}
+
+#[test]
+fn a_link_that_expired_while_the_client_was_closed_has_ended_when_it_opens() {
+    let (a_dir, j_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut admin = client(a_dir.path(), "Admin", "wss://a.relay.example/ws");
+    let mut joiner = client(j_dir.path(), "Joiner", "wss://j.relay.example/ws");
+    let mut coordinator = Coordinator {
+        key: SigningKeypair::from_seed(&[0x61; 32]),
+        coordination_id: [0; 32],
+        sequence: 0,
+        head: [0; 32],
+    };
+    let group_id = solo_group(&mut admin, &mut coordinator);
+    let brief = admin
+        .create_invite(&group_id, InviteMode::Private, now_ms() + 2_000)
+        .unwrap();
+    joiner.join(&brief.link).unwrap();
+    drop((admin, joiner));
+    std::thread::sleep(std::time::Duration::from_millis(2_100));
+
+    assert!(reopen(a_dir.path()).invites().unwrap().is_empty());
+    let mut joiner = reopen(j_dir.path());
+    assert_eq!(progress_of(&joiner, &brief.link), InviteProgress::Expired);
+    let work = joiner.invite_work().unwrap();
+    assert!(work.inboxes.is_empty() && work.publishes.is_empty());
+    assert_eq!(
+        progress_of(&joiner, &brief.link),
+        InviteProgress::Expired,
+        "the host can still show how it ended"
+    );
 }
 
 #[test]

@@ -152,7 +152,7 @@ fn typing_travels_live_and_needs_an_accepted_contact() {
 }
 
 #[test]
-fn a_group_read_receipt_leaves_out_messages_from_a_blocked_member() {
+fn a_group_read_receipt_leaves_out_messages_from_a_blocked_or_former_member() {
     let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
     let (mut alice, mut bob, mut carol) = super::coordinator::trio(&dirs);
     let key = pigeon_core::SigningKeypair::from_seed(&[0x61; 32]);
@@ -176,8 +176,12 @@ fn a_group_read_receipt_leaves_out_messages_from_a_blocked_member() {
         .unwrap();
     assert_eq!(group_items(&alice), before, "nothing tells Bob he was read");
 
+    let former = (hex::encode([9; 48]), hex::encode([3; 16]));
     alice
-        .mark_group_read(&group_id, &[(bob_id, from_bob), (carol_id, from_carol)])
+        .mark_group_read(
+            &group_id,
+            &[(bob_id, from_bob), former, (carol_id, from_carol)],
+        )
         .unwrap();
     assert_eq!(group_items(&alice), before + 1, "Carol's message is read");
 }

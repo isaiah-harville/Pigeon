@@ -73,6 +73,13 @@ pub enum EventBody {
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
+    /// `delivered` of the `intended` other members have your message.
+    GroupDelivered {
+        group_id: String,
+        message_id: String,
+        delivered: u32,
+        intended: u32,
+    },
     GroupMessageEdited {
         group_id: String,
         from: String,
@@ -207,6 +214,17 @@ impl From<event::EventBody> for EventBody {
             B::Typing { from, typing } => Self::Typing {
                 from: from.into(),
                 typing,
+            },
+            B::GroupDelivered {
+                group_id,
+                message_id,
+                delivered,
+                intended,
+            } => Self::GroupDelivered {
+                group_id,
+                message_id,
+                delivered,
+                intended,
             },
             B::GroupMessageEdited {
                 group_id,

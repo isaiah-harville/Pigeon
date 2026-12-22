@@ -64,6 +64,7 @@ string. Use it only for deduplication and `ack`.
 | `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one. Acknowledge it like any event, but never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
 | `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
+| `GroupDelivered { group_id, message_id, delivered, intended }` | `.groupDelivered` | `delivered` of the `intended` other members have your group text `message_id`. Each event counts everyone so far, so keep the newest. Members send these receipts in batches, at least 2 seconds after they record a message and later in a large group. |
 | `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
 | `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
 | `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
@@ -149,7 +150,8 @@ messages. Send them with `edit_text` and `delete_for_everyone`, which return
 the edit's or the deletion's id, or with `edit_group_text` and
 `delete_group_message_for_everyone`. Send read receipts with `mark_read`,
 which takes message ids, or `mark_group_read`, which takes each message's
-sender and id and leaves out messages from a blocked member, and typing with `set_typing` and `set_group_typing`. Typing is
+sender and id and leaves out messages from a blocked member or someone no
+longer in the group, and typing with `set_typing` and `set_group_typing`. Typing is
 sent only on a relay connection open at that moment, and only to a relay that
 speaks the newer protocols. Otherwise it is dropped. None of these events
 owes a delivery receipt, and none should raise a notification.

@@ -257,7 +257,8 @@ impl Client {
     }
 
     /// This device's requests to join by link, oldest first. A finished one
-    /// stays listed until the next [`Client::join`].
+    /// stays listed until the next [`Client::join`], or until another request
+    /// or an invite of this device's expires.
     pub fn joins(&self) -> Result<Vec<InviteJoin>, ClientError> {
         let mut joins = Vec::new();
         for state in self.snapshot()?.group_invite_joins {
@@ -274,24 +275,18 @@ impl Client {
     }
 
     /// The inboxes to read and the envelopes to publish, from the snapshot.
-    /// An inbox whose link has expired is not read.
-    pub(crate) fn invite_work(&self) -> Result<Work, ClientError> {
+    /// Whatever expired is dropped first, so its inbox is not read.
+    pub(crate) fn invite_work(&mut self) -> Result<Work, ClientError> {
+        self.expire_invites()?;
         let snapshot = self.snapshot()?;
-        let now = now_ms();
         let mut inboxes = Vec::new();
         for state in &snapshot.group_invites {
             let ticket = GroupInviteTicket::decode(&state.ticket)?;
-            if now < ticket.expires_at_ms() {
-                inboxes.extend(Inbox::new(ticket.relay_url(), ticket.inbox_address()));
-            }
+            inboxes.extend(Inbox::new(ticket.relay_url(), ticket.inbox_address()));
         }
         for state in &snapshot.group_invite_joins {
-            let ticket = GroupInviteTicket::decode(&state.ticket)?;
-            let waiting = matches!(
-                progress(state.progress),
-                Some(InviteProgress::Pending | InviteProgress::Approved)
-            );
-            if waiting && now < ticket.expires_at_ms() {
+            if is_waiting(state) {
+                let ticket = GroupInviteTicket::decode(&state.ticket)?;
                 if let Ok(key) = SigningPublicKey::from_bytes(&state.reply_address) {
                     inboxes.extend(Inbox::new(ticket.relay_url(), key));
                 }
@@ -310,6 +305,28 @@ impl Client {
             })
             .collect();
         Ok(Work { inboxes, publishes })
+    }
+
+    /// Drops this device's expired invites, and ends its requests to join
+    /// whose link expired. Asked of the core only when there is one, because
+    /// asking also drops the finished requests a host may still be showing.
+    pub(super) fn expire_invites(&mut self) -> Result<(), ClientError> {
+        let snapshot = self.snapshot()?;
+        let now = now_ms();
+        let invites = snapshot.group_invites.iter().map(|state| &state.ticket);
+        let waiting = snapshot.group_invite_joins.iter();
+        let waiting = waiting.filter(|state| is_waiting(state));
+        for ticket in invites.chain(waiting.map(|state| &state.ticket)) {
+            if GroupInviteTicket::decode(ticket)?.expires_at_ms() <= now {
+                return self.execute_proto(
+                    format!("refresh-group-invites:{}", new_uuid()),
+                    proto::client_command::Body::RefreshGroupInvites(proto::RefreshGroupInvites {
+                        now_ms: now,
+                    }),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// Signs an invite or reply inbox's relay challenge inside the core.
@@ -401,6 +418,13 @@ pub(crate) fn parse_link(text: &str) -> Result<GroupInviteTicket, InviteError> {
         return Err(InviteError::InvalidLink);
     }
     GroupInviteTicket::decode(&bytes).map_err(|_| InviteError::InvalidLink)
+}
+
+fn is_waiting(join: &proto::GroupInviteJoinState) -> bool {
+    matches!(
+        progress(join.progress),
+        Some(InviteProgress::Pending | InviteProgress::Approved)
+    )
 }
 
 fn progress(value: i32) -> Option<InviteProgress> {

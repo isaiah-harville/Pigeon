@@ -104,6 +104,14 @@ pub enum EventBody {
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
+    /// `delivered` of the `intended` other members have received this device's
+    /// text `message_id`. Each event counts everyone so far.
+    GroupDelivered {
+        group_id: String,
+        message_id: String,
+        delivered: u32,
+        intended: u32,
+    },
     /// Another member edited their group message `message_id`. `from` is
     /// the member MLS authenticated; a host checks it as for
     /// [`EventBody::MessageEdited`].

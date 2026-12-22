@@ -66,10 +66,13 @@ final class LiveRelayTests: XCTestCase {
       if case .groupCreated(let id, _, _) = body { return id == group }
       return false
     }
-    _ = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
+    let welcome = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
     try await bob.expect("Ada's group text") { body in
       guard case .groupMessage(let id, let from, _, let text, _, _) = body else { return false }
       return id == group && from == adaId && text == "welcome, Bob"
+    }
+    try await ada.expect("Bob's group receipt") { body in
+      body == .groupDelivered(groupId: group, messageId: welcome, delivered: 1, intended: 1)
     }
 
     let invite = try ada.client.createInvite(

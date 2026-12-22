@@ -18,6 +18,7 @@ mod events;
 mod group;
 mod group_members;
 mod group_reaction;
+mod group_receipts;
 mod group_relay;
 mod group_sends;
 pub mod import;
@@ -34,9 +35,9 @@ mod send;
 pub(crate) mod tests;
 mod trust;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pigeon_core::{
     wire_proto as proto, ClientCommand, MemberId, PigeonClient, Signature, SigningPublicKey,
@@ -72,6 +73,8 @@ pub struct Client {
     acked: HashSet<String>,
     /// Whether an envelope was left on its relay because a key was unreadable.
     refused_for_keys: bool,
+    /// When each group's queued delivery receipts are sent, by group id.
+    receipts_due: BTreeMap<Vec<u8>, Instant>,
 }
 
 impl Client {
@@ -151,6 +154,7 @@ impl Client {
         client.reconcile_contacts()?;
         client.note_relays()?;
         client.note_group_sends()?;
+        client.expire_invites()?;
         client.keys_available()?;
         Ok(client)
     }
@@ -161,7 +165,7 @@ impl Client {
         directory: Directory,
     ) -> Result<Self, ClientError> {
         let core = PigeonClient::new(SealedCheckpointStore::new(vault.clone()), identity.clone())?;
-        Ok(Self {
+        let mut client = Self {
             vault,
             identity,
             core,
@@ -169,7 +173,10 @@ impl Client {
             stored: Vec::new(),
             acked: HashSet::new(),
             refused_for_keys: false,
-        })
+            receipts_due: BTreeMap::new(),
+        };
+        client.schedule_kept_group_receipts()?;
+        Ok(client)
     }
 
     // MARK: - Identity and contacts
