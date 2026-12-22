@@ -57,6 +57,16 @@
 - A contact who reuses a message id no longer brings back an event you already handled, which sent the host into a loop. The core remembers at least the last 512 message ids for this, and answers a real resend with a new delivery receipt. Once an id ages out, its event comes back with the same event id. `pigeon-core` 0.5.0.
 - 1:1 envelopes that do not decode are deleted from the relay instead of tried again on every reconnect. `pigeon-core` 0.5.0.
 - The core no longer keeps a KeyPackage for every group join request it answers. It keeps the newest 4 for each group and 128 in all. `pigeon-core` 0.5.0.
+- Delivery, contacts, and vaults in `pigeon-client` 0.7.0, `PigeonClientSDK` 0.7.0, `pigeonwire` 0.7.0, and `pigeon-cli` 0.4.4:
+  - A message the client could not store, for example because the disk was full, is asked for again after a short delay. Before, it waited for the next reconnect, and a relay you had left could be dropped with the message still on it.
+  - Messages a suspended iOS app spooled are applied in the order they arrived, also when several arrived in the same millisecond or the clock stepped back.
+  - An unreachable relay no longer builds up copies of each unsent message.
+  - Accepting someone again after blocking or declining them works. So does adding someone whose own request reached you first, from an account directory, a link, or a scanned card. Before, the contact looked accepted but every message to them failed.
+  - A crash while adding, accepting, declining, blocking, or unblocking someone is finished when the client opens again.
+  - Attachments are fetched only from your own relays and your groups' relays, current ones and ones left in the last 60 days. A contact could name any server in an attachment and learn your IP address when you opened it. Anything else fails with the new `AttachmentError::UnknownRelay`.
+  - Attachments work in a group whose relay is an `https://` URL.
+  - If the program stops while it creates an identity, creating again works. A finished identity is still never replaced.
+  - The terminal client saves history before it acknowledges a message, also when an earlier save failed.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)

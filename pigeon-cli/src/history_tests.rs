@@ -131,3 +131,58 @@ fn history_sealed_under_the_legacy_label_is_read() {
     let reopened = History::open(history.vault.clone()).unwrap();
     assert_eq!(reopened.of(&ada().member_id)[0].text, "old");
 }
+
+/// Carries every pending frame from one client to the other.
+fn carry(from: &Mutex<Client>, to: &Mutex<Client>) {
+    use base64::Engine as _;
+    let deposits = from.lock().unwrap().pending_deposits().unwrap();
+    for deposit in deposits {
+        let frame = base64::engine::general_purpose::STANDARD
+            .decode(&deposit.frame)
+            .unwrap();
+        to.lock().unwrap().receive(&frame);
+        from.lock().unwrap().deposit_confirmed(&deposit.item_id);
+    }
+}
+
+#[test]
+fn a_message_whose_history_write_failed_is_recorded_before_it_is_acknowledged() {
+    let dirs = [(); 4].map(|_| tempfile::tempdir().unwrap());
+    let user = |dir: &tempfile::TempDir, name: &str| {
+        let vault = Vault::create(dir.path(), "pw", crate::test_support::CHEAP).unwrap();
+        let relay = format!("wss://{name}.relay.example/ws");
+        Mutex::new(Client::create(Arc::new(vault), name, vec![relay]).unwrap())
+    };
+    let (alice, bob) = (user(&dirs[0], "Alice"), user(&dirs[1], "Bob"));
+    let card =
+        |of: &Mutex<Client>| pigeon_client::card::qr_payload(&of.lock().unwrap().card().unwrap());
+    let (alice_card, bob_card) = (card(&alice), card(&bob));
+    let to_bob = alice.lock().unwrap().add_contact(&bob_card, true).unwrap();
+    let to_alice = bob.lock().unwrap().add_contact(&alice_card, true).unwrap();
+    let mut alices = history(dirs[2].path());
+    let mut bobs = history(dirs[3].path());
+    for _ in 0..4 {
+        carry(&alice, &bob);
+        carry(&bob, &alice);
+        alices.drain(&alice, |_, _| {}).unwrap();
+        bobs.drain(&bob, |_, _| {}).unwrap();
+    }
+    alice.lock().unwrap().send_text(&to_bob, "keep me").unwrap();
+    carry(&alice, &bob);
+
+    let next = dirs[3].path().join("history.tmp");
+    std::fs::create_dir(&next).unwrap();
+    assert!(bobs.drain(&bob, |_, _| {}).is_err());
+    std::fs::remove_dir(&next).unwrap();
+    let mut shown = 0;
+    bobs.drain(&bob, |_, _| shown += 1).unwrap();
+
+    let reopened = History::open(bobs.vault.clone()).unwrap();
+    let texts: Vec<_> = reopened
+        .of(&to_alice.member_id)
+        .iter()
+        .map(|e| &e.text)
+        .collect();
+    assert_eq!(texts, ["keep me"]);
+    assert_eq!(shown, 1);
+}

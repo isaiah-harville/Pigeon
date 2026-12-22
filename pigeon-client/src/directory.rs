@@ -14,7 +14,7 @@ use crate::client::ClientError;
 use crate::event::ContactRef;
 use crate::vault::{Vault, VaultError};
 
-const LABEL: &str = "directory";
+pub(crate) const LABEL: &str = "directory";
 /// The label the terminal client sealed its directory and history under
 /// before history moved to the host. Read only when `directory` is missing.
 const LEGACY_LABEL: &str = "app";
@@ -159,6 +159,11 @@ pub struct Directory {
     /// applied, so an older one that arrives later does not move them back.
     #[serde(default)]
     pub card_updates: std::collections::BTreeMap<String, u64>,
+    /// The contact change the core and this directory may not both hold yet.
+    #[serde(default)]
+    pub contact_step: Option<ContactStep>,
+    #[serde(default)]
+    pub known_relays: Vec<KnownRelay>,
 }
 
 /// A relay this user dropped. It is read until it is empty and every contact
@@ -170,6 +175,45 @@ pub struct DroppedRelay {
     pub dropped_at_ms: i64,
     /// Ids of the card updates whose delivery receipts are still owed.
     pub awaiting: Vec<String>,
+}
+
+/// A change to a contact in both the core and the directory, kept here until
+/// both have it. `id` names it, so finishing it again repeats nothing.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContactStep {
+    pub id: String,
+    pub change: ContactChange,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ContactChange {
+    /// `card` is the encoded contact card to register in the core.
+    Add {
+        contact: Contact,
+        card: Vec<u8>,
+    },
+    Accept {
+        member_id: String,
+    },
+    Decline {
+        member_id: String,
+    },
+    Block {
+        member_id: String,
+        name: String,
+    },
+    Unblock {
+        member_id: String,
+    },
+}
+
+/// A relay this user or one of their groups uses or used, so it already
+/// knows this user's network address. Attachments are fetched from these only.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct KnownRelay {
+    pub url: String,
+    /// When it was last left, or `None` while in use.
+    pub left_at_ms: Option<i64>,
 }
 
 impl Directory {

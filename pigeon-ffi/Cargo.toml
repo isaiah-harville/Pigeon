@@ -26,7 +26,7 @@ pigeon-mesh = { version = "=0.3.2", path = "../pigeon-mesh" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
-pigeon-client = { version = "=0.6.0", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.7.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }

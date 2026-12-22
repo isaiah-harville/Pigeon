@@ -24,8 +24,14 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::directory;
+use crate::identity::{IDENTITY_LABEL, MLS_IDENTITY_LABEL};
+
 const HEADER_FILE: &str = "vault.json";
 const LOCK_FILE: &str = "vault.lock";
+const SEALED_SUFFIX: &str = ".sealed";
+/// Everything creating an identity seals.
+const FIRST_LABELS: [&str; 3] = [IDENTITY_LABEL, MLS_IDENTITY_LABEL, directory::LABEL];
 /// Format 2 holds ML-DSA-65 identity seeds and MLS chat state. Format 1 held
 /// Ed25519 and Olm state and is refused, never migrated.
 const VAULT_VERSION: u32 = 2;
@@ -116,18 +122,35 @@ pub struct Vault {
 }
 
 impl Vault {
+    /// Whether `dir` holds a vault to open. What a `create` that a crash cut
+    /// short left behind is not one, and [`Vault::create`] replaces it.
     pub fn exists(dir: &Path) -> bool {
-        dir.join(HEADER_FILE).is_file()
+        dir.join(HEADER_FILE).is_file() && !is_unfinished(dir).unwrap_or(false)
+    }
+
+    pub(crate) fn is_unfinished(&self) -> Result<bool, VaultError> {
+        Ok(is_unfinished(&self.dir)?)
     }
 
     /// Creates a fresh vault. Fails if one already exists so an identity is
     /// never silently replaced.
     pub fn create(dir: &Path, passphrase: &str, cost: KdfCost) -> Result<Self, VaultError> {
-        if Self::exists(dir) {
+        create_private_dir(dir)?;
+        if !is_unfinished(dir)? {
             return Err(VaultError::AlreadyExists);
         }
-        create_private_dir(dir)?;
         let lock = acquire_lock(dir)?;
+        if !is_unfinished(dir)? {
+            return Err(VaultError::AlreadyExists);
+        }
+        for label in FIRST_LABELS {
+            match fs::remove_file(sealed_path(dir, label)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into())
+                }
+                _ => {}
+            }
+        }
         let mut salt = [0u8; SALT_LEN];
         getrandom::getrandom(&mut salt).map_err(|_| VaultError::Kdf)?;
         let header = Header {
@@ -152,7 +175,7 @@ impl Vault {
     /// Opens an existing vault. The passphrase is checked by the caller's first
     /// `open` of a sealed file (AEAD failure means a wrong passphrase).
     pub fn open(dir: &Path, passphrase: &str) -> Result<Self, VaultError> {
-        if !Self::exists(dir) {
+        if !dir.join(HEADER_FILE).is_file() {
             return Err(VaultError::NotInitialized);
         }
         let lock = acquire_lock(dir)?;
@@ -199,7 +222,7 @@ impl Vault {
     }
 
     fn path(&self, label: &str) -> PathBuf {
-        self.dir.join(format!("{label}.sealed"))
+        sealed_path(&self.dir, label)
     }
 
     fn seal(&self, label: &str, plaintext: &[u8]) -> Result<Vec<u8>, VaultError> {
@@ -260,6 +283,29 @@ fn derive_key(passphrase: &str, header: &Header) -> Result<Zeroizing<[u8; KEY_LE
         .hash_password_into(passphrase.as_bytes(), &salt, key.as_mut())
         .map_err(|_| VaultError::Kdf)?;
     Ok(key)
+}
+
+fn sealed_path(dir: &Path, label: &str) -> PathBuf {
+    dir.join(format!("{label}{SEALED_SUFFIX}"))
+}
+
+/// Whether nothing in `dir` was ever used: it holds only what creating an
+/// identity writes, and not all of it. No caller was handed that identity,
+/// so replacing it loses nothing. Any other sealed file, such as a core
+/// checkpoint or a host's own state, means the vault is in use.
+fn is_unfinished(dir: &Path) -> std::io::Result<bool> {
+    let mut sealed = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if let Some(label) = name.strip_suffix(SEALED_SUFFIX) {
+            sealed.push(label.to_owned());
+        }
+    }
+    let has = |wanted: &str| sealed.iter().any(|label| label == wanted);
+    let only_first = sealed
+        .iter()
+        .all(|label| FIRST_LABELS.contains(&label.as_str()));
+    Ok(only_first && !(has(IDENTITY_LABEL) && has(directory::LABEL)))
 }
 
 fn acquire_lock(dir: &Path) -> Result<File, VaultError> {
@@ -398,6 +444,7 @@ mod tests {
     fn refuses_to_overwrite_or_share_a_vault() {
         let dir = tempfile::tempdir().unwrap();
         let vault = Vault::create(dir.path(), "pw", TEST_COST).unwrap();
+        vault.store("history", b"a host's own state").unwrap();
         assert!(matches!(
             Vault::create(dir.path(), "pw", TEST_COST),
             Err(VaultError::AlreadyExists)

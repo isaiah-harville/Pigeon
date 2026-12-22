@@ -12,8 +12,10 @@
 //! removes an entry only after the core has consumed it.
 //!
 //! The format is the app's `MailboxSpool`: one file per envelope, named
-//! `<15-digit ms>-<sha256 hex>.envelope`, so a name sorts oldest first and
-//! storing the same envelope twice keeps one file. Writes go through a
+//! `<15-digit stamp>-<sha256 hex>.envelope`, so a name sorts oldest first and
+//! storing the same envelope twice keeps one file. The stamp is the time in
+//! ms, or one more than the highest stamp there when that is later, so
+//! envelopes stored in one ms or after the clock steps back keep their order. Writes go through a
 //! `.tmp` file that is never an entry.
 
 use std::fs;
@@ -90,7 +92,15 @@ impl Spool {
     /// entry are on stable storage. An envelope already here is not stored
     /// again. A missing directory is refused, not made, so a drain that
     /// outlives the host turning background delivery off acks nothing more.
+    ///
+    /// What one caller stores comes back in the order it stored it, whatever
+    /// the clock does and whatever else is stored meanwhile: each stamp is
+    /// above every stamp the caller can see, its own earlier ones included.
     pub fn store(&self, envelope: &[u8]) -> Result<(), SpoolError> {
+        self.store_at(now_ms(), envelope)
+    }
+
+    fn store_at(&self, now: i64, envelope: &[u8]) -> Result<(), SpoolError> {
         if envelope.len() > Self::MAX_ENTRY_BYTES {
             return Err(SpoolError::TooLarge);
         }
@@ -98,10 +108,12 @@ impl Spool {
         let suffix = format!("-{digest}.{EXTENSION}");
         let mut count = 0;
         let mut bytes = 0;
+        let mut stamp = u64::try_from(now).unwrap_or_default();
         for (path, size) in self.entry_paths()? {
             if file_name(&path).ends_with(&suffix) {
                 return Ok(());
             }
+            stamp = stamp.max(stamp_of(&path).map_or(0, |taken| taken + 1));
             count += 1;
             bytes += size;
         }
@@ -109,7 +121,7 @@ impl Spool {
             return Err(SpoolError::Full);
         }
         self.remove_stale_temps()?;
-        let target = self.dir.join(format!("{:015}{suffix}", now_ms().max(0)));
+        let target = self.dir.join(format!("{stamp:015}{suffix}"));
         let tmp = self.dir.join(format!(".{}.{TEMP_EXTENSION}", random_hex()));
         write_durably(&tmp, &target, envelope).map_err(|error| {
             let _ = fs::remove_file(&tmp);
@@ -188,6 +200,12 @@ fn file_name(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
+/// The 15-digit stamp an entry's name starts with.
+fn stamp_of(path: &Path) -> Option<u64> {
+    let (stamp, _) = file_name(path).split_once('-')?;
+    (stamp.len() == 15).then(|| stamp.parse().ok())?
+}
+
 fn random_hex() -> String {
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).expect("OS entropy source failed");
@@ -240,7 +258,6 @@ mod tests {
         let spool = Spool::new(dir.path().to_path_buf());
         for envelope in [b"zz-first".as_slice(), b"aa-second", b"mm-third"] {
             spool.store(envelope).unwrap();
-            std::thread::sleep(Duration::from_millis(2));
         }
         let envelopes: Vec<_> = spool
             .entries()
@@ -256,6 +273,31 @@ mod tests {
                 b"mm-third".to_vec()
             ]
         );
+    }
+
+    #[test]
+    fn entries_keep_their_order_when_the_clock_stands_still_or_steps_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, other) = (
+            Spool::new(dir.path().to_path_buf()),
+            Spool::new(dir.path().to_path_buf()),
+        );
+        let stored: Vec<Vec<u8>> = (0..12u8).map(|index| vec![index]).collect();
+        for (index, envelope) in stored.iter().enumerate() {
+            let now = if index < 8 { 5_000 } else { 1_000 };
+            let spool = if index % 2 == 0 { &one } else { &other };
+            spool.store_at(now, envelope).unwrap();
+        }
+        let read = |spool: &Spool| -> Vec<Vec<u8>> {
+            let entries = spool.entries().unwrap();
+            entries.into_iter().map(|entry| entry.envelope).collect()
+        };
+        assert_eq!(read(&one), stored);
+        assert_eq!(&names(&one)[0][..15], "000000000005000");
+        assert_eq!(&names(&one)[11][..15], "000000000005011");
+
+        one.store_at(9_000, b"later").unwrap();
+        assert_eq!(&names(&one)[12][..15], "000000000009000");
     }
 
     /// Fills `dir` with `count` entries of `size` bytes, as earlier drains

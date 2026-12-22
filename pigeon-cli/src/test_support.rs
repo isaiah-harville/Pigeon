@@ -12,6 +12,12 @@ use prost::Message as _;
 
 use crate::history::History;
 
+pub const CHEAP: KdfCost = KdfCost {
+    m_cost_kib: 256,
+    t_cost: 1,
+    p_cost: 1,
+};
+
 pub fn ada() -> ContactRef {
     ContactRef {
         member_id: "ab".repeat(48),
@@ -20,16 +26,7 @@ pub fn ada() -> ContactRef {
 }
 
 pub fn history(dir: &Path) -> History {
-    let vault = Vault::create(
-        dir,
-        "pw",
-        KdfCost {
-            m_cost_kib: 256,
-            t_cost: 1,
-            p_cost: 1,
-        },
-    )
-    .unwrap();
+    let vault = Vault::create(dir, "pw", CHEAP).unwrap();
     History::open(Arc::new(vault)).unwrap()
 }
 

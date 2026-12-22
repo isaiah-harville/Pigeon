@@ -179,7 +179,8 @@ under `pigeon-core/tests/`.
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, and invite links in `invite.rs`),
+directory-vouched contacts in `trust.rs`, contact changes that survive a crash between core and directory in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `relay/` (the relay hub and typed mailbox

@@ -11,13 +11,18 @@
 //!   The mailbox address is a digest of the ML-DSA-65 root key; the relay
 //!   challenges us to present that key and sign its nonce under the mailbox
 //!   challenge domain. An envelope is acked only after the core has durably
-//!   applied it (or found it permanently unusable).
+//!   applied it (or found it permanently unusable). The relay sends an
+//!   envelope once per subscription, so one the core could not take yet makes
+//!   the hub subscribe again after a growing delay.
 //! * **Sending:** one publish-only connection per recipient relay, never the
 //!   authenticated subscription, so a relay cannot tie a deposit to our
 //!   mailbox. Deposits carry a digest of what they deposit as `request_id`
 //!   ([`route::relay_request_id`]), so each `published` receipt retires the
-//!   item it names; anything unconfirmed is re-sent after a
-//!   timeout or reconnect (the recipient's core deduplicates). A quiet item is
+//!   item it names. A connection publishes each item once, and again only if
+//!   the relay refused it; a relay that stops confirming is reconnected, which
+//!   publishes what is still pending (the recipient's core deduplicates).
+//!   A publisher watches the pending set, so an outage piles nothing up. A
+//!   quiet item is
 //!   published quietly to a protocol 6 relay and as an ordinary entry to an
 //!   older one. A live item goes out once, as a `live` publish on a protocol
 //!   6 connection open when it is dispatched, and is retired either way, so a
@@ -30,51 +35,48 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine as _;
-use futures_util::StreamExt;
 use rustls::ClientConfig;
 use tokio::sync::{mpsc, Notify};
-use tokio::time::{interval, timeout};
 
-use crate::client::{Client, ClientError, Deposit, Disposition, Received};
+use crate::client::Client;
 use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
-use crate::route::{self, RelayDelivery, RelayLink};
 
-mod deposit;
+#[cfg(test)]
+mod delivery_tests;
 mod drain;
 #[cfg(test)]
 mod drain_tests;
+mod mailbox;
+mod publish;
 mod push;
 mod socket;
+#[cfg(test)]
+mod test_relay;
 pub mod wire;
 #[cfg(test)]
 mod wire_corpus_live_tests;
 #[cfg(test)]
 mod wire_corpus_tests;
 
-use deposit::{in_flight_key, publish, take_held, Queued};
 pub use drain::{drain_to_spool, DrainReport};
+use publish::Publisher;
 pub use push::PushToken;
 pub use socket::host;
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
 };
-use wire::{ClientFrame, ServerFrame};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
 const IDLE_LIMIT: Duration = Duration::from_secs(60);
-const RESEND_AFTER: Duration = Duration::from_secs(30);
 pub(crate) const OUTBOX_SWEEP: Duration = Duration::from_secs(10);
 pub(crate) const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
-/// How long a dropped relay must stay quiet before it is checked as empty.
-/// The relay sends a subscriber its whole backlog at once.
-const DRAIN_QUIET: Duration = Duration::from_secs(3);
+/// A connection healthy this long reconnects promptly after it fails.
+const HEALTHY: Duration = Duration::from_secs(60);
 
 /// What the hub reports to its host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,8 +96,7 @@ pub struct Hub {
     client: Arc<Mutex<Client>>,
     updates: mpsc::UnboundedSender<Update>,
     outbox_changed: Arc<Notify>,
-    in_flight: Arc<Mutex<HashMap<(String, String), Instant>>>,
-    publishers: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<Queued>>>>,
+    publishers: Arc<Mutex<HashMap<String, Publisher>>>,
     /// The protocol of each publish connection that is open now.
     publishing: Arc<Mutex<HashMap<String, u32>>>,
     online: Arc<Mutex<HashSet<String>>>,
@@ -132,7 +133,6 @@ impl Hub {
             updates,
             tls,
             outbox_changed,
-            in_flight: Arc::default(),
             publishers: Arc::default(),
             publishing: Arc::default(),
             online: Arc::default(),
@@ -183,295 +183,4 @@ impl Hub {
     fn status(&self, message: impl Into<String>) {
         let _ = self.updates.send(Update::Status(message.into()));
     }
-
-    // MARK: - Receiving
-
-    async fn supervise_mailbox(self, url: String) {
-        let mut backoff = INITIAL_BACKOFF;
-        loop {
-            let started = Instant::now();
-            match self.serve_mailbox(&url).await {
-                Ok(Drained) => {
-                    self.online.lock().unwrap().remove(&url);
-                    self.status(format!(
-                        "stopped reading {}: nothing left there",
-                        host(&url)
-                    ));
-                    return;
-                }
-                Err(error) => self.status(format!("{} offline: {error}", host(&url))),
-            }
-            self.online.lock().unwrap().remove(&url);
-            if !self.client.lock().unwrap().is_reading(&url) {
-                return;
-            }
-            // A connection that was healthy for a while reconnects promptly.
-            if started.elapsed() > Duration::from_secs(60) {
-                backoff = INITIAL_BACKOFF;
-            }
-            back_off(&mut backoff).await;
-        }
-    }
-
-    /// Serves one mailbox subscription until it fails, or, for a dropped
-    /// relay, until it has nothing left that anyone can still add to.
-    async fn serve_mailbox(&self, url: &str) -> Result<Drained, String> {
-        let (mut socket, _) = connect(url, &self.tls).await?;
-        let mailbox = self.client.lock().unwrap().mailbox_address();
-        send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
-        let nonce = match next_frame(&mut socket).await? {
-            ServerFrame::Challenge { nonce } => nonce,
-            other => return Err(unexpected("challenge", other)),
-        };
-        let auth = {
-            let client = self.client.lock().unwrap();
-            ClientFrame::auth(
-                &client.public_identity(),
-                &client.sign_relay_challenge(&nonce),
-            )
-        };
-        send(&mut socket, &auth).await?;
-        match next_reply(&mut socket).await? {
-            ServerFrame::Ok {} => {}
-            other => return Err(unexpected("ok", other)),
-        }
-        self.register_push(&mut socket, url).await?;
-        self.online.lock().unwrap().insert(url.to_owned());
-        self.status(format!("receiving on {}", host(url)));
-
-        let mut heartbeat = heartbeat();
-        let mut last_seen = Instant::now();
-        let mut quiet = interval(DRAIN_QUIET);
-        quiet.reset();
-        loop {
-            tokio::select! {
-                _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
-                _ = quiet.tick() => {
-                    let mut client = self.client.lock().unwrap();
-                    if client.is_draining(url)
-                        && client.relay_drained(url).map_err(|e| e.to_string())?
-                    {
-                        return Ok(Drained);
-                    }
-                }
-                frame = socket.next() => match received(frame, &mut last_seen)? {
-                    Some(ServerFrame::Envelope { id, ciphertext }) => {
-                        self.consume(&mut socket, &id, &ciphertext).await?;
-                        quiet.reset();
-                    }
-                    Some(ServerFrame::Signal { ciphertext }) => self.apply_signal(&ciphertext),
-                    _ => {}
-                },
-            }
-        }
-    }
-
-    async fn consume(&self, socket: &mut Socket, id: &str, ciphertext: &str) -> Result<(), String> {
-        let disposition = match B64.decode(ciphertext) {
-            Ok(frame) => {
-                let received = self.client.lock().unwrap().receive(&frame);
-                if let Received::Refused(error @ ClientError::RequestsFull) = &received {
-                    self.status(error.to_string());
-                }
-                received.disposition()
-            }
-            Err(_) => Disposition::Consumed,
-        };
-        // Delete the relay copy only once the core has made it durable.
-        if disposition == Disposition::Consumed {
-            send(socket, &ClientFrame::Ack { id }).await?;
-            let _ = self.updates.send(Update::EventsReady);
-        }
-        self.kick(); // receipts and acknowledgements to send back
-        Ok(())
-    }
-
-    /// Applies a live frame. Whatever the core makes of it, there is no
-    /// relay copy to keep or delete.
-    fn apply_signal(&self, ciphertext: &str) {
-        let Ok(frame) = B64.decode(ciphertext) else {
-            return;
-        };
-        if let Received::Refused(error @ ClientError::RequestsFull) =
-            self.client.lock().unwrap().receive(&frame)
-        {
-            self.status(error.to_string());
-        }
-        let _ = self.updates.send(Update::EventsReady);
-        self.kick();
-    }
-
-    // MARK: - Sending
-
-    async fn run_outbox(self) {
-        loop {
-            self.dispatch_pending();
-            // A group relay change, such as a Welcome deposit, can release an
-            // invite envelope.
-            self.invites.kick();
-            let _ = timeout(OUTBOX_SWEEP, self.outbox_changed.notified()).await;
-        }
-    }
-
-    fn dispatch_pending(&self) {
-        let deposits = match self.client.lock().unwrap().pending_deposits() {
-            Ok(deposits) => deposits,
-            Err(error) => {
-                self.status(format!("outbox unavailable: {error}"));
-                return;
-            }
-        };
-        let pending: HashSet<_> = deposits.iter().map(in_flight_key).collect();
-        let mut in_flight = self.in_flight.lock().unwrap();
-        in_flight.retain(|key, _| pending.contains(key));
-        let mut spent = Vec::new();
-        for deposit in deposits {
-            let link = match self.publishing.lock().unwrap().get(&deposit.relay_url) {
-                Some(protocol) => RelayLink::Open {
-                    quiet_and_live: *protocol >= wire::PROTOCOL_VERSION,
-                },
-                None => RelayLink::Closed,
-            };
-            match route::relay_delivery(deposit.delivery, link) {
-                RelayDelivery::Retire => {
-                    spent.push(deposit.item_id);
-                    self.publisher(&deposit.relay_url);
-                    continue;
-                }
-                RelayDelivery::Live => spent.push(deposit.item_id.clone()),
-                RelayDelivery::Wait | RelayDelivery::Store | RelayDelivery::StoreQuietly => {
-                    let key = in_flight_key(&deposit);
-                    if in_flight
-                        .get(&key)
-                        .is_some_and(|sent| sent.elapsed() < RESEND_AFTER)
-                    {
-                        continue;
-                    }
-                    in_flight.insert(key, Instant::now());
-                }
-            }
-            let sender = self.publisher(&deposit.relay_url);
-            let _ = sender.send(Queued {
-                deposit,
-                at: Instant::now(),
-            });
-        }
-        drop(in_flight);
-        if !spent.is_empty() {
-            let mut client = self.client.lock().unwrap();
-            for item_id in spent {
-                client.deposit_confirmed(&item_id);
-            }
-            let _ = self.updates.send(Update::EventsReady);
-        }
-    }
-
-    fn publisher(&self, url: &str) -> mpsc::UnboundedSender<Queued> {
-        let mut publishers = self.publishers.lock().unwrap();
-        if let Some(existing) = publishers.get(url).filter(|tx| !tx.is_closed()) {
-            return existing.clone();
-        }
-        let (tx, rx) = mpsc::unbounded_channel();
-        publishers.insert(url.to_owned(), tx.clone());
-        let hub = self.clone();
-        let url = url.to_owned();
-        tokio::spawn(async move { hub.supervise_publisher(url, rx).await });
-        tx
-    }
-
-    async fn supervise_publisher(self, url: String, mut queue: mpsc::UnboundedReceiver<Queued>) {
-        let mut backoff = INITIAL_BACKOFF;
-        let mut held: Vec<Deposit> = Vec::new();
-        loop {
-            let served = self.serve_publisher(&url, &mut queue, &mut held).await;
-            self.publishing.lock().unwrap().remove(&url);
-            match served {
-                Ok(()) => return,
-                Err(error) => self.status(format!("cannot deliver via {}: {error}", host(&url))),
-            }
-            // Let the outbox re-dispatch anything this connection never confirmed.
-            {
-                let mut in_flight = self.in_flight.lock().unwrap();
-                for deposit in held.drain(..) {
-                    in_flight.remove(&in_flight_key(&deposit));
-                }
-            }
-            back_off(&mut backoff).await;
-            self.kick();
-        }
-    }
-
-    async fn serve_publisher(
-        &self,
-        url: &str,
-        queue: &mut mpsc::UnboundedReceiver<Queued>,
-        held: &mut Vec<Deposit>,
-    ) -> Result<(), String> {
-        let (mut socket, protocol) = connect(url, &self.tls).await?;
-        let opened = Instant::now();
-        self.publishing
-            .lock()
-            .unwrap()
-            .insert(url.to_owned(), protocol);
-        let link = RelayLink::Open {
-            quiet_and_live: protocol >= wire::PROTOCOL_VERSION,
-        };
-        let mut heartbeat = heartbeat();
-        let mut last_seen = Instant::now();
-        // Deposits queued while this connection was coming up.
-        for deposit in held.iter() {
-            publish(
-                &mut socket,
-                deposit,
-                route::relay_delivery(deposit.delivery, link),
-            )
-            .await?;
-        }
-        loop {
-            tokio::select! {
-                _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
-                next = queue.recv() => {
-                    let Some(Queued { deposit, at }) = next else { return Ok(()) };
-                    match route::relay_delivery(deposit.delivery, link) {
-                        // Only on the connection that was open when it was
-                        // dispatched; never held for another.
-                        RelayDelivery::Live if at >= opened => {
-                            publish(&mut socket, &deposit, RelayDelivery::Live).await?;
-                        }
-                        RelayDelivery::Live | RelayDelivery::Retire | RelayDelivery::Wait => {}
-                        carried => {
-                            // Held before the write, so a write that fails
-                            // still hands the deposit back to the outbox at once.
-                            held.push(deposit);
-                            publish(&mut socket, &held[held.len() - 1], carried).await?;
-                        }
-                    }
-                }
-                frame = socket.next() => {
-                    match received(frame, &mut last_seen)? {
-                        Some(ServerFrame::Published { request_id: Some(id) }) => {
-                            for item_id in take_held(held, &id) {
-                                self.client.lock().unwrap().deposit_confirmed(&item_id);
-                                self.in_flight.lock().unwrap().remove(&(item_id, url.to_owned()));
-                            }
-                            let _ = self.updates.send(Update::EventsReady);
-                            self.kick();
-                        }
-                        Some(ServerFrame::Error { message, request_id }) => {
-                            self.status(format!("{} refused a message: {message}", host(url)));
-                            // Leave it in flight; it is retried after RESEND_AFTER
-                            // without blocking anything queued behind it.
-                            if let Some(id) = request_id {
-                                take_held(held, &id);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
 }
-
-/// A dropped relay that had nothing left and that no contact still uses.
-struct Drained;

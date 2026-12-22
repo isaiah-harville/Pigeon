@@ -166,12 +166,21 @@ pub(crate) fn create_group(
     members: &mut [&mut Client],
     coordinator: &SigningKeypair,
 ) -> ([u8; 32], [u8; 32]) {
+    create_group_on(GROUP_RELAY, owner, members, coordinator)
+}
+
+pub(super) fn create_group_on(
+    relay_url: &str,
+    owner: &mut Client,
+    members: &mut [&mut Client],
+    coordinator: &SigningKeypair,
+) -> ([u8; 32], [u8; 32]) {
     let contacts: Vec<_> = members
         .iter()
         .map(|member| owner.resolve(member.name()).unwrap())
         .collect();
     owner
-        .create_group("Birds", &contacts, GROUP_RELAY, coordinator.public_key())
+        .create_group("Birds", &contacts, relay_url, coordinator.public_key())
         .unwrap();
     exchange(owner, members);
     let drop = pending_item(owner, proto::OutboundKind::GroupWelcomeDrop)

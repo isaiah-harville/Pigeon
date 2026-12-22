@@ -143,6 +143,10 @@ pub enum AttachmentError {
     /// The contact's card names no relay, or their chat has not opened.
     NoRelay,
     Client(ClientError),
+    /// The attachment is on this host, which is neither one of this user's
+    /// relays nor one of their groups'. Fetching it would show that server
+    /// this user's network address.
+    UnknownRelay(String),
     /// A relay refused a blob. Every relay tried refused, for a contact.
     Refused(Refusal),
     /// No relay could be reached, or one broke the protocol. Try again later.
@@ -168,6 +172,11 @@ impl std::fmt::Display for AttachmentError {
                 "this contact has no relay to upload to yet; send them a message first",
             ),
             Self::Client(error) => write!(f, "{error}"),
+            Self::UnknownRelay(host) => write!(
+                f,
+                "this attachment is on {host}, which is not one of your relays, so fetching it \
+                 would show that server your network address; ask the sender to send it again"
+            ),
             Self::Refused(reason) => write!(f, "the relay {reason}"),
             Self::Offline(error) => write!(f, "could not reach the relay: {error}"),
             Self::Missing => f.write_str("this attachment is no longer available"),
@@ -250,11 +259,19 @@ impl Attachments {
     /// `sink` a chunk at a time. On an error the sink holds a prefix that
     /// must be discarded: write to a temporary file and keep it only on
     /// `Ok`. Each fetch spends one of the relay's limited reads.
+    ///
+    /// Only this user's own relays and their groups' are contacted, current
+    /// ones and ones left in the last 60 days: an attachment on any other
+    /// relay is [`AttachmentError::UnknownRelay`].
     pub async fn fetch(
         &self,
         attachment: &Attachment,
         sink: &mut (impl Write + Send),
     ) -> Result<(), AttachmentError> {
+        self.client
+            .lock()
+            .unwrap()
+            .check_blob_relay(attachment.pointer().relay_url())?;
         transfer::fetch(&*self.relays, attachment.pointer(), sink).await
     }
 }

@@ -33,7 +33,7 @@ records the design.
   `add_vouched_contact` with an `Attestation` of the card, your directory's
   name, and the account id. In Swift, conform to `KeyDirectory` and call
   `addContact(account:from:)`. The two users message directly, without a
-  request.
+  request, whichever of them adds the other first.
 
 ## What vouching trusts
 

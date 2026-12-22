@@ -81,5 +81,11 @@ questions, is in [docs/design/attachments.md](../design/attachments.md).
 - Nearby links carry the pointer and thumbnail; the full media needs a relay.
 - Hosts store received media sealed under the vault key, never in the shared
   photo library unless the person saves it.
+- A pointer names the relay, and the sender writes the pointer. A reader
+  therefore fetches only from relays that already know their network address:
+  their own relays and their groups', current ones and ones left in the last 60
+  days. That is one relay lifetime for the new card or group state to reach the
+  sender, and one for the blob. `pigeon-client` refuses any other relay with
+  `UnknownRelay`.
 - Blob protocol 1 and relay 0.7.0 are needed to send media. A 0.6 relay refuses
   `/blob/ws`, and the sender shows the attachment as failed.
