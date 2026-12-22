@@ -435,7 +435,7 @@ extension LiveRelayTests {
     try await waitUntil(what, condition)
   }
 
-  private func waitUntil(
+  func waitUntil(
     _ what: String, timeout: Duration = .seconds(60), _ condition: () -> Bool
   ) async throws {
     let deadline = ContinuousClock.now + timeout
@@ -448,7 +448,7 @@ extension LiveRelayTests {
     }
   }
 
-  private func pendingOutbound(_ manager: SessionManager) -> [PigeonCoreOutboundItem] {
+  func pendingOutbound(_ manager: SessionManager) -> [PigeonCoreOutboundItem] {
     (try? manager.coreClient?.stateSnapshot().pendingOutbound) ?? []
   }
 

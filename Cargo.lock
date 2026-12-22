@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-relay"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2437,6 +2437,7 @@ dependencies = [
  "hex",
  "hyper",
  "hyper-util",
+ "ipnet",
  "jsonwebtoken",
  "ml-dsa",
  "pigeon-core",

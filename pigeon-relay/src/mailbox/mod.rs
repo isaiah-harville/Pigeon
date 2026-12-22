@@ -9,19 +9,20 @@ pub(crate) mod subscriber;
 #[cfg(test)]
 mod tests;
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use rand::RngCore;
 use sha2::{Digest, Sha256};
 
 use self::protocol::{Delivery, ServerMsg};
-use self::store::{is_valid_address, Config, Deposit, Store, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
+use self::store::{parse_address, Config, Deposit, Store, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
 use self::subscriber::NewMail;
 use crate::clock::now;
 use crate::durable::{DurableError, MailboxEnvelopeRecord, MailboxJournal};
 use crate::push::{self, PushRegistry};
 use crate::signing::{PublicKey, Signature};
 use crate::socket::outbound::Outbox;
+use crate::source::Source;
 
 const MAX_REQUEST_ID_LEN: usize = 128;
 
@@ -45,16 +46,12 @@ impl Service {
         config: Config,
         journal: MailboxJournal,
         now: u64,
-    ) -> Result<(Self, u64), DurableError> {
+    ) -> Result<Self, DurableError> {
         let records = journal.load(now.saturating_sub(config.ttl_secs))?;
-        let (store, max_id) = Store::restore(journal, records, &config);
-        Ok((
-            Self {
-                store: Arc::new(Mutex::new(store)),
-                config,
-            },
-            max_id.saturating_add(1),
-        ))
+        Ok(Self {
+            store: Arc::new(Mutex::new(Store::restore(journal, records))),
+            config,
+        })
     }
 
     pub fn expire(&self, cutoff: u64) {
@@ -64,7 +61,7 @@ impl Service {
     /// Stores or hands on one publication and returns the reply to its sender.
     pub fn publish(
         &self,
-        message_ids: &AtomicU64,
+        source: &Source,
         push_registry: &Arc<PushRegistry>,
         publication: Publication,
     ) -> ServerMsg {
@@ -77,41 +74,42 @@ impl Service {
         if !is_valid_request_id(request_id.as_deref()) {
             return error("invalid request id", None);
         }
-        if !is_valid_address(&recipient) {
+        let Some(address) = parse_address(&recipient) else {
             return error("invalid recipient", request_id);
-        }
+        };
+        // Uppercase hex names the same mailbox.
+        let recipient = hex::encode(address);
         if ciphertext.is_empty() || ciphertext.len() > MAX_CIPHERTEXT_LEN {
             return error("invalid ciphertext", request_id);
         }
 
-        let id = format!("{:016x}", message_ids.fetch_add(1, Ordering::Relaxed));
+        let id = envelope_id();
         let mut store = self.store.lock().unwrap();
         if delivery == Some(Delivery::Live) {
             store.signal(&recipient, &ServerMsg::Signal { ciphertext });
             return ServerMsg::Published { id, request_id };
         }
         let record = MailboxEnvelopeRecord {
-            mailbox: recipient,
-            id,
+            mailbox: recipient.clone(),
+            id: id.clone(),
             ciphertext,
             timestamp: now(),
         };
-        if store.deposit(&record, &self.config) == Deposit::AtCapacity {
+        if !source.admit(&store.demands(&record, &self.config))
+            || store.deposit(record, &self.config) == Deposit::AtCapacity
+        {
             return error("relay at capacity", request_id);
         }
-        subscriber::notify(store.subscribers_mut(&record.mailbox));
+        subscriber::notify(store.subscribers_mut(&recipient));
         drop(store);
 
         if delivery.is_none() {
-            let (service, mailbox) = (self.clone(), record.mailbox.clone());
-            push::notify_deposit(push_registry.clone(), record.mailbox, move || {
+            let (service, mailbox) = (self.clone(), recipient.clone());
+            push::notify_deposit(push_registry.clone(), recipient, move || {
                 service.has_mail(&mailbox)
             });
         }
-        ServerMsg::Published {
-            id: record.id,
-            request_id,
-        }
+        ServerMsg::Published { id, request_id }
     }
 
     pub fn subscribe(&self, mailbox: &str, conn_id: u64, outbox: Outbox, signals: bool) -> NewMail {
@@ -145,6 +143,13 @@ impl Service {
             .unwrap()
             .remove_subscriber(mailbox, conn_id);
     }
+}
+
+/// Random, so an id says nothing about how much mail the relay handles.
+fn envelope_id() -> String {
+    let mut id = [0_u8; 16];
+    rand::thread_rng().fill_bytes(&mut id);
+    hex::encode(id)
 }
 
 pub fn error(message: &str, request_id: Option<String>) -> ServerMsg {

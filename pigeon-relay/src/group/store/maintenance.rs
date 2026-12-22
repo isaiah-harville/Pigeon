@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{Config, Store, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES};
+use super::{Store, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES};
 use crate::durable::{fail_stop, DurableError, GroupRecord};
 
 impl Store {
@@ -126,16 +126,10 @@ impl Store {
     }
 }
 
-pub(super) fn validate_record(
-    record: &GroupRecord,
-    config: &Config,
-    existing_bytes: usize,
-) -> Result<(), DurableError> {
-    if record.capabilities.is_empty()
-        || record.capabilities.len() > config.max_capabilities_per_group
-        || record.entries.len() > config.max_entries_per_group
-        || record.next_sequence == 0
-    {
+/// Checks what only damage to the database could break. A group over today's
+/// limits is intact: an operator lowered them after the relay accepted it.
+pub(super) fn validate_record(record: &GroupRecord) -> Result<(), DurableError> {
+    if record.capabilities.is_empty() || record.next_sequence == 0 {
         return Err(DurableError::Corrupt("invalid group bounds"));
     }
     let unique_ids = record
@@ -162,30 +156,23 @@ pub(super) fn validate_record(
     {
         return Err(DurableError::Corrupt("invalid group capabilities"));
     }
-    if record.replaced.len() > config.max_capabilities_per_group
-        || record
-            .replaced
-            .iter()
-            .any(|replaced| unique_ids.contains(&replaced.capability_id))
+    if record
+        .replaced
+        .iter()
+        .any(|replaced| unique_ids.contains(&replaced.capability_id))
     {
         return Err(DurableError::Corrupt("invalid replaced capabilities"));
     }
     let mut prior = 0;
-    let mut bytes = existing_bytes;
     for entry in &record.entries {
         if entry.sequence == 0
             || entry.sequence <= prior
             || entry.sequence >= record.next_sequence
             || entry.ciphertext.is_empty()
-            || entry.ciphertext.len() > config.max_entry_bytes
         {
             return Err(DurableError::Corrupt("invalid group entry"));
         }
         prior = entry.sequence;
-        bytes = bytes.saturating_add(entry.ciphertext.len());
-        if bytes > config.max_total_bytes {
-            return Err(DurableError::Corrupt("group bytes exceed configured limit"));
-        }
     }
     Ok(())
 }

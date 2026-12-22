@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-relay"
-version = "0.9.1"
+version = "0.9.2"
 edition = "2021"
 rust-version.workspace = true
 description = "Pigeon's zero-knowledge, federated ciphertext relay (blind mailbox)."
@@ -24,6 +24,8 @@ sha2.workspace = true
 # The WebSocket upgrade, done by hand so a socket's inbound limit can rise
 # after authentication (see src/socket.rs). Same versions axum uses.
 hyper = "1"
+# CIDR ranges for trusted proxies. hyper-util already brings it in.
+ipnet = "2"
 hyper-util = { version = "0.1", features = ["tokio"] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 # APNs push gateway (official deployment only; runtime-gated via env). HTTP/2 to

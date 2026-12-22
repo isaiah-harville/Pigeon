@@ -66,18 +66,20 @@ and queued pairwise and invite envelopes. It logs one line of counts. If the old
 `PIGEON_COORDINATOR_SIGNING_SEED_HEX` variable is set, startup stops with an
 error that names it.
 
-An unused registration expires after one group TTL if it has never stored a
-group entry, submitted a coordinator candidate, or changed authorization. A
-group that has carried traffic keeps its authorization until the owner
-dissolves it or an operator removes it. Expired coordinator candidates stop
-counting against active-log capacity. Their signed sequence and head stay on
-disk, so later receipts continue the same chain. An expired registration leaves
-a small tombstone that binds the coordination ID to its owner, so another key
-cannot claim that ID. These tombstones and coordinator heads are durable, and
-sustained registration abuse makes them grow.
+A registration does not expire. A group that is idle for
+`PIGEON_GROUP_LEASE_SECS` gives up its active slot, and the relay keeps its
+authorization on disk, used or not, until its owner dissolves it or an operator
+removes it. A current member brings it back by authenticating. Expired
+coordinator candidates stop counting against active-log capacity. Their signed
+sequence and head stay on disk, so later receipts continue the same chain. A
+dissolved or removed group leaves a small tombstone that binds the coordination
+ID to its owner, so another key cannot claim that ID. Retained registrations,
+tombstones, and coordinator heads are durable, and sustained registration abuse
+makes them grow.
 
 The relay allows at most eight registration attempts per WebSocket connection,
-and 60 new groups per minute across the relay process. An identical retry for
+and 60 new groups per minute across the relay process. One source address may
+register 60 groups at once, then one every two minutes. An identical retry for
 an existing group does not count against the per-minute limit. The limit keeps
 a burst from filling durable storage at once. An attacker who can keep sending
 valid registrations and traffic can still take up capacity.
@@ -193,6 +195,11 @@ relay.
 - On a protocol 5 connection, any `delivery` gets
   `error { "message": "delivery requires mailbox protocol 6" }`, and nothing is
   stored. An unknown `delivery` value is a malformed message.
+
+When the mailbox or the relay has no room, the reply is
+`{ "type": "error", "message": "relay at capacity", "request_id": "..." }`, and
+nothing is stored. The sender keeps the message and retries; the relay never
+drops mail it accepted to make room. Envelope ids are random and opaque.
 
 **Read your mailbox.** The recipient must prove that it holds the mailbox key.
 

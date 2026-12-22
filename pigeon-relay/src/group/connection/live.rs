@@ -16,6 +16,7 @@ use crate::clock::now;
 use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;
 use crate::signal::SignalBudget;
+use crate::source::Source;
 
 pub(super) fn protocol_10_required() -> GroupServerMsg {
     GroupServerMsg::Error {
@@ -25,18 +26,17 @@ pub(super) fn protocol_10_required() -> GroupServerMsg {
 
 pub(super) fn append(
     state: &ConnectionState,
+    source: &Source,
     capability: &GroupCapability,
     ciphertext: &str,
     quiet: bool,
 ) -> GroupServerMsg {
     let stored = B64.decode(ciphertext).ok().and_then(|ciphertext| {
-        state
-            .service
-            .store
-            .lock()
-            .unwrap()
-            .append(capability, ciphertext, now())
-            .ok()
+        let mut store = state.service.store.lock().unwrap();
+        if !source.admit(&[store.append_demand(ciphertext.len())]) {
+            return None;
+        }
+        store.append(capability, ciphertext, now()).ok()
     });
     let Some(receipt) = stored else {
         return generic_error();

@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use super::protocol::ServerMsg;
 use super::subscriber::Subscriber;
 use crate::durable::{fail_stop, MailboxEnvelopeRecord, MailboxJournal};
+use crate::quota::{Budget, Demand};
 
 /// A mailbox address (see `mailbox_address`).
 pub const ADDRESS_BYTES: usize = 32;
@@ -15,6 +16,8 @@ pub const MAX_CIPHERTEXT_LEN: usize = 256 * 1024;
 pub struct Config {
     pub ttl_secs: u64,
     pub max_queue: usize,
+    /// Ciphertext one mailbox may hold.
+    pub max_mailbox_bytes: usize,
     pub max_mailboxes: usize,
     pub max_total_bytes: usize,
 }
@@ -36,19 +39,9 @@ pub struct Mailbox {
 }
 
 impl Mailbox {
-    fn bytes(&self) -> usize {
-        self.bytes
-    }
-
     fn push(&mut self, envelope: StoredEnvelope) {
         self.bytes += envelope.ciphertext.len();
         self.queue.push_back(envelope);
-    }
-
-    fn pop_front(&mut self) -> Option<StoredEnvelope> {
-        let envelope = self.queue.pop_front()?;
-        self.bytes -= envelope.ciphertext.len();
-        Some(envelope)
     }
 
     fn retain(&mut self, mut keep: impl FnMut(&StoredEnvelope) -> bool) -> usize {
@@ -75,6 +68,9 @@ pub enum Deposit {
 pub struct Store {
     mailboxes: HashMap<String, Mailbox>,
     total_bytes: usize,
+    /// Mailboxes with something queued. `mailboxes` also has an entry for each
+    /// one that only has readers.
+    holding_mail: usize,
     last_seq: u64,
     journal: MailboxJournal,
 }
@@ -126,100 +122,80 @@ impl Store {
             .retain(|subscriber| !subscriber.signals || subscriber.outbox.offer(signal));
     }
 
-    pub fn deposit(&mut self, record: &MailboxEnvelopeRecord, config: &Config) -> Deposit {
-        if !self.mailboxes.contains_key(&record.mailbox)
-            && self.mailboxes.len() >= config.max_mailboxes
-        {
+    /// What storing `record` takes from the relay's budgets and from its
+    /// mailbox's own.
+    pub fn demands(&self, record: &MailboxEnvelopeRecord, config: &Config) -> [Demand; 4] {
+        let entry = self.mailboxes.get(&record.mailbox);
+        let (queued, bytes) = entry.map_or((0, 0), |entry| (entry.queue.len(), entry.bytes));
+        let size = record.ciphertext.len();
+        let opens_mailbox = usize::from(queued == 0);
+        let limits = config;
+        [
+            (
+                Budget::Mailboxes,
+                self.holding_mail,
+                limits.max_mailboxes,
+                opens_mailbox,
+            ),
+            (Budget::MailboxQueue, queued, limits.max_queue, 1),
+            (
+                Budget::OneMailboxBytes,
+                bytes,
+                limits.max_mailbox_bytes,
+                size,
+            ),
+            (
+                Budget::MailboxBytes,
+                self.total_bytes,
+                limits.max_total_bytes,
+                size,
+            ),
+        ]
+        .map(|(budget, used, limit, amount)| Demand::new(budget, used, limit, amount))
+    }
+
+    /// Stores the envelope, or refuses it when there is no room. Mail already
+    /// accepted is never dropped to make some: its sender has let go of it.
+    pub fn deposit(&mut self, record: MailboxEnvelopeRecord, config: &Config) -> Deposit {
+        if !self.demands(&record, config).iter().all(Demand::fits) {
             return Deposit::AtCapacity;
         }
-        let evicted = self.insert(record, config);
         // Durable before the caller replies `published`; a failed write stops
         // the relay rather than acknowledge a deposit a restart would lose.
-        if let Err(error) = self.journal.deposit(record, &evicted) {
+        if let Err(error) = self.journal.deposit(&record) {
             fail_stop(error);
         }
+        self.insert(record);
         Deposit::Stored
     }
 
-    fn insert(&mut self, record: &MailboxEnvelopeRecord, config: &Config) -> Vec<(String, String)> {
+    fn insert(&mut self, record: MailboxEnvelopeRecord) {
         self.last_seq += 1;
-        let size = record.ciphertext.len();
-        let entry = self.mailboxes.entry(record.mailbox.clone()).or_default();
+        self.total_bytes += record.ciphertext.len();
+        let entry = self.mailboxes.entry(record.mailbox).or_default();
+        self.holding_mail += usize::from(entry.queue.is_empty());
         entry.push(StoredEnvelope {
-            id: record.id.clone(),
-            ciphertext: record.ciphertext.clone(),
+            id: record.id,
+            ciphertext: record.ciphertext,
             ts: record.timestamp,
             seq: self.last_seq,
         });
-        self.total_bytes += size;
-
-        let mut evicted = Vec::new();
-        let mut dropped = 0;
-        while entry.queue.len() > config.max_queue {
-            if let Some(old) = entry.pop_front() {
-                dropped += old.ciphertext.len();
-                evicted.push((record.mailbox.clone(), old.id));
-            }
-        }
-        self.total_bytes -= dropped;
-
-        while self.total_bytes > config.max_total_bytes {
-            match self.evict_from_largest() {
-                Some(dropped) => evicted.push(dropped),
-                None => break,
-            }
-        }
-        evicted
     }
 
-    fn evict_from_largest(&mut self) -> Option<(String, String)> {
-        let address = self
-            .mailboxes
-            .iter()
-            .filter(|(_, mailbox)| !mailbox.queue.is_empty())
-            .max_by_key(|(_, mailbox)| mailbox.bytes())
-            .map(|(address, _)| address.clone())?;
-        let mailbox = self.mailboxes.get_mut(&address)?;
-        let old = mailbox.pop_front()?;
-        self.total_bytes -= old.ciphertext.len();
-        if mailbox.queue.is_empty() && mailbox.subscribers.is_empty() {
-            self.mailboxes.remove(&address);
-        }
-        Some((address, old.id))
-    }
-
-    pub fn restore(
-        journal: MailboxJournal,
-        records: Vec<MailboxEnvelopeRecord>,
-        config: &Config,
-    ) -> (Self, u64) {
+    /// Loads every stored envelope, whatever the limits say now: they decide
+    /// what the relay accepts next, not what it already promised to deliver.
+    pub fn restore(journal: MailboxJournal, records: Vec<MailboxEnvelopeRecord>) -> Self {
         let mut store = Self {
             mailboxes: HashMap::new(),
             total_bytes: 0,
+            holding_mail: 0,
             last_seq: 0,
             journal,
         };
-        let mut max_id = 0;
-        let mut evicted = Vec::new();
         for record in records {
-            if !is_valid_address(&record.mailbox) {
-                continue;
-            }
-            max_id = max_id.max(u64::from_str_radix(&record.id, 16).unwrap_or(0));
-            if !store.mailboxes.contains_key(&record.mailbox)
-                && store.mailboxes.len() >= config.max_mailboxes
-            {
-                evicted.push((record.mailbox, record.id));
-                continue;
-            }
-            evicted.extend(store.insert(&record, config));
+            store.insert(record);
         }
-        for (mailbox, id) in &evicted {
-            if let Err(error) = store.journal.ack(mailbox, id) {
-                fail_stop(error);
-            }
-        }
-        (store, max_id)
+        store
     }
 
     pub fn remove_subscriber(&mut self, mailbox: &str, conn_id: u64) {
@@ -236,7 +212,9 @@ impl Store {
 
     pub fn ack(&mut self, mailbox: &str, id: &str) {
         if let Some(entry) = self.mailboxes.get_mut(mailbox) {
+            let held = !entry.queue.is_empty();
             self.total_bytes -= entry.retain(|envelope| envelope.id != id);
+            self.holding_mail -= usize::from(held && entry.queue.is_empty());
         }
         if let Err(error) = self.journal.ack(mailbox, id) {
             fail_stop(error);
@@ -245,11 +223,14 @@ impl Store {
 
     pub fn expire(&mut self, cutoff: u64) {
         let mut freed = 0;
+        let mut holding_mail = 0;
         self.mailboxes.retain(|_, mailbox| {
             freed += mailbox.retain(|envelope| envelope.ts >= cutoff);
+            holding_mail += usize::from(!mailbox.queue.is_empty());
             !(mailbox.queue.is_empty() && mailbox.subscribers.is_empty())
         });
         self.total_bytes -= freed;
+        self.holding_mail = holding_mail;
         if let Err(error) = self.journal.expire(cutoff) {
             fail_stop(error);
         }
@@ -258,8 +239,4 @@ impl Store {
 
 pub fn parse_address(value: &str) -> Option<[u8; ADDRESS_BYTES]> {
     hex::decode(value).ok()?.try_into().ok()
-}
-
-pub fn is_valid_address(value: &str) -> bool {
-    parse_address(value).is_some()
 }

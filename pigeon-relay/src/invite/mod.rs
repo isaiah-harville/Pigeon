@@ -8,7 +8,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::durable::{self, fail_stop, DurableError};
 use crate::mailbox::protocol::ServerMsg;
 use crate::mailbox::subscriber::{self, NewMail, Subscriber};
+use crate::quota::{Budget, Demand};
 use crate::socket::outbound::Outbox;
+use crate::source::Source;
 
 #[cfg(test)]
 mod tests;
@@ -72,11 +74,15 @@ impl Service {
     /// Commits the deposit before it tells live readers or returns a receipt.
     pub fn deposit(
         &self,
+        source: &Source,
         mailbox: [u8; 32],
         ciphertext: String,
         now: u64,
     ) -> Result<String, StoreError> {
         let mut store = self.0.lock().unwrap();
+        if !source.admit(&[store.demand(ciphertext.len())]) {
+            return Err(StoreError::AtCapacity);
+        }
         let id = store.deposit(mailbox, ciphertext, now)?;
         if let Some(subscribers) = store.subscribers.get_mut(&mailbox) {
             subscriber::notify(subscribers);
@@ -115,6 +121,11 @@ impl Service {
 }
 
 impl Store {
+    fn demand(&self, size: usize) -> Demand {
+        let used = stored_bytes(&self.connection);
+        Demand::new(Budget::InviteBytes, used, self.config.max_total_bytes, size)
+    }
+
     pub fn open(dir: &Path, config: Config, now: u64) -> Result<Self, DurableError> {
         let mut connection = durable::open(&dir.join(INVITE_DATABASE))?;
         durable::migrate(&mut connection, SCHEMA, INVITE_SCHEMA_VERSION)?;
@@ -155,16 +166,10 @@ impl Store {
                 row.get(0)
             })
             .unwrap_or_else(|error| fail_stop(error.into()));
-        let bytes: i64 = transaction
-            .query_row(
-                "SELECT COALESCE(SUM(LENGTH(CAST(ciphertext AS BLOB))), 0) FROM envelopes",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or_else(|error| fail_stop(error.into()));
+        let bytes = stored_bytes(&transaction);
         if count as usize >= self.config.max_entries_per_mailbox
             || (count == 0 && mailboxes as usize >= self.config.max_mailboxes)
-            || (bytes as usize).saturating_add(ciphertext.len()) > self.config.max_total_bytes
+            || bytes.saturating_add(ciphertext.len()) > self.config.max_total_bytes
             || !admit_rate(&transaction, &[], self.config.max_deposits_per_minute, now)
             || !admit_rate(
                 &transaction,
@@ -256,6 +261,17 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+}
+
+fn stored_bytes(connection: &Connection) -> usize {
+    let bytes: i64 = connection
+        .query_row(
+            "SELECT COALESCE(SUM(LENGTH(CAST(ciphertext AS BLOB))), 0) FROM envelopes",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or_else(|error| fail_stop(error.into()));
+    bytes as usize
 }
 
 fn admit_rate(

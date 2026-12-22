@@ -9,9 +9,15 @@ use super::{
     Store, StoreError, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES,
 };
 use crate::durable::fail_stop;
+use crate::quota::{Budget, Demand};
 use crate::signing::PublicKey;
 
 impl Store {
+    pub fn append_demand(&self, size: usize) -> Demand {
+        let limit = self.config.max_total_bytes;
+        Demand::new(Budget::GroupBytes, self.total_bytes, limit, size)
+    }
+
     pub fn append(
         &mut self,
         capability: &GroupCapability,
@@ -29,7 +35,7 @@ impl Store {
         let authorized = group
             .capabilities
             .get(&capability.capability_id)
-            .is_some_and(|state| state.can_append && state.public_key == capability.public_key)
+            .is_some_and(|state| state.can_append && state.key.is_of(&capability.public_key))
             && group.revoked_at.is_none();
         if !authorized {
             return Err(StoreError::Unauthorized);
@@ -44,6 +50,8 @@ impl Store {
             });
         }
         if group.entries.len() >= self.config.max_entries_per_group
+            || group.ciphertext_bytes().saturating_add(ciphertext.len())
+                > self.config.max_group_bytes
             || self.total_bytes.saturating_add(ciphertext.len()) > self.config.max_total_bytes
         {
             return Err(StoreError::AtCapacity);
@@ -84,7 +92,7 @@ impl Store {
         let reader = group
             .capabilities
             .get(&capability.capability_id)
-            .filter(|state| state.can_read && state.public_key == capability.public_key)
+            .filter(|state| state.can_read && state.key.is_of(&capability.public_key))
             .ok_or(StoreError::Unauthorized)?;
         let effective_cursor = after_cursor.max(reader.cursor);
         let mut bytes: usize = 0;
@@ -118,7 +126,7 @@ impl Store {
         let reader = group
             .capabilities
             .get_mut(&capability.capability_id)
-            .filter(|state| state.can_read && state.public_key == capability.public_key)
+            .filter(|state| state.can_read && state.key.is_of(&capability.public_key))
             .ok_or(StoreError::Unauthorized)?;
         if sequence > 0 && sequence <= reader.cursor {
             return Ok(());
@@ -150,7 +158,7 @@ impl Store {
                 .capabilities
                 .get(&controller.capability_id)
                 .is_some_and(|capability| {
-                    capability.can_control && capability.public_key == controller.public_key
+                    capability.can_control && capability.key.is_of(&controller.public_key)
                 });
         if !authorized {
             return Err(StoreError::Unauthorized);
@@ -160,7 +168,9 @@ impl Store {
         {
             return Err(StoreError::StaleGeneration);
         }
-        if permanent_controller_public_key != group.permanent_controller_public_key
+        if !group
+            .permanent_controller
+            .is_of(&permanent_controller_public_key)
             || replacements.is_empty()
             || replacements.len() > self.config.max_capabilities_per_group
         {
@@ -186,18 +196,19 @@ impl Store {
             return Err(StoreError::InvalidRegistration);
         }
         let current_sequence = group.next_sequence.saturating_sub(1);
-        let next = replacements
-            .into_iter()
+        let capabilities = replacements
+            .iter()
             .map(|capability| {
+                let key = capability.public_key.digest();
                 let cursor = group
                     .capabilities
                     .values()
-                    .find(|state| state.public_key == capability.public_key)
+                    .find(|state| state.key == key)
                     .map_or(current_sequence, |state| state.cursor);
                 (
                     capability.capability_id,
                     CapabilityState {
-                        public_key: capability.public_key,
+                        key,
                         can_append: capability.can_append,
                         can_read: capability.can_read,
                         can_control: capability.can_control,
@@ -206,11 +217,11 @@ impl Store {
                 )
             })
             .collect();
-        let previous = std::mem::replace(&mut group.capabilities, next);
+        let previous = std::mem::replace(&mut group.capabilities, capabilities);
         group.authorization_generation = new_generation;
         group.retire(previous, now, &self.config);
         self.total_bytes = self.total_bytes.saturating_sub(group.collect_garbage());
-        self.persist_authorization(controller.coordination_id);
+        self.persist_capabilities(controller.coordination_id, &replacements);
         Ok(())
     }
 
@@ -225,12 +236,12 @@ impl Store {
             .get_mut(&controller.coordination_id)
             .ok_or(StoreError::Unauthorized)?;
         let authorized = group.authorization_generation == expected_generation
-            && controller.public_key == group.permanent_controller_public_key
+            && group.permanent_controller.is_of(&controller.public_key)
             && group
                 .capabilities
                 .get(&controller.capability_id)
                 .is_some_and(|capability| {
-                    capability.can_control && capability.public_key == controller.public_key
+                    capability.can_control && capability.key.is_of(&controller.public_key)
                 });
         if !authorized {
             return Err(StoreError::Unauthorized);
@@ -252,24 +263,27 @@ impl Store {
         capability_id: [u8; CAPABILITY_ID_BYTES],
         now: u64,
     ) -> Option<GroupCapability> {
-        self.groups
-            .get(&coordination_id)
-            .and_then(|group| group.capabilities.get(&capability_id))
-            .map(|state| GroupCapability {
+        let key = match self.groups.get(&coordination_id) {
+            Some(group) => {
+                let known = group.capabilities.contains_key(&capability_id)
+                    || group
+                        .replaced_key(&capability_id, now, &self.config)
+                        .is_some();
+                if !known {
+                    return None;
+                }
+                self.journal
+                    .active_capability(&coordination_id, &capability_id)
+            }
+            None => self
+                .journal
+                .inactive_capability(&coordination_id, &capability_id),
+        };
+        key.unwrap_or_else(|error| fail_stop(error))
+            .map(|public_key| GroupCapability {
                 coordination_id,
                 capability_id,
-                public_key: state.public_key,
-            })
-            .or_else(|| self.replaced_capability(coordination_id, capability_id, now))
-            .or_else(|| {
-                self.journal
-                    .inactive_capability(&coordination_id, &capability_id)
-                    .unwrap_or_else(|error| fail_stop(error))
-                    .map(|public_key| GroupCapability {
-                        coordination_id,
-                        capability_id,
-                        public_key,
-                    })
+                public_key,
             })
     }
 
@@ -287,7 +301,7 @@ impl Store {
             return if group
                 .capabilities
                 .get(&capability.capability_id)
-                .is_some_and(|state| state.public_key == capability.public_key)
+                .is_some_and(|state| state.key.is_of(&capability.public_key))
                 || self.is_replaced(capability, now)
             {
                 Ok(())
@@ -313,17 +327,7 @@ impl Store {
                 now.saturating_sub(self.config.ttl_secs),
             )
             .unwrap_or_else(|error| fail_stop(error));
-        let record_bytes = record
-            .entries
-            .iter()
-            .map(|entry| entry.ciphertext.len())
-            .sum::<usize>();
-        validate_record(
-            &record,
-            &self.config,
-            self.total_bytes.saturating_sub(record_bytes),
-        )
-        .unwrap_or_else(|error| fail_stop(error));
+        validate_record(&record).unwrap_or_else(|error| fail_stop(error));
         self.groups
             .insert(record.coordination_id, StoredGroup::from_record(record));
         Ok(())
@@ -360,7 +364,7 @@ impl Store {
         self.groups
             .get(&capability.coordination_id)
             .and_then(|group| group.capabilities.get(&capability.capability_id))
-            .is_some_and(|state| state.can_read && state.public_key == capability.public_key)
+            .is_some_and(|state| state.can_read && state.key.is_of(&capability.public_key))
     }
 
     pub fn can_append(&self, capability: &GroupCapability) -> bool {
@@ -372,7 +376,7 @@ impl Store {
                         .capabilities
                         .get(&capability.capability_id)
                         .is_some_and(|state| {
-                            state.can_append && state.public_key == capability.public_key
+                            state.can_append && state.key.is_of(&capability.public_key)
                         })
             })
     }

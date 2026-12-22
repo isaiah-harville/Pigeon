@@ -20,11 +20,13 @@ mod group;
 mod invite;
 mod limits;
 mod mailbox;
+mod proxy;
 mod push;
+mod quota;
 mod signal;
 mod signing;
 mod socket;
-mod socket_admission;
+mod source;
 mod welcome;
 
 #[cfg(test)]
@@ -64,7 +66,7 @@ async fn main() {
         .unwrap_or_else(|error| panic!("failed to load durable relay state: {error}"));
     tokio::spawn(app::expiry_loop(state.clone()));
 
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let listener = socket::listen(&addr)
         .await
         .unwrap_or_else(|error| panic!("failed to bind {addr}: {error}"));
     // Intentionally the only operational log; never log addresses or content.

@@ -185,6 +185,35 @@ fn shared_byte_budgets_must_hold_one_group_frame() {
 }
 
 #[test]
+fn one_scope_gets_64_mib_or_all_of_a_smaller_total() {
+    let shares = |total: Option<usize>| {
+        let config = RelayConfig::from_lookup(|key| {
+            let is_total = [
+                "PIGEON_RELAY_MAX_TOTAL_BYTES",
+                "PIGEON_GROUP_MAX_TOTAL_BYTES",
+                "PIGEON_COORDINATOR_MAX_TOTAL_BYTES",
+            ]
+            .contains(&key);
+            total.filter(|_| is_total).map(|bytes| bytes.to_string())
+        })
+        .unwrap();
+        [
+            config.mailbox.max_mailbox_bytes,
+            config.group.max_group_bytes,
+            config.coordinator.max_log_bytes,
+        ]
+    };
+    assert_eq!(shares(None), [64 * 1024 * 1024; 3]);
+    let small = 8 * 1024 * 1024;
+    assert_eq!(shares(Some(small)), [small; 3]);
+    let error = RelayConfig::from_lookup(|key| {
+        (key == "PIGEON_RELAY_MAX_MAILBOX_BYTES").then(|| "1073741824".into())
+    })
+    .unwrap_err();
+    assert_eq!(error.variable(), "PIGEON_RELAY_MAX_MAILBOX_BYTES");
+}
+
+#[test]
 fn blob_settings_default_to_30_days_1_gib_per_scope_and_10_gib_in_all() {
     let config = RelayConfig::from_lookup(|_| None).unwrap();
     assert_eq!(config.blob.ttl_secs, 30 * 24 * 3600);
@@ -231,4 +260,17 @@ fn blob_bounds_reject_unbounded_or_unfillable_settings() {
     })
     .unwrap();
     assert_eq!(config.blob.max_scope_bytes, 1_048_592);
+}
+
+#[test]
+fn trusted_proxies_are_addresses_or_ranges_but_never_everyone() {
+    let parse = |value: &str| {
+        RelayConfig::from_lookup(|key| (key == "PIGEON_TRUSTED_PROXY_IP").then(|| value.into()))
+    };
+    assert!(parse("10.0.0.5").is_ok());
+    assert!(parse("10.0.0.5, 10.42.0.0/24").is_ok());
+    for refused in ["0.0.0.0/0", "traefik"] {
+        let error = parse(refused).unwrap_err();
+        assert_eq!(error.variable(), "PIGEON_TRUSTED_PROXY_IP");
+    }
 }

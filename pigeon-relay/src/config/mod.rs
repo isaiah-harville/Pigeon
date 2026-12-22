@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::fmt;
-use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -14,6 +13,7 @@ use crate::limits::{
     DEFAULT_INVITE_ENTRY_BYTES, MAX_GROUP_CAPABILITIES, MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES,
 };
 use crate::mailbox::store::Config as MailboxConfig;
+use crate::proxy::TrustedProxies;
 use crate::signing::SEED_BYTES;
 use crate::welcome::Config as WelcomeConfig;
 
@@ -31,6 +31,7 @@ const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
 const WITHIN_ONE_ITEM: &str = "must not exceed one MLS object plus its envelope (4.25 MiB)";
 const COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_MLDSA65_SEED_HEX";
 const ED25519_COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_SIGNING_SEED_HEX";
+const TRUSTED_PROXY_VARIABLE: &str = "PIGEON_TRUSTED_PROXY_IP";
 const WITHIN_TOTAL: &str = "must not exceed its total-byte limit";
 
 #[derive(Clone)]
@@ -41,7 +42,7 @@ pub struct RelayConfig {
     pub max_outbound_bytes: usize,
     /// How long a connection that reads a mailbox may send nothing.
     pub mailbox_idle: Duration,
-    pub trusted_proxy_ip: Option<IpAddr>,
+    pub trusted_proxies: TrustedProxies,
     pub mailbox: MailboxConfig,
     pub group: GroupConfig,
     pub group_admission_difficulty: u8,
@@ -62,7 +63,7 @@ impl fmt::Debug for RelayConfig {
             .field("bind_addr", &self.bind_addr)
             .field("max_connections", &self.max_connections)
             .field("max_inbound_bytes", &self.max_inbound_bytes)
-            .field("trusted_proxy_ip", &self.trusted_proxy_ip)
+            .field("trusted_proxies", &self.trusted_proxies)
             .field("max_inbound_bytes", &self.max_inbound_bytes)
             .field("max_outbound_bytes", &self.max_outbound_bytes)
             .field("mailbox_idle", &self.mailbox_idle)
@@ -132,25 +133,22 @@ impl RelayConfig {
             "PIGEON_RELAY_MAILBOX_IDLE_SECS",
             90,
         )?);
-        let trusted_proxy_ip = lookup("PIGEON_TRUSTED_PROXY_IP")
-            .map(|value| {
-                value.parse::<IpAddr>().map_err(|_| {
-                    ConfigError::new("PIGEON_TRUSTED_PROXY_IP", "must be an IP address")
-                })
-            })
-            .transpose()?;
+        let trusted_proxies = lookup(TRUSTED_PROXY_VARIABLE)
+            .map(|list| TrustedProxies::parse(&list))
+            .transpose()
+            .map_err(|reason| ConfigError::new(TRUSTED_PROXY_VARIABLE, reason))?
+            .unwrap_or_default();
 
+        let mailbox_total = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_TOTAL_BYTES", 512 * MIB)?;
         let mailbox = MailboxConfig {
             ttl_secs: parse_u64(&mut lookup, "PIGEON_RELAY_TTL_SECS", DEFAULT_TTL_SECS)?,
-            max_queue: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_QUEUE", 1_000)?,
-            max_mailboxes: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_MAILBOXES", 10_000)?,
-            max_total_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_RELAY_MAX_TOTAL_BYTES",
-                512 * 1024 * 1024,
-            )?,
+            max_queue: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_QUEUE", 2_000)?,
+            max_mailbox_bytes: share(&mut lookup, "PIGEON_RELAY_MAX_MAILBOX_BYTES", mailbox_total)?,
+            max_mailboxes: parse_usize(&mut lookup, "PIGEON_RELAY_MAX_MAILBOXES", 20_000)?,
+            max_total_bytes: mailbox_total,
         };
         let group_ttl_secs = parse_u64(&mut lookup, "PIGEON_GROUP_TTL_SECS", DEFAULT_TTL_SECS)?;
+        let group_total = parse_usize(&mut lookup, "PIGEON_GROUP_MAX_TOTAL_BYTES", 512 * MIB)?;
         let group = GroupConfig {
             ttl_secs: group_ttl_secs,
             lease_secs: parse_u64(&mut lookup, "PIGEON_GROUP_LEASE_SECS", DEFAULT_TTL_SECS)?,
@@ -166,11 +164,8 @@ impl RelayConfig {
                 MAX_GROUP_ITEM_BYTES,
             )?,
             max_entries_per_group: parse_usize(&mut lookup, "PIGEON_GROUP_MAX_ENTRIES", 10_000)?,
-            max_total_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_GROUP_MAX_TOTAL_BYTES",
-                512 * 1024 * 1024,
-            )?,
+            max_group_bytes: share(&mut lookup, "PIGEON_GROUP_MAX_GROUP_BYTES", group_total)?,
+            max_total_bytes: group_total,
             max_fetch_batch_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_GROUP_MAX_FETCH_BYTES",
@@ -250,8 +245,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_GROUP_MAX_ENTRY_BYTES",
             group.max_entry_bytes,
-            group.max_total_bytes,
-            WITHIN_TOTAL,
+            group.max_group_bytes,
+            "must not exceed PIGEON_GROUP_MAX_GROUP_BYTES",
         )?;
         at_most(
             "PIGEON_GROUP_MAX_FETCH_BYTES",
@@ -260,6 +255,8 @@ impl RelayConfig {
             WITHIN_TOTAL,
         )?;
 
+        let coordinator_total =
+            parse_usize(&mut lookup, "PIGEON_COORDINATOR_MAX_TOTAL_BYTES", 256 * MIB)?;
         let coordinator = CoordinatorConfig {
             max_logs: parse_usize(&mut lookup, "PIGEON_COORDINATOR_MAX_LOGS", group.max_groups)?,
             max_candidates_per_log: parse_usize(
@@ -282,11 +279,12 @@ impl RelayConfig {
                 "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
                 MAX_GROUP_ITEM_BYTES,
             )?,
-            max_total_bytes: parse_usize(
+            max_log_bytes: share(
                 &mut lookup,
-                "PIGEON_COORDINATOR_MAX_TOTAL_BYTES",
-                256 * 1024 * 1024,
+                "PIGEON_COORDINATOR_MAX_LOG_BYTES",
+                coordinator_total,
             )?,
+            max_total_bytes: coordinator_total,
             max_fetch_batch_bytes: parse_usize(
                 &mut lookup,
                 "PIGEON_COORDINATOR_MAX_FETCH_BYTES",
@@ -303,8 +301,8 @@ impl RelayConfig {
         at_most(
             "PIGEON_COORDINATOR_MAX_CANDIDATE_BYTES",
             coordinator.max_candidate_bytes,
-            coordinator.max_total_bytes,
-            WITHIN_TOTAL,
+            coordinator.max_log_bytes,
+            "must not exceed PIGEON_COORDINATOR_MAX_LOG_BYTES",
         )?;
         at_most(
             "PIGEON_COORDINATOR_MAX_FETCH_BYTES",
@@ -393,7 +391,7 @@ impl RelayConfig {
             max_inbound_bytes,
             max_outbound_bytes,
             mailbox_idle,
-            trusted_proxy_ip,
+            trusted_proxies,
             mailbox,
             group,
             group_admission_difficulty,
@@ -407,6 +405,18 @@ impl RelayConfig {
             state_dir,
         })
     }
+}
+
+/// The part of a total one mailbox or group may use: 64 MiB, or all of a
+/// smaller total.
+fn share(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    variable: &'static str,
+    total: usize,
+) -> Result<usize, ConfigError> {
+    let bytes = parse_usize(lookup, variable, total.min(64 * MIB))?;
+    at_most(variable, bytes, total, WITHIN_TOTAL)?;
+    Ok(bytes)
 }
 
 /// A relay-wide byte budget that whole group frames are charged to.

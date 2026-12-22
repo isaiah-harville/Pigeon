@@ -178,9 +178,12 @@ states. The models leave out compromise, privacy, and group policy.
     in each of these ways:
     - the size of each envelope and the queue depth of each mailbox
     - the mailbox count (`PIGEON_RELAY_MAX_MAILBOXES`)
-    - a global ciphertext ceiling (`PIGEON_RELAY_MAX_TOTAL_BYTES`), enforced by
-      evicting from the *largest* mailbox, so a flooder pays for the pressure
-      it causes
+    - byte quotas for each mailbox, group, and commit log, and a relay-wide
+      ceiling on each kind of storage. A full budget refuses the new item and
+      never drops one it accepted, and a restart with lower limits deletes
+      nothing
+    - an allowance for each source address (an IPv6 /64) in the second half of
+      every budget, so one source cannot use up what is left for the others
     - age expiry
     - an outbound byte budget for each socket, and one for the relay
       (`PIGEON_RELAY_MAX_OUTBOUND_BYTES`) of which a client IP may hold a
@@ -195,10 +198,10 @@ states. The models leave out compromise, privacy, and group policy.
       blobs per scope, and a full relay refuses rather than evicts
     - 20 live items per connection every 10 seconds
 
-    Still open. Deposits need no authentication by design, so there is no rate
-    limit for each sender. A flooder can still fill its own share of the
-    ceiling and force constant eviction. The server keeps no plaintext, no keys,
-    and no logs that link people.
+    Still open. Deposits need no authentication by design, so an attacker with
+    many source addresses can fill a mailbox or a budget, and new mail waits
+    with its senders until the owner drains it or the entries expire. The
+    server keeps no plaintext, no keys, and no logs that link people.
 20. **Transport authenticity.** A malicious relay must not be able to forge
     "delivered" state, or inject packets that get past mesh dedup and
     authentication.

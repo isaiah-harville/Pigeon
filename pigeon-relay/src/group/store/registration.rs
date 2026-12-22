@@ -5,13 +5,14 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::maintenance::validate_record;
 use super::{
-    CapabilityState, Config, GroupRegistration, RegisteredGroup, Store, StoreError, StoredGroup,
-    GROUP_ID_BYTES,
+    CapabilityRegistration, CapabilityState, Config, GroupRegistration, RegisteredGroup, Store,
+    StoreError, StoredGroup, GROUP_ID_BYTES,
 };
 use crate::durable::{
-    fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal,
-    ReplacedCapabilityRecord,
+    fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal, ReplacedAt,
 };
+
+use crate::quota::{Budget, Demand};
 
 impl Store {
     pub fn durable(
@@ -21,21 +22,16 @@ impl Store {
     ) -> Result<Self, DurableError> {
         let cutoff = now.saturating_sub(config.ttl_secs);
         journal.expire(cutoff)?;
-        let records = journal.load(cutoff)?;
+        let ids = journal.active_groups(cutoff)?;
         let mut store = Self {
             config,
             groups: HashMap::new(),
             total_bytes: 0,
             journal,
         };
-        if records.len() > store.config.max_groups {
-            return Err(DurableError::Corrupt(
-                "group count exceeds configured limit",
-            ));
-        }
-        for record in records {
-            validate_record(&record, &store.config, store.total_bytes)?;
-            let coordination_id = record.coordination_id;
+        for coordination_id in ids {
+            let record = store.journal.load_group(&coordination_id, cutoff)?;
+            validate_record(&record)?;
             let group = StoredGroup::from_record(record);
             store.total_bytes += group.ciphertext_bytes();
             store.groups.insert(coordination_id, group);
@@ -49,11 +45,6 @@ impl Store {
         store.total_bytes = store
             .total_bytes
             .saturating_add(store.journal.inactive_ciphertext_bytes()?);
-        if store.total_bytes > store.config.max_total_bytes {
-            return Err(DurableError::Corrupt(
-                "group ciphertext bytes exceed configured limit",
-            ));
-        }
         store.expire_at(now);
         Ok(store)
     }
@@ -61,52 +52,41 @@ impl Store {
     /// Writes a group's authorization state and cursors through to the journal
     /// before the caller releases the store lock.
     pub(super) fn persist_authorization(&mut self, coordination_id: [u8; GROUP_ID_BYTES]) {
+        self.persist(coordination_id, None);
+    }
+
+    /// Like `persist_authorization`, after a new capability set replaced the
+    /// group's.
+    pub(super) fn persist_capabilities(
+        &mut self,
+        coordination_id: [u8; GROUP_ID_BYTES],
+        capabilities: &[CapabilityRegistration],
+    ) {
+        self.persist(coordination_id, Some(capabilities));
+    }
+
+    fn persist(
+        &mut self,
+        coordination_id: [u8; GROUP_ID_BYTES],
+        capabilities: Option<&[CapabilityRegistration]>,
+    ) {
         let Some(group) = self.groups.get(&coordination_id) else {
             return;
         };
-        let capabilities = group
-            .capabilities
-            .iter()
-            .map(|(capability_id, state)| CapabilityRecord {
-                capability_id: *capability_id,
-                public_key: state.public_key,
-                can_append: state.can_append,
-                can_read: state.can_read,
-                can_control: state.can_control,
-                cursor: state.cursor,
-            })
-            .collect::<Vec<_>>();
-        let replaced = group
-            .replaced
-            .iter()
-            .map(|(capability_id, replaced)| ReplacedCapabilityRecord {
-                capability_id: *capability_id,
-                public_key: replaced.public_key,
-                replaced_at: replaced.replaced_at,
-                replaced_generation: replaced.replaced_generation,
-            })
-            .collect::<Vec<_>>();
-        let authorization = GroupAuthorization {
-            permanent_controller_public_key: group.permanent_controller_public_key,
-            authorization_generation: group.authorization_generation,
-            next_sequence: group.next_sequence,
-            revoked_at: group.revoked_at,
-            registered_at: group.registered_at,
-            last_activity_at: group.last_activity_at,
-            coordinator_active: group.coordinator_active,
-            capabilities: &capabilities,
-            replaced: &replaced,
-            first_live_sequence: group
-                .entries
-                .front()
-                .map_or(group.next_sequence, |entry| entry.sequence),
-        };
-        if let Err(error) = self
-            .journal
-            .sync_authorization(&coordination_id, &authorization)
-        {
+        let authorization = group.authorization();
+        let capabilities = capabilities.map(|capabilities| group.records(capabilities));
+        if let Err(error) = self.journal.sync_authorization(
+            &coordination_id,
+            &authorization,
+            capabilities.as_deref(),
+        ) {
             fail_stop(error);
         }
+    }
+
+    pub fn group_demand(&self) -> Demand {
+        let limit = self.config.max_groups;
+        Demand::new(Budget::Groups, self.groups.len(), limit, 1)
     }
 
     pub fn register_at(
@@ -209,7 +189,7 @@ impl Store {
                 (
                     capability.capability_id,
                     CapabilityState {
-                        public_key: capability.public_key,
+                        key: capability.public_key.digest(),
                         can_append: capability.can_append,
                         can_read: capability.can_read,
                         can_control: capability.can_control,
@@ -218,25 +198,78 @@ impl Store {
                 )
             })
             .collect();
-        self.groups.insert(
-            registration.coordination_id,
-            StoredGroup {
-                capabilities,
-                replaced: HashMap::new(),
-                permanent_controller_public_key: registration.permanent_controller_public_key,
-                authorization_generation: registration.authorization_generation,
-                entries: VecDeque::new(),
-                next_sequence: 1,
-                revoked_at: None,
-                registered_at: now,
-                last_activity_at: now,
-                coordinator_active: false,
-            },
-        );
-        self.persist_authorization(registration.coordination_id);
+        let group = StoredGroup {
+            capabilities,
+            replaced: HashMap::new(),
+            permanent_controller: registration.permanent_controller_public_key.digest(),
+            authorization_generation: registration.authorization_generation,
+            entries: VecDeque::new(),
+            next_sequence: 1,
+            revoked_at: None,
+            registered_at: now,
+            last_activity_at: now,
+            coordinator_active: false,
+        };
+        if let Err(error) = self.journal.register(
+            &registration.coordination_id,
+            &registration.permanent_controller_public_key,
+            &group.authorization(),
+            &group.records(&registration.capabilities),
+        ) {
+            fail_stop(error);
+        }
+        self.groups.insert(registration.coordination_id, group);
         Ok(RegisteredGroup {
             coordination_id: registration.coordination_id,
             capabilities: registration.capabilities,
         })
+    }
+}
+
+impl StoredGroup {
+    fn authorization(&self) -> GroupAuthorization {
+        GroupAuthorization {
+            authorization_generation: self.authorization_generation,
+            next_sequence: self.next_sequence,
+            revoked_at: self.revoked_at,
+            registered_at: self.registered_at,
+            last_activity_at: self.last_activity_at,
+            coordinator_active: self.coordinator_active,
+            cursors: self
+                .capabilities
+                .iter()
+                .map(|(capability_id, state)| (*capability_id, state.cursor))
+                .collect(),
+            replaced: self
+                .replaced
+                .iter()
+                .map(|(capability_id, replaced)| ReplacedAt {
+                    capability_id: *capability_id,
+                    replaced_at: replaced.replaced_at,
+                    replaced_generation: replaced.replaced_generation,
+                })
+                .collect(),
+            first_live_sequence: self
+                .entries
+                .front()
+                .map_or(self.next_sequence, |entry| entry.sequence),
+        }
+    }
+
+    fn records(&self, capabilities: &[CapabilityRegistration]) -> Vec<CapabilityRecord> {
+        capabilities
+            .iter()
+            .map(|capability| CapabilityRecord {
+                capability_id: capability.capability_id,
+                public_key: capability.public_key,
+                can_append: capability.can_append,
+                can_read: capability.can_read,
+                can_control: capability.can_control,
+                cursor: self
+                    .capabilities
+                    .get(&capability.capability_id)
+                    .map_or(0, |state| state.cursor),
+            })
+            .collect()
     }
 }

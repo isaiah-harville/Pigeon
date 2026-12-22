@@ -112,10 +112,10 @@ fn compatible_hello_unlocks_mailbox_operations() {
 
 #[test]
 fn valid_address_requires_exactly_32_bytes() {
-    assert!(is_valid_address(&addr(0xAB)));
-    assert!(!is_valid_address("dead"));
-    assert!(!is_valid_address(&"ab".repeat(33)));
-    assert!(!is_valid_address(&"zz".repeat(32)));
+    assert!(parse_address(&addr(0xAB)).is_some());
+    assert!(parse_address("dead").is_none());
+    assert!(parse_address(&"ab".repeat(33)).is_none());
+    assert!(parse_address(&"zz".repeat(32)).is_none());
 }
 
 struct Owner {

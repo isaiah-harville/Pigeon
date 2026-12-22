@@ -19,7 +19,9 @@ mod group_signal;
 mod mailbox;
 mod mailbox_delivery;
 mod outbound;
+mod proxy;
 mod replaced;
+mod storage;
 mod welcome;
 
 pub(super) fn config(directory: &tempfile::TempDir) -> RelayConfig {
@@ -40,7 +42,7 @@ pub(super) fn config(directory: &tempfile::TempDir) -> RelayConfig {
 }
 
 pub(super) async fn start(state: AppState) -> (SocketAddr, tokio::task::JoinHandle<()>) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = crate::socket::listen("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
         axum::serve(listener, app::router(state)).await.unwrap();
@@ -64,6 +66,13 @@ impl Socket {
     }
 
     pub(super) fn upgrade(address: SocketAddr, path: &str) -> Self {
+        let (socket, status) = Self::upgrade_with(address, path, "");
+        assert_eq!(status, 101);
+        socket
+    }
+
+    /// Asks for an upgrade with extra `headers` lines and returns the status.
+    pub(super) fn upgrade_with(address: SocketAddr, path: &str, headers: &str) -> (Self, u16) {
         let mut stream = TcpStream::connect(address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(10)))
@@ -71,15 +80,15 @@ impl Socket {
         stream
             .set_write_timeout(Some(Duration::from_secs(10)))
             .unwrap();
-        stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).unwrap();
+        stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n{headers}\r\n").as_bytes()).unwrap();
         let mut response = Vec::new();
         while !response.ends_with(b"\r\n\r\n") {
             let mut byte = [0];
             stream.read_exact(&mut byte).unwrap();
             response.push(byte[0]);
         }
-        assert!(response.starts_with(b"HTTP/1.1 101"));
-        Self(stream)
+        let status = std::str::from_utf8(&response[9..12]).unwrap();
+        (Self(stream), status.parse().unwrap())
     }
 
     pub(super) fn send(&mut self, value: Value) {
@@ -171,7 +180,21 @@ impl Socket {
         body
     }
 
+    /// The next message, put together from its fragments.
     fn read_frame(&mut self) -> (u8, Vec<u8>) {
+        let (mut last, opcode, mut message) = self.read_fragment();
+        while !last {
+            let (is_last, continuation, fragment) = self.read_fragment();
+            assert_eq!(continuation, 0, "expected a continuation frame");
+            message.extend(fragment);
+            last = is_last;
+        }
+        (opcode, message)
+    }
+
+    /// One WebSocket frame: whether it is its message's last, its opcode, and
+    /// its payload.
+    pub(super) fn read_fragment(&mut self) -> (bool, u8, Vec<u8>) {
         let mut head = [0; 2];
         self.0.read_exact(&mut head).unwrap();
         let size = match head[1] & 0x7f {
@@ -189,7 +212,7 @@ impl Socket {
         };
         let mut body = vec![0; size];
         self.0.read_exact(&mut body).unwrap();
-        (head[0] & 0x0f, body)
+        (head[0] & 0x80 != 0, head[0] & 0x0f, body)
     }
 
     pub(super) fn expect_no_frame(&mut self) {

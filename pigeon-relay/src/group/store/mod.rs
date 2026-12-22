@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::durable::{GroupJournal, GroupRecord};
-use crate::signing::PublicKey;
+use crate::signing::{KeyDigest, PublicKey};
 
 pub const GROUP_ID_BYTES: usize = 32;
 pub const CAPABILITY_ID_BYTES: usize = 32;
@@ -26,6 +26,8 @@ pub struct Config {
     pub max_capabilities_per_group: usize,
     pub max_entry_bytes: usize,
     pub max_entries_per_group: usize,
+    /// Ciphertext one group may hold.
+    pub max_group_bytes: usize,
     pub max_total_bytes: usize,
     pub max_fetch_batch_bytes: usize,
     /// How long a capability a replacement retired may still read the
@@ -105,18 +107,20 @@ pub enum StoreError {
 
 #[derive(Clone, Debug)]
 struct CapabilityState {
-    public_key: PublicKey,
+    key: KeyDigest,
     can_append: bool,
     can_read: bool,
     can_control: bool,
     cursor: u64,
 }
 
+/// An active group. Its public keys, which are most of what a group holds,
+/// stay on disk; memory keeps their digests.
 #[derive(Debug)]
 struct StoredGroup {
     capabilities: HashMap<[u8; CAPABILITY_ID_BYTES], CapabilityState>,
     replaced: HashMap<[u8; CAPABILITY_ID_BYTES], ReplacedCapability>,
-    permanent_controller_public_key: PublicKey,
+    permanent_controller: KeyDigest,
     authorization_generation: u64,
     entries: VecDeque<GroupEntry>,
     next_sequence: u64,
@@ -136,7 +140,7 @@ impl StoredGroup {
                     (
                         capability.capability_id,
                         CapabilityState {
-                            public_key: capability.public_key,
+                            key: capability.public_key.digest(),
                             can_append: capability.can_append,
                             can_read: capability.can_read,
                             can_control: capability.can_control,
@@ -152,14 +156,14 @@ impl StoredGroup {
                     (
                         capability.capability_id,
                         ReplacedCapability {
-                            public_key: capability.public_key,
+                            key: capability.public_key.digest(),
                             replaced_at: capability.replaced_at,
                             replaced_generation: capability.replaced_generation,
                         },
                     )
                 })
                 .collect(),
-            permanent_controller_public_key: record.permanent_controller_public_key,
+            permanent_controller: record.permanent_controller_public_key.digest(),
             authorization_generation: record.authorization_generation,
             entries: record
                 .entries
@@ -191,14 +195,15 @@ impl StoredGroup {
         permanent_controller_public_key: PublicKey,
         authorization_generation: u64,
     ) -> bool {
-        self.permanent_controller_public_key == permanent_controller_public_key
+        self.permanent_controller
+            .is_of(&permanent_controller_public_key)
             && self.authorization_generation == authorization_generation
             && self.capabilities.len() == capabilities.len()
             && capabilities.iter().all(|capability| {
                 self.capabilities
                     .get(&capability.capability_id)
                     .is_some_and(|stored| {
-                        stored.public_key == capability.public_key
+                        stored.key.is_of(&capability.public_key)
                             && stored.can_append == capability.can_append
                             && stored.can_read == capability.can_read
                             && stored.can_control == capability.can_control

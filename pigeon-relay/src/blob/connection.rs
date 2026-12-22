@@ -23,6 +23,7 @@ use crate::group::store::StoreError;
 use crate::limits::{MAX_BLOB_BYTES, MAX_BLOB_TEXT_FRAME_BYTES};
 use crate::socket::outbound::{Closed, Outbox, SMALL_FRAME_BYTES};
 use crate::socket::{Frame, FrameLimits, Socket, SocketLimits, Upgraded};
+use crate::source::Source;
 
 /// Text frames stay small; only the frame after a put header may be a blob.
 const BLOB_FRAMES: FrameLimits = FrameLimits {
@@ -61,12 +62,12 @@ pub async fn ws_handler(
     request: Request,
 ) -> impl IntoResponse {
     let sockets = state.sockets.clone();
-    sockets.upgrade(request, connection, BLOB_FRAMES, move |socket, _| {
-        handle_socket(socket, state)
+    sockets.upgrade(request, connection, BLOB_FRAMES, move |socket, source| {
+        handle_socket(socket, state, source)
     })
 }
 
-async fn handle_socket(upgraded: Upgraded, state: ConnectionState) {
+async fn handle_socket(upgraded: Upgraded, state: ConnectionState, source: Source) {
     let (mut socket, outbox) = Socket::split(upgraded);
     let mut negotiated = false;
     let mut pending: Option<PendingPut> = None;
@@ -83,7 +84,7 @@ async fn handle_socket(upgraded: Upgraded, state: ConnectionState) {
         let answered = match frame {
             Frame::Binary(bytes) => {
                 let reply = match put {
-                    Some(put) => store(&state, put, bytes),
+                    Some(put) => store(&state, &source, put, bytes),
                     None => error(None, Reason::Protocol),
                 };
                 outbox.send(&reply).await
@@ -173,7 +174,12 @@ async fn get(state: &ConnectionState, outbox: &Outbox, locator: &str) -> Result<
     outbox.send_bytes_in(room, bytes).await
 }
 
-fn store(state: &ConnectionState, put: PendingPut, bytes: Vec<u8>) -> BlobServerMsg {
+fn store(
+    state: &ConnectionState,
+    source: &Source,
+    put: PendingPut,
+    bytes: Vec<u8>,
+) -> BlobServerMsg {
     let header = match put {
         Ok(header) => header,
         Err(locator) => return error(locator.as_ref(), Reason::Protocol),
@@ -191,7 +197,7 @@ fn store(state: &ConnectionState, put: PendingPut, bytes: Vec<u8>) -> BlobServer
     let Ok(blob) = Blob::verify(header.locator, header.size, bytes) else {
         return error(locator, Reason::Rejected);
     };
-    match state.blobs.put(scope, &blob, readers, now()) {
+    match state.blobs.put(source, scope, &blob, readers, now()) {
         Ok(()) => BlobServerMsg::Stored {
             locator: hex::encode(header.locator),
         },

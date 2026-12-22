@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +12,7 @@ use super::protocol::{
     gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
     PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
 };
-use crate::mailbox::store::{is_valid_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
+use crate::mailbox::store::{parse_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
 use crate::mailbox::{
     challenge_transcript, mailbox_address, register_push, unregister_push, verify_ownership,
     Publication, Service, PUSH_UNREGISTERED,
@@ -22,6 +21,8 @@ use crate::push::PushRegistry;
 use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
 use crate::socket::outbound::tests::{socket, TestSocket};
+use crate::source::tests::source;
+use crate::source::Source;
 
 mod corpus;
 mod delivery;
@@ -32,7 +33,7 @@ mod subscriptions;
 struct TestState {
     _directory: Option<tempfile::TempDir>,
     mailbox: Service,
-    message_ids: AtomicU64,
+    source: Source,
     push: Arc<PushRegistry>,
 }
 
@@ -47,10 +48,11 @@ fn bounded_state(
     max_total_bytes: usize,
 ) -> TestState {
     let directory = tempfile::tempdir().unwrap();
-    let (mailbox, _) = Service::durable(
+    let mailbox = Service::durable(
         Config {
             ttl_secs,
             max_queue,
+            max_mailbox_bytes: usize::MAX,
             max_mailboxes,
             max_total_bytes,
         },
@@ -61,7 +63,7 @@ fn bounded_state(
     TestState {
         _directory: Some(directory),
         mailbox,
-        message_ids: AtomicU64::new(1),
+        source: source(),
         push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
     }
 }
@@ -77,7 +79,7 @@ fn publish_as(
     request_id: Option<String>,
 ) -> ServerMsg {
     state.mailbox.publish(
-        &state.message_ids,
+        &state.source,
         &state.push,
         Publication {
             recipient,
@@ -86,6 +88,10 @@ fn publish_as(
             delivery: None,
         },
     )
+}
+
+fn refused(reply: &ServerMsg) -> bool {
+    matches!(reply, ServerMsg::Error { message, .. } if message == "relay at capacity")
 }
 
 /// Subscribes a new connection to `mailbox` and starts its delivery.
@@ -154,11 +160,12 @@ fn state_first_id(state: &TestState, mailbox: &str) -> String {
         .clone()
 }
 
-fn durable_state(dir: &std::path::Path, now: u64) -> (TestState, u64) {
-    let (mailbox, first_id) = Service::durable(
+fn durable_state(dir: &std::path::Path, max_queue: usize, now: u64) -> TestState {
+    let mailbox = Service::durable(
         Config {
             ttl_secs: 3600,
-            max_queue: 100,
+            max_queue,
+            max_mailbox_bytes: usize::MAX,
             max_mailboxes: 100,
             max_total_bytes: usize::MAX,
         },
@@ -166,13 +173,10 @@ fn durable_state(dir: &std::path::Path, now: u64) -> (TestState, u64) {
         now,
     )
     .unwrap();
-    (
-        TestState {
-            _directory: None,
-            mailbox,
-            message_ids: AtomicU64::new(first_id),
-            push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
-        },
-        first_id,
-    )
+    TestState {
+        _directory: None,
+        mailbox,
+        source: source(),
+        push: Arc::new(PushRegistry::new(None, Duration::from_secs(30))),
+    }
 }

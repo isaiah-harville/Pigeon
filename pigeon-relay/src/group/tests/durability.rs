@@ -289,3 +289,42 @@ fn durable_group_state_rejects_corrupt_ciphertext_on_restart() {
         Err(DurableError::Corrupt("invalid group entry"))
     ));
 }
+
+#[test]
+fn a_restart_with_lower_limits_keeps_every_group_and_refuses_only_new_entries() {
+    let directory = tempdir().unwrap();
+    let mut store = open_store(&directory, config(), 1);
+    let mut second = registration(3);
+    second.coordination_id = [8; 32];
+    let groups = [registration(3), second].map(|group| store.register_at(group, 1).unwrap());
+    for (group, entry) in groups.iter().zip([b"first", b"other"]) {
+        for copy in 0..3 {
+            let mut entry = entry.to_vec();
+            entry.push(copy);
+            store.append(&group.capability(0), entry, 1).unwrap();
+        }
+    }
+    drop(store);
+
+    let mut lower = config();
+    lower.max_groups = 1;
+    lower.max_capabilities_per_group = 2;
+    lower.max_entries_per_group = 1;
+    lower.max_entry_bytes = 5;
+    lower.max_group_bytes = 5;
+    lower.max_total_bytes = 5;
+    lower.lease_secs = 5;
+    let mut restored = open_store(&directory, lower.clone(), 2);
+    for group in &groups {
+        assert_eq!(restored.fetch(&group.capability(1), 0).unwrap().len(), 3);
+        assert!(restored
+            .append(&group.capability(0), b"new".to_vec(), 2)
+            .is_err());
+    }
+    restored.expire_at(20);
+    restored.activate(&groups[0].capability(1), 20).unwrap();
+    assert_eq!(
+        restored.fetch(&groups[0].capability(1), 0).unwrap().len(),
+        3
+    );
+}

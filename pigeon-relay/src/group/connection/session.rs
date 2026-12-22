@@ -30,10 +30,12 @@ use crate::push;
 use crate::signal::SignalBudget;
 use crate::socket::outbound::{Closed, Outbox};
 use crate::socket::{Socket, Upgraded};
+use crate::source::Source;
 
 /// One connection's protocol state.
 struct Session {
     state: ConnectionState,
+    source: Source,
     connection_id: u64,
     outbox: Outbox,
     negotiated: Option<u32>,
@@ -45,11 +47,12 @@ struct Session {
     welcome_fetches: WelcomeFetches,
 }
 
-pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState) {
+pub(super) async fn handle_socket(socket: Upgraded, state: ConnectionState, source: Source) {
     let connection_id = state.connection_ids.fetch_add(1, Ordering::Relaxed);
     let (mut socket, outbox) = Socket::split(socket);
     let mut session = Session {
         state,
+        source,
         connection_id,
         outbox,
         negotiated: None,
@@ -112,6 +115,7 @@ impl Session {
     fn handle(&mut self, message: GroupClientMsg) -> GroupServerMsg {
         let Self {
             state,
+            source,
             connection_id,
             outbox,
             negotiated,
@@ -190,12 +194,14 @@ impl Session {
                     }
                     let mut store = state.service.store.lock().unwrap();
                     if !store.contains_group(&registration.coordination_id)
-                        && !state
-                            .service
-                            .registration_admission
-                            .lock()
-                            .unwrap()
-                            .admit(now)
+                        && !(source.admit_registration()
+                            && source.admit(&[store.group_demand()])
+                            && state
+                                .service
+                                .registration_admission
+                                .lock()
+                                .unwrap()
+                                .admit(now))
                     {
                         return Err(StoreError::AtCapacity);
                     }
@@ -228,7 +234,7 @@ impl Session {
                 let Some(capability) = authenticated.as_ref() else {
                     return generic_error();
                 };
-                live::append(state, capability, &ciphertext, quiet == Some(true))
+                live::append(state, source, capability, &ciphertext, quiet == Some(true))
             }
             GroupClientMsg::Signal { ciphertext } => {
                 if *negotiated < Some(GROUP_SIGNAL_PROTOCOL_VERSION) {
@@ -388,11 +394,11 @@ impl Session {
                         .lock()
                         .unwrap()
                         .mark_coordinator_activity(&capability.coordination_id);
-                    state
-                        .coordinator
-                        .store
-                        .lock()
-                        .unwrap()
+                    let mut coordinator = state.coordinator.store.lock().unwrap();
+                    if !source.admit(&[coordinator.demand(candidate.len())]) {
+                        return Err(());
+                    }
+                    coordinator
                         .submit(
                             capability.coordination_id,
                             capability.capability_id,
@@ -440,7 +446,14 @@ impl Session {
                 locator,
                 welcome,
                 readers,
-            } => welcome_drop::deposit(state, authenticated.as_ref(), &locator, &welcome, readers),
+            } => welcome_drop::deposit(
+                state,
+                source,
+                authenticated.as_ref(),
+                &locator,
+                &welcome,
+                readers,
+            ),
             GroupClientMsg::FetchWelcome { locator } => {
                 welcome_drop::fetch(state, welcome_fetches, &locator)
             }
