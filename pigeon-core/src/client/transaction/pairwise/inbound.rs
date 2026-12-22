@@ -12,6 +12,7 @@ use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::StateStore;
 use crate::wire::{
     MAX_DIRECT_RELAY_URLS, PAIRWISE_PAYLOAD_VERSION, PROTOCOL_VERSION, decode_bounded, proto,
+    validate_direct_application,
 };
 use crate::{Error, SecureIdentity, pairwise};
 
@@ -19,7 +20,17 @@ use crate::{Error, SecureIdentity, pairwise};
 pub(in crate::client::transaction) struct InboundPayload {
     pub(in crate::client::transaction) payload: proto::PairwisePayload,
     pub(in crate::client::transaction) contact: usize,
-    pub(in crate::client::transaction) suppress_direct_event: bool,
+    pub(in crate::client::transaction) admission: Admission,
+}
+
+/// What the relationship with a payload's sender lets it do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::client::transaction) enum Admission {
+    Deliver,
+    /// It waits for the user to make the sender a contact.
+    Hold,
+    /// It is live, or answers something this user cannot have sent.
+    Drop,
 }
 
 /// What applying a pairwise envelope did.
@@ -257,12 +268,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             });
         }
         let contact = &mut candidate.pairwise_contacts[index];
-        let suppress_direct_event = admit_payload(contact, &payload, peer)?;
+        let admission = admit_payload(contact, &payload, peer)?;
         contact.peer_accepts_sealed |= payload.accepts_sealed;
         Ok(InboundPayload {
             payload,
             contact: index,
-            suppress_direct_event,
+            admission,
         })
     }
 }
@@ -278,70 +289,86 @@ fn reset_seal(
     Ok(())
 }
 
-/// Applies the message-request rules to an authenticated payload and returns
-/// whether its event is suppressed. A card rides only on a message request's
-/// first message and must name the authenticated sender.
+/// Applies the message-request rules to an authenticated payload. A card rides
+/// only on a message request's first message and must name the authenticated
+/// sender.
+///
+/// Someone can hold this user's card and write before the user adds them. The
+/// user sees one introduction from a stranger, so anything else waits, group
+/// controls included: a contact may ask this client to join a group, and a
+/// stranger may not, so the ask waits for the same consent.
 fn admit_payload(
     contact: &mut proto::StoredPairwiseContact,
     payload: &proto::PairwisePayload,
     sender: MemberId,
-) -> Result<bool, Error> {
+) -> Result<Admission, Error> {
+    use proto::direct_application::Body;
     let relationship = pairwise_relationship(contact)?;
     let application = match payload.body.as_ref().ok_or(Error::MalformedBundle)? {
         proto::pairwise_payload::Body::GroupControl(_) => {
-            if relationship != proto::PairwiseRelationship::Contact
-                || !payload.sender_contact_card.is_empty()
-            {
+            if !payload.sender_contact_card.is_empty() {
                 return Err(Error::InvalidSignature);
             }
-            return Ok(false);
+            return Ok(in_turn(contact, relationship));
         }
         proto::pairwise_payload::Body::DirectApplication(application) => application,
     };
-    let is_message = matches!(
-        application.body,
-        Some(proto::direct_application::Body::Message(_))
-    );
+    validate_direct_application(application)?;
+    let is_message = matches!(application.body, Some(Body::Message(_)));
     if !payload.sender_contact_card.is_empty()
         && (!is_message || ContactCard::decode(&payload.sender_contact_card)?.member_id() != sender)
     {
         return Err(Error::InvalidSignature);
     }
-    if let Some(proto::direct_application::Body::ContactCardUpdate(update)) = &application.body
+    if let Some(Body::ContactCardUpdate(update)) = &application.body
         && ContactCard::decode(&update.contact_card)?.member_id() != sender
     {
         return Err(Error::InvalidSignature);
     }
-    match relationship {
-        proto::PairwiseRelationship::IncomingRequest => {
-            if !is_message || contact.introduction_received {
-                return Ok(true);
-            }
-            if payload.sender_contact_card.is_empty() {
-                return Err(Error::InvalidSignature);
-            }
+    match (relationship, application.body.as_ref()) {
+        (proto::PairwiseRelationship::Contact, Some(Body::Typing(_))) => Ok(Admission::Deliver),
+        (
+            proto::PairwiseRelationship::OutgoingRequest | proto::PairwiseRelationship::Contact,
+            Some(Body::Acknowledgement(_)),
+        ) => Ok(Admission::Deliver),
+        (proto::PairwiseRelationship::IncomingRequest, Some(Body::Message(_)))
+            if !contact.introduction_received && !payload.sender_contact_card.is_empty() =>
+        {
             contact.introduction_received = true;
-            Ok(false)
+            Ok(Admission::Deliver)
         }
-        proto::PairwiseRelationship::OutgoingRequest => match application.body.as_ref() {
-            Some(proto::direct_application::Body::Acknowledgement(_)) => Ok(false),
-            Some(proto::direct_application::Body::ContactAcceptance(_)) => {
-                contact.relationship = proto::PairwiseRelationship::Contact as i32;
-                contact.introduction_sent = false;
-                Ok(false)
-            }
-            // A message from the peer is acceptance: both sides chose to
-            // message each other, so neither waits on an explicit acceptance.
-            Some(proto::direct_application::Body::Message(_)) => {
-                contact.relationship = proto::PairwiseRelationship::Contact as i32;
-                contact.introduction_sent = false;
+        (
+            proto::PairwiseRelationship::IncomingRequest
+            | proto::PairwiseRelationship::OutgoingRequest,
+            Some(Body::Acknowledgement(_) | Body::ReadReceipt(_) | Body::Typing(_)),
+        ) => Ok(Admission::Drop),
+        // A message from the peer is acceptance: both sides chose to message
+        // each other, so neither waits on an explicit acceptance.
+        (
+            proto::PairwiseRelationship::OutgoingRequest,
+            Some(Body::ContactAcceptance(_) | Body::Message(_)),
+        ) => {
+            contact.relationship = proto::PairwiseRelationship::Contact as i32;
+            contact.introduction_sent = false;
+            if is_message {
                 contact.introduction_received = false;
-                Ok(false)
             }
-            _ => Ok(true),
-        },
-        proto::PairwiseRelationship::Contact => Ok(false),
-        proto::PairwiseRelationship::Unspecified => Err(Error::Serialization),
+            Ok(in_turn(contact, proto::PairwiseRelationship::Contact))
+        }
+        _ => Ok(in_turn(contact, relationship)),
+    }
+}
+
+/// Holds a payload whose sender is not a contact, or that would overtake one
+/// already held.
+fn in_turn(
+    contact: &proto::StoredPairwiseContact,
+    relationship: proto::PairwiseRelationship,
+) -> Admission {
+    if relationship == proto::PairwiseRelationship::Contact && contact.held_payloads.is_empty() {
+        Admission::Deliver
+    } else {
+        Admission::Hold
     }
 }
 
@@ -399,9 +426,9 @@ mod tests {
     fn a_card_update_naming_the_sender_reaches_a_contact() {
         let sender = MemberId::from_bytes(&[2; 48]).unwrap();
         let mut stored = contact(proto::PairwiseRelationship::Contact);
-        let suppressed =
+        let admission =
             admit_payload(&mut stored, &card_update(card_naming([2; 48])), sender).unwrap();
-        assert!(!suppressed);
+        assert_eq!(admission, Admission::Deliver);
     }
 
     #[test]
@@ -413,16 +440,16 @@ mod tests {
     }
 
     #[test]
-    fn a_card_update_from_a_message_request_is_suppressed() {
+    fn a_card_update_from_a_message_request_waits() {
         let sender = MemberId::from_bytes(&[2; 48]).unwrap();
         for relationship in [
             proto::PairwiseRelationship::IncomingRequest,
             proto::PairwiseRelationship::OutgoingRequest,
         ] {
             let mut stored = contact(relationship);
-            let suppressed =
+            let admission =
                 admit_payload(&mut stored, &card_update(card_naming([2; 48])), sender).unwrap();
-            assert!(suppressed, "{relationship:?}");
+            assert_eq!(admission, Admission::Hold, "{relationship:?}");
         }
     }
 }

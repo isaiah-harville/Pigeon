@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
 //! What one checkpoint may hold, checked by the same code when a transaction
 //! saves it and when a launch loads it.
 //!

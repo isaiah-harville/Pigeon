@@ -1,4 +1,5 @@
 use super::PigeonClient;
+use super::group_welcome::stage_send_group_welcomes;
 use super::limits::{Growth, open_checkpoint, seal_checkpoint};
 use super::snapshot::{is_rejected_sequenced_input, pending_active_capability_id};
 use crate::Error;
@@ -40,15 +41,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let Some((candidate, output)) = self.stage_command(&command)? else {
             return Ok(ClientOutput::empty(self.state.generation));
         };
-        // The follow-up work belongs to other groups and contacts as much as to
-        // this command, and is staged again at the end of the next one. When it
-        // fails or does not fit, the command lands without it, so neither a
-        // full client nor one broken group stops everything else.
-        let followed = self
-            .stage_follow_up(&command, candidate.clone(), output.clone())
-            .and_then(|(candidate, output)| {
-                self.settle(&command, candidate, output, Growth::Limited)
-            });
+        // When the follow-up work does not fit, the command lands without it, so
+        // a full client can still take what frees it.
+        let (followed, follow_up) =
+            self.stage_follow_up(&command, candidate.clone(), output.clone());
+        let followed = self.settle(&command, followed, follow_up, Growth::Limited);
         let settled = match followed {
             Ok(settled) => settled,
             Err(_) => {
@@ -338,45 +335,51 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(Some((candidate, output)))
     }
 
-    /// Stages the work any command may have released.
+    /// Stages the work any command may have released. Each step belongs to its
+    /// own group or contact and is staged again at the end of the next command,
+    /// so one that fails is left out and stops nothing else.
     fn stage_follow_up(
         &self,
         command: &ClientCommand,
-        mut candidate: proto::ClientCheckpoint,
-        mut output: ClientOutput,
-    ) -> Result<(proto::ClientCheckpoint, ClientOutput), Error> {
-        let effect_base = effect_id_base(&command.inner.command_id);
-        if let proto::client_command::Body::ApplyInbound(inbound) = command.body()?
+        candidate: proto::ClientCheckpoint,
+        output: ClientOutput,
+    ) -> (proto::ClientCheckpoint, ClientOutput) {
+        type Step<'a> =
+            &'a dyn Fn(&mut proto::ClientCheckpoint, &mut ClientOutput) -> Result<(), Error>;
+        let id = effect_id_base(&command.inner.command_id);
+        let mut staged = (candidate, output);
+        let mut attempt = |step: Step| {
+            let mut next = staged.clone();
+            if step(&mut next.0, &mut next.1).is_ok() {
+                staged = next;
+            }
+        };
+
+        attempt(&|candidate, output| self.stage_release_held(&id, candidate, output));
+        if let Ok(proto::client_command::Body::ApplyInbound(inbound)) = command.body()
             && inbound.kind == proto::OutboundKind::GroupCoordinator as i32
             && inbound.now_ms > 0
         {
-            self.stage_flush_public_group_invites(
-                &effect_base,
-                inbound.now_ms,
-                &mut candidate,
-                &mut output,
-            )?;
+            attempt(&|candidate, output| {
+                self.stage_flush_public_group_invites(&id, inbound.now_ms, candidate, output)
+            });
         }
-
-        let ready_groups: Vec<_> = candidate
-            .groups
-            .iter()
-            .map(|group| (group.group_id.clone(), group.epoch))
-            .collect();
-        for (group_id, epoch) in ready_groups {
-            self.stage_replay_buffered_group_messages(
-                &effect_base,
-                &group_id,
-                epoch,
-                &mut candidate,
-                &mut output,
-            )?;
-        }
-
-        self.stage_flush_full_acknowledgement_batches(&effect_base, &mut candidate, &mut output)?;
-        self.stage_add_pending_invitees(&effect_base, &mut candidate, &mut output)?;
-        super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output)?;
-        Ok((candidate, output))
+        attempt(&|candidate, output| {
+            let groups: Vec<_> = candidate
+                .groups
+                .iter()
+                .map(|group| (group.group_id.clone(), group.epoch))
+                .collect();
+            groups.iter().try_for_each(|(group_id, epoch)| {
+                self.stage_replay_buffered_group_messages(&id, group_id, *epoch, candidate, output)
+            })
+        });
+        attempt(&|candidate, output| {
+            self.stage_flush_full_acknowledgement_batches(&id, candidate, output)
+        });
+        attempt(&|candidate, output| self.stage_add_pending_invitees(&id, candidate, output));
+        attempt(&stage_send_group_welcomes);
+        staged
     }
 
     /// Queues `output` in `candidate` and seals the next generation.

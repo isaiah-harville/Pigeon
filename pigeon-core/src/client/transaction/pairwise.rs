@@ -3,13 +3,15 @@
 
 mod applications;
 mod contacts;
+mod held;
 mod inbound;
 mod outbound;
 mod requests;
 
-pub(super) use applications::{DirectArrival, remember_pairwise_digest};
+pub(super) use applications::remember_pairwise_digest;
 pub(super) use contacts::is_blocked;
-pub(super) use inbound::{AppliedPairwise, is_addressed_group_control};
+pub(super) use held::hold_payload;
+pub(super) use inbound::{Admission, AppliedPairwise, is_addressed_group_control};
 pub(super) use outbound::is_contact;
 
 use prost::Message;

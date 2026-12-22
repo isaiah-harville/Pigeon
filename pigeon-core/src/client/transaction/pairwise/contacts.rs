@@ -9,6 +9,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Adds a contact from their card, or refreshes how to reach one. A
     /// contact without a chat and without an outstanding KeyPackage is sent
     /// one. Adding a blocked member's card is deliberate, so it unblocks them.
+    /// Adding someone as a contact who already asked for a chat, and whose
+    /// request the user never saw, makes them one: there is nothing to accept.
     pub(in crate::client::transaction) fn stage_register_pairwise_contact(
         &self,
         register: &proto::RegisterPairwiseContact,
@@ -29,6 +31,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let index = match contact_index(candidate, &card.member_id()) {
             Some(index) => {
                 let contact = &mut candidate.pairwise_contacts[index];
+                if register.relationship == proto::PairwiseRelationship::Contact as i32
+                    && contact.relationship == proto::PairwiseRelationship::IncomingRequest as i32
+                    && !contact.introduction_received
+                {
+                    contact.relationship = register.relationship;
+                }
                 contact.relay_url = relay_url;
                 contact.own_relay_urls = register.own_relay_urls.clone();
                 if contact.identity.is_empty() {

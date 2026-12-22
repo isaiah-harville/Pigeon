@@ -301,10 +301,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         group_id: ticket.group_id().as_bytes().to_vec(),
                         member_identity: intent.requester_identity().to_vec(),
                     });
-                let inbound = proto::ApplyInbound::default();
                 if !self.stage_apply_group_addition_material(
                     command_id,
-                    &inbound,
                     material.material(),
                     candidate,
                     output,

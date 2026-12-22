@@ -20,7 +20,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_apply_group_addition_material(
         &self,
         command_id: &str,
-        _inbound: &proto::ApplyInbound,
         material: &GroupJoinMaterial,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
