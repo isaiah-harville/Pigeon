@@ -20,6 +20,8 @@ fn received(from: ContactRef, id: &str, text: &str) -> EventBody {
         message_id: id.into(),
         text: text.into(),
         request: false,
+        sent_at_ms: 0,
+        reply_quote: None,
         attachments: Vec::new(),
         link_preview: None,
     }
@@ -114,6 +116,8 @@ fn a_delete_drops_the_text_versions_and_attachments_and_ends_edits() {
         message_id: "m1".into(),
         text: "look".into(),
         request: false,
+        sent_at_ms: 0,
+        reply_quote: None,
         attachments: vec![attachment("photo.jpg", "image/jpeg", 10)],
         link_preview: None,
     });

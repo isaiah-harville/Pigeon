@@ -14,11 +14,11 @@ use pigeon_core::{
 };
 use prost::Message;
 
+use super::content::{check_group_message_id, explain_preview, shown_reaction};
 use super::events::{attachments, Reading};
 use super::group_sends::group_send_command;
 use super::send::{message_body, pointers};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError};
-use crate::attachment::Attachment;
+use super::{new_uuid, now_ms, Client, ClientError, Contact, Draft, GroupError};
 use crate::card;
 use crate::event::{EventBody, GroupChange, LinkPreview};
 use crate::route;
@@ -139,12 +139,11 @@ impl Client {
     /// Queues a text to the group and returns its message id, which its
     /// `Sent` event names later. The host records the text itself.
     pub fn send_group_text(&mut self, group_id: &str, text: &str) -> Result<String, ClientError> {
-        self.send_group_message(group_id, text, &[], None)
+        self.send_group_message(group_id, &text.into(), None, None)
     }
 
-    /// Queues a text with attachments the group relay already stores (see
-    /// [`crate::attachment`]) and returns its message id. The text may be
-    /// empty when there is an attachment.
+    /// Queues a message and returns its message id. `reply_to` is the id of
+    /// the group message it answers.
     ///
     /// `id` is a UUID that names this call. The message id is the core's own,
     /// so record what this returns; after a crash before that, calling again
@@ -152,8 +151,8 @@ impl Client {
     pub fn send_group_message(
         &mut self,
         group_id: &str,
-        text: &str,
-        attachments: &[Attachment],
+        draft: &Draft,
+        reply_to: Option<&str>,
         id: Option<&str>,
     ) -> Result<String, ClientError> {
         if let Some(id) = id {
@@ -161,7 +160,12 @@ impl Client {
                 return Ok(message_id);
             }
         }
-        let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, !attachments.is_empty())?;
+        let text = message_body(
+            &draft.text,
+            MAX_GROUP_APPLICATION_BYTES,
+            !draft.attachments.is_empty(),
+        )?;
+        reply_to.map_or(Ok(()), check_group_message_id)?;
         let state = self.active_group(group_id)?;
         let command_id = match id {
             Some(id) => group_send_command(id),
@@ -175,16 +179,16 @@ impl Client {
                     group_id: state.group_id,
                     message_id: command_id,
                     body: text.as_bytes().to_vec(),
-                    reply_to_message_id: String::new(),
+                    reply_to_message_id: reply_to.unwrap_or_default().to_owned(),
                     sender_timestamp_ms: now_ms(),
-                    attachments: pointers(attachments),
-                    link_preview: None,
+                    attachments: pointers(&draft.attachments),
+                    link_preview: draft.link_preview.as_ref().map(LinkPreview::to_wire),
                 },
             )),
         };
-        let output = self
-            .core
-            .execute(ClientCommand::decode(&command.encode_to_vec())?)?;
+        let output = ClientCommand::decode(&command.encode_to_vec())
+            .and_then(|command| self.core.execute(command))
+            .map_err(|error| explain_preview(error.into(), draft))?;
         let message_id = output
             .events
             .iter()
@@ -316,20 +320,17 @@ pub(super) fn group_event(
                 from: member_hex(&received.sender_identity)?,
                 message_id: received.message_id,
                 text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
+                reply_to: Some(received.reply_to_message_id).filter(|id| !id.is_empty()),
                 link_preview: received.link_preview.map(LinkPreview::from_wire),
                 attachments: attachments(&received.attachments),
             }
         }
         Body::GroupReactionReceived(reaction) if !mine(&reaction.sender_identity) => {
-            EventBody::GroupActivity {
+            EventBody::GroupReaction {
                 group_id: hex::encode(&reaction.group_id),
                 from: member_hex(&reaction.sender_identity)?,
-                activity_id: reaction.message_id,
-                text: if reaction.reaction.is_empty() {
-                    "removed a reaction".into()
-                } else {
-                    format!("reacted {}", card::sanitize_message(&reaction.reaction))
-                },
+                message_id: reaction.target_message_id,
+                reaction: shown_reaction(&reaction.reaction),
             }
         }
         Body::GroupDeliveryChanged(delivery) if delivery.delivered_count > 0 => {

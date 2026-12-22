@@ -285,8 +285,8 @@ fn a_relay_move_is_announced_and_contacts_follow_it() {
     bob.set_relays(&[new.url()]);
     bob.go_online();
     alice.expect("Bob's move", |b| {
-        matches!(b, EventBody::Activity { from, text, .. }
-            if from.name == "Bob" && text.contains(&new.url()))
+        matches!(b, EventBody::ContactRelaysChanged { contact, relay_urls }
+            if contact.name == "Bob" && *relay_urls == [new.url()])
     });
     let after = alice.contact("Bob");
     assert_eq!(after.relays, vec![new.url()]);

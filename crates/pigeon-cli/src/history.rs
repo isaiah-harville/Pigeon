@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use pigeon_client::attachment::Attachment;
 use pigeon_client::client::{now_ms, Client};
-use pigeon_client::event::{ContactRef, EventBody};
+use pigeon_client::event::{ContactRef, Event, EventBody};
 use pigeon_client::vault::{Vault, VaultError};
 
+use crate::display::notice;
 use crate::Result;
 
 const LABEL: &str = "history";
@@ -173,7 +174,7 @@ impl History {
             };
             if matches!(event.body, EventBody::Typing { .. }) {
                 show(&event.body, self);
-            } else if self.apply(&event.body) || self.unsaved {
+            } else if self.apply_event(&event) || self.unsaved {
                 self.save()?;
                 show(&event.body, self);
             }
@@ -182,6 +183,15 @@ impl History {
     }
 
     /// Records an event. Returns whether history changed.
+    fn apply_event(&mut self, event: &Event) -> bool {
+        match notice(&event.body) {
+            Some((contact, text)) => {
+                self.push_new(contact, HistoryEntry::system(event.id.clone(), false, text))
+            }
+            None => self.apply(&event.body),
+        }
+    }
+
     fn apply(&mut self, body: &EventBody) -> bool {
         match body {
             EventBody::Message {
@@ -205,14 +215,6 @@ impl History {
                     "accepted your message request".into(),
                 ),
             ),
-            EventBody::Activity {
-                from,
-                activity_id,
-                text,
-            } => self.push_new(
-                from,
-                HistoryEntry::system(activity_id.clone(), false, text.clone()),
-            ),
             EventBody::MessageEdited {
                 from,
                 message_id,
@@ -226,8 +228,13 @@ impl History {
                 by, message_ids, ..
             } => self.mark_read(&by.member_id, message_ids),
             // The terminal client has no group chats, and shows typing
-            // without recording it.
+            // without recording it. The others are notices.
             EventBody::Typing { .. }
+            | EventBody::Reaction { .. }
+            | EventBody::ScreenshotNotice { .. }
+            | EventBody::EphemeralChanged { .. }
+            | EventBody::RelayRecommendation { .. }
+            | EventBody::ContactRelaysChanged { .. }
             | EventBody::GroupMessageEdited { .. }
             | EventBody::GroupMessageDeleted { .. }
             | EventBody::GroupRead { .. }
@@ -235,7 +242,7 @@ impl History {
             | EventBody::GroupCreated { .. }
             | EventBody::GroupMessage { .. }
             | EventBody::GroupDelivered { .. }
-            | EventBody::GroupActivity { .. }
+            | EventBody::GroupReaction { .. }
             | EventBody::GroupChanged { .. }
             | EventBody::GroupInviteeNotAdded { .. }
             | EventBody::GroupSecurityWarning { .. } => false,

@@ -125,6 +125,7 @@ async def exchange(home: Path, relay: str, relay_ca: str) -> None:
             ),
         )
         await send_a_photo(ada, bob, bob_events, home)
+        await answer(ada, bob, ada_events, message_id)
     finally:
         ada.close()
         bob.close()
@@ -155,6 +156,35 @@ async def send_a_photo(
     saved = home / "saved.jpg"
     await bob.fetch_attachment(photo, str(saved))
     assert saved.read_bytes() == path.read_bytes()
+
+
+async def answer(
+    ada: MessagingClient, bob: MessagingClient, ada_events: MemoryStore, message_id: str
+) -> None:
+    client, member_id = bob, ada.member_id()
+    # --8<-- [start:content]
+    reply_id = client.send_message(member_id, "hello, Ada", reply_quote="hello, Bob")
+    client.send_reaction(member_id, message_id, "🕊️")
+    # --8<-- [end:content]
+    await wait_until(
+        "Ada records the reply and the reaction",
+        lambda: (
+            ada_events.contains(
+                lambda body: (
+                    isinstance(body, pigeon.EventBody.MESSAGE)
+                    and body.message_id == reply_id
+                    and body.reply_quote == "hello, Bob"
+                )
+            )
+            and ada_events.contains(
+                lambda body: (
+                    isinstance(body, pigeon.EventBody.REACTION)
+                    and body.message_id == message_id
+                    and body.reaction == "🕊️"
+                )
+            )
+        ),
+    )
 
 
 def test_the_quickstart_delivers_a_message_and_its_receipt(tmp_path: Path) -> None:

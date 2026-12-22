@@ -23,6 +23,9 @@ pub enum EventBody {
         message_id: String,
         text: String,
         request: bool,
+        /// Unix milliseconds by the sender's clock, never later than now.
+        sent_at_ms: i64,
+        reply_quote: Option<String>,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
@@ -70,6 +73,7 @@ pub enum EventBody {
         from: String,
         message_id: String,
         text: String,
+        reply_to: Option<String>,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
@@ -103,11 +107,11 @@ pub enum EventBody {
         from: String,
         typing: bool,
     },
-    GroupActivity {
+    GroupReaction {
         group_id: String,
         from: String,
-        activity_id: String,
-        text: String,
+        message_id: String,
+        reaction: Option<String>,
     },
     GroupChanged {
         group_id: String,
@@ -124,10 +128,31 @@ pub enum EventBody {
         code: u32,
         evidence: String,
     },
-    Activity {
+    /// `from`'s reaction to `message_id` is now `reaction`, or gone.
+    Reaction {
         from: ContactRef,
-        activity_id: String,
-        text: String,
+        message_id: String,
+        reaction: Option<String>,
+    },
+    ScreenshotNotice {
+        from: ContactRef,
+        message_id: String,
+    },
+    /// While `enabled`, keep the chat's messages out of storage.
+    EphemeralChanged {
+        by: ContactRef,
+        enabled: bool,
+    },
+    /// Add a relay only when the user asks.
+    RelayRecommendation {
+        from: ContactRef,
+        message_id: String,
+        relay_urls: Vec<String>,
+    },
+    /// The contact moved. The client already sends to the new relays.
+    ContactRelaysChanged {
+        contact: ContactRef,
+        relay_urls: Vec<String>,
     },
     DirectoryKeyChanged {
         directory: String,
@@ -167,6 +192,8 @@ impl From<event::EventBody> for EventBody {
                 message_id,
                 text,
                 request,
+                sent_at_ms,
+                reply_quote,
                 link_preview,
                 attachments,
             } => Self::Message {
@@ -174,6 +201,8 @@ impl From<event::EventBody> for EventBody {
                 message_id,
                 text,
                 request,
+                sent_at_ms,
+                reply_quote,
                 link_preview: link_preview.map(Into::into),
                 attachments: attachments.into_iter().map(Into::into).collect(),
             },
@@ -286,6 +315,7 @@ impl From<event::EventBody> for EventBody {
                 from,
                 message_id,
                 text,
+                reply_to,
                 link_preview,
                 attachments,
             } => Self::GroupMessage {
@@ -293,19 +323,20 @@ impl From<event::EventBody> for EventBody {
                 from,
                 message_id,
                 text,
+                reply_to,
                 link_preview: link_preview.map(Into::into),
                 attachments: attachments.into_iter().map(Into::into).collect(),
             },
-            B::GroupActivity {
+            B::GroupReaction {
                 group_id,
                 from,
-                activity_id,
-                text,
-            } => Self::GroupActivity {
+                message_id,
+                reaction,
+            } => Self::GroupReaction {
                 group_id,
                 from,
-                activity_id,
-                text,
+                message_id,
+                reaction,
             },
             B::GroupChanged {
                 group_id,
@@ -334,14 +365,38 @@ impl From<event::EventBody> for EventBody {
                 code,
                 evidence,
             },
-            B::Activity {
+            B::Reaction {
                 from,
-                activity_id,
-                text,
-            } => Self::Activity {
+                message_id,
+                reaction,
+            } => Self::Reaction {
                 from: from.into(),
-                activity_id,
-                text,
+                message_id,
+                reaction,
+            },
+            B::ScreenshotNotice { from, message_id } => Self::ScreenshotNotice {
+                from: from.into(),
+                message_id,
+            },
+            B::EphemeralChanged { by, enabled } => Self::EphemeralChanged {
+                by: by.into(),
+                enabled,
+            },
+            B::RelayRecommendation {
+                from,
+                message_id,
+                relay_urls,
+            } => Self::RelayRecommendation {
+                from: from.into(),
+                message_id,
+                relay_urls,
+            },
+            B::ContactRelaysChanged {
+                contact,
+                relay_urls,
+            } => Self::ContactRelaysChanged {
+                contact: contact.into(),
+                relay_urls,
             },
             B::DirectoryKeyChanged {
                 directory,

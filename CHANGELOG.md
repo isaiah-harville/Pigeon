@@ -12,6 +12,7 @@
 
 ### Added
 
+- An app that embeds Pigeon can use everything a Pigeon chat carries, from Rust, Swift, and Python, and exchange it with the Pigeon app: replies, link previews, reactions, screenshot notices, ephemeral chats, and shared relays. `send_message` and `send_group_message` take a reply and a link preview. `send_reaction`, `send_group_reaction`, `send_screenshot_notice`, `set_ephemeral`, and `recommend_relays` are new. `Message` events carry the sender's time. `pigeon-core` 0.7.2, `pigeon-client` 0.13.0, `PigeonClientSDK` 0.13.0, `pigeonwire` 0.13.0.
 - An app that embeds `PigeonClientSDK` can hold its own keys ([ADR 0022](docs/adr/0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md)). `KeychainVaultKey` puts the vault behind Face ID or the passcode, and `KeychainIdentity` keeps the identity keys in the Keychain and signs with them, so the SDK never gets one. `HostKeyedVault` opens a client with both. Passphrase vaults work as before. See [Hold the keys yourself](crates/pigeon-client/docs/swift.md#hold-the-keys-yourself). `pigeon-client` 0.11.0, `PigeonClientSDK` 0.11.0, `pigeonwire` 0.11.0.
 - `MessagingClient.importApp` moves an app that ran the messaging core itself onto the SDK, with its identity, chats, groups, contacts, and relays. It completes or changes nothing, and the app's old state can never run again. `pigeon-core` 0.7.1 adds `PigeonClient::verify_identity`.
 - A new event, `GroupDelivered`, tells an app that embeds Pigeon how many members have a group text it sent. Code that matches every `EventBody` needs a new case. `pigeon-client` 0.12.0, `PigeonClientSDK` 0.12.0, `pigeonwire` 0.12.0.
@@ -38,6 +39,7 @@
 
 ### Changed
 
+- **Breaking for apps that embed Pigeon**: the `Activity` and `GroupActivity` events, which were lines of English text, are gone. `Reaction`, `ScreenshotNotice`, `EphemeralChanged`, `RelayRecommendation`, `ContactRelaysChanged`, and `GroupReaction` replace them. In Rust, `send_message` and `send_group_message` take a `Draft`. The terminal client prints what it printed before, and also says when a contact turns an ephemeral chat on or off. `pigeon-client` 0.13.0, `pigeon-cli` 0.4.8, `PigeonClientSDK` 0.13.0, `pigeonwire` 0.13.0.
 - The repository has a new layout ([ADR 0021](docs/adr/0021-crates-apps-and-sdks-each-have-a-directory.md)): the Rust crates are in `crates/`, the iOS app is in `apps/ios/`, and the Swift SDK is in `sdks/swift/` beside `sdks/python/`. Package, module, and crate names are the same. An app that adds `PigeonClientSDK` from a checkout must point at `sdks/swift`.
 - `pigeon-core` 0.7.0 adds `Error::Directory`. Code that matches every `Error` needs a new arm.
 - `pigeon-core` 0.5.2 removes `EpochBuffer`, `DeliveryLedger`, `KeyPackagePool`, `select_canonical_candidate`, and `ClientCommand::apply_group_join_request`, which nothing used.
@@ -54,6 +56,7 @@
 
 ### Fixed
 
+- An app that embeds Pigeon and holds its own keys is not woken every 2 seconds while the phone is locked, to send group delivery receipts it cannot sign yet. They go out once the keys are readable. `pigeon-client` 0.13.0.
 - A group message that an app built on Pigeon, or the terminal client, received now counts as delivered for its sender. They queued the receipt and never sent it, so the sender's count stalled. They now send receipts in batches on the app's schedule: at least 2 seconds after they record a message, and later in a large group. `pigeon-client` 0.12.0, `pigeon-cli` 0.4.7, `PigeonClientSDK` 0.12.0, `pigeonwire` 0.12.0.
 - Reading a group message from someone who has since left the group no longer stops the read receipts for everyone else's messages. `pigeon-client` 0.12.0.
 - Someone typing in a group shows up also when a message or a receipt arrives at the same moment. An app built on Pigeon dropped the typing signal then. `pigeon-client` 0.12.0.

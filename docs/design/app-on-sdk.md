@@ -16,15 +16,15 @@ with `sdk/`.
 
 | Behavior | App | SDK today | A1 |
 | --- | --- | --- | --- |
-| Send a reaction | `SM+Reactions.swift:6` | No call | Add to the SDK |
-| A received reaction's target | `SM+DirectCore.swift:113` | A line of text without the target (`client/events.rs:249`) | Add a typed event |
-| Reply quote | `SM+DirectCore.swift:43` | Always sent empty (`client/send.rs:77`), not in the event | Add to send and event; the app clamps |
-| Sender timestamp | `SM+DirectCore.swift:42` | Sent (`client/send.rs:78`), not reported | Add to the event. Group messages carry none |
-| Send a link preview | `Core/Session/SessionManager.swift:200` | Receives only (`client/send.rs:80`) | Add to send. The app keeps the fetch (ADR 0013) |
-| Ephemeral chats | `Core/Session/SessionManager.swift:276` | Received and dropped (`client/events.rs:269`) | Add send and event. The app keeps the memory-only history |
-| Screenshot notice | `SM+Messaging.swift:30` | Received as text (`client/events.rs:257`) | Add send and a typed event |
-| Relay recommendation | `SM+MessageRequests.swift:74` | Received as text (`client/events.rs:260`) | Add send and a typed event |
-| A contact's relay change | Silent (`SM+RelayMove.swift:89`) | Applied, plus a line of text (`client/relays.rs:178`) | Add a typed event the app ignores |
+| Send a reaction | `SM+Reactions.swift:6` | No call | Done in 0.13.0 |
+| A received reaction's target | `SM+DirectCore.swift:113` | A line of text without the target (`client/events.rs:249`) | Done in 0.13.0 |
+| Reply quote | `SM+DirectCore.swift:43` | Always sent empty (`client/send.rs:77`), not in the event | Done in 0.13.0. The SDK cuts a quote to one line of 80 characters both ways, as the app does |
+| Sender timestamp | `SM+DirectCore.swift:42` | Sent (`client/send.rs:78`), not reported | Done in 0.13.0: `sent_at_ms`, never later than now. The core reports none for a group message |
+| Send a link preview | `Core/Session/SessionManager.swift:200` | Receives only (`client/send.rs:80`) | Done in 0.13.0. The app keeps the fetch (ADR 0013) |
+| Ephemeral chats | `Core/Session/SessionManager.swift:276` | Received and dropped (`client/events.rs:269`) | Done in 0.13.0. The app keeps the memory-only history |
+| Screenshot notice | `SM+Messaging.swift:30` | Received as text (`client/events.rs:257`) | Done in 0.13.0 |
+| Relay recommendation | `SM+MessageRequests.swift:74` | Received as text (`client/events.rs:260`) | Done in 0.13.0. The app keeps its rule that a user shares only a relay they use |
+| A contact's relay change | Silent (`SM+RelayMove.swift:89`) | Applied, plus a line of text (`client/relays.rs:178`) | Done in 0.13.0. The app ignores `ContactRelaysChanged` |
 | Resend after a relay took it | `SM+Delivery.swift:59` | Repeating an id does nothing (`client/send.rs:69`) | Add `resend` |
 | Attachments on a first request | `SM+Attachments.swift:34` | Refused (`client/send.rs:56`) | Drop. The rule protects the recipient |
 | Text limits | 64 KiB in groups (`SM+GroupMessaging.swift:5`) | Trimmed, 32 KiB (`client/send.rs:202`) | Take the SDK's rule |
@@ -48,8 +48,8 @@ with `sdk/`.
 | --- | --- | --- | --- |
 | Batched delivery receipts | `SM+GroupAcknowledgements.swift:9` | Never flushed on a timer, so others' counts stall | Done in 0.12.0, on the app's schedule, and only for messages the host acknowledged |
 | Delivery counts | `Core/Session/GroupEventReducer.swift:82` | Dropped (`client/group.rs:352`) | Done in 0.12.0: `GroupDelivered`. A message starts as sending, and `Sent` says the relay has it, as in a 1:1 chat |
-| Reply target | `SM+GroupMessaging.swift:48` | Always empty (`client/group.rs:178`) | Add both ways |
-| Reaction target, and sending one | `SM+GroupReactions.swift:9` | Sent from Rust only; target dropped (`client/group.rs:323`) | Add the call and a typed event |
+| Reply target | `SM+GroupMessaging.swift:48` | Always empty (`client/group.rs:178`) | Done in 0.13.0 |
+| Reaction target, and sending one | `SM+GroupReactions.swift:9` | Sent from Rust only; target dropped (`client/group.rs:323`) | Done in 0.13.0 |
 | Move a group to another relay | `SM+GroupRecovery.swift:50` | Received only (`client/group.rs:373`) | Add to the SDK |
 | Recover a group on another relay | `SM+GroupRecovery.swift:15` | No call | Add to the SDK |
 | "Relay full" and "Registering" | `SM+GroupRelayCapacity.swift:5` | A status line (`group_relay/session.rs:338`) | Add a typed state per group |

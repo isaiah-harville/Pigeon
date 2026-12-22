@@ -163,13 +163,14 @@ fn a_message_sent_while_the_keys_are_locked_is_refused_and_sent_once_after_unloc
     keys.lock(true);
 
     let refused = ada
-        .send_message(&to_bob, "hello", &[], Some(&id))
+        .send_message(&to_bob, &"hello".into(), None, Some(&id))
         .unwrap_err();
 
     assert!(refused.needs_keys(), "{refused:?}");
     assert!(ada.pending_deposits().unwrap().is_empty());
     keys.lock(false);
-    ada.send_message(&to_bob, "hello", &[], Some(&id)).unwrap();
+    ada.send_message(&to_bob, &"hello".into(), None, Some(&id))
+        .unwrap();
     let texts: Vec<_> = settle(&mut ada, &mut bob)
         .iter()
         .filter_map(message)

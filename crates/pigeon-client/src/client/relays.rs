@@ -16,6 +16,15 @@ use crate::directory::{Contact, DroppedRelay};
 /// deleted anything left for this mailbox.
 pub const DROPPED_RELAY_TTL_MS: i64 = 30 * 24 * 3600 * 1000;
 
+/// What a contact's card update did.
+pub(super) enum CardUpdate {
+    /// It is the newest, and names these relays.
+    Applied(Vec<String>),
+    Older,
+    /// The card names someone other than the sender.
+    Forged,
+}
+
 impl Client {
     /// Replaces the relays this user reads and advertises, and sends the new
     /// card to every contact. A relay that is dropped stays readable (see
@@ -148,19 +157,19 @@ impl Client {
     }
 
     /// Applies a contact's card update the way a re-added card is applied:
-    /// only where to deliver changes. Returns the line for the host, or
-    /// `None` for a card that names someone other than the sender.
+    /// only where to deliver changes. Reading the newest update again answers
+    /// the same.
     pub(super) fn apply_card_update(
         &mut self,
         sender: &MemberId,
         contact: &Contact,
         update: &proto::DirectContactCardUpdate,
-    ) -> Result<Option<String>, ClientError> {
+    ) -> Result<CardUpdate, ClientError> {
         let Ok(card) = card::verify(&update.contact_card) else {
-            return Ok(None);
+            return Ok(CardUpdate::Forged);
         };
         if card.member_id != *sender {
-            return Ok(None);
+            return Ok(CardUpdate::Forged);
         }
         let applied = self
             .directory
@@ -168,6 +177,9 @@ impl Client {
             .get(&contact.member_id)
             .copied()
             .unwrap_or_default();
+        if update.issued_at_ms < applied {
+            return Ok(CardUpdate::Older);
+        }
         if update.issued_at_ms > applied {
             self.refresh_relays(contact.clone(), &card)?;
             self.directory
@@ -175,9 +187,6 @@ impl Client {
                 .insert(contact.member_id.clone(), update.issued_at_ms);
             self.save()?;
         }
-        Ok(Some(format!(
-            "changed relays: {}",
-            card.relay_urls.join(", ")
-        )))
+        Ok(CardUpdate::Applied(card.relay_urls))
     }
 }

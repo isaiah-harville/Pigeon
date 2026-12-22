@@ -10,6 +10,8 @@ fn received(id: &str, attachments: Vec<Attachment>) -> EventBody {
         message_id: id.into(),
         text: String::new(),
         request: false,
+        sent_at_ms: 0,
+        reply_quote: None,
         attachments,
         link_preview: None,
     }
@@ -78,6 +80,8 @@ fn a_redelivered_message_is_recorded_once() {
         message_id: "m1".into(),
         text: "hi".into(),
         request: false,
+        sent_at_ms: 0,
+        reply_quote: None,
         attachments: Vec::new(),
         link_preview: None,
     };

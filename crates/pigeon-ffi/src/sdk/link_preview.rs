@@ -3,8 +3,9 @@
 
 use pigeon_client::event;
 
-/// A preview of a link in a message, as the sender's app built it. The SDK
-/// never fetches the link; show this as it is.
+/// A preview of an http or https link in a message, which the sender's app
+/// built. The SDK never fetches the link, and the receiving app must not
+/// either; show this as it is.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct LinkPreview {
     pub url: String,
@@ -15,6 +16,17 @@ pub struct LinkPreview {
 
 impl From<event::LinkPreview> for LinkPreview {
     fn from(preview: event::LinkPreview) -> Self {
+        Self {
+            url: preview.url,
+            title: preview.title,
+            site_name: preview.site_name,
+            description: preview.description,
+        }
+    }
+}
+
+impl From<LinkPreview> for event::LinkPreview {
+    fn from(preview: LinkPreview) -> Self {
         Self {
             url: preview.url,
             title: preview.title,

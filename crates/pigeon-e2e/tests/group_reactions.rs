@@ -15,8 +15,9 @@ fn react(peer: &Peer, group: &str, message_id: &str, reaction: Option<&str>) {
     peer.kick();
 }
 
-fn is_activity(body: &EventBody, from: &str, text: &str) -> bool {
-    matches!(body, EventBody::GroupActivity { from: sender, text: said, .. } if sender == from && said == text)
+fn is_reaction(body: &EventBody, from: &str, to: &str, emoji: Option<&str>) -> bool {
+    matches!(body, EventBody::GroupReaction { from: sender, message_id, reaction, .. }
+        if sender == from && message_id == to && reaction.as_deref() == emoji)
 }
 
 #[test]
@@ -34,9 +35,11 @@ fn a_group_reaction_and_its_removal_reach_the_other_member() {
     });
 
     react(&bob, &group, &message_id, Some("👍"));
-    alice.expect("Bob's reaction", |b| is_activity(b, &bob_id, "reacted 👍"));
+    alice.expect("Bob's reaction", |b| {
+        is_reaction(b, &bob_id, &message_id, Some("👍"))
+    });
     react(&bob, &group, &message_id, None);
     alice.expect("Bob's removal", |b| {
-        is_activity(b, &bob_id, "removed a reaction")
+        is_reaction(b, &bob_id, &message_id, None)
     });
 }

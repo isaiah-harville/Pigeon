@@ -8,21 +8,23 @@ use base64::Engine as _;
 use pigeon_core::{wire_proto as proto, Error as CoreError, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
-use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
+use super::content::{explain_preview, quote};
+use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Draft, Relationship};
 use crate::attachment::Attachment;
+use crate::event::LinkPreview;
 use crate::route;
 
 impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
-        self.send_message(contact, text, &[], None)
+        self.send_message(contact, &text.into(), None, None)
     }
 
-    /// Queues a text with attachments that a relay already stores (see
-    /// [`crate::attachment`]) and returns its message id. The text may be
-    /// empty when there is an attachment. A message request carries no
-    /// attachments: the recipient has not agreed to fetch from this sender.
+    /// Queues a message and returns its message id. `reply_quote` is the text
+    /// it answers, which is cut to one line of 80 characters. A message
+    /// request carries no attachments: the recipient has not agreed to fetch
+    /// from this sender.
     ///
     /// `id`, a UUID, becomes the message id. A host that records it with the
     /// text before calling can call again with the same `id` after a crash:
@@ -32,14 +34,14 @@ impl Client {
     pub fn send_message(
         &mut self,
         contact: &Contact,
-        text: &str,
-        attachments: &[Attachment],
+        draft: &Draft,
+        reply_quote: Option<&str>,
         id: Option<&str>,
     ) -> Result<String, ClientError> {
         let text = message_body(
-            text,
+            &draft.text,
             pigeon_core::MAX_DIRECT_MESSAGE_BYTES,
-            !attachments.is_empty(),
+            !draft.attachments.is_empty(),
         )?;
         let current = self
             .find_by_member(&contact.member()?)
@@ -54,7 +56,7 @@ impl Client {
         let now = now_ms();
         let recipient = current.member()?;
         let sender_contact_card = if current.relationship == Relationship::OutgoingRequest {
-            if !attachments.is_empty() {
+            if !draft.attachments.is_empty() {
                 return Err(ClientError::NotAllowed(
                     "attachments can be sent once they accept your message request",
                 ));
@@ -74,10 +76,10 @@ impl Client {
                     body: Some(proto::direct_application::Body::Message(
                         proto::DirectMessage {
                             text: text.to_owned(),
-                            reply_snippet: String::new(),
+                            reply_snippet: reply_quote.and_then(quote).unwrap_or_default(),
                             sender_timestamp_ms: now,
-                            attachments: pointers(attachments),
-                            link_preview: None,
+                            attachments: pointers(&draft.attachments),
+                            link_preview: draft.link_preview.as_ref().map(LinkPreview::to_wire),
                         },
                     )),
                 }),
@@ -92,7 +94,9 @@ impl Client {
                     "you sent an introduction; you can send more after they accept",
                 ))
             }
-            other => other.map(|()| id),
+            other => other
+                .map(|()| id)
+                .map_err(|error| explain_preview(error, draft)),
         }
     }
 

@@ -111,7 +111,11 @@ impl From<ClientError> for MessagingError {
             | ClientError::InvalidRelayUrl(_)
             | ClientError::InvalidMessageId(_)
             | ClientError::InvalidAttestation { .. }
-            | ClientError::Group(GroupError::InvalidName | GroupError::InvalidRelay)
+            | ClientError::Group(
+                GroupError::InvalidName
+                | GroupError::InvalidRelay
+                | GroupError::InvalidMessageId(_),
+            )
             | ClientError::Invite(
                 InviteError::InvalidLink | InviteError::Expired | InviteError::InvalidExpiry { .. },
             ) => Self::Invalid { message },

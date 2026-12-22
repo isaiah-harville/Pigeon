@@ -116,6 +116,7 @@ and `bob` is a `Contact` whose chat is open:
 
 ```rust
 use pigeon_client::attachment::{AttachmentMetadata, Attachments};
+use pigeon_client::client::Draft;
 
 let attachments = Attachments::new(client.clone(), tls.clone());
 let metadata = AttachmentMetadata {
@@ -126,7 +127,8 @@ let metadata = AttachmentMetadata {
 let photo = attachments
     .upload_to_contact(&bob, &mut std::fs::File::open("beach.jpg")?, &metadata)
     .await?;
-client.lock().unwrap().send_message(&bob, "the beach", &[photo], None)?;
+let draft = Draft::from("the beach").attaching(vec![photo]);
+client.lock().unwrap().send_message(&bob, &draft, None, None)?;
 hub.kick();
 ```
 

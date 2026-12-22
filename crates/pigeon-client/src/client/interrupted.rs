@@ -5,9 +5,10 @@ use super::{Client, ClientError};
 
 impl Client {
     /// Finishes what stopped part way because the host's key store could not
-    /// be read: a change to a contact, or telling contacts about new relays.
+    /// be read: a change to a contact, telling contacts about new relays, or
+    /// delivery receipts for group messages.
     /// A host with its own key store calls it when the keys are readable
-    /// again, such as after an unlock. While they are not, it leaves both for
+    /// again, such as after an unlock. While they are not, it leaves them for
     /// the next call and succeeds. Returns whether a relay was refused an
     /// envelope meanwhile, so connecting again gets it at once instead of at
     /// the relay's next retry.
@@ -17,6 +18,9 @@ impl Client {
                 Err(error) if error.needs_keys() => return Ok(false),
                 finished => finished?,
             }
+        }
+        if std::mem::take(&mut self.receipts_need_keys) {
+            self.schedule_kept_group_receipts()?;
         }
         Ok(std::mem::take(&mut self.refused_for_keys))
     }

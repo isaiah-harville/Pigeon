@@ -18,14 +18,18 @@ fn a_text_sent_again_after_a_crash_is_one_message() {
     let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
     let to_bob = alice.resolve("bob").unwrap();
     assert_eq!(
-        alice.send_message(&to_bob, "once", &[], Some(ID)).unwrap(),
+        alice
+            .send_message(&to_bob, &"once".into(), None, Some(ID))
+            .unwrap(),
         ID
     );
     drop(alice);
 
     let mut alice = reopen(a_dir.path());
     assert_eq!(
-        alice.send_message(&to_bob, "once", &[], Some(ID)).unwrap(),
+        alice
+            .send_message(&to_bob, &"once".into(), None, Some(ID))
+            .unwrap(),
         ID
     );
     alice.edit_text(&to_bob, ID, "edited", Some(EDIT)).unwrap();
@@ -51,11 +55,15 @@ fn an_introduction_sent_again_under_its_id_is_not_refused() {
     let to_bob = alice
         .add_contact(&card::qr_payload(&bob.card().unwrap()), false)
         .unwrap();
-    alice.send_message(&to_bob, "hi", &[], Some(ID)).unwrap();
+    alice
+        .send_message(&to_bob, &"hi".into(), None, Some(ID))
+        .unwrap();
     drop(alice);
     let mut alice = reopen(a_dir.path());
     assert_eq!(
-        alice.send_message(&to_bob, "hi", &[], Some(ID)).unwrap(),
+        alice
+            .send_message(&to_bob, &"hi".into(), None, Some(ID))
+            .unwrap(),
         ID
     );
     let another = alice.send_text(&to_bob, "and another");
@@ -71,7 +79,7 @@ fn a_group_text_sent_again_after_a_crash_answers_with_the_same_message_id() {
         let (group, _) = create_group(&mut alice, &mut [&mut bob], &key);
         let group = hex::encode(group);
         let id = alice
-            .send_group_message(&group, "once", &[], Some(ID))
+            .send_group_message(&group, &"once".into(), None, Some(ID))
             .unwrap();
         if !noted {
             alice.directory.group_sends.clear();
@@ -93,7 +101,7 @@ fn a_group_text_sent_again_after_a_crash_answers_with_the_same_message_id() {
         drain(&mut alice);
         assert!(sent(&alice).is_empty(), "the relay has it");
 
-        let again = alice.send_group_message(&group, "once", &[], Some(ID));
+        let again = alice.send_group_message(&group, &"once".into(), None, Some(ID));
         assert_eq!(again.unwrap(), id);
         assert!(sent(&alice).is_empty(), "nothing goes out twice");
     }
@@ -106,7 +114,9 @@ fn a_retry_in_the_other_letter_case_sends_nothing_twice() {
     let to_bob = alice.resolve("bob").unwrap();
     let (id, edit) = (ID.to_ascii_lowercase(), EDIT.to_ascii_lowercase());
     for (id, edit) in [(id.as_str(), edit.as_str()), (ID, EDIT)] {
-        alice.send_message(&to_bob, "once", &[], Some(id)).unwrap();
+        alice
+            .send_message(&to_bob, &"once".into(), None, Some(id))
+            .unwrap();
         alice.edit_text(&to_bob, id, "edited", Some(edit)).unwrap();
     }
     let bodies = settle(&mut alice, &mut bob);
@@ -130,8 +140,8 @@ fn a_retry_in_the_other_letter_case_sends_nothing_twice() {
     let key = SigningKeypair::from_seed(&[0x61; 32]);
     let (group, _) = create_group(&mut alice, &mut [&mut bob], &key);
     let group = hex::encode(group);
-    let lower = alice.send_group_message(&group, "once", &[], Some(&id));
-    let upper = alice.send_group_message(&group, "once", &[], Some(ID));
+    let lower = alice.send_group_message(&group, &"once".into(), None, Some(&id));
+    let upper = alice.send_group_message(&group, &"once".into(), None, Some(ID));
     assert_eq!(lower.unwrap(), upper.unwrap());
 }
 
@@ -146,7 +156,7 @@ fn an_id_that_is_not_a_uuid_is_refused_by_name() {
         "ack-event:6F9619FF-8B86-4D01-B42D-00CF4FC9",
         &"a".repeat(36),
     ] {
-        let refused = alice.send_message(&to_bob, "hi", &[], Some(id));
+        let refused = alice.send_message(&to_bob, &"hi".into(), None, Some(id));
         assert!(
             matches!(&refused, Err(ClientError::InvalidMessageId(named)) if named == id),
             "{refused:?}"

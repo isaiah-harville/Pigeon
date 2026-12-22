@@ -11,6 +11,7 @@
 //! acknowledging it gets the same event, with the same id, after it reopens,
 //! so a host records an event durably and deduplicates by `id`.
 
+use pigeon_core::{MAX_LINK_PREVIEW_DESCRIPTION_BYTES, MAX_LINK_PREVIEW_TEXT_BYTES};
 use serde::{Deserialize, Serialize};
 
 use crate::attachment::Attachment;
@@ -43,6 +44,11 @@ pub enum EventBody {
         message_id: String,
         text: String,
         request: bool,
+        /// When the sender says they sent it, in Unix milliseconds, and never
+        /// later than now.
+        sent_at_ms: i64,
+        /// The text this one answers, as the sender quoted it.
+        reply_quote: Option<String>,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
@@ -101,6 +107,8 @@ pub enum EventBody {
         from: String,
         message_id: String,
         text: String,
+        /// The id of the group message this one answers.
+        reply_to: Option<String>,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
@@ -142,12 +150,13 @@ pub enum EventBody {
         from: String,
         typing: bool,
     },
-    /// A reaction in a group, as one line of text.
-    GroupActivity {
+    /// Another member's reaction to the group message `message_id` is now
+    /// `reaction`, or gone when that is `None`.
+    GroupReaction {
         group_id: String,
         from: String,
-        activity_id: String,
-        text: String,
+        message_id: String,
+        reaction: Option<String>,
     },
     /// The coordinator ordered a change to the group, made by the member
     /// `by`. A change this device made arrives here too, once it landed.
@@ -171,11 +180,33 @@ pub enum EventBody {
         code: u32,
         evidence: String,
     },
-    /// A reaction, a screenshot notice, or a shared relay, as one line of text.
-    Activity {
+    /// The contact's reaction to `message_id`, which either side sent, is now
+    /// `reaction`, or gone when that is `None`.
+    Reaction {
         from: ContactRef,
-        activity_id: String,
-        text: String,
+        message_id: String,
+        reaction: Option<String>,
+    },
+    /// The contact's app says they took a screenshot of the chat. `message_id`
+    /// is the notice's own id.
+    ScreenshotNotice {
+        from: ContactRef,
+        message_id: String,
+    },
+    /// The contact turned the ephemeral chat on or off for both sides. While
+    /// it is on, a host keeps the chat's messages out of storage.
+    EphemeralChanged { by: ContactRef, enabled: bool },
+    /// The contact suggests these relays. A host adds one only when the user
+    /// asks. `message_id` is the suggestion's own id.
+    RelayRecommendation {
+        from: ContactRef,
+        message_id: String,
+        relay_urls: Vec<String>,
+    },
+    /// The contact reads these relays now. The client already sends there.
+    ContactRelaysChanged {
+        contact: ContactRef,
+        relay_urls: Vec<String>,
     },
     /// The host's key directory `directory` now maps `account` to a different
     /// member id. `current` is a new, separate contact, vouched by the
@@ -213,6 +244,24 @@ impl LinkPreview {
             description: line(&preview.description),
         }
     }
+
+    /// The preview to send, its texts cut to what the core takes.
+    pub(crate) fn to_wire(&self) -> pigeon_core::wire_proto::LinkPreview {
+        pigeon_core::wire_proto::LinkPreview {
+            url: self.url.clone(),
+            title: cut(&self.title, MAX_LINK_PREVIEW_TEXT_BYTES),
+            site_name: cut(&self.site_name, MAX_LINK_PREVIEW_TEXT_BYTES),
+            description: cut(&self.description, MAX_LINK_PREVIEW_DESCRIPTION_BYTES),
+            image_attachment_index: None,
+        }
+    }
+}
+
+fn cut(text: &str, max_bytes: usize) -> String {
+    let end = (0..=max_bytes.min(text.len()))
+        .rev()
+        .find(|end| text.is_char_boundary(*end));
+    text[..end.unwrap_or_default()].to_owned()
 }
 
 /// What a [`EventBody::GroupChanged`] changed. Member ids are hex.

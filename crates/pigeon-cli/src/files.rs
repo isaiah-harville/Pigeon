@@ -12,7 +12,7 @@ use tempfile::NamedTempFile;
 
 use pigeon_client::attachment::{Attachment, AttachmentError, AttachmentMetadata, Attachments};
 use pigeon_client::card::rewrites_display;
-use pigeon_client::client::Client;
+use pigeon_client::client::{Client, Draft};
 use pigeon_client::directory::Contact;
 
 use crate::Result;
@@ -140,8 +140,8 @@ pub async fn send_file(
         })?;
     let id = client.lock().unwrap().send_message(
         contact,
-        "",
-        std::slice::from_ref(&attachment),
+        &Draft::default().attaching(vec![attachment.clone()]),
+        None,
         None,
     )?;
     Ok((id, attachment))

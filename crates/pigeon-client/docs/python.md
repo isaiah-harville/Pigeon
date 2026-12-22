@@ -99,6 +99,15 @@ A message event lists its `attachments`, and
 [Swift guide](swift.md#send-and-receive-attachments) explains the limits and
 errors.
 
+## Replies and reactions
+
+```python
+--8<-- "sdks/python/tests/test_quickstart.py:content"
+```
+
+The [event contract](events.md#replies-reactions-and-notices) says what the
+other side gets.
+
 ## Reading events
 
 Each `EventBody` case and each `ClientUpdate` case is a nested class. Test
@@ -107,6 +116,6 @@ because `from` is a Python keyword. Errors are subclasses of `MessagingError`,
 such as `MessagingError.Busy`; the [Swift guide](swift.md#errors) lists them.
 
 The Python package has the same API as the Swift SDK, with snake_case names,
-and lacks the same parts of `pigeon-client`: group reactions and `is_blocked`. See
+and lacks the same part of `pigeon-client`, `is_blocked`. See
 [what the Swift SDK does not have yet](swift.md#what-the-swift-sdk-does-not-have-yet).
 On a Mac, it also keeps the storage directory out of Time Machine backups.

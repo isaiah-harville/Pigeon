@@ -10,6 +10,7 @@ use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
 mod acks;
+mod app_content;
 mod app_state;
 mod attachments;
 mod changes;

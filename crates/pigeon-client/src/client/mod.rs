@@ -14,10 +14,10 @@ mod attachments;
 mod changes;
 mod contact_steps;
 mod contacts;
+mod content;
 mod events;
 mod group;
 mod group_members;
-mod group_reaction;
 mod group_receipts;
 mod group_relay;
 mod group_sends;
@@ -47,6 +47,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub use crate::route::Disposition;
+pub use content::Draft;
 pub use group::Group;
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
@@ -75,6 +76,8 @@ pub struct Client {
     refused_for_keys: bool,
     /// When each group's queued delivery receipts are sent, by group id.
     receipts_due: BTreeMap<Vec<u8>, Instant>,
+    /// Whether a locked key kept receipts from being sent.
+    receipts_need_keys: bool,
 }
 
 impl Client {
@@ -174,6 +177,7 @@ impl Client {
             acked: HashSet::new(),
             refused_for_keys: false,
             receipts_due: BTreeMap::new(),
+            receipts_need_keys: false,
         };
         client.schedule_kept_group_receipts()?;
         Ok(client)

@@ -188,14 +188,24 @@ per reader. `fetchAttachment` then throws `.Unknown`. It throws `.Refused` for a
 attachment on a relay that neither the user nor their groups use, because
 fetching it would show that server the user's network address.
 
+## Send replies, reactions, and notices
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveContentTests.swift:content"
+```
+
+`sendGroupMessage` takes `replyTo`, the id of the message it answers, and
+`sendGroupReaction` reacts to a group message. The
+[event contract](events.md#replies-reactions-and-notices) says what the other
+side gets.
+
 ## What the Swift SDK does not have yet
 
 The SDK sends and reports edits, deletes for everyone, read receipts, and
 typing, as the [event contract](events.md#edits-and-deletes) describes. Its
 1:1 methods take a member id where Rust takes a `Contact`. It does not yet
-have these parts of `pigeon-client`:
+have this part of `pigeon-client`:
 
-- Group reactions. Rust has `send_group_reaction`.
 - `isBlocked`. Look for the member id in `blocked()` instead.
 
 ## Errors

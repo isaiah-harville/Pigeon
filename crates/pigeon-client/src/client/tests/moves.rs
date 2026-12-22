@@ -8,7 +8,7 @@ use pigeon_core::wire_proto;
 use prost::Message;
 
 use super::*;
-use crate::client::relays::DROPPED_RELAY_TTL_MS;
+use crate::client::relays::{CardUpdate, DROPPED_RELAY_TTL_MS};
 
 const OLD: &str = "wss://old.relay.example/ws";
 const NEW: &str = "wss://new.relay.example/ws";
@@ -26,11 +26,14 @@ fn paired_on_old(a_dir: &Path, b_dir: &Path) -> (Client, Client) {
     (alice, bob)
 }
 
-fn moved_relays(bodies: &[EventBody]) -> Vec<&str> {
+fn moved_relays(bodies: &[EventBody]) -> Vec<&[String]> {
     bodies
         .iter()
         .filter_map(|body| match body {
-            EventBody::Activity { from, text, .. } if from.name == "Bob" => Some(text.as_str()),
+            EventBody::ContactRelaysChanged {
+                contact,
+                relay_urls,
+            } if contact.name == "Bob" => Some(relay_urls.as_slice()),
             _ => None,
         })
         .collect()
@@ -44,7 +47,7 @@ fn a_relay_move_reaches_every_contact_and_keeps_their_trust() {
 
     bob.set_relays(vec![NEW.into()]).unwrap();
     let bodies = deliver(&mut bob, &mut alice);
-    assert_eq!(moved_relays(&bodies), [format!("changed relays: {NEW}")]);
+    assert_eq!(moved_relays(&bodies), [[NEW]]);
     let after = alice.resolve("Bob").unwrap();
     assert_eq!(after.relays, [NEW]);
     assert_eq!(
@@ -88,10 +91,9 @@ fn an_older_card_update_arriving_late_does_not_move_a_contact_back() {
         );
     }
     let late = drain(&mut alice);
-    assert_eq!(
-        moved_relays(&late).len(),
-        1,
-        "the late update is still shown"
+    assert!(
+        moved_relays(&late).is_empty(),
+        "no event names relays Bob no longer reads"
     );
     assert_eq!(alice.resolve("Bob").unwrap().relays, [OLD]);
 }
@@ -132,7 +134,7 @@ fn a_card_update_naming_someone_else_changes_nothing() {
     let applied = alice
         .apply_card_update(&bob.member_id(), &bob_contact, &update)
         .unwrap();
-    assert_eq!(applied, None);
+    assert!(matches!(applied, CardUpdate::Forged));
     assert_eq!(alice.resolve("Bob").unwrap().relays, [OLD]);
 }
 
