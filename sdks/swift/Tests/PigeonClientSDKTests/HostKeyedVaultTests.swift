@@ -93,7 +93,8 @@ final class HostKeyedVaultTests: XCTestCase {
     // A first run that crashed can leave keys that no vault uses.
     try eraseMessages(storage: storage, vaultKey: vaultKey, identity: location)
     return try HostKeyedVault(
-      storage: storage, vaultKey: vaultKey.create(), identity: .create(at: location)
+      storage: storage, vaultKey: vaultKey.create(),
+      identity: KeychainIdentity.create(at: location)
     ).create(name: name, relays: relays)
   }
   // --8<-- [end:open]
