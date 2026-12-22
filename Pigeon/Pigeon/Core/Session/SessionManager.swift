@@ -164,16 +164,15 @@ final class SessionManager {
     failInterruptedUploads()
     if resumeMove { return }
     do {
-      try resumeSession(coreClient, pendingEvents: coreSnapshot.pendingEvents)
+      try resumeSession(coreClient)
     } catch {
       lockAfterFailedRestore()
       throw error
     }
   }
 
-  private func resumeSession(
-    _ coreClient: PigeonCoreClient, pendingEvents: [PigeonCoreEvent]
-  ) throws {
+  /// The first command here absorbs the events an earlier run left behind.
+  private func resumeSession(_ coreClient: PigeonCoreClient) throws {
     try refreshGroupInvites()
     try registerPairwiseContacts()
     guard persist() else { throw SessionPersistenceError.unreadableStore }
@@ -182,7 +181,6 @@ final class SessionManager {
     guard purgeExpiredIncomingRequests(now: Date()) else {
       throw SessionPersistenceError.unreadableStore
     }
-    try absorbCoreEvents(pendingEvents)
     let snapshot = try coreClient.stateSnapshot()
     reconfigureRelays(snapshot: snapshot)
     fanOutPairwiseMesh(snapshot: snapshot)

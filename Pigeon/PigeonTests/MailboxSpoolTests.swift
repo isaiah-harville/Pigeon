@@ -30,15 +30,26 @@ final class MailboxSpoolTests: XCTestCase {
 
   func testEntriesDrainInArrivalOrderAndDuplicatesCollapse() throws {
     let spool = MailboxSpool(directory: directory)
-    try spool.store(Data([2]), receivedAt: Date(timeIntervalSince1970: 20))
-    try spool.store(Data([1]), receivedAt: Date(timeIntervalSince1970: 10))
+    try spool.store(Data([2]), receivedAt: Date(timeIntervalSince1970: 10))
+    try spool.store(Data([1]), receivedAt: Date(timeIntervalSince1970: 20))
     try spool.store(Data([2]), receivedAt: Date(timeIntervalSince1970: 30))
 
     let entries = try spool.entries()
-    XCTAssertEqual(entries.map(\.data), [Data([1]), Data([2])])
+    XCTAssertEqual(entries.map(\.data), [Data([2]), Data([1])])
 
     spool.remove(entries[0])
-    XCTAssertEqual(try spool.entries().map(\.data), [Data([2])])
+    XCTAssertEqual(try spool.entries().map(\.data), [Data([1])])
+  }
+
+  func testEntriesKeepTheirOrderWithinAMillisecondAndAfterTheClockStepsBack() throws {
+    let spool = MailboxSpool(directory: directory)
+    let now = Date(timeIntervalSince1970: 1_000)
+    let payloads = (0..<20).map { Data([UInt8($0)]) }
+
+    for payload in payloads.prefix(10) { try spool.store(payload, receivedAt: now) }
+    for payload in payloads.dropFirst(10) { try spool.store(payload, receivedAt: now - 60) }
+
+    XCTAssertEqual(try spool.entries().map(\.data), payloads)
   }
 
   func testSpoolRefusesEmptyOversizedAndOverflowingWrites() throws {

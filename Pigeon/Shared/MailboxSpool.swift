@@ -83,8 +83,8 @@ nonisolated struct MailboxSpool: Sendable {
     guard existing.count < Self.maximumEntries, bytes + data.count <= Self.maximumBytes else {
       throw SpoolError.full
     }
-    let stamp = String(format: "%015llu", UInt64(max(0, date.timeIntervalSince1970 * 1_000)))
-    let target = directory.appendingPathComponent("\(stamp)-\(digest).\(Self.fileExtension)")
+    let name = String(format: "%015llu", stamp(at: date, after: existing))
+    let target = directory.appendingPathComponent("\(name)-\(digest).\(Self.fileExtension)")
     let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
     guard
       FileManager.default.createFile(
@@ -105,6 +105,16 @@ nonisolated struct MailboxSpool: Sendable {
       throw SpoolError.writeFailed
     }
     try synchronizeDirectory()
+  }
+
+  /// Entries apply in name order, so each stamp is later than every stored one,
+  /// also within one millisecond and after the clock steps back.
+  private func stamp(at date: Date, after existing: [URL]) -> UInt64 {
+    let now = UInt64(max(0, date.timeIntervalSince1970 * 1_000))
+    let stored = existing.compactMap { url in
+      url.lastPathComponent.split(separator: "-").first.flatMap { UInt64($0) }
+    }
+    return max(now, stored.max().map { $0 + 1 } ?? 0)
   }
 
   private var sealMarker: URL { directory.appendingPathComponent(Self.sealMarkerName) }

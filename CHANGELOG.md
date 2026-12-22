@@ -31,6 +31,8 @@
 - A message that the notification extension takes off the relay while Pigeon is open shows at once. It used to wait until you left the app and came back.
 - The app fetches an attachment only from your own relays or the group's relays. It used to connect to any server the sender named, which let a contact learn your IP address. An attachment that names another server shows as no longer available.
 - **Resend** sends the message again. It used to do nothing once the message had left the queue. The message keeps its id, so a contact who already has it sees one copy.
+- Messages the notification extension collects are applied in the order they arrived, even when several arrive in the same millisecond or the clock steps back.
+- Unlocking after a crash applies each waiting event once. It used to repeat entries in a message's edit history and send a second delivery receipt.
 - An unlock that fails part way stays on the unlock screen and says so.
 - Opening the app no longer asks relays to forget a push token that is still valid.
 - If you set a passcode after installing Pigeon, the next unlock puts the storage key behind Face ID or the passcode.
