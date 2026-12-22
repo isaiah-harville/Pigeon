@@ -70,7 +70,8 @@ replaces what was left. It never replaces an identity that was finished.
 
 A `Hub` connects to the user's relays, each group's relay, and each invite
 inbox. It runs on the current tokio runtime and shares the `Client` with your
-app through a mutex.
+app through a mutex. The hub reports to every listener of the `Updates` you
+give it.
 
 ```rust
 --8<-- "pigeon-client/examples/quickstart.rs:online"
@@ -125,7 +126,7 @@ let metadata = AttachmentMetadata {
 let photo = attachments
     .upload_to_contact(&bob, &mut std::fs::File::open("beach.jpg")?, &metadata)
     .await?;
-client.lock().unwrap().send_message(&bob, "the beach", &[photo])?;
+client.lock().unwrap().send_message(&bob, "the beach", &[photo], None)?;
 hub.kick();
 ```
 
@@ -136,8 +137,9 @@ every chunk.
 
 `upload_to_group` and `send_group_message` do the same for a group. A received
 `Message` or `GroupMessage` lists its attachments; `Attachments::fetch` writes
-one's plaintext to a sink. Write to a temporary file and keep it only when
-`fetch` returns `Ok`. Each fetch uses one of the relay's three reads per reader. `AttachmentError::Missing`
+one's plaintext to a sink, and `Attachments::fetch_to_file` to a file that
+appears only when it is complete. With `fetch`, keep what the sink holds only
+when it returns `Ok`. Each fetch uses one of the relay's three reads per reader. `AttachmentError::Missing`
 means the relay no longer has it: it expired, after 30 days by default, or its
 fetches are used up. Show it as no longer available. `fetch` connects only to
 the user's own relays and their groups' relays, current ones and ones left in
@@ -145,6 +147,14 @@ the last 60 days. An attachment on any other relay fails with
 `AttachmentError::UnknownRelay`, because fetching it would show that server the
 user's network address. To fetch later, keep the
 pointer with `Attachment::to_bytes` and restore it with `from_bytes`.
+
+## Stop
+
+`hub.stop().await` closes every relay connection and returns once no task holds
+the client. Anything still queued goes out with the next hub: a stopped hub does
+not start again, so make a new one with the same `Updates`. To free the vault
+directory, stop the hub, then drop the `Client`, every clone of its `Arc`, and
+any `Attachments` made from it.
 
 ## Next steps
 

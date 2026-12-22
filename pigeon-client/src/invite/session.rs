@@ -105,7 +105,7 @@ async fn consume(
         return Err("could not apply an invite envelope yet".into());
     }
     send(socket, &ClientFrame::Ack { id }).await?;
-    let _ = shared.updates.send(Update::EventsReady);
+    shared.updates.send(Update::EventsReady);
     (shared.core_changed)();
     Ok(())
 }

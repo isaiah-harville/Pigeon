@@ -18,9 +18,11 @@ mod events;
 mod group;
 mod group_reaction;
 mod group_relay;
+mod group_sends;
 mod invite;
 mod known_relays;
 mod model;
+mod quiet;
 mod receive;
 mod relays;
 mod send;
@@ -59,7 +61,8 @@ pub struct Client {
     /// Outbound items a relay has stored, oldest first, each waiting for
     /// the host to acknowledge its `Sent` event before the core forgets it.
     stored: Vec<events::Stored>,
-    /// Event ids acknowledged in this session, so a repeated `ack` is a no-op.
+    /// Event ids acknowledged in this session. A peer can make the core raise
+    /// one again, and `next_event` settles it without handing it over twice.
     acked: HashSet<String>,
 }
 
@@ -69,6 +72,7 @@ impl Client {
     /// identity is written last, so a crash before that leaves a vault that
     /// [`Vault::create`] replaces.
     pub fn create(vault: Arc<Vault>, name: &str, relays: Vec<String>) -> Result<Self, ClientError> {
+        validate_relays(&relays)?;
         let directory = Directory {
             name: card::sanitize_name(name),
             relays,
@@ -93,6 +97,7 @@ impl Client {
         let mut client = Self::assemble(vault, identity, directory)?;
         client.reconcile_contacts()?;
         client.note_relays()?;
+        client.note_group_sends()?;
         client.announce_move()?;
         Ok(client)
     }
@@ -214,7 +219,7 @@ impl Client {
         })?;
         let added = self.find_by_member(&member).cloned().unwrap_or(contact);
         if added.relationship == Relationship::IncomingRequest {
-            self.accept_request(&added)?;
+            self.accept_quietly(&added)?;
             return Ok(Contact {
                 relationship: Relationship::Contact,
                 ..added
@@ -279,17 +284,19 @@ impl Client {
     /// Records that the user compared the safety number with this contact,
     /// the only way a vouched or unverified contact becomes verified in person.
     pub fn mark_verified(&mut self, member_id: &str) -> Result<(), ClientError> {
-        if let Some(contact) = self.directory.find_mut(member_id) {
-            contact.trust = TrustLevel::VerifiedInPerson;
-        }
+        self.listed(member_id)?.trust = TrustLevel::VerifiedInPerson;
         self.save()
     }
 
     pub fn rename(&mut self, member_id: &str, name: &str) -> Result<(), ClientError> {
-        if let Some(contact) = self.directory.find_mut(member_id) {
-            contact.name = card::sanitize_name(name);
-        }
+        self.listed(member_id)?.name = card::sanitize_name(name);
         self.save()
+    }
+
+    fn listed(&mut self, member_id: &str) -> Result<&mut Contact, ClientError> {
+        self.directory
+            .find_mut(member_id)
+            .ok_or_else(|| ClientError::UnknownContact(member_id.to_owned()))
     }
 
     fn snapshot(&self) -> Result<proto::ClientSnapshot, ClientError> {
@@ -324,12 +331,9 @@ impl Client {
 }
 
 pub fn validate_relays(relays: &[String]) -> Result<(), ClientError> {
-    if relays.iter().all(|url| card::is_valid_relay_url(url)) {
-        Ok(())
-    } else {
-        Err(ClientError::NotAllowed(
-            "relay URLs must start with ws:// or wss://",
-        ))
+    match relays.iter().find(|url| !card::is_valid_relay_url(url)) {
+        None => Ok(()),
+        Some(url) => Err(ClientError::InvalidRelayUrl(url.clone())),
     }
 }
 

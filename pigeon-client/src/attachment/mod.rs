@@ -19,14 +19,16 @@
 //! [`Client::send_message`]: crate::client::Client::send_message
 //! [`Client::send_group_message`]: crate::client::Client::send_group_message
 
+use std::fs::File;
 use std::io::{Read, Seek, Write};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pigeon_core::{wire_proto as proto, AttachmentPointer, GroupId};
 use prost::Message as _;
 use rustls::ClientConfig;
 
-use crate::client::{Client, ClientError};
+use crate::client::{new_uuid, Client, ClientError};
 use crate::directory::Contact;
 
 mod link;
@@ -273,5 +275,31 @@ impl Attachments {
             .unwrap()
             .check_blob_relay(attachment.pointer().relay_url())?;
         transfer::fetch(&*self.relays, attachment.pointer(), sink).await
+    }
+
+    /// [`Attachments::fetch`] into the file at `path`, replacing one there.
+    /// It appears complete and synced to disk, or not at all.
+    pub async fn fetch_to_file(
+        &self,
+        attachment: &Attachment,
+        path: &Path,
+    ) -> Result<(), AttachmentError> {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{}.part", new_uuid()));
+        let part = Partial(PathBuf::from(name));
+        let mut file = File::create_new(&part.0)?;
+        self.fetch(attachment, &mut file).await?;
+        file.sync_all()?;
+        std::fs::rename(&part.0, path)?;
+        Ok(())
+    }
+}
+
+/// A file being written, removed unless it was renamed into place.
+struct Partial(PathBuf);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }

@@ -6,28 +6,24 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
-
 use pigeon_client::client::Client;
-use pigeon_client::relay::{Hub, Update};
+use pigeon_client::relay::{Hub, Listener, Update, Updates};
 use pigeon_client::tls::ClientConfig;
 
 use crate::Result;
 
-pub fn start_session(
-    client: &Arc<Mutex<Client>>,
-    tls: &Arc<ClientConfig>,
-) -> (Hub, mpsc::UnboundedReceiver<Update>) {
-    let (tx, rx) = mpsc::unbounded_channel();
-    (Hub::new(client.clone(), tx, tls.clone()), rx)
+pub fn start_session(client: &Arc<Mutex<Client>>, tls: &Arc<ClientConfig>) -> (Hub, Listener) {
+    let updates = Updates::default();
+    let listener = updates.listen();
+    (Hub::new(client.clone(), updates, tls.clone()), listener)
 }
 
 /// Starts a hub whose status lines go to stderr. Its events stay pending in
 /// the client for the caller to drain into history.
 pub fn start_hub(client: &Arc<Mutex<Client>>, tls: &Arc<ClientConfig>, receive: bool) -> Hub {
-    let (hub, mut updates) = start_session(client, tls);
+    let (hub, updates) = start_session(client, tls);
     tokio::spawn(async move {
-        while let Some(update) = updates.recv().await {
+        while let Some(update) = updates.next().await {
             if let Update::Status(status) = update {
                 eprintln!("  · {status}");
             }

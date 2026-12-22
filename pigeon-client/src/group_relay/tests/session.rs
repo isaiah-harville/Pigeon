@@ -5,8 +5,9 @@
 
 use std::sync::{Arc, Mutex};
 
+use futures_util::FutureExt;
 use pigeon_core::SigningKeypair;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::Notify;
 
 use crate::client::tests::coordinator::{create_group, group, order, Coordinator};
 use crate::client::tests::{drain, paired};
@@ -15,6 +16,8 @@ use crate::group_relay::connection::Connection;
 use crate::group_relay::plan::Target;
 use crate::group_relay::{session, Shared};
 use crate::relay::Update;
+use crate::relay::Updates;
+use crate::tasks::Tasks;
 use crate::tls::{client_config, TlsRoots};
 
 #[test]
@@ -41,10 +44,14 @@ fn a_change_released_by_confirming_the_relay_capability_wakes_the_host() {
     );
 
     let group = group(&bob);
-    let (updates, mut received) = mpsc::unbounded_channel();
+    let updates = Updates::default();
+    let listener = updates.listen();
+    let next = || listener.next().now_or_never().flatten();
+    while next().is_some() {}
     let shared = Shared {
         client: Arc::new(Mutex::new(bob)),
         updates,
+        tasks: Tasks::default(),
         tls: client_config(&TlsRoots::WebPki).unwrap(),
         changed: Arc::new(Notify::new()),
         outbox: Arc::new(Notify::new()),
@@ -53,7 +60,7 @@ fn a_change_released_by_confirming_the_relay_capability_wakes_the_host() {
     session::confirm_authorization(&mut connection, &shared).unwrap();
 
     let mut woken = false;
-    while let Ok(update) = received.try_recv() {
+    while let Some(update) = next() {
         woken |= matches!(update, Update::EventsReady);
     }
     assert!(woken, "the host was not told the rename is ready");

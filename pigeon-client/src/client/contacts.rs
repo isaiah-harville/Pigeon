@@ -40,7 +40,18 @@ impl Client {
         let contact = self.pending_request(contact)?;
         self.change_contact(ContactChange::Accept {
             member_id: contact.member_id,
+            quiet: false,
         })
+    }
+
+    /// Accepts a request the user answered by adding the requester.
+    pub(super) fn accept_quietly(&mut self, contact: &Contact) -> Result<(), ClientError> {
+        let contact = self.pending_request(contact)?;
+        self.change_contact(ContactChange::Accept {
+            member_id: contact.member_id,
+            quiet: true,
+        })
+        .map(drop)
     }
 
     /// Declines an incoming message request without telling the requester.

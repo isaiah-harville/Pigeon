@@ -46,10 +46,15 @@ fn a_photo_with_no_text_reaches_the_recipients_host_with_its_pointer() {
     let to_bob = alice.resolve("Bob").unwrap();
     let photo = photo("wss://b.relay.example/ws");
     alice
-        .send_message(&to_bob, "", std::slice::from_ref(&photo))
+        .send_message(&to_bob, "", std::slice::from_ref(&photo), None)
         .unwrap();
     alice
-        .send_message(&to_bob, "two of them", &[photo.clone(), photo.clone()])
+        .send_message(
+            &to_bob,
+            "two of them",
+            &[photo.clone(), photo.clone()],
+            None,
+        )
         .unwrap();
     let received = deliver(&mut alice, &mut bob);
     assert_eq!(
@@ -67,7 +72,7 @@ fn a_message_with_neither_text_nor_attachment_is_refused() {
     let (mut alice, _bob) = paired(a_dir.path(), b_dir.path());
     let to_bob = alice.resolve("Bob").unwrap();
     assert!(matches!(
-        alice.send_message(&to_bob, "  ", &[]),
+        alice.send_message(&to_bob, "  ", &[], None),
         Err(ClientError::NotAllowed(_))
     ));
     assert!(alice.pending_deposits().unwrap().is_empty());
@@ -83,7 +88,7 @@ fn a_message_request_cannot_carry_an_attachment() {
         .unwrap();
     let key_package = alice.pending_deposits().unwrap().len();
     assert!(matches!(
-        alice.send_message(&to_bob, "hi", &[photo("wss://b.relay.example/ws")]),
+        alice.send_message(&to_bob, "hi", &[photo("wss://b.relay.example/ws")], None),
         Err(ClientError::NotAllowed(_))
     ));
     assert_eq!(alice.pending_deposits().unwrap().len(), key_package);
@@ -139,10 +144,10 @@ fn a_group_blob_is_signed_for_every_other_member_on_the_group_relay() {
 
     let photo = photo(&route.relay_url);
     assert!(alice
-        .send_group_message(&group, "", std::slice::from_ref(&photo))
+        .send_group_message(&group, "", std::slice::from_ref(&photo), None)
         .is_ok());
     assert!(matches!(
-        alice.send_group_message(&group, "", &[]),
+        alice.send_group_message(&group, "", &[], None),
         Err(ClientError::NotAllowed(_))
     ));
 }

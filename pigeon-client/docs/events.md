@@ -14,7 +14,10 @@ once. Your app can see the same event more than once, and it never misses one.
 Until you call `ack`, `next_event` returns the same event with the same `id`.
 That stays true after a crash and after the client is reopened from its vault.
 Only after `ack` does the client send the sender's delivery receipt and let the
-core forget the event. A second `ack` of the same `id` does nothing.
+core forget the event. An `ack` of an `id` that is not pending does nothing, so a
+second `ack` is harmless, also after the client was reopened. Pass the event's
+`id`, not its `message_id`: `ack` cannot tell a wrong id from an old one, and the
+event then comes back.
 
 If your app acknowledges an event before it is stored, a crash between the two
 loses the event. The core has forgotten it, and the sender has a receipt for
@@ -28,10 +31,16 @@ pending.
 
 ## When to look for events
 
-The relay connections report `EventsReady` (Swift: `.eventsReady`) when new
-events may be waiting. Drain the events each time. Also drain once right after
-you open the client, because events that were pending when the app last
-stopped do not produce a new `EventsReady`.
+Listen for updates with `Updates::listen` (Swift: `client.updates`, Python:
+`pigeon.updates(client)`). A listener gets `EventsReady` (Swift:
+`.eventsReady`) when events may be waiting. Drain the events each time. The
+first update of every listener is `EventsReady`, for events that were pending
+before it started, so you need no separate first drain.
+
+You can have several listeners. Each gets every update. A listener ends when its
+task is cancelled or the client is closed. Several `EventsReady` that nobody has
+read yet count as one, and a listener that is not read keeps only the newest 256
+status lines.
 
 `Status` (Swift: `.status`) updates are lines about relay connectivity, for
 logs and diagnostics. They are not events and need no acknowledgement.
@@ -45,16 +54,16 @@ string. Use it only for deduplication and `ack`.
 
 | Rust `EventBody` | Swift `EventBody` | Meaning |
 | --- | --- | --- |
-| `Message { from, message_id, text, request, attachments, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `text` is empty only when `attachments` is not. `link_preview` is the sender's preview of a link in the text, if any. The Swift SDK does not list attachments yet. |
+| `Message { from, message_id, text, request, attachments, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `text` is empty only when `attachments` is not. `link_preview` is the sender's preview of a link in the text, if any. |
 | `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text`, `send_message`, `send_group_text`, or `send_group_message` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
-| `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message. |
+| `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message, or your acceptance of their request. `message_id` is always an id that a call returned to you. |
 | `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
 | `MessageEdited { from, edit_id, message_id, text }` | `.messageEdited` | A contact replaced the text of their message `message_id`. Apply it only after the [check](#edits-and-deletes). |
 | `MessageDeleted { from, deletion_id, message_id }` | `.messageDeleted` | A contact deleted their message `message_id` for everyone. Apply it only after the check. |
 | `Read { by, receipt_id, message_ids }` | `.read` | A contact displayed these messages you sent them. |
 | `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one. Acknowledge it like any event, but never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. The Swift SDK does not list attachments yet. |
+| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
 | `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
 | `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
 | `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
@@ -83,6 +92,30 @@ it, so unblocking reveals it
 ([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
 Welcome from a blocked admin, so a blocked person cannot add you to a group.
 
+## Send once, even across a crash
+
+Your app records what it sends, because no event reports it back. If the app
+stops between the call and its own write, it cannot know whether the message
+went out. Choose the id yourself to close that gap:
+
+1. Make a UUID, for example with `new_uuid` (Swift: `newMessageId()`).
+2. Store the text under that id, marked as not sent yet.
+3. Pass the id to `send_message`, `edit_text`, or their group versions.
+4. Mark it as sent when the call returns.
+
+At the next start, call again with the same id for everything still marked as not
+sent. The client queues it once, and ignores the text of the later call. This
+holds for recent sends (the core remembers its last 1,024 commands), so retry
+when your app starts, not days later.
+
+For a 1:1 message or an edit, the id you pass is the message or edit id. A
+group message gets its own id from the core. `send_group_message` returns it,
+also when you call again with your id, and its events name the core's id. So
+store both.
+
+A call that fails with a storage error may still have taken effect. Call again
+with the same id.
+
 ## Edits and deletes
 
 The client keeps no history, so it cannot tell whether an edit or a delete is
@@ -100,7 +133,8 @@ recorded ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)):
 - A deleted message can't be edited or deleted again, and an edit to empty
   text is refused unless the message has attachments. Pass `deleted`,
   `has_attachments`, and whether the new text is empty, so the check can
-  apply these rules.
+  apply these rules. `edit_text` itself accepts empty text, because only your
+  app knows whether the message has attachments. Run the check first.
 - Ignore a change the check refuses, and one whose original you do not hold.
 - Keep at most 20 earlier versions of an edited message. A deleted message
   shows "This message was deleted" and keeps no text, versions, attachments,

@@ -164,6 +164,13 @@ pub struct Directory {
     pub contact_step: Option<ContactStep>,
     #[serde(default)]
     pub known_relays: Vec<KnownRelay>,
+    /// What the ids of messages the client sent on its own derive from,
+    /// newest last, so their delivery receipts are not shown to the host.
+    #[serde(default)]
+    pub quiet_seeds: Vec<String>,
+    /// The newest group texts sent under an id the host chose, oldest first.
+    #[serde(default)]
+    pub group_sends: Vec<GroupSend>,
 }
 
 /// A relay this user dropped. It is read until it is empty and every contact
@@ -192,8 +199,12 @@ pub enum ContactChange {
         contact: Contact,
         card: Vec<u8>,
     },
+    /// `quiet` when adding them accepted their request, so the host never
+    /// learns the acceptance's id.
     Accept {
         member_id: String,
+        #[serde(default)]
+        quiet: bool,
     },
     Decline {
         member_id: String,
@@ -205,6 +216,14 @@ pub enum ContactChange {
     Unblock {
         member_id: String,
     },
+}
+
+/// A group text sent under an id the host chose, and the message id the core
+/// gave it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GroupSend {
+    pub id: String,
+    pub message_id: String,
 }
 
 /// A relay this user or one of their groups uses or used, so it already

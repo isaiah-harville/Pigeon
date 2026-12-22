@@ -26,17 +26,22 @@ pigeon-mesh = { version = "=0.3.2", path = "../pigeon-mesh" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
-pigeon-client = { version = "=0.7.0", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.8.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 prost.workspace = true
 
+# Marks the vault and spool directories as excluded from device backups,
+# which only CoreFoundation can do.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+core-foundation = { version = "0.10", features = ["mac_os_10_8_features"], optional = true }
+
 [features]
 # The embeddable messaging SDK: bindings for pigeon-client, built as a second
 # XCFramework (`build-xcframework.sh --sdk`). The app's product leaves it off,
 # so the app links no tokio, rustls, or relay code through this crate.
-sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex", "dep:zeroize"]
+sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex", "dep:zeroize", "dep:core-foundation"]
 bindgen = ["uniffi/cli"]
 
 [[test]]

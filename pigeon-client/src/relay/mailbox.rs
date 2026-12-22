@@ -154,7 +154,7 @@ impl Hub {
         // Delete the relay copy only once the core has made it durable.
         if disposition == Disposition::Consumed {
             send(socket, &ClientFrame::Ack { id }).await?;
-            let _ = self.updates.send(Update::EventsReady);
+            self.updates.send(Update::EventsReady);
         }
         self.kick(); // receipts and acknowledgements to send back
         Ok(disposition)
@@ -171,7 +171,7 @@ impl Hub {
         {
             self.status(error.to_string());
         }
-        let _ = self.updates.send(Update::EventsReady);
+        self.updates.send(Update::EventsReady);
         self.kick();
     }
 }

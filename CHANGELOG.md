@@ -13,10 +13,20 @@
 
 - A Python package, `pigeonwire`, imported as `pigeon`, for servers, bots, and scripts. It wraps `pigeon-client` through the same UniFFI bindings as the Swift SDK, and adds `updates` and `drain_events` for the event contract. Wheels build for macOS arm64 and Linux x86_64 and arm64; none is published yet. See the [Python quickstart](pigeon-client/docs/python.md). `pigeonwire` 0.5.2.
 - An iOS app that embeds `PigeonClientSDK` receives 1:1 messages while iOS suspends it ([ADR 0017](docs/adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)). The app's own relay pushes. Its notification service extension, a subclass of `PigeonNotificationService`, moves the mailbox into a spool on the device without opening the vault, and the app applies the spool with `receiveSpooled` before `start`. Each message is still recorded once. The extension reads a Keychain copy of the root seed, so someone who can read the app's Keychain after first unlock can empty the user's mailbox and sign as them, but cannot read messages. A group message alone does not wake the app yet. `pigeon-client` 0.5.3 adds `Spool`, `Client::receive_spool`, `Client::root_seed`, `Hub::set_push_token`, and `drain_to_spool`. `PigeonClientSDK` 0.5.3 adds `BackgroundDelivery`, `PigeonNotificationService`, and `setPushToken`.
+- An app that embeds Pigeon can send and receive attachments from Swift and Python: `upload_attachment`, `upload_group_attachment`, `send_message`, `send_group_message`, and `fetch_attachment`. Message events now list `attachments`. `PigeonClientSDK` 0.8.0, `pigeonwire` 0.8.0.
+- `close()` ends an SDK client: its relay connections, transfers, and `updates` streams end, and its storage directory can be opened again as soon as it returns. In Rust, `Hub::stop` waits until every relay task has ended. `pigeon-client` 0.8.0.
+- A host can choose the id of a text, a group text, or an edit. Sending again under the same id after a crash sends nothing twice.
 
 ### Changed
 
 - `pigeon-core` 0.5.0 replaces `Error::FutureEpochBufferFull` with `Error::ClientFull` and adds `Error::GroupBusy`, for a group whose last change is still waiting to be ordered. `Error::may_clear` says whether to keep an input and try it again. `Error::Mls` and `Error::GroupPolicy` now mean the input was refused for good; a signing key that is unavailable, as on a locked device, is `Error::Identity`.
+- **Breaking for apps that embed Pigeon** (`pigeon-client` 0.8.0, `PigeonClientSDK` 0.8.0, `pigeonwire` 0.8.0; none is published yet):
+  - `nextUpdate` moves from `MessagingClient` to the `UpdateListener` that `listen()` returns, so two listeners no longer take updates from each other. `updates` works as before in Swift and Python, and now starts with `EventsReady`. In Rust, `Hub::new` takes `Updates` instead of a channel sender.
+  - `contacts`, `requests`, `blocked`, and `relays` throw, because a closed client has none to give. `MessagingError` gains `Closed`.
+  - `ack` of an id that is not pending does nothing, also after reopening. `ClientError::UnknownEvent` is gone.
+  - In Rust, `send_message`, `send_group_message`, `edit_text`, and `edit_group_text` take an optional id. `edit_text` accepts empty text, for a message with attachments. `create` checks relay URLs, and `mark_verified` and `rename` refuse an unknown contact, as Swift and Python already did.
+  - `KeychainPassphrase.loadOrCreate` takes the storage directory, and throws `MissingForVault` instead of making a new passphrase beside a vault it cannot open.
+- The SDK keeps its vault and wake directories out of device backups. An old copy of a vault must never be opened, because its encryption state would run backwards.
 - The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
 
 ### Fixed
@@ -73,6 +83,7 @@
   - Attachments are fetched only from your own relays and your groups' relays, current ones and ones left in the last 60 days. A contact could name any server in an attachment and learn your IP address when you opened it. Anything else fails with the new `AttachmentError::UnknownRelay`.
   - Attachments work in a group whose relay is an `https://` URL.
   - If the program stops while it creates an identity, creating again works. A finished identity is still never replaced.
+  - The host no longer gets a `Delivered` event for a message it never sent, such as the card update after a relay change (0.8.0).
   - The terminal client saves history before it acknowledges a message, also when an earlier save failed.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 

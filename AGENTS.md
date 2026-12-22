@@ -180,10 +180,12 @@ under `pigeon-core/tests/`.
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, and invite links in `invite.rs`),
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`group_sends.rs`, message ids the host is never told in `quiet.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
-`route/` (the pure routing table), `relay/` (the relay hub and typed mailbox
+`route/` (the pure routing table), `tasks.rs` (background tasks that stop
+together), `relay/` (the relay hub and typed mailbox
 frames, push token registration in `push.rs`, and the vault-free mailbox drain
 in `drain.rs`), `spool.rs` (the envelope spool between relay and core: store,
 then ack; apply, then remove), `wake.rs` (the wake settings beside the spool),

@@ -29,6 +29,8 @@ pub mod route;
 #[cfg(feature = "runtime")]
 pub mod spool;
 #[cfg(feature = "runtime")]
+pub mod tasks;
+#[cfg(feature = "runtime")]
 pub mod tls;
 #[cfg(feature = "runtime")]
 pub mod vault;

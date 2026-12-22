@@ -37,20 +37,15 @@ impl MessagingClient {
 
     /// Every group on this device, dissolved and left ones included.
     pub fn groups(&self) -> Result<Vec<Group>, MessagingError> {
-        Ok(self.lock().groups()?.into_iter().map(Into::into).collect())
+        Ok(self
+            .read(|client| client.groups())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     pub fn group(&self, group_id: String) -> Result<Group, MessagingError> {
-        Ok(self.lock().group(&group_id)?.into())
-    }
-
-    /// Queues a text to the group and returns its message id.
-    pub fn send_group_text(
-        &self,
-        group_id: String,
-        text: String,
-    ) -> Result<String, MessagingError> {
-        self.change(|client| client.send_group_text(&group_id, &text))
+        Ok(self.read(|client| client.group(&group_id))?.into())
     }
 
     /// Adds a contact. One addition at a time: a second before the first
@@ -120,7 +115,11 @@ impl MessagingClient {
 
     /// The live invites this device made, with their requests to join.
     pub fn invites(&self) -> Result<Vec<Invite>, MessagingError> {
-        Ok(self.lock().invites()?.into_iter().map(Into::into).collect())
+        Ok(self
+            .read(|client| client.invites())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     pub fn revoke_invite(&self, link: String) -> Result<(), MessagingError> {
@@ -145,7 +144,11 @@ impl MessagingClient {
 
     /// This device's requests to join by link, oldest first.
     pub fn joins(&self) -> Result<Vec<InviteJoin>, MessagingError> {
-        Ok(self.lock().joins()?.into_iter().map(Into::into).collect())
+        Ok(self
+            .read(|client| client.joins())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 }
 

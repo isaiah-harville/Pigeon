@@ -35,7 +35,9 @@ final class LiveRelayTests: XCTestCase {
 
     let hello = try ada.client.sendText(memberId: bobId, text: "hello from Swift")
     let firstMessage = try await bob.expect("Ada's first message") { body in
-      guard case .message(let from, let id, let text, let request, _) = body else { return false }
+      guard case .message(let from, let id, let text, let request, _, _) = body else {
+        return false
+      }
       return from.memberId == adaId && id == hello && text == "hello from Swift" && !request
     }
     try await ada.expect("the relay stored Ada's message") { body in
@@ -48,10 +50,11 @@ final class LiveRelayTests: XCTestCase {
     }
     let replyId = try bob.client.sendText(memberId: adaId, text: "hello back")
     let reply = try await ada.expect("Bob's reply") { body in
-      guard case .message(let from, let id, let text, _, _) = body else { return false }
+      guard case .message(let from, let id, let text, _, _, _) = body else { return false }
       return from.name == "Bob" && id == replyId && text == "hello back"
     }
     print("SDK 1:1 first message \(firstMessage), reply \(reply)")
+    try await sendAPhoto(from: ada, to: bob, home: home)
 
     try await ada.client.createGroup(name: "Birds", memberIds: [bobId], relayUrl: relay)
     try await ada.expect("the group Ada created") { body in
@@ -65,7 +68,7 @@ final class LiveRelayTests: XCTestCase {
     }
     _ = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
     try await bob.expect("Ada's group text") { body in
-      guard case .groupMessage(let id, let from, _, let text, _) = body else { return false }
+      guard case .groupMessage(let id, let from, _, let text, _, _) = body else { return false }
       return id == group && from == adaId && text == "welcome, Bob"
     }
 
@@ -85,7 +88,7 @@ final class LiveRelayTests: XCTestCase {
     _ = try cy.client.sendGroupText(groupId: group, text: "thanks for the link")
     for member in [ada, bob] {
       try await member.expect("Cy's group text") { body in
-        guard case .groupMessage(let id, let from, _, let text, _) = body else { return false }
+        guard case .groupMessage(let id, let from, _, let text, _, _) = body else { return false }
         return id == group && from == cyId && text == "thanks for the link"
       }
     }
@@ -94,7 +97,30 @@ final class LiveRelayTests: XCTestCase {
     let members = try Set(ada.client.group(groupId: group).members)
     XCTAssertEqual(members, [adaId, bobId, cyId])
     XCTAssertEqual(try cy.client.joins().first?.progress, .joined)
-    XCTAssertTrue(cy.client.contacts().isEmpty, "a member by link is not a contact")
+    XCTAssertTrue(try cy.client.contacts().isEmpty, "a member by link is not a contact")
+  }
+
+  /// Bob receives the photo Ada sends and fetches the same bytes.
+  private func sendAPhoto(from ada: Host, to bob: Host, home: URL) async throws {
+    let client = ada.client
+    let contact = try XCTUnwrap(client.contacts().first { $0.memberId == bob.memberId })
+    let bytes = Data((0..<300_000).map { UInt8($0 % 251) })
+    let file = home.appendingPathComponent("beach.jpg")
+    try bytes.write(to: file)
+    // --8<-- [start:attachment]
+    let photo = try await client.uploadAttachment(
+      memberId: contact.memberId, path: file.path,
+      metadata: AttachmentMetadata(mediaType: "image/jpeg", fileName: "beach.jpg"))
+    let photoId = try client.sendMessage(
+      memberId: contact.memberId, text: "the beach", attachments: [photo])
+    // --8<-- [end:attachment]
+    try await bob.expect("the photo") { body in
+      guard case .message(_, let id, _, _, _, let attachments) = body else { return false }
+      return id == photoId && attachments == [photo]
+    }
+    let saved = home.appendingPathComponent("saved.jpg")
+    try await bob.client.fetchAttachment(attachment: photo, path: saved.path)
+    XCTAssertEqual(try Data(contentsOf: saved), bytes)
   }
 
   func testASuspendedClientReceivesThroughTheSpoolExactlyOnce() async throws {
@@ -115,7 +141,7 @@ final class LiveRelayTests: XCTestCase {
     try await bob.goOnline()
     _ = try ada.client.sendText(memberId: bobId, text: "before the pause")
     try await bob.expect("Ada's first message") { body in
-      guard case .message(_, _, let text, _, _) = body else { return false }
+      guard case .message(_, _, let text, _, _, _) = body else { return false }
       return text == "before the pause"
     }
     let delivery = BackgroundDelivery(
@@ -146,7 +172,7 @@ final class LiveRelayTests: XCTestCase {
     XCTAssertEqual(applied, SpoolDrain(applied: 2, kept: 0))
     for text in texts {
       try await bob.expect(text) { body in
-        guard case .message(let from, _, let said, _, _) = body else { return false }
+        guard case .message(let from, _, let said, _, _, _) = body else { return false }
         return from.memberId == adaId && said == text
       }
     }
@@ -161,7 +187,7 @@ final class LiveRelayTests: XCTestCase {
     for text in texts {
       XCTAssertEqual(
         try bob.recordedCount { body in
-          guard case .message(_, _, let said, _, _) = body else { return false }
+          guard case .message(_, _, let said, _, _, _) = body else { return false }
           return said == text
         }, 1, text)
     }

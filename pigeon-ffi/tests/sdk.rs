@@ -9,8 +9,8 @@ use std::sync::Arc;
 use pigeon_client::wake::WakeDir;
 use pigeon_core::{MemberId, SigningKeypair};
 use pigeon_ffi::sdk::{
-    drain_mailbox_to_spool, messaging_identity_exists, MessagingClient, MessagingConfig,
-    MessagingError, Relationship, SpoolDrain, TrustLevel, WakeDrain,
+    drain_mailbox_to_spool, messaging_identity_exists, Attachment, MessagingClient,
+    MessagingConfig, MessagingError, Relationship, SpoolDrain, TrustLevel, WakeDrain,
 };
 use tempfile::TempDir;
 
@@ -49,7 +49,7 @@ fn an_in_person_swap_makes_verified_contacts_with_equal_safety_numbers() {
     assert_eq!(added.relays, vec![RELAY.to_owned()]);
     assert_eq!(added.relationship, Relationship::Contact);
     assert_eq!(added.trust, TrustLevel::VerifiedInPerson);
-    assert_eq!(ada.contacts(), vec![added]);
+    assert_eq!(ada.contacts().unwrap(), vec![added]);
     assert_eq!(
         ada.safety_number(bob.member_id()).unwrap(),
         bob.safety_number(ada.member_id()).unwrap()
@@ -76,7 +76,10 @@ fn a_directory_vouched_contact_names_its_directory_until_verified() {
     assert_eq!(vouched.relationship, Relationship::Contact);
 
     ada.mark_verified(bob.member_id()).unwrap();
-    assert_eq!(ada.contacts()[0].trust, TrustLevel::VerifiedInPerson);
+    assert_eq!(
+        ada.contacts().unwrap()[0].trust,
+        TrustLevel::VerifiedInPerson
+    );
 
     let refused = ada.add_vouched_contact(bob.card().unwrap(), "".into(), "bob-42".into());
     assert!(matches!(refused, Err(MessagingError::Invalid { .. })));
@@ -92,9 +95,9 @@ fn a_link_contact_is_an_unverified_request_on_both_sides() {
 
     assert_eq!(added.relationship, Relationship::OutgoingRequest);
     assert_eq!(added.trust, TrustLevel::Unverified);
-    assert!(ada.send_text(bob.member_id(), "hello".into()).is_ok());
+    assert!(ada.send_text(bob.member_id(), "hello".into(), None).is_ok());
     assert!(
-        bob.requests().is_empty(),
+        bob.requests().unwrap().is_empty(),
         "nothing travelled without a relay"
     );
 }
@@ -125,7 +128,7 @@ fn reopening_needs_the_same_passphrase_and_one_client_per_directory() {
     let reopened = MessagingClient::open(config(&dir, "a passphrase")).unwrap();
     assert_eq!(reopened.member_id(), member_id);
     assert_eq!(reopened.name(), "Ada");
-    assert_eq!(reopened.relays(), vec![RELAY.to_owned()]);
+    assert_eq!(reopened.relays().unwrap(), vec![RELAY.to_owned()]);
     assert!(matches!(
         MessagingClient::open(config(&home.path().join("nobody"), "a passphrase")),
         Err(MessagingError::NotInitialized)
@@ -160,7 +163,7 @@ fn unknown_ids_and_bad_input_are_named() {
     let ada = create(&home, "Ada");
 
     assert!(matches!(
-        ada.send_text("00".into(), "hi".into()),
+        ada.send_text("00".into(), "hi".into(), None),
         Err(MessagingError::Unknown { .. })
     ));
     assert!(matches!(
@@ -174,10 +177,6 @@ fn unknown_ids_and_bad_input_are_named() {
     assert!(matches!(
         ada.add_contact("not a card".into(), true),
         Err(MessagingError::Invalid { .. })
-    ));
-    assert!(matches!(
-        ada.ack("no-such-event".into()),
-        Err(MessagingError::Unknown { .. })
     ));
     assert!(matches!(
         MessagingClient::create(
@@ -296,6 +295,93 @@ fn the_push_token_is_checked_and_written_to_the_wake_settings() {
     let settings = WakeDir::new(wake).load().unwrap().unwrap();
     assert_eq!(settings.push_token.unwrap().as_str(), "a1b2c3");
     assert_eq!(settings.relays, vec![RELAY.to_owned()]);
+}
+
+#[test]
+fn closing_frees_the_directory_and_ends_listeners_and_calls() {
+    let home = tempfile::tempdir().unwrap();
+    let ada = MessagingClient::create(
+        config(&home.path().join("Ada"), "a passphrase"),
+        "Ada".into(),
+        vec!["ws://127.0.0.1:1/ws".into()],
+    )
+    .unwrap();
+    ada.start().unwrap();
+    let listener = ada.listen();
+    let waiting = std::thread::spawn({
+        let listener = listener.clone();
+        move || pollster(async { while listener.next_update().await.is_some() {} })
+    });
+    let member_id = ada.member_id();
+
+    pollster(async { ada.close() });
+
+    waiting.join().unwrap();
+    let reopened = MessagingClient::open(config(&home.path().join("Ada"), "a passphrase")).unwrap();
+    assert_eq!(reopened.member_id(), member_id);
+    assert_eq!(ada.member_id(), member_id);
+    for closed in [
+        ada.contacts().map(drop),
+        ada.start(),
+        ada.next_event().map(drop),
+        ada.set_relays(vec![]),
+    ] {
+        assert!(matches!(closed, Err(MessagingError::Closed)), "{closed:?}");
+    }
+    assert!(pollster(ada.listen().next_update()).is_none());
+    ada.close();
+}
+
+#[test]
+fn a_cancelled_listener_ends_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let ada = create(&home, "Ada");
+    let (one, two) = (ada.listen(), ada.listen());
+    one.cancel();
+    assert!(pollster(one.next_update()).is_none());
+    assert!(pollster(two.next_update()).is_some());
+}
+
+#[test]
+fn an_attachment_on_a_relay_the_user_does_not_use_is_refused_before_connecting() {
+    use prost::Message as _;
+    let home = tempfile::tempdir().unwrap();
+    let ada = create(&home, "Ada");
+    let pointer = pigeon_core::wire_proto::AttachmentPointer {
+        relay_url: "wss://tracker.example/ws".into(),
+        chunk_locators: vec![vec![7; 32]],
+        key: vec![9; 32],
+        size: 10,
+        media_type: "image/png".into(),
+        ..Default::default()
+    };
+    let attachment = Attachment {
+        media_type: "image/png".into(),
+        file_name: None,
+        size: 10,
+        width: 0,
+        height: 0,
+        duration_ms: 0,
+        thumbnail: vec![],
+        pointer: pointer.encode_to_vec(),
+    };
+    let target = home.path().join("photo.png");
+    let path = target.to_string_lossy().into_owned();
+
+    let refused = pollster(ada.fetch_attachment(attachment.clone(), path.clone()));
+
+    assert!(
+        matches!(&refused, Err(MessagingError::Refused { message }) if message.contains("tracker.example")),
+        "{refused:?}"
+    );
+    assert_eq!(
+        std::fs::read_dir(home.path()).unwrap().count(),
+        1,
+        "only the vault"
+    );
+    ada.close();
+    let closed = pollster(ada.fetch_attachment(attachment, path));
+    assert!(matches!(closed, Err(MessagingError::Closed)), "{closed:?}");
 }
 
 /// Drives a future to completion on this thread, as a foreign executor would.

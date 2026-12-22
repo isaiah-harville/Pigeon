@@ -9,12 +9,13 @@
 //! `GroupChanged` event arrives. The host wakes the hub after each call.
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, SigningPublicKey,
-    MAX_GROUP_APPLICATION_BYTES, MAX_GROUP_MEMBERS,
+    wire_proto as proto, ClientCommand, MemberId, SigningPublicKey, MAX_GROUP_APPLICATION_BYTES,
+    MAX_GROUP_MEMBERS,
 };
 use prost::Message;
 
 use super::events::{attachments, Reading};
+use super::group_sends::group_send_command;
 use super::send::{message_body, pointers};
 use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
 use crate::attachment::Attachment;
@@ -139,21 +140,34 @@ impl Client {
     /// Queues a text to the group and returns its message id, which its
     /// `Sent` event names later. The host records the text itself.
     pub fn send_group_text(&mut self, group_id: &str, text: &str) -> Result<String, ClientError> {
-        self.send_group_message(group_id, text, &[])
+        self.send_group_message(group_id, text, &[], None)
     }
 
     /// Queues a text with attachments the group relay already stores (see
     /// [`crate::attachment`]) and returns its message id. The text may be
     /// empty when there is an attachment.
+    ///
+    /// `id` is a UUID that names this call. The message id is the core's own,
+    /// so record what this returns; after a crash before that, calling again
+    /// with the same `id` returns the message id again and sends nothing twice.
     pub fn send_group_message(
         &mut self,
         group_id: &str,
         text: &str,
         attachments: &[Attachment],
+        id: Option<&str>,
     ) -> Result<String, ClientError> {
+        if let Some(id) = id {
+            if let Some(message_id) = self.group_send(id)? {
+                return Ok(message_id);
+            }
+        }
         let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, !attachments.is_empty())?;
         let state = self.active_group(group_id)?;
-        let command_id = format!("send-group-message:{}", new_uuid());
+        let command_id = match id {
+            Some(id) => group_send_command(id),
+            None => format!("send-group-message:{}", new_uuid()),
+        };
         let command = proto::ClientCommand {
             version: pigeon_core::PROTOCOL_VERSION,
             command_id: command_id.clone(),
@@ -172,7 +186,7 @@ impl Client {
         let output = self
             .core
             .execute(ClientCommand::decode(&command.encode_to_vec())?)?;
-        output
+        let message_id = output
             .events
             .iter()
             .filter_map(|event| proto::AppEvent::decode(event.encode().as_slice()).ok())
@@ -180,7 +194,13 @@ impl Client {
                 Some(proto::app_event::Body::GroupMessageReceived(sent)) => Some(sent.message_id),
                 _ => None,
             })
-            .ok_or(ClientError::Core(CoreError::Serialization))
+            .ok_or(ClientError::NotAllowed(
+                "that id was already used for an earlier message; choose a new one",
+            ))?;
+        if let Some(id) = id {
+            self.note_group_send(id, &message_id)?;
+        }
+        Ok(message_id)
     }
 
     /// Adds a contact to the group. The core adds one member per commit, so

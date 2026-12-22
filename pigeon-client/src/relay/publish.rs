@@ -110,7 +110,7 @@ impl Hub {
             for item_id in spent {
                 client.deposit_confirmed(&item_id);
             }
-            let _ = self.updates.send(Update::EventsReady);
+            self.updates.send(Update::EventsReady);
         }
     }
 
@@ -118,7 +118,8 @@ impl Hub {
         let (pending, waiting) = watch::channel(Vec::new());
         let (live, signals) = mpsc::channel(MAX_LIVE);
         let (hub, url) = (self.clone(), url.to_owned());
-        tokio::spawn(async move { hub.supervise_publisher(url, waiting, signals).await });
+        self.tasks
+            .spawn(async move { hub.supervise_publisher(url, waiting, signals).await });
         Publisher { pending, live }
     }
 
@@ -191,7 +192,7 @@ impl Hub {
                         for item_id in published.stored(&id, Instant::now()) {
                             self.client.lock().unwrap().deposit_confirmed(&item_id);
                         }
-                        let _ = self.updates.send(Update::EventsReady);
+                        self.updates.send(Update::EventsReady);
                         self.kick();
                     }
                     Some(ServerFrame::Error { message, request_id }) => {

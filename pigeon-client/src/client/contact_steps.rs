@@ -9,6 +9,7 @@
 
 use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId};
 
+use super::quiet::quiet_id;
 use super::{new_uuid, Client, ClientError, Contact, Relationship};
 use crate::card;
 use crate::directory::{Blocked, ContactChange, ContactStep};
@@ -74,15 +75,22 @@ impl Client {
     pub(super) fn apply_contact_step(&mut self, step: &ContactStep) -> Result<(), ClientError> {
         match &step.change {
             ContactChange::Add { contact, card } => self.finish_add(&step.id, contact, card),
-            ContactChange::Accept { member_id } => {
+            ContactChange::Accept { member_id, quiet } => {
                 let member = member_of(member_id)?;
+                let acceptance = if *quiet {
+                    self.note_quiet_seed(&step.id);
+                    quiet_id(&step.id, &member)
+                } else {
+                    step.id.clone()
+                };
                 self.execute(ClientCommand::set_pairwise_relationship(
                     format!("accept-request:{}", step.id),
                     member,
                     proto::PairwiseRelationship::Contact,
                 )?)?;
                 self.execute(ClientCommand::send_direct_contact_acceptance(
-                    &step.id, member,
+                    &acceptance,
+                    member,
                 )?)?;
                 if let Some(stored) = self.directory.find_mut(member_id) {
                     stored.relationship = Relationship::Contact;

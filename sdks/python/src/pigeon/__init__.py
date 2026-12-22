@@ -8,11 +8,11 @@ is re-exported here, with two helpers for the event contract: `updates` and
 `drain_events`.
 """
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from typing import Protocol
 
 from pigeon.ffi import *  # noqa: F403
-from pigeon.ffi import ClientUpdate, Event, MessagingClient
+from pigeon.ffi import ClientUpdate, Event, MessagingClient, UpdateListener
 
 
 class EventSource(Protocol):
@@ -21,10 +21,19 @@ class EventSource(Protocol):
     def ack(self, id: str) -> None: ...
 
 
-async def updates(client: MessagingClient) -> AsyncIterator[ClientUpdate]:
-    """Updates from the relay connections, for as long as the caller iterates."""
-    while True:
-        yield await client.next_update()
+def updates(client: MessagingClient) -> AsyncGenerator[ClientUpdate]:
+    """Updates from the relay connections, from this call on, starting with
+    `EVENTS_READY` for events already pending. Each iterator gets every update.
+    It ends when the client is closed, and it does not keep the client alive."""
+    return _updates(client.listen())
+
+
+async def _updates(listener: UpdateListener) -> AsyncGenerator[ClientUpdate]:
+    try:
+        while (update := await listener.next_update()) is not None:
+            yield update
+    finally:
+        listener.cancel()
 
 
 def drain_events(client: EventSource, record: Callable[[Event], None]) -> None:

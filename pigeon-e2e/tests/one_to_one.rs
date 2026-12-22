@@ -167,7 +167,7 @@ fn an_edit_a_delete_a_read_receipt_and_typing_cross_the_relay() {
     let to_bob = alice.contact("Bob");
     alice
         .client()
-        .edit_text(&to_bob, &id, "lunch at one?")
+        .edit_text(&to_bob, &id, "lunch at one?", None)
         .expect("edit");
     alice.kick();
     bob.expect("Alice's edit", |b| {

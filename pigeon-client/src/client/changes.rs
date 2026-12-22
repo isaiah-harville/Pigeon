@@ -11,7 +11,7 @@ use pigeon_core::{wire_proto as proto, MemberId, MAX_GROUP_APPLICATION_BYTES};
 
 use super::events::Reading;
 use super::group::member_hex;
-use super::send::message_body;
+use super::send::{message_body, message_id as chosen_id};
 use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
 use crate::card;
 use crate::change::MAX_READ_RECEIPT_IDS;
@@ -19,16 +19,21 @@ use crate::event::{ContactRef, EventBody};
 
 impl Client {
     /// Replaces the text of this user's message `message_id` to `contact`
-    /// and returns the edit's id. The host checks the edit window first.
+    /// and returns the edit's id. The host checks the edit first with
+    /// [`crate::change::check`]: the text may be empty only when the message
+    /// has attachments, which only the host knows. `id`, a UUID, becomes the
+    /// edit's id, as for [`Client::send_message`].
     pub fn edit_text(
         &mut self,
         contact: &Contact,
         message_id: &str,
         text: &str,
+        id: Option<&str>,
     ) -> Result<String, ClientError> {
-        let text = message_body(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES, false)?;
+        let text = message_body(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES, true)?;
         self.send_change(
             contact,
+            id,
             proto::direct_application::Body::Edit(proto::DirectEdit {
                 message_id: message_id.to_owned(),
                 text: text.to_owned(),
@@ -45,6 +50,7 @@ impl Client {
     ) -> Result<String, ClientError> {
         self.send_change(
             contact,
+            None,
             proto::direct_application::Body::Deletion(proto::DirectDeletion {
                 message_id: message_id.to_owned(),
             }),
@@ -63,6 +69,7 @@ impl Client {
         for batch in message_ids.chunks(MAX_READ_RECEIPT_IDS) {
             self.send_change(
                 contact,
+                None,
                 proto::direct_application::Body::ReadReceipt(proto::DirectReadReceipt {
                     message_ids: batch.to_vec(),
                 }),
@@ -76,6 +83,7 @@ impl Client {
     pub fn set_typing(&mut self, contact: &Contact, typing: bool) -> Result<(), ClientError> {
         self.send_change(
             contact,
+            None,
             proto::direct_application::Body::Typing(proto::DirectTyping { typing }),
         )
         .map(drop)
@@ -84,6 +92,7 @@ impl Client {
     fn send_change(
         &mut self,
         contact: &Contact,
+        id: Option<&str>,
         body: proto::direct_application::Body,
     ) -> Result<String, ClientError> {
         let current = self
@@ -95,7 +104,7 @@ impl Client {
                 "edits, deletes, read receipts, and typing need an accepted contact",
             ));
         }
-        let id = new_uuid();
+        let id = chosen_id(id)?;
         self.execute_proto(
             id.clone(),
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
@@ -111,23 +120,28 @@ impl Client {
         Ok(id)
     }
 
-    /// Replaces the text of this user's group message `message_id`.
+    /// Replaces the text of this user's group message `message_id`. The host
+    /// checks the edit first, as for [`Client::edit_text`]. Calling again with
+    /// the same `id`, a UUID, sends one edit.
     pub fn edit_group_text(
         &mut self,
         group_id: &str,
         message_id: &str,
         text: &str,
+        id: Option<&str>,
     ) -> Result<(), ClientError> {
-        let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, false)?;
+        let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, true)?;
+        let id = chosen_id(id)?;
         let group = self.active_group(group_id)?.group_id;
-        self.send_group_change(proto::client_command::Body::SendGroupEdit(
-            proto::SendGroupEdit {
+        self.execute_proto(
+            format!("send-group-change:{id}"),
+            proto::client_command::Body::SendGroupEdit(proto::SendGroupEdit {
                 group_id: group,
                 target_message_id: message_id.to_owned(),
                 body: text.as_bytes().to_vec(),
                 sender_timestamp_ms: now_ms(),
-            },
-        ))
+            }),
+        )
     }
 
     /// Deletes this user's group message `message_id` for everyone.

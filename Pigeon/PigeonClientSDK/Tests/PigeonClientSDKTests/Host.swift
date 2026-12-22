@@ -32,7 +32,7 @@ final class Host: @unchecked Sendable {
 
   deinit {
     listener?.cancel()
-    client.stop()
+    client.close()
   }
 
   var memberId: String { client.memberId() }
@@ -40,8 +40,8 @@ final class Host: @unchecked Sendable {
   /// Starts the relay connections and waits until the relay authenticated
   /// this client's mailbox.
   func goOnline() async throws {
-    try client.start()
     let updates = client.updates
+    try client.start()
     listener = Task { [weak self] in
       for await update in updates {
         guard let self else { return }

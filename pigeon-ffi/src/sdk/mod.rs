@@ -7,38 +7,48 @@
 //! A [`MessagingClient`] owns a sealed vault in a host-chosen directory and,
 //! while started, a tokio runtime that keeps its relay connections. Calls
 //! that change state wake the connections themselves. Events reach the host
-//! at least once: it waits on [`MessagingClient::next_update`], drains
+//! at least once: it waits on an [`UpdateListener`], drains
 //! [`MessagingClient::next_event`], records each event durably, and then
-//! calls [`MessagingClient::ack`].
+//! calls [`MessagingClient::ack`]. [`MessagingClient::close`] ends it.
 
+mod attachments;
+mod backup;
 mod changes;
+mod contacts;
 mod error;
 mod event;
 mod groups;
 mod link_preview;
+mod messages;
 mod types;
+mod updates;
 mod wake;
 
+use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, RwLock};
 
 use pigeon_client::card;
-use pigeon_client::client::{self, Attestation, Client, ClientError};
-use pigeon_client::directory;
-use pigeon_client::relay::{Hub, PushToken, Update};
+use pigeon_client::client::{self, Client, ClientError};
+use pigeon_client::relay::{Hub, PushToken, Updates};
+use pigeon_client::tasks::Tasks;
 use pigeon_client::tls::{self, ClientConfig, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc;
 
+pub use attachments::{Attachment, AttachmentMetadata};
+use backup::exclude_from_backup;
 pub use changes::GroupReadMessage;
+use contacts::find_contact;
 pub use error::MessagingError;
 pub use event::{Event, EventBody, GroupChange};
 pub use link_preview::LinkPreview;
+pub use messages::new_message_id;
 pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
     InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
 };
+pub use updates::UpdateListener;
 pub use wake::{drain_mailbox_to_spool, SpoolDrain, WakeDrain};
 
 /// Whether `storage_dir` holds a Pigeon identity, so a host knows whether to
@@ -48,22 +58,31 @@ pub fn messaging_identity_exists(storage_dir: String) -> bool {
     Vault::exists(Path::new(&storage_dir))
 }
 
+/// Ends when the host calls [`MessagingClient::close`]. Every later call that
+/// can fail then fails with `Closed`.
 #[derive(uniffi::Object)]
 pub struct MessagingClient {
-    client: Arc<Mutex<Client>>,
+    /// `None` once closed. A call holds the outer lock while it uses the
+    /// client, so `close` waits for it.
+    client: RwLock<Option<Arc<Mutex<Client>>>>,
+    member_id: String,
+    name: String,
     tls: Arc<ClientConfig>,
     relay_ca_file: Option<String>,
     push_token: Mutex<Option<PushToken>>,
-    updates_sender: mpsc::UnboundedSender<Update>,
-    updates: tokio::sync::Mutex<mpsc::UnboundedReceiver<Update>>,
-    online: Mutex<Option<Online>>,
+    updates: Updates,
+    /// Attachment transfers, each holding the client until it ends.
+    transfers: Tasks,
+    /// Taken before `client` where both are.
+    relays: Mutex<Relays>,
 }
 
-/// The relay connections of a started client. Dropping the runtime ends
-/// every connection task.
-struct Online {
-    hub: Hub,
-    runtime: Runtime,
+/// The runtime the relay connections and transfers run on, made when first
+/// needed, and the connections while started.
+#[derive(Default)]
+struct Relays {
+    runtime: Option<Runtime>,
+    hub: Option<Hub>,
 }
 
 #[uniffi::export]
@@ -77,15 +96,11 @@ impl MessagingClient {
         name: String,
         relays: Vec<String>,
     ) -> Result<Arc<Self>, MessagingError> {
-        client::validate_relays(&relays).map_err(|error| MessagingError::Invalid {
-            message: error.to_string(),
-        })?;
+        client::validate_relays(&relays)?;
         let tls = relay_tls(config.relay_ca_file.as_deref())?;
-        let vault = Vault::create(
-            Path::new(&config.storage_dir),
-            &config.passphrase,
-            KdfCost::default(),
-        )?;
+        let storage = Path::new(&config.storage_dir);
+        let vault = Vault::create(storage, &config.passphrase, KdfCost::default())?;
+        exclude_from_backup(storage)?;
         let client = Client::create(Arc::new(vault), &name, relays)?;
         Ok(Self::assemble(client, tls, config.relay_ca_file))
     }
@@ -95,7 +110,9 @@ impl MessagingClient {
     #[uniffi::constructor]
     pub fn open(config: MessagingConfig) -> Result<Arc<Self>, MessagingError> {
         let tls = relay_tls(config.relay_ca_file.as_deref())?;
-        let vault = Vault::open(Path::new(&config.storage_dir), &config.passphrase)?;
+        let storage = Path::new(&config.storage_dir);
+        let vault = Vault::open(storage, &config.passphrase)?;
+        exclude_from_backup(storage)?;
         let client = Client::open(Arc::new(vault))?;
         Ok(Self::assemble(client, tls, config.relay_ca_file))
     }
@@ -103,53 +120,40 @@ impl MessagingClient {
     /// Connects to this user's relays, each group's relay, and each invite
     /// inbox, and starts delivering. Starting a started client does nothing.
     pub fn start(&self) -> Result<(), MessagingError> {
-        let mut online = self.online.lock().expect("online state lock");
-        if online.is_some() {
-            return Ok(());
-        }
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("pigeon-sdk")
-            .enable_all()
-            .build()
-            .map_err(|error| MessagingError::Relay {
-                message: format!("could not start the relay runtime: {error}"),
-            })?;
-        let hub = Hub::new(
-            self.client.clone(),
-            self.updates_sender.clone(),
-            self.tls.clone(),
-        );
-        hub.set_push_token(self.push_token.lock().expect("push token lock").clone());
-        {
-            let _entered = runtime.enter();
-            hub.start(true);
-        }
-        *online = Some(Online { hub, runtime });
-        Ok(())
+        self.start_relays(&mut self.relays.lock().expect("relays lock"))
     }
 
-    /// Closes every relay connection. The vault stays open, and anything
-    /// queued is sent after the next `start`.
+    /// Closes every relay connection and waits until each has ended. The
+    /// client stays open, and anything queued is sent after the next `start`.
     pub fn stop(&self) {
-        if let Some(online) = self.online.lock().expect("online state lock").take() {
-            online.runtime.shutdown_background();
+        self.relays.lock().expect("relays lock").stop();
+    }
+
+    /// Ends the client for good: closes every relay connection, ends every
+    /// listener and attachment transfer, waits for calls in progress, and
+    /// releases the storage directory, so it can be opened again as soon as
+    /// this returns. Unacknowledged events come back then. Closing twice does
+    /// nothing.
+    pub fn close(&self) {
+        self.updates.close();
+        let mut relays = self.relays.lock().expect("relays lock");
+        relays.stop();
+        if let Some(runtime) = relays.runtime.take() {
+            let transfers = self.transfers.clone();
+            finish_on(&runtime, async move { transfers.stop().await });
+            runtime.shutdown_background();
         }
+        *self.client.write().expect("client lock") = None;
     }
 
     pub fn is_started(&self) -> bool {
-        self.online.lock().expect("online state lock").is_some()
+        self.relays.lock().expect("relays lock").hub.is_some()
     }
 
-    /// Waits for the next update from the relay connections. Updates queue
-    /// while nobody waits, so none is lost between calls.
-    pub async fn next_update(&self) -> ClientUpdate {
-        let mut updates = self.updates.lock().await;
-        updates
-            .recv()
-            .await
-            .expect("the client holds a sender for its own updates")
-            .into()
+    /// A listener for updates from the relay connections. Each listener gets
+    /// every update, starting with `EventsReady` for events already pending.
+    pub fn listen(&self) -> Arc<UpdateListener> {
+        UpdateListener::of(self.updates.listen())
     }
 
     /// The oldest event the host has not acknowledged, or nothing. The same
@@ -160,162 +164,45 @@ impl MessagingClient {
     }
 
     /// Records that the host stored event `id`. Only then does the client
-    /// send a delivery receipt and let the core forget the event.
+    /// send a delivery receipt and let the core forget the event. An id that
+    /// is not pending, such as one acknowledged before, does nothing.
     pub fn ack(&self, id: String) -> Result<(), MessagingError> {
         self.change(|client| client.ack(&id))
     }
 
     /// Hex of this user's member id.
     pub fn member_id(&self) -> String {
-        hex::encode(self.lock().member_id().as_bytes())
+        self.member_id.clone()
     }
 
     pub fn name(&self) -> String {
-        self.lock().name().to_owned()
+        self.name.clone()
     }
 
-    pub fn relays(&self) -> Vec<String> {
-        self.lock().relays().to_vec()
+    pub fn relays(&self) -> Result<Vec<String>, MessagingError> {
+        self.read(|client| Ok(client.relays().to_vec()))
     }
 
     /// This user's contact card, encoded.
     pub fn card(&self) -> Result<Vec<u8>, MessagingError> {
-        Ok(self.lock().card()?)
+        self.read(|client| client.card())
     }
 
     /// The card as a `https://pigeonwire.app/contact#card=` link.
     pub fn card_link(&self) -> Result<String, MessagingError> {
-        Ok(card::share_link(&self.lock().card()?))
+        Ok(card::share_link(&self.card()?))
     }
 
     /// The card as the base64 payload of an in-person QR code.
     pub fn card_qr_payload(&self) -> Result<String, MessagingError> {
-        Ok(card::qr_payload(&self.lock().card()?))
+        Ok(card::qr_payload(&self.card()?))
     }
 
     /// Replaces the relays this user reads and advertises, and sends the new
     /// card to every contact. A started client reconnects to the new set.
     pub fn set_relays(&self, relays: Vec<String>) -> Result<(), MessagingError> {
         self.change(|client| client.set_relays(relays))?;
-        if self.is_started() {
-            self.stop();
-            self.start()?;
-        }
-        Ok(())
-    }
-
-    pub fn contacts(&self) -> Vec<Contact> {
-        self.lock()
-            .contacts()
-            .iter()
-            .cloned()
-            .map(Into::into)
-            .collect()
-    }
-
-    /// Contacts whose message request waits for an answer, oldest first.
-    pub fn requests(&self) -> Vec<Contact> {
-        self.lock().requests().cloned().map(Into::into).collect()
-    }
-
-    pub fn blocked(&self) -> Vec<BlockedMember> {
-        self.lock()
-            .blocked()
-            .iter()
-            .cloned()
-            .map(Into::into)
-            .collect()
-    }
-
-    /// Adds a contact from a card link or QR payload. `mutual` means both
-    /// people scanned each other in person: they are verified and message
-    /// freely. Otherwise the first message is a request the other accepts.
-    pub fn add_contact(&self, card: String, mutual: bool) -> Result<Contact, MessagingError> {
-        Ok(self
-            .change(|client| client.add_contact(&card, mutual))?
-            .into())
-    }
-
-    /// Adds the contact the host's key directory `directory` holds for
-    /// `account`. They message directly and the contact shows as vouched by
-    /// that directory (ADR 0008). A different card for the same account
-    /// later adds a second contact and a `DirectoryKeyChanged` event.
-    pub fn add_vouched_contact(
-        &self,
-        card: Vec<u8>,
-        directory: String,
-        account: String,
-    ) -> Result<Contact, MessagingError> {
-        let attestation = Attestation::new(&card, &directory, &account)?;
-        Ok(self
-            .change(|client| client.add_vouched_contact(&attestation))?
-            .into())
-    }
-
-    /// The safety number two people compare to verify each other.
-    pub fn safety_number(&self, member_id: String) -> Result<String, MessagingError> {
-        let client = self.lock();
-        let contact = find_contact(&client, &member_id)?;
-        Ok(client.safety_number(&contact)?)
-    }
-
-    /// Records that the user compared the safety number with this contact.
-    pub fn mark_verified(&self, member_id: String) -> Result<(), MessagingError> {
-        self.change(|client| {
-            find_contact(client, &member_id)?;
-            client.mark_verified(&member_id)
-        })
-    }
-
-    pub fn rename_contact(&self, member_id: String, name: String) -> Result<(), MessagingError> {
-        self.change(|client| {
-            find_contact(client, &member_id)?;
-            client.rename(&member_id, &name)
-        })
-    }
-
-    /// Queues a text and returns its message id. Its `Sent` and `Delivered`
-    /// events name that id.
-    pub fn send_text(&self, member_id: String, text: String) -> Result<String, MessagingError> {
-        self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.send_text(&contact, &text)
-        })
-    }
-
-    /// Accepts a message request and returns the acceptance's id.
-    pub fn accept_request(&self, member_id: String) -> Result<String, MessagingError> {
-        self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.accept_request(&contact)
-        })
-    }
-
-    /// Declines a message request without telling the requester.
-    pub fn decline_request(&self, member_id: String) -> Result<(), MessagingError> {
-        self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.decline_request(&contact)
-        })
-    }
-
-    pub fn block(&self, member_id: String) -> Result<(), MessagingError> {
-        self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.block(&contact)
-        })
-    }
-
-    pub fn unblock(&self, member_id: String) -> Result<(), MessagingError> {
-        self.change(|client| {
-            let blocked = client
-                .blocked()
-                .iter()
-                .find(|blocked| blocked.member_id == member_id)
-                .cloned()
-                .ok_or_else(|| ClientError::UnknownContact(member_id.clone()))?;
-            client.unblock(&blocked)
-        })
+        self.restart()
     }
 }
 
@@ -325,20 +212,33 @@ impl MessagingClient {
         tls: Arc<ClientConfig>,
         relay_ca_file: Option<String>,
     ) -> Arc<Self> {
-        let (updates_sender, updates) = mpsc::unbounded_channel();
         Arc::new(Self {
-            client: Arc::new(Mutex::new(client)),
+            member_id: hex::encode(client.member_id().as_bytes()),
+            name: client.name().to_owned(),
+            client: RwLock::new(Some(Arc::new(Mutex::new(client)))),
             tls,
             relay_ca_file,
             push_token: Mutex::new(None),
-            updates_sender,
-            updates: tokio::sync::Mutex::new(updates),
-            online: Mutex::new(None),
+            updates: Updates::default(),
+            transfers: Tasks::default(),
+            relays: Mutex::default(),
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Client> {
-        self.client.lock().expect("client lock")
+    /// Runs `call` with the open client. `close` waits until it returns.
+    fn with<T>(
+        &self,
+        call: impl FnOnce(&Arc<Mutex<Client>>) -> Result<T, MessagingError>,
+    ) -> Result<T, MessagingError> {
+        let open = self.client.read().expect("client lock");
+        call(open.as_ref().ok_or(MessagingError::Closed)?)
+    }
+
+    fn read<T>(
+        &self,
+        query: impl FnOnce(&Client) -> Result<T, ClientError>,
+    ) -> Result<T, MessagingError> {
+        self.with(|client| Ok(query(&client.lock().expect("client lock"))?))
     }
 
     /// Runs a command that may give the relay connections work, and wakes
@@ -347,18 +247,78 @@ impl MessagingClient {
         &self,
         command: impl FnOnce(&mut Client) -> Result<T, ClientError>,
     ) -> Result<T, MessagingError> {
-        let result = command(&mut self.lock());
-        if let Some(online) = self.online.lock().expect("online state lock").as_ref() {
-            online.hub.kick();
+        let result = self.with(|client| Ok(command(&mut client.lock().expect("client lock"))?));
+        if let Some(hub) = &self.relays.lock().expect("relays lock").hub {
+            hub.kick();
         }
-        Ok(result?)
+        result
+    }
+
+    /// Connects a started client again, with its current relays and token.
+    fn restart(&self) -> Result<(), MessagingError> {
+        let mut relays = self.relays.lock().expect("relays lock");
+        if relays.hub.is_some() {
+            relays.stop();
+            self.start_relays(&mut relays)?;
+        }
+        Ok(())
+    }
+
+    fn start_relays(&self, relays: &mut Relays) -> Result<(), MessagingError> {
+        self.with(|client| {
+            if relays.hub.is_some() {
+                return Ok(());
+            }
+            let hub = Hub::new(client.clone(), self.updates.clone(), self.tls.clone());
+            hub.set_push_token(self.push_token.lock().expect("push token lock").clone());
+            {
+                let _entered = relays.runtime()?.enter();
+                hub.start(true);
+            }
+            relays.hub = Some(hub);
+            Ok(())
+        })
     }
 }
 
 impl Drop for MessagingClient {
     fn drop(&mut self) {
-        self.stop();
+        self.close();
     }
+}
+
+impl Relays {
+    fn runtime(&mut self) -> Result<&Runtime, MessagingError> {
+        if self.runtime.is_none() {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_name("pigeon-sdk")
+                .enable_all()
+                .build()
+                .map_err(|error| MessagingError::Relay {
+                    message: format!("could not start the relay runtime: {error}"),
+                })?;
+            self.runtime = Some(runtime);
+        }
+        Ok(self.runtime.as_ref().expect("made above"))
+    }
+
+    fn stop(&mut self) {
+        if let (Some(hub), Some(runtime)) = (self.hub.take(), &self.runtime) {
+            finish_on(runtime, async move { hub.stop().await });
+        }
+    }
+}
+
+/// Runs `work` on `runtime` and blocks until it is done. Unlike `block_on`,
+/// it may be called from a thread that already runs a tokio runtime.
+fn finish_on(runtime: &Runtime, work: impl Future<Output = ()> + Send + 'static) {
+    let (done, finished) = std::sync::mpsc::channel::<()>();
+    runtime.spawn(async move {
+        work.await;
+        drop(done);
+    });
+    let _ = finished.recv();
 }
 
 fn relay_tls(relay_ca_file: Option<&str>) -> Result<Arc<ClientConfig>, MessagingError> {
@@ -368,14 +328,4 @@ fn relay_tls(relay_ca_file: Option<&str>) -> Result<Arc<ClientConfig>, Messaging
         None => TlsRoots::WebPki,
     };
     tls::client_config(&roots).map_err(|message| MessagingError::Invalid { message })
-}
-
-/// The contact with exactly this member id.
-fn find_contact(client: &Client, member_id: &str) -> Result<directory::Contact, ClientError> {
-    client
-        .contacts()
-        .iter()
-        .find(|contact| contact.member_id == member_id)
-        .cloned()
-        .ok_or_else(|| ClientError::UnknownContact(member_id.to_owned()))
 }
