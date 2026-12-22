@@ -187,8 +187,9 @@ impl Client {
             )),
         };
         let output = ClientCommand::decode(&command.encode_to_vec())
-            .and_then(|command| self.core.execute(command))
-            .map_err(|error| explain_preview(error.into(), draft))?;
+            .map_err(ClientError::from)
+            .and_then(|command| self.run(command))
+            .map_err(|error| explain_preview(error, draft))?;
         let message_id = output
             .events
             .iter()

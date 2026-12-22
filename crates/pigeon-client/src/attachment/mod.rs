@@ -43,7 +43,7 @@ mod wire_corpus_tests;
 pub use wire::Refusal;
 
 use link::TlsConnector;
-use transfer::Scope;
+use transfer::{Progress, Scope};
 
 /// An attachment a message carries: what a host shows, and what
 /// [`Attachments::fetch`] needs to get its bytes. The name, type,
@@ -208,6 +208,7 @@ impl From<std::io::Error> for AttachmentError {
 pub struct Attachments {
     client: Arc<Mutex<Client>>,
     relays: Arc<TlsConnector>,
+    progress: Progress,
 }
 
 impl Attachments {
@@ -216,6 +217,17 @@ impl Attachments {
         Self {
             client,
             relays: Arc::new(TlsConnector { tls }),
+            progress: Progress::default(),
+        }
+    }
+
+    /// Tells `report` how many plaintext bytes of how many are done, at the
+    /// start and after each chunk of up to 1 MiB. The count starts over when an
+    /// upload moves on to another relay. To cancel a transfer, drop its future.
+    pub fn reporting(self, report: impl Fn(u64, u64) + Send + Sync + 'static) -> Self {
+        Self {
+            progress: Progress(Some(Arc::new(report))),
+            ..self
         }
     }
 
@@ -230,7 +242,15 @@ impl Attachments {
     ) -> Result<Attachment, AttachmentError> {
         let (recipient, relays) = self.client.lock().unwrap().blob_route(contact)?;
         let scope = Scope::Mailbox { recipient };
-        transfer::upload(&*self.relays, &relays, &scope, source, metadata).await
+        transfer::upload(
+            &*self.relays,
+            &relays,
+            &scope,
+            source,
+            metadata,
+            &self.progress,
+        )
+        .await
     }
 
     /// Seals `source` and stores it on the group's relay for every other
@@ -254,7 +274,15 @@ impl Attachments {
                     .sign_group_blob_put(id, *locator, readers)?)
             }),
         };
-        transfer::upload(&*self.relays, &[route.relay_url], &scope, source, metadata).await
+        transfer::upload(
+            &*self.relays,
+            &[route.relay_url],
+            &scope,
+            source,
+            metadata,
+            &self.progress,
+        )
+        .await
     }
 
     /// Fetches, verifies, and opens `attachment`, writing its plaintext to
@@ -274,7 +302,7 @@ impl Attachments {
             .lock()
             .unwrap()
             .check_blob_relay(attachment.pointer().relay_url())?;
-        transfer::fetch(&*self.relays, attachment.pointer(), sink).await
+        transfer::fetch(&*self.relays, attachment.pointer(), sink, &self.progress).await
     }
 
     /// [`Attachments::fetch`] into the file at `path`, replacing one there.

@@ -117,3 +117,24 @@ fn parts_that_are_not_one_generation_are_refused() {
     torn[0].bytes.truncate(100);
     assert!(is_refused(generation, main, torn));
 }
+
+#[test]
+fn a_client_kept_in_parts_goes_on_from_its_whole_checkpoint() {
+    let (store, mut bob) = alice_in_parts();
+    let alice = TestClient::new(store, TestIdentity::new(1)).unwrap();
+    let whole = alice.whole_checkpoint().unwrap();
+    assert_eq!(whole.generation, alice.checkpoint_generation());
+    drop(alice);
+
+    let moved = TestStore::from_checkpoint(whole.clone());
+    let mut moved = TestClient::new(moved, TestIdentity::new(1)).unwrap();
+    assert_eq!(moved.whole_checkpoint().unwrap(), whole);
+    let reply = text(&mut bob, "reply", member(1), "found you");
+    let received = moved
+        .execute(
+            pigeon_core::ClientCommand::apply_pairwise_control("in", envelopes(&reply)[0].clone())
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(received_texts(&received), ["found you"]);
+}

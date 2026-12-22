@@ -10,10 +10,11 @@ use base64::Engine as _;
 use futures_util::StreamExt;
 use tokio::time::{interval, sleep_until};
 
-use super::wire::{ClientFrame, ServerFrame};
+use super::connections::RelayState;
+use super::wire::{ClientFrame, ServerFrame, PUSH_UNREGISTERED};
 use super::{
     back_off, connect, heartbeat, host, next_frame, next_reply, ping, received, send, unexpected,
-    Hub, Socket, Update, HEALTHY, INITIAL_BACKOFF,
+    Hub, LinkError, Socket, Update, HEALTHY, INITIAL_BACKOFF,
 };
 use crate::client::{ClientError, Disposition, Received};
 
@@ -35,12 +36,13 @@ impl Hub {
     pub(super) async fn supervise_mailbox(self, url: String) {
         let mut backoff = INITIAL_BACKOFF;
         let mut redelivery = INITIAL_BACKOFF;
+        self.connections.set_relay(&url, RelayState::Connecting);
         loop {
             let started = Instant::now();
             let mut failed = true;
             match self.serve_mailbox(&url, redelivery).await {
                 Ok(Ended::Drained) => {
-                    self.online.lock().unwrap().remove(&url);
+                    self.connections.drop_relay(&url);
                     self.status(format!(
                         "stopped reading {}: nothing left there",
                         host(&url)
@@ -58,10 +60,11 @@ impl Hub {
                 Err(error) => {
                     redelivery = INITIAL_BACKOFF;
                     self.status(format!("{} offline: {error}", host(&url)));
+                    self.connections.set_relay(&url, error.into());
                 }
             }
-            self.online.lock().unwrap().remove(&url);
             if !self.client.lock().unwrap().is_reading(&url) {
+                self.connections.drop_relay(&url);
                 return;
             }
             if !failed || started.elapsed() > HEALTHY {
@@ -77,13 +80,13 @@ impl Hub {
     /// relay, until it has nothing left that anyone can still add to. Once
     /// the core could not take an envelope, it keeps receiving the others for
     /// `redelivery` and then ends, so the next subscription gets it again.
-    async fn serve_mailbox(&self, url: &str, redelivery: Duration) -> Result<Ended, String> {
+    async fn serve_mailbox(&self, url: &str, redelivery: Duration) -> Result<Ended, LinkError> {
         let (mut socket, _) = connect(url, &self.tls).await?;
         let mailbox = self.client.lock().unwrap().mailbox_address();
         send(&mut socket, &ClientFrame::subscribe(&mailbox)).await?;
         let nonce = match next_frame(&mut socket).await? {
             ServerFrame::Challenge { nonce } => nonce,
-            other => return Err(unexpected("challenge", other)),
+            other => return Err(unexpected("challenge", other).into()),
         };
         let auth = {
             let client = self.client.lock().unwrap();
@@ -94,11 +97,11 @@ impl Hub {
         };
         send(&mut socket, &auth).await?;
         match next_reply(&mut socket).await? {
-            ServerFrame::Ok {} => {}
-            other => return Err(unexpected("ok", other)),
+            ServerFrame::Ok { .. } => {}
+            other => return Err(unexpected("ok", other).into()),
         }
-        self.register_push(&mut socket, url).await?;
-        self.online.lock().unwrap().insert(url.to_owned());
+        let mut unregistering = self.sync_push(&mut socket, url).await?;
+        self.connections.set_relay(url, RelayState::Online);
         self.status(format!("receiving on {}", host(url)));
 
         let mut heartbeat = heartbeat();
@@ -129,6 +132,11 @@ impl Hub {
                         quiet.reset();
                     }
                     Some(ServerFrame::Signal { ciphertext }) => self.apply_signal(&ciphertext),
+                    Some(ServerFrame::Ok { detail: Some(detail) })
+                        if detail == PUSH_UNREGISTERED =>
+                    {
+                        self.push_removed(url, &mut unregistering)?;
+                    }
                     _ => {}
                 },
             }

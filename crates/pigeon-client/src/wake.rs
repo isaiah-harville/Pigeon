@@ -34,17 +34,13 @@ pub struct WakeSettings {
 }
 
 impl WakeSettings {
-    pub fn of(
-        client: &Client,
-        push_token: Option<PushToken>,
-        relay_ca_file: Option<String>,
-    ) -> Self {
+    pub fn of(client: &Client, relay_ca_file: Option<String>) -> Self {
         let mut draining = client.reading_relays();
         draining.retain(|relay| client.is_draining(relay));
         Self {
             relays: client.relays().to_vec(),
             draining,
-            push_token,
+            push_token: client.push_token(),
             relay_ca_file,
         }
     }

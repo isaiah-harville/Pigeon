@@ -9,6 +9,7 @@
 
 use pigeon_core::{Error as CoreError, MemberId};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::client::ClientError;
 use crate::event::ContactRef;
@@ -183,6 +184,15 @@ pub struct Directory {
     /// The newest group texts sent under an id the host chose, oldest first.
     #[serde(default)]
     pub group_sends: Vec<GroupSend>,
+    /// The APNs token this user's relays wake.
+    #[serde(default)]
+    pub push_token: Option<String>,
+    /// Tokens taken back that a relay may still hold.
+    #[serde(default)]
+    pub push_removals: Vec<PushRemoval>,
+    /// The state was exported to another device, so this client may not run.
+    #[serde(default)]
+    pub exported: bool,
 }
 
 /// A relay this user dropped. It is read until it is empty and every contact
@@ -244,6 +254,13 @@ pub struct GroupSend {
     pub message_id: String,
 }
 
+/// A push token `relay` has yet to confirm it forgot.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PushRemoval {
+    pub token: String,
+    pub relay: String,
+}
+
 /// A relay this user or one of their groups uses or used, so it already
 /// knows this user's network address. Attachments are fetched from these only.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -264,14 +281,21 @@ impl Directory {
                 None => return Ok(Self::default()),
             },
         };
-        serde_json::from_slice(&bytes).map_err(|_| VaultError::Corrupt("contact directory"))
+        Self::decode(&bytes)
+    }
+
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, VaultError> {
+        serde_json::from_slice(bytes).map_err(|_| VaultError::Corrupt("contact directory"))
+    }
+
+    pub(crate) fn encode(&self) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        serde_json::to_vec(self)
+            .map(Zeroizing::new)
+            .map_err(|_| VaultError::Corrupt("contact directory"))
     }
 
     pub fn save(&self, vault: &Vault) -> Result<(), VaultError> {
-        let bytes = zeroize::Zeroizing::new(
-            serde_json::to_vec(self).map_err(|_| VaultError::Corrupt("contact directory"))?,
-        );
-        vault.store(LABEL, &bytes)
+        vault.store(LABEL, &self.encode()?)
     }
 
     pub fn find(&self, member: &MemberId) -> Option<&Contact> {

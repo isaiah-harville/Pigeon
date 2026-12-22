@@ -73,7 +73,7 @@ impl Online {
                 return Ok(event);
             }
             match self.updates.next().await {
-                Some(Update::EventsReady) => {}
+                Some(Update::EventsReady | Update::ConnectionsChanged) => {}
                 Some(Update::Status(line)) => eprintln!("relay: {line}"),
                 None => return Err("the updates were closed".into()),
             }

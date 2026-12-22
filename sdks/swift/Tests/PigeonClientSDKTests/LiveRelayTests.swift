@@ -113,12 +113,20 @@ final class LiveRelayTests: XCTestCase {
     let file = home.appendingPathComponent("beach.jpg")
     try bytes.write(to: file)
     // --8<-- [start:attachment]
+    let transfer = AttachmentTransfer()
+    let shown = Task {
+      for await progress in transfer.progress {
+        print("\(progress.done) of \(progress.total) bytes")
+      }
+    }
     let photo = try await client.uploadAttachment(
       memberId: contact.memberId, path: file.path,
-      metadata: AttachmentMetadata(mediaType: "image/jpeg", fileName: "beach.jpg"))
+      metadata: AttachmentMetadata(mediaType: "image/jpeg", fileName: "beach.jpg"),
+      transfer: transfer)
     let photoId = try client.sendMessage(
       memberId: contact.memberId, text: "the beach", attachments: [photo])
     // --8<-- [end:attachment]
+    await shown.value
     try await bob.expect("the photo") { body in
       guard case .message(_, let id, _, _, _, _, _, let attachments) = body else { return false }
       return id == photoId && attachments == [photo]

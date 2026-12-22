@@ -46,7 +46,7 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
-use crate::relay::{Update, Updates, OUTBOX_SWEEP};
+use crate::relay::{Connections, Update, Updates, OUTBOX_SWEEP};
 use crate::tasks::Tasks;
 use connection::Connection;
 pub use coordinator::coordinator_key;
@@ -78,6 +78,7 @@ struct Shared {
     changed: Arc<Notify>,
     /// Wakes the 1:1 outbox, which may have new items after a group change.
     outbox: Arc<Notify>,
+    states: Connections,
 }
 
 impl Shared {
@@ -109,6 +110,7 @@ impl GroupRelays {
         tls: Arc<ClientConfig>,
         outbox: Arc<Notify>,
         tasks: Tasks,
+        states: Connections,
     ) -> Self {
         let shared = Shared {
             client,
@@ -117,6 +119,7 @@ impl GroupRelays {
             tls,
             changed: Arc::new(Notify::new()),
             outbox,
+            states,
         };
         Self {
             welcomes: WelcomeFetches::new(shared.clone()),
@@ -203,6 +206,10 @@ impl GroupRelays {
                 },
             );
         }
+        // Also what a connection reported while it was being stopped.
+        self.shared
+            .states
+            .retain_groups(|id| connections.contains_key(id));
         for (id, effects) in plan.effects {
             if let Some(handle) = connections.get(&id) {
                 let _ = handle.syncs.send(Reconciled {

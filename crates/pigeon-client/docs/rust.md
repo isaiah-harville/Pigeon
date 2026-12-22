@@ -150,6 +150,18 @@ the last 60 days. An attachment on any other relay fails with
 user's network address. To fetch later, keep the
 pointer with `Attachment::to_bytes` and restore it with `from_bytes`.
 
+## Watch the connections
+
+`Hub::relay_states` and `Hub::group_relay_states` say how each connection is
+doing. Read them again on `Update::ConnectionsChanged`. `relay::probe` checks a
+relay without naming the user. `Attachments::reporting` takes a function that
+hears how much of a transfer is done, and dropping a transfer's future cancels
+it.
+
+`Client::export_state` and `Client::import_state` move a client to another
+device. The old one refuses every change from then on. The
+[Swift guide](swift.md#move-to-another-device) lists the steps.
+
 ## Stop
 
 `hub.stop().await` closes every relay connection and returns once no task holds

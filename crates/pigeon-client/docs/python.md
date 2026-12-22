@@ -97,7 +97,7 @@ Upload a file first, then send the message that carries it:
 A message event lists its `attachments`, and
 `await client.fetch_attachment(attachment, path)` saves one. The
 [Swift guide](swift.md#send-and-receive-attachments) explains the limits and
-errors.
+errors. `pigeon.progress(transfer)` ends when the transfer does.
 
 ## Replies and reactions
 

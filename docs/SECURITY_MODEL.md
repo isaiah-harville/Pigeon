@@ -250,6 +250,13 @@ encryption. Relays learn routing metadata but never plaintext.
     frozen before any core transaction or link resubscription. A corrupt
     record blocks restore. The app removes the record before the old session
     can resume after a cancelled move.
+  - An app that embeds the SDK can move a client too, over a channel of its own.
+    `exportState` marks the old client as exported in its vault before it reads
+    the checkpoint. From then on that client refuses every command and never
+    connects, also after a relaunch, until the app cancels the export. The app
+    must not start the copy before the old device has erased its vault; the SDK
+    cannot check that. The exported bytes hold the live MLS state, and the
+    identity seeds when the vault holds them, in the clear.
 - **The screen.** The app covers its whole scene, sheets included, while iOS
   records or mirrors the screen, and whenever it leaves the foreground, so the
   app switcher shows no chats. iOS reports a still screenshot only after it is

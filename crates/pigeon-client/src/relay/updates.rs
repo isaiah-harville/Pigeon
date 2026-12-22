@@ -20,7 +20,14 @@ pub enum Update {
     /// [`Client::next_event`](crate::client::Client::next_event) and
     /// acknowledge each one.
     EventsReady,
-    /// A line about relay connectivity, for people.
+    /// A relay connection's state changed: read [`Hub::relay_states`] and
+    /// [`Hub::group_relay_states`] again, or that a relay took a push token
+    /// back.
+    ///
+    /// [`Hub::relay_states`]: super::Hub::relay_states
+    /// [`Hub::group_relay_states`]: super::Hub::group_relay_states
+    ConnectionsChanged,
+    /// A line about relay connectivity, for people and logs.
     Status(String),
 }
 
@@ -49,6 +56,7 @@ struct Queue {
 #[derive(Default)]
 struct Waiting {
     events_ready: bool,
+    connections_changed: bool,
     status: VecDeque<String>,
     ended: bool,
 }
@@ -80,6 +88,7 @@ impl Updates {
     pub(crate) fn send(&self, update: Update) {
         self.each(|waiting| match &update {
             Update::EventsReady => waiting.events_ready = true,
+            Update::ConnectionsChanged => waiting.connections_changed = true,
             Update::Status(line) => {
                 if waiting.status.len() == MAX_STATUS_LINES {
                     waiting.status.pop_front();
@@ -123,6 +132,9 @@ impl Listener {
                 }
                 if std::mem::take(&mut waiting.events_ready) {
                     return Some(Update::EventsReady);
+                }
+                if std::mem::take(&mut waiting.connections_changed) {
+                    return Some(Update::ConnectionsChanged);
                 }
                 if let Some(line) = waiting.status.pop_front() {
                     return Some(Update::Status(line));

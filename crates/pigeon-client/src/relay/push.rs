@@ -4,10 +4,12 @@
 //! The APNs device token the hub registers on this user's own relays, so a
 //! relay that holds the host app's APNs key wakes the device on each deposit.
 
+use std::collections::VecDeque;
+
 use crate::client::ClientError;
 
 use super::wire::ClientFrame;
-use super::{send, Hub, Socket};
+use super::{send, Hub, Socket, Update};
 
 /// An APNs device token in hex, as a relay accepts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,35 +37,46 @@ impl PushToken {
 }
 
 impl Hub {
-    /// The token each mailbox subscription registers once the relay has
-    /// authenticated it, on the relays this user advertises only. `None`
-    /// registers nothing. It takes effect at the next subscription.
-    pub fn set_push_token(&self, token: Option<PushToken>) {
-        *self.push_token.lock().unwrap() = token;
+    /// Brings the push tokens `url` holds up to date, once it authenticated a
+    /// subscription. Returns the tokens it was asked to forget, oldest first;
+    /// it answers each with an `ok`. Only a relay this user advertises gets the
+    /// current token.
+    pub(super) async fn sync_push(
+        &self,
+        socket: &mut Socket,
+        url: &str,
+    ) -> Result<VecDeque<String>, String> {
+        let (removals, current) = {
+            let client = self.client.lock().unwrap();
+            let advertised = client.relays().iter().any(|own| own == url);
+            let current = client.push_token().filter(|_| advertised);
+            (client.push_removals(url), current)
+        };
+        for token in &removals {
+            send(socket, &ClientFrame::UnregisterPush { token }).await?;
+        }
+        if let Some(token) = current {
+            let token = token.as_str();
+            send(socket, &ClientFrame::RegisterPush { token }).await?;
+        }
+        Ok(removals.into())
     }
 
-    pub(super) async fn register_push(&self, socket: &mut Socket, url: &str) -> Result<(), String> {
-        let token = self.push_token.lock().unwrap().clone();
-        let Some(token) = token else {
-            return Ok(());
-        };
-        if !self
-            .client
-            .lock()
-            .unwrap()
-            .relays()
-            .iter()
-            .any(|own| own == url)
-        {
-            return Ok(());
+    /// The relay forgot the oldest token it was asked to.
+    pub(super) fn push_removed(
+        &self,
+        url: &str,
+        asked: &mut VecDeque<String>,
+    ) -> Result<(), String> {
+        if let Some(token) = asked.pop_front() {
+            self.client
+                .lock()
+                .unwrap()
+                .push_removed(url, &token)
+                .map_err(|error| error.to_string())?;
+            self.updates.send(Update::ConnectionsChanged);
         }
-        send(
-            socket,
-            &ClientFrame::RegisterPush {
-                token: token.as_str(),
-            },
-        )
-        .await
+        Ok(())
     }
 }
 

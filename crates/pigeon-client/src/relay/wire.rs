@@ -27,6 +27,9 @@ pub const MAX_CIPHERTEXT_CHARS: usize = 256 * 1024;
 /// `MAX_MAILBOX_FRAME_BYTES`).
 pub const MAX_FRAME_BYTES: usize = MAX_CIPHERTEXT_CHARS + 1024;
 
+/// The `detail` of the `ok` that answers `unregister_push`.
+pub const PUSH_UNREGISTERED: &str = "push unregistered";
+
 const NONCE_BYTES: usize = 32;
 const MAX_ID_CHARS: usize = 128;
 
@@ -52,6 +55,11 @@ pub enum ClientFrame<'a> {
     /// An APNs device token for the authenticated mailbox, so the relay
     /// wakes the device on each ordinary deposit.
     RegisterPush {
+        token: &'a str,
+    },
+    /// Takes a token back. The relay answers `ok` with
+    /// [`PUSH_UNREGISTERED`], also when it holds none.
+    UnregisterPush {
         token: &'a str,
     },
     /// `delivery` only on a protocol 6 session.
@@ -152,7 +160,10 @@ pub enum ServerFrame {
         #[serde(default, deserialize_with = "optional_id")]
         request_id: Option<String>,
     },
-    Ok {},
+    Ok {
+        #[serde(default)]
+        detail: Option<String>,
+    },
     Error {
         #[serde(deserialize_with = "untrusted_text")]
         message: String,
@@ -174,7 +185,7 @@ impl ServerFrame {
             Self::Envelope { .. } => "envelope",
             Self::Signal { .. } => "signal",
             Self::Published { .. } => "published",
-            Self::Ok {} => "ok",
+            Self::Ok { .. } => "ok",
             Self::Error { .. } => "error",
             Self::Other => "an unknown frame",
         }
@@ -314,7 +325,9 @@ mod tests {
         );
         assert_eq!(
             server(json!({"type": "ok", "detail": "subscribed"})),
-            Ok(Some(ServerFrame::Ok {}))
+            Ok(Some(ServerFrame::Ok {
+                detail: Some("subscribed".into())
+            }))
         );
         assert_eq!(
             server(json!({"type": "published", "id": "1"})),

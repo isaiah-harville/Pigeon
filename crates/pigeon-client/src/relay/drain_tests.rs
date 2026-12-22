@@ -265,7 +265,8 @@ async fn the_drainer_also_reads_a_dropped_relay_and_gives_it_no_push_token() {
     let mut client = Client::create(Arc::new(vault), "Bob", vec![dropped.url.clone()]).unwrap();
     client.set_relays(vec![advertised.url.clone()]).unwrap();
     let token = PushToken::parse(TOKEN).unwrap();
-    let settings = WakeSettings::of(&client, Some(token), None);
+    client.set_push_token(Some(token)).unwrap();
+    let settings = WakeSettings::of(&client, None);
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     let spool = Spool::new(dir.path().into());
@@ -290,9 +291,11 @@ async fn the_hub_registers_the_push_token_on_advertised_relays_only() {
     client.set_relays(vec![advertised.url.clone()]).unwrap();
     assert!(client.is_draining(&dropped.url));
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
+    client
+        .set_push_token(Some(PushToken::parse(TOKEN).unwrap()))
+        .unwrap();
     let hub = Hub::new(Arc::new(Mutex::new(client)), Updates::default(), tls);
 
-    hub.set_push_token(Some(PushToken::parse(TOKEN).unwrap()));
     hub.start(true);
     let started = Instant::now();
     while advertised.types().len() < 4 && started.elapsed() < Duration::from_secs(10) {

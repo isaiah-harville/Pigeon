@@ -368,7 +368,7 @@ fn an_attachment_on_a_relay_the_user_does_not_use_is_refused_before_connecting()
     let target = home.path().join("photo.png");
     let path = target.to_string_lossy().into_owned();
 
-    let refused = pollster(ada.fetch_attachment(attachment.clone(), path.clone()));
+    let refused = pollster(ada.fetch_attachment(attachment.clone(), path.clone(), None));
 
     assert!(
         matches!(&refused, Err(MessagingError::Refused { message }) if message.contains("tracker.example")),
@@ -380,7 +380,7 @@ fn an_attachment_on_a_relay_the_user_does_not_use_is_refused_before_connecting()
         "only the vault"
     );
     ada.close();
-    let closed = pollster(ada.fetch_attachment(attachment, path));
+    let closed = pollster(ada.fetch_attachment(attachment, path, None));
     assert!(matches!(closed, Err(MessagingError::Closed)), "{closed:?}");
 }
 

@@ -15,8 +15,7 @@ use crate::event::{EventBody, GroupChange};
 use crate::group_relay::connection::Connection;
 use crate::group_relay::plan::Target;
 use crate::group_relay::{session, Shared};
-use crate::relay::Update;
-use crate::relay::Updates;
+use crate::relay::{Connections, Update, Updates};
 use crate::tasks::Tasks;
 use crate::tls::{client_config, TlsRoots};
 
@@ -50,6 +49,7 @@ fn a_change_released_by_confirming_the_relay_capability_wakes_the_host() {
     while next().is_some() {}
     let shared = Shared {
         client: Arc::new(Mutex::new(bob)),
+        states: Connections::new(updates.clone()),
         updates,
         tasks: Tasks::default(),
         tls: client_config(&TlsRoots::WebPki).unwrap(),

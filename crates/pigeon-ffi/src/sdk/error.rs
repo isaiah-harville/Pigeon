@@ -20,6 +20,11 @@ pub enum MessagingError {
     Busy,
     /// `close` ended this client. Open the storage directory again.
     Closed,
+    /// The transfer was cancelled.
+    Cancelled,
+    /// This client's state was exported to another device. `cancel_export`
+    /// lets it go on here.
+    Exported,
     /// The host's key store could not be read, as on a locked device. Nothing
     /// was used up: call again once the device is unlocked.
     KeysUnavailable,
@@ -55,6 +60,10 @@ impl std::fmt::Display for MessagingError {
             Self::Busy => {
                 f.write_str("another Pigeon client is using this storage directory; close it first")
             }
+            Self::Cancelled => f.write_str("the transfer was cancelled"),
+            Self::Exported => f.write_str(
+                "this client's state was exported to another device; cancel the export to go on here",
+            ),
             Self::Closed => f.write_str("this Pigeon client was closed; open it again"),
             Self::KeysUnavailable => f.write_str(
                 "the host's key store cannot be read now; unlock the device and try again",
@@ -101,6 +110,7 @@ impl From<ClientError> for MessagingError {
         let message = error.to_string();
         match error {
             ClientError::Vault(error) => error.into(),
+            ClientError::Exported => Self::Exported,
             ClientError::UnknownContact(_)
             | ClientError::Group(GroupError::UnknownGroup(_) | GroupError::UnknownMember(_))
             | ClientError::Invite(InviteError::UnknownInvite | InviteError::UnknownRequest(_)) => {

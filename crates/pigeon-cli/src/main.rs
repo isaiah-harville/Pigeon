@@ -230,6 +230,7 @@ async fn run(cli: Cli) -> Result<()> {
                 match update {
                     Update::EventsReady => history.drain(&client, print_event)?,
                     Update::Status(status) => print_status(&status),
+                    Update::ConnectionsChanged => {}
                 }
             }
         }

@@ -14,6 +14,7 @@
 mod attachments;
 mod backup;
 mod changes;
+mod connections;
 mod contacts;
 mod content;
 mod error;
@@ -23,6 +24,8 @@ mod host_keys;
 mod import;
 mod link_preview;
 mod messages;
+mod state_export;
+mod transfer;
 mod types;
 mod updates;
 mod wake;
@@ -33,7 +36,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use pigeon_client::card;
 use pigeon_client::client::{self, Client, ClientError};
-use pigeon_client::relay::{Hub, PushToken, Updates};
+use pigeon_client::relay::{Hub, Updates};
 use pigeon_client::tasks::Tasks;
 use pigeon_client::tls::{self, ClientConfig, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
@@ -42,6 +45,7 @@ use tokio::runtime::Runtime;
 pub use attachments::{Attachment, AttachmentMetadata};
 use backup::exclude_from_backup;
 pub use changes::GroupReadMessage;
+pub use connections::{probe_relay, GroupRelayState, RelayProbe, RelayState, RelayStatus};
 use contacts::find_contact;
 pub use error::MessagingError;
 pub use event::{Event, EventBody, GroupChange};
@@ -51,6 +55,7 @@ pub use import::{
 };
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
+pub use transfer::{AttachmentTransfer, TransferProgress};
 pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
     InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
@@ -76,7 +81,6 @@ pub struct MessagingClient {
     name: Mutex<String>,
     tls: Arc<ClientConfig>,
     relay_ca_file: Option<String>,
-    push_token: Mutex<Option<PushToken>>,
     updates: Updates,
     /// Attachment transfers, each holding the client until it ends.
     transfers: Tasks,
@@ -236,7 +240,6 @@ impl MessagingClient {
             client: RwLock::new(Some(Arc::new(Mutex::new(client)))),
             tls,
             relay_ca_file,
-            push_token: Mutex::new(None),
             updates: Updates::default(),
             transfers: Tasks::default(),
             relays: Mutex::default(),
@@ -287,8 +290,10 @@ impl MessagingClient {
             if relays.hub.is_some() {
                 return Ok(());
             }
+            if client.lock().expect("client lock").is_exported() {
+                return Err(ClientError::Exported.into());
+            }
             let hub = Hub::new(client.clone(), self.updates.clone(), self.tls.clone());
-            hub.set_push_token(self.push_token.lock().expect("push token lock").clone());
             {
                 let _entered = relays.runtime()?.enter();
                 hub.start(true);

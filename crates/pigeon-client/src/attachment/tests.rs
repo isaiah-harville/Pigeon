@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use pigeon_core::{blob_locator, BlobPutAuthorization, Signature, CHUNK_BYTES, SIGNATURE_BYTES};
 
 use super::link::{Answer, Connector, Link, Request};
-use super::transfer::{fetch, upload, Scope};
+use super::transfer::{fetch, upload, Progress, Scope};
 use super::wire::{Locator, Refusal};
 use super::{Attachment, AttachmentError, AttachmentMetadata};
 
@@ -141,7 +141,15 @@ async fn upload_bytes(
     plaintext: &[u8],
 ) -> Result<Attachment, AttachmentError> {
     let mut source = Cursor::new(plaintext.to_vec());
-    upload(connector, &relays(to), scope, &mut source, &photo()).await
+    upload(
+        connector,
+        &relays(to),
+        scope,
+        &mut source,
+        &photo(),
+        &Progress::default(),
+    )
+    .await
 }
 
 async fn fetch_bytes(
@@ -149,7 +157,13 @@ async fn fetch_bytes(
     attachment: &Attachment,
 ) -> Result<Vec<u8>, AttachmentError> {
     let mut sink = Vec::new();
-    fetch(connector, attachment.pointer(), &mut sink).await?;
+    fetch(
+        connector,
+        attachment.pointer(),
+        &mut sink,
+        &Progress::default(),
+    )
+    .await?;
     Ok(sink)
 }
 
@@ -307,6 +321,7 @@ async fn metadata_a_pointer_cannot_carry_uploads_nothing() {
             &mailbox(),
             &mut source,
             &metadata,
+            &Progress::default(),
         )
         .await
         .unwrap_err();
@@ -340,9 +355,16 @@ impl Seek for Zeros {
 async fn an_attachment_over_100_mib_is_refused_before_uploading() {
     let connector = Relays::default().with(A, Relay::default());
     let mut source = Zeros(pigeon_core::MAX_ATTACHMENT_BYTES + 1, 0);
-    let error = upload(&connector, &relays(&[A]), &mailbox(), &mut source, &photo())
-        .await
-        .unwrap_err();
+    let error = upload(
+        &connector,
+        &relays(&[A]),
+        &mailbox(),
+        &mut source,
+        &photo(),
+        &Progress::default(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(error, AttachmentError::TooLarge), "{error:?}");
     assert_eq!(connector.relay(A, |relay| relay.puts), 0);
 }
@@ -412,4 +434,39 @@ fn transfers_can_run_on_a_spawned_task(
     spawnable(attachments.upload_to_contact(contact, &mut source, &metadata));
     spawnable(attachments.upload_to_group("00", &mut source, &metadata));
     spawnable(attachments.fetch(attachment, &mut sink));
+}
+
+#[tokio::test]
+async fn a_transfer_reports_every_chunk_and_starts_over_on_another_relay() {
+    let full = Relay {
+        room: Some(1),
+        ..Relay::default()
+    };
+    let connector = Relays::default().with(A, full).with(B, Relay::default());
+    let reports: Arc<Mutex<Vec<(u64, u64)>>> = Arc::default();
+    let sink = reports.clone();
+    let progress = Progress(Some(Arc::new(move |moved, total| {
+        sink.lock().unwrap().push((moved, total));
+    })));
+    let (chunk, size) = (CHUNK_BYTES as u64, CHUNK_BYTES as u64 + 7);
+    let mut source = Cursor::new(bytes(size as usize));
+    let stored = upload(
+        &connector,
+        &relays(&[A, B]),
+        &mailbox(),
+        &mut source,
+        &photo(),
+        &progress,
+    )
+    .await
+    .unwrap();
+    let whole = [(0, size), (chunk, size), (size, size)];
+    assert_eq!(
+        std::mem::take(&mut *reports.lock().unwrap()),
+        [&whole[..2], &whole].concat()
+    );
+    fetch(&connector, stored.pointer(), &mut Vec::new(), &progress)
+        .await
+        .unwrap();
+    assert_eq!(*reports.lock().unwrap(), whole);
 }

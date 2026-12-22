@@ -8,12 +8,18 @@ use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
 use crate::group::{PigeonGroupPolicy, relay_capability_id};
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::StateStore;
+use crate::storage::{NextCheckpoint, SealedCheckpoint, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn checkpoint_generation(&self) -> u64 {
         self.state.generation
+    }
+
+    /// The whole client state as one object, for a host that moves it to
+    /// another store. It opens every chat, and the store must seal it.
+    pub fn whole_checkpoint(&self) -> Result<SealedCheckpoint, Error> {
+        Ok(NextCheckpoint::new(&self.state, &self.state).whole()?)
     }
 
     /// Returns the durable application projection without mutating or replacing

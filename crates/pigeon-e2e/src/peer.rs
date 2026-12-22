@@ -46,7 +46,6 @@ pub struct Peer {
     sent: Vec<(String, String)>,
     unclaimed: VecDeque<EventBody>,
     statuses: VecDeque<String>,
-    push_token: Option<PushToken>,
 }
 
 struct Online {
@@ -69,7 +68,6 @@ impl Peer {
             sent: Vec::new(),
             unclaimed: VecDeque::new(),
             statuses: VecDeque::new(),
-            push_token: None,
         }
     }
 
@@ -114,7 +112,6 @@ impl Peer {
         let updates = Updates::default();
         let listener = updates.listen();
         let hub = Hub::new(client, updates, self.tls.clone());
-        hub.set_push_token(self.push_token.clone());
         {
             let _entered = runtime.enter();
             hub.start(true);
@@ -126,9 +123,12 @@ impl Peer {
         });
     }
 
-    /// The APNs token this peer registers each time it goes online.
-    pub fn set_push_token(&mut self, token: &str) {
-        self.push_token = Some(PushToken::parse(token).expect("a hex push token"));
+    /// The APNs token this peer's relays get the next time it goes online.
+    pub fn set_push_token(&self, token: Option<&str>) {
+        let token = token.map(|token| PushToken::parse(token).expect("a hex push token"));
+        self.client()
+            .set_push_token(token)
+            .expect("set the push token");
     }
 
     /// Stops receiving and sending. The client and its vault stay open.
@@ -162,6 +162,12 @@ impl Peer {
         self.client = None;
         self.unclaimed.clear();
         self.statuses.clear();
+    }
+
+    /// Goes on with `client`, which another device of this user's would run.
+    pub fn replace_client(&mut self, client: Client) {
+        self.crash();
+        self.client = Some(Arc::new(Mutex::new(client)));
     }
 
     /// Opens the vault again after [`Peer::crash`].
@@ -403,7 +409,7 @@ impl Peer {
                 self.statuses
             ),
             Ok(Some(Update::Status(status))) => self.statuses.push_back(status),
-            Ok(Some(Update::EventsReady)) => {}
+            Ok(Some(Update::EventsReady | Update::ConnectionsChanged)) => {}
             Ok(None) | Err(_) => panic!(
                 "{name}: no {what} within {DEADLINE:?}; events meanwhile: {:?}; statuses: {:?}",
                 self.unclaimed, self.statuses
@@ -441,6 +447,15 @@ impl Peer {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect()
+    }
+
+    /// The hub's view of each relay connection.
+    pub fn hub(&self) -> &Hub {
+        &self
+            .online
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} is offline", self.name))
+            .hub
     }
 
     /// Wakes the outbox and the group relay connections.

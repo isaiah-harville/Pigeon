@@ -28,11 +28,13 @@ mod invite;
 mod known_relays;
 mod model;
 mod persons;
+mod push;
 mod quiet;
 mod receive;
 mod relays;
 mod resend;
 mod send;
+mod state_export;
 #[cfg(test)]
 pub(crate) mod tests;
 mod trust;
@@ -42,7 +44,8 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, MemberId, PigeonClient, Signature, SigningPublicKey,
+    wire_proto as proto, ClientCommand, ClientOutput, MemberId, PigeonClient, Signature,
+    SigningPublicKey,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -157,12 +160,19 @@ impl Client {
     fn resume(vault: Arc<Vault>, identity: ClientIdentity) -> Result<Self, ClientError> {
         let directory = Directory::load(&vault)?;
         let mut client = Self::assemble(vault, identity, directory)?;
-        client.reconcile_contacts()?;
-        client.note_relays()?;
-        client.note_group_sends()?;
-        client.expire_invites()?;
-        client.keys_available()?;
+        if !client.is_exported() {
+            client.settle_after_open()?;
+        }
         Ok(client)
+    }
+
+    /// Finishes what an earlier run left part way, and drops what expired.
+    fn settle_after_open(&mut self) -> Result<(), ClientError> {
+        self.reconcile_contacts()?;
+        self.note_relays()?;
+        self.note_group_sends()?;
+        self.expire_invites()?;
+        self.keys_available().map(drop)
     }
 
     fn assemble(
@@ -395,8 +405,13 @@ impl Client {
     }
 
     fn execute(&mut self, command: ClientCommand) -> Result<(), ClientError> {
-        self.core.execute(command)?;
-        Ok(())
+        self.run(command).map(drop)
+    }
+
+    /// The one way a command reaches the core.
+    fn run(&mut self, command: ClientCommand) -> Result<ClientOutput, ClientError> {
+        self.require_not_exported()?;
+        Ok(self.core.execute(command)?)
     }
 
     fn execute_proto(
@@ -417,6 +432,7 @@ impl Client {
     }
 
     fn save(&self) -> Result<(), ClientError> {
+        self.require_not_exported()?;
         Ok(self.directory.save(&self.vault)?)
     }
 }

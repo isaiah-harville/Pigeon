@@ -183,6 +183,10 @@ chose. The path holds the whole file or is left as it was. An attachment's
 `pointer` holds the key that opens it, so store it with file protection and never
 log an event.
 
+`AttachmentTransfer` is optional. Its `progress` ends when the transfer does,
+and `cancel()` makes the call throw `.Cancelled`. The count falls back to 0 when
+an upload moves on to another of the contact's relays.
+
 A relay deletes an attachment after 30 days by default, or after three fetches
 per reader. `fetchAttachment` then throws `.Unknown`. It throws `.Refused` for an
 attachment on a relay that neither the user nor their groups use, because
@@ -236,6 +240,45 @@ asking. If there are no such admins, the owner's own device is enough. The old
 relay must still pass on messages: if it is gone altogether, make a new group.
 Both end with a `.groupChanged` event on every member.
 
+## Show and check relays
+
+`relayStates()` lists each relay the user reads as `.connecting`, `.online`,
+`.offline(reason)`, or `.incompatible(minProtocol, maxProtocol)`, and
+`groupRelayStates()` does the same per group, with `.registering` while a group
+is set up and `.full` when its relay has no room. Read them again on each
+`.connectionsChanged` update. The `.status` lines are for logs.
+
+An incompatible relay delivers nothing until its operator or your app updates.
+Tell the user, and offer to take it off their card with `setRelays`. The client
+still reads it as a dropped relay, so you can put it back when its state changes
+to `.online`.
+
+`probeRelay(url:)` checks a relay before the user adds it. It names no user.
+Call `reconnect()` when the device's network comes back, so the client does not
+wait for its next retry, at most 30 seconds later.
+
+## Move to another device
+
+A user can go on as the same person on a new device. Only one of the two may run
+afterwards: two copies of the same encryption state would break every chat.
+
+1. Apply what background delivery spooled, for example with
+   `disable(applyingTo:)`.
+2. Call `exportState()` on the old device. That client disconnects and refuses
+   every change from then on, also after a relaunch. `isExported()` tells you at
+   launch that a move was under way.
+3. Send the bytes to the new device over a channel that encrypts them and proves
+   which device is at the other end. Whoever has them can read and send in every
+   chat. If your app holds the identity keys, send those too.
+4. On the new device, install the keys, then call `importState`. Do not call
+   `start` yet.
+5. On the old device, call `eraseMessagingStorage`, delete the keys, and confirm
+   to the new device, which then starts.
+
+If the move fails before step 5, call `cancelExport()` on the old device and
+erase the copy. Message history is yours, so move it yourself if you want it on the new
+device.
+
 ## Errors
 
 Every throwing call throws `MessagingError`:
@@ -247,6 +290,8 @@ Every throwing call throws `MessagingError`:
 | `.NotInitialized` | `open` found no identity in the storage directory. Call `create`. |
 | `.Busy` | Another client has this storage directory open. |
 | `.Closed` | You closed this client. Open the storage directory again. |
+| `.Cancelled` | You cancelled the transfer. |
+| `.Exported` | This client's state was exported to another device. `cancelExport` lets it go on here. |
 | `.KeysUnavailable` | Your key store cannot be read now, for example because the phone is locked. Nothing was used up. Call again after the unlock. |
 | `.Storage(message)` | Reading or writing the vault or a file failed. The change may still have happened. Read the state back, or send again with the same `id`. |
 | `.Unknown(message)` | No such contact, group, invite, or request, or an attachment that is no longer available. |
@@ -277,8 +322,8 @@ and set `PIGEON_APNS_TOPIC` to your app's bundle ID. Set
 The alert is the same for every message. It never names a sender or a chat.
 
 Create each user with your relay in `relays`, so their card advertises it.
-The relay keeps push tokens in memory, so it forgets them when it restarts.
-The app registers again each time it connects. One relay pushes to one APNs
+The relay keeps a push token until the client takes it back, Apple reports it
+dead, or 90 days pass. The client registers it again each time it connects. One relay pushes to one APNs
 host, so a debug build that gets sandbox tokens needs a relay with
 `PIGEON_APNS_HOST=api.sandbox.push.apple.com`.
 
@@ -329,7 +374,13 @@ extension uses:
 `enable` copies the root seed into the shared Keychain item and writes
 `wake.json`: the relays the user advertises, dropped relays that may still hold
 mail, the push token, and the relay CA path. Call it again after `setRelays` and after each new token. The client
-registers the token on each relay the user advertises when it connects.
+keeps the token across launches and registers it on each relay the user
+advertises when it connects.
+
+`setPushToken(nil)` turns pushes off. A relay that cannot be reached is told
+when it is back, also after a relaunch. Before you erase the identity, call
+`unregisterPush(budgetMs:)` on the started client instead: it waits for the
+relays and returns those that did not confirm. Those stop after 90 days.
 
 ### 5. Receive the spool before `start`
 

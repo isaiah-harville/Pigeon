@@ -29,7 +29,7 @@ use super::{validate_relays, Client, ClientError, Contact, Relationship, TrustLe
 use crate::card;
 use crate::directory::{Blocked, ContactChange, Directory, DroppedRelay, KnownRelay};
 use crate::identity::{ClientIdentity, HostIdentity, HostKeys, SealedCheckpointStore};
-use crate::vault::{Vault, VaultError, KEY_LEN};
+use crate::vault::{Secret, Vault, VaultError, KEY_LEN};
 
 /// A checkpoint version no core will ever write, so every build refuses a
 /// retired checkpoint as an unsupported version instead of starting over.
@@ -139,7 +139,11 @@ impl Client {
         let directory = directory(&state, &keys)?;
         let mut import_id = [0u8; IMPORT_ID_LEN];
         getrandom::getrandom(&mut import_id).map_err(|_| VaultError::Kdf)?;
-        let vault = Arc::new(Vault::stage_import(dir, vault_key, &import_id)?);
+        let vault = Arc::new(Vault::stage_import(
+            dir,
+            Secret::HostKey(vault_key),
+            &import_id,
+        )?);
         let generation = checkpoint.generation;
         let client = Self::stage(&vault, keys, checkpoint, directory, &state)?;
         retire(old, generation, &import_id)?;
@@ -203,9 +207,9 @@ impl Client {
         Ok(client)
     }
 
-    /// Commits once, so the store gives each chat its own file while the host
-    /// still shows the import, and not on the user's first message.
-    fn take_apart(&mut self) -> Result<(), ClientError> {
+    /// Commits once, so the store gives each chat its own file during the
+    /// import, and not on the user's first message.
+    pub(super) fn take_apart(&mut self) -> Result<(), ClientError> {
         self.execute(ClientCommand::acknowledge_effects(
             format!("import-take-apart:{}", super::new_uuid()),
             Vec::new(),

@@ -5,6 +5,7 @@
 //! chunk's plaintext and one blob are in memory at a time.
 
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
 
 use pigeon_core::{
     wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer,
@@ -14,6 +15,18 @@ use pigeon_core::{
 use super::link::{Answer, Connector, Link, Request};
 use super::wire::Locator;
 use super::{Attachment, AttachmentError, AttachmentMetadata};
+
+/// Who is told how much of a transfer is done.
+#[derive(Clone, Default)]
+pub(crate) struct Progress(pub(super) Option<Arc<dyn Fn(u64, u64) + Send + Sync>>);
+
+impl Progress {
+    fn at(&self, moved: u64, total: u64) {
+        if let Some(report) = &self.0 {
+            report(moved, total);
+        }
+    }
+}
 
 pub(crate) type Authorize =
     Box<dyn Fn(&Locator) -> Result<BlobPutAuthorization, AttachmentError> + Send + Sync>;
@@ -36,6 +49,7 @@ pub(crate) async fn upload<C: Connector>(
     scope: &Scope,
     source: &mut (impl Read + Seek + Send),
     metadata: &AttachmentMetadata,
+    progress: &Progress,
 ) -> Result<Attachment, AttachmentError> {
     let size = source.seek(SeekFrom::End(0))?;
     let sealer = AttachmentSealer::new(size).map_err(|_| AttachmentError::TooLarge)?;
@@ -44,7 +58,7 @@ pub(crate) async fn upload<C: Connector>(
     pointer(first, &placeholder, &[0; 32], size, metadata)?;
     let mut failure = AttachmentError::NoRelay;
     for relay in relays {
-        match store_on(connector, relay, scope, &sealer, source).await {
+        match store_on(connector, relay, scope, &sealer, source, progress).await {
             Ok(locators) => return pointer(relay, &locators, sealer.key(), size, metadata),
             Err(error @ (AttachmentError::Offline(_) | AttachmentError::Refused(_))) => {
                 failure = error;
@@ -61,6 +75,7 @@ async fn store_on<C: Connector>(
     scope: &Scope,
     sealer: &AttachmentSealer,
     source: &mut (impl Read + Seek + Send),
+    progress: &Progress,
 ) -> Result<Vec<Locator>, AttachmentError> {
     let mut link = connector
         .connect(relay)
@@ -70,6 +85,8 @@ async fn store_on<C: Connector>(
     let count = sealer.chunk_count();
     let mut plaintext = Vec::with_capacity(CHUNK_BYTES.min(sealer.size() as usize));
     let mut locators = Vec::with_capacity(count);
+    let mut moved = 0;
+    progress.at(moved, sealer.size());
     for index in 0..count {
         plaintext.resize(chunk_len(sealer.size(), count, index), 0);
         source.read_exact(&mut plaintext)?;
@@ -95,6 +112,8 @@ async fn store_on<C: Connector>(
             Answer::Refused(_, reason) => return Err(AttachmentError::Refused(reason)),
             _ => return Err(unexpected("stored")),
         }
+        moved += plaintext.len() as u64;
+        progress.at(moved, sealer.size());
     }
     Ok(locators)
 }
@@ -104,12 +123,15 @@ pub(crate) async fn fetch<C: Connector>(
     connector: &C,
     pointer: &AttachmentPointer,
     sink: &mut (impl Write + Send),
+    progress: &Progress,
 ) -> Result<(), AttachmentError> {
     let opener = AttachmentOpener::new(pointer);
     let mut link = connector
         .connect(pointer.relay_url())
         .await
         .map_err(AttachmentError::Offline)?;
+    let mut moved = 0;
+    progress.at(moved, pointer.size());
     for (index, locator) in pointer.chunk_locators().iter().enumerate() {
         link.send(Request::Get { locator: *locator })
             .await
@@ -120,6 +142,8 @@ pub(crate) async fn fetch<C: Connector>(
                     .open(index, &blob)
                     .map_err(|_| AttachmentError::Corrupt)?;
                 sink.write_all(&plaintext)?;
+                moved += plaintext.len() as u64;
+                progress.at(moved, pointer.size());
             }
             Answer::Missing(got) if got == *locator => return Err(AttachmentError::Missing),
             Answer::Refused(_, reason) => return Err(AttachmentError::Refused(reason)),

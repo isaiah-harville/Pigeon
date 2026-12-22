@@ -85,6 +85,9 @@ pub async fn interactive(
             }
             update = updates.next() => {
                 let Some(update) = update else { break };
+                if update == Update::ConnectionsChanged {
+                    continue;
+                }
                 clear_prompt();
                 match update {
                     Update::EventsReady => {
@@ -101,6 +104,7 @@ pub async fn interactive(
                         }
                     }
                     Update::Status(status) => print_status(&status),
+                    Update::ConnectionsChanged => {}
                 }
                 prompt(&current);
             }

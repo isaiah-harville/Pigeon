@@ -34,6 +34,8 @@ func deliverEvents(from client: MessagingClient, to store: some EventStore) asyn
     switch update {
     case .eventsReady:
       drain(client, into: store)
+    case .connectionsChanged:
+      break
     case .status(let line):
       print("relay: \(line)")
     }

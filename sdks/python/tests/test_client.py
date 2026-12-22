@@ -13,6 +13,7 @@ from pigeon import (
     MessagingClient,
     MessagingConfig,
     MessagingError,
+    RelayState,
     TrustLevel,
     messaging_identity_exists,
 )
@@ -96,6 +97,17 @@ def test_a_text_sent_again_under_its_id_is_one_message(tmp_path: Path) -> None:
     assert ada.send_text(contact.member_id, "once", id=id) == id
     with pytest.raises(MessagingError.Invalid):
         ada.send_text(contact.member_id, "once", "not a uuid")
+
+
+def test_a_client_moves_and_the_old_one_stops(tmp_path: Path) -> None:
+    ada = MessagingClient.create(config(tmp_path / "ada"), "Ada", [RELAY])
+    state = ada.export_state()
+    with pytest.raises(MessagingError.Exported):
+        ada.start()
+
+    moved = MessagingClient.import_state(config(tmp_path / "moved"), state)
+    assert moved.member_id() == ada.member_id()
+    assert moved.relay_states()[0].state == RelayState.STOPPED()
 
 
 def sent(id: str) -> Event:
