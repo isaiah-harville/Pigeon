@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
@@ -25,7 +24,7 @@ final class GroupMessageChangeTests: XCTestCase {
 
   func testAnEditThatKeepsTheLinkKeepsItsPreview() throws {
     var conversation = try conversationWithBobsMessage("see https://www.apple.com")
-    conversation.messages[0].linkPreview = PigeonLinkPreview(
+    conversation.messages[0].linkPreview = MessageLinkPreview(
       url: "https://www.apple.com", title: "Pigeon", siteName: "Pigeon",
       description: "Private messages", imageAttachmentIndex: nil)
 
@@ -37,6 +36,15 @@ final class GroupMessageChangeTests: XCTestCase {
     try reduce(
       edit("never mind", by: bob), into: &conversation, at: received.addingTimeInterval(120))
     XCTAssertNil(conversation.messages.first?.linkPreview)
+  }
+
+  func testAnEditHandedOverTwiceIsKeptOnce() throws {
+    var conversation = try conversationWithBobsMessage("first")
+
+    try reduce(edit("second", by: bob), into: &conversation, at: received)
+    try reduce(edit("second", by: bob), into: &conversation, at: received)
+
+    XCTAssertEqual(conversation.messages.first?.edits?.earlierVersions, ["first"])
   }
 
   func testAnEditAfterTheWindowIsRefused() throws {
@@ -59,17 +67,9 @@ final class GroupMessageChangeTests: XCTestCase {
 
   func testNamingTheOriginalSenderInThePayloadDoesNotMakeAChangeTheirs() throws {
     var conversation = try conversationWithBobsMessage("first")
-    var spoof = Data("from: ".utf8)
-    spoof.append(bob)
 
     try reduce(
-      PigeonCoreEvent(
-        id: "spoofed-edit",
-        body: .groupMessageEdited(
-          PigeonGroupMessageEditedEvent(
-            groupID: groupID, messageID: freshMessageID(), senderIdentity: carol,
-            targetMessageID: originalID, body: spoof, epoch: 1))),
-      into: &conversation, at: received)
+      edit("from: \(bob.base64EncodedString())", by: carol), into: &conversation, at: received)
 
     XCTAssertEqual(conversation.messages.first?.content, .message("first", replyToMessageID: nil))
     XCTAssertNil(conversation.messages.first?.edits)
@@ -157,11 +157,7 @@ final class GroupMessageChangeTests: XCTestCase {
     let before = conversation
 
     try reduce(
-      PigeonCoreEvent(
-        id: "typing",
-        body: .groupTypingChanged(
-          PigeonGroupTypingChangedEvent(groupID: groupID, senderIdentity: bob, typing: true))),
-      into: &conversation, at: received)
+      .typing(true, by: bob), into: &conversation, at: received)
 
     XCTAssertEqual(conversation, before)
   }
@@ -203,63 +199,34 @@ final class GroupMessageChangeTests: XCTestCase {
   {
     var conversation = GroupConversation(id: groupID)
     try reduce(
-      PigeonCoreEvent(
-        id: "message",
-        body: .groupMessageReceived(
-          PigeonGroupMessageReceivedEvent(
-            groupID: groupID, messageID: originalID, senderIdentity: sender,
-            body: Data(text.utf8), replyToMessageID: nil, epoch: 1))),
-      into: &conversation, at: received)
+      .message(.text(text, id: originalID, from: sender)), into: &conversation, at: received)
     conversation.messages[0].date = received
     return conversation
   }
 
   private func reduce(
-    _ event: PigeonCoreEvent, into conversation: inout GroupConversation, at now: Date,
+    _ event: GroupChatEvent, into conversation: inout GroupConversation, at now: Date,
     showsReadReceipts: Bool = true
   ) throws {
     GroupEventReducer.reduce(
-      event, into: &conversation,
+      event, id: UUID().uuidString, into: &conversation,
       context: GroupReductionContext(
-        localIdentity: alice, now: now, showsReadReceipts: showsReadReceipts))
+        localMember: alice, now: now, showsReadReceipts: showsReadReceipts))
   }
 
-  private func edit(_ text: String, by sender: Data) -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: UUID().uuidString,
-      body: .groupMessageEdited(
-        PigeonGroupMessageEditedEvent(
-          groupID: groupID, messageID: freshMessageID(), senderIdentity: sender,
-          targetMessageID: originalID, body: Data(text.utf8), epoch: 1)))
+  private func edit(_ text: String, by sender: Data) -> GroupChatEvent {
+    .edited(messageID: originalID, text: text, by: sender)
   }
 
-  private func deletion(by sender: Data) -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: UUID().uuidString,
-      body: .groupMessageDeleted(
-        PigeonGroupMessageDeletedEvent(
-          groupID: groupID, messageID: freshMessageID(), senderIdentity: sender,
-          targetMessageID: originalID, epoch: 1)))
+  private func deletion(by sender: Data) -> GroupChatEvent {
+    .deleted(messageID: originalID, by: sender)
   }
 
-  private func reaction(_ emoji: String, by sender: Data) -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: UUID().uuidString,
-      body: .groupReactionReceived(
-        PigeonGroupReactionReceivedEvent(
-          groupID: groupID, messageID: freshMessageID(), senderIdentity: sender,
-          targetMessageID: originalID, reaction: emoji, epoch: 1)))
+  private func reaction(_ emoji: String, by sender: Data) -> GroupChatEvent {
+    .reaction(messageID: originalID, emoji: emoji, by: sender)
   }
 
-  private func read(by reader: Data) -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: UUID().uuidString,
-      body: .groupMessagesRead(
-        PigeonGroupMessagesReadEvent(
-          groupID: groupID, readerIdentity: reader, messageIDs: [originalID], epoch: 1)))
-  }
-
-  private func freshMessageID() -> String {
-    UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+  private func read(by reader: Data) -> GroupChatEvent {
+    .read(messageIDs: [originalID], by: reader)
   }
 }

@@ -11,7 +11,7 @@ final class LinkPreviewDraft {
   enum State: Equatable {
     case idle
     case loading(link: String)
-    case ready(PigeonLinkPreview)
+    case ready(MessageLinkPreview)
     case unavailable(link: String)
     case removed(link: String)
 
@@ -24,7 +24,7 @@ final class LinkPreviewDraft {
     }
   }
 
-  typealias Fetch = @Sendable (String) async -> PigeonLinkPreview?
+  typealias Fetch = @Sendable (String) async -> MessageLinkPreview?
 
   private(set) var state = State.idle
   @ObservationIgnored private let fetch: Fetch
@@ -71,7 +71,7 @@ final class LinkPreviewDraft {
 
   /// The preview to send with `text`, if it is ready and still describes the
   /// text's first previewable link.
-  func preview(for text: String) -> PigeonLinkPreview? {
+  func preview(for text: String) -> MessageLinkPreview? {
     guard isEnabled(), case .ready(let preview) = state,
       MessageLinks.previewCandidate(in: text) == preview.url
     else { return nil }

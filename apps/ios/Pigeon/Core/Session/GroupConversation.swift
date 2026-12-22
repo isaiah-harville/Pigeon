@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 struct GroupConversation: Identifiable, Equatable, Codable {
   static let maximumProcessedEventIDs = 2_048
@@ -52,49 +51,48 @@ struct GroupConversation: Identifiable, Equatable, Codable {
 
 struct GroupChatEntry: Identifiable, Equatable, Codable {
   let id: String
-  let senderIdentity: Data?
+  let sender: Data?
   let mine: Bool
   var content: GroupChatContent
-  let epoch: UInt64
   var date = Date()
   var delivery: GroupDeliverySummary?
   var reactions: [Data: String] = [:]
-  var linkPreview: PigeonLinkPreview?
+  var linkPreview: MessageLinkPreview?
   var edits: MessageEditHistory?
   /// Members who reported displaying this message. Kept only for this device's
   /// own messages.
   var readers: Set<Data> = []
   var attachments: [MessageAttachment] = []
 
-  init(
-    id: String, senderIdentity: Data?, mine: Bool, content: GroupChatContent, epoch: UInt64
-  ) {
+  init(id: String, sender: Data?, mine: Bool, content: GroupChatContent) {
     self.id = id
-    self.senderIdentity = senderIdentity
+    self.sender = sender
     self.mine = mine
     self.content = content
-    self.epoch = epoch
   }
 
   // Missing fields decode to defaults so history stored by earlier versions still loads.
   private enum CodingKeys: String, CodingKey {
-    case id, senderIdentity, mine, content, epoch, date, delivery, reactions, linkPreview
-    case edits, readers, attachments
+    case id, mine, content, date, delivery, reactions, linkPreview, edits, readers, attachments
+    case sender = "senderIdentity"
   }
 
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     id = try values.decode(String.self, forKey: .id)
-    senderIdentity = try values.decodeIfPresent(Data.self, forKey: .senderIdentity)
+    sender = try values.decodeIfPresent(Data.self, forKey: .sender).map(MemberID.migrated)
     mine = try values.decode(Bool.self, forKey: .mine)
-    content = try values.decode(GroupChatContent.self, forKey: .content)
-    epoch = try values.decode(UInt64.self, forKey: .epoch)
+    content = try values.decode(GroupChatContent.self, forKey: .content).namingMembersByID
     date = try values.decode(Date.self, forKey: .date)
     delivery = try values.decodeIfPresent(GroupDeliverySummary.self, forKey: .delivery)
-    reactions = try values.decode([Data: String].self, forKey: .reactions)
-    linkPreview = try values.decodeIfPresent(PigeonLinkPreview.self, forKey: .linkPreview)
+    let storedReactions = try values.decode([Data: String].self, forKey: .reactions)
+    reactions = Dictionary(
+      storedReactions.map { (MemberID.migrated($0.key), $0.value) }
+    ) { _, last in last }
+    linkPreview = try values.decodeIfPresent(MessageLinkPreview.self, forKey: .linkPreview)
     edits = try values.decodeIfPresent(MessageEditHistory.self, forKey: .edits)
-    readers = try values.decodeIfPresent(Set<Data>.self, forKey: .readers) ?? []
+    let storedReaders = try values.decodeIfPresent(Set<Data>.self, forKey: .readers) ?? []
+    readers = Set(storedReaders.map(MemberID.migrated))
     attachments =
       try values.decodeIfPresent([MessageAttachment].self, forKey: .attachments) ?? []
   }
@@ -110,6 +108,11 @@ enum GroupChatContent: Equatable, Codable {
   /// A message its sender deleted for everyone. Its text, earlier versions,
   /// and reactions are gone.
   case deletedForEveryone
+
+  var namingMembersByID: GroupChatContent {
+    guard case .status(let status) = self else { return self }
+    return .status(status.namingMembersByID)
+  }
 }
 
 enum GroupStatusEvent: Equatable, Codable {
@@ -125,6 +128,40 @@ enum GroupStatusEvent: Equatable, Codable {
   case relayChanged(actor: Data, relayURL: String)
   case dissolved(actor: Data)
   case inviteeNotAdded(subject: Data, reason: String)
+
+  /// Who made the change, where one member did.
+  var actor: Data? {
+    switch self {
+    case .created(let owner): owner
+    case .memberAdded(let actor, _), .memberRemoved(let actor, _), .memberLeft(let actor, _),
+      .adminPromoted(let actor, _), .adminDemoted(let actor, _), .nameChanged(let actor, _),
+      .meshChanged(let actor, _), .relayChanged(let actor, _), .dissolved(let actor):
+      actor
+    case .inviteeNotAdded: nil
+    }
+  }
+
+  var namingMembersByID: GroupStatusEvent {
+    func id(_ stored: Data) -> Data { MemberID.migrated(stored) }
+    return switch self {
+    case .created(let owner): .created(owner: id(owner))
+    case .memberAdded(let actor, let subject):
+      .memberAdded(actor: id(actor), subject: id(subject))
+    case .memberRemoved(let actor, let subject):
+      .memberRemoved(actor: id(actor), subject: id(subject))
+    case .memberLeft(let actor, let subject): .memberLeft(actor: id(actor), subject: id(subject))
+    case .adminPromoted(let actor, let subject):
+      .adminPromoted(actor: id(actor), subject: id(subject))
+    case .adminDemoted(let actor, let subject):
+      .adminDemoted(actor: id(actor), subject: id(subject))
+    case .nameChanged(let actor, let name): .nameChanged(actor: id(actor), name: name)
+    case .meshChanged(let actor, let enabled): .meshChanged(actor: id(actor), enabled: enabled)
+    case .relayChanged(let actor, let url): .relayChanged(actor: id(actor), relayURL: url)
+    case .dissolved(let actor): .dissolved(actor: id(actor))
+    case .inviteeNotAdded(let subject, let reason):
+      .inviteeNotAdded(subject: id(subject), reason: reason)
+    }
+  }
 }
 
 struct GroupDeliverySummary: Equatable, Codable {

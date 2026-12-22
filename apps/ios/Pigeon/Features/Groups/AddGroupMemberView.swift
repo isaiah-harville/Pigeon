@@ -8,12 +8,12 @@ struct AddGroupMemberView: View {
 
   @State private var errorMessage: String?
 
-  private var group: PigeonGroupState? { session.groups.first { $0.groupID == groupID } }
+  private var group: ChatGroup? { session.groups.first { $0.groupID == groupID } }
   private var candidates: [Contact] {
     guard let group else { return [] }
     return session.contacts.filter { contact in
-      guard let root = contact.rootIdentity else { return false }
-      return contact.requestState == .none && !group.memberIdentities.contains(root)
+      contact.rootIdentity != nil && contact.requestState == .none
+        && !group.members.contains(contact.id)
         && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
     }
   }
@@ -56,10 +56,10 @@ struct AddGroupMemberView: View {
   }
 
   private func add(_ contact: Contact) {
-    guard let group, let root = contact.rootIdentity else { return }
+    guard let group else { return }
     do {
       try session.changeGroupPolicy(
-        .memberAdded, in: group, subjectIdentity: root,
+        .memberAdded, in: group, subject: contact.id,
         stringValue: "")
       dismiss()
     } catch {

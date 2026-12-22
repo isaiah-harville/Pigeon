@@ -20,7 +20,7 @@ struct GroupMessageBubble: View {
   var body: some View {
     VStack(alignment: entry.mine ? .trailing : .leading, spacing: 3) {
       if !entry.mine {
-        Text(entry.senderIdentity.map(session.groupMemberName) ?? "Pigeon")
+        Text(entry.sender.map(session.groupMemberName) ?? "Pigeon")
           .font(.caption.weight(.semibold))
           .foregroundStyle(.secondary)
       }

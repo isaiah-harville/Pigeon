@@ -24,7 +24,7 @@ struct GroupChatView: View {
 
   private static let bottomAnchor = "group-chat-bottom"
 
-  private var group: PigeonGroupState? {
+  private var group: ChatGroup? {
     session.groups.first { $0.groupID == groupID }
   }
 
@@ -51,7 +51,7 @@ struct GroupChatView: View {
       } else if let replyTarget, case .message(let text, _) = replyTarget.content {
         GroupReplyComposerPreview(
           name: replyTarget.mine
-            ? "yourself" : replyTarget.senderIdentity.map(session.groupMemberName) ?? "Pigeon",
+            ? "yourself" : replyTarget.sender.map(session.groupMemberName) ?? "Pigeon",
           text: text
         ) { self.replyTarget = nil }
         .background(.bar)
@@ -268,7 +268,7 @@ extension GroupChatView {
 
   private var canCompose: Bool {
     guard let group else { return false }
-    return !group.dissolved && group.memberIdentities.contains(session.myID)
+    return group.isActive(for: session.myID)
   }
 
   private var canSend: Bool {
@@ -315,7 +315,7 @@ extension GroupChatView {
 
   /// A message with attachments goes without a link preview: a preview's
   /// image must name one of the message's own attachments.
-  private func sendWithAttachments(_ text: String, in group: PigeonGroupState) {
+  private func sendWithAttachments(_ text: String, in group: ChatGroup) {
     let includeLocation = attachments.includeLocation
     do {
       try session.sendGroupMessage(

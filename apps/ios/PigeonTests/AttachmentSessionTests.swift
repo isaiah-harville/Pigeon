@@ -99,8 +99,7 @@ extension SessionCoreIntegrationTests {
 
   func testGroupHistoryFromBeforeAttachmentsStillLoads() throws {
     let entry = GroupChatEntry(
-      id: "id", senderIdentity: nil, mine: true, content: .message("hi", replyToMessageID: nil),
-      epoch: 1)
+      id: "id", sender: nil, mine: true, content: .message("hi", replyToMessageID: nil))
     var object = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any])
     object["attachments"] = nil

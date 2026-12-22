@@ -134,7 +134,7 @@ final class LiveRelayTests: XCTestCase {
     try await a.createGroup(
       name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID)], relayURL: relayURL)
     try await waitUntil("Bob joins the group") {
-      b.groups.first?.memberIdentities.contains(b.myID) == true
+      b.groups.first?.members.contains(b.myID) == true
     }
     let group = try XCTUnwrap(a.groups.first)
     try a.sendGroupMessage("probe", in: group, replyToMessageID: nil, linkPreview: nil)
@@ -215,12 +215,12 @@ final class LiveRelayTests: XCTestCase {
       name: "Flock", memberIDs: Set(try members.map { try XCTUnwrap($0.myMemberID) }),
       relayURL: relayURL)
     try await waitUntil("every member's join material arrives and the group forms") {
-      a.groups.first?.memberIdentities.count == 13
+      a.groups.first?.members.count == 13
     }
     let group = try XCTUnwrap(a.groups.first)
     for member in members {
       try await waitUntil("each member fetches the Welcome drop and joins") {
-        member.groups.first?.memberIdentities.contains(member.myID) == true
+        member.groups.first?.members.contains(member.myID) == true
       }
     }
     let last = try XCTUnwrap(members.last)
@@ -249,29 +249,29 @@ final class LiveRelayTests: XCTestCase {
       name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID), try XCTUnwrap(c.myMemberID)],
       relayURL: relayURL)
     try await waitUntil("Bob and Carol join the group") {
-      [b, c].allSatisfy { $0.groups.first?.memberIdentities.contains($0.myID) == true }
+      [b, c].allSatisfy { $0.groups.first?.members.contains($0.myID) == true }
     }
     try a.changeGroupPolicy(
-      .adminPromoted, in: try XCTUnwrap(a.groups.first), subjectIdentity: b.myID,
+      .adminPromoted, in: try XCTUnwrap(a.groups.first), subject: b.myID,
       stringValue: "")
     try await waitUntil("Bob sees his promotion") {
-      b.groups.first?.adminIdentities.contains(b.myID) == true
+      b.groups.first?.admins.contains(b.myID) == true
     }
 
     try a.changeGroupPolicy(
-      .nameChanged, in: try XCTUnwrap(a.groups.first), subjectIdentity: Data(),
+      .nameChanged, in: try XCTUnwrap(a.groups.first), subject: nil,
       stringValue: "Swifts")
     try b.changeGroupPolicy(
-      .adminPromoted, in: try XCTUnwrap(b.groups.first), subjectIdentity: c.myID,
+      .adminPromoted, in: try XCTUnwrap(b.groups.first), subject: c.myID,
       stringValue: "")
 
     try await waitUntil("both admins end on the commit ordered first") {
       guard let first = a.groups.first, let second = b.groups.first else { return false }
       let renamed = first.name == "Swifts"
-      let promoted = first.adminIdentities.contains(c.myID)
+      let promoted = first.admins.contains(c.myID)
       return renamed != promoted && first.name == second.name
-        && first.adminIdentities == second.adminIdentities
-        && first.coordinatorSequence == second.coordinatorSequence
+        && first.admins == second.admins
+        && a.coreGroups.first?.coordinatorSequence == b.coreGroups.first?.coordinatorSequence
         && first.epoch == second.epoch
     }
   }
@@ -332,7 +332,7 @@ final class LiveRelayTests: XCTestCase {
     try await a.createGroup(
       name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID)], relayURL: relayURL)
     try await waitUntil("Bob joins the group") {
-      b.groups.first?.memberIdentities.contains(b.myID) == true
+      b.groups.first?.members.contains(b.myID) == true
     }
     let group = try XCTUnwrap(a.groups.first)
     try a.sendGroupMessage("probe", in: group, replyToMessageID: nil, linkPreview: nil)
@@ -370,7 +370,7 @@ extension LiveRelayTests {
     return url
   }
 
-  private func openGroup(on admin: SessionManager) async throws -> PigeonGroupState {
+  private func openGroup(on admin: SessionManager) async throws -> ChatGroup {
     try await admin.createGroup(name: "Open birds", memberIDs: [], relayURL: relayURL)
     let group = try XCTUnwrap(admin.groups.first)
     try await waitUntil("the group registers with the relay") {
@@ -380,7 +380,7 @@ extension LiveRelayTests {
   }
 
   private func publicInvite(
-    for group: PigeonGroupState, on admin: SessionManager
+    for group: ChatGroup, on admin: SessionManager
   ) throws -> GroupInviteLink {
     let invite = try admin.createGroupInvite(
       groupID: group.groupID, publicMode: true, expiresAt: .now + 3_600)
@@ -388,12 +388,12 @@ extension LiveRelayTests {
   }
 
   private func join(
-    _ joiner: SessionManager, through link: GroupInviteLink, group: PigeonGroupState
+    _ joiner: SessionManager, through link: GroupInviteLink, group: ChatGroup
   ) async throws {
     try joiner.requestGroupInviteJoin(link)
     try await waitUntil("the joiner fetches its Welcome drop and joins") {
       joiner.groups.contains {
-        $0.groupID == group.groupID && $0.memberIdentities.contains(joiner.myID)
+        $0.groupID == group.groupID && $0.members.contains(joiner.myID)
       }
     }
   }

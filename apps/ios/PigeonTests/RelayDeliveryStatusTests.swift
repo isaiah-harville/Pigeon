@@ -63,8 +63,7 @@ extension SessionCoreIntegrationTests {
     let known = fixture.manager.joinRequester(peer.identity.rootPublicKey)
     XCTAssertEqual(known.contact?.id, contact.id)
     XCTAssertEqual(known.safetyNumber, fixture.manager.safetyNumber(with: contact))
-    XCTAssertEqual(
-      fixture.manager.groupMemberName(peer.identity.rootPublicKey), contact.displayName)
+    XCTAssertEqual(fixture.manager.groupMemberName(contact.id), contact.displayName)
 
     let stranger = try makeCorePeer(seedByte: 98)
     let unknown = fixture.manager.joinRequester(stranger.identity.rootPublicKey)

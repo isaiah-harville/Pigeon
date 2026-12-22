@@ -125,7 +125,7 @@ enum LinkHost {
   }
 }
 
-extension PigeonLinkPreview {
+extension MessageLinkPreview {
   /// Whether this preview still describes `text`: its link is the text's first
   /// previewable link, the same rule a preview is sent under.
   func stillDescribes(_ text: String) -> Bool {

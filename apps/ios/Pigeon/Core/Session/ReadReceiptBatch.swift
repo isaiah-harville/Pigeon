@@ -30,3 +30,9 @@ nonisolated struct ReadReceiptBatch<Item: Equatable>: Equatable {
     return batch
   }
 }
+
+/// A group message this device displayed, and the member who sent it.
+nonisolated struct DisplayedGroupMessage: Equatable {
+  let sender: Data
+  let messageID: String
+}

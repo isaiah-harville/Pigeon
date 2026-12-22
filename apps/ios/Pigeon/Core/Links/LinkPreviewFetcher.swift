@@ -32,7 +32,7 @@ struct LinkPreviewFetcher: Sendable {
 
   /// The preview for `link`, written as the message text shows it, or nil
   /// when the page has nothing to show or the fetch broke a bound.
-  func preview(for link: String) async -> PigeonLinkPreview? {
+  func preview(for link: String) async -> MessageLinkPreview? {
     guard let url = URL(string: link), LinkHost.isFetchable(url) else { return nil }
     var request = URLRequest(url: url, timeoutInterval: Self.timeout)
     request.httpShouldHandleCookies = false
@@ -49,7 +49,7 @@ struct LinkPreviewFetcher: Sendable {
       let metadata = LinkPreviewMetadata(
         html: Self.decode(html, encodingName: http.textEncodingName))
       guard !metadata.isEmpty else { return nil }
-      return PigeonLinkPreview(
+      return MessageLinkPreview(
         url: link, title: metadata.title,
         siteName: metadata.siteName.isEmpty ? LinkHost.display(url).host : metadata.siteName,
         description: metadata.description, imageAttachmentIndex: nil)

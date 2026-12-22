@@ -47,15 +47,15 @@ final class ChatPhotosTests: XCTestCase {
   func testGroupPhotosNameTheirEntryAndSender() {
     let sender = Data(repeating: 2, count: 32)
     var entry = GroupChatEntry(
-      id: "entry", senderIdentity: sender, mine: false,
-      content: .message("", replyToMessageID: nil), epoch: 1)
+      id: "entry", sender: sender, mine: false,
+      content: .message("", replyToMessageID: nil))
     entry.attachments = [attachment("photo", "image/jpeg")]
     let groupID = Data(repeating: 3, count: 32)
 
     let photos = ChatPhotos.group([entry], groupID: groupID)
 
     XCTAssertEqual(photos.map(\.messageID), ["entry"])
-    XCTAssertEqual(photos.first?.senderIdentity, sender)
+    XCTAssertEqual(photos.first?.sender, sender)
     XCTAssertEqual(photos.first?.location, .group(groupID: groupID, entryID: "entry"))
   }
 }

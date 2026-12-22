@@ -115,7 +115,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
         checkpointGeneration: 4, groups: [groupState(name: "Stale", revision: 1)]))
 
     XCTAssertEqual(fixture.manager.coreSnapshotGeneration, 5)
-    XCTAssertEqual(fixture.manager.groups, [current])
+    XCTAssertEqual(fixture.manager.groups, [ChatGroup(current)])
   }
 
   func testExecutingCoreCommandRefreshesDurableSnapshot() throws {

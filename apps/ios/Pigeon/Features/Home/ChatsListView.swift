@@ -179,7 +179,7 @@ extension ChatsListView {
     .modifier(ChatDeletionConfirmation(pending: $pendingDeletion))
   }
 
-  private var activeGroups: [PigeonGroupState] {
+  private var activeGroups: [ChatGroup] {
     session.groups.filter { !$0.dissolved }
   }
 

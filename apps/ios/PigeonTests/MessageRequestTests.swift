@@ -225,7 +225,7 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertEqual(relaunched.contacts.first { $0.id == b.memberID }?.requestState, .outgoing)
   }
 
-  func testIncomingRequestQuarantineIsBoundedAndExpiredEntriesArePurged() throws {
+  func testExpiredIncomingRequestsArePurgedAtLaunch() throws {
     let bus = TestBus()
     let key = SymmetricKey(size: .bits256)
     let file = "requests-quarantine.store"
@@ -236,10 +236,11 @@ final class MessageRequestTests: XCTestCase {
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "requests-quarantine-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
-    let expired = Contact(
+    var expired = Contact(
       card: card.card, displayName: "Expired", relayURLs: card.relayURLs,
       verifiedInPerson: false, requestState: .incoming,
       requestCreatedAt: Date().addingTimeInterval(-SessionManager.incomingRequestLifetime - 1))
+    expired.introductionReceived = true
     local.contacts.append(expired)
     XCTAssertTrue(local.persist())
 
@@ -248,32 +249,26 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.memberID })
   }
 
-  func testPreIntroductionStageIsShortLivedAndUserClearable() throws {
+  func testASenderStoredBeforeTheySentAnythingIsDroppedAtLaunch() throws {
     let bus = TestBus()
-    let local = try launchFresh(
-      seed: randomSeed(), key: SymmetricKey(size: .bits256),
-      file: "requests-short-stage-local.store", bus: bus)
+    let key = SymmetricKey(size: .bits256)
+    let file = "requests-silent-local.store"
+    let seed = randomSeed()
+    let local = try launchFresh(seed: seed, key: key, file: file, bus: bus)
     let remote = try launchFresh(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
-      file: "requests-short-stage-remote.store", bus: bus)
+      file: "requests-silent-remote.store", bus: bus)
     let card = try XCTUnwrap(remote.myCard)
     local.contacts.append(
       Contact(
         card: card.card, displayName: "Pending",
-        verifiedInPerson: false, requestState: .incoming,
-        requestCreatedAt: Date().addingTimeInterval(
-          -SessionManager.preIntroductionLifetime - 1)))
-
-    XCTAssertTrue(local.purgeExpiredIncomingRequests(now: Date()))
-    XCTAssertTrue(local.contacts.isEmpty)
-
-    local.contacts.append(
-      Contact(
-        card: card.card, displayName: "Pending",
         verifiedInPerson: false, requestState: .incoming, requestCreatedAt: Date()))
-    XCTAssertEqual(local.stagedIncomingRequestCount, 1)
-    local.clearStagedIncomingRequests()
-    XCTAssertTrue(local.contacts.isEmpty)
+    XCTAssertTrue(local.persist())
+
+    bus.disconnect(local)
+    let relaunched = try launchSession(seed: seed, key: key, file: file, bus: bus)
+
+    XCTAssertTrue(relaunched.contacts.isEmpty)
   }
 
 }

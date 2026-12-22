@@ -22,23 +22,23 @@ extension MLSRelayIntegrationTests {
     let group = try formGroup(
       owner: alice.manager, members: [bob.manager, carol.manager], coordinator: coordinator)
     try alice.manager.changeGroupPolicy(
-      .adminPromoted, in: group, subjectIdentity: bob.manager.myID, stringValue: "")
+      .adminPromoted, in: group, subject: bob.manager.myID, stringValue: "")
     let (promotion, promoted) = try order(alice.manager, through: coordinator)
     XCTAssertTrue(
       bob.manager.consumeCoordinatorCandidate(
         promotion.publicValue, candidate: promoted.candidate, requestID: "promotion"))
     let bobGroup = try XCTUnwrap(bob.manager.groups.first)
-    XCTAssertTrue(bobGroup.adminIdentities.contains(bob.manager.myID))
+    XCTAssertTrue(bobGroup.admins.contains(bob.manager.myID))
 
     try alice.manager.changeGroupPolicy(
-      .nameChanged, in: try XCTUnwrap(alice.manager.groups.first), subjectIdentity: Data(),
+      .nameChanged, in: try XCTUnwrap(alice.manager.groups.first), subject: nil,
       stringValue: "Swifts")
     let aliceSubmission = try XCTUnwrap(
       try XCTUnwrap(alice.manager.coreClient).stateSnapshot().pendingOutbound.first {
         $0.kind == .groupCoordinator
       })
     try bob.manager.changeGroupPolicy(
-      .adminPromoted, in: bobGroup, subjectIdentity: carol.manager.myID, stringValue: "")
+      .adminPromoted, in: bobGroup, subject: carol.manager.myID, stringValue: "")
     try order(bob.manager, through: coordinator)
 
     let restarts = try serveCoordinator(alice.manager, from: coordinator, requests: 12)
@@ -46,9 +46,9 @@ extension MLSRelayIntegrationTests {
     XCTAssertEqual(restarts, 0, "the session restarted to resubmit a receipt the core refuses")
     let aliceGroup = try XCTUnwrap(alice.manager.groups.first)
     XCTAssertTrue(
-      aliceGroup.adminIdentities.contains(carol.manager.myID), "the commit ordered first lands")
+      aliceGroup.admins.contains(carol.manager.myID), "the commit ordered first lands")
     XCTAssertEqual(aliceGroup.name, "Birds", "the later commit on the same epoch lost")
-    XCTAssertEqual(aliceGroup.coordinatorSequence, 4)
+    XCTAssertEqual(alice.manager.coreGroups.first?.coordinatorSequence, 4)
     XCTAssertEqual(aliceGroup.epoch, bob.manager.groups.first?.epoch)
     XCTAssertFalse(
       try XCTUnwrap(alice.manager.coreClient).stateSnapshot().pendingOutbound.contains {
@@ -65,7 +65,7 @@ extension MLSRelayIntegrationTests {
     _ manager: SessionManager, from coordinator: TestCoordinator, requests: Int
   ) throws -> Int {
     let transport = manager.makeGroupRelay()
-    let connection = GroupRelayConnection(group: try XCTUnwrap(manager.groups.first))
+    let connection = GroupRelayConnection(group: try XCTUnwrap(manager.coreGroups.first))
     for item in try XCTUnwrap(manager.coreClient).stateSnapshot().pendingOutbound
     where item.kind == .groupCoordinator {
       connection.queue.append(
@@ -83,7 +83,7 @@ extension MLSRelayIntegrationTests {
         connection.awaiting = nil
         connection.fetchedAfterConnect = false
       }
-      connection.group = try XCTUnwrap(manager.groups.first)
+      connection.group = try XCTUnwrap(manager.coreGroups.first)
     }
     return restarts
   }

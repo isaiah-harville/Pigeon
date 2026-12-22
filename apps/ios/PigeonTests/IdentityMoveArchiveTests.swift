@@ -9,8 +9,8 @@ final class IdentityMoveArchiveTests: XCTestCase {
     var group = GroupConversation(id: groupID)
     group.messages = [
       GroupChatEntry(
-        id: "old-message", senderIdentity: nil, mine: true,
-        content: .message("old text", replyToMessageID: nil), epoch: 1)
+        id: "old-message", sender: nil, mine: true,
+        content: .message("old text", replyToMessageID: nil))
     ]
     group.markProcessed("old-message")
     var state = PersistedState()

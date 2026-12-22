@@ -12,7 +12,7 @@ struct SendSharedLinkView: View {
 
   private enum Target: Identifiable {
     case contact(Contact)
-    case group(PigeonGroupState)
+    case group(ChatGroup)
 
     var id: Data {
       switch self {

@@ -47,7 +47,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   var otherReactions: [String] = []
   var replySnippet: String?
   var relayRecommendationURLs: [String] = []
-  var linkPreview: PigeonLinkPreview?
+  var linkPreview: MessageLinkPreview?
   var edits: MessageEditHistory?
   var deletedForEveryone = false
   /// When the other side last reported it displayed this message.
@@ -105,7 +105,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     replySnippet = try? container.decode(String.self, forKey: .replySnippet)
     relayRecommendationURLs =
       (try? container.decode([String].self, forKey: .relayRecommendationURLs)) ?? []
-    linkPreview = try? container.decode(PigeonLinkPreview.self, forKey: .linkPreview)
+    linkPreview = try? container.decode(MessageLinkPreview.self, forKey: .linkPreview)
     edits = try? container.decode(MessageEditHistory.self, forKey: .edits)
     deletedForEveryone = (try? container.decode(Bool.self, forKey: .deletedForEveryone)) ?? false
     readAt = try? container.decode(Date.self, forKey: .readAt)

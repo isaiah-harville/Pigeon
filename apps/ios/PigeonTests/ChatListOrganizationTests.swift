@@ -98,26 +98,16 @@ final class ChatListOrganizationTests: XCTestCase {
     let sender = Data(repeating: 2, count: 32)
     var conversation = GroupConversation(id: groupID)
     GroupEventReducer.reduce(
-      PigeonCoreEvent(
-        id: "m",
-        body: .groupMessageReceived(
-          PigeonGroupMessageReceivedEvent(
-            groupID: groupID, messageID: messageID, senderIdentity: sender,
-            body: Data("secret plans".utf8), replyToMessageID: nil, epoch: 1))),
-      into: &conversation, localIdentity: Data(repeating: 9, count: 32))
+      .message(.text("secret plans", id: messageID, from: sender)), into: &conversation,
+      localMember: Data(repeating: 9, count: 32))
 
     conversation.clearHistory(through: Date())
 
     XCTAssertTrue(conversation.visibleMessages.isEmpty)
     XCTAssertEqual(conversation.messages.map(\.content), [.deleted])
     GroupEventReducer.reduce(
-      PigeonCoreEvent(
-        id: "r",
-        body: .groupReactionReceived(
-          PigeonGroupReactionReceivedEvent(
-            groupID: groupID, messageID: "ffeeddccbbaa99887766554433221100",
-            senderIdentity: sender, targetMessageID: messageID, reaction: "👍", epoch: 1))),
-      into: &conversation, localIdentity: Data(repeating: 9, count: 32))
+      .reaction(messageID: messageID, emoji: "👍", by: sender), into: &conversation,
+      localMember: Data(repeating: 9, count: 32))
     XCTAssertEqual(conversation.messages.first?.reactions, [sender: "👍"])
   }
 }

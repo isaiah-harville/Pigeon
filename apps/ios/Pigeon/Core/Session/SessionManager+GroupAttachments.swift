@@ -10,17 +10,17 @@ extension SessionManager {
   /// like any group message and the local entry gives way to the core's.
   func sendGroupMessage(
     _ text: String, attachments prepared: [PreparedAttachment], includingLocation: Bool,
-    in group: PigeonGroupState, replyToMessageID: String?
+    in group: ChatGroup, replyToMessageID: String?
   ) throws {
-    guard !group.dissolved, group.memberIdentities.contains(myID) else {
+    guard group.isActive(for: myID) else {
       for item in prepared { item.discard() }
       throw GroupMessagingError.inactiveGroup
     }
     let attachments = try sealOutgoing(prepared, includingLocation: includingLocation)
     var entry = GroupChatEntry(
       id: Self.localGroupEntryPrefix + UUID().uuidString.lowercased(),
-      senderIdentity: myID, mine: true,
-      content: .message(text, replyToMessageID: replyToMessageID), epoch: group.epoch)
+      sender: myID, mine: true,
+      content: .message(text, replyToMessageID: replyToMessageID))
     entry.delivery = GroupDeliverySummary(state: .sending, deliveredCount: 0, intendedCount: 0)
     entry.attachments = attachments
     groupConversations[group.groupID, default: GroupConversation(id: group.groupID)]
@@ -41,7 +41,7 @@ extension SessionManager {
       failGroupUpload(entryID: entryID, groupID: groupID)
       return
     }
-    let readers = UInt32(max(1, group.memberIdentities.count - 1))
+    let readers = UInt32(max(1, group.members.count - 1))
     let authorize: BlobPutAuthorizer = { [weak self] locator in
       guard let client = self?.coreClient else { throw PlatformError.Unavailable }
       return try client.groupBlobPutAuthorization(

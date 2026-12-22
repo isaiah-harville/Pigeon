@@ -1,11 +1,11 @@
 import Foundation
 import PigeonFFI
 
-extension PigeonLinkPreview {
+extension MessageLinkPreview {
   /// The preview with its sender-chosen text folded to one line and cut to
   /// the wire bounds, for a received message.
-  var cleanedForDisplay: PigeonLinkPreview {
-    PigeonLinkPreview(
+  var cleanedForDisplay: MessageLinkPreview {
+    MessageLinkPreview(
       url: url,
       title: LinkPreviewMetadata.clean(title, bytes: LinkPreviewMetadata.maximumTextBytes),
       siteName: LinkPreviewMetadata.clean(siteName, bytes: LinkPreviewMetadata.maximumTextBytes),

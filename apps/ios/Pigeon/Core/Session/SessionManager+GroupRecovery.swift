@@ -13,13 +13,13 @@ extension SessionManager {
 
   @discardableResult
   func recoverGroup(
-    _ group: PigeonGroupState,
+    _ group: ChatGroup,
     using replacementRelayURL: URL
   ) async throws -> PigeonCoreOutput {
-    guard !group.dissolved, group.memberIdentities.contains(myID) else {
+    guard group.isActive(for: myID) else {
       throw GroupRecoveryError.inactiveGroup
     }
-    guard group.adminIdentities.contains(myID) else {
+    guard group.admins.contains(myID) else {
       throw GroupRecoveryError.unauthorized
     }
     guard GroupRelayTransport.endpoint(for: replacementRelayURL) != nil
@@ -33,7 +33,7 @@ extension SessionManager {
     var coordinationID: Data
     repeat {
       coordinationID = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-    } while coordinationID == group.coordinationID
+    } while coordinationID == coreGroup(group.groupID)?.coordinationID
 
     return try executeCore(
       PigeonCoreCommand(
@@ -46,22 +46,26 @@ extension SessionManager {
             replacementCoordinatorPublicKey: coordinatorKey))))
   }
 
+  private func coreGroup(_ groupID: Data) -> PigeonGroupState? {
+    coreGroups.first { $0.groupID == groupID }
+  }
+
   @discardableResult
   func changeGroupRelay(
-    _ group: PigeonGroupState,
+    _ group: ChatGroup,
     to relayURL: URL
   ) async throws -> PigeonCoreOutput {
-    guard !group.dissolved, group.ownerIdentity == myID else {
+    guard !group.dissolved, group.owner == myID else {
       throw GroupRecoveryError.unauthorized
     }
     guard GroupRelayTransport.endpoint(for: relayURL) != nil
     else { throw GroupRecoveryError.invalidRelay }
     let coordinatorKey = try await resolveGroupCoordinatorKey(relayURL)
-    guard coordinatorKey == group.coordinatorPublicKey else {
+    guard coordinatorKey == coreGroup(group.groupID)?.coordinatorPublicKey else {
       throw GroupRecoveryError.coordinatorMismatch
     }
     return try changeGroupPolicy(
-      .relayChanged, in: group, subjectIdentity: Data(),
+      .relayChanged, in: group, subject: nil,
       stringValue: relayURL.absoluteString)
   }
 }

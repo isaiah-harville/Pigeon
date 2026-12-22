@@ -69,7 +69,7 @@ extension SessionManager {
     case .direct(let contactID, _):
       return contacts.first { $0.id == contactID }?.displayName ?? "Pigeon"
     case .group:
-      return photo.senderIdentity.map(groupMemberName) ?? "Pigeon"
+      return photo.sender.map(groupMemberName) ?? "Pigeon"
     }
   }
 

@@ -5,7 +5,7 @@ import SwiftUI
 struct GroupInviteSettingsSection: View {
   @Environment(SessionManager.self) private var session
   let groupID: Data
-  let group: PigeonGroupState
+  let group: ChatGroup
 
   @State private var inviteIsPublic = false
   @State private var selectedInviteLink: GroupInviteLink?
@@ -14,7 +14,7 @@ struct GroupInviteSettingsSection: View {
 
   @ViewBuilder
   var body: some View {
-    if group.adminIdentities.contains(session.myID), !group.dissolved {
+    if group.admins.contains(session.myID), !group.dissolved {
       Section("Invite link") {
         inviteControls
         pendingInviteRequests
@@ -45,7 +45,7 @@ struct GroupInviteSettingsSection: View {
       Text("Revoke this link before changing how people join.")
         .font(.footnote)
         .foregroundStyle(.secondary)
-    } else if group.memberIdentities.count < SessionManager.maximumGroupMembers {
+    } else if group.members.count < SessionManager.maximumGroupMembers {
       Toggle("Public · join automatically", isOn: $inviteIsPublic)
       Text(
         inviteIsPublic

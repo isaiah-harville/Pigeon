@@ -4,7 +4,7 @@ import SwiftUI
 
 struct GroupRow: View {
   @Environment(SessionManager.self) private var session
-  let group: PigeonGroupState
+  let group: ChatGroup
 
   private var latest: GroupChatEntry? {
     session.groupConversations[group.groupID]?.visibleMessages.last
@@ -41,7 +41,7 @@ struct GroupRow: View {
   }
 
   private var preview: String {
-    guard let latest else { return "MLS encrypted · \(group.memberIdentities.count) members" }
+    guard let latest else { return "MLS encrypted · \(group.members.count) members" }
     switch latest.content {
     case .message(let text, _):
       return (latest.mine ? "You: " : "")

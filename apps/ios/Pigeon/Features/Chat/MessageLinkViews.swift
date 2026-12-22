@@ -7,7 +7,7 @@ import SwiftUI
 struct LinkedMessageBody: View {
   let text: String
   let mine: Bool
-  let linkPreview: PigeonLinkPreview?
+  let linkPreview: MessageLinkPreview?
 
   var body: some View {
     let links = MessageLinks.detect(in: text)
@@ -44,7 +44,7 @@ struct LinkedMessageBody: View {
 /// because the sender chose the title and description.
 struct LinkPreviewCard: View {
   @Environment(\.openURL) private var openURL
-  let preview: PigeonLinkPreview
+  let preview: MessageLinkPreview
   let mine: Bool
 
   private var url: URL? { URL(string: preview.url) }
@@ -61,7 +61,7 @@ struct LinkPreviewCard: View {
 }
 
 struct LinkPreviewCardContent: View {
-  let preview: PigeonLinkPreview
+  let preview: MessageLinkPreview
   let mine: Bool
 
   var body: some View {

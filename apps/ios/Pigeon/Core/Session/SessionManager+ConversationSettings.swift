@@ -70,10 +70,10 @@ extension SessionManager {
       case .message(let text, _) = entry.content, !isFromBlockedMember(entry)
     else { return }
     let name = groups.first { $0.groupID == groupID }?.name ?? "Group"
-    if let senderIdentity = entry.senderIdentity {
+    if let senderIdentity = entry.sender {
       clearTyping(from: senderIdentity, in: .group(groupID))
     }
-    let sender = entry.senderIdentity.map(groupMemberName) ?? "Someone"
+    let sender = entry.sender.map(groupMemberName) ?? "Someone"
     announceIncoming(
       .group(groupID), title: name,
       body: "\(sender): \(entry.attachments.previewLine(text: text))")

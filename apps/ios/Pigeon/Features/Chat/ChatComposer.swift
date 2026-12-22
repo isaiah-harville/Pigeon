@@ -14,7 +14,7 @@ struct ChatComposer: View {
   var editingText: String?
   var onCancelEdit: () -> Void = {}
   /// Returns whether the text was taken. The composer keeps it otherwise.
-  let onSend: (String, ChatMessage?, PigeonLinkPreview?) -> Bool
+  let onSend: (String, ChatMessage?, MessageLinkPreview?) -> Bool
 
   var body: some View {
     VStack(spacing: 6) {

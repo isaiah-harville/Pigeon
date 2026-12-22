@@ -26,7 +26,7 @@ extension SessionManager {
   ) async throws -> PigeonCoreOutput {
     guard Self.isValidGroupName(name) else { throw GroupCreationError.invalidName }
     guard memberIDs.count < Self.maximumGroupMembers,
-      myMemberID.map(memberIDs.contains) != true
+      !memberIDs.contains(myID)
     else { throw GroupCreationError.invalidRoster }
     guard GroupRelayTransport.endpoint(for: relayURL) != nil
     else { throw GroupCreationError.invalidRelay }
@@ -59,14 +59,15 @@ extension SessionManager {
   @discardableResult
   func changeGroupPolicy(
     _ kind: PigeonGroupPolicyChangeKind,
-    in group: PigeonGroupState,
-    subjectIdentity: Data,
+    in group: ChatGroup,
+    subject: Data?,
     stringValue: String
   ) throws -> PigeonCoreOutput {
     if kind == .nameChanged, !Self.isValidGroupName(stringValue) {
       throw GroupCreationError.invalidName
     }
     guard !group.dissolved else { throw GroupMessagingError.inactiveGroup }
+    let subjectIdentity = try subject.map { try rootKey(of: $0, in: group.groupID) } ?? Data()
     return try executeCore(
       PigeonCoreCommand(
         id: "change-group-policy:\(UUID().uuidString.lowercased())",
@@ -76,6 +77,23 @@ extension SessionManager {
             kind: kind,
             subjectIdentity: subjectIdentity,
             stringValue: stringValue))))
+  }
+
+  /// The core names people by root key. A member's comes from the group, and
+  /// someone about to be added is a contact.
+  private func rootKey(of member: Data, in groupID: Data) throws -> Data {
+    if let key = memberRootKeys(in: groupID)[member] { return key }
+    guard let key = contacts.first(where: { $0.id == member })?.rootIdentity else {
+      throw GroupCreationError.unreachableMember
+    }
+    return key
+  }
+
+  func memberRootKeys(in groupID: Data) -> [Data: Data] {
+    let keys = coreGroups.first { $0.groupID == groupID }?.memberIdentities ?? []
+    return Dictionary(
+      keys.compactMap { key in MemberID.of(rootKey: key).map { ($0, key) } }
+    ) { first, _ in first }
   }
 
   private static func isValidGroupName(_ name: String) -> Bool {
@@ -155,7 +173,10 @@ extension SessionManager {
     guard snapshot.checkpointGeneration >= coreSnapshotGeneration else { return }
     rememberFormerRelays(
       changedBy: snapshot.groups.map { ($0.groupID, $0.relayURL) })
-    groups = snapshot.groups
+    if coreGroups != snapshot.groups {
+      coreGroups = snapshot.groups
+      groups = coreGroups.map(ChatGroup.init)
+    }
     groupInvites = snapshot.groupInvites
     groupInviteJoins = snapshot.groupInviteJoins
     pendingGroupRegistrationIDs = pendingGroupRegistrations(in: snapshot)

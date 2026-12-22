@@ -150,8 +150,8 @@ final class MessageLinksTests: XCTestCase {
     XCTAssertNil(message.linkPreview)
   }
 
-  nonisolated private static func preview(url: String) -> PigeonLinkPreview {
-    PigeonLinkPreview(
+  nonisolated private static func preview(url: String) -> MessageLinkPreview {
+    MessageLinkPreview(
       url: url, title: "Pigeon", siteName: "Pigeon", description: "Private messages",
       imageAttachmentIndex: nil)
   }

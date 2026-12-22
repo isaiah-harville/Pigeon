@@ -78,7 +78,7 @@ extension SessionCoreIntegrationTests {
 
     do {
       _ = try await fixture.manager.recoverGroup(
-        group, using: relay)
+        ChatGroup(group), using: relay)
       XCTFail("Expected unauthorized recovery error")
     } catch {
       XCTAssertEqual(error as? SessionManager.GroupRecoveryError, .unauthorized)
@@ -102,10 +102,11 @@ extension SessionCoreIntegrationTests {
       capabilityPublicKey: Data(repeating: 6, count: 32),
       capabilityID: Data(repeating: 8, count: 32),
       coordinatorPublicKey: Data(repeating: 7, count: 32))
+    fixture.manager.coreGroups = [group]
     fixture.manager.resolveGroupCoordinatorKey = { _ in Data(repeating: 9, count: 32) }
 
     do {
-      _ = try await fixture.manager.changeGroupRelay(group, to: relay)
+      _ = try await fixture.manager.changeGroupRelay(ChatGroup(group), to: relay)
       XCTFail("Expected coordinator mismatch")
     } catch {
       XCTAssertEqual(error as? SessionManager.GroupRecoveryError, .coordinatorMismatch)
@@ -118,7 +119,8 @@ extension SessionCoreIntegrationTests {
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
-        "   \n", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil, linkPreview: nil
+        "   \n", in: ChatGroup(groupState(name: "Birds", revision: 1)), replyToMessageID: nil,
+        linkPreview: nil
       )
     ) { error in
       XCTAssertEqual(error as? SessionManager.GroupMessagingError, .invalidMessage)
@@ -131,7 +133,8 @@ extension SessionCoreIntegrationTests {
 
     XCTAssertThrowsError(
       try fixture.manager.sendGroupMessage(
-        "hello", in: groupState(name: "Birds", revision: 1), replyToMessageID: nil, linkPreview: nil
+        "hello", in: ChatGroup(groupState(name: "Birds", revision: 1)), replyToMessageID: nil,
+        linkPreview: nil
       )
     ) { error in
       XCTAssertEqual(error as? SessionManager.GroupMessagingError, .inactiveGroup)

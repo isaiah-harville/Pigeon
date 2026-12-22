@@ -11,6 +11,7 @@ extension GroupConversation {
   ) -> Bool {
     guard let index = messages.firstIndex(where: { $0.id == messageID }),
       case .message(let previous, let replyToMessageID) = messages[index].content,
+      previous != text,
       let original = messages[index].original,
       MessageChangeRule.allows(
         .edit(emptyText: text.isEmpty), original: original, by: editor, at: now)
@@ -44,7 +45,7 @@ extension GroupConversation {
   mutating func recordRead(_ messageIDs: [String], by reader: Data) {
     let named = Set(messageIDs)
     for index in messages.indices where named.contains(messages[index].id) {
-      guard messages[index].mine, messages[index].senderIdentity != reader else { continue }
+      guard messages[index].mine, messages[index].sender != reader else { continue }
       messages[index].readers.insert(reader)
     }
   }
@@ -64,42 +65,17 @@ extension GroupChatEntry {
   /// This entry as the shared rule sees it, or nil when it is not a message
   /// anyone could change.
   var original: PigeonOriginalMessage? {
-    guard let senderIdentity else { return nil }
+    guard let sender else { return nil }
     switch content {
     case .message, .deleted:
       return PigeonOriginalMessage(
-        sender: senderIdentity, receivedAtMilliseconds: MessageChangeRule.milliseconds(date))
+        sender: sender, receivedAtMilliseconds: MessageChangeRule.milliseconds(date))
     case .deletedForEveryone:
       return PigeonOriginalMessage(
-        sender: senderIdentity, receivedAtMilliseconds: MessageChangeRule.milliseconds(date),
+        sender: sender, receivedAtMilliseconds: MessageChangeRule.milliseconds(date),
         deleted: true)
     case .status, .securityWarning:
       return nil
-    }
-  }
-}
-
-extension GroupEventReducer {
-  /// A refused edit or delete, or a receipt the chat does not show, is
-  /// consumed without touching history.
-  static func reduceChange(
-    _ body: PigeonCoreEvent.Body,
-    into conversation: inout GroupConversation,
-    context: GroupReductionContext
-  ) {
-    switch body {
-    case .groupMessageEdited(let value):
-      guard let text = String(data: value.body, encoding: .utf8) else { return }
-      conversation.applyEdit(
-        to: value.targetMessageID, text: text, by: value.senderIdentity, at: context.now)
-    case .groupMessageDeleted(let value):
-      conversation.applyDeletionForEveryone(
-        of: value.targetMessageID, by: value.senderIdentity, at: context.now)
-    case .groupMessagesRead(let value):
-      guard context.showsReadReceipts else { return }
-      conversation.recordRead(value.messageIDs, by: value.readerIdentity)
-    default:
-      return
     }
   }
 }

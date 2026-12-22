@@ -16,7 +16,6 @@ struct AdvancedSettingsView: View {
   var body: some View {
     List {
       faradaySection
-      pendingSendersSection
       blockedContactsSection
       cleanSlateSection
       identityMoveSection
@@ -132,22 +131,6 @@ struct AdvancedSettingsView: View {
         BlockedContactsView()
       } label: {
         Label("Blocked Contacts", systemImage: "person.crop.circle.badge.xmark")
-      }
-    }
-  }
-
-  @ViewBuilder
-  private var pendingSendersSection: some View {
-    if session.stagedIncomingRequestCount > 0 {
-      Section {
-        Button(
-          "Clear Pending Senders (\(session.stagedIncomingRequestCount))",
-          role: .destructive
-        ) {
-          session.clearStagedIncomingRequests()
-        }
-      } footer: {
-        Text("These senders opened a secure session but have not sent an introduction.")
       }
     }
   }
