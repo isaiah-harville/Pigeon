@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 struct GroupSettingsView: View {
@@ -312,7 +311,7 @@ extension GroupSettingsView {
 
   private var replacementRelayURL: URL? {
     guard let url = URL(string: proposedRelayURL.trimmingCharacters(in: .whitespacesAndNewlines)),
-      GroupRelayTransport.endpoint(for: url) != nil
+      RelayURL.isGroupRelay(url)
     else { return nil }
     return url
   }

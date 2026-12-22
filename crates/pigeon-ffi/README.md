@@ -1,20 +1,19 @@
 # pigeon-ffi
 
-`pigeon-ffi` holds the UniFFI bindings that Swift uses to reach three crates:
+`pigeon-ffi` holds the UniFFI bindings that Swift and Python use to reach two crates:
 
 - [`pigeon-core`](../pigeon-core), Pigeon's MLS messaging core.
-- [`pigeon-mesh`](../pigeon-mesh), the framing of relay items.
-- [`pigeon-client`](../pigeon-client): the pure 1:1 routing rules in its `route`
-  module and, with the `sdk` feature, the whole client.
+- [`pigeon-client`](../pigeon-client), with the `sdk` feature: the whole client.
+  Without it, one rule from its `route` module.
 
 This crate is the only one that links UniFFI, so the other crates have no
 binding code.
 
-The FFI is deliberately thin. Versioned commands, app events, and ciphertext
-cross it as opaque bytes through the transactional `FfiClient`. MLS state and
-invite inbox keys stay inside `pigeon-core`. Identity keys stay in the app's
-Keychain, and the app signs with them through the `PlatformIdentity` callback.
-Swift cannot create or advance an MLS group directly.
+A host sends and receives through `MessagingClient`. `FfiClient` runs the core
+alone, as versions of the Pigeon app before 2.6.0 did, and exists so an update can
+hand over what that core still holds. MLS state stays inside `pigeon-core`.
+Identity keys can stay in the host's Keychain, and the host signs with them
+through the `PlatformIdentity` callback.
 
 ## Build the XCFramework
 

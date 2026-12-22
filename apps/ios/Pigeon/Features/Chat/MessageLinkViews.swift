@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 /// A message's text with its links, email addresses, and phone numbers

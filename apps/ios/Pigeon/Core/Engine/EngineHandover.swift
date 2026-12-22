@@ -21,7 +21,7 @@ struct EngineHandover {
       // An earlier import already ended this core, and only has to finish.
       return
     }
-    let pending = try core.stateSnapshot().pendingEvents
+    let pending = try core.pendingGroupEvents()
     try session.record(pending.compactMap(SessionManager.GroupHistoryEvent.init))
     try moveLocalChatsToRelays(core)
     guard session.persist() else { throw SessionPersistenceError.unreadableStore }
@@ -44,18 +44,13 @@ struct EngineHandover {
   /// Returns false when the core refuses to message this contact, which no
   /// retry changes.
   private func announceRelays(to contact: Contact, through core: PigeonCoreClient) throws -> Bool {
-    let id = UUID().uuidString
     do {
-      _ = try core.execute(
-        PigeonCoreCommand(
-          id: "send-direct:\(id.lowercased())",
-          body: .sendDirectApplication(
-            PigeonSendDirectApplication(
-              recipientMemberID: contact.id,
-              application: PigeonDirectApplication(id: id, body: .transportState(.relay))))))
+      try core.tellChatUsesRelays(memberID: contact.id, applicationID: UUID().uuidString)
       return true
     } catch {
-      guard TransportMessageDisposition(pairwiseFailure: error) == .consumed else { throw error }
+      guard let refusal = error as? PigeonError,
+        pairwiseFailureDisposition(error: refusal) == .consumed
+      else { throw error }
       return false
     }
   }

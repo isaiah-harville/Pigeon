@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 /// The earlier texts of an edited message, oldest first.
 nonisolated struct MessageEditHistory: Equatable, Codable {
@@ -37,10 +36,10 @@ nonisolated enum MessageChangeRule {
   static let maximumReadReceiptIDs = Int(messageChangeLimits().maxReadReceiptIds)
 
   static func allows(
-    _ change: PigeonMessageChange, original: PigeonOriginalMessage, by changer: Data, at now: Date
+    _ change: MessageChangeKind, original: OriginalMessageView, by changer: Data, at now: Date
   ) -> Bool {
-    pigeonCheckMessageChange(
-      change, to: original, by: changer, nowMilliseconds: milliseconds(now)) == .allowed
+    checkMessageChange(
+      change: change, original: original, changer: changer, nowMs: milliseconds(now)) == .allowed
   }
 
   static func milliseconds(_ date: Date) -> UInt64 {
@@ -53,10 +52,10 @@ extension ChatMessage {
 
   /// This message as the shared rule sees it. `sender` takes the same form the
   /// caller passes as the changer.
-  func original(sender: Data) -> PigeonOriginalMessage {
-    PigeonOriginalMessage(
-      sender: sender, receivedAtMilliseconds: MessageChangeRule.milliseconds(date),
-      deleted: deletedForEveryone)
+  func original(sender: Data) -> OriginalMessageView {
+    OriginalMessageView(
+      sender: sender, receivedAtMs: MessageChangeRule.milliseconds(date),
+      deleted: deletedForEveryone, hasAttachments: false)
   }
 
   var isEdited: Bool { edits != nil }

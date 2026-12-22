@@ -1,24 +1,17 @@
 import Foundation
-import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
+@testable import PigeonFFI
 
 final class MessageAttachmentIDTests: XCTestCase {
   private func twoChunkPointer() throws -> PigeonAttachmentPointer {
-    let size = attachmentLimits().chunkBytes + 1
-    let sealer = try PigeonAttachmentSealer(size: size)
-    for index in 0..<sealer.chunkCount() {
-      let length = Int(try sealer.chunkPlaintextLen(index: index))
-      _ = try sealer.seal(index: index, plaintext: Data(count: length))
-    }
-    let encoded = try sealer.pointer(
-      relayUrl: "wss://relay.example",
-      description: AttachmentDescription(
-        mediaType: "video/mp4", fileName: nil, width: 4, height: 3, durationMs: 1,
-        thumbnail: Data()))
-    return try PigeonAttachmentPointer(encoded: encoded)
+    var pointer = Pigeon_Wire_V1_AttachmentPointer()
+    pointer.relayURL = "wss://relay.example"
+    pointer.chunkLocators = [Data(repeating: 1, count: 32), Data(repeating: 2, count: 32)]
+    pointer.size = 5
+    pointer.mediaType = "video/mp4"
+    return PigeonAttachmentPointer(proto: pointer)
   }
 
   private func replacingSecondLocator(of pointer: PigeonAttachmentPointer) throws

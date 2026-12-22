@@ -17,6 +17,16 @@ nonisolated enum RelayURL {
     return true
   }
 
+  /// Group relays come from other people's groups and invites, so they must use
+  /// TLS. pigeon-core accepts the same ones.
+  static func isGroupRelay(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "wss" else {
+      return false
+    }
+    return url.host?.isEmpty == false && url.user == nil && url.password == nil
+      && url.fragment == nil
+  }
+
   static func parse(_ string: String) -> URL? {
     URL(string: string.trimmingCharacters(in: .whitespaces)).flatMap { isValid($0) ? $0 : nil }
   }

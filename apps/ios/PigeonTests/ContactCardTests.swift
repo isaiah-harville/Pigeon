@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon

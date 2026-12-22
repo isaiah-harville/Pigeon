@@ -58,6 +58,31 @@ final class EngineUpgradeTests: XCTestCase {
     }
   }
 
+  /// A save that was killed leaves a sealed copy of the old engine's keys.
+  func testOldKeysAreDeletedOnlyOnceTheUpdateIsFinal() async throws {
+    let state = try released("2.4.0")
+    try state.install()
+    let checkpoint = CoreCheckpointStore(appStore: try state.store(io: .live()))
+    let old = try XCTUnwrap(checkpoint.load())
+    let abandoned = state.file + ".core.sb-1f2e3d4c-Ab12Cd"
+    XCTAssertTrue(
+      try state.store(io: .live()).companion(suffix: ".core.sb-1f2e3d4c-Ab12Cd").save(1))
+
+    let dying = try session(state)
+    try? await dying.attachStore(try state.store(io: PowerCut(at: 1, landing: false).io))
+    dying.releaseEngine()
+    XCTAssertTrue(try state.filesOnDisk().contains(abandoned))
+    XCTAssertEqual(try checkpoint.load(), old)
+
+    try await unlock(state).releaseEngine()
+    XCTAssertEqual(
+      try state.filesOnDisk().subtracting([state.file + ".media"]),
+      [state.file, state.file + ".core", state.file + ".engine"])
+    let marker = try XCTUnwrap(checkpoint.load())
+    XCTAssertLessThan(marker.bytes.count, 128)
+    XCTAssertGreaterThan(marker.generation, old.generation)
+  }
+
   private func session(_ state: ReleasedState) throws -> SessionManager {
     let manager = SessionManager(
       identity: try IdentityManager(store: InMemoryKeyStore(seed: state.seed)), background: nil

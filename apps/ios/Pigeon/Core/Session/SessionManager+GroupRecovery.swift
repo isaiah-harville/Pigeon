@@ -35,7 +35,7 @@ extension SessionManager {
   private func moveGroup(
     to relayURL: URL, _ move: (any MessagingClientProtocol, String) async throws -> Void
   ) async throws {
-    guard GroupRelayEndpoint.url(for: relayURL, path: "/group/ws") != nil
+    guard RelayURL.isGroupRelay(relayURL)
     else { throw GroupRecoveryError.invalidRelay }
     do {
       try await move(requireEngine(), relayURL.absoluteString)

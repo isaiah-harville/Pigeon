@@ -12,7 +12,7 @@
 //! the relays for every 1:1 item in a snapshot, and [`relay_request_id`]
 //! names its relay `publish`. [`inbound`] and
 //! [`failure_disposition`] decide whether a relay copy of an inbound frame may
-//! be deleted. The iOS app calls these through `pigeon-ffi`.
+//! be deleted.
 
 mod delivery;
 mod group;

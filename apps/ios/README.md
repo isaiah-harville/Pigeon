@@ -9,9 +9,11 @@ This directory contains the iOS SwiftUI app and Xcode project.
 - `Pigeon/Core/Identity/` — ML-DSA-65 identity, Keychain storage, the
   classical-identity upgrade, device move, and safety numbers.
 - `Pigeon/Core/Contacts/` — contact model and QR contact-card wire format.
-- `Pigeon/Core/Session/` — central session coordinator, Noise handshakes,
-  per-contact `SecureSession`s, conversations, and messaging.
-- `Pigeon/Core/Transport/` — relay connections, relay settings, and relay
+- `Pigeon/Core/Engine/` — opens the SDK's client, maps its events, and moves
+  the state of versions before 2.6.0 onto it.
+- `Pigeon/Core/Session/` — central session coordinator, conversations, and
+  messaging.
+- `Pigeon/Core/Transport/` — relay settings, relay status, and relay
   latency measurement.
 - `Pigeon/Core/Storage/` — encrypted storage and vault key management.
 - `Pigeon/Features/` — SwiftUI feature screens.
@@ -29,7 +31,7 @@ under the source-available [LICENSE](LICENSE). It is not open source:
 commercial use, redistribution as an app, and App Store/TestFlight publication
 require permission from the Pigeon maintainers.
 
-The app links the `PigeonFFI` package — the Rust `pigeon-core` messaging core
-and the `pigeon-mesh` relay framing, bridged via UniFFI. Their code comes from
-the XCFramework of `PigeonClientSDK`, in `sdks/swift/`. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
+The app runs on `PigeonClientSDK`, in `sdks/swift/`: the Rust messaging core and
+client, bridged via UniFFI. The small `PigeonFFI` package reads what versions
+before 2.6.0 stored. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
 modified messaging-core file stays open. `pigeon-relay` is AGPL-3.0-only.

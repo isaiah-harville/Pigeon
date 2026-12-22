@@ -255,6 +255,18 @@ nonisolated struct EncryptedStore {
     }
   }
 
+  /// Deletes the temporary files that an app killed during a save left beside
+  /// this store and its companions. Each is a sealed copy of what was saved.
+  /// Call it only while nothing saves.
+  func deleteAbandonedWrites() throws {
+    guard let url else { return }
+    let directory = url.deletingLastPathComponent()
+    for name in try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    where name.hasPrefix(url.lastPathComponent + ".") && name.contains(".sb-") {
+      try io.remove(directory.appendingPathComponent(name))
+    }
+  }
+
   @discardableResult
   func wipe() -> Bool {
     guard let url else { return false }

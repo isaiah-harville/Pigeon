@@ -22,8 +22,8 @@
    crates/pigeon-relay/src/group/store/delivery.rs (`resolve_capability`,
    `can_append`), apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift
    (`fetchAttachment`), apps/ios/Pigeon/Core/Media/MessageAttachment.swift
-   (`id(of:)`), apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift
-   (`download`), and apps/ios/Pigeon/Core/Storage/MediaStore.swift (`save`,
+   (`id(of:)`), crates/pigeon-client/src/attachment/transfer.rs
+   (`fetch`), and apps/ios/Pigeon/Core/Storage/MediaStore.swift (`save`,
    `segment`, `header`, `readSegment`, `associatedData`).
 
    The attacker is the network and every relay a reader fetches from. In some

@@ -17,15 +17,15 @@
      changes.rs `change_event`; crates/pigeon-core/src/client/transaction/
      checkpoint.rs `apply_delivery_acknowledgement`.
    - Groups, app: apps/ios/Pigeon/Core/Session/GroupEventReducer.swift
-     `reduceMessage`, SessionManager+CoreEvents.swift `reduceGroupEvent`
+     `reduceMessage`, SessionManager+GroupHistory.swift `reduce`
      (the conversation is the event's group id), and
      GroupConversation+Changes.swift `applyEdit`,
      `applyDeletionForEveryone`, `recordRead`.
    - 1:1, core: crates/pigeon-core/src/client/transaction/snapshot.rs (the
      `Acknowledgement` branch that clears `pending_outbound`).
    - 1:1, app: apps/ios/Pigeon/Core/Session/SessionManager+MessageChanges.swift
-     `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`,
-     `original`, `absorbDirectReadReceipt`.
+     `recordEdit`, `recordDeletion`, `changeableDirectMessage`, `original`,
+     `recordRead`.
    - 1:1, terminal: crates/pigeon-cli/src/history_changes.rs `received_mut`,
      `apply_edit`, `apply_delete`, `mark_read`.
    - The shared rule: crates/pigeon-core/src/message_change.rs
@@ -242,7 +242,7 @@ let DirectChat(key: sigkey, peer: bitstring) =
        if change_allowed(peer, peer) then
        event DirectChangeApplied(cli_host, me, cli_chat, entry_author, target, what))
     ) else let direct_read(x) = body in (
-      (* absorbDirectReadReceipt and mark_read: the reader's chat, this
+      (* recordRead and mark_read: the reader's chat, this
          user's messages. *)
       get direct_history(=me, read_chat, =x, read_author) suchthat read_chat = peer in
       if read_author = me then

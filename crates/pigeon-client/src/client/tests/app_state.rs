@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! What the iOS app keeps, for the import tests. `app_state.json` is the state
-//! two real app sessions held after chatting, written by
-//! `scripts/app-import-fixture.sh`.
+//! two real app sessions held after chatting.
 
 use std::cell::Cell;
 use std::collections::HashMap;

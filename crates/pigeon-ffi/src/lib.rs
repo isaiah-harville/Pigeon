@@ -10,22 +10,19 @@ uniffi::setup_scaffolding!();
 
 mod client;
 pub use client::{
-    BlobPutAuthorizationView, Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind,
-    IdentityPurposeRequest, PlatformError, PlatformIdentity,
+    Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
+    PlatformError, PlatformIdentity,
 };
 
-/// Attachment chunk sealing and opening, and pointer encoding.
+/// The attachment limits a host sizes its content with.
 mod attachment;
-pub use attachment::{
-    attachment_limits, AttachmentDescription, AttachmentLimits, FfiAttachmentOpener,
-    FfiAttachmentSealer, SealedAttachmentChunk,
-};
+pub use attachment::{attachment_limits, AttachmentLimits};
 
 /// Contact cards, member ids, mailbox addresses, and safety numbers.
 mod contact;
 pub use contact::{
-    encode_contact_card, mailbox_address, mailbox_challenge_transcript, member_id,
-    parse_contact_card, safety_number, ContactCardView,
+    encode_contact_card, mailbox_address, member_id, parse_contact_card, safety_number,
+    ContactCardView,
 };
 
 /// Who may edit or delete a message, and until when.
@@ -35,14 +32,8 @@ pub use message_change::{
     MessageChangeVerdict, OriginalMessageView,
 };
 
-/// The packet and session envelope framing of relay items, from `pigeon-mesh`.
-/// Carries opaque bytes only, no crypto.
-mod mesh;
-
-/// Outbound routing and inbound dispositions from `pigeon_client::route`.
+/// Whether a frame or a command the core refused is worth another try.
 mod route;
-/// 1:1 relays from `pigeon_client::route`.
-mod route_pairwise;
 
 /// The embeddable messaging SDK over `pigeon-client`.
 #[cfg(feature = "sdk")]

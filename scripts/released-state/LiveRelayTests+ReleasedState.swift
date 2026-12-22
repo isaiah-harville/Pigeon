@@ -13,7 +13,7 @@ extension LiveRelayTests {
   private struct Meta: Encodable {
     var file: String, key: Data, seed: Data
     var bob: Data, carol: Data, mallory: Data, dave: Data, erin: Data
-    var birds: Data, owls: Data, queuedID: String, myID: Data, safetyNumber: String, bobLink: String
+    var birds: Data, owls: Data, queuedID: String, myID: Data, safetyNumber: String
     var files: [String: Data]
   }
 
@@ -147,8 +147,7 @@ extension LiveRelayTests {
       file: file, key: key.withUnsafeBytes { Data($0) }, seed: seed, bob: bobID, carol: carolID,
       mallory: try XCTUnwrap(m.myMemberID), dave: dave.memberID, erin: try XCTUnwrap(e.myMemberID),
       birds: birds, owls: owls, queuedID: queued.id.uuidString, myID: aliceID,
-      safetyNumber: safety,
-      bobLink: try XCTUnwrap(b.myCard?.shareURL?.absoluteString), files: files)
+      safetyNumber: safety, files: files)
     try JSONEncoder().encode(meta).write(to: root.appendingPathComponent("alice.json"))
   }
 

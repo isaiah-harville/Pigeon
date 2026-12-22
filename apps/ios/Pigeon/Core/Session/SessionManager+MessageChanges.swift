@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 /// Edits and deletes for everyone in 1:1 chats. A 1:1 message's sender is
 /// named by member id, so only the side that sent a message may change it.
@@ -112,7 +111,7 @@ extension SessionManager {
     return message
   }
 
-  private func original(_ message: ChatMessage, in contact: Contact) -> PigeonOriginalMessage {
+  private func original(_ message: ChatMessage, in contact: Contact) -> OriginalMessageView {
     message.original(sender: message.mine ? myID : contact.id)
   }
 }

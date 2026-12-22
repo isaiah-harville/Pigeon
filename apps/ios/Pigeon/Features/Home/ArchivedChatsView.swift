@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 /// The last row of the chat list, shown while any chat is archived.

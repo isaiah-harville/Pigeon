@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 extension SessionManager {
   func isPinned(_ conversation: ConversationID) -> Bool {

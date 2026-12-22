@@ -3,7 +3,7 @@ name = "pigeon-ffi"
 version = "0.3.0"
 edition = "2021"
 license = "MPL-2.0"
-description = "UniFFI bindings exposing pigeon-core and pigeon-mesh to Swift."
+description = "UniFFI bindings exposing pigeon-client and pigeon-core to Swift."
 publish = false
 
 [lib]
@@ -20,17 +20,12 @@ required-features = ["bindgen"]
 
 [dependencies]
 pigeon-core = { version = "=0.8.2", path = "../pigeon-core" }
-# The framing of relay items, surfaced to Swift through this same bridge so the
-# app links one XCFramework. pigeon-mesh stays binding-free itself.
-pigeon-mesh = { version = "=0.4.0", path = "../pigeon-mesh" }
 uniffi = "0.31"
-# Without `runtime`, only the pure routing rules the app shares with the
-# terminal client and the SDK.
-pigeon-client = { version = "=0.17.0", path = "../pigeon-client", default-features = false }
+# Without `runtime`, only the pure routing rules.
+pigeon-client = { version = "=0.18.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
-prost.workspace = true
 
 # Marks the vault and spool directories as excluded from device backups,
 # which only CoreFoundation can do.
@@ -65,6 +60,7 @@ name = "sdk_system_trust"
 required-features = ["system-trust"]
 
 [dev-dependencies]
+prost.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 

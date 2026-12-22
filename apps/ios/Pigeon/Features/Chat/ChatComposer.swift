@@ -1,4 +1,3 @@
-import PigeonFFI
 import SwiftUI
 
 struct ChatComposer: View {

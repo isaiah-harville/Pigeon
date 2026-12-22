@@ -5,8 +5,7 @@
    number of members whose root keys it generated itself. Each honest member
    also answers relay mailbox challenges, because the same root key signs
    those (Rust: crates/pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`,
-   used by pigeon-client and pigeon-cli; Swift:
-   apps/ios/Shared/MailboxProtocol.swift `answer` and `challengeTranscript`).
+   used by pigeon-client, which the app and pigeon-cli run on).
    Every client signs only a 32-byte nonce. The model lets the member sign any
    nonce, so it shows what the domain string guards on its own.
 

@@ -16,6 +16,7 @@ enum DiagnosticEvent: CaseIterable {
   case relayChangeFailed
   case spoolUnreadable
   case messageFromUnknownSender
+  case leftoversNotDeleted
 
   var message: String {
     switch self {
@@ -32,6 +33,7 @@ enum DiagnosticEvent: CaseIterable {
     case .relayChangeFailed: "Relay connections could not be changed"
     case .spoolUnreadable: "Mail received while locked could not be read yet"
     case .messageFromUnknownSender: "A message whose sender has no chat was left out"
+    case .leftoversNotDeleted: "Files from an earlier version could not be deleted yet"
     }
   }
 
@@ -39,7 +41,7 @@ enum DiagnosticEvent: CaseIterable {
     switch self {
     case .coreUnavailable, .lockedDeliveryMigrationFailed, .persistenceFailed,
       .legacyContactsDropped, .relayChangeFailed, .spoolUnreadable,
-      .messageFromUnknownSender:
+      .messageFromUnknownSender, .leftoversNotDeleted:
       true
     default:
       false

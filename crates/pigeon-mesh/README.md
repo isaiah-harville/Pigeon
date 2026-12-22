@@ -37,8 +37,6 @@ let bytes = MeshPacket::for_relay(envelope.encode()).encode();
 let received = SessionEnvelope::decode(&MeshPacket::decode(&bytes)?.payload)?;
 ```
 
-Swift reaches the crate through [`pigeon-ffi`](../pigeon-ffi).
-
 ## Checks
 
 ```sh

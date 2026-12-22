@@ -1,6 +1,5 @@
 import CryptoKit
 import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
@@ -152,7 +151,7 @@ final class CleanSlateTests: XCTestCase {
   }
 
   func testSessionCleanSlateEmptiesTheNotificationSpool() async throws {
-    let spool = try XCTUnwrap(MailboxSpool.shared, "the signed test host has the app group")
+    let spool = try XCTUnwrap(EarlierSpool.shared, "the signed test host has the app group")
     let background = try XCTUnwrap(EngineBackground.shared)
     let identity = try IdentityManager(
       store: CleanSlateKeyStore(seed: Data(repeating: 5, count: 32)))
@@ -164,12 +163,12 @@ final class CleanSlateTests: XCTestCase {
         .appendingPathComponent("pigeon-clean-slate-spool-\(UUID().uuidString).store"))
     defer { wipeStoreFamily(store) }
     try await manager.attachStore(store)
-    try spool.store(Data("ciphertext for the retired identity".utf8))
+    try fill(spool, ["ciphertext for the retired identity"])
 
     try await manager.prepareCleanSlate(
       identitySeed: Data(repeating: 6, count: 32), replaceVault: {})
 
-    XCTAssertEqual(try spool.entries(), [])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: spool.directory.path))
     XCTAssertFalse(FileManager.default.fileExists(atPath: background.delivery.directory.path))
   }
 

@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 /// Edits, deletes for everyone, and read receipts in a group. Each change
 /// applies only when the shared rule allows it; anything else is ignored and
@@ -50,7 +50,7 @@ extension GroupConversation {
     }
   }
 
-  func allows(_ change: PigeonMessageChange, to messageID: String, by changer: Data, at now: Date)
+  func allows(_ change: MessageChangeKind, to messageID: String, by changer: Data, at now: Date)
     -> Bool
   {
     guard let entry = messages.first(where: { $0.id == messageID }),
@@ -64,18 +64,20 @@ extension GroupConversation {
 extension GroupChatEntry {
   /// This entry as the shared rule sees it, or nil when it is not a message
   /// anyone could change.
-  var original: PigeonOriginalMessage? {
+  var original: OriginalMessageView? {
     guard let sender else { return nil }
     switch content {
     case .message, .deleted:
-      return PigeonOriginalMessage(
-        sender: sender, receivedAtMilliseconds: MessageChangeRule.milliseconds(date))
+      return original(sender: sender, deleted: false)
     case .deletedForEveryone:
-      return PigeonOriginalMessage(
-        sender: sender, receivedAtMilliseconds: MessageChangeRule.milliseconds(date),
-        deleted: true)
+      return original(sender: sender, deleted: true)
     case .status, .securityWarning:
       return nil
     }
+  }
+  private func original(sender: Data, deleted: Bool) -> OriginalMessageView {
+    OriginalMessageView(
+      sender: sender, receivedAtMs: MessageChangeRule.milliseconds(date), deleted: deleted,
+      hasAttachments: false)
   }
 }

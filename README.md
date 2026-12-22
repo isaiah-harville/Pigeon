@@ -61,8 +61,8 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
   the SDKs are built on.
 - `crates/pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
 - `crates/pigeon-core/proto/`: the protobuf wire schema.
-- `proto/relay/`: the golden relay frames the relay, the client, and the app test against.
-- `proto/content/`: the golden chat content the app and the client test against.
+- `proto/relay/`: the golden relay frames the relay and the client test against.
+- `proto/content/`: the golden chat content the client tests against.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
 

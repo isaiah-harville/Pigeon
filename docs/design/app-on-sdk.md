@@ -100,7 +100,7 @@ import keeps relays that only hold attachments.
 ## Splitting A1
 
 Only one step changes which engine runs. Each PR leaves the app shippable.
-Steps 1 to 7 are done.
+All eight steps are done.
 
 1. `fix(client)`: flush group receipts on a timer and report delivery counts, refresh
    invites, and skip former members in read receipts.
@@ -125,10 +125,17 @@ Steps 1 to 7 are done.
     open. Clean Slate and the phone move switch in the same PR, because both read
     the old checkpoint. It deletes most of `Core/Transport`, the core and delivery
     parts of `Core/Session`, `LockedInbox`, and the Swift drainer and spool.
-    Done in app 2.6.0, except that step 8 deletes the unused transports. An
+    Done in app 2.6.0. An
     envelope already in the app's spool moves to the SDK's after the import.
-8. `refactor`: delete `FfiClient`, the `PigeonFFI` facade, and `CoreCheckpointStore`,
-   keeping what the importer reads for as many releases as people may skip.
+8. `refactor`: delete the transports, and what only they used in `PigeonFFI` and
+   `pigeon-ffi`. Done in app 2.6.1. What an update from before 2.6.0 needs stays, for
+   as many releases as people may skip: `CoreCheckpointStore`, `EngineHandover`,
+   `FfiClient` with `execute` and `snapshot`, the group events in `PigeonFFI`,
+   `EarlierSpool`, `DroppedRelays`, and `PushRegistrations`. Once the import is
+   final, the app deletes the old spool and any temporary file from a save that was
+   killed, because that file is a sealed copy of the old core's keys. The old
+   checkpoint file stays. It holds only a marker, which makes an older app refuse to
+   start over.
 
 The SDK keeps chats apart since `pigeon-client` 0.14.0, so a send takes 13 to 18 ms
 with 50 chats or 200. An import reads the app's checkpoint in one piece and takes

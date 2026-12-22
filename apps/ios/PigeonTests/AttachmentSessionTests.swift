@@ -54,7 +54,6 @@ extension SessionEngineTests {
       fixture.manager.conversationStore.message(id: message.id, for: contact.id))
     XCTAssertEqual(failed.delivery, .failed)
     XCTAssertEqual(failed.attachments.first?.state, .uploadFailed)
-    XCTAssertTrue(failed.attachments.first?.needsRetry == true)
   }
 
   func testDeletingAChatDeletesItsMedia() async throws {

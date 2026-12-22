@@ -2,7 +2,19 @@
 # Lints the format of every tracked Swift file. CI sets SWIFT_FORMAT to the
 # formatter in its pinned Swift image. Elsewhere this uses Xcode's, or the one
 # on PATH, and refuses a version that could disagree with CI's.
+#
+# Usage: scripts/check-swift-format.sh [--fix]
+#   --fix  format the files instead, as the pre-commit hook does
 set -eu
+
+case "${1:-}" in
+  "") mode="lint --parallel --strict" ;;
+  --fix) mode="format --parallel --in-place" ;;
+  *)
+    echo "usage: scripts/check-swift-format.sh [--fix]" >&2
+    exit 2
+    ;;
+esac
 
 cd "$(dirname "$0")/.."
 
@@ -23,8 +35,8 @@ if [ -z "${SWIFT_FORMAT:-}" ]; then
   esac
 fi
 
-# shellcheck disable=SC2086 # SWIFT_FORMAT may hold a command with arguments.
-git ls-files -z '*.swift' | xargs -0 $SWIFT_FORMAT lint --parallel --strict || {
-  echo "error: fix the format of the files above. \`git ls-files -z '*.swift' | xargs -0 xcrun swift-format format --in-place\` fixes most of it." >&2
+# shellcheck disable=SC2086 # Both variables hold several words.
+git ls-files -z '*.swift' | xargs -0 $SWIFT_FORMAT $mode || {
+  echo "error: fix the format of the files above. \`scripts/check-swift-format.sh --fix\` fixes most of it." >&2
   exit 1
 }

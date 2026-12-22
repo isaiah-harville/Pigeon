@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import PigeonFFI
 
 /// The preview a composer will send with its draft. It follows the first
 /// previewable link in the draft, fetches once the typing pauses, and stays

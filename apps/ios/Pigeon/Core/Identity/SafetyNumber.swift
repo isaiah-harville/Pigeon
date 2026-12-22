@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 /// A 60-digit value (12 groups of 5) that two users compare in person to
 /// confirm no man-in-the-middle sits between them. `pigeon-core` derives it

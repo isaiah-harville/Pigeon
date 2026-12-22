@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon

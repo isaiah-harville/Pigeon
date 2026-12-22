@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 /// A web link, email address, or phone number found in a message's text.
 struct MessageLink: Equatable, Identifiable {

@@ -29,14 +29,4 @@ public struct PigeonLinkPreview: Equatable, Sendable, Codable {
       description: proto.description_p,
       imageAttachmentIndex: proto.hasImageAttachmentIndex ? proto.imageAttachmentIndex : nil)
   }
-
-  var proto: Pigeon_Wire_V1_LinkPreview {
-    var preview = Pigeon_Wire_V1_LinkPreview()
-    preview.url = url
-    preview.title = title
-    preview.siteName = siteName
-    preview.description_p = description
-    if let imageAttachmentIndex { preview.imageAttachmentIndex = imageAttachmentIndex }
-    return preview
-  }
 }

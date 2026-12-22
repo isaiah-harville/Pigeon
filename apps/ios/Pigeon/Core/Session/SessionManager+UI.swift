@@ -46,7 +46,7 @@ extension SessionManager {
           try identity.replaceIdentity(with: identitySeed)
         },
         rotateVault: replaceVault)
-      RelaySettings.droppedRelays = DroppedRelays()
+      RelaySettings.forgetDroppedRelays()
       isPersistenceHealthy = false
     } catch CleanSlateError.wipeFailed {
       // A multi-file deletion can fail after removing only part of the store.

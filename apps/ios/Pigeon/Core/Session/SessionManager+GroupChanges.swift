@@ -17,7 +17,7 @@ extension SessionManager {
     guard Self.isValidGroupName(name) else { throw GroupCreationError.invalidName }
     guard memberIDs.count < Self.maximumGroupMembers, !memberIDs.contains(myID)
     else { throw GroupCreationError.invalidRoster }
-    guard GroupRelayEndpoint.url(for: relayURL, path: "/group/ws") != nil
+    guard RelayURL.isGroupRelay(relayURL)
     else { throw GroupCreationError.invalidRelay }
     let reachable = memberIDs.filter { memberID in
       contacts.contains { $0.id == memberID && $0.requestState == .none && $0.hasOpenChat }

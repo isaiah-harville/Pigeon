@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 extension MessageLinkPreview {
   /// The preview with its sender-chosen text folded to one line and cut to

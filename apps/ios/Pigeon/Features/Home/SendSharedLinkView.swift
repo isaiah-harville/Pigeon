@@ -1,4 +1,3 @@
-import PigeonFFI
 import SwiftUI
 
 /// Picks the chat for a link or text shared from another app. Picking only
