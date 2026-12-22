@@ -49,11 +49,11 @@ fi
 step cargo deny check advisories bans licenses sources
 
 if [[ "$all" == true ]]; then
-  step bash pigeon-ffi/build-xcframework.sh
-  step swift test --package-path Pigeon/PigeonFFI
-  step bash pigeon-ffi/build-xcframework.sh --sdk
-  step swift test --package-path Pigeon/PigeonClientSDK
-  step xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon \
+  step bash crates/pigeon-ffi/build-xcframework.sh
+  step swift test --package-path apps/ios/PigeonFFI
+  step bash crates/pigeon-ffi/build-xcframework.sh --sdk
+  step swift test --package-path sdks/swift
+  step xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
   if ! command -v uv >/dev/null 2>&1; then
     echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2

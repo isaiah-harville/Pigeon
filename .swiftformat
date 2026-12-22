@@ -21,4 +21,4 @@
 # disabled in .swiftlint.yml — SwiftFormat owns this choice.
 --patternlet inline
 
---exclude Pigeon/Pigeon.xcodeproj,PigeonCrypto/.build,PigeonCrypto/.swiftpm,PigeonMesh/.build,PigeonMesh/.swiftpm
+--exclude apps/ios/Pigeon.xcodeproj,PigeonCrypto/.build,PigeonCrypto/.swiftpm,PigeonMesh/.build,PigeonMesh/.swiftpm

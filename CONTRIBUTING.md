@@ -13,7 +13,7 @@ Read these first:
 - [docs/ROADMAP.md](docs/ROADMAP.md)
 
 For work in one package, also read its README. `pigeon-relay` also has a
-[CONTRIBUTING.md](pigeon-relay/CONTRIBUTING.md).
+[CONTRIBUTING.md](crates/pigeon-relay/CONTRIBUTING.md).
 
 ## Local checks
 
@@ -40,8 +40,8 @@ a classical asymmetric crate. Install cargo-deny with
 `cargo install --locked cargo-deny`.
 
 On macOS, `--all` also rebuilds both XCFrameworks, the app's and the messaging
-SDK's. It runs the Swift tests of `Pigeon/PigeonFFI` and
-`Pigeon/PigeonClientSDK`, and it builds the app for a generic iOS device.
+SDK's. It runs the Swift tests of `apps/ios/PigeonFFI` and
+`sdks/swift`, and it builds the app for a generic iOS device.
 
 ## End-to-end suite
 
@@ -143,11 +143,12 @@ claim.
 A contribution takes the license of the path it changes, as
 [LICENSING.md](LICENSING.md) lists:
 
-- A patch to `pigeon-core/`, `pigeon-mesh/`, `pigeon-ffi/`, `pigeon-client/`,
-  `proto/`, `formal/`, or `Pigeon/PigeonClientSDK/` is MPL-2.0.
-- A patch to `pigeon-relay/`, `pigeon-cli/`, or `pigeon-e2e/` is
+- A patch to `crates/pigeon-core/`, `crates/pigeon-mesh/`,
+  `crates/pigeon-ffi/`, `crates/pigeon-client/`, `proto/`, `formal/`, or
+  `sdks/` is MPL-2.0.
+- A patch to `crates/pigeon-relay/`, `crates/pigeon-cli/`, or `crates/pigeon-e2e/` is
   AGPL-3.0-only.
-- A patch to the rest of `Pigeon/` falls under the Pigeon Source Available
+- A patch to `apps/ios/` falls under the Pigeon Source Available
   License.
 
 When you open a pull request, you confirm that you have the right to license

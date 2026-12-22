@@ -4,13 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "pigeon-core/**"
-      - "pigeon-ffi/**"
-      - "pigeon-mesh/**"
-      - "pigeon-relay/**"
-      - "pigeon-cli/**"
-      - "pigeon-client/**"
-      - "pigeon-e2e/**"
+      - "crates/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -22,13 +16,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "pigeon-core/**"
-      - "pigeon-ffi/**"
-      - "pigeon-mesh/**"
-      - "pigeon-relay/**"
-      - "pigeon-cli/**"
-      - "pigeon-client/**"
-      - "pigeon-e2e/**"
+      - "crates/**"
       - "proto/**"
       - "Cargo.toml"
       - "Cargo.lock"

@@ -4,7 +4,8 @@
 **/.build
 target
 **/target
-Pigeon
+apps
+sdks
 site
 docs
 **/.DS_Store

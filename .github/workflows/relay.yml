@@ -3,10 +3,10 @@ name: pigeon-relay
 on:
   push:
     branches: [main]
-    paths: ["pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
+    paths: ["crates/pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
   pull_request:
     branches: [main]
-    paths: ["pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
+    paths: ["crates/pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
 
       - name: Resolve image version
         id: version
-        run: bash .github/scripts/image-version.sh pigeon-relay pigeon-relay/Cargo.toml "${{ env.IMAGE }}" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/image-version.sh pigeon-relay crates/pigeon-relay/Cargo.toml "${{ env.IMAGE }}" >> "$GITHUB_OUTPUT"
 
       - name: Image metadata
         id: meta
@@ -80,7 +80,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: pigeon-relay/Dockerfile
+          file: crates/pigeon-relay/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -116,7 +116,7 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: pigeon-relay/Dockerfile
+          file: crates/pigeon-relay/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha

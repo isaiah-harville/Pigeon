@@ -16,7 +16,7 @@ for crate in pigeon-core pigeon-mesh pigeon-relay; do
   doc_target="${TMPDIR:-/tmp}/$crate-docs"
   rm -rf "$doc_target" "$PUBLIC_DIR/api/$crate"
   cargo doc \
-    --manifest-path "$crate/Cargo.toml" \
+    --manifest-path "crates/$crate/Cargo.toml" \
     --no-deps \
     --document-private-items \
     --target-dir "$doc_target"

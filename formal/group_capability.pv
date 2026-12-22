@@ -7,14 +7,14 @@
    as a replaced capability: it still answers the challenge, and the relay then
    lets it read the coordinator log and nothing else.
 
-   Code: pigeon-relay/src/group/connection/authentication.rs `challenge` and
-   `answer`; pigeon-relay/src/group/protocol.rs `challenge_transcript` and
-   `verify_challenge`; pigeon-relay/src/group/store/delivery.rs
+   Code: crates/pigeon-relay/src/group/connection/authentication.rs `challenge` and
+   `answer`; crates/pigeon-relay/src/group/protocol.rs `challenge_transcript` and
+   `verify_challenge`; crates/pigeon-relay/src/group/store/delivery.rs
    `resolve_capability`, `activate`, `can_read`, `can_append`, and
-   `replace_capabilities`; pigeon-relay/src/group/store/replaced.rs `retire`,
+   `replace_capabilities`; crates/pigeon-relay/src/group/store/replaced.rs `retire`,
    `is_replaced`, and `can_read_coordinator`; the gates in
-   pigeon-relay/src/group/connection/session.rs and `welcome_drop.rs`
-   `deposit`. The client transcript is pigeon-core/src/group/relay.rs
+   crates/pigeon-relay/src/group/connection/session.rs and `welcome_drop.rs`
+   `deposit`. The client transcript is crates/pigeon-core/src/group/relay.rs
    `challenge_transcript`.
 
    The attacker controls the network and holds the key of a member the

@@ -11,19 +11,19 @@
    readers. The app keeps received media sealed under the vault key in
    segments bound by "pigeon/media-segment/v1" || id || index || count || size.
 
-   Code: pigeon-core/src/attachment/chunk.rs (`AttachmentSealer::new`,
+   Code: crates/pigeon-core/src/attachment/chunk.rs (`AttachmentSealer::new`,
    `seal`, `AttachmentOpener::open`, `nonce`, `associated_data`),
-   pigeon-core/src/attachment/mod.rs (`blob_locator`, `blob_put_transcript`),
-   pigeon-core/src/client/transaction/relay_signing.rs
-   (`sign_group_blob_put`), pigeon-client/src/attachment/transfer.rs
-   (`upload`, `fetch`), pigeon-relay/src/blob/mod.rs (`Blob::verify`),
-   pigeon-relay/src/blob/connection.rs (`store`, `authorize`, `get`),
-   pigeon-relay/src/group/protocol.rs (`verify_blob_put`),
-   pigeon-relay/src/group/store/delivery.rs (`resolve_capability`,
-   `can_append`), Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift
-   (`fetchAttachment`), Pigeon/Pigeon/Core/Media/MessageAttachment.swift
-   (`id(of:)`), Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift
-   (`download`), and Pigeon/Pigeon/Core/Storage/MediaStore.swift (`save`,
+   crates/pigeon-core/src/attachment/mod.rs (`blob_locator`, `blob_put_transcript`),
+   crates/pigeon-core/src/client/transaction/relay_signing.rs
+   (`sign_group_blob_put`), crates/pigeon-client/src/attachment/transfer.rs
+   (`upload`, `fetch`), crates/pigeon-relay/src/blob/mod.rs (`Blob::verify`),
+   crates/pigeon-relay/src/blob/connection.rs (`store`, `authorize`, `get`),
+   crates/pigeon-relay/src/group/protocol.rs (`verify_blob_put`),
+   crates/pigeon-relay/src/group/store/delivery.rs (`resolve_capability`,
+   `can_append`), apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift
+   (`fetchAttachment`), apps/ios/Pigeon/Core/Media/MessageAttachment.swift
+   (`id(of:)`), apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift
+   (`download`), and apps/ios/Pigeon/Core/Storage/MediaStore.swift (`save`,
    `segment`, `header`, `readSegment`, `associatedData`).
 
    The attacker is the network and every relay a reader fetches from. In some
@@ -115,7 +115,7 @@ letfun open_chunk(k: key, index: nat, expected: bitstring, blob: bitstring) =
   if blob_locator(blob) = expected then
   gcm_open(k, index, chunk_aad(index, 2), blob).
 
-(* pigeon-relay/src/blob/mod.rs Blob::verify. *)
+(* crates/pigeon-relay/src/blob/mod.rs Blob::verify. *)
 letfun blob_matches(locator: bitstring, blob: bitstring) =
   blob_locator(blob) = locator.
 

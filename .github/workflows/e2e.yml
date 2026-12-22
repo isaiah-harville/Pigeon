@@ -10,7 +10,7 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "pigeon-e2e/**"
+      - "crates/pigeon-e2e/**"
       - "scripts/e2e.sh"
       - "scripts/live-relay/tls_proxy.py"
       - ".github/workflows/e2e.yml"

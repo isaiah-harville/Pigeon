@@ -345,7 +345,7 @@ authenticates the chat. Group leaves use the same binding. See
 ### 5.4 Wire format
 
 All cards, envelopes, and payloads use the shared `pigeon.wire.v1` Protocol
-Buffer schemas under `pigeon-core/proto/pigeon/wire/v1/`. The Rust core and the Swift app
+Buffer schemas under `crates/pigeon-core/proto/pigeon/wire/v1/`. The Rust core and the Swift app
 encode them identically. A 1:1 chat crosses the wire as
 `pigeon.wire.v1.PairwiseEnvelope`, which carries one of the following:
 
@@ -373,7 +373,7 @@ message of 3,572 B, and a later message of 3,450 B.
 - **License.** The reusable messaging-core and relay packages should stay
   open and copyleft, so nobody can take them closed.
   - `pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, `pigeon-client`, the protobuf
-    schema under `pigeon-core/proto/`, and the `formal/` models are MPL-2.0. Closed apps
+    schema under `crates/pigeon-core/proto/`, and the `formal/` models are MPL-2.0. Closed apps
     can embed them, and changes to Pigeon's own files stay open.
   - `pigeon-relay`, `pigeon-cli`, and the test-only `pigeon-e2e` are
     AGPL-3.0-only. Anyone who offers a modified relay over a network must

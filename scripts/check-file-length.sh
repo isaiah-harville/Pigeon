@@ -16,7 +16,7 @@ for file in $(git ls-files -- \
   '*.ts' '*.tsx' '*.js' '*.mjs' '*.svelte' '*.css' '*.py' '*.go' '*.sh' \
   '*.rs' '*.swift' '*.proto' '*.yml' \
   ':!:*.d.ts' ':!:*.gen.*' ':!:*_pb.go' ':!:*.pb.go' ':!:**/generated/**' \
-  ':!:Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/**'); do
+  ':!:apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/**'); do
   if [ -f "$ignore" ] && grep -qxF "$file" "$ignore"; then continue; fi
   lines=$(wc -l <"$file" | tr -d " ")
   if [ "$lines" -gt "$max" ]; then

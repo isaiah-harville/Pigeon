@@ -1,12 +1,12 @@
 [workspace]
 members = [
-  "pigeon-core",
-  "pigeon-ffi",
-  "pigeon-mesh",
-  "pigeon-relay",
-  "pigeon-cli",
-  "pigeon-client",
-  "pigeon-e2e",
+  "crates/pigeon-core",
+  "crates/pigeon-ffi",
+  "crates/pigeon-mesh",
+  "crates/pigeon-relay",
+  "crates/pigeon-cli",
+  "crates/pigeon-client",
+  "crates/pigeon-e2e",
 ]
 resolver = "2"
 

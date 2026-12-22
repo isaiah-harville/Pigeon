@@ -25,16 +25,16 @@ rustc-ice-*.txt
 
 # Swift
 
-## Rust FFI build artifacts produced by pigeon-ffi/build-xcframework.sh:
+## Rust FFI build artifacts produced by crates/pigeon-ffi/build-xcframework.sh:
 ## the compiled XCFramework and generated Swift bindings. These are
-## regenerated from pigeon-ffi/src/lib.rs and pigeon-core/proto/ rather than
+## regenerated from crates/pigeon-ffi/src/lib.rs and crates/pigeon-core/proto/ rather than
 ## version-controlled — run that script (CI does too) before building the app or
-## the PigeonFFI package. Hand-written Swift in Pigeon/PigeonFFI/Sources/PigeonFFI/
+## the PigeonFFI package. Hand-written Swift in apps/ios/PigeonFFI/Sources/PigeonFFI/
 ## IS tracked.
-Pigeon/PigeonFFI/PigeonFFIBindings.xcframework/
-Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/
-Pigeon/PigeonClientSDK/PigeonClientSDKBindings.xcframework/
-Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/Generated/
+apps/ios/PigeonFFI/PigeonFFIBindings.xcframework/
+apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/
+sdks/swift/PigeonClientSDKBindings.xcframework/
+sdks/swift/Sources/PigeonClientSDK/Generated/
 
 ## User settings
 xcuserdata/

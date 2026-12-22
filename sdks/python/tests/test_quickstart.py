@@ -3,7 +3,7 @@
 
 """The Python quickstart, run against a real relay. `scripts/e2e.sh --python`
 sets PIGEON_SDK_RELAY_URL and PIGEON_SDK_RELAY_CA; without them the test is
-skipped. The embedding guide (pigeon-client/docs/python.md) shows the marked
+skipped. The embedding guide (crates/pigeon-client/docs/python.md) shows the marked
 sections of this file."""
 
 import asyncio

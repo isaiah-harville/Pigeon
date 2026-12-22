@@ -7,14 +7,14 @@ edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "public"
 watch = [
-  "Pigeon/docs",
-  "pigeon-client/docs",
-  "pigeon-client/examples",
-  "Pigeon/PigeonClientSDK/Tests",
+  "apps/ios/docs",
+  "crates/pigeon-client/docs",
+  "crates/pigeon-client/examples",
+  "sdks/swift/Tests",
   "sdks/python/tests",
-  "pigeon-core/docs",
-  "pigeon-mesh/docs",
-  "pigeon-relay/docs",
+  "crates/pigeon-core/docs",
+  "crates/pigeon-mesh/docs",
+  "crates/pigeon-relay/docs",
 ]
 
 nav = [

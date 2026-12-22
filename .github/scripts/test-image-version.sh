@@ -6,7 +6,7 @@ fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 
 mkdir -p "$fixture/.github/scripts" "$fixture/pigeon-relay/src" "$fixture/bin"
-cp "$repo_root/.github/scripts/"{image-version,check-version-bumps}.sh "$fixture/.github/scripts/"
+cp "$repo_root/.github/scripts/"{image-version.sh,check-version-bumps.sh,repository-layout.sed} "$fixture/.github/scripts/"
 
 cat > "$fixture/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
@@ -32,7 +32,7 @@ commit() {
 
 resolve() {
   bash "$fixture/.github/scripts/image-version.sh" \
-    pigeon-relay pigeon-relay/Cargo.toml registry.invalid/relay 2>&1
+    pigeon-relay "$relay/Cargo.toml" registry.invalid/relay 2>&1
 }
 
 expect_output() {
@@ -50,9 +50,10 @@ expect_failure() {
   grep -qF "$expected" <<< "$output" || { echo "error: $name printed: $output" >&2; exit 1; }
 }
 
+relay=pigeon-relay
 git -C "$fixture" init -q
-printf '[package]\nversion = "0.2.0"\n' > "$fixture/pigeon-relay/Cargo.toml"
-printf 'first\n' > "$fixture/pigeon-relay/src/main.rs"
+printf '[package]\nversion = "0.2.0"\n' > "$fixture/$relay/Cargo.toml"
+printf 'first\n' > "$fixture/$relay/src/main.rs"
 commit "first pull request bumps to 0.2.0"
 first="$(git -C "$fixture" rev-parse HEAD)"
 
@@ -63,9 +64,15 @@ printf 'notes\n' > "$fixture/README.md"
 commit "docs only"
 PUBLISHED_REVISION="$first" expect_output "a docs-only change" "publish_version=false"
 
-printf 'second\n' > "$fixture/pigeon-relay/src/main.rs"
+mkdir "$fixture/crates"
+git -C "$fixture" mv pigeon-relay crates/
+relay=crates/pigeon-relay
+commit "move the relay"
+PUBLISHED_REVISION="$first" expect_output "a relay that only moved" "publish_version=false"
+
+printf 'second\n' > "$fixture/$relay/src/main.rs"
 commit "second pull request also bumps to 0.2.0"
 PUBLISHED_REVISION="$first" expect_failure "a second change under a published version" \
-  "Bump the version in pigeon-relay/Cargo.toml"
+  "Bump the version in crates/pigeon-relay/Cargo.toml"
 
 REGISTRY_ERROR="403 Forbidden" expect_failure "a registry error" "could not look up"

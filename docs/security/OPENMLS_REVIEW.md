@@ -40,7 +40,7 @@ bans them as direct dependencies of any workspace crate.
 test-only `openmls_basic_credential` as parents.
 
 Pigeon stores OpenMLS's values through its own compact codec,
-`pigeon-core/src/storage/openmls_codec.rs`
+`crates/pigeon-core/src/storage/openmls_codec.rs`
 ([ADR 0003](../adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md)).
 
 OpenMLS and its RustCrypto provider need Rust 1.91.0. `rust-toolchain.toml`

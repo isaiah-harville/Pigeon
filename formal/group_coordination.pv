@@ -8,36 +8,36 @@
    the permanent controller, signed by one controller in the set. For a
    coordination id the relay has never seen, it first answers with a nonce,
    and the admin returns the same registration with a proof of work over the
-   nonce and the registration's hash. Code: pigeon-relay/src/group/protocol.rs
+   nonce and the registration's hash. Code: crates/pigeon-relay/src/group/protocol.rs
    `verify_registration`, `registration_transcript`, and
    `verify_admission_solution`; the `Register` arm of
-   pigeon-relay/src/group/connection/session.rs; and
-   pigeon-relay/src/group/store/registration.rs `register_at`. The client side
-   is pigeon-core/src/group/relay.rs `GroupRelayRegistration::create` and
-   pigeon-client/src/group_relay/admission.rs `solve`.
+   crates/pigeon-relay/src/group/connection/session.rs; and
+   crates/pigeon-relay/src/group/store/registration.rs `register_at`. The client side
+   is crates/pigeon-core/src/group/relay.rs `GroupRelayRegistration::create` and
+   crates/pigeon-client/src/group_relay/admission.rs `solve`.
 
    Coordinator receipts. The relay's coordinator orders each group's MLS
    commits and signs a receipt over the coordination id, sequence, prior
    receipt hash, claimed base epoch, and SHA-256 of the candidate. The group
    policy binds the coordinator's key. A member accepts a receipt only if it
-   extends the member's own chain. Code: pigeon-core/src/group/coordinator.rs
+   extends the member's own chain. Code: crates/pigeon-core/src/group/coordinator.rs
    `CoordinatorReceipt::verify`, `CoordinatorChain::accept`, and
    `coordinator_receipt_transcript`, called from
-   pigeon-core/src/client/transaction/group_policy/coordinator.rs
+   crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs
    `stage_apply_group_coordinator`. The relay side is
-   pigeon-relay/src/coordinator/store.rs `submit`.
+   crates/pigeon-relay/src/coordinator/store.rs `submit`.
 
    Recovery. When the coordinator is down, an admin proposes a replacement
    coordinator. The proposal names the group, epoch, policy, roster, receipt
    head, and replacement. A strict majority of the non-owner admins must
    endorse it with the recovery keys the policy binds to them; each binding
-   is signed by the admin's root key. Code: pigeon-core/src/group/recovery.rs
+   is signed by the admin's root key. Code: crates/pigeon-core/src/group/recovery.rs
    `RecoveryProposal::verify_context`, `RecoveryEndorsement::sign` and
    `verify`, and `RecoveryCertificate::new` and `verify`;
-   pigeon-core/src/client/transaction/group_recovery.rs
+   crates/pigeon-core/src/client/transaction/group_recovery.rs
    `stage_apply_group_recovery_proposal`; and
-   pigeon-core/src/identity/group/material.rs `GroupMemberKeys::verify`, which
-   pigeon-core/src/group/policy/transitions.rs `validate_invariants` runs on
+   crates/pigeon-core/src/identity/group/material.rs `GroupMemberKeys::verify`, which
+   crates/pigeon-core/src/group/policy/transitions.rs `validate_invariants` runs on
    every roster entry.
 
    The attacker controls the network, holds a plain member's capability key,

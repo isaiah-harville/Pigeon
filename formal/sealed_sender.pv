@@ -8,11 +8,11 @@
    accepts the message inside only if it names that chat. The peer's support
    rides inside MLS as PairwisePayload.accepts_sealed.
 
-   Code: pigeon-core/src/pairwise/seal.rs (`seal_key`, `seal`, `open`,
-   `associated_data`), pigeon-core/src/client/transaction/pairwise/outbound.rs
-   (`encrypted_item`), pigeon-core/src/client/transaction/pairwise/inbound.rs
+   Code: crates/pigeon-core/src/pairwise/seal.rs (`seal_key`, `seal`, `open`,
+   `associated_data`), crates/pigeon-core/src/client/transaction/pairwise/outbound.rs
+   (`encrypted_item`), crates/pigeon-core/src/client/transaction/pairwise/inbound.rs
    (`stage_receive_sealed`, `stage_receive_message`, `reset_seal`), and
-   pigeon-mesh/src/envelope.rs (`SessionEnvelope::anonymous`).
+   crates/pigeon-mesh/src/envelope.rs (`SessionEnvelope::anonymous`).
 
    The attacker is the network and every relay. It also holds a chat with
    each honest user, so it holds that chat's seal key and can seal messages
