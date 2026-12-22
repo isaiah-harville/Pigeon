@@ -156,27 +156,27 @@ impl Store {
 
     /// Stores the envelope, or refuses it when there is no room. Mail already
     /// accepted is never dropped to make some: its sender has let go of it.
-    pub fn deposit(&mut self, record: &MailboxEnvelopeRecord, config: &Config) -> Deposit {
-        if !self.demands(record, config).iter().all(Demand::fits) {
+    pub fn deposit(&mut self, record: MailboxEnvelopeRecord, config: &Config) -> Deposit {
+        if !self.demands(&record, config).iter().all(Demand::fits) {
             return Deposit::AtCapacity;
         }
-        self.insert(record);
         // Durable before the caller replies `published`; a failed write stops
         // the relay rather than acknowledge a deposit a restart would lose.
-        if let Err(error) = self.journal.deposit(record) {
+        if let Err(error) = self.journal.deposit(&record) {
             fail_stop(error);
         }
+        self.insert(record);
         Deposit::Stored
     }
 
-    fn insert(&mut self, record: &MailboxEnvelopeRecord) {
+    fn insert(&mut self, record: MailboxEnvelopeRecord) {
         self.last_seq += 1;
         self.total_bytes += record.ciphertext.len();
-        let entry = self.mailboxes.entry(record.mailbox.clone()).or_default();
+        let entry = self.mailboxes.entry(record.mailbox).or_default();
         self.holding_mail += usize::from(entry.queue.is_empty());
         entry.push(StoredEnvelope {
-            id: record.id.clone(),
-            ciphertext: record.ciphertext.clone(),
+            id: record.id,
+            ciphertext: record.ciphertext,
             ts: record.timestamp,
             seq: self.last_seq,
         });
@@ -192,7 +192,7 @@ impl Store {
             last_seq: 0,
             journal,
         };
-        for record in &records {
+        for record in records {
             store.insert(record);
         }
         store

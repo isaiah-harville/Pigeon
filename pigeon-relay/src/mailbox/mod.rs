@@ -90,29 +90,26 @@ impl Service {
             return ServerMsg::Published { id, request_id };
         }
         let record = MailboxEnvelopeRecord {
-            mailbox: recipient,
-            id,
+            mailbox: recipient.clone(),
+            id: id.clone(),
             ciphertext,
             timestamp: now(),
         };
         if !source.admit(&store.demands(&record, &self.config))
-            || store.deposit(&record, &self.config) == Deposit::AtCapacity
+            || store.deposit(record, &self.config) == Deposit::AtCapacity
         {
             return error("relay at capacity", request_id);
         }
-        subscriber::notify(store.subscribers_mut(&record.mailbox));
+        subscriber::notify(store.subscribers_mut(&recipient));
         drop(store);
 
         if delivery.is_none() {
-            let (service, mailbox) = (self.clone(), record.mailbox.clone());
-            push::notify_deposit(push_registry.clone(), record.mailbox, move || {
+            let (service, mailbox) = (self.clone(), recipient.clone());
+            push::notify_deposit(push_registry.clone(), recipient, move || {
                 service.has_mail(&mailbox)
             });
         }
-        ServerMsg::Published {
-            id: record.id,
-            request_id,
-        }
+        ServerMsg::Published { id, request_id }
     }
 
     pub fn subscribe(&self, mailbox: &str, conn_id: u64, outbox: Outbox, signals: bool) -> NewMail {
