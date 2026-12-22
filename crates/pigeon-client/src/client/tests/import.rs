@@ -279,6 +279,7 @@ fn an_import_registers_and_blocks_whoever_the_core_missed_and_carries_relays() {
         url: "wss://old.example/ws".into(),
         dropped_at_ms: now,
         awaiting: vec![],
+        push_token: None,
     }];
     state.announce_relays = true;
 

@@ -1119,6 +1119,12 @@ authenticated connection, even after a relaunch. A Clean Slate can't do this
 for the old mailbox, because its key is gone. A relay that was offline then
 keeps the old token until APNs reports it invalid or it expires.
 
+The two clients differ for a relay the user drops. The app does not ask it to
+forget the token, so it keeps the token until APNs reports it invalid or it
+expires. `pigeon-client` leaves the token there while it still reads the relay,
+and takes it back before it stops. A relay that cannot be reached by then keeps
+the token as above.
+
 The cost is metadata, not confidentiality. Push centralizes the wake signal.
 
 - The official gateway learns `device token ↔ "this mailbox has mail at time

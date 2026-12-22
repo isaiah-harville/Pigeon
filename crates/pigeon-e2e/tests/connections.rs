@@ -15,7 +15,7 @@ use pigeon_client::relay::{probe, GroupRelayState, RelayState};
 use pigeon_client::vault::Secret;
 use pigeon_e2e::group;
 use pigeon_e2e::scenario::{is_message, pair, wait_until_delivered};
-use pigeon_e2e::{FakeApns, World, DEADLINE};
+use pigeon_e2e::{FakeApns, Peer, World, DEADLINE};
 
 const TOKEN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 
@@ -96,6 +96,60 @@ fn a_push_token_taken_back_offline_stops_pushes_after_a_relaunch() {
             .pending_deposits()
             .is_ok_and(|deposits| deposits.is_empty())
     });
+    assert!(!apns.wait_for_push(Duration::from_secs(3)));
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_relay_the_user_moved_away_from_pushes_until_it_is_drained_and_never_after() {
+    let apns = FakeApns::start();
+    let world = World::start_with_push(&apns);
+    let new = world.another_relay("bobs-new-relay");
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer("Bob");
+    bob.set_push_token(Some(TOKEN));
+    pair(&mut alice, &mut bob);
+    let old_card = bob.card();
+    let write_to_old_relay = |name: &str| {
+        let mut stranger = world.peer(name);
+        stranger.add(&old_card, false);
+        stranger.go_online();
+        stranger.send("Bob", "to your old relay");
+        stranger.wait_until("the old relay stored it", |client| {
+            client
+                .pending_deposits()
+                .is_ok_and(|deposits| deposits.is_empty())
+        });
+    };
+    let quiet_since_offline = |bob: &mut Peer| {
+        bob.go_offline();
+        // The relay pushes a mailbox at most once a second.
+        std::thread::sleep(Duration::from_millis(1_100));
+        apns.clear();
+    };
+
+    alice.go_offline();
+    bob.go_offline();
+    bob.set_relays(&[new.url()]);
+    bob.go_online();
+    eventually("Bob reads both relays", || {
+        bob.hub().online_relays().len() == 2
+    });
+    quiet_since_offline(&mut bob);
+    write_to_old_relay("Carol");
+    assert!(apns.wait_for_push(DEADLINE), "no push while it is drained");
+
+    alice.go_online();
+    bob.go_online();
+    alice.expect("Bob's move", |b| {
+        matches!(b, EventBody::ContactRelaysChanged { .. })
+    });
+    bob.expect_status("Bob to stop reading the old relay", |status| {
+        status.starts_with("stopped reading")
+    });
+    assert!(!bob.client().is_reading(&world.relay_url()));
+    quiet_since_offline(&mut bob);
+    write_to_old_relay("Dave");
     assert!(!apns.wait_for_push(Duration::from_secs(3)));
 }
 

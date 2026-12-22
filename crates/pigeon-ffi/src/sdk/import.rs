@@ -125,6 +125,7 @@ impl From<AppState> for import::ImportedState {
                     url: relay.url,
                     dropped_at_ms: relay.dropped_at_ms,
                     awaiting: relay.awaiting,
+                    push_token: None,
                 })
                 .collect(),
             former_relays: state

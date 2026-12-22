@@ -11,6 +11,7 @@ use futures_util::StreamExt;
 use tokio::time::{interval, sleep_until};
 
 use super::connections::RelayState;
+use super::push::Mail;
 use super::wire::{ClientFrame, ServerFrame, PUSH_UNREGISTERED};
 use super::{
     back_off, connect, heartbeat, host, next_frame, next_reply, ping, received, send, unexpected,
@@ -110,35 +111,50 @@ impl Hub {
         quiet.reset();
         let mut resubscribe: Option<tokio::time::Instant> = None;
         loop {
-            tokio::select! {
-                _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,
+            let mail = tokio::select! {
+                _ = heartbeat.tick() => {
+                    ping(&mut socket, last_seen).await?;
+                    None
+                }
                 _ = sleep_until(resubscribe.unwrap_or_else(tokio::time::Instant::now)),
                     if resubscribe.is_some() => return Ok(Ended::Unapplied),
                 _ = quiet.tick(), if resubscribe.is_none() => {
-                    let mut client = self.client.lock().unwrap();
-                    if client.is_draining(url)
-                        && client.relay_drained(url).map_err(|e| e.to_string())?
-                    {
+                    if !self.client.lock().unwrap().may_leave(url) {
+                        continue;
+                    }
+                    let mail = self
+                        .take_back_push(&mut socket, url, &mut unregistering)
+                        .await?;
+                    if mail.is_none() {
+                        let mut client = self.client.lock().unwrap();
+                        client.relay_drained(url).map_err(|e| e.to_string())?;
                         return Ok(Ended::Drained);
                     }
+                    mail
                 }
                 frame = socket.next() => match received(frame, &mut last_seen)? {
                     Some(ServerFrame::Envelope { id, ciphertext }) => {
-                        let disposition = self.consume(&mut socket, &id, &ciphertext).await?;
-                        if disposition == Disposition::Retry {
-                            resubscribe
-                                .get_or_insert_with(|| tokio::time::Instant::now() + redelivery);
-                        }
-                        quiet.reset();
+                        Some(Mail { id, ciphertext })
                     }
-                    Some(ServerFrame::Signal { ciphertext }) => self.apply_signal(&ciphertext),
+                    Some(ServerFrame::Signal { ciphertext }) => {
+                        self.apply_signal(&ciphertext);
+                        None
+                    }
                     Some(ServerFrame::Ok { detail: Some(detail) })
                         if detail == PUSH_UNREGISTERED =>
                     {
                         self.push_removed(url, &mut unregistering)?;
+                        None
                     }
-                    _ => {}
+                    _ => None,
                 },
+            };
+            if let Some(Mail { id, ciphertext }) = mail {
+                let disposition = self.consume(&mut socket, &id, &ciphertext).await?;
+                if disposition == Disposition::Retry {
+                    resubscribe.get_or_insert_with(|| tokio::time::Instant::now() + redelivery);
+                }
+                quiet.reset();
             }
         }
     }
@@ -170,7 +186,7 @@ impl Hub {
 
     /// Applies a live frame. Whatever the core makes of it, there is no
     /// relay copy to keep or delete.
-    fn apply_signal(&self, ciphertext: &str) {
+    pub(super) fn apply_signal(&self, ciphertext: &str) {
         let Ok(frame) = B64.decode(ciphertext) else {
             return;
         };

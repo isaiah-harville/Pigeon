@@ -457,7 +457,10 @@ arrives. Apple sees when your app gets a push. Neither sees content.
 
 - A group message alone does not wake the app. The group relay keeps it, and
   the app reads it after `start()`.
-- The client never unregisters a token. A relay keeps it until the relay
-  restarts or APNs reports it invalid.
+- A relay the user dropped keeps the push token while the client still reads
+  it, so mail there wakes the app, and is asked to forget it at the end. If it
+  does not answer within 5 seconds, or stays unreachable for 30 days, it keeps
+  the token until APNs reports it invalid or 90 days after it was last
+  registered.
 - The extension's memory use on a device is not measured. iOS ends an
   extension that uses more than about 24 MB.

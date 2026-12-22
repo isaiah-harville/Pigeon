@@ -16,7 +16,8 @@ impl Client {
     }
 
     /// Sets the APNs token this user's advertised relays wake, or clears it.
-    /// Each of them takes the previous one back at its next subscription.
+    /// Each relay that was given the previous one forgets it at its next
+    /// subscription, also a dropped relay that is still read.
     pub fn set_push_token(&mut self, token: Option<PushToken>) -> Result<(), ClientError> {
         let token = token.map(|token| token.as_str().to_owned());
         if token == self.directory.push_token {
@@ -26,18 +27,43 @@ impl Client {
         let removals = &mut self.directory.push_removals;
         removals.retain(|removal| reading.contains(&removal.relay));
         if let Some(old) = std::mem::replace(&mut self.directory.push_token, token.clone()) {
-            for relay in &reading {
-                let removal = PushRemoval {
-                    token: old.clone(),
-                    relay: relay.clone(),
-                };
-                if !removals.contains(&removal) {
-                    removals.push(removal);
-                }
+            for relay in self.directory.relays.clone() {
+                self.owe_removal(relay, old.clone());
             }
         }
-        removals.retain(|removal| Some(&removal.token) != token.as_ref());
+        for relay in reading {
+            self.take_back_from_dropped(&relay);
+        }
+        let advertised = &self.directory.relays;
+        self.directory.push_removals.retain(|removal| {
+            Some(&removal.token) != token.as_ref() || !advertised.contains(&removal.relay)
+        });
         self.save()
+    }
+
+    /// Notes that dropped `relay` is to forget the token it was given, which
+    /// it keeps while it is drained so that mail there still wakes the device.
+    /// Returns the token, once.
+    pub(crate) fn take_back_push(&mut self, relay: &str) -> Result<Option<String>, ClientError> {
+        let token = self.take_back_from_dropped(relay);
+        if token.is_some() {
+            self.save()?;
+        }
+        Ok(token)
+    }
+
+    fn take_back_from_dropped(&mut self, relay: &str) -> Option<String> {
+        let mut dropped = self.directory.dropped.iter_mut();
+        let token = dropped.find(|d| d.url == relay)?.push_token.take()?;
+        self.owe_removal(relay.to_owned(), token.clone());
+        Some(token)
+    }
+
+    fn owe_removal(&mut self, relay: String, token: String) {
+        let removal = PushRemoval { token, relay };
+        if !self.directory.push_removals.contains(&removal) {
+            self.directory.push_removals.push(removal);
+        }
     }
 
     /// Relays that still hold a token this user took back.

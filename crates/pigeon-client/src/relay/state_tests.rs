@@ -93,3 +93,47 @@ async fn a_relay_forgets_a_token_taken_back_while_nothing_was_connected() {
     })
     .await;
 }
+
+/// Registers a token on `relay`, then drops the relay and starts to drain it.
+async fn drop_with_token(relay: &TestRelay, client: &Arc<Mutex<Client>>) -> Hub {
+    let token = PushToken::parse("a1").unwrap();
+    client.lock().unwrap().set_push_token(Some(token)).unwrap();
+    let first = hub(client);
+    first.start(true);
+    eventually("the relay has the token", || relay.push_tokens() == ["a1"]).await;
+    first.stop().await;
+    client.lock().unwrap().set_relays(Vec::new()).unwrap();
+    let second = hub(client);
+    second.start(true);
+    eventually("the relay is being drained", || relay.subscriptions() == 2).await;
+    second
+}
+
+#[tokio::test]
+async fn a_dropped_relay_wakes_the_device_until_it_is_drained_and_then_forgets_the_token() {
+    let relay = TestRelay::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let client = client(dir.path(), vec![relay.url.clone()]);
+    let _hub = drop_with_token(&relay, &client).await;
+    assert_eq!(relay.push_tokens(), ["a1"]);
+    eventually("the relay is left", || {
+        !client.lock().unwrap().is_reading(&relay.url)
+    })
+    .await;
+    assert_eq!(relay.push_tokens(), [""; 0]);
+    assert!(client.lock().unwrap().relays_to_unregister().is_empty());
+}
+
+#[tokio::test]
+async fn a_relay_that_never_forgets_the_token_is_still_left() {
+    let relay = TestRelay::start().await;
+    relay.ignore_unregister();
+    let dir = tempfile::tempdir().unwrap();
+    let client = client(dir.path(), vec![relay.url.clone()]);
+    let _hub = drop_with_token(&relay, &client).await;
+    eventually("the relay is left", || {
+        !client.lock().unwrap().is_reading(&relay.url)
+    })
+    .await;
+    assert!(client.lock().unwrap().relays_to_unregister().is_empty());
+}

@@ -204,6 +204,9 @@ pub struct DroppedRelay {
     pub dropped_at_ms: i64,
     /// Ids of the card updates whose delivery receipts are still owed.
     pub awaiting: Vec<String>,
+    /// The push token it was given while advertised and may still hold.
+    #[serde(default)]
+    pub push_token: Option<String>,
 }
 
 /// A change to a contact in both the core and the directory, kept here until

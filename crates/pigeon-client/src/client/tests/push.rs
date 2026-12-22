@@ -39,3 +39,33 @@ fn a_token_that_is_current_again_is_not_taken_back() {
     assert_eq!(bob.push_token(), token("a1"));
     assert_eq!(bob.push_removals(A), ["b2"]);
 }
+
+#[test]
+fn a_dropped_relay_owes_only_the_token_it_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bob = client(dir.path(), "Bob", A);
+    bob.set_push_token(token("a1")).unwrap();
+    bob.set_relays(vec![B.into()]).unwrap();
+    assert_eq!(bob.push_removals(A), [""; 0], "it still wakes the device");
+
+    bob.set_push_token(token("b2")).unwrap();
+    assert_eq!(bob.push_removals(A), ["a1"]);
+    bob.set_push_token(token("a1")).unwrap();
+    assert_eq!(bob.push_removals(A), ["a1"], "A never saw b2");
+    assert_eq!(bob.push_removals(B), ["b2"]);
+}
+
+#[test]
+fn a_relay_left_without_an_answer_is_owed_nothing_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut bob = client(dir.path(), "Bob", A);
+    bob.set_push_token(token("a1")).unwrap();
+    bob.set_relays(vec![B.into()]).unwrap();
+    assert_eq!(bob.take_back_push(A).unwrap().as_deref(), Some("a1"));
+    assert_eq!(bob.take_back_push(A).unwrap(), None);
+    drop(bob);
+    let mut bob = reopen(dir.path());
+    assert_eq!(bob.relays_to_unregister(), [A]);
+    assert!(bob.relay_drained(A).unwrap());
+    assert!(bob.relays_to_unregister().is_empty());
+}

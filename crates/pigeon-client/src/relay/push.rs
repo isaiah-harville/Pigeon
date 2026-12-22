@@ -5,11 +5,23 @@
 //! relay that holds the host app's APNs key wakes the device on each deposit.
 
 use std::collections::VecDeque;
+use std::time::Duration;
+
+use tokio::time::timeout;
 
 use crate::client::ClientError;
 
-use super::wire::ClientFrame;
-use super::{send, Hub, Socket, Update};
+use super::wire::{ClientFrame, ServerFrame, PUSH_UNREGISTERED};
+use super::{next_frame, send, Hub, Socket, Update};
+
+/// How long a drained relay has to forget the push token before it is left.
+const FORGET_WAIT: Duration = Duration::from_secs(5);
+
+/// An envelope as a relay sent it.
+pub(super) struct Mail {
+    pub id: String,
+    pub ciphertext: String,
+}
 
 /// An APNs device token in hex, as a relay accepts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +72,45 @@ impl Hub {
             send(socket, &ClientFrame::RegisterPush { token }).await?;
         }
         Ok(removals.into())
+    }
+
+    /// Asks a drained relay to forget the push token, and waits until it has,
+    /// it is gone, or [`FORGET_WAIT`] passed. Mail that arrives meanwhile is
+    /// returned, and the relay is not to be left yet.
+    pub(super) async fn take_back_push(
+        &self,
+        socket: &mut Socket,
+        url: &str,
+        asked: &mut VecDeque<String>,
+    ) -> Result<Option<Mail>, String> {
+        let token = self.client.lock().unwrap().take_back_push(url);
+        let token = token.map_err(|error| error.to_string())?;
+        asked.extend(token.clone());
+        let forgotten = async {
+            if let Some(token) = &token {
+                if send(socket, &ClientFrame::UnregisterPush { token })
+                    .await
+                    .is_err()
+                {
+                    return Ok(None);
+                }
+            }
+            while !asked.is_empty() {
+                match next_frame(socket).await {
+                    Ok(ServerFrame::Envelope { id, ciphertext }) => {
+                        return Ok(Some(Mail { id, ciphertext }));
+                    }
+                    Ok(ServerFrame::Signal { ciphertext }) => self.apply_signal(&ciphertext),
+                    Ok(ServerFrame::Ok {
+                        detail: Some(detail),
+                    }) if detail == PUSH_UNREGISTERED => self.push_removed(url, asked)?,
+                    Ok(_) => {}
+                    Err(_) => return Ok(None),
+                }
+            }
+            Ok(None)
+        };
+        timeout(FORGET_WAIT, forgotten).await.unwrap_or(Ok(None))
     }
 
     /// The relay forgot the oldest token it was asked to.

@@ -20,6 +20,7 @@ struct State {
     subscriptions: usize,
     published: Vec<String>,
     push_tokens: Vec<String>,
+    ignores_unregister: bool,
     /// The protocols of a relay that speaks none of this client's.
     incompatible: Option<(u32, u32)>,
 }
@@ -39,6 +40,11 @@ impl TestRelay {
         let relay = Self::start().await;
         relay.state.lock().unwrap().incompatible = Some((min, max));
         relay
+    }
+
+    /// Never answers when asked to forget a push token.
+    pub(super) fn ignore_unregister(&self) {
+        self.state.lock().unwrap().ignores_unregister = true;
     }
 
     pub(super) fn push_tokens(&self) -> Vec<String> {
@@ -109,6 +115,9 @@ async fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
             }
             "unregister_push" => {
                 let mut state = state.lock().unwrap();
+                if state.ignores_unregister {
+                    continue;
+                }
                 state.push_tokens.retain(|token| frame["token"] != **token);
                 vec![json!({"type": "ok", "detail": "push unregistered"})]
             }

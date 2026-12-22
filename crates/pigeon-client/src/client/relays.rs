@@ -49,6 +49,7 @@ impl Client {
                     url,
                     dropped_at_ms: now,
                     awaiting: Vec::new(),
+                    push_token: self.directory.push_token.clone(),
                 });
             }
         }
@@ -119,26 +120,35 @@ impl Client {
         !self.directory.relays.iter().any(|relay| relay == url) && self.is_reading(url)
     }
 
+    /// Whether [`Client::relay_drained`] would stop reading `url`.
+    pub(crate) fn may_leave(&self, url: &str) -> bool {
+        let advertised = self.directory.relays.iter().any(|relay| relay == url);
+        let dropped = &self.directory.dropped;
+        let awaited = dropped
+            .iter()
+            .any(|dropped| dropped.url == url && !dropped.awaiting.is_empty());
+        !advertised && !(awaited && self.is_reading(url))
+    }
+
     /// The hub reports that a dropped relay had nothing for this mailbox.
     /// Returns whether to stop reading it: every contact has acknowledged
     /// the card that left it out, or it is past its lifetime, or it is no
-    /// longer dropped.
+    /// longer dropped. A push token it has not confirmed forgetting by then
+    /// stays there until APNs reports it dead or the relay expires it, 90 days
+    /// after it was last registered.
     pub fn relay_drained(&mut self, url: &str) -> Result<bool, ClientError> {
-        if !self.is_draining(url) {
+        let left = self.may_leave(url);
+        if left {
+            self.directory
+                .push_removals
+                .retain(|removal| removal.relay != url);
+        }
+        if left || !self.is_draining(url) {
             self.directory.dropped.retain(|dropped| dropped.url != url);
             self.save()?;
             return Ok(true);
         }
-        let done = self
-            .directory
-            .dropped
-            .iter()
-            .any(|dropped| dropped.url == url && dropped.awaiting.is_empty());
-        if done {
-            self.directory.dropped.retain(|dropped| dropped.url != url);
-            self.save()?;
-        }
-        Ok(done)
+        Ok(false)
     }
 
     /// Notes a delivery receipt. Returns whether it was for a card update,
