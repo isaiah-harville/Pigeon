@@ -44,6 +44,10 @@ mailbox address, its size, and its timing. A 1:1 message is **sealed** once
 your contact's app has said it can open sealed messages: the relay sees who it
 is for, but not who sent it or which chat it belongs to. Adding a contact
 still shows the relay both of you, and the relay still sees your IP address.
+Pigeon connects to a contact's relay only to send them something, which includes
+receipts and typing, or when you check a relay they recommend. Having the app or
+a chat open does not connect to it. You do stay connected to your own relays and
+your groups' relays, and a contact may use one of those too.
 That is why relays are **federated**. Anyone can run one, you choose which ones
 you use, and you can host your own. The official relay is on by default and can
 be turned off. With every relay off, nobody can deliver messages to you. Reducing this metadata further, with padding or optional Tor,

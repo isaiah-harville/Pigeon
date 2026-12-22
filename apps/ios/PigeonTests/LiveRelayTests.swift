@@ -80,7 +80,7 @@ final class LiveRelayTests: XCTestCase {
       self.texts(b, from: a).contains("left on the old relay")
     }
     try await waitUntil("Bob stops reading the dropped relay once Alice has his new card") {
-      bobRelay.connections[self.relayURL]?.authenticate != true
+      bobRelay.connections[self.relayURL] == nil
     }
     XCTAssertEqual(
       a.contacts.first { $0.id == b.myMemberID }?.relayURLs, [secondRelay],

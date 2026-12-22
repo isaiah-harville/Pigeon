@@ -40,7 +40,7 @@ with `sdk/`.
 | Chat open, introduction sent | `SM+Delivery.swift:128` | Not on `Contact` (`sdk/types.rs:43`) | Add both flags |
 | Request expiry after 7 days | `SM+MessageRequests.swift:7` | None | Keep in the app, over `declineRequest` |
 | Silent senders' 10-minute expiry | `SM+MessageRequests.swift:6` | Listed on their first message only | Drop. The core evicts them |
-| Preferred relay per contact | `SM+UI.swift:226` | None | Drop. Items already go to every relay on the card |
+| Preferred relay per contact | `SM+UI.swift:226` | None | Add to the SDK, with the contact's other relays as fallback |
 
 ### Groups
 
@@ -67,7 +67,7 @@ with `sdk/`.
 | Relay version check and ping | `Core/Transport/RelayPinger.swift:51` | Private (`relay/socket.rs:57`) | Add `probeRelay(url)` |
 | Reconnect when the network returns | `Core/Transport/RelayTransport+Delivery.swift:27` | Backoff up to 30 s | Add `reconnect()` |
 | Connectivity off | `SM+Relays.swift:36` | `stop()`, but transfers and `createGroup` still connect | Keep in the app: gate those calls and the extension |
-| A contact's relay reachable (green dot) | `Core/Transport/RelayTransport.swift:117` | None | Drop. It shows contacts' relays the user's address |
+| A contact's relay reachable (green dot) | `Core/Transport/RelayTransport.swift:117` | None | Dropped, and gone from the app since 2.5.3. It showed contacts' relays the user's address |
 | Classical relay TLS | `URLSession` accepts it | `X25519MLKEM768` only (`tls.rs:52`) | Take the SDK's rule and announce it |
 
 ### Attachments and lifecycle
@@ -106,15 +106,15 @@ Only one step changes which engine runs. Each PR leaves the app shippable.
    delivery counts, screenshot notices, ephemeral chats, and recommendations. It
    replaces the `Activity` text lines.
 3. `feat(sdk)`: contacts and groups: remove, rename yourself, block by member id,
-   request from a contact, contact flags, resend, group relay move and recovery.
+   request from a contact, contact flags, resend, preferred relay, group relay
+   move and recovery.
 4. `feat(sdk)`: connections and transfers: typed relay state, probe, reconnect,
    push unregister, progress, cancel, and the state export for a phone move.
 5. `build(app)`: link the SDK's XCFramework only. It exports the old `FfiClient`
    too, so the old engine still runs. Two XCFrameworks built from the same crate
    probably cannot be linked together; that is not tested.
 6. `refactor(app)`: history. Reducers take an event type the app owns, members are
-   named by member id, and the preferred relay, green dot, and silent-sender code
-   go.
+   named by member id, and the silent-sender code goes.
 7. `refactor(app)`: the switch. On the first unlock, with no relay open:
     1. Run the old engine once. Absorb its events, move local chats, save history.
     2. Drop it, and call `HostKeyedVault.importApp`.

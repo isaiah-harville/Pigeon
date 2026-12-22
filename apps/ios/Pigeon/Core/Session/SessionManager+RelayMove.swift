@@ -122,7 +122,6 @@ extension SessionManager {
     guard registered else { return false }
     contacts[index] = updated
     guard persist() else { throw PlatformError.Unavailable }
-    refreshRelay()
     return true
   }
 }

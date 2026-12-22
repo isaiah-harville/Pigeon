@@ -109,10 +109,6 @@ final class SessionManager {
     self.relay = relay
     self.pairwiseRelay = pairwiseRelay
     if let relay {
-      relay.recipients = { [weak self] in self?.relayEligibleContactIDs ?? [] }
-      relay.relaysForRecipient = { [weak self] key in
-        self?.relayEligibleContact(key)?.relayURLs ?? []
-      }
       relay.onCompatibilityChange = { [weak self] incompatible in
         self?.advertiseRelays(excluding: incompatible)
       }

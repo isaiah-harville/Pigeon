@@ -13,12 +13,10 @@ extension RelayTransport {
     unacknowledged == 0 && now - lastEnvelope >= drainQuiet
   }
 
-  /// Starts counting a fresh subscription's envelopes. Only a subscription
-  /// that reads this mailbox can find a dropped relay empty.
-  func startDrainWatch(_ url: URL, _ connection: Connection) -> Task<Void, Never>? {
+  /// Starts counting a fresh subscription's envelopes.
+  func startDrainWatch(_ url: URL, _ connection: Connection) -> Task<Void, Never> {
     connection.lastEnvelope = .now
     connection.unacknowledged = 0
-    guard connection.authenticate else { return nil }
     return Task { [weak self] in await self?.watchDrain(url, connection) }
   }
 
