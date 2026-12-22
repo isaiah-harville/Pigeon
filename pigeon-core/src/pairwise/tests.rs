@@ -112,7 +112,7 @@ fn an_expired_key_package_is_not_outstanding() {
         .build(
             CIPHERSUITE,
             storage.provider(),
-            &PlatformMlsSigner(&alice),
+            &PlatformMlsSigner::new(&alice),
             binding.credential_with_key(),
         )
         .unwrap();

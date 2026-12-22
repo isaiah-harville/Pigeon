@@ -101,12 +101,12 @@ impl GroupEngine {
             application,
         )?;
         let provider = storage.provider();
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let mut group = load_group(provider, self.group_id)?;
         require_own_leaf(&group, sender)?;
         let ciphertext = group
             .create_message(provider, &signer, &plaintext)
-            .map_err(|_| Error::Mls("encrypt group application"))?
+            .map_err(|_| signer.refused("encrypt group application"))?
             .tls_serialize_detached()
             .map_err(|_| Error::Serialization)?;
         Ok(GroupCiphertext::new(
@@ -192,7 +192,7 @@ impl GroupEngine {
         )?;
         let binding = MlsIdentityBinding::create(identity)?;
         let owner_leaf = MlsLeafBinding::new(&binding, &owner_keys)?.extensions()?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = MlsGroup::builder()
             .with_group_id(openmls::prelude::GroupId::from_slice(
@@ -207,7 +207,7 @@ impl GroupEngine {
             .with_group_context_extensions(policy_extensions(&policy)?)
             .max_past_epochs(MAX_PAST_EPOCHS)
             .build(provider, &signer, binding.credential_with_key())
-            .map_err(|_| Error::Mls("create group"))?;
+            .map_err(|_| signer.refused("create group"))?;
 
         if key_packages.is_empty() {
             verify_group_policy(&group, &policy)?;
@@ -229,7 +229,7 @@ impl GroupEngine {
             .load_psks(provider.storage())
             .map_err(|_| Error::Mls("load pre-shared keys"))?
             .build(provider.rand(), provider.crypto(), &signer, |_| true)
-            .map_err(|_| Error::Mls("build initial member commit"))?
+            .map_err(|_| signer.refused("build initial member commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage initial member commit"))?;
         let welcome = bundle
@@ -277,9 +277,9 @@ impl GroupEngine {
             return Err(Error::ResourceLimit("MLS Welcome bytes"));
         }
         let message =
-            MlsMessageIn::tls_deserialize_exact(welcome).map_err(|_| Error::Serialization)?;
+            MlsMessageIn::tls_deserialize_exact(welcome).map_err(|_| Error::MalformedBundle)?;
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
-            return Err(Error::Serialization);
+            return Err(Error::MalformedBundle);
         };
         require_ciphersuite(welcome.ciphersuite())?;
         let join_config = MlsGroupJoinConfig::builder()
@@ -368,7 +368,7 @@ impl GroupEngine {
             return Err(Error::InvalidSignature);
         }
         let (candidate, event) = self.policy.apply(&action)?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
         let remove = match &action {
@@ -387,7 +387,7 @@ impl GroupEngine {
             .load_psks(provider.storage())
             .map_err(|_| Error::Mls("load pre-shared keys"))?
             .build(provider.rand(), provider.crypto(), &signer, |_| true)
-            .map_err(|_| Error::Mls("build policy commit"))?
+            .map_err(|_| signer.refused("build policy commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage policy commit"))?;
         let commit = bundle

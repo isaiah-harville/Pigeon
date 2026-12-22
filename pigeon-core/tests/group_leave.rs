@@ -182,7 +182,7 @@ fn a_pending_leave_survives_a_relaunch_and_is_committed_once() {
     let again =
         dave.execute(ClientCommand::leave_group("dave-leaves-again", group.group_id).unwrap());
     assert!(
-        matches!(again, Err(Error::Mls("group leave already pending"))),
+        matches!(again, Err(Error::GroupBusy("group leave"))),
         "{again:?}"
     );
 

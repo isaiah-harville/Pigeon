@@ -292,7 +292,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         addition.group_id.as_slice() == ticket.group_id().as_bytes()
                     })
                 {
-                    return Err(Error::Mls("group mutation already pending"));
+                    return Err(Error::GroupBusy("group mutation"));
                 }
                 candidate
                     .pending_group_additions
@@ -369,7 +369,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let inbox =
             GroupInviteInbox::import_state(&candidate.group_invites[index].inbox_state, &ticket)?;
         if approve && group_has_pending_mutation(candidate, ticket.group_id()) {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let stale_ticket = policy.coordination_id() != ticket.coordination_id()
             || policy.coordinator_public_key() != ticket.coordinator_public_key()

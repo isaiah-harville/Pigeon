@@ -537,7 +537,8 @@ Code: `pigeon-core/src/group/engine/creation.rs` (`decrypt_application`),
 `pigeon-core/src/client/transaction/group_messaging/messages.rs` (the receive
 match and the acknowledgement loop) and `changes.rs` (`change_event`),
 `pigeon-core/src/client/transaction/checkpoint.rs`
-(`apply_delivery_acknowledgement`), `pigeon-core/src/client/transaction/snapshot.rs`
+(`apply_delivery_acknowledgement`),
+`pigeon-core/src/client/transaction/pairwise/applications.rs`
 (the `Acknowledgement` branch that clears `pending_outbound`), and
 `pigeon-core/src/message_change.rs` (`check_message_change`, which
 `pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
@@ -1053,7 +1054,8 @@ nothing, so CI runs these on every change too.
 - Privacy and metadata beyond sealed sender, such as what a relay learns from
   a KeyPackage.
 - The crossing-KeyPackage rule (which side creates the chat), the 50-request
-  cap, the card inside a message request, blocking, contact removal, and the
+  cap and which request it evicts, the card inside a message request, blocking,
+  contact removal, and the
   1,024-entry list of removed peers. The model keeps every issue-time floor
   forever. So it says nothing about a KeyPackage replayed after its peer has
   left that list.

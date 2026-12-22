@@ -144,6 +144,12 @@ routing, padding, and cover traffic, on top of sealed sender.
   removed peers' issue times so a replay can't reopen a chat, but only the
   newest 1,024. See
   [ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
+- **A contact can use up join KeyPackages and group slots.** The core answers
+  any contact's group join request, and joins any group a contact adds it to. It
+  keeps the newest 128 unused join KeyPackages, so a contact who floods it with
+  requests can cancel other people's group invitations that are still on the
+  way. The checkpoint doesn't record who asked, so a limit for each contact
+  needs a new stored field.
 - **No post-compromise healing in a 1:1 chat.** A 1:1 chat never commits after
   it opens, so it heals only when it is replaced.
 - **Provisional MLS code points and an unaudited `ml-dsa`.** If the final RFC
@@ -171,8 +177,9 @@ routing, padding, and cover traffic, on top of sealed sender.
   monitoring, and an archival or maintenance procedure that never resets a
   group's sequence.
 - **Checkpoint and BLE memory costs are unmeasured on devices.** Each core
-  command clones and serializes the whole checkpoint, which is bounded at
-  64 MiB. BLE reassembly has a 4 MiB budget across sources. That is about
+  command clones and serializes the whole checkpoint. The core refuses a command
+  that grows it past 64 MiB, and opens one of up to 256 MiB so a client over the
+  limit can shrink. BLE reassembly has a 4 MiB budget across sources. That is about
   5.6 MB of heap at worst, inferred from a Mac measurement in PQ-7. Raising
   group limits needs stress measurements of checkpoint size and latency first.
 

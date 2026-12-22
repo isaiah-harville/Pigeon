@@ -1,7 +1,6 @@
-use prost::Message;
 use sha2::{Digest, Sha256};
 
-use super::{MAX_BUFFERED_GROUP_MESSAGES, record_processed};
+use super::record_processed;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
@@ -12,10 +11,7 @@ use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
 use crate::identity::{IdentityPurpose, SecureIdentity};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{
-    MAX_FUTURE_EPOCH_BUFFER_BYTES, MAX_FUTURE_EPOCHS, MAX_PENDING_OUTBOUND_ENTRIES,
-    PROTOCOL_VERSION, proto,
-};
+use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_replay_buffered_group_messages(
@@ -305,61 +301,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
         }
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        Ok(())
-    }
-
-    fn stage_future_group_message(
-        &self,
-        command_id: &str,
-        inbound: &proto::ApplyInbound,
-        stored: &proto::StoredGroup,
-        ciphertext: &crate::GroupCiphertext,
-        candidate: &mut proto::ClientCheckpoint,
-        output: &mut ClientOutput,
-    ) -> Result<(), Error> {
-        let gap = ciphertext
-            .epoch()
-            .checked_sub(stored.epoch)
-            .ok_or(Error::Serialization)?;
-        if gap > MAX_FUTURE_EPOCHS as u64 {
-            return Err(Error::ResourceLimit("future group epoch gap"));
-        }
-        let buffered_bytes: usize = candidate
-            .buffered_group_messages
-            .iter()
-            .map(|message| message.ciphertext.len())
-            .sum();
-        let buffer_full = candidate.buffered_group_messages.len() >= MAX_BUFFERED_GROUP_MESSAGES
-            || buffered_bytes.saturating_add(inbound.payload.len()) > MAX_FUTURE_EPOCH_BUFFER_BYTES;
-        if buffer_full {
-            return Err(Error::FutureEpochBufferFull);
-        }
-        candidate
-            .buffered_group_messages
-            .push(proto::BufferedGroupMessage {
-                group_id: ciphertext.group_id().as_bytes().to_vec(),
-                epoch: ciphertext.epoch(),
-                message_id: ciphertext.message_id().as_bytes().to_vec(),
-                ciphertext: inbound.payload.clone(),
-            });
-        let fetch = proto::GroupEpochFetch {
-            version: PROTOCOL_VERSION,
-            group_id: ciphertext.group_id().as_bytes().to_vec(),
-            from_epoch: stored.epoch + 1,
-            through_epoch: ciphertext.epoch(),
-        };
-        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        output.outbound.push(OutboundItem {
-            inner: proto::OutboundItem {
-                item_id: format!("{command_id}:fetch-epochs"),
-                kind: proto::OutboundKind::GroupCoordinator as i32,
-                relay_url: stored.relay_url.clone(),
-                destination: policy.coordination_id().to_vec(),
-                payload: fetch.encode_to_vec(),
-                local_only: false,
-                ..Default::default()
-            },
-        });
         Ok(())
     }
 

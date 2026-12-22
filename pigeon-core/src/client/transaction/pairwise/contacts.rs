@@ -116,34 +116,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Err(Error::InvalidKey)
             };
         };
-        let contact = candidate.pairwise_contacts.remove(index);
-        with_mls(candidate, |storage, _| {
-            if !contact.group_id.is_empty() {
-                pairwise::delete(storage, group_id(&contact.group_id)?)?;
-            }
-            if !contact.pending_key_package_ref.is_empty() {
-                pairwise::delete_key_package(storage, &contact.pending_key_package_ref)?;
-            }
-            Ok(())
-        })?;
+        let retired = forget_contact(candidate, index)?;
         if candidate.retired_pairwise_peers.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
             candidate.retired_pairwise_peers.remove(0);
         }
-        candidate
-            .retired_pairwise_peers
-            .push(proto::RetiredPairwisePeer {
-                member_id: contact.member_id,
-                key_package_floor: contact.key_package_floor,
-            });
-        candidate.pending_outbound.retain(|item| {
-            item.kind != proto::OutboundKind::Pairwise as i32
-                || item.destination != contact.mailbox_address
-        });
-        if !contact.identity.is_empty() {
-            candidate
-                .pending_outbound
-                .retain(|item| item.destination != contact.identity);
-        }
+        candidate.retired_pairwise_peers.push(retired);
         Ok(())
     }
 }
@@ -173,6 +150,45 @@ fn unblock(candidate: &mut proto::ClientCheckpoint, member: MemberId) {
     candidate
         .blocked_pairwise_members
         .retain(|blocked| blocked.as_slice() != member.as_bytes());
+}
+
+/// Deletes the contact at `index` with their chat, its keys, and everything
+/// pending for them, and returns the KeyPackage floor to remember them by.
+pub(super) fn forget_contact(
+    candidate: &mut proto::ClientCheckpoint,
+    index: usize,
+) -> Result<proto::RetiredPairwisePeer, Error> {
+    let contact = candidate.pairwise_contacts.remove(index);
+    with_mls(candidate, |storage, _| {
+        if !contact.group_id.is_empty() {
+            pairwise::delete(storage, group_id(&contact.group_id)?)?;
+        }
+        if !contact.pending_key_package_ref.is_empty() {
+            pairwise::delete_key_package(storage, &contact.pending_key_package_ref)?;
+        }
+        Ok(())
+    })?;
+    candidate.pending_outbound.retain(|item| {
+        !(item.kind == proto::OutboundKind::Pairwise as i32
+            && item.destination == contact.mailbox_address
+            || !contact.identity.is_empty() && item.destination == contact.identity)
+    });
+    Ok(proto::RetiredPairwisePeer {
+        member_id: contact.member_id,
+        key_package_floor: contact.key_package_floor,
+    })
+}
+
+/// Remembers a request evicted to make room. It goes where the next entry to
+/// forget is taken from, and nowhere once the list is full, so strangers never
+/// push out the floor of a contact the user removed.
+pub(super) fn retire_evicted_peer(
+    candidate: &mut proto::ClientCheckpoint,
+    peer: proto::RetiredPairwisePeer,
+) {
+    if candidate.retired_pairwise_peers.len() < MAX_PENDING_OUTBOUND_ENTRIES {
+        candidate.retired_pairwise_peers.insert(0, peer);
+    }
 }
 
 /// The floor a removed contact left behind, moved back onto the contact.

@@ -8,18 +8,21 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 use super::checkpoint::find_stored_group;
-use super::execution::pending_effect_bytes;
 use super::group_invite::invite_welcome_item;
+use super::limits::available_effect_bytes;
 use crate::Error;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::PigeonGroupPolicy;
 use crate::identity::is_relay_url;
-use crate::wire::{MAX_GROUP_MEMBERS, MAX_PENDING_EFFECT_BYTES, decode_bounded, proto};
+use crate::wire::{MAX_GROUP_MEMBERS, decode_bounded, proto};
 
 const WELCOME_DROP_DOMAIN: &[u8] = b"pigeon/welcome-drop/v1";
 const WELCOME_LOCATOR_VERSION: u32 = 1;
 const WELCOME_DROP_VERSION: u32 = 1;
 const MAX_WELCOME_LOCATOR_BYTES: usize = 4 * 1024;
+
+/// Welcome drops this client may be waiting to fetch.
+const MAX_WELCOME_FETCHES: usize = 64;
 
 /// Bounds the bytes a drop item adds around its Welcome: the item id, relay
 /// URL, coordination id, locator, and protobuf framing.
@@ -96,12 +99,12 @@ pub(super) fn stage_send_group_welcomes(
     candidate: &mut proto::ClientCheckpoint,
     output: &mut ClientOutput,
 ) -> Result<(), Error> {
-    let mut queued = pending_effect_bytes(candidate, output);
+    let mut available = available_effect_bytes(candidate, output);
     for index in 0..candidate.pending_group_welcomes.len() {
         let kept = &candidate.pending_group_welcomes[index];
         if !kept.welcome.is_empty() {
             let drop_bytes = welcome_drop_bytes(kept.welcome.len());
-            if queued + drop_bytes > MAX_PENDING_EFFECT_BYTES {
+            if drop_bytes > available {
                 continue;
             }
             let Ok(stored) = find_stored_group(candidate, &kept.group_id) else {
@@ -130,17 +133,14 @@ pub(super) fn stage_send_group_welcomes(
                     ..Default::default()
                 },
             });
-            queued += drop_bytes;
+            available -= drop_bytes;
             continue;
         }
         if is_pending(candidate, output, &kept.drop_item_id) {
             continue;
         }
-        let fitting = kept
-            .copies
-            .len()
-            .min(MAX_PENDING_EFFECT_BYTES.saturating_sub(queued) / NOTICE_ITEM_BYTES);
-        queued += fitting * NOTICE_ITEM_BYTES;
+        let fitting = kept.copies.len().min(available / NOTICE_ITEM_BYTES);
+        available -= fitting * NOTICE_ITEM_BYTES;
         let copies: Vec<_> = candidate.pending_group_welcomes[index]
             .copies
             .drain(..fitting)
@@ -210,12 +210,15 @@ fn parse_notice(bytes: &[u8]) -> Result<proto::GroupWelcomeLocator, Error> {
 
 /// Queues the fetch of the Welcome drop a notice names, once: a repeated
 /// notice for a drop already being fetched adds nothing. An invite joiner
-/// passes its ticket's relay, the only relay its drop can be on.
+/// passes its ticket's relay, the only relay its drop can be on. The notice's
+/// sender picks the relay, so past [`MAX_WELCOME_FETCHES`] the oldest fetch
+/// gives up its place: one that has waited that long is on a relay that does
+/// not answer.
 pub(super) fn stage_fetch_welcome(
     command_id: &str,
     notice: &[u8],
     expected_relay_url: Option<&str>,
-    candidate: &proto::ClientCheckpoint,
+    candidate: &mut proto::ClientCheckpoint,
     output: &mut ClientOutput,
 ) -> Result<(), Error> {
     let parsed = parse_notice(notice)?;
@@ -232,6 +235,17 @@ pub(super) fn stage_fetch_welcome(
         });
     if fetching {
         return Ok(());
+    }
+    let mut fetches = candidate
+        .pending_outbound
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind == proto::OutboundKind::GroupWelcomeFetch as i32)
+        .map(|(index, _)| index);
+    if let Some(oldest) = fetches.next()
+        && fetches.count() + 1 >= MAX_WELCOME_FETCHES
+    {
+        candidate.pending_outbound.remove(oldest);
     }
     output.outbound.push(OutboundItem {
         inner: proto::OutboundItem {

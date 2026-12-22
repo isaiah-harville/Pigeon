@@ -3,9 +3,9 @@ use prost::Message;
 use super::PigeonClient;
 use super::checkpoint::consume_key_packages;
 use super::checkpoint::stored_group;
-use super::execution::pending_effect_bytes;
 use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
 use super::group_welcome::{keep_group_welcome, take_fetched_welcome};
+use super::limits::available_effect_bytes;
 use super::pairwise::{is_blocked, is_contact};
 
 use crate::Error;
@@ -19,6 +19,10 @@ use crate::identity::{
 };
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
+
+const JOIN_MATERIAL_ID_SUFFIX: &str = ":material";
+/// Join materials that may wait for one contact's relay, about 20 KB each.
+const MAX_UNDELIVERED_JOIN_MATERIALS: usize = 32;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(super) fn stage_create_group(
@@ -97,18 +101,31 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
     /// Issues join material for a request the contact `sender` signed itself.
     /// A forwarded request names someone else, who has no chat to receive
-    /// the material.
+    /// the material. A contact who asks again while many answers to them are
+    /// undelivered gets no more, so their relay cannot hold up everyone else's.
     pub(super) fn stage_apply_group_join_request(
         &self,
         command_id: &str,
-        sender: &[u8],
+        sender: &proto::StoredPairwiseContact,
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let request = GroupJoinRequest::decode(&inbound.payload)?;
-        if request.requester_identity().as_slice() != sender {
+        if request.requester_identity().as_slice() != sender.identity {
             return Err(Error::InvalidSignature);
+        }
+        let undelivered = candidate
+            .pending_outbound
+            .iter()
+            .filter(|item| {
+                item.kind == proto::OutboundKind::Pairwise as i32
+                    && item.destination == sender.mailbox_address
+                    && item.item_id.ends_with(JOIN_MATERIAL_ID_SUFFIX)
+            })
+            .count();
+        if undelivered >= MAX_UNDELIVERED_JOIN_MATERIALS {
+            return Err(Error::ResourceLimit("undelivered group join materials"));
         }
         let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
             TransactionalOpenMlsStorage::new()
@@ -126,7 +143,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
-                item_id: format!("{command_id}:material"),
+                item_id: format!("{command_id}{JOIN_MATERIAL_ID_SUFFIX}"),
                 kind: proto::OutboundKind::GroupJoinMaterial as i32,
                 relay_url: request.relay_url().to_owned(),
                 destination: request.requester_identity().to_vec(),
@@ -276,8 +293,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             };
             Ok((created, cost))
         };
-        let available = crate::wire::MAX_PENDING_EFFECT_BYTES
-            .saturating_sub(pending_effect_bytes(candidate, output));
+        let available = available_effect_bytes(candidate, output);
         let (batch, created) = match stage_largest_batch(materials.len(), available, &mut build)? {
             Some(staged) => staged,
             None => (0, build(0)?.0),

@@ -123,7 +123,7 @@ impl GroupInviteTicket {
             bytes,
             MAX_TICKET_BYTES,
             Error::ResourceLimit("group invite ticket bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);

@@ -22,6 +22,10 @@ impl ClientCommand {
         self.inner.encode_to_vec()
     }
 
+    pub(crate) fn body(&self) -> Result<&proto::client_command::Body, Error> {
+        self.inner.body.as_ref().ok_or(Error::MalformedBundle)
+    }
+
     pub fn command_id(&self) -> &str {
         &self.inner.command_id
     }

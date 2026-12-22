@@ -20,12 +20,18 @@ pub enum Error {
     MalformedBundle,
     /// The OS entropy source failed while generating key material.
     Entropy,
-    /// Persisted state could not be serialized or decoded.
+    /// This client's own state could not be serialized or decoded. Malformed
+    /// input is [`Error::MalformedBundle`].
     Serialization,
     /// An input exceeded a named, pre-cryptographic resource limit.
     ResourceLimit(&'static str),
-    /// The bounded future-epoch queue is full; the transport must retry later.
-    FutureEpochBufferFull,
+    /// This client already holds as much of the named state as it may, so the
+    /// command was refused and nothing was saved. Acknowledging effects always
+    /// works; the transport keeps an inbound copy and retries it after that.
+    ClientFull(&'static str),
+    /// Another change to this group, made on this device, is still waiting for
+    /// its coordinator receipt. The same input can succeed once it settles.
+    GroupBusy(&'static str),
     /// A versioned cross-language object is not supported by this core.
     UnsupportedVersion { kind: &'static str, version: u32 },
     /// An MLS KeyPackage, Welcome, or group is on a ciphersuite other than
@@ -37,7 +43,8 @@ pub enum Error {
     Identity(IdentityError),
     /// Authenticated group policy rejected a requested or received transition.
     GroupPolicy(PolicyError),
-    /// OpenMLS rejected an operation or persisted group state.
+    /// OpenMLS rejected an operation. A failure of the platform signer under
+    /// it is [`Error::Identity`].
     Mls(&'static str),
     /// A sealed invite payload or chat message did not open: wrong key,
     /// wrong context, a replay, or a tampered ciphertext.
@@ -45,6 +52,33 @@ pub enum Error {
     /// A contact card from before post-quantum Pigeon (versions 1 to 3). The
     /// contact has to share a new card.
     LegacyContactCard,
+}
+
+impl Error {
+    /// Whether the same input could succeed later, because this device and not
+    /// the input is at fault. A transport keeps its copy of an input refused
+    /// this way, and deletes one refused any other way: retrying that would
+    /// let its sender fill the mailbox or hold up the entries behind it.
+    pub fn may_clear(&self) -> bool {
+        match self {
+            Error::Entropy
+            | Error::Serialization
+            | Error::ClientFull(_)
+            | Error::GroupBusy(_)
+            | Error::Persistence(_)
+            | Error::Identity(_) => true,
+            Error::InvalidKey
+            | Error::InvalidSignature
+            | Error::MalformedBundle
+            | Error::ResourceLimit(_)
+            | Error::UnsupportedVersion { .. }
+            | Error::UnsupportedCiphersuite(_)
+            | Error::GroupPolicy(_)
+            | Error::Mls(_)
+            | Error::Decryption
+            | Error::LegacyContactCard => false,
+        }
+    }
 }
 
 impl fmt::Display for Error {
@@ -56,7 +90,11 @@ impl fmt::Display for Error {
             Error::Entropy => write!(f, "OS entropy source failed"),
             Error::Serialization => write!(f, "state serialization failed"),
             Error::ResourceLimit(name) => write!(f, "resource limit exceeded: {name}"),
-            Error::FutureEpochBufferFull => write!(f, "future group epoch buffer is full"),
+            Error::ClientFull(name) => write!(
+                f,
+                "this client holds too many {name}; acknowledge delivered effects, or remove contacts or groups, to make room"
+            ),
+            Error::GroupBusy(change) => write!(f, "{change} already pending"),
             Error::UnsupportedVersion { kind, version } => {
                 write!(f, "unsupported {kind} version {version}")
             }

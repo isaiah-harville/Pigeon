@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
+use pigeon_core::Error as CoreError;
+
 use super::*;
 
 /// `from` adds `to`'s card without meeting them and sends `text` as a
@@ -206,42 +208,10 @@ fn adding_a_blocked_members_card_unblocks_them_and_the_chat_opens() {
 }
 
 #[test]
-fn the_request_cap_refuses_a_stranger_with_a_typed_error_until_one_is_declined() {
-    let bob_dir = tempfile::tempdir().unwrap();
-    let mut bob = client(bob_dir.path(), "Bob", "wss://b.relay.example/ws");
-    let dirs: Vec<_> = (0..52).map(|_| tempfile::tempdir().unwrap()).collect();
-    let mut strangers: Vec<_> = dirs
-        .iter()
-        .enumerate()
-        .map(|(n, dir)| client(dir.path(), &format!("S{n}"), "wss://s.relay.example/ws"))
-        .collect();
-    request(&mut strangers[0], &mut bob, "hi");
-    // The core admits a requester when their KeyPackage arrives; the rest of
-    // the exchange is not needed to fill the cap.
-    let key_package_from = |stranger: &mut Client, bob: &Client| {
-        stranger
-            .add_contact(&card::qr_payload(&bob.card().unwrap()), false)
-            .unwrap();
-        let deposits = stranger.pending_deposits().unwrap();
-        assert_eq!(deposits.len(), 1);
-        decode(&deposits[0])
-    };
-    for stranger in &mut strangers[1..50] {
-        let frame = key_package_from(stranger, &bob);
-        assert!(matches!(bob.receive(&frame), Received::Applied));
-    }
+fn a_full_request_list_is_a_typed_error_that_releases_the_relay_copy() {
+    let error = ClientError::from(CoreError::ResourceLimit("incoming message requests"));
 
-    let frame = key_package_from(&mut strangers[50], &bob);
-    let received = bob.receive(&frame);
-    assert_eq!(received.disposition(), Disposition::Consumed);
-    let Received::Refused(error @ ClientError::RequestsFull) = received else {
-        panic!("expected RequestsFull, got {received:?}");
-    };
+    assert!(matches!(error, ClientError::RequestsFull), "{error:?}");
+    assert_eq!(error.disposition(), Disposition::Consumed);
     assert!(error.to_string().contains("too many requests are waiting"));
-    assert!(!has_core_contact(&bob, &strangers[50].member_id()));
-
-    bob.decline_request(&bob.resolve("S0").unwrap()).unwrap();
-    let frame = key_package_from(&mut strangers[51], &bob);
-    assert!(matches!(bob.receive(&frame), Received::Applied));
-    assert!(has_core_contact(&bob, &strangers[51].member_id()));
 }

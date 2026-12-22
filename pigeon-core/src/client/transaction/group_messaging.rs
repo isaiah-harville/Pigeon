@@ -1,9 +1,8 @@
-const MAX_BUFFERED_GROUP_MESSAGES: usize = 64;
-
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
 
 mod acknowledgements;
 mod changes;
+mod future;
 mod messages;
 mod reactions;
 

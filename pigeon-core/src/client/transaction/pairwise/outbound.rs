@@ -10,8 +10,18 @@ use crate::client::transaction::PigeonClient;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{PAIRWISE_PAYLOAD_VERSION, direct_delivery, proto};
+use crate::wire::{
+    MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION,
+    direct_delivery, proto,
+};
 use crate::{Error, SecureIdentity, pairwise};
+
+/// Undelivered items one contact may have before receipts to them are dropped.
+const MAX_PENDING_BEFORE_RECEIPTS_DROP: usize = 128;
+/// Undelivered items one contact may have before what the user writes to them is
+/// refused: a quarter of what all chats share.
+const MAX_PENDING_PER_CONTACT: usize = MAX_PENDING_OUTBOUND_ENTRIES / 4;
+const MAX_PENDING_BYTES_PER_CONTACT: usize = MAX_PENDING_EFFECT_BYTES / 4;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_send_pairwise_control(
@@ -78,15 +88,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
+        let is_receipt = is_acknowledgement
+            || matches!(
+                application.body,
+                Some(proto::direct_application::Body::ReadReceipt(_))
+            );
+        if is_receipt && holds_pending_share(candidate, index) {
+            return Ok(Vec::new());
+        }
+        if is_written_by_user(&application) && holds_pending_limit(candidate, index) {
+            return Err(Error::ClientFull("undelivered messages to this contact"));
+        }
         let item_id = application.application_id.clone();
-        let payload = proto::PairwisePayload {
-            version: PAIRWISE_PAYLOAD_VERSION,
-            sender_contact_card: card.clone(),
-            accepts_sealed: true,
-            body: Some(proto::pairwise_payload::Body::DirectApplication(
-                application,
-            )),
-        };
+        let payload = direct_application_payload(application, card.clone());
         let items =
             self.stage_pairwise_payload(&item_id, index, payload, send.local_only, candidate)?;
         if relationship == proto::PairwiseRelationship::OutgoingRequest {
@@ -159,7 +173,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// exists. Queuing sends the contact a KeyPackage if none is outstanding.
     /// A live payload, typing, is never queued: with no chat it fails with
     /// [`Error::InvalidKey`], as for a member who is not a contact.
-    fn stage_pairwise_payload(
+    pub(super) fn stage_pairwise_payload(
         &self,
         item_id: &str,
         index: usize,
@@ -174,7 +188,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 return Err(Error::InvalidKey);
             }
             if contact.queued.len() >= MAX_QUEUED_PAYLOADS {
-                return Err(Error::ResourceLimit("queued pairwise payloads"));
+                return Err(Error::ClientFull("messages waiting for a chat to open"));
             }
             contact.queued.push(proto::QueuedPairwisePayload {
                 item_id: item_id.to_owned(),
@@ -214,6 +228,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let peer = MemberId::from_bytes(&contact.member_id)?;
         let issued = pairwise::issue_key_package(&self.identity, storage, peer)?;
         contact.pending_key_package_ref = issued.reference.clone();
+        drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
         Ok(key_package_item(
             derived_item_id("pairwise-key-package", &issued.reference),
             contact,
@@ -239,6 +254,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             pairwise::delete_key_package(storage, &reference)?;
             return self.stage_key_package(storage, candidate, index);
         };
+        drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
         Ok(key_package_item(
             derived_item_id(
                 "pairwise-key-package-again",
@@ -331,6 +347,29 @@ fn key_package_item(
     )
 }
 
+/// Drops the KeyPackages and Welcomes still pending for `mailbox`. Each new one
+/// makes the last one useless: its chat or its private keys are gone, or it is
+/// the same KeyPackage. So a peer that keeps asking for a chat holds one
+/// pending item, however long its relay is unreachable.
+pub(super) fn drop_superseded_openings(
+    pending_outbound: &mut Vec<proto::OutboundItem>,
+    mailbox: &[u8],
+) {
+    pending_outbound.retain(|item| {
+        item.kind != proto::OutboundKind::Pairwise as i32
+            || item.destination != mailbox
+            || !proto::PairwiseEnvelope::decode(item.payload.as_slice()).is_ok_and(|envelope| {
+                matches!(
+                    envelope.body,
+                    Some(
+                        proto::pairwise_envelope::Body::KeyPackage(_)
+                            | proto::pairwise_envelope::Body::Welcome(_)
+                    )
+                )
+            })
+    });
+}
+
 enum Wrapped {
     Unchanged(proto::OutboundItem),
     Into(Vec<proto::OutboundItem>),
@@ -360,6 +399,57 @@ fn drop_undeliverable(candidate: &mut proto::ClientCheckpoint, item: &proto::Out
     candidate
         .pending_group_additions
         .retain(|addition| addition.request_id != item.item_id);
+}
+
+/// Whether the contact at `index` already has as many undelivered items as
+/// automatic receipts may add to. Past it a receipt is dropped, so a contact
+/// whose relay never answers cannot fill, with receipts for what they send,
+/// the queue every other chat shares.
+pub(super) fn holds_pending_share(candidate: &proto::ClientCheckpoint, index: usize) -> bool {
+    pending_for(candidate, index).count() >= MAX_PENDING_BEFORE_RECEIPTS_DROP
+}
+
+/// Whether the contact at `index` has so much undelivered that one more message
+/// would come out of what other chats need. The user's message is refused, not
+/// dropped, and can be sent once some are delivered.
+fn holds_pending_limit(candidate: &proto::ClientCheckpoint, index: usize) -> bool {
+    pending_for(candidate, index).count() >= MAX_PENDING_PER_CONTACT
+        || pending_for(candidate, index)
+            .map(Message::encoded_len)
+            .sum::<usize>()
+            >= MAX_PENDING_BYTES_PER_CONTACT
+}
+
+fn pending_for(
+    candidate: &proto::ClientCheckpoint,
+    index: usize,
+) -> impl Iterator<Item = &proto::OutboundItem> {
+    let mailbox = &candidate.pairwise_contacts[index].mailbox_address;
+    candidate.pending_outbound.iter().filter(move |item| {
+        item.kind == proto::OutboundKind::Pairwise as i32 && &item.destination == mailbox
+    })
+}
+
+fn is_written_by_user(application: &proto::DirectApplication) -> bool {
+    use proto::direct_application::Body;
+    matches!(
+        application.body,
+        Some(Body::Message(_) | Body::Reaction(_) | Body::Edit(_) | Body::Deletion(_))
+    )
+}
+
+pub(super) fn direct_application_payload(
+    application: proto::DirectApplication,
+    sender_contact_card: Vec<u8>,
+) -> proto::PairwisePayload {
+    proto::PairwisePayload {
+        version: PAIRWISE_PAYLOAD_VERSION,
+        sender_contact_card,
+        accepts_sealed: true,
+        body: Some(proto::pairwise_payload::Body::DirectApplication(
+            application,
+        )),
+    }
 }
 
 fn payload_delivery(payload: &proto::PairwisePayload) -> proto::OutboundDelivery {

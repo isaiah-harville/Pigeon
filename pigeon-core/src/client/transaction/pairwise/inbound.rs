@@ -1,6 +1,8 @@
 use prost::Message;
 
-use super::contacts::{group_id, is_blocked, take_retired_floor};
+use super::contacts::{group_id, is_blocked};
+use super::outbound::drop_superseded_openings;
+use super::requests::admit_requester;
 use super::{
     contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
 };
@@ -9,8 +11,7 @@ use crate::identity::{ContactCard, IdentityPurpose, MemberId, is_relay_url, mail
 use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::StateStore;
 use crate::wire::{
-    MAX_DIRECT_RELAY_URLS, MAX_INCOMING_MESSAGE_REQUESTS, PAIRWISE_PAYLOAD_VERSION,
-    PROTOCOL_VERSION, decode_bounded, proto,
+    MAX_DIRECT_RELAY_URLS, PAIRWISE_PAYLOAD_VERSION, PROTOCOL_VERSION, decode_bounded, proto,
 };
 use crate::{Error, SecureIdentity, pairwise};
 
@@ -100,7 +101,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let index = match contact_index(candidate, &member) {
             Some(index) => index,
-            None => self.admit_requester(&peer, request, candidate)?,
+            None => admit_requester(peer.member_id(), request, candidate)?,
         };
         let contact = &mut candidate.pairwise_contacts[index];
         if peer.issued_at_ms() <= contact.key_package_floor
@@ -135,6 +136,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 pairwise::delete_key_package(storage, &contact.pending_key_package_ref)?;
             }
             let (chat, welcome) = pairwise::create(&self.identity, storage, &peer)?;
+            drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
             contact.group_id = chat.as_bytes().to_vec();
             contact.pending_key_package_ref.clear();
             reset_seal(storage, contact)?;
@@ -147,35 +149,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             items.extend(self.flush_queued(storage, candidate, index)?);
             Ok(Some(items))
         })
-    }
-
-    fn admit_requester(
-        &self,
-        peer: &PeerKeyPackage,
-        request: &proto::PairwiseKeyPackage,
-        candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<usize, Error> {
-        let incoming = candidate
-            .pairwise_contacts
-            .iter()
-            .filter(|contact| {
-                contact.relationship == proto::PairwiseRelationship::IncomingRequest as i32
-            })
-            .count();
-        if incoming >= MAX_INCOMING_MESSAGE_REQUESTS {
-            return Err(Error::ResourceLimit("incoming message requests"));
-        }
-        let key_package_floor = take_retired_floor(candidate, peer.member_id());
-        candidate
-            .pairwise_contacts
-            .push(proto::StoredPairwiseContact {
-                member_id: peer.member_id().as_bytes().to_vec(),
-                relay_url: request.relay_urls.first().cloned().unwrap_or_default(),
-                relationship: proto::PairwiseRelationship::IncomingRequest as i32,
-                key_package_floor,
-                ..Default::default()
-            });
-        Ok(candidate.pairwise_contacts.len() - 1)
     }
 
     /// Joins the chat a Welcome opens. It must answer this client's

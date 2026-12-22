@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
 use openmls_traits::signatures::{Signer as OpenMlsSigner, SignerError};
@@ -7,7 +9,7 @@ use tls_codec::{Deserialize, Serialize};
 
 use super::mls_leaf::{LEAF_BINDING_EXTENSION_TYPE_ID, MemberId, MlsLeafBinding};
 use super::signing::{Signature, SigningPublicKey};
-use super::{GroupMemberKeys, IdentityPurpose, SecureIdentity};
+use super::{GroupMemberKeys, IdentityError, IdentityPurpose, SecureIdentity};
 use crate::Error;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
@@ -47,14 +49,41 @@ pub(crate) fn require_ciphersuite(ciphersuite: Ciphersuite) -> Result<(), Error>
     }
 }
 
-pub(crate) struct PlatformMlsSigner<'a, I: SecureIdentity>(pub(crate) &'a I);
+/// Signs for OpenMLS with the platform's MLS key, and remembers why signing
+/// failed, which OpenMLS's own errors do not say.
+pub(crate) struct PlatformMlsSigner<'a, I: SecureIdentity> {
+    identity: &'a I,
+    failure: OnceCell<IdentityError>,
+}
+
+impl<'a, I: SecureIdentity> PlatformMlsSigner<'a, I> {
+    pub(crate) fn new(identity: &'a I) -> Self {
+        Self {
+            identity,
+            failure: OnceCell::new(),
+        }
+    }
+
+    /// The error for an OpenMLS `operation` that failed with this signer: the
+    /// platform's own when signing failed, such as on a locked device, and
+    /// OpenMLS's refusal otherwise.
+    pub(crate) fn refused(&self, operation: &'static str) -> Error {
+        match self.failure.get() {
+            Some(failure) => Error::Identity(failure.clone()),
+            None => Error::Mls(operation),
+        }
+    }
+}
 
 impl<I: SecureIdentity> OpenMlsSigner for PlatformMlsSigner<'_, I> {
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
-        self.0
+        self.identity
             .sign(IdentityPurpose::Mls, payload)
             .map(|signature| signature.to_vec())
-            .map_err(|_| SignerError::SigningError)
+            .map_err(|failure| {
+                self.failure.get_or_init(|| failure);
+                SignerError::SigningError
+            })
     }
 
     fn signature_scheme(&self) -> SignatureScheme {
@@ -176,7 +205,7 @@ impl ReservedKeyPackage {
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
         let binding = MlsIdentityBinding::create(identity)?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let key_package = KeyPackage::builder()
             .leaf_node_capabilities(leaf_capabilities())
             .leaf_node_extensions(MlsLeafBinding::new(&binding, member_keys)?.extensions()?)
@@ -186,7 +215,7 @@ impl ReservedKeyPackage {
                 &signer,
                 binding.credential_with_key(),
             )
-            .map_err(|_| Error::InvalidKey)?;
+            .map_err(|_| signer.refused("issue group KeyPackage"))?;
         let tls_bytes = key_package
             .key_package()
             .tls_serialize_detached()
@@ -252,7 +281,7 @@ impl ReservedKeyPackage {
 
     pub(crate) fn validated_key_package(&self) -> Result<KeyPackage, Error> {
         let package = KeyPackageIn::tls_deserialize_exact(&self.tls_bytes)
-            .map_err(|_| Error::Serialization)?;
+            .map_err(|_| Error::MalformedBundle)?;
         let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
         let package = package
             .validate(provider.crypto(), ProtocolVersion::Mls10)
@@ -277,10 +306,12 @@ impl ReservedKeyPackage {
             bytes,
             MAX_MLS_OBJECT_BYTES,
             Error::ResourceLimit("reserved KeyPackage bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         Ok(Self {
-            binding: MlsIdentityBinding::from_proto(package.binding.ok_or(Error::Serialization)?)?,
+            binding: MlsIdentityBinding::from_proto(
+                package.binding.ok_or(Error::MalformedBundle)?,
+            )?,
             intended_consumer: SigningPublicKey::from_bytes(&package.intended_consumer)?,
             tls_bytes: package.key_package,
             package_hash: fixed(&package.package_hash, Error::InvalidKey)?,

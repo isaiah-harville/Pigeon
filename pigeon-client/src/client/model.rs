@@ -9,11 +9,6 @@ use crate::vault::VaultError;
 
 /// The core's name for its cap on waiting incoming message requests.
 const REQUEST_CAP: &str = "incoming message requests";
-/// The core's refusals while a group change of this device's is unordered.
-const GROUP_BUSY: [&str; 2] = [
-    "group mutation already pending",
-    "group leave already pending",
-];
 
 #[derive(Debug)]
 pub enum ClientError {
@@ -39,11 +34,14 @@ pub enum ClientError {
 
 impl ClientError {
     /// Whether a relay frame refused with this error may be deleted from the
-    /// relay. A full request inbox gives the same answer on every redelivery.
+    /// relay. A full request inbox gives the same answer on every redelivery,
+    /// and so does a group that refuses what the frame asks.
     pub fn disposition(&self) -> Disposition {
         match self {
             Self::Core(error) => route::failure_disposition(error),
             Self::RequestsFull => Disposition::Consumed,
+            Self::Group(GroupError::Busy) => Disposition::Retry,
+            Self::Group(_) => Disposition::Consumed,
             _ => Disposition::Retry,
         }
     }
@@ -102,9 +100,7 @@ impl From<CoreError> for ClientError {
                 Self::Group(GroupError::NotPermitted)
             }
             CoreError::GroupPolicy(PolicyError::Terminal) => Self::Group(GroupError::Inactive),
-            CoreError::Mls(operation) if GROUP_BUSY.contains(&operation) => {
-                Self::Group(GroupError::Busy)
-            }
+            CoreError::GroupBusy(_) => Self::Group(GroupError::Busy),
             error => Self::Core(error),
         }
     }

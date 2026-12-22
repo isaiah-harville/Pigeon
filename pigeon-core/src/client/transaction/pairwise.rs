@@ -1,10 +1,13 @@
 //! Pairwise chats in the client transaction: contacts, the KeyPackage and
 //! Welcome that open a chat, and the payloads that travel in it (ADR 0004).
 
+mod applications;
 mod contacts;
 mod inbound;
 mod outbound;
+mod requests;
 
+pub(super) use applications::{DirectArrival, remember_pairwise_digest};
 pub(super) use contacts::is_blocked;
 pub(super) use inbound::{AppliedPairwise, is_addressed_group_control};
 pub(super) use outbound::is_contact;
