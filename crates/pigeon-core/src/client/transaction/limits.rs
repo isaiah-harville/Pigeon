@@ -13,17 +13,16 @@
 use std::collections::HashSet;
 
 use prost::Message;
-use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::client::ClientOutput;
-use crate::storage::{SealedCheckpoint, StorageError};
+use crate::storage::{StorageError, StoredCheckpoint};
 use crate::wire::{
-    CHECKPOINT_VERSION, IDENTITY_KEY_BYTES, MAILBOX_ADDRESS_BYTES, MAX_BLOCKED_PAIRWISE_MEMBERS,
+    IDENTITY_KEY_BYTES, MAILBOX_ADDRESS_BYTES, MAX_BLOCKED_PAIRWISE_MEMBERS,
     MAX_CLIENT_CHECKPOINT_BYTES, MAX_GROUP_INVITE_INTENT_BYTES, MAX_GROUP_INVITE_TICKET_BYTES,
     MAX_GROUP_MEMBERS, MAX_LOADED_CHECKPOINT_BYTES, MAX_MLS_OBJECT_BYTES, MAX_PENDING_EFFECT_BYTES,
     MAX_PENDING_OUTBOUND_ENTRIES, MAX_REQUEST_EFFECT_BYTES, MAX_REQUEST_EFFECT_ENTRIES,
-    MAX_STABLE_ID_BYTES, MEMBER_ID_BYTES, check_version, proto,
+    MAX_STABLE_ID_BYTES, MEMBER_ID_BYTES, proto,
 };
 
 /// Whether a command is bound by the growth limits.
@@ -56,44 +55,32 @@ impl Growth {
     }
 }
 
-/// Encodes `next` for the store, or refuses it when it could not be loaded
-/// again or grew past a limit from `previous`.
-pub(super) fn seal_checkpoint(
+/// Refuses `next` when it could not be loaded again or grew past a limit from
+/// `previous`.
+pub(super) fn check_next(
     previous: &proto::ClientCheckpoint,
     next: &proto::ClientCheckpoint,
     growth: Growth,
-) -> Result<SealedCheckpoint, Error> {
+) -> Result<(), Error> {
     if !is_well_formed(next) {
         return Err(Error::Serialization);
     }
-    let bytes = next.encode_to_vec();
-    if bytes.len() > MAX_LOADED_CHECKPOINT_BYTES {
+    let bytes = next.encoded_len();
+    if bytes > MAX_LOADED_CHECKPOINT_BYTES {
         return Err(Error::ClientFull("stored bytes"));
     }
     if growth == Growth::Limited {
-        check_growth(previous, next, bytes.len())?;
+        check_growth(previous, next, bytes)?;
     }
-    Ok(SealedCheckpoint {
-        generation: next.generation,
-        sha256: Sha256::digest(&bytes).into(),
-        bytes,
-    })
+    Ok(())
 }
 
 pub(super) fn open_checkpoint(
-    checkpoint: SealedCheckpoint,
+    checkpoint: StoredCheckpoint,
 ) -> Result<proto::ClientCheckpoint, Error> {
-    let corrupt = || Error::Persistence(StorageError::Corrupt);
-    if checkpoint.bytes.len() > MAX_LOADED_CHECKPOINT_BYTES
-        || Sha256::digest(&checkpoint.bytes).as_slice() != checkpoint.sha256
-    {
-        return Err(corrupt());
-    }
-    let state =
-        proto::ClientCheckpoint::decode(checkpoint.bytes.as_slice()).map_err(|_| corrupt())?;
-    check_version("client checkpoint", state.version, CHECKPOINT_VERSION)?;
-    if state.generation != checkpoint.generation || !is_well_formed(&state) {
-        return Err(corrupt());
+    let state = checkpoint.into_state(MAX_LOADED_CHECKPOINT_BYTES)?;
+    if !is_well_formed(&state) {
+        return Err(StorageError::Corrupt.into());
     }
     Ok(state)
 }

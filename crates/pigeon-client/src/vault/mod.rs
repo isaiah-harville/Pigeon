@@ -15,13 +15,15 @@
 //! fsynced and then renamed over the target, so a crash leaves either the old
 //! or the new generation readable, never a torn one.
 
+#[cfg(test)]
+pub(crate) mod crash;
 mod error;
+mod files;
 mod key;
 #[cfg(test)]
 mod tests;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -32,6 +34,8 @@ use crate::directory;
 use crate::identity::{HOST_IDENTITY_LABEL, IDENTITY_LABEL, MLS_IDENTITY_LABEL};
 
 pub use error::VaultError;
+pub(crate) use files::write_durably;
+use files::{in_parallel, remove_if_there, sync_dir, write_atomic, write_synced};
 use key::{Header, Secret};
 pub use key::{KdfCost, KEY_LEN};
 
@@ -184,6 +188,8 @@ impl Vault {
 
     /// Turns a staged import into an ordinary vault.
     pub(crate) fn finish_import(&self) -> Result<(), VaultError> {
+        #[cfg(test)]
+        crash::step()?;
         remove_if_there(&self.path(IMPORT_LABEL))?;
         Ok(sync_dir(&self.dir)?)
     }
@@ -247,6 +253,45 @@ impl Vault {
         write_atomic(&self.path(label), &sealed)
     }
 
+    /// Seals each plaintext under a label nothing uses yet, and returns once all
+    /// of them are durable. A crash can leave some of the files, or part of
+    /// one, so the caller names them in a file it stores afterwards.
+    pub(crate) fn store_new(
+        &self,
+        files: &[(String, Zeroizing<Vec<u8>>)],
+    ) -> Result<(), VaultError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        #[cfg(test)]
+        if let Some(whole) = files.iter().position(|_| crash::step().is_err()) {
+            for (index, (label, plaintext)) in files[..=whole].iter().enumerate() {
+                let sealed = self.seal(label, plaintext)?;
+                let length = if index == whole { 40 } else { sealed.len() };
+                write_synced(&self.path(label), &sealed[..length])?;
+            }
+            return Err(crash::error());
+        }
+        in_parallel(files, |(label, plaintext)| {
+            Ok(write_synced(
+                &self.path(label),
+                &self.seal(label, plaintext)?,
+            )?)
+        })?;
+        Ok(sync_dir(&self.dir)?)
+    }
+
+    /// Deletes `<label>.sealed` if it exists. A crash can bring it back.
+    pub(crate) fn remove(&self, label: &str) -> Result<(), VaultError> {
+        #[cfg(test)]
+        crash::step()?;
+        Ok(remove_if_there(&self.path(label))?)
+    }
+
+    pub(crate) fn labels(&self) -> Result<Vec<String>, VaultError> {
+        Ok(sealed_labels(&self.dir)?)
+    }
+
     /// Reads and authenticates `<label>.sealed`; `None` if it does not exist.
     pub fn load(&self, label: &str) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
         #[cfg(test)]
@@ -257,6 +302,14 @@ impl Vault {
             Err(error) => return Err(error.into()),
         };
         self.unseal(label, &bytes).map(Some)
+    }
+
+    /// As [`Vault::load`], for many files at once, in order.
+    pub(crate) fn load_all(
+        &self,
+        labels: &[&str],
+    ) -> Result<Vec<Option<Zeroizing<Vec<u8>>>>, VaultError> {
+        in_parallel(labels, |label| self.load(label))
     }
 
     fn path(&self, label: &str) -> PathBuf {
@@ -343,13 +396,6 @@ fn require_unused(dir: &Path) -> Result<(), VaultError> {
     }
 }
 
-fn remove_if_there(path: &Path) -> std::io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
-}
-
 fn acquire_lock(dir: &Path) -> Result<File, VaultError> {
     let file = OpenOptions::new()
         .create(true)
@@ -370,39 +416,6 @@ fn create_private_dir(dir: &Path) -> Result<(), VaultError> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
-    Ok(())
-}
-
-/// Writes `bytes` to a sibling temp file, fsyncs it, renames it over `path`,
-/// then fsyncs the directory so the rename itself is durable.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
-    Ok(write_durably(&path.with_extension("tmp"), path, bytes)?)
-}
-
-/// Writes `bytes` to `tmp` (owner-only), fsyncs it, renames it to `target`,
-/// and fsyncs the directory. Returns only once all of it is on stable
-/// storage, so a crash leaves `target` whole or absent.
-pub(crate) fn write_durably(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    {
-        let mut options = OpenOptions::new();
-        options.create(true).truncate(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    fs::rename(tmp, target)?;
-    target.parent().map_or(Ok(()), sync_dir)
-}
-
-/// Makes renames and deletions in `dir` durable.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
     Ok(())
 }
 

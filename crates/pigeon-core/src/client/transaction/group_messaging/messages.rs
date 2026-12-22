@@ -3,14 +3,14 @@ use sha2::{Digest, Sha256};
 use super::record_processed;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::find_stored_group;
 use crate::client::transaction::checkpoint::{
     apply_delivery_acknowledgement, decode_message_id, encode_message_id,
 };
+use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -119,8 +119,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(());
         }
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy.clone(), stored.epoch)?;
         let received = engine.decrypt_application(&mut mls_storage, &ciphertext)?;
         if candidate.processed_group_messages.iter().any(|processed| {
@@ -128,7 +127,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 && processed.message_id.as_slice() == received.message_id().as_bytes()
                 && processed.sender_identity.as_slice() == received.sender_identity()
         }) {
-            candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+            save_mls(candidate, &mls_storage)?;
             return Ok(());
         }
         record_processed(
@@ -248,7 +247,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 payload,
             } => {
                 let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-                candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+                save_mls(candidate, &mls_storage)?;
                 if recipient
                     .as_deref()
                     .is_some_and(|recipient| *recipient != local_identity)
@@ -300,7 +299,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 return Ok(());
             }
         }
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         Ok(())
     }
 
@@ -318,8 +317,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map_err(|_| Error::MalformedBundle)?;
         let stored = find_stored_group(candidate, &send.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let sender = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let reply_to = if send.reply_to_message_id.is_empty() {
@@ -338,7 +336,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 link_preview: send.link_preview.clone(),
             },
         )?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         let intended_identities = engine
             .policy()
             .members()

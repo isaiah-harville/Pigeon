@@ -3,14 +3,14 @@ use prost::Message;
 use super::contacts::group_id;
 use super::inbound::is_addressed_group_control;
 use super::{
-    MAX_QUEUED_PAYLOADS, contact_index, derived_item_id, envelope_item, local_member,
+    MAX_QUEUED_PAYLOADS, chat_of, contact_index, derived_item_id, envelope_item, local_member,
     pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::persons::person_header;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{
     MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION,
     direct_delivery, proto,
@@ -198,11 +198,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             if !contact.pending_key_package_ref.is_empty() {
                 return Ok(Vec::new());
             }
-            return with_mls(candidate, |storage, candidate| {
+            return with_mls(candidate, MlsScope::groups([]), |storage, candidate| {
                 Ok(vec![self.stage_key_package(storage, candidate, index)?])
             });
         }
-        with_mls(candidate, |storage, candidate| {
+        let chat = chat_of(contact);
+        with_mls(candidate, chat, |storage, candidate| {
             let contact = &candidate.pairwise_contacts[index];
             self.encrypted_item(
                 storage,

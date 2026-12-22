@@ -31,7 +31,7 @@ pub use peer::Peer;
 pub use probe::{envelope_within, take_envelope_without_ack};
 pub use process::own_cpu_time;
 pub use proxy::{require_post_quantum_openssl, ProxyGroups, TlsProxy};
-pub use relay::Relay;
+pub use relay::{Admission, Relay};
 pub use wake::{drain_as_extension, FakeApns};
 
 /// How long any one condition may take before a scenario fails.
@@ -78,19 +78,37 @@ impl World {
     }
 
     pub fn start_with(groups: ProxyGroups) -> Self {
-        Self::start_relay(groups, Vec::new())
+        Self::start_relay(groups, Vec::new(), Admission::Quick)
     }
 
     /// Starts a relay whose push gateway sends to `apns`.
     pub fn start_with_push(apns: &FakeApns) -> Self {
-        Self::start_relay(ProxyGroups::OpenSslDefault, apns.relay_env())
+        Self::start_relay(
+            ProxyGroups::OpenSslDefault,
+            apns.relay_env(),
+            Admission::Quick,
+        )
     }
 
-    fn start_relay(groups: ProxyGroups, env: Vec<(&'static str, String)>) -> Self {
+    /// Starts a relay that asks for as much work before it registers a group
+    /// as one an operator runs.
+    pub fn start_with_default_admission() -> Self {
+        Self::start_relay(
+            ProxyGroups::OpenSslDefault,
+            Vec::new(),
+            Admission::RelayDefault,
+        )
+    }
+
+    fn start_relay(
+        groups: ProxyGroups,
+        env: Vec<(&'static str, String)>,
+        admission: Admission,
+    ) -> Self {
         let paths = Paths::from_env();
         let dir = tempfile::tempdir().expect("create the run's temporary directory");
         let ca = ThrowawayCa::create(dir.path()).expect("make the throwaway CA");
-        let relay = Relay::start_with_env(&paths, dir.path().join("relay-state"), env);
+        let relay = Relay::start_with_env(&paths, dir.path().join("relay-state"), env, admission);
         let proxy = TlsProxy::start(&paths, relay.port(), &ca, groups);
         let tls = tls::client_config(&ca.roots())
             .expect("client TLS configuration with the throwaway CA");

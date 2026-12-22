@@ -3,7 +3,9 @@ use prost::Message;
 use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::{consume_key_packages, find_stored_group};
+use crate::client::transaction::checkpoint::{
+    consume_key_packages, find_stored_group, open_mls, save_mls,
+};
 use crate::client::transaction::group_invitation::remove_pending_invitee;
 use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -14,7 +16,7 @@ use crate::group::{
 use crate::identity::{
     GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
 };
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
 use crate::wire::{MAX_GROUP_MEMBERS, PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -72,13 +74,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &proto::ClientCheckpoint,
         materials: Vec<GroupJoinMaterial>,
     ) -> Result<StagedAddition, Error> {
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let pending =
             engine.stage_add_members(&self.identity, &mut mls_storage, materials.clone())?;
         Ok(StagedAddition {
-            openmls_checkpoint: mls_storage.export_checkpoint()?,
+            mls_storage,
             pending,
             materials,
         })
@@ -95,11 +96,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let StagedAddition {
-            openmls_checkpoint,
+            mls_storage,
             pending,
             materials,
         } = staged;
-        candidate.openmls_checkpoint = openmls_checkpoint;
+        save_mls(candidate, &mls_storage)?;
         consume_key_packages(
             candidate,
             materials.iter().map(|material| material.package_hash()),
@@ -413,7 +414,7 @@ pub(super) fn decode_event(
 
 /// A commit that adds members, built but not yet recorded in the checkpoint.
 pub(in crate::client::transaction) struct StagedAddition {
-    openmls_checkpoint: Vec<u8>,
+    mls_storage: TransactionalOpenMlsStorage,
     pub(in crate::client::transaction) pending: PendingMutation,
     materials: Vec<GroupJoinMaterial>,
 }

@@ -17,9 +17,10 @@ pub(super) use outbound::is_contact;
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use super::checkpoint::{open_mls, save_mls};
 use crate::Error;
 use crate::identity::{IdentityPurpose, MemberId, SecureIdentity};
-use crate::storage::TransactionalOpenMlsStorage;
+use crate::storage::{MlsScope, TransactionalOpenMlsStorage};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 /// Payloads queued for one contact before the chat exists.
@@ -31,20 +32,22 @@ fn local_member<I: SecureIdentity>(identity: &I) -> Result<MemberId, Error> {
     ))
 }
 
-/// Runs `stage` against the candidate's OpenMLS state and writes the state
-/// back only if it succeeds.
+/// Runs `stage` against the MLS state in `scope` and writes the state back only
+/// if it succeeds.
 fn with_mls<T>(
     candidate: &mut proto::ClientCheckpoint,
+    scope: MlsScope,
     stage: impl FnOnce(&TransactionalOpenMlsStorage, &mut proto::ClientCheckpoint) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    let storage = if candidate.openmls_checkpoint.is_empty() {
-        TransactionalOpenMlsStorage::new()
-    } else {
-        TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
-    };
+    let storage = open_mls(candidate, scope)?;
     let value = stage(&storage, candidate)?;
-    candidate.openmls_checkpoint = storage.export_checkpoint()?;
+    save_mls(candidate, &storage)?;
     Ok(value)
+}
+
+/// The contact's chat, if it exists.
+fn chat_of(contact: &proto::StoredPairwiseContact) -> MlsScope {
+    MlsScope::groups((!contact.group_id.is_empty()).then_some(contact.group_id.as_slice()))
 }
 
 fn contact_index(candidate: &proto::ClientCheckpoint, member: &MemberId) -> Option<usize> {

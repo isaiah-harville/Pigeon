@@ -3,10 +3,9 @@ mod common;
 use common::{TestIdentity, TestStore, public_key};
 use pigeon_core::{
     CoordinatorReceipt, Error, GroupId, GroupInviteInbox, GroupInviteMode, GroupJoinRequest,
-    GroupMemberKeys, IdentityError, IdentityPurpose, MemoryStateStore, PigeonClient,
-    SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, SealedCheckpoint, SecureIdentity, Signature,
-    SigningKeypair, SigningPublicKey, coordinator_receipt_transcript, mailbox_challenge_transcript,
-    wire_proto,
+    GroupMemberKeys, IdentityError, IdentityPurpose, PigeonClient, SIGNATURE_BYTES,
+    SIGNING_PUBLIC_KEY_BYTES, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
+    SigningPublicKey, coordinator_receipt_transcript, mailbox_challenge_transcript, wire_proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -192,17 +191,12 @@ fn truncated_and_classical_sized_signatures_are_refused_at_decode() {
 
 #[test]
 fn a_checkpoint_from_the_classical_protocol_is_refused_by_version() {
-    let client = PigeonClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
-    let sealed = pigeon_core::StateStore::load(client.store()).unwrap();
-    let mut state = match sealed {
-        Some(sealed) => wire_proto::ClientCheckpoint::decode(sealed.bytes.as_slice()).unwrap(),
-        None => wire_proto::ClientCheckpoint {
-            version: pigeon_core::PROTOCOL_VERSION,
-            ..Default::default()
-        },
+    let state = wire_proto::ClientCheckpoint {
+        version: 1,
+        generation: 1,
+        openmls_checkpoint: vec![1],
+        ..Default::default()
     };
-    state.version = 1;
-    state.generation = 1;
     let bytes = state.encode_to_vec();
     let store = TestStore::from_checkpoint(SealedCheckpoint {
         generation: 1,

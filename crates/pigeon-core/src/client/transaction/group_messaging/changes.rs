@@ -9,7 +9,7 @@
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    decode_message_id, encode_message_id, find_stored_group,
+    decode_message_id, encode_message_id, find_stored_group, open_mls, save_mls,
 };
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -17,7 +17,7 @@ use crate::group::{
     PigeonGroupPolicy,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -98,12 +98,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<GroupCiphertext, Error> {
         let stored = find_stored_group(candidate, group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let ciphertext =
             engine.encrypt_application(&self.identity, &mut mls_storage, application)?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
                 item_id: command_id.to_owned(),

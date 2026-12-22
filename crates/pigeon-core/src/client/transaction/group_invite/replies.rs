@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 
 use crate::Error;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::{open_mls, save_mls};
 use crate::client::transaction::group_welcome::stage_fetch_welcome;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupId, PigeonGroupPolicy};
@@ -10,7 +11,7 @@ use crate::identity::{
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, IdentityPurpose, SecureIdentity,
     Signature, SigningPublicKey,
 };
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{IDENTITY_KEY_BYTES, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -118,11 +119,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         };
         if progress == proto::GroupInviteProgress::Approved {
             let request = reply.join_request().ok_or(Error::MalformedBundle)?;
-            let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
-                TransactionalOpenMlsStorage::new()
-            } else {
-                TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
-            };
+            let mut mls_storage = open_mls(candidate, MlsScope::groups([]).and_key_packages())?;
             let material = GroupJoinMaterial::issue_for(
                 &self.identity,
                 request.requester_identity(),
@@ -131,7 +128,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 ticket.coordination_id(),
                 &mut mls_storage,
             )?;
-            candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+            save_mls(candidate, &mls_storage)?;
             let payload = GroupInviteInbox::seal_material(
                 &ticket,
                 reply.request_id(),

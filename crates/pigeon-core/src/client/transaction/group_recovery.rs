@@ -4,6 +4,7 @@ use super::PigeonClient;
 use super::group_invitation::settle_in_flight_invitees;
 use super::group_policy::{drop_submission, is_recovery};
 use crate::Error;
+use crate::client::transaction::checkpoint::{open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorBinding, CoordinatorChain, GroupApplication, GroupEngine, GroupId,
@@ -11,7 +12,7 @@ use crate::group::{
     RecoveryControlKind, RecoveryEndorsement, RecoveryError, RecoveryProposal,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 struct RecoveryControl {
@@ -316,8 +317,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .verify(&policy, stored.epoch, chain.receipt_head())
             .map_err(|_| Error::InvalidSignature)?;
 
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         // The old coordinator has not ordered this admin's own change, and the
         // recovery takes its epoch.
@@ -340,7 +340,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let registration =
             GroupRelayRegistration::create(&self.identity, pending.next_policy(), next_epoch)?;
 
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         candidate
             .pending_group_mutations
             .push(proto::PendingGroupMutation {
@@ -397,15 +397,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .cloned()
             .ok_or(Error::InvalidKey)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let ciphertext = engine.encrypt_application(
             &self.identity,
             &mut mls_storage,
             GroupApplication::recovery_control(control.kind, control.recipient, control.payload),
         )?;
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
                 item_id: format!("{command_id}:recovery-control"),

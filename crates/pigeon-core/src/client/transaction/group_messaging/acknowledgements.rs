@@ -1,11 +1,12 @@
 use crate::Error;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::checkpoint::{open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{
     AcknowledgedMessage, GroupApplication, GroupEngine, GroupMessageId, PigeonGroupPolicy,
 };
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore};
 use crate::wire::{MAX_GROUP_ACKNOWLEDGEMENT_BATCH, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -74,8 +75,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             if policy.dissolved() || !policy.members().contains(&local_identity) {
                 continue;
             }
-            let mut mls_storage =
-                TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+            let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
             let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
             for (batch_index, batch) in messages.chunks(MAX_GROUP_ACKNOWLEDGEMENT_BATCH).enumerate()
             {
@@ -95,7 +95,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     },
                 });
             }
-            candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+            save_mls(candidate, &mls_storage)?;
         }
         Ok(())
     }
