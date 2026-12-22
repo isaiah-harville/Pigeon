@@ -298,12 +298,13 @@ fn a_group_reaction_reaches_the_other_members_and_so_does_removing_it() {
     alice.send_group_reaction(&group_id, &target, None).unwrap();
     let removed = relay(&mut alice, "unlike");
 
-    for (events, text) in [(liked, "reacted 👍"), (removed, "removed a reaction")] {
+    for (events, emoji) in [(liked, Some("👍")), (removed, None)] {
         assert!(
             matches!(
                 events.as_slice(),
-                [EventBody::GroupActivity { group_id: id, from, text: got, .. }]
-                    if *id == group_id && *from == alice_id && got == text
+                [EventBody::GroupReaction { group_id: id, from, message_id, reaction }]
+                    if *id == group_id && *from == alice_id && *message_id == target
+                        && reaction.as_deref() == emoji
             ),
             "{events:?}"
         );

@@ -15,6 +15,7 @@ mod attachments;
 mod backup;
 mod changes;
 mod contacts;
+mod content;
 mod error;
 mod event;
 mod groups;

@@ -151,6 +151,8 @@ pub enum GroupError {
     UnknownGroup(String),
     /// The member id (hex) is not in the group.
     UnknownMember(String),
+    /// A group message id is 32 lowercase hex digits.
+    InvalidMessageId(String),
     /// This user's role in the group does not allow the change.
     NotPermitted,
     /// The group is dissolved, or this user is no longer in it.
@@ -190,6 +192,10 @@ impl std::fmt::Display for GroupError {
             ),
             Self::UnknownGroup(id) => write!(f, "no group on this device has id {id}"),
             Self::UnknownMember(id) => write!(f, "{id} is not a member of this group"),
+            Self::InvalidMessageId(id) => write!(
+                f,
+                "\"{id}\" is not a group message id; use the one its event or your send gave you"
+            ),
             Self::NotPermitted => f.write_str("only a group admin can make that change"),
             Self::Inactive => f.write_str("this group is dissolved or you are no longer in it"),
             Self::Busy => f.write_str(

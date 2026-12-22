@@ -31,7 +31,7 @@ impl Client {
         id: Option<&str>,
     ) -> Result<String, ClientError> {
         let text = message_body(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES, true)?;
-        self.send_change(
+        self.send_application(
             contact,
             id,
             proto::direct_application::Body::Edit(proto::DirectEdit {
@@ -48,7 +48,7 @@ impl Client {
         contact: &Contact,
         message_id: &str,
     ) -> Result<String, ClientError> {
-        self.send_change(
+        self.send_application(
             contact,
             None,
             proto::direct_application::Body::Deletion(proto::DirectDeletion {
@@ -67,7 +67,7 @@ impl Client {
         message_ids: &[String],
     ) -> Result<(), ClientError> {
         for batch in message_ids.chunks(MAX_READ_RECEIPT_IDS) {
-            self.send_change(
+            self.send_application(
                 contact,
                 None,
                 proto::direct_application::Body::ReadReceipt(proto::DirectReadReceipt {
@@ -81,7 +81,7 @@ impl Client {
     /// Tells `contact` this user started or stopped typing. It travels only
     /// to their open relay connections and is never stored.
     pub fn set_typing(&mut self, contact: &Contact, typing: bool) -> Result<(), ClientError> {
-        self.send_change(
+        self.send_application(
             contact,
             None,
             proto::direct_application::Body::Typing(proto::DirectTyping { typing }),
@@ -89,7 +89,8 @@ impl Client {
         .map(drop)
     }
 
-    fn send_change(
+    /// Sends `body` to an accepted contact, once per `id`.
+    pub(super) fn send_application(
         &mut self,
         contact: &Contact,
         id: Option<&str>,
@@ -101,7 +102,7 @@ impl Client {
             .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
         if current.relationship != Relationship::Contact {
             return Err(ClientError::NotAllowed(
-                "edits, deletes, read receipts, and typing need an accepted contact",
+                "only a message request can go to someone who has not accepted you as a contact",
             ));
         }
         let id = chosen_id(id)?;

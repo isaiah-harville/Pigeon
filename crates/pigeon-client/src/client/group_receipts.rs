@@ -54,7 +54,9 @@ impl Client {
     }
 
     /// Sends the queued receipts of every group whose time has come by `now`.
-    /// A group with messages the host has yet to acknowledge waits for that.
+    /// A group with messages the host has yet to acknowledge waits for that,
+    /// and while the host's keys are locked every group waits for
+    /// [`Client::keys_available`], so a locked device is not woken for nothing.
     pub(crate) fn send_due_group_receipts(&mut self, now: Instant) -> Result<(), ClientError> {
         let due: Vec<_> = self
             .receipts_due
@@ -83,9 +85,17 @@ impl Client {
                     },
                 ),
             );
-            if let Err(error) = sent {
-                self.receipts_due.insert(group_id, now + interval(0));
-                return Err(error);
+            match sent {
+                Err(error) if error.needs_keys() => {
+                    self.receipts_due.clear();
+                    self.receipts_need_keys = true;
+                    return Ok(());
+                }
+                Err(error) => {
+                    self.receipts_due.insert(group_id, now + interval(0));
+                    return Err(error);
+                }
+                Ok(()) => {}
             }
         }
         Ok(())

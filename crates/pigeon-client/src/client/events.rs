@@ -6,7 +6,11 @@
 
 use pigeon_core::{wire_proto as proto, AttachmentPointer, ClientCommand, MemberId};
 
-use super::{derived_uuid, new_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::content::{quote, received_content};
+use super::relays::CardUpdate;
+use super::{
+    derived_uuid, new_uuid, now_ms, Client, ClientError, Contact, Relationship, TrustLevel,
+};
 use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, Event, EventBody, LinkPreview};
@@ -45,7 +49,7 @@ impl Client {
     /// The oldest event the host has not acknowledged, or `None`. It is
     /// returned again, with the same id, until [`Client::ack`] is called,
     /// including after the client is reopened from its vault. Core events
-    /// with nothing for a host (another device's UI toggles, a sender that
+    /// with nothing for a host (an older app's settings, a sender that
     /// cannot be identified) are settled here without reaching the host.
     pub fn next_event(&mut self) -> Result<Option<Event>, ClientError> {
         if let Some(change) = self.directory.key_changes.first() {
@@ -222,6 +226,8 @@ impl Client {
                     message_id: id.clone(),
                     text: card::sanitize_message(&message.text),
                     request: contact.relationship == Relationship::IncomingRequest,
+                    sent_at_ms: message.sender_timestamp_ms.min(now_ms()),
+                    reply_quote: quote(&message.reply_snippet),
                     link_preview: message.link_preview.map(LinkPreview::from_wire),
                     attachments: attachments(&message.attachments),
                 }))
@@ -237,8 +243,14 @@ impl Client {
             },
             Some(Body::ContactCardUpdate(update)) => {
                 match self.apply_card_update(&sender, &contact, &update)? {
-                    Some(text) => owed(Some(activity(from, &id, text))),
-                    None => Reading::NOTHING,
+                    CardUpdate::Applied(relay_urls) => {
+                        owed(Some(EventBody::ContactRelaysChanged {
+                            contact: from,
+                            relay_urls,
+                        }))
+                    }
+                    CardUpdate::Older => owed(None),
+                    CardUpdate::Forged => Reading::NOTHING,
                 }
             }
             Some(Body::ContactAcceptance(_)) => {
@@ -248,29 +260,14 @@ impl Client {
                     acceptance_id: id.clone(),
                 }))
             }
-            Some(Body::Reaction(reaction)) => owed(Some(activity(
-                from,
-                &id,
-                match reaction.emoji {
-                    Some(emoji) => format!("reacted {}", card::sanitize_message(&emoji)),
-                    None => "removed a reaction".into(),
-                },
-            ))),
-            Some(Body::ScreenshotNotice(_)) => {
-                owed(Some(activity(from, &id, "took a screenshot".into())))
-            }
-            Some(Body::RelayRecommendation(recommendation)) => {
-                let urls: Vec<_> = recommendation
-                    .relay_urls
-                    .into_iter()
-                    .filter(|url| card::is_valid_relay_url(url))
-                    .collect();
-                let text = format!("shared a relay: {}", urls.join(", "));
-                owed(Some(activity(from, &id, text)))
-            }
-            // Ephemeral and transport-mode toggles are phone UI state; the
-            // receipt lets the sender's status settle.
-            Some(Body::EphemeralState(_)) | Some(Body::TransportState(_)) => owed(None),
+            Some(
+                body @ (Body::Reaction(_)
+                | Body::ScreenshotNotice(_)
+                | Body::EphemeralState(_)
+                | Body::RelayRecommendation(_)),
+            ) => owed(received_content(from, contact.relationship, &id, body)),
+            // Which links an older app uses for the chat. Pigeon uses relays.
+            Some(Body::TransportState(_)) => owed(None),
             Some(
                 body @ (Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_)),
             ) => super::changes::direct_change(from, id, body),
@@ -328,12 +325,4 @@ pub(super) fn attachments(pointers: &[proto::AttachmentPointer]) -> Vec<Attachme
         .filter_map(|pointer| AttachmentPointer::from_proto(pointer).ok())
         .map(Attachment::of)
         .collect()
-}
-
-fn activity(from: ContactRef, id: &str, text: String) -> EventBody {
-    EventBody::Activity {
-        from,
-        activity_id: id.to_owned(),
-        text,
-    }
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Sending texts and attachments. Each call takes an optional `id`, a UUID
+//! Sending messages. Each call takes an optional `id`, a UUID
 //! the host records before it calls. After a crash, calling again with the
 //! same `id` sends nothing twice and returns the same message id.
 
-use pigeon_client::attachment;
+use pigeon_client::client::Draft;
 
-use super::{find_contact, Attachment, MessagingClient, MessagingError};
+use super::{find_contact, Attachment, LinkPreview, MessagingClient, MessagingError};
 
 /// A fresh id for a message or an edit.
 #[uniffi::export]
@@ -26,23 +26,27 @@ impl MessagingClient {
         text: String,
         id: Option<String>,
     ) -> Result<String, MessagingError> {
-        self.send_message(member_id, text, Vec::new(), id)
+        self.send_message(member_id, text, Vec::new(), None, None, id)
     }
 
-    /// `send_text` with attachments that `upload_attachment` stored. The text
-    /// may be empty when there is one.
-    #[uniffi::method(default(id = None))]
+    /// `send_text` with attachments that `upload_attachment` stored, a preview
+    /// of a link the text shows, or the text it answers, which is cut to one
+    /// line of 80 characters. The text may be empty when there is an
+    /// attachment.
+    #[uniffi::method(default(attachments = [], link_preview = None, reply_quote = None, id = None))]
     pub fn send_message(
         &self,
         member_id: String,
         text: String,
         attachments: Vec<Attachment>,
+        link_preview: Option<LinkPreview>,
+        reply_quote: Option<String>,
         id: Option<String>,
     ) -> Result<String, MessagingError> {
-        let attachments = pointers(&attachments)?;
+        let draft = draft(text, &attachments, link_preview)?;
         self.change(|client| {
             let contact = find_contact(client, &member_id)?;
-            client.send_message(&contact, &text, &attachments, id.as_deref())
+            client.send_message(&contact, &draft, reply_quote.as_deref(), id.as_deref())
         })
     }
 
@@ -55,26 +59,40 @@ impl MessagingClient {
         text: String,
         id: Option<String>,
     ) -> Result<String, MessagingError> {
-        self.send_group_message(group_id, text, Vec::new(), id)
+        self.send_group_message(group_id, text, Vec::new(), None, None, id)
     }
 
     /// `send_group_text` with attachments that `upload_group_attachment`
-    /// stored.
-    #[uniffi::method(default(id = None))]
+    /// stored, a preview of a link the text shows, or the id of the group
+    /// message it answers.
+    #[uniffi::method(default(attachments = [], link_preview = None, reply_to = None, id = None))]
     pub fn send_group_message(
         &self,
         group_id: String,
         text: String,
         attachments: Vec<Attachment>,
+        link_preview: Option<LinkPreview>,
+        reply_to: Option<String>,
         id: Option<String>,
     ) -> Result<String, MessagingError> {
-        let attachments = pointers(&attachments)?;
+        let draft = draft(text, &attachments, link_preview)?;
         self.change(|client| {
-            client.send_group_message(&group_id, &text, &attachments, id.as_deref())
+            client.send_group_message(&group_id, &draft, reply_to.as_deref(), id.as_deref())
         })
     }
 }
 
-fn pointers(attachments: &[Attachment]) -> Result<Vec<attachment::Attachment>, MessagingError> {
-    attachments.iter().map(Attachment::pointer).collect()
+fn draft(
+    text: String,
+    attachments: &[Attachment],
+    link_preview: Option<LinkPreview>,
+) -> Result<Draft, MessagingError> {
+    Ok(Draft {
+        text,
+        attachments: attachments
+            .iter()
+            .map(Attachment::pointer)
+            .collect::<Result<_, _>>()?,
+        link_preview: link_preview.map(Into::into),
+    })
 }

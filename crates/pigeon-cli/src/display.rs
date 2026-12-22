@@ -6,7 +6,7 @@
 use pigeon_client::attachment::Attachment;
 use pigeon_client::client::Client;
 use pigeon_client::directory::{Contact, Relationship, TrustLevel};
-use pigeon_client::event::EventBody;
+use pigeon_client::event::{ContactRef, EventBody};
 
 use crate::files::{human_size, safe_file_name};
 use crate::history::{Delivery, History, HistoryEntry};
@@ -101,9 +101,47 @@ pub fn format_attachment(attachment: &Attachment, number: Option<usize>) -> Stri
     )
 }
 
+/// Who did it and what, as one line after their name, or `None` for an event
+/// that has its own form.
+pub fn notice(body: &EventBody) -> Option<(&ContactRef, String)> {
+    Some(match body {
+        EventBody::Reaction { from, reaction, .. } => (
+            from,
+            reaction.as_ref().map_or_else(
+                || "removed a reaction".into(),
+                |emoji| format!("reacted {emoji}"),
+            ),
+        ),
+        EventBody::ScreenshotNotice { from, .. } => (from, "took a screenshot".into()),
+        EventBody::EphemeralChanged { by, enabled } => (
+            by,
+            if *enabled {
+                "turned on the ephemeral chat; this client still keeps its history".into()
+            } else {
+                "turned off the ephemeral chat".into()
+            },
+        ),
+        EventBody::RelayRecommendation {
+            from, relay_urls, ..
+        } => (from, format!("shared a relay: {}", relay_urls.join(", "))),
+        EventBody::ContactRelaysChanged {
+            contact,
+            relay_urls,
+        } => (
+            contact,
+            format!("changed relays: {}", relay_urls.join(", ")),
+        ),
+        _ => return None,
+    })
+}
+
 /// Prints an event that was new to history. A relay storing a message
 /// prints nothing; history shows it as a check mark.
 pub fn print_event(body: &EventBody, history: &History) {
+    if let Some((contact, text)) = notice(body) {
+        println!("  · {} {text}", contact.name);
+        return;
+    }
     match body {
         EventBody::Message {
             from,
@@ -130,7 +168,6 @@ pub fn print_event(body: &EventBody, history: &History) {
         ),
         EventBody::Delivered { to, .. } => println!("  · delivered to {}", to.name),
         EventBody::Accepted { by, .. } => println!("  · {} accepted your request", by.name),
-        EventBody::Activity { from, text, .. } => println!("  · {} {text}", from.name),
         EventBody::MessageEdited { from, text, .. } => {
             println!("  · {} edited a message: {text}", from.name)
         }
@@ -138,8 +175,14 @@ pub fn print_event(body: &EventBody, history: &History) {
             println!("  · {} deleted a message for everyone", from.name)
         }
         EventBody::Read { by, .. } => println!("  · read by {}", by.name),
-        // The terminal client has no group chats. The chat shows typing.
+        // The terminal client has no group chats. The chat shows typing. The
+        // others are notices.
         EventBody::Sent { .. }
+        | EventBody::Reaction { .. }
+        | EventBody::ScreenshotNotice { .. }
+        | EventBody::EphemeralChanged { .. }
+        | EventBody::RelayRecommendation { .. }
+        | EventBody::ContactRelaysChanged { .. }
         | EventBody::Typing { .. }
         | EventBody::GroupMessageEdited { .. }
         | EventBody::GroupMessageDeleted { .. }
@@ -148,7 +191,7 @@ pub fn print_event(body: &EventBody, history: &History) {
         | EventBody::GroupCreated { .. }
         | EventBody::GroupMessage { .. }
         | EventBody::GroupDelivered { .. }
-        | EventBody::GroupActivity { .. }
+        | EventBody::GroupReaction { .. }
         | EventBody::GroupChanged { .. }
         | EventBody::GroupInviteeNotAdded { .. }
         | EventBody::GroupSecurityWarning { .. } => {}

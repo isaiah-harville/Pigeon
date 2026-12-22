@@ -102,7 +102,7 @@ final class QuickstartTests: XCTestCase {
 
     try await waitUntil("Bob records Ada's message") {
       bobEvents.contains { body in
-        guard case .message(let from, let id, let text, _, _, _) = body else { return false }
+        guard case .message(let from, let id, let text, _, _, _, _, _) = body else { return false }
         return from.name == "Ada" && id == messageId && text == "hello, Bob"
       }
     }

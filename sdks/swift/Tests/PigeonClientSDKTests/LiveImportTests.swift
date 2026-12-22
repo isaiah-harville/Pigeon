@@ -36,12 +36,14 @@ final class LiveImportTests: XCTestCase {
 
     let waiting = app.waitingText
     try await bob.expect("the message Alice's app had queued") { body in
-      guard case .message(let from, _, let text, let request, _, _) = body else { return false }
+      guard case .message(let from, _, let text, let request, _, _, _, _) = body else {
+        return false
+      }
       return from.memberId == aliceId && text == waiting && !request
     }
     let reply = try bob.client.sendText(memberId: aliceId, text: "Still here")
     try await alice.expect("Bob's reply") { body in
-      guard case .message(let from, let id, _, _, _, _) = body else { return false }
+      guard case .message(let from, let id, _, _, _, _, _, _) = body else { return false }
       return from.memberId == bobId && id == reply
     }
     try await bob.expect("Alice's delivery receipt") { body in

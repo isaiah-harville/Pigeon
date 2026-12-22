@@ -22,7 +22,7 @@ fn from_named(events: &[Event], name: &str) -> usize {
     events
         .iter()
         .filter(|event| match &event.body {
-            EventBody::Message { from, .. } | EventBody::Activity { from, .. } => from.name == name,
+            EventBody::Message { from, .. } => from.name == name,
             EventBody::Accepted { by, .. } => by.name == name,
             _ => false,
         })

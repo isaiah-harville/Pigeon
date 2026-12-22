@@ -262,8 +262,11 @@ mod tests {
     #[test]
     fn a_group_signals_request_id_fits_the_cores_bound_and_names_its_group_and_bytes() {
         let id = signal_request_id(&[7; 32], b"typing");
-        // pigeon-core's MAX_STABLE_ID_BYTES, which it does not export.
-        assert!(id.len() <= 128, "{} bytes", id.len());
+        assert!(
+            id.len() <= pigeon_core::MAX_STABLE_ID_BYTES,
+            "{} bytes",
+            id.len()
+        );
         assert_ne!(id, signal_request_id(&[8; 32], b"typing"));
         assert_ne!(id, signal_request_id(&[7; 32], b"stopped"));
     }

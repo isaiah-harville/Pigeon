@@ -146,11 +146,9 @@ impl GroupRelays {
     /// may wait for the next ones.
     fn send_receipts(&self) -> Duration {
         let mut client = self.shared.client.lock().unwrap();
-        match client.send_due_group_receipts(Instant::now()) {
-            Err(error) if !error.needs_keys() => self
-                .shared
-                .status(format!("group delivery receipts wait: {error}")),
-            _ => {}
+        if let Err(error) = client.send_due_group_receipts(Instant::now()) {
+            self.shared
+                .status(format!("group delivery receipts wait: {error}"));
         }
         client.next_group_receipts().map_or(OUTBOX_SWEEP, |due| {
             due.saturating_duration_since(Instant::now())

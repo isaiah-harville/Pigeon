@@ -7,6 +7,7 @@
 use std::io::Cursor;
 
 use pigeon_client::attachment::{Attachment, AttachmentError, AttachmentMetadata};
+use pigeon_client::client::Draft;
 use pigeon_client::event::EventBody;
 
 use crate::Peer;
@@ -53,7 +54,12 @@ pub fn send(
     .unwrap_or_else(|error| panic!("{}: upload for {to}: {error}", peer.name()));
     let id = peer
         .client()
-        .send_message(&contact, text, std::slice::from_ref(&attachment), None)
+        .send_message(
+            &contact,
+            &Draft::from(text).attaching(vec![attachment.clone()]),
+            None,
+            None,
+        )
         .expect("send the message");
     peer.kick();
     (id, attachment)
@@ -76,7 +82,12 @@ pub fn send_to_group(
     .unwrap_or_else(|error| panic!("{}: group upload: {error}", peer.name()));
     let id = peer
         .client()
-        .send_group_message(group, text, std::slice::from_ref(&attachment), None)
+        .send_group_message(
+            group,
+            &Draft::from(text).attaching(vec![attachment.clone()]),
+            None,
+            None,
+        )
         .expect("send the group message");
     peer.kick();
     (id, attachment)

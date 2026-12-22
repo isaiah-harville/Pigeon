@@ -54,7 +54,7 @@ string. Use it only for deduplication and `ack`.
 
 | Rust `EventBody` | Swift `EventBody` | Meaning |
 | --- | --- | --- |
-| `Message { from, message_id, text, request, attachments, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `text` is empty only when `attachments` is not. `link_preview` is the sender's preview of a link in the text, if any. |
+| `Message { from, message_id, text, request, sent_at_ms, reply_quote, attachments, link_preview }` | `.message` | A text from a contact. `request` is true when the sender is not a contact yet and the text is a message request. `text` is empty only when `attachments` is not. `link_preview` is the sender's preview of a link in the text, if any. See [replies](#replies-reactions-and-notices) for `sent_at_ms` and `reply_quote`. |
 | `Sent { message_id }` | `.sent` | A relay stored one of your outbound items. For a text, `message_id` is the id that `send_text`, `send_message`, `send_group_text`, or `send_group_message` returned. Other items, such as key material and receipts, have ids that your app has never seen. Acknowledge those without recording anything. |
 | `Delivered { to, message_id }` | `.delivered` | The recipient's client recorded your message, or your acceptance of their request. `message_id` is always an id that a call returned to you. |
 | `Accepted { by, acceptance_id }` | `.accepted` | A contact accepted your message request. |
@@ -63,17 +63,21 @@ string. Use it only for deduplication and `ack`.
 | `Read { by, receipt_id, message_ids }` | `.read` | A contact displayed these messages you sent them. |
 | `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one. Acknowledge it like any event, but never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with its attachments and the sender's link preview if any. Your own group texts are not reported back. |
+| `GroupMessage { group_id, from, message_id, text, reply_to, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with the id of the message it answers, its attachments, and the sender's link preview, if any. Your own group texts are not reported back. |
 | `GroupDelivered { group_id, message_id, delivered, intended }` | `.groupDelivered` | `delivered` of the `intended` other members have your group text `message_id`. Each event counts everyone so far, so keep the newest. Members send these receipts in batches, at least 2 seconds after they record a message and later in a large group. |
 | `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
 | `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
 | `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
 | `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. Acknowledge it without recording it. |
-| `GroupActivity { group_id, from, activity_id, text }` | `.groupActivity` | A reaction in a group, as one line of text. |
+| `GroupReaction { group_id, from, message_id, reaction }` | `.groupReaction` | Another member's reaction to the group message `message_id` is now `reaction`, or gone when that is empty. |
 | `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, or the group dissolved. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
 | `GroupSecurityWarning { group_id, code, evidence }` | `.groupSecurityWarning` | The core refused coordinator evidence for the group. Code 1 is a coordinator fork, and code 2 is a rejected coordinator entry. Show it prominently. |
-| `Activity { from, activity_id, text }` | `.activity` | A reaction, a screenshot notice, a shared relay, or a contact's relay change, as one line of text. |
+| `Reaction { from, message_id, reaction }` | `.reaction` | The contact's reaction to `message_id` is now `reaction`, or gone when that is empty. Either of you may have sent that message. |
+| `ScreenshotNotice { from, message_id }` | `.screenshotNotice` | The contact's app says they took a screenshot of the chat. `message_id` is the notice's own id. |
+| `EphemeralChanged { by, enabled }` | `.ephemeralChanged` | The contact turned the ephemeral chat on or off for both of you. While it is on, keep the chat's messages in memory only. |
+| `RelayRecommendation { from, message_id, relay_urls }` | `.relayRecommendation` | The contact suggests these relays. Add one only when the user asks. |
+| `ContactRelaysChanged { contact, relay_urls }` | `.contactRelaysChanged` | The contact reads these relays now. The client already sends there, so you may ignore this. |
 | `DirectoryKeyChanged { directory, account, previous, current }` | `.directoryKeyChanged` | Your key directory now maps an account to a different identity. See [trust levels](trust.md#when-a-directory-changes-a-key). |
 
 `from`, `to`, `by`, `previous`, and `current` in the 1:1 events are each a
@@ -81,10 +85,10 @@ string. Use it only for deduplication and `ack`.
 the client knew when it read the event. In group events, `from` and `by` are member ids. Show a contact's
 name where your app has one.
 
-Text in `Message`, `GroupMessage`, and the activity events comes from another
+Text, quotes, and reactions come from another
 user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it as untrusted input in your interface.
 
-A blocked member's `GroupMessage` and `GroupActivity` events still arrive,
+A blocked member's `GroupMessage` and `GroupReaction` events still arrive,
 because every member must process a group's messages to stay in it. Check
 `Client::is_blocked(from)` (Swift: look for `from` in `blocked()`) when you
 show one, and collapse it behind "Message
@@ -161,6 +165,26 @@ In Swift, `checkMessageChange(change:original:changer:nowMs:)` returns a
 `.alreadyDeleted`, or `.emptyText`. `messageChangeLimits()` returns the
 windows and the version limit.
 
+## Replies, reactions, and notices
+
+`send_message` and `send_group_message` take what a message answers. A 1:1
+reply carries a quote, cut to one line of 80 characters, and the other side
+shows it as it is. A group reply carries the `message_id` it answers, and each
+member looks that message up in its own history.
+
+`sent_at_ms` in `Message` is the sender's clock, never later than yours. Order a
+chat by when you recorded each message, and use `sent_at_ms` to show that one
+was delayed. A group message has no sender time.
+
+Send reactions with `send_reaction` and `send_group_reaction`. Each person has
+one reaction per message, so a new one replaces the last. Record your own
+yourself. `send_screenshot_notice`, `set_ephemeral`, and `recommend_relays` need an accepted
+contact. The Pigeon app shows and sends all of these, so users of your app and
+of Pigeon can use them together.
+
+An ephemeral chat is a promise between the two apps, not something the other
+device enforces.
+
 ## Link previews
 
 A `LinkPreview` has a `url`, `title`, `site_name`, and `description`. The
@@ -171,3 +195,8 @@ fetches the link, and your app must not either: fetching on receipt tells the
 site, and a sender who runs it, who got the link and when. Show the preview as
 it is, next to the URL's real host, because the sender chose the title and
 description.
+
+To send one, build it from a link in the user's own text and pass it to
+`send_message`. Fetch the page before sending, without cookies, and only when
+the user has previews turned on: the site sees the sender's address. A preview
+whose URL the text does not show is refused.
