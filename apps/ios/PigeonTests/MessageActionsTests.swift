@@ -49,7 +49,7 @@ final class MessageActionsTests: XCTestCase {
 
   func testDeletedGroupMessageKeepsATombstoneThatLaterReactionsStillFind() throws {
     var conversation = GroupConversation(id: groupID)
-    GroupEventReducer.reduce(message(), into: &conversation, localIdentity: bob)
+    GroupEventReducer.reduce(message(), into: &conversation, localMember: bob)
     let session = try launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-group-\(UUID().uuidString).store", bus: TestBus())
@@ -60,7 +60,7 @@ final class MessageActionsTests: XCTestCase {
     var stored = try XCTUnwrap(session.groupConversations[groupID])
     XCTAssertEqual(stored.messages.first?.content, .deleted)
     XCTAssertNil(session.groupQuote(messageID, in: groupID), "a deleted message is not quoted")
-    GroupEventReducer.reduce(reaction(), into: &stored, localIdentity: bob)
+    GroupEventReducer.reduce(reaction(), into: &stored, localMember: bob)
     XCTAssertEqual(stored.messages.first?.reactions.count, 1)
     XCTAssertEqual(stored.messages.first?.content, .deleted)
   }
@@ -68,7 +68,7 @@ final class MessageActionsTests: XCTestCase {
   func testGroupQuoteIsOneShortLine() throws {
     var conversation = GroupConversation(id: groupID)
     let long = "line one\n" + String(repeating: "x", count: 120)
-    GroupEventReducer.reduce(message(long), into: &conversation, localIdentity: bob)
+    GroupEventReducer.reduce(message(long), into: &conversation, localMember: bob)
     let session = try launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-quote-\(UUID().uuidString).store", bus: TestBus())
@@ -80,22 +80,11 @@ final class MessageActionsTests: XCTestCase {
     XCTAssertEqual(quote.count, 81)
   }
 
-  private func message(_ text: String = "hello") -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: "message-event",
-      body: .groupMessageReceived(
-        PigeonGroupMessageReceivedEvent(
-          groupID: groupID, messageID: messageID, senderIdentity: Data(repeating: 2, count: 32),
-          body: Data(text.utf8), replyToMessageID: nil, epoch: 3)))
+  private func message(_ text: String = "hello") -> GroupChatEvent {
+    .message(.text(text, id: messageID, from: Data(repeating: 2, count: 32)))
   }
 
-  private func reaction() -> PigeonCoreEvent {
-    PigeonCoreEvent(
-      id: "reaction-event",
-      body: .groupReactionReceived(
-        PigeonGroupReactionReceivedEvent(
-          groupID: groupID, messageID: "ffeeddccbbaa99887766554433221100",
-          senderIdentity: Data(repeating: 2, count: 32), targetMessageID: messageID,
-          reaction: "👍", epoch: 3)))
+  private func reaction() -> GroupChatEvent {
+    .reaction(messageID: messageID, emoji: "👍", by: Data(repeating: 2, count: 32))
   }
 }

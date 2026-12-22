@@ -51,7 +51,7 @@ extension LiveRelayTests {
     try await a.createGroup(
       name: "Birds", memberIDs: [try XCTUnwrap(b.myMemberID)], relayURL: relayURL)
     try await eventually("Bob joins and the group registers") {
-      b.groups.first?.memberIdentities.contains(b.myID) == true
+      b.groups.first?.members.contains(b.myID) == true
         && a.pendingGroupRegistrationIDs.isEmpty
     }
     let group = try XCTUnwrap(a.groups.first)

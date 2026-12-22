@@ -52,11 +52,11 @@ extension SessionManager {
 
   private func queueGroupReadReceipts(groupID: Data, after readThrough: Date?) {
     let entries = groupConversations[groupID]?.messages ?? []
-    let messages = entries.compactMap { entry -> PigeonGroupReadMessage? in
-      guard !entry.mine, case .message = entry.content, let sender = entry.senderIdentity,
+    let messages = entries.compactMap { entry -> DisplayedGroupMessage? in
+      guard !entry.mine, case .message = entry.content, let sender = entry.sender,
         !isFromBlockedMember(entry), readThrough.map({ entry.date > $0 }) ?? true
       else { return nil }
-      return PigeonGroupReadMessage(originalSenderIdentity: sender, messageID: entry.id)
+      return DisplayedGroupMessage(sender: sender, messageID: entry.id)
     }
     guard !messages.isEmpty else { return }
     groupReadReceipts[groupID, default: ReadReceiptBatch()].add(messages)
@@ -99,13 +99,22 @@ extension SessionManager {
     case .group(let id):
       guard let messages = groupReadReceipts[id]?.take(at: now, limit: limit),
         !messages.isEmpty, let group = groups.first(where: { $0.groupID == id }),
-        !group.dissolved, group.memberIdentities.contains(myID)
+        group.isActive(for: myID)
       else { break }
+      // Someone who left the group no longer reads receipts, and the core does
+      // not take one for them.
+      let rootKeys = memberRootKeys(in: id)
+      let readable = messages.compactMap { message in
+        rootKeys[message.sender].map { rootKey in
+          PigeonGroupReadMessage(originalSenderIdentity: rootKey, messageID: message.messageID)
+        }
+      }
+      guard !readable.isEmpty else { break }
       _ = try? executeCore(
         PigeonCoreCommand(
           id: "send-group-read:\(UUID().uuidString.lowercased())",
           body: .sendGroupReadReceipts(
-            PigeonSendGroupReadReceipts(groupID: id, messages: messages))))
+            PigeonSendGroupReadReceipts(groupID: id, messages: readable))))
     }
     scheduleReadReceiptFlush(conversation)
   }

@@ -75,7 +75,7 @@ extension SessionCoreIntegrationTests {
     let peer = try makeCorePeer(seedByte: 63)
     let contact = try fixture.manager.establishChat(with: peer)
     let text = "the tracker is at https://watch.example/p?id=7, and mail me at a@watch.example"
-    let preview = PigeonLinkPreview(
+    let preview = MessageLinkPreview(
       url: "https://watch.example/p?id=7", title: "A page", siteName: "Watch",
       description: "Opened by the sender only", imageAttachmentIndex: nil)
 
@@ -93,7 +93,7 @@ extension SessionCoreIntegrationTests {
               id: "33333333-3333-3333-3333-333333333333",
               body: .message(
                 PigeonDirectMessage(
-                  text: text, senderTimestampMilliseconds: 1, linkPreview: preview))))))
+                  text: text, senderTimestampMilliseconds: 1, linkPreview: preview.forCore))))))
     ])
     let received = try XCTUnwrap(fixture.manager.conversationStore.messages(for: contact.id).last)
     XCTAssertEqual(received.linkPreview, preview)

@@ -23,8 +23,8 @@ final class BlockedGroupMemberTests: XCTestCase {
     -> GroupChatEntry
   {
     GroupChatEntry(
-      id: id, senderIdentity: sender, mine: false,
-      content: .message(text, replyToMessageID: replyTo), epoch: 1)
+      id: id, sender: sender, mine: false,
+      content: .message(text, replyToMessageID: replyTo))
   }
 
   func testABlockedMembersGroupMessagesAreCollapsedUncountedAndUnquoted() throws {
@@ -36,7 +36,7 @@ final class BlockedGroupMemberTests: XCTestCase {
     bob.groupConversations[groupID] = conversation
     XCTAssertEqual(bob.unreadCount(.group(groupID)), 2)
 
-    bob.blockGroupMember(rootIdentity: mallory)
+    bob.blockGroupMember(mallory)
 
     XCTAssertTrue(bob.isFromBlockedMember(fromMallory))
     XCTAssertFalse(bob.isFromBlockedMember(conversation.messages[1]))
@@ -46,7 +46,7 @@ final class BlockedGroupMemberTests: XCTestCase {
       bob.groupMessageText(fromMallory, text: "buy my crypto"), "Message from a blocked person")
     XCTAssertEqual(bob.reactionsFromUnblockedMembers(fromMallory.reactions), [carol: "👍"])
 
-    bob.unblockContact(id: try XCTUnwrap(bob.memberID(forRoot: mallory)))
+    bob.unblockContact(id: mallory)
 
     XCTAssertFalse(bob.isFromBlockedMember(fromMallory), "unblocking shows them again")
     XCTAssertEqual(bob.groupQuote("m1", in: groupID), "buy my crypto")
@@ -64,11 +64,11 @@ final class BlockedGroupMemberTests: XCTestCase {
     bob.groupConversations[groupID] = conversation
     XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
 
-    bob.blockGroupMember(rootIdentity: mallory)
+    bob.blockGroupMember(mallory)
 
     XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo"])
 
-    bob.unblockContact(id: try XCTUnwrap(bob.memberID(forRoot: mallory)))
+    bob.unblockContact(id: mallory)
 
     XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
   }
@@ -80,7 +80,7 @@ final class BlockedGroupMemberTests: XCTestCase {
       message("m1", from: mallory, "psst"), message("c1", from: carol, "hi"),
     ]
     bob.groupConversations[groupID] = conversation
-    bob.blockGroupMember(rootIdentity: mallory)
+    bob.blockGroupMember(mallory)
 
     bob.markDisplayed(.group(groupID))
 

@@ -147,6 +147,9 @@ App `Core/`:
   (messaging, delivery, contacts, message requests, groups and the group relay,
   relay moves, the mailbox spool, reactions, and `+UI.swift` UI passthroughs).
   `LockedInbox` buffers what arrives on a cold locked launch.
+  History records `DirectChatEvent` and `GroupChatEvent` (`ChatEvent.swift`), which
+  the app owns, and names every person by member id. Only `ChatEvent+Core.swift`
+  reads the core's own events.
 - `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).

@@ -10,7 +10,7 @@ extension SessionManager {
     _ emoji: String, to entry: GroupChatEntry, in groupID: Data
   ) throws -> PigeonCoreOutput {
     guard let group = groups.first(where: { $0.groupID == groupID }),
-      !group.dissolved, group.memberIdentities.contains(myID)
+      group.isActive(for: myID)
     else { throw GroupMessagingError.inactiveGroup }
     let current = groupConversations[groupID]?.messages.first { $0.id == entry.id }?
       .reactions[myID]

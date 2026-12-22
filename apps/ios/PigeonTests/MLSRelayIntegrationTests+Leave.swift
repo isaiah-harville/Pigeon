@@ -25,10 +25,10 @@ extension MLSRelayIntegrationTests {
     carol.manager.removeContact(ownerContact)
 
     try carol.manager.changeGroupPolicy(
-      .memberLeft, in: try XCTUnwrap(carol.manager.groups.first), subjectIdentity: Data(),
+      .memberLeft, in: try XCTUnwrap(carol.manager.groups.first), subject: nil,
       stringValue: "")
 
-    XCTAssertEqual(carol.manager.groups.first?.localLeavePending, true)
+    XCTAssertEqual(carol.manager.groups.first?.isLeaving, true)
     let entry = try XCTUnwrap(
       try XCTUnwrap(carol.manager.coreClient).stateSnapshot().pendingOutbound.first {
         $0.kind == .groupMessage
@@ -50,8 +50,8 @@ extension MLSRelayIntegrationTests {
           receipt.publicValue, candidate: submission.candidate, requestID: "leave-\(label)"))
     }
 
-    XCTAssertEqual(owner.manager.groups.first?.memberIdentities.count, 2)
-    XCTAssertEqual(bob.manager.groups.first?.memberIdentities.count, 2)
-    XCTAssertEqual(carol.manager.groups.first?.localLeavePending, false)
+    XCTAssertEqual(owner.manager.groups.first?.members.count, 2)
+    XCTAssertEqual(bob.manager.groups.first?.members.count, 2)
+    XCTAssertEqual(carol.manager.groups.first?.isLeaving, false)
   }
 }

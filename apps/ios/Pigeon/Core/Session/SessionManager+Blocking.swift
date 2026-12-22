@@ -1,24 +1,17 @@
 import Foundation
-import PigeonClientSDK
-import PigeonFFI
 
 extension SessionManager {
   func isBlocked(memberID: Data) -> Bool {
     blockedContactIDs.contains(memberID)
   }
 
-  /// The member id a group member's root key names, the id blocks are kept by.
-  func memberID(forRoot rootIdentity: Data) -> Data? {
-    try? memberId(rootPublicKey: rootIdentity)
-  }
-
   /// Blocks a group member whether or not they are a contact. As with
   /// `blockContact`, any chat with them is forgotten and the core refuses
   /// their later KeyPackages. Their messages in shared groups still arrive,
   /// collapsed (`SessionManager+BlockedGroupMembers`).
-  func blockGroupMember(rootIdentity: Data) {
-    guard rootIdentity != myID, let id = memberID(forRoot: rootIdentity) else { return }
-    blockMember(id: id, displayName: groupMemberName(rootIdentity))
+  func blockGroupMember(_ member: Data) {
+    guard member != myID else { return }
+    blockMember(id: member, displayName: groupMemberName(member))
   }
 
   func blockMember(id: Data, displayName: String) {

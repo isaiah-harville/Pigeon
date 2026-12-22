@@ -30,7 +30,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
             name: "Solo", memberIdentities: [],
             relayURL: "wss://relay.example/ws",
             coordinatorPublicKey: coordinator.publicKey))))
-    let group = try XCTUnwrap(owner.manager.groups.first)
+    let group = try XCTUnwrap(owner.manager.coreGroups.first)
 
     XCTAssertTrue(
       owner.manager.confirmGroupRelayAuthorization(
@@ -124,7 +124,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         return false
       })
     XCTAssertEqual(received.content, .message("Hello over MLS relay", replyToMessageID: nil))
-    XCTAssertEqual(received.senderIdentity, owner.manager.myID)
+    XCTAssertEqual(received.sender, owner.manager.myID)
     XCTAssertEqual(
       bob.manager.consumeGroupRelayMessage(ciphertext, requestID: "relay-group-1"), .accepted)
     XCTAssertEqual(
@@ -186,7 +186,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
   @discardableResult
   func formGroup(
     owner: SessionManager, members: [SessionManager], coordinator: TestCoordinator
-  ) throws -> PigeonGroupState {
+  ) throws -> ChatGroup {
     let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     for peer in members {
       try addContact(peer, to: owner, relayURL: relayURL)
@@ -199,7 +199,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         id: "create-mls-relay-group",
         body: .createGroup(
           PigeonCreateGroup(
-            name: "Birds", memberIdentities: members.map(\.myID),
+            name: "Birds", memberIdentities: members.map(\.identity.publicKey),
             relayURL: relayURL.absoluteString,
             coordinatorPublicKey: coordinator.publicKey))))
     let (receipt, submission) = try admit(

@@ -4,21 +4,19 @@ import SwiftUI
 /// `onBlock`; unblocking acts at once.
 struct GroupMemberBlockButton: View {
   @Environment(SessionManager.self) private var session
-  let rootIdentity: Data
+  let member: Data
   let onBlock: () -> Void
 
   var body: some View {
-    if let memberID = session.memberID(forRoot: rootIdentity) {
-      if session.isBlocked(memberID: memberID) {
-        Button {
-          session.unblockContact(id: memberID)
-        } label: {
-          Label("Unblock", systemImage: "hand.raised.slash")
-        }
-      } else {
-        Button(role: .destructive, action: onBlock) {
-          Label("Block", systemImage: "hand.raised")
-        }
+    if session.isBlocked(memberID: member) {
+      Button {
+        session.unblockContact(id: member)
+      } label: {
+        Label("Unblock", systemImage: "hand.raised.slash")
+      }
+    } else {
+      Button(role: .destructive, action: onBlock) {
+        Label("Block", systemImage: "hand.raised")
       }
     }
   }
@@ -26,10 +24,10 @@ struct GroupMemberBlockButton: View {
 
 struct GroupMemberBlockedCaption: View {
   @Environment(SessionManager.self) private var session
-  let rootIdentity: Data
+  let member: Data
 
   var body: some View {
-    if session.isBlocked(rootIdentity: rootIdentity) {
+    if session.isBlocked(memberID: member) {
       Text("\(Image(systemName: "hand.raised.fill")) Blocked")
         .font(.caption)
         .foregroundStyle(.red)
@@ -47,7 +45,7 @@ struct GroupMemberBlockConfirmation: ViewModifier {
       name: member.map(session.groupMemberName) ?? "",
       isPresented: Binding(get: { member != nil }, set: { if !$0 { member = nil } })
     ) {
-      if let member { session.blockGroupMember(rootIdentity: member) }
+      if let member { session.blockGroupMember(member) }
     }
   }
 }

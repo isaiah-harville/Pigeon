@@ -6,7 +6,7 @@ struct ChatPhoto: Identifiable, Equatable {
   let location: AttachmentLocation
   /// The history id of the message it came in, for jumping to it.
   let messageID: String
-  let senderIdentity: Data?
+  let sender: Data?
   let mine: Bool
   let date: Date
 
@@ -23,7 +23,7 @@ enum ChatPhotos {
           ChatPhoto(
             attachment: attachment,
             location: .direct(contactID: contactID, messageID: message.id),
-            messageID: message.id.uuidString, senderIdentity: message.mine ? nil : contactID,
+            messageID: message.id.uuidString, sender: message.mine ? nil : contactID,
             mine: message.mine, date: message.date)
         }
       })
@@ -35,7 +35,7 @@ enum ChatPhotos {
         entry.attachments.filter { $0.kind != .file }.map { attachment in
           ChatPhoto(
             attachment: attachment, location: .group(groupID: groupID, entryID: entry.id),
-            messageID: entry.id, senderIdentity: entry.senderIdentity, mine: entry.mine,
+            messageID: entry.id, sender: entry.sender, mine: entry.mine,
             date: entry.date)
         }
       })

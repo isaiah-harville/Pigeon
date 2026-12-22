@@ -143,7 +143,7 @@ struct ChatView: View {
 
   /// A message with attachments goes without a link preview: a preview's
   /// image must name one of the message's own attachments.
-  private func send(_ text: String, reply: ChatMessage?, preview: PigeonLinkPreview?) -> Bool {
+  private func send(_ text: String, reply: ChatMessage?, preview: MessageLinkPreview?) -> Bool {
     guard !attachments.isEmpty else {
       session.send(
         text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)

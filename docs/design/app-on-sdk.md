@@ -114,7 +114,7 @@ Steps 1 to 4 are done.
 5. `build(app)`: link the SDK's XCFramework only. It exports the old `FfiClient`
    too, so the old engine still runs. Done in app 2.5.5.
 6. `refactor(app)`: history. Reducers take an event type the app owns, members are
-   named by member id, and the silent-sender code goes.
+   named by member id, and the silent-sender code goes. Done in app 2.5.6.
 7. `refactor(app)`: the switch. On the first unlock, with no relay open:
     1. Run the old engine once. Absorb its events, move local chats, save history.
     2. Drop it, and call `HostKeyedVault.importApp`.

@@ -3,8 +3,7 @@ import PigeonClientSDK
 import PigeonFFI
 
 /// Edits and deletes for everyone in 1:1 chats. A 1:1 message's sender is
-/// named by this device's root key for its own messages and by the contact's
-/// member id for theirs, so only the side that sent a message may change it.
+/// named by member id, so only the side that sent a message may change it.
 extension SessionManager {
   func canEdit(_ message: ChatMessage, in contact: Contact) -> Bool {
     canChange(message, in: contact)
@@ -64,9 +63,10 @@ extension SessionManager {
     return true
   }
 
-  func absorbDirectEdit(of applicationID: String, text: String, from contact: Contact) throws {
+  func recordEdit(of applicationID: String, text: String, from contact: Contact) throws {
     let now = Date()
     guard let message = changeableDirectMessage(applicationID, from: contact),
+      message.text != text,
       MessageChangeRule.allows(
         .edit(emptyText: text.isEmpty), original: original(message, in: contact),
         by: contact.id, at: now)
@@ -74,10 +74,10 @@ extension SessionManager {
     conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
       message.applyEdit(text, at: now)
     }
-    guard persist() else { throw PlatformError.Unavailable }
+    guard persist() else { throw HistoryError.saveFailed }
   }
 
-  func absorbDirectDeletion(of applicationID: String, from contact: Contact) throws {
+  func recordDeletion(of applicationID: String, from contact: Contact) throws {
     guard let message = changeableDirectMessage(applicationID, from: contact),
       MessageChangeRule.allows(
         .delete, original: original(message, in: contact), by: contact.id, at: Date())
@@ -85,11 +85,11 @@ extension SessionManager {
     conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
       message.applyDeletionForEveryone()
     }
-    guard persist() else { throw PlatformError.Unavailable }
+    guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
   }
 
-  func absorbDirectReadReceipt(_ messageIDs: [String], from contact: Contact) throws {
+  func recordRead(_ messageIDs: [String], from contact: Contact) throws {
     guard showsReadReceipts(.direct(contact.id)) else { return }
     let now = Date()
     var changed = false
@@ -101,7 +101,7 @@ extension SessionManager {
       changed = true
     }
     guard changed else { return }
-    guard persist() else { throw PlatformError.Unavailable }
+    guard persist() else { throw HistoryError.saveFailed }
   }
 
   private func changeableDirectMessage(
@@ -118,8 +118,8 @@ extension SessionManager {
   }
 }
 
-/// Edits and deletes for everyone in groups. MLS names every sender by root
-/// key, so the stored sender and the changer compare directly.
+/// Edits and deletes for everyone in groups. History names every sender by
+/// member id, so the stored sender and the changer compare directly.
 extension SessionManager {
   func canEditGroupMessage(_ entry: GroupChatEntry, in groupID: Data) -> Bool {
     canChangeGroupMessage(entry, in: groupID)
@@ -169,9 +169,9 @@ extension SessionManager {
   }
 
   private func canChangeGroupMessage(_ entry: GroupChatEntry, in groupID: Data) -> Bool {
-    guard entry.mine, entry.senderIdentity == myID,
+    guard entry.mine, entry.sender == myID,
       let group = groups.first(where: { $0.groupID == groupID }),
-      !group.dissolved, group.memberIdentities.contains(myID)
+      group.isActive(for: myID)
     else { return false }
     switch entry.delivery?.state {
     case .sending, .failed: return false

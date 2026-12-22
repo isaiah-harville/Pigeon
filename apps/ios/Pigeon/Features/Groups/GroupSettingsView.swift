@@ -26,7 +26,7 @@ struct GroupSettingsView: View {
     var id: String { rawValue }
   }
 
-  private var group: PigeonGroupState? { session.groups.first { $0.groupID == groupID } }
+  private var group: ChatGroup? { session.groups.first { $0.groupID == groupID } }
 
   var body: some View {
     NavigationStack {
@@ -112,7 +112,7 @@ extension GroupSettingsView {
   }
 
   @ViewBuilder
-  private func recoveryControls(_ group: PigeonGroupState) -> some View {
+  private func recoveryControls(_ group: ChatGroup) -> some View {
     if isAdmin(group), !group.dissolved {
       Section("Relay recovery") {
         Button {
@@ -136,16 +136,16 @@ extension GroupSettingsView {
     }
   }
 
-  private func groupHeader(_ group: PigeonGroupState) -> some View {
+  private func groupHeader(_ group: ChatGroup) -> some View {
     Section {
       HStack(spacing: 16) {
         Avatar(mark: .group, seed: group.groupID, size: 64)
         VStack(alignment: .leading, spacing: 3) {
           Text(group.name).font(.title3.weight(.semibold))
-          Text("\(group.memberIdentities.count) members · MLS epoch \(group.epoch)")
+          Text("\(group.members.count) members · MLS epoch \(group.epoch)")
             .font(.footnote).foregroundStyle(.secondary)
-          if !group.pendingInviteeIdentities.isEmpty {
-            Text("Adding \(group.pendingInviteeIdentities.count) more…")
+          if !group.pendingInvitees.isEmpty {
+            Text("Adding \(group.pendingInvitees.count) more…")
               .font(.footnote).foregroundStyle(.secondary)
           }
         }
@@ -154,7 +154,7 @@ extension GroupSettingsView {
   }
 
   @ViewBuilder
-  private func ownerControls(_ group: PigeonGroupState) -> some View {
+  private func ownerControls(_ group: ChatGroup) -> some View {
     if isOwner(group) {
       Section("Owner controls") {
         renameButton(group)
@@ -172,7 +172,7 @@ extension GroupSettingsView {
     }
   }
 
-  private func renameButton(_ group: PigeonGroupState) -> some View {
+  private func renameButton(_ group: ChatGroup) -> some View {
     Button {
       proposedName = group.name
       showRename = true
@@ -181,7 +181,7 @@ extension GroupSettingsView {
     }
   }
 
-  private func relayButton(_ group: PigeonGroupState) -> some View {
+  private func relayButton(_ group: ChatGroup) -> some View {
     Button {
       proposedRelayURL = group.relayURL
       showRelayChange = true
@@ -191,16 +191,16 @@ extension GroupSettingsView {
     .disabled(relayChangeInProgress)
   }
 
-  private func membersSection(_ group: PigeonGroupState) -> some View {
+  private func membersSection(_ group: ChatGroup) -> some View {
     Section("Members") {
-      if isAdmin(group), group.memberIdentities.count < SessionManager.maximumGroupMembers {
+      if isAdmin(group), group.members.count < SessionManager.maximumGroupMembers {
         Button {
           showAddMember = true
         } label: {
           Label("Add Member", systemImage: "person.badge.plus")
         }
       }
-      ForEach(group.memberIdentities, id: \.self) { identity in
+      ForEach(group.members, id: \.self) { identity in
         memberRow(identity, group: group)
       }
     }
@@ -219,7 +219,7 @@ extension GroupSettingsView {
   }
 
   @ViewBuilder
-  private func destructiveSection(_ group: PigeonGroupState) -> some View {
+  private func destructiveSection(_ group: ChatGroup) -> some View {
     if group.dissolved {
       Section {
         Label("Group dissolved", systemImage: "exclamationmark.lock.fill")
@@ -229,9 +229,9 @@ extension GroupSettingsView {
       Section {
         Button("Dissolve Group", role: .destructive) { confirmation = .dissolve }
       }
-    } else if group.memberIdentities.contains(session.myID), group.memberIdentities.count > 3 {
+    } else if group.members.contains(session.myID), group.members.count > 3 {
       Section {
-        if group.localLeavePending {
+        if group.isLeaving {
           HStack {
             ProgressView()
             Text("Waiting for an admin to approve your leave request…")
@@ -253,9 +253,9 @@ extension GroupSettingsView {
   }
 
   @ViewBuilder
-  private func memberRow(_ identity: Data, group: PigeonGroupState) -> some View {
-    let owner = identity == group.ownerIdentity
-    let admin = group.adminIdentities.contains(identity)
+  private func memberRow(_ identity: Data, group: ChatGroup) -> some View {
+    let owner = identity == group.owner
+    let admin = group.admins.contains(identity)
     HStack(spacing: 12) {
       Avatar(mark: .initials(session.groupMemberName(identity)), seed: identity, size: 40)
       VStack(alignment: .leading, spacing: 2) {
@@ -265,7 +265,7 @@ extension GroupSettingsView {
         } else if admin {
           Text("Admin").font(.caption).foregroundStyle(.secondary)
         }
-        GroupMemberBlockedCaption(rootIdentity: identity)
+        GroupMemberBlockedCaption(member: identity)
       }
       Spacer()
       if identity != session.myID {
@@ -274,7 +274,7 @@ extension GroupSettingsView {
     }
   }
 
-  private func memberMenu(_ identity: Data, admin: Bool, group: PigeonGroupState) -> some View {
+  private func memberMenu(_ identity: Data, admin: Bool, group: ChatGroup) -> some View {
     Menu {
       if canManage(identity, in: group) {
         if admin {
@@ -282,28 +282,28 @@ extension GroupSettingsView {
         } else {
           Button("Make Admin") { apply(.adminPromoted, subject: identity) }
         }
-        if group.memberIdentities.count > 3 {
+        if group.members.count > 3 {
           Button("Remove from Group", role: .destructive) {
             apply(.memberRemoved, subject: identity)
           }
         }
       }
-      GroupMemberBlockButton(rootIdentity: identity) { memberToBlock = identity }
+      GroupMemberBlockButton(member: identity) { memberToBlock = identity }
     } label: {
       Image(systemName: "ellipsis.circle")
     }
     .accessibilityLabel("Actions for \(session.groupMemberName(identity))")
   }
 
-  private func isOwner(_ group: PigeonGroupState) -> Bool { group.ownerIdentity == session.myID }
+  private func isOwner(_ group: ChatGroup) -> Bool { group.owner == session.myID }
 
-  private func isAdmin(_ grp: PigeonGroupState) -> Bool {
-    grp.adminIdentities.contains(session.myID)
+  private func isAdmin(_ grp: ChatGroup) -> Bool {
+    grp.admins.contains(session.myID)
   }
 
-  private func canManage(_ identity: Data, in group: PigeonGroupState) -> Bool {
+  private func canManage(_ identity: Data, in group: ChatGroup) -> Bool {
     isAdmin(group) && identity != session.myID
-      && identity != group.ownerIdentity && !group.dissolved
+      && identity != group.owner && !group.dissolved
   }
 
   private var confirmationBinding: Binding<Bool> {
@@ -353,13 +353,13 @@ extension GroupSettingsView {
 
   private func apply(
     _ kind: PigeonGroupPolicyChangeKind,
-    subject: Data = Data(),
+    subject: Data? = nil,
     stringValue: String = ""
   ) {
     guard let group else { return }
     do {
       try session.changeGroupPolicy(
-        kind, in: group, subjectIdentity: subject,
+        kind, in: group, subject: subject,
         stringValue: stringValue)
       confirmation = nil
     } catch {

@@ -2,13 +2,7 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager {
-  static var maximumIncomingRequests: Int { 50 }
-  static var preIntroductionLifetime: TimeInterval { 10 * 60 }
   static var incomingRequestLifetime: TimeInterval { 7 * 24 * 3600 }
-
-  var stagedIncomingRequestCount: Int {
-    contacts.count { $0.requestState == .incoming && !$0.introductionReceived }
-  }
 
   /// In-person verification is directional: the scanner has authenticated this
   /// contact, but the recipient has not yet authenticated the scanner.
@@ -33,30 +27,19 @@ extension SessionManager {
     return true
   }
 
+  /// Up to 2.5 the app also kept senders who opened a chat and sent nothing.
+  /// The core forgets those by itself, so only the app's copy goes.
   @discardableResult
   func purgeExpiredIncomingRequests(now: Date) -> Bool {
-    let expiredIDs = contacts.compactMap { contact -> Data? in
-      guard contact.requestState == .incoming else { return nil }
-      let lifetime =
-        contact.introductionReceived
-        ? Self.incomingRequestLifetime : Self.preIntroductionLifetime
-      guard let createdAt = contact.requestCreatedAt,
-        createdAt >= now.addingTimeInterval(-lifetime)
-      else { return contact.id }
-      return nil
-    }
-    guard !expiredIDs.isEmpty else { return true }
+    let known = contacts.count
+    contacts.removeAll { $0.requestState == .incoming && !$0.introductionReceived }
+    let cutoff = now.addingTimeInterval(-Self.incomingRequestLifetime)
+    let expiredIDs = contacts.filter { contact in
+      contact.requestState == .incoming && contact.requestCreatedAt.map { $0 < cutoff } ?? true
+    }.map(\.id)
+    guard !expiredIDs.isEmpty || contacts.count != known else { return true }
     removeIncomingRequests(ids: expiredIDs)
     return persist()
-  }
-
-  func clearStagedIncomingRequests() {
-    let stagedIDs = contacts.compactMap { contact -> Data? in
-      contact.requestState == .incoming && !contact.introductionReceived ? contact.id : nil
-    }
-    guard !stagedIDs.isEmpty else { return }
-    removeIncomingRequests(ids: stagedIDs)
-    persist()
   }
 
   private func removeIncomingRequests(ids: [Data]) {

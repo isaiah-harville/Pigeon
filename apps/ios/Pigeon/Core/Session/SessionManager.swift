@@ -70,7 +70,10 @@ final class SessionManager {
   }
   /// Authenticated group projection rebuilt from the Rust checkpoint. It is
   /// never persisted separately, so it cannot drift across a crash boundary.
-  var groups: [PigeonGroupState] = []
+  var groups: [ChatGroup] = []
+  /// The same groups as the core names them, for its commands.
+  @ObservationIgnored var coreGroups: [PigeonGroupState] = []
+  @ObservationIgnored var cachedMemberID: (rootKey: Data, id: Data)?
   var groupInvites: [PigeonGroupInviteState] = []
   var groupInviteJoins: [PigeonGroupInviteJoinState] = []
   var pendingGroupRegistrationIDs: Set<Data> = []
@@ -86,8 +89,7 @@ final class SessionManager {
   @ObservationIgnored var typingSignals: [ConversationID: TypingSignal] = [:]
   @ObservationIgnored var typingIdleChecks: [ConversationID: Task<Void, Never>] = [:]
   @ObservationIgnored var directReadReceipts: [Data: ReadReceiptBatch<String>] = [:]
-  @ObservationIgnored var groupReadReceipts: [Data: ReadReceiptBatch<PigeonGroupReadMessage>] =
-    [:]
+  @ObservationIgnored var groupReadReceipts: [Data: ReadReceiptBatch<DisplayedGroupMessage>] = [:]
   @ObservationIgnored var readReceiptFlushes: [ConversationID: Task<Void, Never>] = [:]
 
   var relayURLs: [URL] = RelaySettings.urls()
@@ -195,7 +197,7 @@ final class SessionManager {
   }
 
   func send(
-    _ text: String, replySnippet: String?, linkPreview: PigeonLinkPreview?,
+    _ text: String, replySnippet: String?, linkPreview: MessageLinkPreview?,
     to contact: Contact
   ) {
     guard canSendMessage(to: contact) else { return }

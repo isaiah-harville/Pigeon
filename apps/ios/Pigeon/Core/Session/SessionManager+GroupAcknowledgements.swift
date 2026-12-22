@@ -13,7 +13,7 @@ extension SessionManager {
   func scheduleGroupAcknowledgementFlush(for groupID: Data) {
     guard groupAcknowledgementFlushes[groupID] == nil else { return }
     let memberCount =
-      groups.first { $0.groupID == groupID }?.memberIdentities.count
+      groups.first { $0.groupID == groupID }?.members.count
       ?? Self.maximumGroupMembers
     let interval = Self.groupAcknowledgementInterval(memberCount: memberCount)
     groupAcknowledgementFlushes[groupID] = Task { [weak self] in

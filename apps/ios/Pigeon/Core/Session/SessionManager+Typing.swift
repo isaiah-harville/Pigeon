@@ -54,11 +54,9 @@ extension SessionManager {
         && canUseCorePairwise(with: contact)
     case .group(let id):
       guard let group = groups.first(where: { $0.groupID == id }),
-        !group.dissolved, group.memberIdentities.contains(myID)
+        group.isActive(for: myID)
       else { return false }
-      return !group.memberIdentities.contains { identity in
-        identity != myID && memberID(forRoot: identity).map(isBlocked(memberID:)) == true
-      }
+      return !group.members.contains(where: isBlocked(memberID:))
     }
   }
 
@@ -69,7 +67,7 @@ extension SessionManager {
       return contact.requestState == .none && !isBlocked(memberID: id)
     case .group(let id):
       guard sender != myID, groups.contains(where: { $0.groupID == id }) else { return false }
-      return memberID(forRoot: sender).map(isBlocked(memberID:)) != true
+      return !isBlocked(memberID: sender)
     }
   }
 

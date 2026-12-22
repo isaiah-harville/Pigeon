@@ -32,17 +32,17 @@ extension SessionManager {
   }
 
   /// Live groups in the main list: not archived, pinned first, then newest.
-  var listedGroups: [PigeonGroupState] {
+  var listedGroups: [ChatGroup] {
     Self.pinnedFirst(groupsByRecency.filter { !isArchived(.group($0.groupID)) }) { group in
       isPinned(.group(group.groupID))
     }
   }
 
-  var archivedGroups: [PigeonGroupState] {
+  var archivedGroups: [ChatGroup] {
     groupsByRecency.filter { isArchived(.group($0.groupID)) }
   }
 
-  private var groupsByRecency: [PigeonGroupState] {
+  private var groupsByRecency: [ChatGroup] {
     groups.filter { !$0.dissolved }.sorted { lhs, rhs in
       let lhsDate = groupConversations[lhs.groupID]?.visibleMessages.last?.date ?? .distantPast
       let rhsDate = groupConversations[rhs.groupID]?.visibleMessages.last?.date ?? .distantPast

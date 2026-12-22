@@ -4,7 +4,9 @@ import PigeonFFI
 
 extension SessionManager {
   /// This device's ML-DSA-65 root public key, which names it in groups.
-  var myID: Data { identity.publicKey }
+  /// This device's member id. Empty, which names nobody, if the root key is
+  /// not one.
+  var myID: Data { myMemberID ?? Data() }
   var banner: InAppBanner? { presenter.banner }
   var isAppActive: Bool { presenter.isAppActive }
 
@@ -154,7 +156,11 @@ extension SessionManager {
   }
 
   var myMemberID: Data? {
-    try? memberId(rootPublicKey: identity.publicKey)
+    let rootKey = identity.publicKey
+    if let cachedMemberID, cachedMemberID.rootKey == rootKey { return cachedMemberID.id }
+    guard let id = MemberID.of(rootKey: rootKey) else { return nil }
+    cachedMemberID = (rootKey, id)
+    return id
   }
 
   /// The relay mailbox chat envelopes for this device are addressed to.
@@ -173,24 +179,17 @@ extension SessionManager {
     persist()
   }
 
-  func groupMemberName(_ identity: Data) -> String {
-    if identity == myID { return "You" }
-    if let contact = contacts.first(where: { $0.id == identity }) ?? contact(forRoot: identity) {
-      return contact.displayName
-    }
-    let memberID = memberID(forRoot: identity)
-    return blockedContacts.first { $0.id == memberID }?.displayName
-      ?? "Member \(identity.prefix(3).hexEncoded)"
-  }
-
-  private func contact(forRoot identity: Data) -> Contact? {
-    let memberID = memberID(forRoot: identity)
-    return contacts.first { $0.rootIdentity == identity || $0.id == memberID }
+  func groupMemberName(_ member: Data) -> String {
+    if member == myID { return "You" }
+    return contacts.first { $0.id == member }?.displayName
+      ?? blockedContacts.first { $0.id == member }?.displayName
+      ?? "Member \(member.prefix(3).hexEncoded)"
   }
 
   /// Who a group invite request is from, by the root key it is signed with.
-  func joinRequester(_ identity: Data) -> (contact: Contact?, safetyNumber: String) {
-    (contact(forRoot: identity), safetyNumber(withMember: memberID(forRoot: identity)))
+  func joinRequester(_ rootKey: Data) -> (contact: Contact?, safetyNumber: String) {
+    let member = MemberID.of(rootKey: rootKey)
+    return (contacts.first { $0.id == member }, safetyNumber(withMember: member))
   }
 
   func setMyName(_ name: String) {
@@ -219,7 +218,7 @@ extension SessionManager {
   }
 
   var incomingMessageRequests: [Contact] {
-    contacts.filter { $0.requestState == .incoming && $0.introductionReceived }
+    contacts.filter { $0.requestState == .incoming }
   }
 
   func canSendMessage(to contact: Contact) -> Bool {

@@ -27,7 +27,7 @@ extension MLSRelayIntegrationTests {
     try addContact(owner, to: carol, relayURL: relayURL)
     try settle(owner, carol)
     let invited = try owner.changeGroupPolicy(
-      .memberAdded, in: try XCTUnwrap(owner.groups.first), subjectIdentity: carol.myID,
+      .memberAdded, in: try XCTUnwrap(owner.groups.first), subject: carol.myID,
       stringValue: "")
     let (receipt, submission) = try admit(
       [carol], to: owner, invited: invited, through: coordinator)

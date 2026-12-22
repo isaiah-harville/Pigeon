@@ -13,8 +13,8 @@ final class GroupMessageBannerTests: XCTestCase {
     let groupID = Data(repeating: 7, count: 32)
     let carol = Data(repeating: 3, count: 32)
     var entry = GroupChatEntry(
-      id: "c1", senderIdentity: carol, mine: false,
-      content: .message("", replyToMessageID: nil), epoch: 1)
+      id: "c1", sender: carol, mine: false,
+      content: .message("", replyToMessageID: nil))
     entry.attachments = [
       MessageAttachment(
         id: "photo", mediaType: "image/jpeg", fileName: nil, size: 1, width: 1, height: 1,

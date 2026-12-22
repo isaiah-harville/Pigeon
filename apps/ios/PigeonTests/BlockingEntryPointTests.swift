@@ -21,7 +21,7 @@ final class BlockingEntryPointTests: XCTestCase {
   func testBlockingAGroupMemberWhoIsNotAContactRefusesTheirRequest() throws {
     let (alice, bob) = try launchPair("block-member")
 
-    bob.blockGroupMember(rootIdentity: alice.myID)
+    bob.blockGroupMember(alice.myID)
 
     XCTAssertTrue(bob.isBlocked(memberID: alice.memberID))
     XCTAssertEqual(
@@ -43,7 +43,7 @@ final class BlockingEntryPointTests: XCTestCase {
     let aliceOnBob = try XCTUnwrap(bob.contacts.first { $0.id == alice.memberID })
     XCTAssertFalse(bob.messages(with: aliceOnBob).isEmpty)
 
-    bob.blockGroupMember(rootIdentity: alice.myID)
+    bob.blockGroupMember(alice.myID)
 
     XCTAssertEqual(bob.blockedContacts.map(\.displayName), ["Alice"])
     XCTAssertEqual(bob.groupMemberName(alice.myID), "Alice", "a blocked member keeps their name")
