@@ -86,23 +86,20 @@ extension GroupEventReducer {
     _ body: PigeonCoreEvent.Body,
     into conversation: inout GroupConversation,
     context: GroupReductionContext
-  ) throws {
+  ) {
     switch body {
     case .groupMessageEdited(let value):
-      try requireGroup(value.groupID, in: conversation)
       guard let text = String(data: value.body, encoding: .utf8) else { return }
       conversation.applyEdit(
         to: value.targetMessageID, text: text, by: value.senderIdentity, at: context.now)
     case .groupMessageDeleted(let value):
-      try requireGroup(value.groupID, in: conversation)
       conversation.applyDeletionForEveryone(
         of: value.targetMessageID, by: value.senderIdentity, at: context.now)
     case .groupMessagesRead(let value):
-      try requireGroup(value.groupID, in: conversation)
       guard context.showsReadReceipts else { return }
       conversation.recordRead(value.messageIDs, by: value.readerIdentity)
     default:
-      throw GroupEventReductionError.unsupportedEvent
+      return
     }
   }
 }

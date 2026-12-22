@@ -17,6 +17,7 @@ mod invites;
 mod link_previews;
 mod moves;
 mod relays;
+mod repeats;
 mod requests;
 mod spool;
 mod trust;

@@ -49,7 +49,7 @@ final class MessageActionsTests: XCTestCase {
 
   func testDeletedGroupMessageKeepsATombstoneThatLaterReactionsStillFind() throws {
     var conversation = GroupConversation(id: groupID)
-    try GroupEventReducer.reduce(message(), into: &conversation, localIdentity: bob)
+    GroupEventReducer.reduce(message(), into: &conversation, localIdentity: bob)
     let session = try launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-group-\(UUID().uuidString).store", bus: TestBus())
@@ -60,15 +60,15 @@ final class MessageActionsTests: XCTestCase {
     var stored = try XCTUnwrap(session.groupConversations[groupID])
     XCTAssertEqual(stored.messages.first?.content, .deleted)
     XCTAssertNil(session.groupQuote(messageID, in: groupID), "a deleted message is not quoted")
-    XCTAssertNoThrow(
-      try GroupEventReducer.reduce(reaction(), into: &stored, localIdentity: bob))
+    GroupEventReducer.reduce(reaction(), into: &stored, localIdentity: bob)
+    XCTAssertEqual(stored.messages.first?.reactions.count, 1)
     XCTAssertEqual(stored.messages.first?.content, .deleted)
   }
 
   func testGroupQuoteIsOneShortLine() throws {
     var conversation = GroupConversation(id: groupID)
     let long = "line one\n" + String(repeating: "x", count: 120)
-    try GroupEventReducer.reduce(message(long), into: &conversation, localIdentity: bob)
+    GroupEventReducer.reduce(message(long), into: &conversation, localIdentity: bob)
     let session = try launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-quote-\(UUID().uuidString).store", bus: TestBus())

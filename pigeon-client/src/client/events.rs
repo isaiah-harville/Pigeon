@@ -5,9 +5,8 @@
 //! and the core forgets each one only after the host acknowledges it.
 
 use pigeon_core::{wire_proto as proto, AttachmentPointer, ClientCommand, MemberId};
-use sha2::{Digest, Sha256};
 
-use super::{derived_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::{derived_uuid, new_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
 use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, Event, EventBody, LinkPreview};
@@ -62,6 +61,10 @@ impl Client {
         }
         for event in self.snapshot()?.pending_events {
             let id = event.event_id.clone();
+            if self.acked.contains(&id) {
+                self.settle(&id, None)?;
+                continue;
+            }
             let reading = self.read(event)?;
             match reading.body {
                 Some(body) => return Ok(Some(Event { id, body })),
@@ -146,11 +149,12 @@ impl Client {
         )
     }
 
-    /// Sends the receipt (if owed) and acknowledges the core event. Both
-    /// command ids derive from the event id, so a retry after a crash
-    /// between the two is absorbed by the core instead of repeated.
+    /// Sends the receipt (if owed) and acknowledges the core event. The
+    /// receipt's command id derives from the event id, so a retry after a
+    /// crash between the two is absorbed by the core instead of repeated.
+    /// Each acknowledgement is its own command, because a peer can send one
+    /// application id twice and bring back an event id already acknowledged.
     fn settle(&mut self, id: &str, receipt: Option<(MemberId, String)>) -> Result<(), ClientError> {
-        let digest = hex::encode(Sha256::digest(id.as_bytes()));
         if let Some((member, message_id)) = receipt {
             let receipt_id = derived_uuid(format!("receipt:{id}").as_bytes());
             self.execute(ClientCommand::send_direct_acknowledgement(
@@ -158,7 +162,7 @@ impl Client {
             )?)?;
         }
         self.execute_proto(
-            format!("ack-event:{digest}"),
+            format!("ack-event:{}", new_uuid()),
             proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
                 outbound_item_ids: Vec::new(),
                 event_ids: vec![id.to_owned()],

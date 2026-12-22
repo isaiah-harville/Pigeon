@@ -381,14 +381,15 @@ fn check_text(
     if body.is_empty() && attachments.is_empty() {
         return Err(Error::MalformedBundle);
     }
+    let text = utf8(body)?;
     if let Some(preview) = link_preview {
-        validate_link_preview(
-            preview,
-            std::str::from_utf8(body).map_err(|_| Error::MalformedBundle)?,
-            attachments,
-        )?;
+        validate_link_preview(preview, text, attachments)?;
     }
     Ok(())
+}
+
+fn utf8(body: &[u8]) -> Result<&str, Error> {
+    std::str::from_utf8(body).map_err(|_| Error::MalformedBundle)
 }
 
 fn check_reaction(reaction: &str) -> Result<(), Error> {
@@ -402,7 +403,7 @@ fn check_edit(body: &[u8]) -> Result<(), Error> {
     if body.len() > MAX_GROUP_APPLICATION_BYTES {
         return Err(Error::ResourceLimit("group edit bytes"));
     }
-    Ok(())
+    utf8(body).map(|_| ())
 }
 
 fn check_acknowledgement_batch(len: usize) -> Result<(), Error> {

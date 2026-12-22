@@ -276,34 +276,17 @@ extension SessionManager {
     }
   }
 
+  /// Each acknowledgement is its own command. A peer can send one application
+  /// id twice, and its event then comes back under the id already acknowledged.
   func acknowledgeCoreEvents(_ eventIDs: [String]) throws -> PigeonCoreSnapshot {
     guard !isIdentityMoveFrozen, let coreClient else { throw PlatformError.Unavailable }
-    let encodedIDs = try JSONEncoder().encode(eventIDs)
-    let digest = Data(SHA256.hash(data: encodedIDs)).hexEncoded
     _ = try coreClient.execute(
       PigeonCoreCommand(
-        id: "ack-events:\(digest)",
+        id: "ack-events:\(UUID().uuidString.lowercased())",
         body: .acknowledgeEffects(
           PigeonAcknowledgeEffects(eventIDs: eventIDs))))
     let snapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(snapshot)
     return snapshot
-  }
-
-  func groupID(for event: PigeonCoreEvent) -> Data? {
-    switch event.body {
-    case .groupCreated(let value): value.groupID
-    case .groupMessageReceived(let value): value.groupID
-    case .groupReactionReceived(let value): value.groupID
-    case .groupPolicyChanged(let value): value.groupID
-    case .groupDeliveryChanged(let value): value.groupID
-    case .groupSecurityWarning(let value): value.groupID
-    case .groupInviteeNotAdded(let value): value.groupID
-    case .groupMessageEdited(let value): value.groupID
-    case .groupMessageDeleted(let value): value.groupID
-    case .groupMessagesRead(let value): value.groupID
-    case .groupTypingChanged(let value): value.groupID
-    case .directApplicationReceived: nil
-    }
   }
 }

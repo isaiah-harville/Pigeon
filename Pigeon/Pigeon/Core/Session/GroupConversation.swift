@@ -128,10 +128,3 @@ enum GroupDeliveryStatus: String, Equatable, Codable {
   case failed
   case expired
 }
-
-enum GroupEventReductionError: Error, Equatable {
-  case invalidMessageID
-  case invalidMessageBody
-  case missingTargetMessage
-  case unsupportedEvent
-}

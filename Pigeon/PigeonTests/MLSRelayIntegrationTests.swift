@@ -152,7 +152,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
     return (manager, store)
   }
 
-  private func addContact(_ peer: SessionManager, to manager: SessionManager, relayURL: URL)
+  func addContact(_ peer: SessionManager, to manager: SessionManager, relayURL: URL)
     throws
   {
     peer.relayURLs = [relayURL]
@@ -162,7 +162,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
 
   /// Carries pairwise envelopes both ways until neither side has any left, so
   /// the two-member chat the group invitation travels over exists.
-  private func settle(_ first: SessionManager, _ second: SessionManager) throws {
+  func settle(_ first: SessionManager, _ second: SessionManager) throws {
     for _ in 0..<8 {
       var delivered = 0
       for (sender, recipient) in [(first, second), (second, first)] {
@@ -205,10 +205,28 @@ final class MLSRelayIntegrationTests: XCTestCase {
             name: "Birds", memberIdentities: members.map(\.myID),
             relayURL: relayURL.absoluteString, meshEnabled: false,
             coordinatorPublicKey: coordinator.publicKey))))
-    XCTAssertEqual(created.outbound.filter { $0.kind == .pairwise }.count, members.count)
+    let (receipt, submission) = try admit(
+      members, to: owner, invited: created, through: coordinator)
+    for peer in members {
+      XCTAssertTrue(
+        peer.consumeCoordinatorCandidate(
+          receipt.publicValue, candidate: submission.candidate,
+          requestID: "creation-\(peer.myMailboxAddress?.hexEncoded ?? "")"))
+    }
+    return try XCTUnwrap(owner.groups.first)
+  }
+
+  /// Carries the invitations in `invited` to `members` and brings each into
+  /// `owner`'s group. Returns the commit that added them, for the members who
+  /// were already in it.
+  func admit(
+    _ members: [SessionManager], to owner: SessionManager, invited: PigeonCoreOutput,
+    through coordinator: TestCoordinator
+  ) throws -> (GroupRelayProtocol.CoordinatorReceipt, PigeonGroupCoordinatorSubmission) {
+    XCTAssertEqual(invited.outbound.filter { $0.kind == .pairwise }.count, members.count)
     for peer in members {
       let request = try XCTUnwrap(
-        created.outbound.first {
+        invited.outbound.first {
           $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
         })
       try peer.executeCore(
@@ -246,7 +264,7 @@ final class MLSRelayIntegrationTests: XCTestCase {
         welcomed.pendingOutbound.first {
           $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
             && $0.id
-              != created.outbound.first {
+              != invited.outbound.first {
                 $0.kind == .pairwise && $0.destination == peer.myMailboxAddress
               }?.id
         })
@@ -261,12 +279,8 @@ final class MLSRelayIntegrationTests: XCTestCase {
         })
       XCTAssertEqual(try fetch.welcomeFetch().locator, deposit.locator)
       XCTAssertTrue(peer.settleWelcomeFetch(fetch.id, welcome: deposit.welcome))
-      XCTAssertTrue(
-        peer.consumeCoordinatorCandidate(
-          receipt.publicValue, candidate: submission.candidate,
-          requestID: "creation-\(peer.myMailboxAddress?.hexEncoded ?? "")"))
     }
-    return try XCTUnwrap(owner.groups.first)
+    return (receipt, submission)
   }
 
   /// `coordinator` orders `submitter`'s pending coordinator submission, and
