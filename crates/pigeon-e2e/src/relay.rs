@@ -7,6 +7,18 @@ use std::process::Command;
 use crate::process::{free_port, Process};
 use crate::Paths;
 
+/// The proof of work the relay asks for before it registers a new group. At the
+/// relay's default a debug build can spend a minute on it, by chance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Quick,
+    RelayDefault,
+}
+
+const ADMISSION_VARIABLE: &str = "PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS";
+/// As in `scripts/live-relay-test.sh`.
+const QUICK_ADMISSION_BITS: &str = "8";
+
 /// A `pigeon-relay` process on a loopback port with its own state directory.
 pub struct Relay {
     bin: PathBuf,
@@ -14,12 +26,13 @@ pub struct Relay {
     port: u16,
     coordinator_seed: String,
     env: Vec<(&'static str, String)>,
+    admission: Admission,
     process: Process,
 }
 
 impl Relay {
     pub fn start(paths: &Paths, state_dir: PathBuf) -> Self {
-        Self::start_with_env(paths, state_dir, Vec::new())
+        Self::start_with_env(paths, state_dir, Vec::new(), Admission::Quick)
     }
 
     /// Starts a relay with extra environment variables, such as a push
@@ -28,6 +41,7 @@ impl Relay {
         paths: &Paths,
         state_dir: PathBuf,
         env: Vec<(&'static str, String)>,
+        admission: Admission,
     ) -> Self {
         if !paths.relay_bin.is_file() {
             panic!(
@@ -37,13 +51,21 @@ impl Relay {
         }
         let port = free_port();
         let coordinator_seed = random_hex::<32>();
-        let process = spawn(&paths.relay_bin, &state_dir, port, &coordinator_seed, &env);
+        let process = spawn(
+            &paths.relay_bin,
+            &state_dir,
+            port,
+            &coordinator_seed,
+            &env,
+            admission,
+        );
         Self {
             bin: paths.relay_bin.clone(),
             state_dir,
             port,
             coordinator_seed,
             env,
+            admission,
             process,
         }
     }
@@ -108,6 +130,7 @@ impl Relay {
             self.port,
             &self.coordinator_seed,
             &self.env,
+            self.admission,
         );
     }
 }
@@ -118,13 +141,18 @@ fn spawn(
     port: u16,
     coordinator_seed: &str,
     env: &[(&'static str, String)],
+    admission: Admission,
 ) -> Process {
     let mut command = Command::new(bin);
     command
         .env("PIGEON_RELAY_ADDR", format!("127.0.0.1:{port}"))
         .env("PIGEON_RELAY_STATE_DIR", state_dir)
         .env("PIGEON_COORDINATOR_MLDSA65_SEED_HEX", coordinator_seed)
+        .env_remove(ADMISSION_VARIABLE)
         .envs(env.iter().map(|(name, value)| (name, value)));
+    if admission == Admission::Quick {
+        command.env(ADMISSION_VARIABLE, QUICK_ADMISSION_BITS);
+    }
     let mut process = Process::spawn("pigeon-relay", command);
     process.wait_for_line("pigeon-relay listening");
     process

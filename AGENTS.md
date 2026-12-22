@@ -381,6 +381,8 @@ who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
 order, two devices of one account that a signed list names, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
+Its relays ask for little admission work before they register a group, except
+in `tests/admission.rs`, which runs one at the relay's default.
 It needs cargo and uv, not Xcode, and takes seconds once built.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
