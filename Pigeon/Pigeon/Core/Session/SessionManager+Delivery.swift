@@ -8,7 +8,7 @@ extension SessionManager {
     conversationStore.load(loaded.conversations)
     groupConversations = loaded.groupConversations
     ephemeralContactIDs = loaded.ephemeralContactIDs
-    bluetoothChatIDs = loaded.bluetoothChatIDs
+    localChatIDs = loaded.localChatIDs
     activeConversationIDs = loaded.activeConversationIDs
     blockedContacts = loaded.blockedContacts
     myName = loaded.myName
@@ -31,14 +31,12 @@ extension SessionManager {
     guard isUnlocked, !isIdentityMoveFrozen else { return }
     drainMailboxSpool()
     expireStaleDeliveries(now: Date())
-    for contact in contacts where canUseCorePairwise(with: contact) {
-      sendPending(to: contact)
-    }
+    sendPending()
   }
 
   /// The unlock prompt is content-free and fires once per locked session.
-  func bufferWhileLocked(_ data: Data, channel: TransportChannel) {
-    if lockedInbox.buffer(data, channel: channel) { presenter.notifyLocal() }
+  func bufferWhileLocked(_ envelope: Data) {
+    if lockedInbox.buffer(envelope) { presenter.notifyLocal() }
   }
 
   /// Returns whether anything was buffered, so the caller can re-pull the relay
@@ -46,19 +44,12 @@ extension SessionManager {
   @discardableResult
   func drainLockedInbox() -> Bool {
     let buffered = lockedInbox.drain()
-    for entry in buffered { _ = handleInbound(entry.data, channel: entry.channel) }
+    for envelope in buffered { _ = handleInbound(envelope) }
     return !buffered.isEmpty
   }
 
-  func sendPending(to contact: Contact) {
-    guard canUseCorePairwise(with: contact) else { return }
+  private func sendPending() {
     if let snapshot = try? coreClient?.stateSnapshot() {
-      let mailboxAddress = contact.mailboxAddress
-      let contactItemIDs = snapshot.pendingOutbound
-        .filter { $0.kind == .pairwise && $0.destination == mailboxAddress }
-        .map(\.id)
-      meshedPairwiseOutboundIDs.subtract(contactItemIDs)
-      fanOutPairwiseMesh(snapshot: snapshot)
       reconfigurePairwiseRelay(snapshot: snapshot)
     }
   }
@@ -77,7 +68,7 @@ extension SessionManager {
     conversationStore.markResending(messageID: current.id, contactID: contact.id, now: Date())
     armDeliveryDeadline(messageID: current.id, contactID: contact.id)
     if snapshot.pendingOutbound.contains(where: { $0.id == current.id.uuidString }) {
-      sendPending(to: contact)
+      sendPending()
     } else if snapshot.pairwiseContacts.first(where: { $0.memberID == contact.id })?
       .established == true
     {
@@ -207,7 +198,7 @@ extension SessionManager {
       conversations: conversationStore.persistedConversations,
       groupConversations: groupConversations,
       ephemeralContactIDs: ephemeralContactIDs,
-      bluetoothChatIDs: bluetoothChatIDs,
+      localChatIDs: localChatIDs,
       activeConversationIDs: activeConversationIDs,
       blockedContacts: blockedContacts,
       myName: myName,

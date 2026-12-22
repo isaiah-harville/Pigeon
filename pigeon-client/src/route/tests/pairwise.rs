@@ -120,21 +120,20 @@ fn an_unopened_card_routes_its_own_first_contact_to_every_relay_on_it() {
     };
     let deliveries = pairwise_deliveries(&[key_package], &[contact(false, &[FIRST, SECOND])]);
     assert_eq!(deliveries[0].relays, [FIRST, SECOND]);
-    assert!(matches!(
-        deliveries[0].pairwise.links,
-        PairwiseLinks::RelayAndNearbyIfReachable { .. }
-    ));
 }
 
+/// Versions up to 2.4.0 set `OutboundItem.local_only`, field 6, on items they
+/// kept off relays, and a checkpoint can still hold them.
 #[test]
-fn local_only_items_never_reach_a_relay() {
-    let local = proto::OutboundItem {
-        local_only: true,
-        ..message("local", FIRST)
-    };
-    let deliveries = pairwise_deliveries(&[local], &[contact(true, &[SECOND])]);
-    assert!(deliveries[0].relays.is_empty());
-    assert_eq!(deliveries[0].pairwise.links, PairwiseLinks::NearbyOnly);
+fn an_item_an_older_version_kept_off_relays_goes_to_the_contacts_relays() {
+    const LOCAL_ONLY: [u8; 2] = [6 << 3, 1];
+    let stored = [message("local", FIRST).encode_to_vec(), LOCAL_ONLY.to_vec()].concat();
+    let item = proto::OutboundItem::decode(stored.as_slice()).unwrap();
+
+    assert_eq!(
+        relays(&[item], &[contact(true, &[SECOND])]),
+        [routed("local", &[SECOND])]
+    );
 }
 
 #[test]

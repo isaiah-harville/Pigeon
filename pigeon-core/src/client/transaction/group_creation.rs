@@ -64,7 +64,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 name: create.name.clone(),
                 member_identities: create.member_identities.clone(),
                 relay_url: create.relay_url.clone(),
-                mesh_enabled: create.mesh_enabled,
                 join_materials: vec![Vec::new(); create.member_identities.len()],
                 join_request_ids: request_ids.clone(),
                 coordinator_public_key: create.coordinator_public_key.clone(),
@@ -91,7 +90,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         relay_url: create.relay_url.clone(),
                         destination: member.clone(),
                         payload: request_payload.clone(),
-                        local_only: false,
                         ..Default::default()
                     },
                 }),
@@ -148,7 +146,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 relay_url: request.relay_url().to_owned(),
                 destination: request.requester_identity().to_vec(),
                 payload: material.encode(),
-                local_only: false,
                 ..Default::default()
             },
         });
@@ -267,7 +264,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     name: draft.name.clone(),
                     relay_url: draft.relay_url.clone(),
                     coordinator: CoordinatorBinding::new(coordination_id, coordinator_public_key),
-                    mesh_enabled: draft.mesh_enabled,
                 },
                 materials[..batch].to_vec(),
             )?;
@@ -322,7 +318,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             .encode(),
                     }
                     .encode_to_vec(),
-                    local_only: false,
                     ..Default::default()
                 },
             });
@@ -374,7 +369,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 relay_url: policy.relay_url().to_owned(),
                 destination: policy.coordination_id().to_vec(),
                 payload: registration.encode(),
-                local_only: false,
                 ..Default::default()
             },
         })
@@ -401,7 +395,6 @@ pub(super) fn group_created_event(event_id: String, engine: &GroupEngine) -> App
                 owner_identity: policy.owner().to_vec(),
                 name: policy.name().to_owned(),
                 relay_url: policy.relay_url().to_owned(),
-                mesh_enabled: policy.mesh_enabled(),
                 epoch: engine.epoch(),
                 policy_revision: policy.revision(),
             })),

@@ -81,7 +81,6 @@ impl Client {
                         },
                     )),
                 }),
-                local_only: false,
                 sender_contact_card,
             }),
         );
@@ -110,8 +109,7 @@ impl Client {
     /// [`route::pairwise_deliveries`] decides, that no relay has stored yet.
     /// Re-derived from the durable snapshot each time, so a crash or a lost
     /// receipt simply means the item is deposited again (the recipient
-    /// deduplicates). This client has no nearby links, so an item with no
-    /// relay stays pending.
+    /// deduplicates). An item with no relay stays pending.
     ///
     /// An item for a contact whose card lists several relays yields one
     /// deposit per relay, as the app sends it, so one relay being down does
@@ -150,9 +148,7 @@ impl Client {
                     recipient.to_vec(),
                     delivery.pairwise.payload,
                 );
-                // One hop: an addressed relay delivery must not be re-flooded
-                // onto the recipient's nearby links.
-                let packet = MeshPacket::new(MeshPacket::random_id(), 1, envelope.encode());
+                let packet = MeshPacket::for_relay(envelope.encode());
                 let frame = B64.encode(packet.encode());
                 let item_id = delivery.item_id;
                 let carried = deliveries.get(&item_id).copied().unwrap_or_default();

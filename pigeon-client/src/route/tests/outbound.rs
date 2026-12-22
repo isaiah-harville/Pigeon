@@ -108,58 +108,23 @@ fn identity_addressed_group_controls_have_no_raw_transport() {
     }
 }
 
-fn links(item: &proto::OutboundItem) -> PairwiseLinks {
+fn core_relay(item: &proto::OutboundItem) -> Option<String> {
     match route(item) {
-        Ok(Action::Pairwise(pairwise)) => pairwise.links,
+        Ok(Action::Pairwise(pairwise)) => pairwise.relay_url,
         other => panic!("expected a pairwise route, got {other:?}"),
     }
 }
 
 #[test]
-fn a_chat_message_goes_to_the_relay_mailbox_only() {
+fn a_chat_message_goes_to_the_relay_mailbox() {
     let message = item(Kind::Pairwise, &ID, chat_message());
     assert_eq!(
         route(&message),
         Ok(Action::Pairwise(Pairwise {
             recipient: ID,
             payload: chat_message(),
-            links: PairwiseLinks::Relay {
-                relay_url: Some(RELAY.into())
-            },
+            relay_url: Some(RELAY.into()),
         }))
-    );
-}
-
-#[test]
-fn a_key_package_or_welcome_also_goes_nearby_when_reachable() {
-    for payload in [chat_key_package(), chat_welcome()] {
-        assert_eq!(
-            links(&item(Kind::Pairwise, &ID, payload)),
-            PairwiseLinks::RelayAndNearbyIfReachable {
-                relay_url: Some(RELAY.into())
-            }
-        );
-    }
-}
-
-#[test]
-fn local_only_wins_over_a_valid_relay_and_a_chat_opener() {
-    for payload in [chat_message(), chat_key_package()] {
-        let mut local = item(Kind::Pairwise, &ID, payload);
-        local.local_only = true;
-        assert_eq!(links(&local), PairwiseLinks::NearbyOnly);
-        local.relay_url = "not a url".into();
-        assert_eq!(links(&local), PairwiseLinks::NearbyOnly);
-    }
-}
-
-#[test]
-fn a_chat_opener_with_an_unusable_relay_still_goes_nearby() {
-    let mut opener = item(Kind::Pairwise, &ID, chat_welcome());
-    opener.relay_url = "https://relay.example/ws".into();
-    assert_eq!(
-        links(&opener),
-        PairwiseLinks::RelayAndNearbyIfReachable { relay_url: None }
     );
 }
 
@@ -174,11 +139,7 @@ fn a_chat_message_with_an_unusable_relay_still_routes_without_the_core_relay() {
     ] {
         let mut message = item(Kind::Pairwise, &ID, chat_message());
         message.relay_url = url.into();
-        assert_eq!(
-            links(&message),
-            PairwiseLinks::Relay { relay_url: None },
-            "{url}"
-        );
+        assert_eq!(core_relay(&message), None, "{url}");
     }
 }
 
@@ -186,21 +147,14 @@ fn a_chat_message_with_an_unusable_relay_still_routes_without_the_core_relay() {
 fn plain_ws_relays_serve_pairwise_mail() {
     let mut message = item(Kind::Pairwise, &ID, chat_message());
     message.relay_url = "ws://127.0.0.1:8080/ws".into();
-    assert_eq!(
-        links(&message),
-        PairwiseLinks::Relay {
-            relay_url: Some("ws://127.0.0.1:8080/ws".into())
-        }
-    );
+    assert_eq!(core_relay(&message), Some("ws://127.0.0.1:8080/ws".into()));
 }
 
 #[test]
 fn a_payload_that_is_not_an_envelope_routes_as_a_plain_message() {
     assert_eq!(
-        links(&item(Kind::Pairwise, &ID, vec![0xFF, 0xFF])),
-        PairwiseLinks::Relay {
-            relay_url: Some(RELAY.into())
-        }
+        core_relay(&item(Kind::Pairwise, &ID, vec![0xFF, 0xFF])),
+        Some(RELAY.into())
     );
 }
 

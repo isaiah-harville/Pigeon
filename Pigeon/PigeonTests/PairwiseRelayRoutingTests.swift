@@ -60,12 +60,9 @@ final class PairwiseRelayRoutingTests: XCTestCase {
     XCTAssertEqual(deposits.count, 1)
   }
 
-  func testLocalOnlyItemsAndInvalidRelaysNeverReachARelay() {
-    let local = PigeonCoreOutboundItem(
-      id: "local", kind: .pairwise, relayURL: coreRelay.absoluteString,
-      destination: mailbox, payload: Data([1]), localOnly: true)
+  func testInvalidRelaysNeverGetAnItem() {
     let deposits = PairwiseRelayTransport.deposits(
-      for: snapshot(items: [local, item("hello")], contacts: [opened(alice, mailbox: mailbox)]),
+      for: snapshot(items: [item("hello")], contacts: [opened(alice, mailbox: mailbox)]),
       cardRelays: relays([alice: [URL(string: "https://not.a.relay/ws")!, secondRelay]]))
 
     XCTAssertEqual(deposits, [secondRelay: [effect("hello")]])
@@ -175,7 +172,6 @@ final class PairwiseRelayRoutingTests: XCTestCase {
           body: .registerPairwiseContact(
             PigeonRegisterPairwiseContact(contactCard: peer.card.card.encoded, relayURL: "")))
       ).outbound.first)
-    XCTAssertTrue(routesAsChatOpener(keyPackage))
     return keyPackage.payload
   }
 

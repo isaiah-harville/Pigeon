@@ -7,10 +7,9 @@ transport, and relay behavior. This page continues its numbering.
 
 **Assume an attacker can do the following:**
 
-- Observe, record, replay, delay, drop, and reorder Bluetooth traffic.
-- Run or compromise relay devices in the mesh.
-- **Run or compromise an internet relay server.** Relay delivery is on by
-  default. The relay operator sees connection metadata: client IP addresses
+- Observe, record, replay, delay, drop, and reorder network traffic.
+- **Run or compromise an internet relay server.** Every message goes over a
+  relay. The relay operator sees connection metadata: client IP addresses
   and endpoints, timing, sizes, and that a sender is delivering to mailbox
   address X. The operator can drop, delay, or replay ciphertext. The relay
   can't read content, impersonate a peer, or forge a trusted session.
@@ -21,7 +20,7 @@ transport, and relay behavior. This page continues its numbering.
 - Try to impersonate a person during pairing, or sit in the middle of a pairing.
 - Tamper with any unauthenticated protocol field.
 - Read app logs, crash reports, and unprotected state on disk.
-- Analyze timing, sizes, and presence on local radio.
+- Analyze timing and sizes on the network.
 
 **Assume an attacker can't do the following:**
 
@@ -37,15 +36,13 @@ transport, and relay behavior. This page continues its numbering.
 
 ## 8. Known limitations
 
-- **Metadata is exposed.** BLE advertisements, packet timing, sizes, and mesh
-  routing show who communicates and when. There is no padding or cover traffic
+- **Metadata is exposed.** Packet timing, sizes, and relay addresses show who communicates and when. There is no padding or cover traffic
   yet.
-- **Relay metadata.** Relay delivery is on by default. An internet relay sees
+- **Relay metadata.** An internet relay sees
   endpoints, timing, sizes, and which sender deposits to which mailbox address,
   but never content. A 1:1 message to a current peer is sealed, so the relay
   sees its recipient but not its sender or chat (ADR 0016). Padding and Tor
-  routing are planned, not implemented. Local transports avoid relay
-  metadata. Relay transports reach people who are far away. The relay also
+  routing are planned, not implemented. The relay also
   sees each item's delivery class, so it can guess which entries are receipts,
   edits, deletes, or typing (§5.10).
 - **Link previews reach the linked site.** The sender's phone loads the page
@@ -203,8 +200,8 @@ states. The models leave out compromise, privacy, and group policy.
     with its senders until the owner drains it or the entries expire. The
     server keeps no plaintext, no keys, and no logs that link people.
 20. **Transport authenticity.** A malicious relay must not be able to forge
-    "delivered" state, or inject packets that get past mesh dedup and
-    authentication.
+    "delivered" state, or inject packets that get past
+    duplicate checks and authentication.
 
 ### What an auditor should focus on
 
@@ -231,7 +228,7 @@ states. The models leave out compromise, privacy, and group policy.
 - Are replay, out-of-order, and dropped-message paths tested?
 - Does the UI avoid implying a peer is verified before a safety-number
   comparison?
-- Does transport and mesh code treat all Bluetooth metadata as public?
+- Does transport code treat all metadata a relay or the network sees as public?
 - Does new cryptography use an audited library instead of implementing
   primitives?
 - Does the change keep every asymmetric primitive post-quantum?

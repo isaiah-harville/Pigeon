@@ -8,7 +8,6 @@ import XCTest
 @MainActor
 final class PairwiseRelayIntegrationTests: XCTestCase {
   func testRelayFramesDeliverRequestAcceptanceAndOrdinaryMessage() throws {
-    let bus = TestBus()
     let senderKey = SymmetricKey(size: .bits256)
     let recipientKey = SymmetricKey(size: .bits256)
     let senderFile = "relay-integration-sender-\(UUID().uuidString).store"
@@ -17,9 +16,8 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(senderKey, senderFile)
       wipeStoreFamily(recipientKey, recipientFile)
     }
-    let (sender, senderTransport) = try launch(key: senderKey, file: senderFile, bus: bus)
-    let (recipient, recipientTransport) = try launch(
-      key: recipientKey, file: recipientFile, bus: bus)
+    let sender = try launch(EncryptedStore(key: senderKey, fileName: senderFile))
+    let recipient = try launch(EncryptedStore(key: recipientKey, fileName: recipientFile))
     let relayURL = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     sender.relayURLs = [relayURL]
     recipient.relayURLs = [relayURL]
@@ -35,7 +33,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     XCTAssertEqual(
       try relayFrames(from: sender, to: recipient).count, 1,
       "only the KeyPackage goes out before the chat exists")
-    try settle(sender, senderTransport, recipient, recipientTransport)
+    try settle(sender, recipient)
 
     let senderOnRecipient = try XCTUnwrap(
       recipient.contacts.first { $0.id == sender.memberID })
@@ -45,13 +43,13 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     XCTAssertEqual(introduction.delivery, .delivered)
 
     recipient.acceptMessageRequest(from: senderOnRecipient)
-    try settle(sender, senderTransport, recipient, recipientTransport)
+    try settle(sender, recipient)
     XCTAssertEqual(
       sender.contacts.first { $0.id == recipient.memberID }?.requestState,
       ContactRequestState.none)
 
     sender.send("After acceptance", to: recipientOnSender)
-    try settle(sender, senderTransport, recipient, recipientTransport)
+    try settle(sender, recipient)
 
     XCTAssertEqual(
       recipient.messages(with: senderOnRecipient).last { !$0.system }?.text,
@@ -59,11 +57,9 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     XCTAssertEqual(
       sender.messages(with: recipientOnSender).last { $0.text == "After acceptance" }?.delivery,
       .delivered)
-    XCTAssertTrue(bus.dispositions.isEmpty, "the local test bus stays disconnected")
   }
 
   func testContactRemovedAndReAddedReopensTheChat() throws {
-    let bus = TestBus()
     let aliceKey = SymmetricKey(size: .bits256)
     let bobKey = SymmetricKey(size: .bits256)
     let aliceFile = "relay-re-add-alice-\(UUID().uuidString).store"
@@ -72,26 +68,26 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(aliceKey, aliceFile)
       wipeStoreFamily(bobKey, bobFile)
     }
-    let (alice, aliceTransport) = try launch(key: aliceKey, file: aliceFile, bus: bus)
-    let (bob, bobTransport) = try launch(key: bobKey, file: bobFile, bus: bus)
+    let alice = try launch(EncryptedStore(key: aliceKey, fileName: aliceFile))
+    let bob = try launch(EncryptedStore(key: bobKey, fileName: bobFile))
     alice.setMyName("Alice")
     bob.setMyName("Bob")
     let bobOnAlice = try addInPerson(bob, to: alice)
     let aliceOnBob = try addInPerson(alice, to: bob)
     alice.send("Before", to: bobOnAlice)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     bob.send("Reply", to: aliceOnBob)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     XCTAssertEqual(alice.messages(with: bobOnAlice).last { !$0.system }?.text, "Reply")
 
     alice.removeContact(bobOnAlice)
     let bobAgain = try addInPerson(bob, to: alice)
     alice.send("Back again", to: bobAgain)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     XCTAssertEqual(bob.messages(with: aliceOnBob).last { !$0.system }?.text, "Back again")
 
     bob.send("Welcome back", to: aliceOnBob)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     XCTAssertEqual(
       alice.messages(with: bobAgain).last { !$0.system }?.text, "Welcome back")
   }
@@ -100,7 +96,6 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
   /// phone was locked, so the app's drain is now the only delivery path. It
   /// must deliver exactly once, even if the same envelope also arrived live.
   func testSpooledEnvelopeIsDeliveredOnceAfterUnlock() throws {
-    let bus = TestBus()
     let aliceKey = SymmetricKey(size: .bits256)
     let bobKey = SymmetricKey(size: .bits256)
     let aliceFile = "spool-alice-\(UUID().uuidString).store"
@@ -112,13 +107,13 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       wipeStoreFamily(bobKey, bobFile)
       try? FileManager.default.removeItem(at: spoolDirectory)
     }
-    let (alice, aliceTransport) = try launch(key: aliceKey, file: aliceFile, bus: bus)
-    let (bob, bobTransport) = try launch(key: bobKey, file: bobFile, bus: bus)
+    let alice = try launch(EncryptedStore(key: aliceKey, fileName: aliceFile))
+    let bob = try launch(EncryptedStore(key: bobKey, fileName: bobFile))
     alice.setMyName("Alice")
     bob.setMyName("Bob")
     let bobOnAlice = try addInPerson(bob, to: alice)
     let aliceOnBob = try addInPerson(alice, to: bob)
-    try settle(alice, aliceTransport, bob, bobTransport)
+    try settle(alice, bob)
     let spool = MailboxSpool(directory: spoolDirectory)
     bob.mailboxSpool = spool
 
@@ -133,7 +128,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       ["While you were locked"])
 
     for frame in frames {
-      XCTAssertEqual(bobTransport.deliver(frame), .consumed)
+      XCTAssertEqual(bob.receive(frame), .consumed)
       try spool.store(frame)
     }
     XCTAssertEqual(bob.drainMailboxSpool(), frames.count)
@@ -161,38 +156,30 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     return try XCTUnwrap(manager.contacts.first { $0.id == peer.memberID })
   }
 
-  func launch(key: SymmetricKey, file: String, bus: TestBus) throws
-    -> (SessionManager, BusTransport)
-  {
+  func launch(_ store: EncryptedStore) throws -> SessionManager {
     let seed = randomSeed()
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: seed))
-    let transport = BusTransport(identity: identity.publicKey, bus: bus)
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: nil)
     manager.useSeededScopedKeys(seed)
-    try manager.attachStore(EncryptedStore(key: key, fileName: file))
-    return (manager, transport)
+    try manager.attachStore(store)
+    return manager
   }
 
   /// Relays pending envelopes both ways until neither side has any left: the
   /// KeyPackage, the Welcome, then the messages queued behind them.
-  func settle(
-    _ first: SessionManager, _ firstTransport: BusTransport,
-    _ second: SessionManager, _ secondTransport: BusTransport
-  ) throws {
+  func settle(_ first: SessionManager, _ second: SessionManager) throws {
     for _ in 0..<8 {
       let delivered =
-        try deliverPending(from: first, to: second, over: secondTransport)
-        + deliverPending(from: second, to: first, over: firstTransport)
+        try deliverPending(from: first, to: second)
+        + deliverPending(from: second, to: first)
       if delivered == 0 { return }
     }
     XCTFail("envelopes kept flowing")
   }
 
   @discardableResult
-  func deliverPending(
-    from sender: SessionManager, to recipient: SessionManager, over transport: BusTransport
-  ) throws -> Int {
+  func deliverPending(from sender: SessionManager, to recipient: SessionManager) throws -> Int {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()
     let mailbox = try XCTUnwrap(recipient.myMailboxAddress)
     let items = snapshot.pendingOutbound.filter {
@@ -207,7 +194,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       let encoded = try XCTUnwrap(object["ciphertext"])
       let ciphertext = try XCTUnwrap(Data(base64Encoded: encoded))
       XCTAssertEqual(try MeshPacket(decoding: ciphertext).ttl, 1)
-      XCTAssertEqual(transport.deliver(ciphertext), .consumed)
+      XCTAssertEqual(recipient.receive(ciphertext), .consumed)
       XCTAssertTrue(sender.acknowledgeCoreOutbound(item.id))
     }
     return items.count

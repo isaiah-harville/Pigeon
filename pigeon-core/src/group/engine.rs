@@ -21,5 +21,4 @@ pub struct GroupCreationConfig {
     pub name: String,
     pub relay_url: String,
     pub coordinator: CoordinatorBinding,
-    pub mesh_enabled: bool,
 }

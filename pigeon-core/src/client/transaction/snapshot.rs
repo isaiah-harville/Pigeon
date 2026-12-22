@@ -76,7 +76,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     name: policy.name().to_owned(),
                     relay_url: policy.relay_url().to_owned(),
                     coordination_id: policy.coordination_id().to_vec(),
-                    mesh_enabled: policy.mesh_enabled(),
                     epoch: stored.epoch,
                     policy_revision: policy.revision(),
                     dissolved: policy.dissolved(),

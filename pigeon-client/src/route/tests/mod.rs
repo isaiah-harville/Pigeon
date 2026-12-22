@@ -23,7 +23,6 @@ pub(super) fn item(kind: Kind, destination: &[u8], payload: Vec<u8>) -> proto::O
         relay_url: RELAY.into(),
         destination: destination.to_vec(),
         payload,
-        local_only: false,
         ..Default::default()
     }
 }
@@ -102,10 +101,6 @@ pub(super) fn pairwise_envelope(body: proto::pairwise_envelope::Body) -> Vec<u8>
 
 pub(super) fn chat_message() -> Vec<u8> {
     pairwise_envelope(proto::pairwise_envelope::Body::Message(vec![1; 16]))
-}
-
-pub(super) fn chat_welcome() -> Vec<u8> {
-    pairwise_envelope(proto::pairwise_envelope::Body::Welcome(vec![2; 16]))
 }
 
 pub(super) fn chat_key_package() -> Vec<u8> {

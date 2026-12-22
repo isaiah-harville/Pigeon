@@ -1,15 +1,13 @@
 # Pigeon encryption export compliance
 
-Effective date: June 16, 2026
+Effective date: December 22, 2026
 
-Describes: Pigeon for iOS 2.0.1
+Describes: Pigeon for iOS 2.5.0
 
 ## App description
 
-Pigeon is a messaging app for iPhone that can work without an internet
-connection. Users exchange messages with verified contacts over Bluetooth and
-local Wi-Fi when they are nearby, and over federated relay servers when they
-are out of range. The built-in relay is on by default, and users can add,
+Pigeon is a messaging app for iPhone. Users exchange messages with verified
+contacts over federated relay servers. The built-in relay is on by default, and users can add,
 remove, or disable relays. The app is built for private communication that
 needs little infrastructure. Users pair by exchanging public identity
 information, verify each other with safety numbers, and send end-to-end
@@ -78,8 +76,9 @@ or hybrid components that Pigeon does not control:
 - TLS to relays runs on Apple's system TLS stack (`URLSession`). It negotiates
   the hybrid `X25519MLKEM768` group when the relay's TLS front end offers it.
   Otherwise it falls back to a classical group.
-- Local Wi-Fi links use Apple's MultipeerConnectivity, with session encryption
-  required. Apple's framework chooses those algorithms.
+- Moving an identity to a new phone uses Apple's MultipeerConnectivity, with
+  session encryption required. Apple's framework chooses those algorithms. The
+  app encrypts the identity itself, with ML-KEM-768 and AES-256-GCM.
 - Push notifications go through Apple's APNs. The relay operator, not the app,
   signs the APNs provider tokens (ES256).
 
@@ -127,9 +126,8 @@ ciphertext and routing metadata.
 
 ## Network and relay behavior
 
-Pigeon works with no Pigeon-operated server when peers talk over Bluetooth or
-local Wi-Fi. The built-in relay is on by default, and users can disable every
-relay. A relay stores and forwards end-to-end encrypted ciphertext for a
+Every message travels over a relay. The built-in relay is on by default, and
+users can disable it and use relays that Pigeon does not operate. A relay stores and forwards end-to-end encrypted ciphertext for a
 mailbox address. The mailbox address is the SHA-256 hash of a domain string
 and the recipient's ML-DSA-65 public key. A relay can see network metadata,
 such as IP addresses, timing, mailbox addresses, and ciphertext sizes. It is

@@ -66,7 +66,6 @@ fn pair() -> (Member, Member) {
             name: "Birds".into(),
             relay_url: "https://relay.example".into(),
             coordinator,
-            mesh_enabled: false,
         },
         vec![material],
     )

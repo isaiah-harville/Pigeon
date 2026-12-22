@@ -132,11 +132,3 @@ extension RelayTransport {
     send(socket, MailboxProtocol.unregisterPushFrame(token: token))
   }
 }
-
-extension RelayTransport {
-
-  /// Sends nothing. This transport only reads mailboxes: 1:1 items go out on
-  /// `PairwiseRelayTransport`'s own connections, which never authenticate,
-  /// and group items through `GroupRelayTransport`.
-  func broadcast(_: Data, to _: Data?) {}
-}

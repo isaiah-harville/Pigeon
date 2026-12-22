@@ -124,8 +124,8 @@ final class CleanSlateTests: XCTestCase {
   func testSessionCleanSlateStopsTransportWipesStateAndRotatesPostQuantumKeys() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 7, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let transport = RecordingTransport()
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+    let relay = RecordingRelay()
+    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: relay)
     let oldIdentity = manager.identity.publicKey
     let mls = IdentityPurposeRequest(kind: .mls, groupId: Data())
     let url = FileManager.default.temporaryDirectory
@@ -140,7 +140,7 @@ final class CleanSlateTests: XCTestCase {
     try await manager.prepareCleanSlate(
       identitySeed: Data(repeating: 8, count: 32), replaceVault: {})
 
-    XCTAssertEqual(transport.enabledValues, [false])
+    XCTAssertFalse(relay.isConnected)
     XCTAssertNotEqual(manager.identity.publicKey, oldIdentity)
     XCTAssertEqual(manager.identity.publicKey.count, 1952)
     XCTAssertEqual(keyStore.seed, Data(repeating: 8, count: 32))
@@ -156,7 +156,7 @@ final class CleanSlateTests: XCTestCase {
     let identity = try IdentityManager(
       store: CleanSlateKeyStore(seed: Data(repeating: 5, count: 32)))
     let manager = SessionManager(
-      identity: identity, mesh: MeshService(transport: RecordingTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     let store = EncryptedStore(
       key: SymmetricKey(size: .bits256),
       url: FileManager.default.temporaryDirectory
@@ -175,8 +175,8 @@ final class CleanSlateTests: XCTestCase {
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let transport = RecordingTransport()
-    let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+    let relay = RecordingRelay()
+    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: relay)
     let oldIdentity = manager.identity.publicKey
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-failure-\(UUID().uuidString).store")
@@ -203,7 +203,7 @@ final class CleanSlateTests: XCTestCase {
       XCTAssertEqual(error as? CleanSlateError, .wipeFailed)
     }
 
-    XCTAssertEqual(transport.enabledValues, [false])
+    XCTAssertFalse(relay.isConnected)
     XCTAssertEqual(manager.identity.publicKey, oldIdentity)
   }
 

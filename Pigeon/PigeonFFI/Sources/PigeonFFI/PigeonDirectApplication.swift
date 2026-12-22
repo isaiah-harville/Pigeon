@@ -3,18 +3,16 @@ import Foundation
 public struct PigeonSendDirectApplication: Equatable, Sendable {
   public let recipientMemberID: Data
   public let application: PigeonDirectApplication
-  public let localOnly: Bool
   /// This client's own version 4 card, on the first message of a message
   /// request only.
   public let senderContactCard: Data
 
   public init(
     recipientMemberID: Data, application: PigeonDirectApplication,
-    localOnly: Bool = false, senderContactCard: Data = Data()
+    senderContactCard: Data = Data()
   ) {
     self.recipientMemberID = recipientMemberID
     self.application = application
-    self.localOnly = localOnly
     self.senderContactCard = senderContactCard
   }
 }
@@ -71,6 +69,8 @@ public struct PigeonDirectMessage: Equatable, Sendable {
   }
 }
 
+/// Which links a chat uses. Pigeon delivers only over relays and sends `relay`
+/// to contacts whose app may still have the chat set to `local`.
 public enum PigeonDirectTransportMode: Equatable, Sendable {
   case relay
   case local

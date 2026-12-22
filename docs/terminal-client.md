@@ -8,8 +8,7 @@ contact links, the same safety numbers, and the same relay protocol as the app.
 It runs on macOS, Linux, and Windows.
 
 !!! note "What it does not do"
-    The terminal client handles direct messages over relays only. Bluetooth
-    and Wi-Fi mesh delivery, group chats, sending reactions, sending typing,
+    The terminal client handles direct messages only. Group chats, sending reactions, sending typing,
     and push notifications stay on the phone. A reaction from a contact prints as
     a line that names who reacted and with what. A terminal identity is its own identity. It is not a second
     device for your phone's account, so your contacts see it as a separate

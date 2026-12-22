@@ -120,6 +120,7 @@ enum GroupStatusEvent: Equatable, Codable {
   case adminPromoted(actor: Data, subject: Data)
   case adminDemoted(actor: Data, subject: Data)
   case nameChanged(actor: Data, name: String)
+  /// Only in history that an earlier version saved.
   case meshChanged(actor: Data, enabled: Bool)
   case relayChanged(actor: Data, relayURL: String)
   case dissolved(actor: Data)

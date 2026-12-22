@@ -71,7 +71,6 @@ extension PigeonCreateGroup {
     body.name = name
     body.memberIdentities = memberIdentities
     body.relayURL = relayURL
-    body.meshEnabled = meshEnabled
     body.coordinatorPublicKey = coordinatorPublicKey
     return body
   }
@@ -93,7 +92,6 @@ extension PigeonCoreOutboundItem {
     relayURL = proto.relayURL
     destination = proto.destination
     payload = proto.payload
-    localOnly = proto.localOnly
     delivery = PigeonCoreOutboundDelivery(proto: proto.delivery)
   }
 
@@ -102,8 +100,7 @@ extension PigeonCoreOutboundItem {
   /// serves it; the item then stays pending in the core.
   public func route() throws -> OutboundRoute {
     try routeOutboundItem(
-      kind: kind.wireValue, relayUrl: relayURL, destination: destination, payload: payload,
-      localOnly: localOnly)
+      kind: kind.wireValue, relayUrl: relayURL, destination: destination, payload: payload)
   }
 
   public func relayAction() throws -> PigeonCoreRelayAction {
@@ -218,7 +215,7 @@ extension PigeonGroupCreatedEvent {
   init(proto: Pigeon_Wire_V1_GroupCreated) {
     self.init(
       groupID: proto.groupID, ownerIdentity: proto.ownerIdentity, name: proto.name,
-      relayURL: proto.relayURL, meshEnabled: proto.meshEnabled, epoch: proto.epoch,
+      relayURL: proto.relayURL, epoch: proto.epoch,
       policyRevision: proto.policyRevision)
   }
 }
@@ -249,7 +246,7 @@ extension PigeonGroupPolicyChangedEvent {
       kind: PigeonGroupPolicyChangeKind(proto: proto.kind), groupID: proto.groupID,
       actorIdentity: proto.actorIdentity, subjectIdentity: proto.subjectIdentity,
       epoch: proto.epoch, policyRevision: proto.policyRevision, name: proto.name,
-      meshEnabled: proto.meshEnabled, relayURL: proto.relayURL)
+      relayURL: proto.relayURL)
   }
 }
 
@@ -265,14 +262,14 @@ extension PigeonGroupDeliveryChangedEvent {
 extension PigeonGroupPolicyChangeKind {
   init(proto: Pigeon_Wire_V1_GroupPolicyChangeKind) {
     switch proto {
-    case .unspecified: self = .unspecified
+    // An old group setting that no longer does anything.
+    case .unspecified, .meshChanged: self = .unspecified
     case .memberAdded: self = .memberAdded
     case .memberRemoved: self = .memberRemoved
     case .memberLeft: self = .memberLeft
     case .adminPromoted: self = .adminPromoted
     case .adminDemoted: self = .adminDemoted
     case .nameChanged: self = .nameChanged
-    case .meshChanged: self = .meshChanged
     case .relayChanged: self = .relayChanged
     case .dissolved: self = .dissolved
     case .UNRECOGNIZED(let raw): self = .unknown(raw)
@@ -288,7 +285,6 @@ extension PigeonGroupPolicyChangeKind {
     case .adminPromoted: return .adminPromoted
     case .adminDemoted: return .adminDemoted
     case .nameChanged: return .nameChanged
-    case .meshChanged: return .meshChanged
     case .relayChanged: return .relayChanged
     case .dissolved: return .dissolved
     case .unknown(let raw): throw PigeonCoreWireError.invalidPolicyChangeKind(raw)

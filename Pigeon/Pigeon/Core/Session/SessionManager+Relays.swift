@@ -24,18 +24,18 @@ extension SessionManager {
       disconnectRelays()
       return
     }
-    if relay != nil { pairwiseRelay.reconfigure(snapshot: snapshot) }
+    pairwiseRelay?.reconfigure(snapshot: snapshot)
   }
 
   func disconnectRelays() {
     groupRelay.disconnect()
     groupInviteRelay.disconnect()
-    pairwiseRelay.disconnect()
+    pairwiseRelay?.disconnect()
   }
 
   func applyConnectivity() {
     let allowed = ConnectivitySettings.isEnabled && !isIdentityMoveFrozen
-    mesh.setConnectivityEnabled(allowed)
+    relay?.setEnabled(allowed)
     guard allowed else {
       disconnectRelays()
       attachmentTransfers.cancelAll()

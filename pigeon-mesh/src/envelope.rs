@@ -1,17 +1,12 @@
-//! Addressed envelope carried inside a mesh packet's payload.
-//!
-//! The mesh itself is broadcast/flood: a packet reaches many devices. This
-//! envelope says who a message is for and what kind of payload it carries, so
-//! the right device routes it to the right session. It carries opaque bytes;
-//! it performs no cryptography.
+//! The addressed envelope inside a packet's payload. It says which mailbox a
+//! message is for and what kind of payload it carries. The payload is opaque.
 
 /// Protocol version byte at the head of every envelope.
 pub const VERSION: u8 = 1;
 /// Length of the sender and recipient fields, in bytes.
 pub const ID_SIZE: usize = 32;
-/// The sender field every client writes. A relay or a nearby device sees the
-/// header in the clear, so naming the sender there would tell it who wrote to
-/// whom. The field stays in the header so older clients still decode it.
+/// The sender field every client writes. A relay sees the header in the
+/// clear, so naming the sender there would tell it who wrote to whom. The field stays in the header so older clients still decode it.
 pub const ANONYMOUS_SENDER: [u8; ID_SIZE] = [0; ID_SIZE];
 /// Fixed header size: `version(1) ‖ type(1) ‖ sender(32) ‖ recipient(32)`.
 pub const HEADER_SIZE: usize = 66;
@@ -38,10 +33,8 @@ pub enum EnvelopeType {
     /// Opaque pairwise ciphertext produced and consumed by `pigeon-core`.
     /// Hosts may route it but never inspect or advance its ratchet.
     Pairwise = 7,
-    /// Opaque MLS application ciphertext produced and consumed by
-    /// `pigeon-core`. The recipient field carries an untrusted group-id routing
-    /// hint; core authenticates the group inside the MLS payload. Non-members
-    /// can relay the envelope but cannot inspect its payload.
+    /// Opaque MLS group ciphertext, addressed by group id. Older clients sent
+    /// it over nearby links. No client sends it, and receivers ignore it.
     GroupMls = 8,
 }
 
@@ -141,6 +134,19 @@ mod tests {
         assert_eq!(encoded[2..2 + ID_SIZE], [0; ID_SIZE]);
         assert_eq!(encoded[2 + ID_SIZE..HEADER_SIZE], id(0x42)[..]);
         assert_eq!(SessionEnvelope::decode(&encoded).unwrap(), env);
+    }
+
+    #[test]
+    fn envelope_bytes_are_stable() {
+        let bytes = [&[1, 7][..], &[0; 32], &[0x42; 32], b"opaque ciphertext"].concat();
+        let env = SessionEnvelope::anonymous(
+            EnvelopeType::Pairwise,
+            id(0x42),
+            b"opaque ciphertext".to_vec(),
+        );
+
+        assert_eq!(env.encode(), bytes);
+        assert_eq!(SessionEnvelope::decode(&bytes), Ok(env));
     }
 
     #[test]

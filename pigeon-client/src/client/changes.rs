@@ -113,7 +113,6 @@ impl Client {
                     application_id: id.clone(),
                     body: Some(body),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             }),
         )?;

@@ -87,7 +87,6 @@ pub fn invite_join(admin_seed: u8, joiner_seed: u8) -> InviteJoin {
             name: "Open Event".to_owned(),
             member_identities: vec![],
             relay_url: "https://relay.example/group".to_owned(),
-            mesh_enabled: false,
             coordinator_public_key: TestIdentity::new(COORDINATOR).root_public().to_vec(),
         }),
     );

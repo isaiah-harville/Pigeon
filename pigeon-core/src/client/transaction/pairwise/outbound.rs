@@ -37,7 +37,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             command_id,
             index,
             group_control(send.content_kind, send.payload.clone())?,
-            false,
             candidate,
         )?;
         output
@@ -101,8 +100,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let item_id = application.application_id.clone();
         let payload = direct_application_payload(application, card.clone());
-        let items =
-            self.stage_pairwise_payload(&item_id, index, payload, send.local_only, candidate)?;
+        let items = self.stage_pairwise_payload(&item_id, index, payload, candidate)?;
         if relationship == proto::PairwiseRelationship::OutgoingRequest {
             candidate.pairwise_contacts[index].introduction_sent = true;
         }
@@ -164,7 +162,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &item.item_id,
             index,
             payload,
-            false,
             candidate,
         )?))
     }
@@ -178,7 +175,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         item_id: &str,
         index: usize,
         payload: proto::PairwisePayload,
-        local_only: bool,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
         let delivery = payload_delivery(&payload);
@@ -193,7 +189,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             contact.queued.push(proto::QueuedPairwisePayload {
                 item_id: item_id.to_owned(),
                 payload: payload.encode_to_vec(),
-                local_only,
             });
             if !contact.pending_key_package_ref.is_empty() {
                 return Ok(Vec::new());
@@ -209,7 +204,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 contact,
                 item_id,
                 &payload.encode_to_vec(),
-                local_only,
                 delivery,
             )
         })
@@ -286,7 +280,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     contact,
                     &queued.item_id,
                     &queued.payload,
-                    queued.local_only,
                     payload_delivery(&payload),
                 )
             })
@@ -299,7 +292,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         contact: &proto::StoredPairwiseContact,
         item_id: &str,
         plaintext: &[u8],
-        local_only: bool,
         delivery: proto::OutboundDelivery,
     ) -> Result<proto::OutboundItem, Error> {
         let chat = group_id(&contact.group_id)?;
@@ -320,7 +312,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         };
         Ok(proto::OutboundItem {
             delivery: delivery as i32,
-            ..envelope_item(item_id.to_owned(), contact, body, local_only)
+            ..envelope_item(item_id.to_owned(), contact, body)
         })
     }
 }
@@ -344,7 +336,6 @@ fn key_package_item(
             key_package,
             relay_urls,
         }),
-        false,
     )
 }
 

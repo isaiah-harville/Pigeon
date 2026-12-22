@@ -5,92 +5,87 @@ import XCTest
 
 @testable import Pigeon
 
-@MainActor
-final class NoopTransport: Transport {
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-
-  func broadcast(_: Data, to _: Data?) {}
-}
-
-@MainActor
-final class RecordingTransport: Transport {
-  let kind: TransportKind?
-  var status: TransportStatus = .idle
-  var connectedPeerCount = 0
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-  private(set) var sent: [Data] = []
-  private(set) var refreshCount = 0
-  private(set) var enabledValues: [Bool] = []
-
-  init(kind: TransportKind? = nil) { self.kind = kind }
-  func broadcast(_ message: Data, to _: Data?) { sent.append(message) }
-  func refreshConnections() { refreshCount += 1 }
-  func setEnabled(_ enabled: Bool) { enabledValues.append(enabled) }
-
-  func deliver(_ bytes: Data) -> TransportMessageDisposition {
-    onMessage?(bytes, "peer") ?? .retryAfterRestart
-  }
-}
-
+/// A relay that every session in a test shares. It holds a mailbox's packets
+/// until the session that owns it connects.
 @MainActor
 final class TestBus {
-  private var online: [Data: BusTransport] = [:]
-  private var queue: [Data: [Data]] = [:]
+  private var online: [Data: BusRelay] = [:]
+  private var mailboxes: [Data: [Data]] = [:]
   private(set) var dispositions: [TransportMessageDisposition] = []
 
-  func connect(_ identity: Data, _ transport: BusTransport) {
-    online[identity] = transport
-    let pending = queue.removeValue(forKey: identity) ?? []
-    for bytes in pending { dispositions.append(transport.deliver(bytes)) }
-    transport.onConnectivity?()
+  func connect(_ relay: BusRelay, mailbox: Data) {
+    online[mailbox] = relay
+    for packet in mailboxes.removeValue(forKey: mailbox) ?? [] {
+      dispositions.append(relay.deliver(packet))
+    }
+    relay.session?.flushOnConnectivity()
   }
 
-  /// Takes the transport offline under every address it was connected with.
-  func disconnect(_ identity: Data) {
-    guard let transport = online[identity] else { return }
-    online = online.filter { $0.value !== transport }
+  func disconnect(_ session: SessionManager) {
+    online = online.filter { $0.value.session !== session }
   }
 
-  func send(from sender: Data, _ bytes: Data, to recipient: Data?) {
-    if let recipient {
-      if let transport = online[recipient] {
-        dispositions.append(transport.deliver(bytes))
-      } else if recipient != sender {
-        queue[recipient, default: []].append(bytes)
-      }
+  func deposit(_ packet: Data, for mailbox: Data) {
+    if let relay = online[mailbox] {
+      dispositions.append(relay.deliver(packet))
     } else {
-      for (identity, transport) in online where identity != sender {
-        dispositions.append(transport.deliver(bytes))
-      }
+      mailboxes[mailbox, default: []].append(packet)
     }
   }
 }
 
+/// One session's connection to a `TestBus`: it deposits what the core has
+/// pending, in order, and tells the core each item is stored.
 @MainActor
-final class BusTransport: Transport {
-  let identity: Data
+final class BusRelay: PairwiseDepositing {
   let bus: TestBus
-  var onMessage: ((Data, String) -> TransportMessageDisposition)?
-  var onConnectivity: (() -> Void)?
-  var status: TransportStatus { .idle }
-  var connectedPeerCount: Int { 1 }
+  weak var session: SessionManager?
+  var onEffectDelivered: ((String) -> Bool)?
+  var cardRelays: (Data) -> [URL] = { _ in [] }
+  private var deposited: Set<String> = []
+  private var waiting: [PairwiseRelayEffect] = []
+  private var isDepositing = false
 
-  init(identity: Data, bus: TestBus) {
-    self.identity = identity
-    self.bus = bus
+  init(bus: TestBus) { self.bus = bus }
+
+  func reconfigure(snapshot: PigeonCoreSnapshot) {
+    let effects = PairwiseRelayTransport.deposits(for: snapshot, cardRelays: cardRelays)
+    let deliverable = Set(effects.values.joined().map(\.id))
+    for item in snapshot.pendingOutbound
+    where deliverable.contains(item.id) && deposited.insert(item.id).inserted {
+      waiting.append(
+        PairwiseRelayEffect(
+          id: item.id, recipient: item.destination, payload: item.payload,
+          delivery: item.delivery))
+    }
+    guard !isDepositing else { return }
+    isDepositing = true
+    defer { isDepositing = false }
+    while !waiting.isEmpty {
+      let effect = waiting.removeFirst()
+      let envelope = SessionEnvelope.anonymous(
+        type: .pairwise, recipient: effect.recipient, payload: effect.payload)
+      _ = onEffectDelivered?(effect.id)
+      bus.deposit(relayMeshPacket(payload: envelope.encoded()).encoded(), for: effect.recipient)
+    }
   }
 
-  func broadcast(_ message: Data, to recipient: Data?) {
-    bus.send(from: identity, message, to: recipient)
-  }
+  func disconnect() {}
 
-  func deliver(_ bytes: Data) -> TransportMessageDisposition {
-    onMessage?(bytes, "test") ?? .retryAfterRestart
+  fileprivate func deliver(_ packet: Data) -> TransportMessageDisposition {
+    session?.receive(packet) ?? .retryAfterRestart
   }
+}
+
+/// Records whether its session told it to disconnect.
+@MainActor
+final class RecordingRelay: PairwiseDepositing {
+  var onEffectDelivered: ((String) -> Bool)?
+  var cardRelays: (Data) -> [URL] = { _ in [] }
+  private(set) var isConnected = true
+
+  func reconfigure(snapshot _: PigeonCoreSnapshot) { isConnected = true }
+  func disconnect() { isConnected = false }
 }
 
 final class InMemoryKeyStore: KeyStore {
@@ -109,12 +104,12 @@ func launchSession(seed: Data, key: SymmetricKey, file: String, bus: TestBus) th
 {
   let identity = try IdentityManager(
     store: InMemoryKeyStore(seed: seed))
-  let transport = BusTransport(identity: identity.publicKey, bus: bus)
-  let manager = SessionManager(identity: identity, mesh: MeshService(transport: transport))
+  let relay = BusRelay(bus: bus)
+  let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: relay)
+  relay.session = manager
   manager.useSeededScopedKeys(seed)
   try manager.attachStore(EncryptedStore(key: key, fileName: file))
-  bus.connect(manager.myID, transport)
-  bus.connect(try XCTUnwrap(manager.myMailboxAddress), transport)
+  bus.connect(relay, mailbox: try XCTUnwrap(manager.myMailboxAddress))
   return manager
 }
 
@@ -136,6 +131,11 @@ struct SeededScopedKeyStores: IdentityKeyStoreFactory {
 extension SessionManager {
   /// The id other sessions know this one by.
   var memberID: Data { myMemberID! }
+
+  /// The relay connections of a session that opens real ones.
+  var livePairwiseRelay: PairwiseRelayTransport {
+    get throws { try XCTUnwrap(pairwiseRelay as? PairwiseRelayTransport) }
+  }
 
   func useSeededScopedKeys(_ seed: Data) {
     makeCoreIdentityProvider = { identity in

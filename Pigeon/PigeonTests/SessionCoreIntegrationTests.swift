@@ -70,8 +70,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     let generation = try fixture.manager.coreClient?.checkpointGeneration()
 
     let restored = SessionManager(
-      identity: fixture.manager.identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: fixture.manager.identity, relay: nil, pairwiseRelay: nil)
     restored.makeSourceMoveJournal = { journal }
     try restored.attachStore(fixture.store)
     restored.setAppActive(true)
@@ -163,7 +162,6 @@ final class SessionCoreIntegrationTests: XCTestCase {
           ownerIdentity: fixture.manager.myID,
           name: "Birds",
           relayURL: "https://relay.example",
-          meshEnabled: false,
           epoch: 1,
           policyRevision: 1)))
 
@@ -173,8 +171,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     XCTAssertEqual(fixture.manager.coreSnapshotGeneration, initialGeneration + 1)
 
     let restored = SessionManager(
-      identity: fixture.manager.identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: fixture.manager.identity, relay: nil, pairwiseRelay: nil)
     try restored.attachStore(fixture.store)
     XCTAssertEqual(restored.groupConversations[groupID]?.messages.count, 1)
   }
@@ -196,8 +193,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: 29, count: 32)))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     defer { wipeStoreFamily(store) }
     try manager.attachStore(store)
     let initialGeneration = try manager.coreClient?.checkpointGeneration()
@@ -209,7 +205,6 @@ final class SessionCoreIntegrationTests: XCTestCase {
           ownerIdentity: manager.myID,
           name: "Birds",
           relayURL: "https://relay.example",
-          meshEnabled: false,
           epoch: 1,
           policyRevision: 1)))
 
@@ -246,8 +241,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: 30, count: 32)))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     defer { wipeStoreFamily(store) }
 
     XCTAssertThrowsError(try manager.attachStore(store))
@@ -269,7 +263,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
       recipient: try XCTUnwrap(fixture.manager.myMailboxAddress),
       payload: Data("malformed pairwise ciphertext".utf8))
 
-    let disposition = fixture.manager.handleInbound(envelope.encoded(), channel: .bluetooth)
+    let disposition = fixture.manager.handleInbound(envelope.encoded())
 
     XCTAssertEqual(disposition, .consumed)
     XCTAssertEqual(try fixture.manager.coreClient?.checkpointGeneration(), initialGeneration)
@@ -284,7 +278,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
       type: .groupMls, recipient: Data(repeating: 8, count: 32), payload: Data([1, 2, 3]))
 
     XCTAssertEqual(
-      fixture.manager.handleInbound(envelope.encoded(), channel: .bluetooth), .consumed)
+      fixture.manager.handleInbound(envelope.encoded()), .consumed)
     XCTAssertEqual(try fixture.manager.coreClient?.checkpointGeneration(), generation)
   }
 
@@ -292,8 +286,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-session-core-\(UUID().uuidString).store")
     return (manager, EncryptedStore(key: SymmetricKey(size: .bits256), url: url))
@@ -309,7 +302,7 @@ final class SessionCoreIntegrationTests: XCTestCase {
         Data(repeating: 4, count: 32),
       ],
       name: name, relayURL: "https://relay.example",
-      coordinationID: Data(repeating: 5, count: 32), meshEnabled: false,
+      coordinationID: Data(repeating: 5, count: 32),
       epoch: 3, policyRevision: revision, dissolved: false,
       capabilityPublicKey: Data(repeating: 6, count: 32),
       capabilityID: Data(repeating: 8, count: 32),
@@ -346,8 +339,7 @@ extension SessionCoreIntegrationTests {
       fixture.manager.conversationStore.delivery(messageID: message.id, contactID: contactID),
       .delivered)
     let restored = SessionManager(
-      identity: fixture.manager.identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: fixture.manager.identity, relay: nil, pairwiseRelay: nil)
     try restored.attachStore(fixture.store)
     XCTAssertEqual(
       restored.conversationStore.delivery(messageID: message.id, contactID: contactID),

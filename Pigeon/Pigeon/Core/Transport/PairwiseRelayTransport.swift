@@ -130,11 +130,23 @@ struct PairwiseRelayDeliveryQueue {
   }
 }
 
+/// Puts the core's pending 1:1 items in their recipients' mailboxes.
+@MainActor
+protocol PairwiseDepositing: AnyObject {
+  /// Told each item a relay has stored. False when that could not be saved.
+  var onEffectDelivered: ((String) -> Bool)? { get set }
+  /// The relays on the latest card of the contact with a member id.
+  var cardRelays: (Data) -> [URL] { get set }
+
+  func reconfigure(snapshot: PigeonCoreSnapshot)
+  func disconnect()
+}
+
 /// Publishes 1:1 items only on connections of its own that never authenticate
 /// a mailbox, so a relay cannot tie a deposit to the sender's mailbox, even on
 /// a relay both users read.
 @MainActor
-final class PairwiseRelayTransport {
+final class PairwiseRelayTransport: PairwiseDepositing {
   /// How long a relay's connection stays open after a live item for it, so
   /// the next typing signal finds it open.
   static let liveLinger: Duration = .seconds(120)

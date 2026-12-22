@@ -22,7 +22,6 @@ final class GroupEventReducerTests: XCTestCase {
           epoch: 4,
           policyRevision: 2,
           name: "Birds",
-          meshEnabled: false,
           relayURL: "https://relay.example")))
 
     GroupEventReducer.reduce(event, into: &conversation, localIdentity: alice)
@@ -87,7 +86,6 @@ final class GroupEventReducerTests: XCTestCase {
           ownerIdentity: alice,
           name: "Birds",
           relayURL: "https://relay.example",
-          meshEnabled: false,
           epoch: 1,
           policyRevision: 1)))
 
@@ -118,7 +116,7 @@ final class GroupEventReducerTests: XCTestCase {
       .groupPolicyChanged(
         PigeonGroupPolicyChangedEvent(
           kind: .unknown(99), groupID: groupID, actorIdentity: alice, subjectIdentity: bob,
-          epoch: 4, policyRevision: 2, name: "Birds", meshEnabled: false,
+          epoch: 4, policyRevision: 2, name: "Birds",
           relayURL: "https://relay.example")))
   }
 

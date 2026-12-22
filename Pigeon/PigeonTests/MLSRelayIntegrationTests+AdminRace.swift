@@ -22,8 +22,7 @@ extension MLSRelayIntegrationTests {
     let group = try formGroup(
       owner: alice.manager, members: [bob.manager, carol.manager], coordinator: coordinator)
     try alice.manager.changeGroupPolicy(
-      .adminPromoted, in: group, subjectIdentity: bob.manager.myID, stringValue: "",
-      boolValue: false)
+      .adminPromoted, in: group, subjectIdentity: bob.manager.myID, stringValue: "")
     let (promotion, promoted) = try order(alice.manager, through: coordinator)
     XCTAssertTrue(
       bob.manager.consumeCoordinatorCandidate(
@@ -33,14 +32,13 @@ extension MLSRelayIntegrationTests {
 
     try alice.manager.changeGroupPolicy(
       .nameChanged, in: try XCTUnwrap(alice.manager.groups.first), subjectIdentity: Data(),
-      stringValue: "Swifts", boolValue: false)
+      stringValue: "Swifts")
     let aliceSubmission = try XCTUnwrap(
       try XCTUnwrap(alice.manager.coreClient).stateSnapshot().pendingOutbound.first {
         $0.kind == .groupCoordinator
       })
     try bob.manager.changeGroupPolicy(
-      .adminPromoted, in: bobGroup, subjectIdentity: carol.manager.myID, stringValue: "",
-      boolValue: false)
+      .adminPromoted, in: bobGroup, subjectIdentity: carol.manager.myID, stringValue: "")
     try order(bob.manager, through: coordinator)
 
     let restarts = try serveCoordinator(alice.manager, from: coordinator, requests: 12)

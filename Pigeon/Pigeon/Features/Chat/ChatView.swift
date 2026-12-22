@@ -79,12 +79,6 @@ struct ChatView: View {
       ChatStatusBanner(contact: contact)
       messagesScroll
       composer
-      if session.hasRelay,
-        ChatInteraction.canConfigureChat(requestState: contact.requestState)
-      {
-        TransportPill(contact: contact)
-          .padding(.bottom, 6)
-      }
     }
     .dropDestination(for: PickedMedia.self) { items, _ in
       guard session.canSendMessage(to: contact) else { return false }

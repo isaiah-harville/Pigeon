@@ -49,8 +49,7 @@ final class RelaySettingsTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: randomSeed()))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
 
     XCTAssertFalse(manager.relayURLs.isEmpty)
     XCTAssertTrue(manager.hasRelay)

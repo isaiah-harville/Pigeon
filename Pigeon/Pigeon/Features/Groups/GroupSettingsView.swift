@@ -353,14 +353,13 @@ extension GroupSettingsView {
   private func apply(
     _ kind: PigeonGroupPolicyChangeKind,
     subject: Data = Data(),
-    stringValue: String = "",
-    boolValue: Bool = false
+    stringValue: String = ""
   ) {
     guard let group else { return }
     do {
       try session.changeGroupPolicy(
         kind, in: group, subjectIdentity: subject,
-        stringValue: stringValue, boolValue: boolValue)
+        stringValue: stringValue)
       confirmation = nil
     } catch {
       errorMessage = "Could not save the change. Check your role and pending group changes."

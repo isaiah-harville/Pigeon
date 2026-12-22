@@ -28,16 +28,24 @@ struct ChatStatusBanner: View {
 
 }
 
+/// How a chat's messages travel, or what stops them.
+enum ChatLink: Equatable {
+  case connectivityOff
+  case contactHasNoRelay
+  case noRelayOfMine
+  case connecting
+  case relay(host: String)
+}
+
 struct ConnectionSummary: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
 
   var body: some View {
-    let local = session.usesBluetooth(contact)
-    let reachable = session.chosenLinkReachable(for: contact)
+    let reachable = session.isReachable(contact)
     HStack(spacing: 6) {
-      Image(systemName: local ? "dot.radiowaves.left.and.right" : "globe")
-      Text(detail(local: local, reachable: reachable))
+      Image(systemName: "globe")
+      Text(detail)
       Spacer()
       Circle()
         .fill(reachable ? Color.green : Color.secondary)
@@ -48,60 +56,15 @@ struct ConnectionSummary: View {
     .foregroundStyle(.secondary)
   }
 
-  private func detail(local: Bool, reachable: Bool) -> String {
-    if local {
-      let peers = session.connectedPeerCount
-      return reachable
-        ? "Local · \(peers) peer\(peers == 1 ? "" : "s")" : "Local · waiting for peer"
+  private var detail: String {
+    switch session.link(to: contact) {
+    case .connectivityOff: "Connectivity is off"
+    case .contactHasNoRelay:
+      "\(contact.displayName) has no relay. Messages wait until they share a new contact link."
+    case .noRelayOfMine: "No relay is on, so replies cannot reach you."
+    case .connecting: "Relay · connecting…"
+    case .relay(let host): "Relay · \(host)"
     }
-    if let host = session.relayHosts.first { return "Relay · \(host)" }
-    return "Relay · connecting…"
-  }
-}
-
-struct TransportPill: View {
-  @Environment(SessionManager.self) private var session
-  let contact: Contact
-
-  var body: some View {
-    let local = session.usesBluetooth(contact)
-    HStack(spacing: 2) {
-      segment("Relay", "globe", selected: !local) {
-        session.setChatUsesBluetooth(false, for: contact)
-      }
-      segment("Local", "dot.radiowaves.left.and.right", selected: local) {
-        session.setChatUsesBluetooth(true, for: contact)
-      }
-    }
-    .padding(3)
-    .background(Capsule().fill(.fill.tertiary))
-    .padding(.horizontal)
-    .gesture(
-      DragGesture(minimumDistance: 24).onEnded { value in
-        guard
-          ChatInteraction.shouldSwitchTransport(
-            width: value.translation.width, height: value.translation.height
-          )
-        else { return }
-        session.setChatUsesBluetooth(value.translation.width > 0, for: contact)
-      }
-    )
-    .animation(.easeInOut(duration: 0.15), value: local)
-  }
-
-  private func segment(
-    _ title: String, _ symbol: String, selected: Bool, action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      Label(title, systemImage: symbol)
-        .font(.caption2.weight(.medium))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 5)
-        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-        .background(
-          selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: Capsule())
-    }
-    .buttonStyle(.plain)
   }
 }
 

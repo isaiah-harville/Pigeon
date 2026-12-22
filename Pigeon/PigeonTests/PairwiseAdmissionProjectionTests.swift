@@ -10,8 +10,7 @@ final class PairwiseAdmissionProjectionTests: XCTestCase {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: Data(repeating: 23, count: 32)))
     let manager = SessionManager(
-      identity: identity,
-      mesh: MeshService(transport: NoopTransport()))
+      identity: identity, relay: nil, pairwiseRelay: nil)
     let peer = try makeCorePeer(seedByte: 24)
     manager.contacts = [
       Contact(card: peer.card.card, displayName: "Peer", verifiedInPerson: true)

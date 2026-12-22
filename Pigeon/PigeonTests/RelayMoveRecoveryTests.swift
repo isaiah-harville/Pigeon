@@ -65,7 +65,7 @@ extension SessionCoreIntegrationTests {
 
     func relaunch() throws -> [PigeonCoreOutboundItem] {
       let restored = SessionManager(
-        identity: fixture.manager.identity, mesh: MeshService(transport: NoopTransport()))
+        identity: fixture.manager.identity, relay: nil, pairwiseRelay: nil)
       try restored.attachStore(fixture.store)
       return try XCTUnwrap(restored.coreClient).stateSnapshot().pendingOutbound
         .filter { !before.contains($0.id) }

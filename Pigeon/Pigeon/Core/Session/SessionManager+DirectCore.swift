@@ -116,8 +116,7 @@ extension SessionManager {
     case .ephemeralState(let enabled):
       try absorbDirectEphemeralState(enabled, from: contact)
       return true
-    case .transportState(let mode):
-      try absorbDirectTransportState(mode, from: contact)
+    case .transportState:
       return true
     case .screenshotNotice, .contactAcceptance, .relayRecommendation:
       try absorbDirectSystemApplication(application, from: contact)
@@ -201,7 +200,6 @@ extension SessionManager {
           PigeonSendDirectApplication(
             recipientMemberID: current.id,
             application: PigeonDirectApplication(id: id.uuidString, body: body),
-            localOnly: usesBluetooth(current) || relay == nil,
             senderContactCard: senderContactCard))))
   }
 
@@ -222,18 +220,6 @@ extension SessionManager {
   private func absorbDirectEphemeralState(_ enabled: Bool, from contact: Contact) throws {
     guard contact.requestState == .none else { return }
     applyEphemeral(enabled, for: contact.id, announce: true)
-    guard isPersistenceHealthy else { throw PlatformError.Unavailable }
-  }
-
-  private func absorbDirectTransportState(
-    _ mode: PigeonDirectTransportMode, from contact: Contact
-  ) throws {
-    guard contact.requestState == .none else { return }
-    switch mode {
-    case .relay: applyTransport(useBluetooth: false, for: contact.id, announce: true)
-    case .local: applyTransport(useBluetooth: true, for: contact.id, announce: true)
-    case .unknown: return
-    }
     guard isPersistenceHealthy else { throw PlatformError.Unavailable }
   }
 
@@ -294,11 +280,9 @@ extension SessionManager {
             recipientMemberID: contact.id,
             application: PigeonDirectApplication(
               id: id.uuidString,
-              body: .acknowledgement(messageID: messageID)),
-            localOnly: usesBluetooth(contact) || relay == nil))))
+              body: .acknowledgement(messageID: messageID))))))
     let snapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(snapshot)
-    fanOutPairwiseMesh(snapshot: snapshot)
     reconfigurePairwiseRelay(snapshot: snapshot)
   }
 

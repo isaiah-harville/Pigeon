@@ -185,7 +185,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &receipt_id,
             contact,
             direct_application_payload(receipt, Vec::new()),
-            false,
             candidate,
         )?;
         output

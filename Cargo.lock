@@ -2343,7 +2343,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-cli"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-client"
-version = "0.8.3"
+version = "0.9.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "aes-gcm",
  "getrandom 0.2.17",
@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-mesh"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "getrandom 0.2.17",
 ]

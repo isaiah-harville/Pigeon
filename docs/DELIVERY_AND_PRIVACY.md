@@ -4,39 +4,19 @@
 groups. This page covers how the encrypted message travels, how a locked phone
 receives it, and what an attacker can still learn.
 
-## Step 8. The couriers
+## Step 8. The courier
 
-Everything on the previous page produces **ciphertext**, the locked box. It
-travels over whatever connection is available. Several transports can run at
-once, and none of them can read the box.
-
-![One lock, three couriers: Bluetooth LE mesh, local Wi-Fi, and a relay mailbox](diagrams/pigeon_03_transports.svg)
-
-### Bluetooth LE mesh, when you're nearby
-
-In range, two phones talk directly with no internet connection or account. If a
-peer is just out of range, nearby Pigeon devices forward the still-locked box.
-That forwarding is the **mesh**. Each hop sees only ciphertext and a small
-amount of routing metadata. The mesh works without the internet, for example on
-a plane, at a protest, or during an outage.
-
-### Local Wi-Fi, for more bandwidth
-
-Devices on the same network can use this transport. The encryption is the same
-as over Bluetooth, and only the link changes. The network carries only
-ciphertext.
-
-### Relay, when you're far apart
+Everything on the previous page produces **ciphertext**, the locked box. A
+relay carries it to your contact and cannot open it.
 
 ![The relay mailbox: challenge-response to read, deposit, store, deliver, and delete after acknowledgement](diagrams/pigeon_04_relay.svg)
 
 *A blind mailbox. It stores opaque ciphertext addressed by a hash of a public
 key, and never sees content or private keys.*
 
-Two phones on different networks, such as two phones on cellular, usually can't
-connect directly. Behind NAT, a phone can dial out but can't be dialed. They
-need a meeting point on the internet that both can reach. Pigeon's is a
-**relay**, a **zero-knowledge** mailbox that does as little as possible. You
+Two phones usually can't connect directly. Behind NAT, a phone can dial out but
+can't be dialed. They need a meeting point on the internet that both can reach.
+Pigeon's is a **relay**, a **zero-knowledge** mailbox that does as little as possible. You
 don't have to trust it, for these reasons:
 
 - **Your mailbox address is a hash of your public key.** It is the SHA-256 of
@@ -64,9 +44,9 @@ mailbox address, its size, and its timing. A 1:1 message is **sealed** once
 your contact's app has said it can open sealed messages: the relay sees who it
 is for, but not who sent it or which chat it belongs to. Adding a contact
 still shows the relay both of you, and the relay still sees your IP address.
-That is why relays are **on by default but can be turned off**, and
-**federated**. Anyone can run one, you choose which ones you use, and you can
-host your own. Reducing this metadata further, with padding or optional Tor,
+That is why relays are **federated**. Anyone can run one, you choose which ones
+you use, and you can host your own. The official relay is on by default and can
+be turned off. With every relay off, nobody can deliver messages to you. Reducing this metadata further, with padding or optional Tor,
 is on the [Roadmap](ROADMAP.md).
 
 ### Quiet and live delivery
@@ -114,8 +94,7 @@ for a message. A group sender proves it can post to the group.
 The relay sees how many pieces were stored for a mailbox or a group, each
 piece's padded size, and when they were stored and fetched. It never sees the
 file, its name, its type, or the key. It deletes each piece after every
-intended reader has had three tries to fetch it, or after 30 days. Nearby links carry the
-message and its preview image; the full photo or file needs a relay.
+intended reader has had three tries to fetch it, or after 30 days.
 
 On the phone, received media is encrypted under the same key as your messages
 and saved so it still lands while the phone is locked. It reaches your photo
@@ -223,14 +202,12 @@ Someone watching the network, a malicious or hacked relay, or your phone company
 They **can** still learn some things:
 
 - A **relay** sees metadata, such as that ciphertext moved for some mailbox
-  address, its size, and its timing. Relay delivery is on by default and can be turned off in
-  settings.
+  address, its size, and its timing. You choose which relays you use.
 - A **relay** also sees whether an item is quiet or live, which hints that it
   is a receipt, an edit, a delete, or typing.
 - A **website** you link to sees your phone's IP address once, when your phone
   builds the link preview. Turning off **Link Previews** stops this. The
   person you message never loads the link.
-- Over **Bluetooth**, nearby devices can detect that a Pigeon device is present.
 - If someone takes your phone while it is **unlocked**, your messages are
   exposed. No app can protect an unlocked phone in someone else's hand.
 

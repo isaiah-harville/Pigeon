@@ -25,10 +25,6 @@ extension ChatView {
 }
 
 enum ChatInteraction {
-  static func shouldSwitchTransport(width: CGFloat, height: CGFloat) -> Bool {
-    abs(width) >= 24 && abs(width) > abs(height)
-  }
-
   static func canConfigureChat(requestState: ContactRequestState) -> Bool {
     requestState == .none
   }
@@ -46,6 +42,7 @@ struct ChatTimelineMarker: View {
       }
       Text(text)
         .font(.caption2.weight(.semibold))
+        .multilineTextAlignment(.center)
     }
     .foregroundStyle(.secondary)
     .padding(.horizontal, 10)
@@ -59,7 +56,9 @@ struct ChatTimelineMarker: View {
 enum ChatTimelineIcon {
   static func name(for text: String) -> String? {
     if text.hasPrefix("Switched to Local") { return "dot.radiowaves.left.and.right" }
-    if text.hasPrefix("Switched to relay") { return "globe" }
+    if text.hasPrefix("Switched to relay") || text == SessionManager.movedToRelaysNotice {
+      return "globe"
+    }
     if text.hasPrefix("Ephemeral") { return "clock.arrow.circlepath" }
     if text.hasSuffix("reported a screenshot") { return "camera.viewfinder" }
     return nil

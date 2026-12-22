@@ -95,7 +95,6 @@ fn create_group() -> ClientCommand {
         Vec::new(),
         "https://relay.example",
         public_key(10),
-        false,
     )
     .unwrap()
 }
@@ -166,7 +165,6 @@ fn invite_mailbox_challenge_uses_the_checkpointed_ephemeral_key() {
         vec![],
         "wss://relay.example",
         public_key(10),
-        false,
     )
     .unwrap();
     client.execute(create.encode()).unwrap();

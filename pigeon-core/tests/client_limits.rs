@@ -94,7 +94,6 @@ fn a_checkpoint_past_the_size_limit_is_refused_before_it_is_saved_and_can_shrink
     large.queued = vec![wire_proto::QueuedPairwisePayload {
         item_id: "queued".into(),
         payload: vec![0; MAX_CLIENT_CHECKPOINT_BYTES - 2000],
-        local_only: false,
     }];
     let mut client = launch(&state_with(vec![large]));
 
@@ -238,7 +237,6 @@ fn ask_to_join(bob: &mut Client, command_id: &str) -> Vec<u8> {
                 vec![TestIdentity::new(1).root_public()],
                 RELAY,
                 TestIdentity::new(COORDINATOR).root_public(),
-                false,
             )
             .unwrap(),
         )

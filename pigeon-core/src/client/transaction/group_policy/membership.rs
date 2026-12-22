@@ -173,7 +173,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 relay_url: stored.relay_url,
                 destination: subject.to_vec(),
                 payload: request.encode(),
-                local_only: false,
                 ..Default::default()
             },
         });
@@ -326,7 +325,6 @@ pub(super) fn coordinator_submission(
                 candidate,
             }
             .encode_to_vec(),
-            local_only: false,
             ..Default::default()
         },
     }
@@ -355,10 +353,6 @@ pub(super) fn action_from_change(
         proto::GroupPolicyChangeKind::NameChanged => Ok(GroupAction::Rename {
             actor,
             name: change.string_value.clone(),
-        }),
-        proto::GroupPolicyChangeKind::MeshChanged => Ok(GroupAction::SetMesh {
-            actor,
-            enabled: change.bool_value,
         }),
         proto::GroupPolicyChangeKind::RelayChanged => Ok(GroupAction::SetRelay {
             actor,

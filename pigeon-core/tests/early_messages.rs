@@ -120,7 +120,6 @@ fn a_group_invitation_waits_for_the_contact_and_is_then_answered() {
                 vec![TestIdentity::new(2).root_public()],
                 RELAY,
                 TestIdentity::new(COORDINATOR).root_public(),
-                false,
             )
             .unwrap(),
         )

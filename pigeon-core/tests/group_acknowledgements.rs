@@ -20,7 +20,7 @@ fn delivery_counts(output: &ClientOutput) -> Vec<(u32, u32)> {
 }
 
 #[test]
-fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
+fn two_copies_of_a_message_emit_one_received_event_and_one_acknowledgement() {
     let CreatedGroup {
         owner: mut owner_client,
         bob: mut bob_client,
@@ -29,10 +29,9 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
     } = create_group_with_members(
         TestStore::default(),
         [11, 12, 13],
-        "create-mesh",
-        "Mesh Birds",
+        "create-group",
+        "Birds",
         TestIdentity::new(COORDINATOR).root_public(),
-        true,
     );
     let bob_store = bob_client.store().clone();
     let group_id = created_group_id(&created);
@@ -46,9 +45,7 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
     );
 
     let sent = owner_client
-        .execute(
-            ClientCommand::send_group_text("send-mesh", group_id, b"hello".to_vec(), "").unwrap(),
-        )
+        .execute(ClientCommand::send_group_text("send", group_id, b"hello".to_vec(), "").unwrap())
         .unwrap();
     assert_eq!(sent.outbound.len(), 1, "MLS ciphertext is produced once");
     let ciphertext = decode_outbound(&sent.outbound[0]).payload;
@@ -70,20 +67,20 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
     let fetch = wire_proto::GroupEpochFetch::decode(fetch.payload.as_slice()).unwrap();
     assert_eq!(fetch.from_epoch, 2);
     assert_eq!(fetch.through_epoch, 2);
-    let relay_command =
-        ClientCommand::apply_group_message("relay-copy", ciphertext.clone()).unwrap();
+    let first_command =
+        ClientCommand::apply_group_message("first-copy", ciphertext.clone()).unwrap();
     let generation = bob_client.checkpoint_generation();
     bob_store.set_fail_replace(true);
     assert!(matches!(
-        bob_client.execute(relay_command.clone()),
+        bob_client.execute(first_command.clone()),
         Err(Error::Persistence(_))
     ));
     assert_eq!(bob_client.checkpoint_generation(), generation);
     bob_store.set_fail_replace(false);
-    let relay = bob_client.execute(relay_command).unwrap();
-    assert_eq!(relay.events.len(), 1);
+    let first = bob_client.execute(first_command).unwrap();
+    assert_eq!(first.events.len(), 1);
     assert!(
-        relay.outbound.is_empty(),
+        first.outbound.is_empty(),
         "receipts are queued, not sent per message"
     );
     let flushed = bob_client
@@ -110,11 +107,11 @@ fn relay_and_mesh_copies_emit_one_received_event_and_one_acknowledgement() {
     assert_eq!(delivery.delivered_count, 1);
     assert_eq!(delivery.intended_count, 2);
 
-    let mesh = bob_client
-        .execute(ClientCommand::apply_group_message("mesh-copy", ciphertext).unwrap())
+    let second = bob_client
+        .execute(ClientCommand::apply_group_message("second-copy", ciphertext).unwrap())
         .unwrap();
-    assert!(mesh.events.is_empty());
-    assert!(mesh.outbound.is_empty());
+    assert!(second.events.is_empty());
+    assert!(second.outbound.is_empty());
     let reflushed = bob_client
         .execute(ClientCommand::flush_group_acknowledgements("bob-reflush", None).unwrap())
         .unwrap();

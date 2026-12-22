@@ -139,7 +139,6 @@ pub enum GroupChange {
     AdminDemoted { member: String },
     Renamed { name: String },
     RelayChanged { relay_url: String },
-    MeshChanged { enabled: bool },
     Dissolved,
 }
 
@@ -352,7 +351,6 @@ impl From<event::GroupChange> for GroupChange {
             C::AdminDemoted { member } => Self::AdminDemoted { member },
             C::Renamed { name } => Self::Renamed { name },
             C::RelayChanged { relay_url } => Self::RelayChanged { relay_url },
-            C::MeshChanged { enabled } => Self::MeshChanged { enabled },
             C::Dissolved => Self::Dissolved,
         }
     }

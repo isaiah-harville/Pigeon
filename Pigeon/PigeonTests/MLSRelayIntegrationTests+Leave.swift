@@ -26,7 +26,7 @@ extension MLSRelayIntegrationTests {
 
     try carol.manager.changeGroupPolicy(
       .memberLeft, in: try XCTUnwrap(carol.manager.groups.first), subjectIdentity: Data(),
-      stringValue: "", boolValue: false)
+      stringValue: "")
 
     XCTAssertEqual(carol.manager.groups.first?.localLeavePending, true)
     let entry = try XCTUnwrap(

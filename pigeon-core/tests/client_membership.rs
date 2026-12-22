@@ -11,9 +11,10 @@ use common::{
 };
 use pigeon_core::{
     ClientCommand, ClientOutput, Error, GroupId, GroupJoinMaterial, GroupRelayControl,
-    GroupRelayControlKind, GroupRelayRegistration, MemoryStateStore, TransactionalOpenMlsStorage,
-    wire_proto,
+    GroupRelayControlKind, GroupRelayRegistration, MemoryStateStore, PROTOCOL_VERSION,
+    TransactionalOpenMlsStorage, wire_proto,
 };
+use prost::Message;
 
 fn acknowledge_relay_control(
     client: &mut TestClient,
@@ -133,7 +134,6 @@ fn one_join_material_cannot_fill_two_group_drafts() {
                 ],
                 "https://relay.example",
                 TestIdentity::new(COORDINATOR).root_public(),
-                false,
             )
             .unwrap(),
         )
@@ -310,5 +310,29 @@ fn effects_of_the_longest_command_id_can_be_acknowledged() {
             .pending_outbound
             .iter()
             .all(|item| !ids.contains(&item.item_id))
+    );
+}
+
+#[test]
+fn a_client_cannot_ask_for_the_old_nearby_setting() {
+    let anchored = create_anchored_group();
+    let mut owner = anchored.owner;
+    let command = wire_proto::ClientCommand {
+        version: PROTOCOL_VERSION,
+        command_id: "set-mesh".to_owned(),
+        body: Some(wire_proto::client_command::Body::ChangeGroupPolicy(
+            wire_proto::ChangeGroupPolicy {
+                group_id: anchored.group_id.as_bytes().to_vec(),
+                kind: wire_proto::GroupPolicyChangeKind::MeshChanged as i32,
+                ..Default::default()
+            },
+        )),
+    };
+
+    let refused = owner.execute(ClientCommand::decode(&command.encode_to_vec()).unwrap());
+
+    assert!(
+        matches!(refused, Err(Error::MalformedBundle)),
+        "{refused:?}"
     );
 }

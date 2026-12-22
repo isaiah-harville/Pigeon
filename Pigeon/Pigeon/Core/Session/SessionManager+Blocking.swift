@@ -28,7 +28,7 @@ extension SessionManager {
     conversationStore.clear(contactID: id)
     activeConversationIDs.remove(id)
     ephemeralContactIDs.remove(id)
-    bluetoothChatIDs.remove(id)
+    localChatIDs.remove(id)
     contacts.removeAll { $0.id == id }
     conversationSettings.remove(.direct(id))
     if persist() { pruneMedia() }

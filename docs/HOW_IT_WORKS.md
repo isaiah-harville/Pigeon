@@ -14,9 +14,7 @@ hacked, or hostile.
 
 That is **end-to-end encryption (E2EE)**. A message is locked on your device and
 unlocked only on your friend's. Everything in between is an untrusted courier
-moving a box it can't open. Pigeon has several couriers: Bluetooth, Wi-Fi, and
-internet relays. The lock is the same whichever courier carries the box. The
-rest of this page explains what the lock is made of, and how two phones agree on
+moving a box it can't open. Pigeon's couriers are internet relays. The rest of this page explains what the lock is made of, and how two phones agree on
 a key that only they know over a channel someone may be watching.
 
 ---
@@ -142,7 +140,7 @@ computer.
 link, and compare a safety number.*
 
 Pigeon has no accounts, phone numbers, or central directory. **You are your key
-pair**, named by your member id. People nearby can scan each other's QR codes.
+pair**, named by your member id. People who meet can scan each other's QR codes.
 People anywhere can exchange `https://pigeonwire.app/contact` links over a
 channel they already use. The link carries the same public card, and Pigeon
 marks that contact as not verified in person.
@@ -202,8 +200,8 @@ trip. Say Alice scanned Bob's card:
 
 1. Alice's phone makes a **KeyPackage**, a signed bundle of her public keys
    that includes her root key and names Bob's member id as its only peer. Her
-   phone sends it to Bob's mailbox over Bluetooth, or to every relay on Bob's
-   card, so one relay being down does not hold up first contact.
+   phone sends it to Bob's mailbox on every relay on his card, so one relay
+   being down does not hold up first contact.
 2. Bob's phone checks that the KeyPackage names him, creates the two-member
    group, and replies with a **Welcome**. The Welcome carries the group's
    secrets, locked to Alice's KeyPackage with ML-KEM-768.
@@ -245,8 +243,8 @@ refresh their keys.
 
 > **The recipient must be online once.** Opening a chat needs Bob's phone to
 > answer Alice's KeyPackage with a Welcome. After that, neither phone needs the
-> other awake. Messages wait in a relay mailbox or travel over Bluetooth until
-> the recipient comes online.
+> other awake. Messages wait in a relay mailbox until the recipient comes
+> online.
 
 ---
 
@@ -291,7 +289,7 @@ Pigeon groups follow these rules:
   the relay keeps the group readable for one group TTL (30 days by default), so
   members who were offline still learn it ended.
 - Only the owner can change the group name or its relay. Group traffic uses the
-  group's relay only. The local mesh carries 1:1 chats, not group chats.
+  group's relay only.
 - Membership and policy changes appear as status entries in the conversation.
   Verification failures appear as security warnings.
 - "Delivered to" counts arrive in batches. Each phone waits 2 seconds, or half a
@@ -377,8 +375,7 @@ The replacement relay registers rotated capabilities and orders one recovery
 commit. Each client checks the recovery certificate, the signed receipt, the
 MLS commit, and that the policy fields are unchanged before it switches.
 Recovery controls are encrypted once with MLS and carried in the existing group
-mailbox. Group traffic doesn't use the local mesh, so if that relay can't reach
-enough endorsing admins and the rest of the members, recovery waits. It never
+mailbox. If that relay can't reach enough endorsing admins and the rest of the members, recovery waits. It never
 resets identity state or exposes the control data.
 
 ### Photos, videos, and files

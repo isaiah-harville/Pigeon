@@ -144,6 +144,6 @@ final class SessionPersistenceTests: XCTestCase {
   private func snapshot(name: String) -> SessionPersistence.Snapshot {
     SessionPersistence.Snapshot(
       contacts: [], conversations: [:], ephemeralContactIDs: [],
-      bluetoothChatIDs: [], myName: name)
+      localChatIDs: [], myName: name)
   }
 }

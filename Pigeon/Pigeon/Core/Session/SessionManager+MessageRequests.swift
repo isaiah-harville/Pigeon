@@ -66,7 +66,7 @@ extension SessionManager {
       conversationStore.clear(contactID: id)
       activeConversationIDs.remove(id)
       ephemeralContactIDs.remove(id)
-      bluetoothChatIDs.remove(id)
+      localChatIDs.remove(id)
     }
     contacts.removeAll { idSet.contains($0.id) }
   }

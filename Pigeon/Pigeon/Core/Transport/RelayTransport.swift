@@ -10,7 +10,7 @@ import Network
 
 @MainActor
 @Observable
-final class RelayTransport: Transport {
+final class RelayTransport {
 
   enum LinkState: Equatable {
     case disabled
@@ -20,7 +20,6 @@ final class RelayTransport: Transport {
     case incompatible
   }
 
-  let kind: TransportKind? = .relay
   private(set) var linkState: LinkState = .disabled
 
   private(set) var onlineRelayHosts: [String] = []
@@ -29,9 +28,10 @@ final class RelayTransport: Transport {
   private(set) var incompatibleRelayURLs: Set<URL> = []
   var onCompatibilityChange: ((Set<URL>) -> Void)?
 
-  var status: TransportStatus { .idle }
-  var connectedPeerCount: Int { 0 }
-  var onMessage: ((_ message: Data, _ peerID: String) -> TransportMessageDisposition)?
+  /// Takes each packet from this device's mailbox. The relay keeps its copy
+  /// unless the packet was consumed.
+  var onMessage: ((_ packet: Data) -> TransportMessageDisposition)?
+  /// Called each time a relay connection becomes ready.
   var onConnectivity: (() -> Void)?
 
   /// The mailbox this device reads. `nil` when there is no ML-DSA-65 root, so
@@ -218,7 +218,7 @@ extension RelayTransport {
 
     connection.ready = true
     refreshLinkState()
-    onConnectivity?()
+    if isEnabled { onConnectivity?() }
 
     let heartbeat = Task { [weak self] in await self?.keepAlive(socket) }
     defer { heartbeat.cancel() }
@@ -229,9 +229,9 @@ extension RelayTransport {
       let message = try await receive(socket)
       switch Self.classifyInbound(message) {
       case .envelope(let envelope):
-        consume(envelope, from: url, over: connection, socket: socket)
+        consume(envelope, over: connection, socket: socket)
       case .signal(let ciphertext):
-        receiveSignal(ciphertext, from: url)
+        receiveSignal(ciphertext)
       case .pushUnregistered:
         confirmPushRemoval(over: connection, relay: url)
       case .ignored:
@@ -240,17 +240,16 @@ extension RelayTransport {
     }
   }
 
-  func receiveSignal(_ ciphertext: Data, from url: URL) {
+  func receiveSignal(_ ciphertext: Data) {
     guard acceptsSignals() else { return }
-    _ = onMessage?(ciphertext, "relay:\(host(url))")
+    _ = deliver(ciphertext)
   }
 
   private func consume(
-    _ envelope: InboundFrame.Envelope, from url: URL, over connection: Connection,
+    _ envelope: InboundFrame.Envelope, over connection: Connection,
     socket: URLSessionWebSocketTask
   ) {
-    let disposition =
-      onMessage?(envelope.ciphertext, "relay:\(host(url))") ?? .retryAfterRestart
+    let disposition = deliver(envelope.ciphertext)
     connection.lastEnvelope = .now
     // Delete only after the session layer confirms both message and ratchet are durable.
     if Self.shouldAcknowledge(disposition) {
@@ -258,6 +257,13 @@ extension RelayTransport {
     } else {
       connection.unacknowledged += 1
     }
+  }
+
+  /// A frame can still arrive on a socket that turning Connectivity off is
+  /// closing. It stays on the relay.
+  private func deliver(_ packet: Data) -> TransportMessageDisposition {
+    guard isEnabled else { return .retryAfterRestart }
+    return onMessage?(packet) ?? .retryAfterRestart
   }
 
   static func shouldAcknowledge(_ disposition: TransportMessageDisposition) -> Bool {

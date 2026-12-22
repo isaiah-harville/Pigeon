@@ -18,7 +18,7 @@ extension SessionCoreIntegrationTests {
     let (manager, store) = try relaySession()
     defer {
       manager.relay?.setEnabled(false)
-      manager.pairwiseRelay.disconnect()
+      manager.pairwiseRelay?.disconnect()
       wipeStoreFamily(store)
     }
     let peer = try makeCorePeer(seedByte: 95, relayURLs: ["wss://peer.relay.invalid/ws"])
@@ -28,7 +28,7 @@ extension SessionCoreIntegrationTests {
 
     let message = try XCTUnwrap(manager.messages(with: contact).last { !$0.system })
     XCTAssertEqual(message.delivery, .sending)
-    XCTAssertEqual(manager.pairwiseRelay.onEffectDelivered?(message.id.uuidString), true)
+    XCTAssertEqual(try manager.livePairwiseRelay.onEffectDelivered?(message.id.uuidString), true)
     XCTAssertEqual(manager.messages(with: contact).last { !$0.system }?.delivery, .sent)
     XCTAssertEqual(
       try SessionPersistence().attach(store).conversations[contact.id]?.last?.delivery, .sent,
@@ -39,7 +39,7 @@ extension SessionCoreIntegrationTests {
     let (manager, store) = try relaySession()
     defer {
       manager.relay?.setEnabled(false)
-      manager.pairwiseRelay.disconnect()
+      manager.pairwiseRelay?.disconnect()
       wipeStoreFamily(store)
     }
     let peer = try makeCorePeer(seedByte: 96, relayURLs: ["wss://peer.relay.invalid/ws"])

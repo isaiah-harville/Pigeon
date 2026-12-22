@@ -5,8 +5,7 @@
 //!
 //! It shares `pigeon-core` (1:1 chats as two-member MLS groups) and the relay mailbox protocol
 //! with the iOS app, so a terminal and a phone can message each other. It does
-//! direct messages over relays; the Bluetooth mesh and MLS groups stay on the
-//! phone for now.
+//! direct messages; MLS groups stay on the phone for now.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

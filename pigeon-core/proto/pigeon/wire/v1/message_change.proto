@@ -47,7 +47,7 @@ enum OutboundDelivery {
   OUTBOUND_DELIVERY_UNSPECIFIED = 0;
   // Stored, but never a push: edits, deletes, and read receipts.
   OUTBOUND_DELIVERY_QUIET = 1;
-  // Never stored: only open relay connections and nearby links get it.
+  // Never stored: only open relay connections get it.
   // Typing indicators.
   OUTBOUND_DELIVERY_LIVE = 2;
 }

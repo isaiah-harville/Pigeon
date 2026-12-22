@@ -91,7 +91,7 @@ extension SessionCoreIntegrationTests {
                 id: applicationID,
                 body: .message(
                   PigeonDirectMessage(text: "hello", senderTimestampMilliseconds: 1))),
-              localOnly: false, senderContactCard: Data()))))
+              senderContactCard: Data()))))
       let item = try XCTUnwrap(sent.outbound.first { $0.kind == .pairwise })
       XCTAssertEqual(
         fixture.manager.consumePairwiseMessage(item.payload, requestID: "copy-\(attempt)"),

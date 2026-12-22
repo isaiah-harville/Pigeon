@@ -2,17 +2,16 @@
 
 ## Project Mission
 
-Pigeon is a secure, offline-capable messaging application that can use local
-mesh transports and federated relays. It should keep messages private across all
-transports while still making peer identity and verification understandable to
-ordinary users.
+Pigeon is a secure messaging application that delivers over federated relays. It
+should keep messages private from every relay while still making peer identity
+and verification understandable to ordinary users.
 
 Security is a product requirement, not a later polish step. Favor boring,
 auditable code over clever abstractions.
 
 ## Licensing Policy
 
-Keep the reusable protocol, cryptography, mesh, and relay packages open source
+Keep the reusable protocol, cryptography, and relay packages open source
 and copyleft. The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`,
 `pigeon-client`, `sdks/python/`, `proto/`, and the `formal/` models) is
 `MPL-2.0`, so closed apps can embed Pigeon while changes to Pigeon's own
@@ -84,13 +83,14 @@ deleted; do not reintroduce it.
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
-- `pigeon-mesh/` is a dependency-free, platform-agnostic Rust crate
-  (`MPL-2.0`) for transport/mesh logic (packet framing, fragmentation/
-  reassembly over small BLE MTUs, dedup/TTL flood routing, and the
-  recipient-addressed session envelope). It carries opaque ciphertext and performs
-  no cryptography, so every client shares one wire format by linking it. The iOS
-  app reaches it through the same UniFFI bridge as `pigeon-core`; the
-  CoreBluetooth driver lives in the app and feeds bytes through it.
+- `pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
+  every 1:1 relay item: the packet and the recipient-addressed session envelope.
+  It carries opaque ciphertext and performs no cryptography, so every client
+  shares one wire format by linking it. Its encodings never change, because
+  released apps read them. The iOS app reaches it through the same UniFFI bridge
+  as `pigeon-core`. Pigeon has no nearby delivery
+  ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)); do not
+  reintroduce it.
 - `pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
   Docker image. See the Remote Delivery section below.
 - `pigeon-client/` (`MPL-2.0`) is the headless client library: direct
@@ -142,10 +142,9 @@ App `Core/`:
 - `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).
-- `Core/Transport/` — `Transport` protocol, `CompositeTransport` (mesh + relay),
-  `RelayTransport`, `RelaySettings`, `PeerTransport`, `BluetoothConstants`.
-- `Core/Mesh/` — `MeshService` (CoreBluetooth driver feeding `pigeon-mesh` via
-  the FFI).
+- `Core/Transport/` — `RelayTransport` (reads this device's mailboxes),
+  `PairwiseRelayTransport` (sends 1:1 items), the group and invite relay
+  transports, and `RelaySettings`.
 - `Core/Storage/` — `Vault` and `EncryptedStore` (encrypted local persistence).
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
@@ -173,7 +172,7 @@ schemas are split by domain under `pigeon-core/proto/pigeon/wire/v1/`. Behaviora
 under `pigeon-core/tests/`.
 
 `Pigeon/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
-`PigeonMesh.swift` (the mesh facade over the generated bindings); `Generated/`
+`PigeonMesh.swift` (the relay item framing over the generated bindings); `Generated/`
 (UniFFI + protobuf bindings — gitignored build output).
 
 `pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
@@ -210,8 +209,7 @@ members), `wake.rs` (a loopback stand-in for APNs, and a drain as the
 notification service extension runs it). Scenarios live in
 `pigeon-e2e/tests/`.
 
-`pigeon-mesh/src/`: `packet.rs` (`MeshPacket`, `SeenCache`, `MeshRouter`),
-`fragment.rs` (`Fragment`, `Fragmenter`, `Reassembler`), `envelope.rs`
+`pigeon-mesh/src/`: `packet.rs` (`MeshPacket`), `envelope.rs`
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
 
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
@@ -248,7 +246,7 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
   [docs/design/post-quantum-migration-plan.md](docs/design/post-quantum-migration-plan.md).
   Classical names that remain in code only refuse or delete pre-migration
   state (an Ed25519 seed, a version 1 to 3 card, a format 1 vault).
-- Treat Bluetooth transport metadata as observable by attackers unless explicitly
+- Treat transport metadata as observable by attackers unless explicitly
   protected.
 - Authenticate all protocol headers and routing metadata that affect decryption,
   replay handling, trust, or message ordering.
@@ -332,7 +330,7 @@ While iterating, these narrower commands are optional:
 
 ```sh
 cargo test --manifest-path pigeon-core/Cargo.toml      # Rust messaging core
-cargo test --manifest-path pigeon-mesh/Cargo.toml      # Rust mesh (framing/routing/fragmentation)
+cargo test --manifest-path pigeon-mesh/Cargo.toml      # relay item framing (Rust)
 cargo test --manifest-path pigeon-ffi/Cargo.toml       # FFI seam
 bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + XCFramework
 swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
@@ -417,18 +415,15 @@ approval.
 
 ## Remote Delivery (decided)
 
-The **federated, zero-knowledge relay** is enabled on a fresh install, as are
-content-free push wake-ups. Users can disable either in settings. The relay is
-an approved part of the architecture for reaching peers out of local range
-(decision recorded 2026-06-16). It is a blind ciphertext mailbox: clients
-address delivery to a
-recipient's advertised relay(s); the relay never sees plaintext and is never
+Every message goes over **federated, zero-knowledge relays**. The official relay
+is enabled on a fresh install, as are content-free push wake-ups. Users can
+disable either in settings, and with every relay off they receive nothing. A
+relay is a blind ciphertext mailbox: clients address delivery to a recipient's
+advertised relay(s); the relay never sees plaintext and is never
 trusted for confidentiality, authentication, or integrity. The relay server
 lives in this repo (`pigeon-relay/`), ships as a Docker image, and is federated from the
 start (many independent relays, chosen per user — no server-to-server protocol).
-Local delivery and relay delivery are both first-class transports carrying the
-same end-to-end ciphertext. See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
-§6.1.
+See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) §6.1.
 
 ## Do Not Do
 

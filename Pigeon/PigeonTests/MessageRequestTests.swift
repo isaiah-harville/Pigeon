@@ -104,10 +104,7 @@ final class MessageRequestTests: XCTestCase {
       "relay recommendations cannot be sent during a pending request")
 
     a.setEphemeral(true, for: bOnA)
-    a.setChatUsesBluetooth(true, for: bOnA)
     XCTAssertFalse(a.isEphemeral(bOnA), "pending requests cannot change chat persistence")
-    XCTAssertFalse(
-      a.bluetoothChatIDs.contains(b.memberID), "pending requests cannot change transport")
 
     b.acceptMessageRequest(from: aOnB)
     XCTAssertEqual(
@@ -124,9 +121,7 @@ final class MessageRequestTests: XCTestCase {
       try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == b.memberID }?
         .relationship,
       .contact)
-    a.setChatUsesBluetooth(true, for: bOnA)
     XCTAssertTrue(a.isEphemeral(bOnA), "accepted chats can enable ephemeral mode")
-    XCTAssertTrue(a.bluetoothChatIDs.contains(b.memberID), "accepted chats can switch transport")
     XCTAssertEqual(
       try a.coreClient?.stateSnapshot().pairwiseContacts.first { $0.memberID == b.memberID }?
         .relationship,
@@ -198,7 +193,7 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertTrue(b.contacts.first { $0.id == a.memberID }?.introductionReceived ?? false)
     XCTAssertEqual(b.messages(with: aOnB).filter { !$0.system }.count, 1)
 
-    bus.disconnect(b.myID)
+    bus.disconnect(b)
     let relaunched = try launchSession(seed: seedB, key: keyB, file: fileB, bus: bus)
     let restored = try XCTUnwrap(relaunched.contacts.first { $0.id == a.memberID })
     XCTAssertTrue(relaunched.messages(with: restored).isEmpty)
@@ -225,7 +220,7 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertEqual(
       a.contacts.first { $0.id == b.memberID }?.requestState, ContactRequestState.none)
 
-    bus.disconnect(a.myID)
+    bus.disconnect(a)
     let relaunched = try launchSession(seed: seedA, key: keyA, file: fileA, bus: bus)
     XCTAssertEqual(relaunched.contacts.first { $0.id == b.memberID }?.requestState, .outgoing)
   }
@@ -248,7 +243,7 @@ final class MessageRequestTests: XCTestCase {
     local.contacts.append(expired)
     XCTAssertTrue(local.persist())
 
-    bus.disconnect(local.myID)
+    bus.disconnect(local)
     let relaunched = try launchSession(seed: localSeed, key: key, file: file, bus: bus)
     XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.memberID })
   }

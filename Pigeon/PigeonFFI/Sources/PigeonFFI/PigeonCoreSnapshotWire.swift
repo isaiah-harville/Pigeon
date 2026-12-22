@@ -44,7 +44,7 @@ extension PigeonGroupState {
       groupID: proto.groupID, ownerIdentity: proto.ownerIdentity,
       adminIdentities: proto.adminIdentities, memberIdentities: proto.memberIdentities,
       name: proto.name, relayURL: proto.relayURL, coordinationID: proto.coordinationID,
-      meshEnabled: proto.meshEnabled, epoch: proto.epoch,
+      epoch: proto.epoch,
       policyRevision: proto.policyRevision, dissolved: proto.dissolved,
       capabilityPublicKey: proto.capabilityPublicKey,
       capabilityID: proto.capabilityID,

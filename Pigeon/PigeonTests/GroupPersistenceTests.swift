@@ -28,7 +28,6 @@ final class GroupPersistenceTests: XCTestCase {
           conversations: [:],
           groupConversations: [groupID: conversation],
           ephemeralContactIDs: [],
-          bluetoothChatIDs: [],
           myName: "Alice")))
 
     let reloaded = try persistence.attach(store)

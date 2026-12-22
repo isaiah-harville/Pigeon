@@ -9,7 +9,7 @@ the whole repository.
 | `Pigeon/PigeonClientSDK/` | [MPL-2.0](Pigeon/PigeonClientSDK/LICENSE) | Swift package that embeds the messaging SDK in other apps. It is part of the SDK path, so its license overrides the `Pigeon/` license above. |
 | `pigeon-core/` | [MPL-2.0](pigeon-core/LICENSE) | Reusable Rust messaging core, MLS through OpenMLS on the post-quantum suite `0x0051`. The copyleft is per file. A closed app can embed it, and a modified Pigeon file stays MPL-2.0. |
 | `pigeon-ffi/` | [MPL-2.0](pigeon-ffi/LICENSE) | UniFFI bridge for `pigeon-core` and `pigeon-mesh`, and for `pigeon-client` with its `sdk` feature. Same terms as the crates it wraps. |
-| `pigeon-mesh/` | [MPL-2.0](pigeon-mesh/LICENSE) | Reusable Rust mesh crate for framing, fragmentation, flood routing, and the session envelope. Same terms as `pigeon-core`. |
+| `pigeon-mesh/` | [MPL-2.0](pigeon-mesh/LICENSE) | Reusable Rust crate for the packet and session envelope around relay items. Same terms as `pigeon-core`. |
 | `pigeon-client/` | [MPL-2.0](pigeon-client/LICENSE) | Headless client library with the vault, messaging engine, and relay delivery, for other apps to embed. Same terms as `pigeon-core`. |
 | `sdks/python/` | [MPL-2.0](sdks/python/LICENSE) | Python package that embeds the messaging SDK in servers, bots, and scripts. Same terms as `pigeon-core`. |
 | `proto/` | [MPL-2.0](proto/LICENSE) | Protobuf wire schema and the golden relay frame corpus (`proto/relay/`) shared by the SDK crates, the relay, and the app. |

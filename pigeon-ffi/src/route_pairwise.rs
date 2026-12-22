@@ -2,13 +2,11 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! `pigeon_client::route::pairwise_deliveries` for the app, so it picks the
-//! relays and nearby leg of each 1:1 item by the same rules as the terminal
-//! client and the SDK.
+//! relays of each 1:1 item by the same rules as the terminal client and the
+//! SDK.
 
 use pigeon_client::route::{self, PairwiseContact};
 use pigeon_core::wire_proto as proto;
-
-use crate::route::RoutedPairwiseLinks;
 
 /// An outbound item as the core's snapshot holds it.
 #[derive(Debug, uniffi::Record)]
@@ -18,7 +16,6 @@ pub struct RoutedPairwiseItem {
     pub relay_url: String,
     pub destination: Vec<u8>,
     pub payload: Vec<u8>,
-    pub local_only: bool,
 }
 
 /// Mirrors [`pigeon_client::route::PairwiseContact`].
@@ -36,11 +33,10 @@ pub struct RoutedPairwiseDelivery {
     pub id: String,
     pub recipient: Vec<u8>,
     pub payload: Vec<u8>,
-    pub links: RoutedPairwiseLinks,
     pub relays: Vec<String>,
 }
 
-/// Every routable 1:1 item in `items`, in order, with its relays and links.
+/// Every routable 1:1 item in `items`, in order, with its relays.
 /// Items of other kinds and malformed 1:1 items are left out.
 #[uniffi::export]
 pub fn route_pairwise_items(
@@ -55,7 +51,6 @@ pub fn route_pairwise_items(
             relay_url: item.relay_url,
             destination: item.destination,
             payload: item.payload,
-            local_only: item.local_only,
             ..Default::default()
         })
         .collect();
@@ -73,7 +68,6 @@ pub fn route_pairwise_items(
             id: delivery.item_id,
             recipient: delivery.pairwise.recipient.to_vec(),
             payload: delivery.pairwise.payload,
-            links: delivery.pairwise.links.into(),
             relays: delivery.relays,
         })
         .collect()
@@ -85,14 +79,13 @@ mod tests {
 
     const MAILBOX: [u8; 32] = [7; 32];
 
-    fn message(relay_url: &str, local_only: bool) -> RoutedPairwiseItem {
+    fn message(relay_url: &str) -> RoutedPairwiseItem {
         RoutedPairwiseItem {
             id: "hello".into(),
             kind: proto::OutboundKind::Pairwise as i32,
             relay_url: relay_url.into(),
             destination: MAILBOX.to_vec(),
             payload: vec![1],
-            local_only,
         }
     }
 
@@ -108,32 +101,21 @@ mod tests {
     fn a_one_to_one_item_reaches_the_app_with_its_card_relays() {
         assert_eq!(
             route_pairwise_items(
-                vec![message("https://unusable.example/ws", false)],
+                vec![message("https://unusable.example/ws")],
                 card(&["wss://card.example/ws"])
             ),
             [RoutedPairwiseDelivery {
                 id: "hello".into(),
                 recipient: MAILBOX.to_vec(),
                 payload: vec![1],
-                links: RoutedPairwiseLinks::Relay { relay_url: None },
                 relays: vec!["wss://card.example/ws".into()],
             }]
         );
     }
 
     #[test]
-    fn a_local_only_item_reaches_the_app_with_no_relays() {
-        let routed = route_pairwise_items(
-            vec![message("wss://core.example/ws", true)],
-            card(&["wss://card.example/ws"]),
-        );
-        assert_eq!(routed[0].links, RoutedPairwiseLinks::NearbyOnly);
-        assert!(routed[0].relays.is_empty());
-    }
-
-    #[test]
     fn items_of_other_kinds_are_left_out() {
-        let mut group = message("wss://core.example/ws", false);
+        let mut group = message("wss://core.example/ws");
         group.kind = proto::OutboundKind::GroupMessage as i32;
         assert!(route_pairwise_items(vec![group], Vec::new()).is_empty());
     }

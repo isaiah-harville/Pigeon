@@ -83,7 +83,7 @@ def open_chat() -> Scene:
         s,
         [
             ("a", "Alice", "device"),
-            ("m", "Relay or Bluetooth", "relay"),
+            ("m", "Relay", "relay"),
             ("b", "Bob", "device"),
         ],
     )
@@ -116,45 +116,6 @@ def open_chat() -> Scene:
         "public",
     )
     q.finish()
-    return s
-
-
-def transports() -> Scene:
-    s = Scene("pigeon_03_transports")
-    s.title(
-        "One lock, three couriers",
-        "The same MLS ciphertext travels over whatever link is available.",
-    )
-    alice = s.box(0, 160, 220, "Alice's phone", "device", h=80)
-    box = s.box(290, 160, 230, "MLS ciphertext\nAES-256-GCM", "private", 18, h=80)
-    ble = s.box(
-        620,
-        0,
-        330,
-        "Bluetooth LE mesh\nnearby; other phones forward the box",
-        "relay",
-        17,
-    )
-    wifi = s.box(
-        620, 160, 330, "Local Wi-Fi\nsame network, more bandwidth", "relay", 17
-    )
-    relay = s.box(
-        620, 310, 330, "Relay mailbox\nfar apart; stores until fetched", "relay", 17
-    )
-    bob = s.box(1050, 160, 220, "Bob's phone", "device", h=80)
-    s.connect(alice, box, "encrypt")
-    for courier in (ble, wifi, relay):
-        s.connect(box, courier)
-        s.connect(courier, bob)
-    s.text(
-        0,
-        450,
-        "Couriers see ciphertext, its size and timing, and the routing metadata they need. "
-        "None of them holds a message key or can forge a message.",
-        16,
-        MUTED,
-        width=1270,
-    )
     return s
 
 
@@ -459,7 +420,6 @@ def relay_move() -> Scene:
 DIAGRAMS = [
     identity,
     open_chat,
-    transports,
     relay,
     locked,
     group_relay,

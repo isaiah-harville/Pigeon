@@ -11,7 +11,6 @@ impl ClientCommand {
         member_identities: Vec<SigningPublicKey>,
         relay_url: impl Into<String>,
         coordinator_public_key: SigningPublicKey,
-        mesh_enabled: bool,
     ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
@@ -22,7 +21,6 @@ impl ClientCommand {
                     .map(|identity| identity.to_vec())
                     .collect(),
                 relay_url: relay_url.into(),
-                mesh_enabled,
                 coordinator_public_key: coordinator_public_key.to_vec(),
             }),
         )
@@ -339,7 +337,6 @@ impl ClientCommand {
                 kind: kind as i32,
                 subject_identity,
                 string_value,
-                bool_value: false,
             }),
         )
     }

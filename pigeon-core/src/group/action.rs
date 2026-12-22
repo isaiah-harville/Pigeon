@@ -30,6 +30,9 @@ pub enum GroupAction {
         actor: Actor,
         name: String,
     },
+    /// Sets [`PigeonGroupPolicy::mesh_enabled`], as a member on an older version
+    /// may. No command of this client does.
+    #[doc(hidden)]
     SetMesh {
         actor: Actor,
         enabled: bool,

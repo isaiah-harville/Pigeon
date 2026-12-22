@@ -6,19 +6,14 @@
 > report. Don't rely on Pigeon against a real adversary yet. See
 > [Audit readiness](SECURITY_REVIEW.md#audit-readiness-pre-audit-notes).
 
-Pigeon is a source-available messenger. Its protocol, mesh, and relay packages
-are open source. It carries messages over local transports that work offline
-and over federated relays on the internet.
+Pigeon is a source-available messenger. Its protocol and relay packages are
+open source. It carries messages over federated relays on the internet.
 
-In range, messages travel end-to-end encrypted over a local Bluetooth Low
-Energy mesh. Two people who are out of local range and on different networks,
-for example both on cellular, can still reach each other through a
-zero-knowledge relay. A relay is a self-hostable mailbox. It stores and
-forwards the same end-to-end ciphertext, addressed by a digest of the
-recipient's public key, and never sees plaintext.
+A relay is a self-hostable zero-knowledge mailbox. It stores and forwards
+end-to-end ciphertext, addressed by a digest of the recipient's public key, and
+never sees plaintext.
 
-Local mesh and relay delivery are transport options, not different trust
-models. Relays learn connection metadata, such as endpoints, timing, and who
+Relays learn connection metadata, such as endpoints, timing, and who
 exchanges messages with whom, but no content. Pigeon never trusts a relay for
 confidentiality, authentication, or integrity. Your identity is a key pair on
 your device, and there is no central Pigeon service to register with.
@@ -27,10 +22,9 @@ your device, and there is no central Pigeon service to register with.
 
 ## 1. Goals
 
-- **Confidentiality.** Relay devices and passive radio observers can't read
-  message contents.
-- **End-to-end encryption** between the people in a conversation. Mesh relays
-  in between forward ciphertext they can't read.
+- **Confidentiality.** Relays and network observers can't read message contents.
+- **End-to-end encryption** between the people in a conversation. Relays in
+  between forward ciphertext they can't read.
 - **Mutual authentication** of peers by long-term identity keys.
 - **Trust a person can verify.** Two people compare a safety number out of band
   to detect impersonation or a man-in-the-middle attack.
@@ -39,8 +33,7 @@ your device, and there is no central Pigeon service to register with.
   Post-compromise security means the conversation recovers after a compromise.
   A group recovers as commits update its members' leaves. A 1:1 chat doesn't
   commit after it opens, so it recovers only when it is replaced (§5.3).
-- **Transport choice without weaker trust.** Local and relay transports carry
-  the same end-to-end protected bytes. Relays are blind ciphertext mailboxes.
+- **Relay choice without weaker trust.** Relays are blind ciphertext mailboxes.
   Confidentiality, authentication, and integrity are all enforced end to end,
   below the transport.
 - **Auditability.** Pigeon's own security-critical code is small and readable.
@@ -63,7 +56,6 @@ runs them.
 ## 2. Non-goals for the current prototype
 
 - Production-grade security guarantees. These wait on an external audit.
-- Anonymity against an adversary who observes local Bluetooth radio.
 - Strong metadata privacy: who talks to whom, when, and message sizes and
   timing.
 - Protection from a compromised or unlocked endpoint device.
@@ -75,7 +67,7 @@ runs them.
 
 > For an illustrated, plain-language version of the flows below, see
 > [How Pigeon Works](HOW_IT_WORKS.md). It covers identity exchange, opening a
-> chat, message keys, and each transport. Its SVG flow diagrams show what each
+> chat, message keys, and relays. Its SVG flow diagrams show what each
 > party's keys do and what a relay can and can't see.
 
 ```
@@ -86,15 +78,8 @@ runs them.
 ├──────────────────────────────────────────────────┤
 │ Storage   encrypted at rest, ephemeral chats     │
 ├──────────────────────────────────────────────────┤
-│ Mesh   packet format · TTL · dedup ·             │
-│        store-and-forward                         │
-├──────────────────────────────────────────────────┤
-│ Transport (`Transport` protocol), pluggable      │
-│   • BLE: CoreBluetooth central and peripheral,   │
-│     GATT                                         │
-│   • Local Wi-Fi: Multipeer, encrypted session    │
-│   • Relay (on by default): blind mailbox         │
-│   Moves opaque ciphertext only. All run at once. │
+│ Relays   blind mailboxes and group relays        │
+│          Move opaque ciphertext only.            │
 ├──────────────────────────────────────────────────┤
 │ pigeon-core (Rust, via the PigeonFFI XCFramework)│
 │   MLS suite 0x0051 (OpenMLS) for 1:1 and group   │
@@ -107,8 +92,7 @@ runs them.
 ```
 
 The conversation endpoints, the MLS groups in `pigeon-core`, do the end-to-end
-encryption. The mesh layer relays opaque ciphertext. Relays learn routing
-metadata but never plaintext.
+encryption. Relays learn routing metadata but never plaintext.
 
 ---
 
@@ -224,7 +208,8 @@ metadata but never plaintext.
     review. It was not measured.
   - AES-GCM frames, one key for each direction, carry the root seed, scoped
     signing seeds, the live core checkpoint, contacts, and group metadata over
-    a nearby transport. Saved direct and group message history is left out.
+    a direct local link (MultipeerConnectivity). Pigeon uses that link for
+    nothing else. Saved direct and group message history is left out.
   - Before it exports the checkpoint, the old phone seals the extension's spool
     and drains it. The extension can't acknowledge an envelope to a relay
     after that, so later mail waits on the relay for the new phone. If a
@@ -336,7 +321,7 @@ authenticates the chat. Group leaves use the same binding. See
   commits after that, so the chat stays in its first epoch.
 - Each message key comes from the MLS secret tree and is deleted after use, so
   a later compromise doesn't expose earlier messages. A receiver keeps keys for
-  up to 64 earlier messages from each sender, because mesh and relay deliver
+  up to 64 earlier messages from each sender, because relays can deliver
   out of order. It refuses a message more than 1,000 ahead. A message whose key
   was already used fails to decrypt, so a replayed message is refused.
 - **A chat doesn't recover from a compromise.** The chat never commits after it
@@ -385,7 +370,7 @@ message of 3,572 B, and a later message of 3,450 B.
   clients without a new protocol implementation for each platform.
 - **Cost.** First contact needs the card owner online once, for one round trip
   (§5.7). A message is about 3.4 KB.
-- **License.** The reusable messaging-core, mesh, and relay packages should stay
+- **License.** The reusable messaging-core and relay packages should stay
   open and copyleft, so nobody can take them closed.
   - `pigeon-core`, `pigeon-ffi`, `pigeon-mesh`, `pigeon-client`, the protobuf
     schema under `pigeon-core/proto/`, and the `formal/` models are MPL-2.0. Closed apps
@@ -423,7 +408,7 @@ root key, so opening the chat takes one round trip:
 
 1. Alice's core issues a KeyPackage whose leaf names Bob's member id as its only
    peer. It sends the KeyPackage and her relay URLs to Bob's mailbox address
-   over the relay or the mesh. Anything Alice writes before the Welcome waits
+   on every relay on his card. Anything Alice writes before the Welcome waits
    in her checkpoint.
 2. Bob's core checks that the leaf names him, creates the two-member group, and
    sends the Welcome to Alice's mailbox.
@@ -458,8 +443,7 @@ so the same KeyPackage counts once that member is unblocked.
 
 - **The relay learns who starts a chat with whom.** A KeyPackage holds the
   sender's root key and travels with the sender's relay URLs, both in the
-  clear, to the recipient's mailbox address. A relay or mesh forwarder can link
-  that root key to that mailbox. Welcomes and chat messages name only a group
+  clear, to the recipient's mailbox address. A relay can link that root key to that mailbox. Welcomes and chat messages name only a group
   id.
 - **The card is unsigned.** A signature would be 3,309 bytes, and checking it
   would need the root key, which the card can't hold. The member id is the
@@ -595,7 +579,7 @@ admin and can't be removed or demoted. Authenticated policy commits enforce
 these rules:
 
 - Admins change membership.
-- Only the owner changes the name, relay, and mesh settings.
+- Only the owner changes the name and the relay.
 - A member can leave.
 - Only the owner dissolves the group.
 
@@ -650,9 +634,10 @@ policy validation. The client consumes that receipt in a transaction and emits
 a security-warning event. So a malformed entry can't block every later
 sequence, and the client never treats it as valid group state.
 
-**No mesh for groups.** Group delivery uses the group's relay. The app doesn't
-send or accept group messages over the local mesh. 1:1 chats can still use
-local transports.
+**One relay per group.** Group delivery uses the group's relay. The policy also
+holds `mesh_enabled`, an old setting for nearby delivery that no longer does
+anything. It is authenticated and released apps read it, so clients keep the
+value a group has, and new groups set it to false.
 
 **Delivery receipts.** Group delivery receipts are MLS application messages, so
 only members can read which messages they acknowledge. A member queues receipts
@@ -866,35 +851,31 @@ reaches it unless they open the link.
 
 ---
 
-## 6. Transport and mesh
+## 6. Transport
 
-The transport layer is a pluggable `Transport` abstraction. Each transport moves
-opaque ciphertext between peers and knows nothing about encryption, identity,
-or routing. Encryption (§5) and the mesh sit above it. So every transport
-carries the same end-to-end protected bytes, and any number can run at once.
+Every message goes over a relay (§6.1). Transports move opaque ciphertext and
+know nothing about encryption, which happens above them (§5).
 
-- **BLE transport.** CoreBluetooth, with each device acting as both central and
-  peripheral. It has a custom GATT service, splits and reassembles messages to
-  fit BLE MTUs, and frames them. It delivers locally and offline, with no
-  server.
-- **Local Wi-Fi transport.** Multipeer Connectivity with an encrypted session
-  (`.required`) and a random peer name for each launch, with no discovery info.
-  Any nearby device can join. So the app drops a frame larger than one mesh
-  message (256 KiB) and caps the bytes and frames each peer can have waiting.
-- **Mesh.** A packet format with a TTL, duplicate suppression through a seen
-  cache, and store-and-forward relaying, so messages hop toward peers out of
-  range. Relays handle only ciphertext.
+Versions up to 2.4 also delivered 1:1 messages over Bluetooth LE and local
+Wi-Fi. [ADR 0020](adr/0020-pigeon-delivers-only-over-relays.md) removed that. The
+app no longer advertises itself or scans for nearby devices, except while you
+move your identity to a new phone (§4).
+
+- **Framing.** Each 1:1 item is a session envelope inside a packet, from
+  `pigeon-mesh`. The envelope names the recipient's mailbox and leaves the sender
+  blank. The packet's TTL is always 1, because released apps forward a packet
+  with a higher one to nearby devices.
 - **Opening a 1:1 chat takes one round trip.** The sender's KeyPackage and the
-  card owner's Welcome can each travel over mesh or relay. Messages written
-  before the Welcome arrives wait in the sender's checkpoint. So the card owner
-  must be online once before the first message is delivered (§5.7).
+  card owner's Welcome each travel over relays. Messages written before the
+  Welcome arrives wait in the sender's checkpoint. So the card owner must be
+  online once before the first message is delivered (§5.7).
 
-### 6.1 Relay transport for remote delivery, on by default
+### 6.1 Relay transport
 
 ![Federated relay flow](diagrams/pigeon_04_relay.svg)
 
-Two phones that are out of Bluetooth and local Wi-Fi range and on different
-networks, for example both on cellular, can't connect directly. Behind NAT or
+Two phones on different networks, for example both on cellular, can't connect
+directly. Behind NAT or
 carrier-grade NAT, a phone can dial out but can't be dialed in, so there is no
 peer-to-peer path. Both phones must reach a common rendezvous point, which is a
 server. That is how the internet works, not a Pigeon limit. Pigeon treats the
@@ -904,11 +885,11 @@ Pigeon keeps the trust cost low:
 
 - **The relay is a zero-knowledge mailbox.** Clients connect out to it, for
   example over WebSocket. They upload ciphertext addressed by a digest of the
-  recipient's public key, and the relay stores and forwards it. The relay is
-  one more `Transport` carrying the same MLS ciphertext. It can't read
+  recipient's public key, and the relay stores and forwards it. It can't read
   messages. Confidentiality, authentication, integrity, forward secrecy, and
   the safety-number check are unchanged and enforced end to end, below it.
-- **It is on by default, you can turn it off, and you can host your own.** A
+- **You choose your relays, and you can host your own.** The official relay is on
+  by default. With every relay off, you receive nothing. A
   homelab, Kubernetes cluster, or small VPS is enough. The design is federated.
   Each user advertises the relays they can be reached at in their contact card,
   and a sender deposits only on that recipient's relays. Relays are independent
@@ -935,7 +916,7 @@ Pigeon keeps the trust cost low:
   new phone reads it instead.
 - **Mailbox addresses are key digests.** A 1:1 or invite mailbox address is
   `SHA-256("pigeon/mailbox-address/v1" || ML-DSA-65 public key)`, 32 bytes. So
-  relay and mesh addresses stay small while keys grow to 1,952 bytes.
+  relay addresses stay small while keys grow to 1,952 bytes.
   - To read a mailbox, a client answers the relay's random 32-byte nonce with
     the full public key and an ML-DSA-65 signature over
     `"pigeon/mailbox-challenge/v1" || nonce`. The domain string stops a

@@ -14,10 +14,7 @@ enum PairwiseRelayProtocol {
     guard recipient.count == 32, !payload.isEmpty else { throw RelayError.protocolError }
     let envelope = SessionEnvelope.anonymous(
       type: .pairwise, recipient: recipient, payload: payload)
-    // The relay receiver enters through MeshService; a one-hop packet keeps it
-    // from flooding this addressed delivery onto nearby links.
-    let packet = MeshPacket(
-      packetId: MeshPacket.randomID(), ttl: 1, payload: envelope.encoded())
+    let packet = relayMeshPacket(payload: envelope.encoded())
     return try encode(
       MailboxProtocol.publishFrame(
         recipient: recipient, ciphertext: packet.encoded(), requestID: requestID,

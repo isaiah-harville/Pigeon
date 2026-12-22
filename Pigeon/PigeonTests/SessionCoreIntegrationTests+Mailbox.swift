@@ -19,7 +19,6 @@ extension SessionCoreIntegrationTests {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Birds", memberIdentities: [], relayURL: "wss://relay.example/ws",
-            meshEnabled: false,
             coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
     let group = try XCTUnwrap(fixture.manager.groups.first)
     let link = try fixture.manager.createGroupInvite(
@@ -80,7 +79,6 @@ extension SessionCoreIntegrationTests {
         body: .createGroup(
           PigeonCreateGroup(
             name: "Birds", memberIdentities: [], relayURL: "wss://relay.example/ws",
-            meshEnabled: false,
             coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
     let group = try XCTUnwrap(fixture.manager.groups.first)
     let link = try fixture.manager.createGroupInvite(

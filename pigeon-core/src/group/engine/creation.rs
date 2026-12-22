@@ -182,14 +182,13 @@ impl GroupEngine {
             key_packages.push(material.key_package().validated_key_package()?);
         }
 
-        let policy = PigeonGroupPolicy::new_with_mesh(
+        let policy = PigeonGroupPolicy::new(
             config.group_id,
             owner,
             member_keys,
             config.name,
             config.relay_url,
             config.coordinator,
-            config.mesh_enabled,
         )?;
         let binding = MlsIdentityBinding::create(identity)?;
         let owner_leaf = MlsLeafBinding::new(&binding, &owner_keys)?.extensions()?;

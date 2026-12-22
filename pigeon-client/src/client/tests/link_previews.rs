@@ -50,7 +50,6 @@ fn a_received_direct_message_carries_the_senders_preview_cleaned_for_display() {
                         },
                     )),
                 }),
-                local_only: false,
                 sender_contact_card: Vec::new(),
             }),
         )

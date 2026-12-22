@@ -50,7 +50,6 @@ final class PigeonCoreFacadeTests: XCTestCase {
             try MLDSA65.PrivateKey().publicKey.rawRepresentation,
           ],
           relayURL: "https://relay.example",
-          meshEnabled: false,
           coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation)))
 
     XCTAssertThrowsError(try client.execute(command)) { error in
@@ -169,7 +168,6 @@ final class PigeonCoreFacadeTests: XCTestCase {
     created.ownerIdentity = Data([2])
     created.name = "Birds"
     created.relayURL = "https://relay.example"
-    created.meshEnabled = true
     created.epoch = 3
     created.policyRevision = 4
 
@@ -250,7 +248,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
       .groupCreated(
         PigeonGroupCreatedEvent(
           groupID: Data([1]), ownerIdentity: Data([2]), name: "Birds",
-          relayURL: "https://relay.example", meshEnabled: true, epoch: 3, policyRevision: 4)))
+          relayURL: "https://relay.example", epoch: 3, policyRevision: 4)))
     XCTAssertEqual(
       events[1].body,
       .groupMessageReceived(
@@ -272,7 +270,7 @@ final class PigeonCoreFacadeTests: XCTestCase {
         PigeonGroupPolicyChangedEvent(
           kind: .unknown(71), groupID: Data([1]), actorIdentity: Data([5]),
           subjectIdentity: Data([6]), epoch: 7, policyRevision: 8, name: "Flock",
-          meshEnabled: false, relayURL: "https://relay-two.example")))
+          relayURL: "https://relay-two.example")))
     XCTAssertEqual(
       events[4].body,
       .groupDeliveryChanged(
@@ -465,7 +463,6 @@ extension PigeonCoreFacadeTests {
     group.name = "Birds"
     group.relayURL = "https://relay.example"
     group.coordinationID = Data([5])
-    group.meshEnabled = true
     group.epoch = 6
     group.policyRevision = 7
     group.dissolved = false
@@ -490,7 +487,7 @@ extension PigeonCoreFacadeTests {
             adminIdentities: [Data([2]), Data([3])],
             memberIdentities: [Data([2]), Data([3]), Data([4])], name: "Birds",
             relayURL: "https://relay.example", coordinationID: Data([5]),
-            meshEnabled: true, epoch: 6, policyRevision: 7, dissolved: false,
+            epoch: 6, policyRevision: 7, dissolved: false,
             capabilityPublicKey: Data([8]), capabilityID: Data([10]),
             coordinatorPublicKey: Data([9]), coordinatorSequence: 11,
             pendingInviteeIdentities: [Data([12])])

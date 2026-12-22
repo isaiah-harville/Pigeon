@@ -52,7 +52,6 @@ extension SessionManager {
             name: name,
             memberIdentities: memberIdentities.sorted { $0.lexicographicallyPrecedes($1) },
             relayURL: relayURL.absoluteString,
-            meshEnabled: false,
             coordinatorPublicKey: coordinatorKey))))
   }
 
@@ -61,8 +60,7 @@ extension SessionManager {
     _ kind: PigeonGroupPolicyChangeKind,
     in group: PigeonGroupState,
     subjectIdentity: Data,
-    stringValue: String,
-    boolValue: Bool
+    stringValue: String
   ) throws -> PigeonCoreOutput {
     if kind == .nameChanged, !Self.isValidGroupName(stringValue) {
       throw GroupCreationError.invalidName
@@ -76,8 +74,7 @@ extension SessionManager {
             groupID: group.groupID,
             kind: kind,
             subjectIdentity: subjectIdentity,
-            stringValue: stringValue,
-            boolValue: boolValue))))
+            stringValue: stringValue))))
   }
 
   private static func isValidGroupName(_ name: String) -> Bool {
@@ -87,17 +84,6 @@ extension SessionManager {
       && !name.contains("  ")
       && name.unicodeScalars.count <= 64
       && name.utf8.count <= 256
-  }
-
-  func makePairwiseRelay() -> PairwiseRelayTransport {
-    let transport = PairwiseRelayTransport()
-    transport.onEffectDelivered = { [weak self] itemID in
-      self?.acknowledgeCoreOutbound(itemID) ?? false
-    }
-    transport.cardRelays = { [weak self] memberID in
-      self?.contacts.first { $0.id == memberID }?.relayURLs ?? []
-    }
-    return transport
   }
 
   /// Registers app contacts the core does not know, so the two never disagree
@@ -214,7 +200,6 @@ extension SessionManager {
     applyCoreSnapshot(snapshot)
     let refreshed = try absorbCoreEvents(snapshot.pendingEvents) ?? snapshot
     reconfigureRelays(snapshot: refreshed)
-    fanOutPairwiseMesh(snapshot: refreshed)
     return output
   }
 

@@ -7,17 +7,15 @@ import Foundation
 /// flood of deposits can't spam the user.
 struct LockedInbox {
 
-  typealias Entry = (data: Data, channel: TransportChannel)
-
   private static let maxBuffered = 256
 
-  private var entries: [Entry] = []
+  private var entries: [Data] = []
   private var notified = false
 
   var isEmpty: Bool { entries.isEmpty }
 
-  mutating func buffer(_ data: Data, channel: TransportChannel) -> Bool {
-    entries.append((data, channel))
+  mutating func buffer(_ envelope: Data) -> Bool {
+    entries.append(envelope)
     if entries.count > Self.maxBuffered {
       entries.removeFirst(entries.count - Self.maxBuffered)
     }
@@ -26,7 +24,7 @@ struct LockedInbox {
     return true
   }
 
-  mutating func drain() -> [Entry] {
+  mutating func drain() -> [Data] {
     defer { entries.removeAll() }
     return entries
   }
