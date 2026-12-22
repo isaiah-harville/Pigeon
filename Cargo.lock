@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-client"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2433,10 +2433,12 @@ dependencies = [
  "getrandom 0.2.17",
  "hex",
  "hkdf 0.12.4",
+ "hmac 0.12.1",
  "pigeon-core",
  "pigeon-mesh",
  "prost",
  "rcgen",
+ "rusqlite",
  "rustls",
  "rustls-platform-verifier",
  "serde",

@@ -3,7 +3,8 @@
 
 //! A headless Pigeon client: the sealed vault, the client over `pigeon-core`
 //! with its contact directory and event stream, and the relay hub. It has no
-//! terminal code and keeps no message history; the host does (see [`event`]).
+//! terminal code. The host keeps message history (see [`event`]), unless it asks
+//! the client to ([`history`]).
 //! The `pigeon` terminal client is built on it.
 
 #[cfg(feature = "runtime")]
@@ -19,6 +20,8 @@ pub mod directory;
 pub mod event;
 #[cfg(feature = "runtime")]
 pub mod group_relay;
+#[cfg(feature = "runtime")]
+pub mod history;
 #[cfg(feature = "runtime")]
 pub mod identity;
 #[cfg(feature = "runtime")]

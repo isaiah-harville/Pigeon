@@ -84,6 +84,7 @@ jobs:
       - uses: ./.github/actions/rust-crate-ci
         with:
           package: pigeon-client
+          features: history
 
   pigeon-cli:
     name: pigeon-cli

@@ -19,6 +19,8 @@ of those steps:
 - Sealing a 1:1 message so a relay sees only its recipient
   (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 - A host directory's signed lists of an account's devices (`device_list.pv`).
+- Message history sealed for a store that is not trusted (`sealed_history.pv`,
+  `sealed_history_names.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -925,6 +927,70 @@ someone else's honest one, which `device-joins-only-an-account-it-named` shows.
   payload names the lists its sender holds, and no client compares them yet.
 - A device that was never told its account. It shows a payload for any.
 
+### Sealed history (`sealed_history.pv`, `sealed_history_names.pv`)
+
+A person's devices write each message and edit as a sealed entry and take in what
+the others wrote ([ADR 0018](../docs/adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
+[design](../docs/design/multi-device-history.md)). The attacker is the store and the
+network. It also chats with the person under names of its own. Some people in the
+model removed a device, and the attacker has that device's history key.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `store-learns-no-text` | A store never learns the text of an entry it holds. | iCloud, or a host's server, reads a user's messages. |
+| `removed-device-reads-nothing-under-the-new-key` | A removed device that has only the old key never learns a text written under the new one. | A lost phone goes on reading. |
+| `removed-device-still-in-the-keychain-reads-on` (known gap) | Expected to fail. It is the property above for a device that still gets the synced key. | See the findings below. |
+| `entry-opens-only-under-its-own-name` | An entry opens only under the name and key id that one of the person's devices wrote it with. | A store puts one message in another's place, or invents one. |
+| `imported-message-is-one-its-sender-sent` | A message that a device takes in under a key only the person has is one that its sender sent to that person, unchanged. | A store, or another contact, puts words in someone's mouth. |
+| `old-key-holder-writes-no-message` (known gap) | Expected to fail. It is the property above for a key that a removed device has. | See the findings below. |
+| `imported-edit-is-the-senders-own` | An imported edit changes a message only if the message's own sender made that edit. The property holds even if the device that recorded the edit skipped the check. | Mallory edits Alice's message on a person's new device. |
+| `store-cannot-tell-which-message-an-entry-is` | A store that knows the ids of two messages cannot tell which of them an entry holds. | A group relay's operator matches a user's history with the group's traffic. |
+
+Code: `crates/pigeon-client/src/history/key.rs` (`EntryKeys::derive`, `mac`,
+`encrypt`, `decrypt`), `crates/pigeon-client/src/history/seal.rs`
+(`EntryKeys::name`, `seal`, `open`, `associated_data`),
+`crates/pigeon-client/src/history/fact.rs` (`MessageRef::fact_id`,
+`HistoryFact::id`, `may_change`), `crates/pigeon-client/src/history/sync.rs`
+(`import_one`), `crates/pigeon-client/src/history/merge.rs` (`apply_new`), and
+`crates/pigeon-client/src/client/history.rs` and `observed.rs` (`observe`,
+`direct`, `record`).
+
+#### Findings
+
+1. **A removed device that still gets the synced key reads on.** ProVerif finds the
+   attack on `removed-device-still-in-the-keychain-reads-on`. A new history key goes
+   to every device in the user's iCloud Keychain. ADR 0018 accepts this gap. The
+   app must tell the user to remove the device from their Apple Account.
+2. **Whoever has a key can write under it.** ProVerif finds the attack on
+   `old-key-holder-writes-no-message`. A removed device that can still write to the
+   store seals an invented message under the old key, and the person's devices take
+   it in. Entries name no writer, so they cannot tell. An import never changes the
+   text of a message that a device received itself, which the Rust tests check.
+3. **The name check after opening is redundant in the model.** `import_one` compares
+   the entry's name with the fact inside. The associated data already binds the
+   name, so removing the check leaves every property proved. It guards against a
+   mistake in a device that writes.
+
+#### Assumptions
+
+- The history key reaches the person's own devices and nobody else, except where
+  the model gives it away. How it travels is a later unit's model.
+- MLS authenticates the sender of each message. `first_contact.pv` proves this for
+  1:1 chats.
+
+#### Not covered
+
+- Withholding and rollback. The model has no property that an entry is current. A
+  store can hide a deletion from a new device, or return an old read mark.
+- That a deletion wins and that devices agree. ProVerif cannot say that something
+  is absent. `crates/pigeon-client/src/history/tests/schedules.rs` runs random
+  schedules of several devices.
+- Attachments in history. They use the chunk format that `attachments.pv` covers,
+  under a fresh key.
+- The time limits on edits, sizes, counts, and times.
+- The database on the device, which uses the same sealing under a key that never
+  leaves it.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -1009,6 +1075,12 @@ nothing, so CI runs these on every change too.
 | `device-joins-on-the-lists-word` | `Person::speaks_through` stops asking whether the device named the account | accounts a device named |
 | `device-joins-on-its-own-word` | `Person::speaks_through` stops asking whether the list names the device | listed devices, the owner's devices |
 | `no-recipient-account-check` | `receive_person_header` takes a payload for another account | payloads for the device's account |
+| `history-ad-drops-the-name` | `associated_data` leaves out the entry's name | entry names |
+| `history-seal-key-from-the-key-id` | `EntryKeys::derive` makes the sealing key from the public key id | history secrecy, the new key, entry names, imported messages |
+| `history-records-a-claimed-sender` | `observed` takes a message's sender from its content and not from MLS | imported messages |
+| `no-imported-edit-sender-check` | `apply_new` stops calling `may_change` for an imported edit | imported edits |
+| `history-key-not-replaced` | `rotate_key` leaves devices writing with the old key | the new key |
+| `history-name-without-a-key` | `EntryKeys::name` hashes the fact id without a key | which message an entry is |
 
 
 ## Findings
@@ -1136,7 +1208,7 @@ nothing, so CI runs these on every change too.
   for ProVerif to check:
   - The framing of relay items (`pigeon-mesh`), which carries MLS ciphertext
     and does no cryptography.
-  - The encrypted local store and the `pigeon-client` vault, which seal data
+  - The app's encrypted local store and the `pigeon-client` vault, which seal data
     under a local key with AES-256-GCM or XChaCha20-Poly1305.
   - Trust levels and safety numbers, which
     [Message changes](#message-changes-and-receipts-message_changespv)

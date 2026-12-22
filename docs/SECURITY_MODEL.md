@@ -61,8 +61,8 @@ runs them.
   timing.
 - Protection from a compromised or unlocked endpoint device.
 - One identity synced across several devices. An app that embeds
-  `pigeon-client` can learn which devices a person has (§4), but a message still
-  goes to one of them.
+  `pigeon-client` can learn which devices a person has (§4) and share sealed
+  history between them (§5.12), but a message still goes to one of them.
 
 ---
 
@@ -893,6 +893,38 @@ What an attacker gains: a sender can write any title and description, which is
 why the host is shown beside them. The linked site sees the sender's IP address
 once, when the sender's app builds the preview. A recipient's address never
 reaches it unless they open the link.
+
+### 5.12 History kept by the client
+
+The app and the terminal client keep their own history. A host that embeds
+`pigeon-client` can ask the client to keep it
+([ADR 0018](adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
+[design](design/multi-device-history.md)). It is off by default.
+
+- Each message, edit, deletion, and read mark is sealed on its own with
+  XChaCha20-Poly1305. The entry's name and key id are associated data, so a store
+  cannot move one entry into another's place. HKDF-SHA-256 derives separate keys
+  for sealing and for names.
+- On the device, the entries are in an SQLite database under a key derived from the
+  open vault. The database's other columns are keyed tags.
+- A host can also put entries in a store that the user's other devices read, under
+  a history key that those devices share. The history key opens entries and does
+  nothing else. No other key is ever shared. This version ships the format and the
+  traits, and no store.
+- An imported edit or deletion counts only from the original's authenticated
+  sender. An import never changes the text of a message that the device received
+  itself, and never marks a contact as verified in person.
+- A deletion leaves a sealed marker, so a device that was offline cannot bring the
+  message back.
+
+What an attacker gains: a store sees how many entries there are, their padded
+sizes, when each was written or replaced, and which key id each one has. It learns
+no text, name, chat, or message id. It can withhold entries, and the client cannot
+tell. If it withholds a deletion marker and returns the deleted entry, a new device
+shows that message. Someone with the database file and no key learns the same
+counts, and which entries share a chat and a day. Whoever holds a history key reads
+every entry under it and can add entries, including deletions. A device that was
+removed from the account but still gets the synced keys is one of them.
 
 ---
 

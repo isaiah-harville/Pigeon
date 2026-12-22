@@ -10,6 +10,11 @@ inputs:
     required: false
     default: "false"
 
+  features:
+    description: Cargo features to check on top of the defaults, comma-separated.
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
@@ -27,11 +32,11 @@ runs:
 
     - name: Clippy
       shell: bash
-      run: cargo clippy -p "${{ inputs.package }}" --all-targets --locked -- -D warnings
+      run: cargo clippy -p "${{ inputs.package }}" --features "${{ inputs.features }}" --all-targets --locked -- -D warnings
 
     - name: Test
       shell: bash
-      run: cargo test -p "${{ inputs.package }}" --locked
+      run: cargo test -p "${{ inputs.package }}" --features "${{ inputs.features }}" --locked
 
     - name: Docs
       if: inputs.docs == 'true'

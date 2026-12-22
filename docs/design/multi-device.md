@@ -2,8 +2,9 @@
 
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
-D2 is built: signed lists, persons, and the header. Of D3, each chat is stored
-apart. The rest is not built. The design is for any app that embeds the SDK.
+D2 is built: signed lists, persons, and the header. So is D4: sealed history
+entries. Of D3, each chat is stored apart. The rest is not built. The design is
+for any app that embeds the SDK.
 
 **What works today.** A client checks and keeps lists, and tells the host which
 devices a person has and which ones speak for them. It does not act on a list.
@@ -376,8 +377,20 @@ Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
 Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
 Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
 
-trait HistoryKeys { fn all(&self) -> Vec<HistoryKey>; fn add(&self, key: HistoryKey); }
-trait HistoryStore { fn put(&self, e: SealedEntry); fn remove(&self, name: EntryName); fn changes(&self, since: Cursor) -> Changes; }
+```
+
+D4 added these. [Keep message history](../pigeon-client/history.md) shows how a
+host uses them.
+
+```rust
+Client::use_history(&mut self, option: HistoryOption) -> Result<(), ClientError>
+Client::history(&self) -> Option<&History> // messages, search, contacts
+Client::history_mut(&mut self) -> Option<&mut History> // delete, clear, delete_all
+Client::sync_history(&mut self) -> Result<HistorySync, ClientError>
+Client::rotate_history_key(&mut self) -> Result<HistoryKeyId, ClientError>
+
+trait HistoryKeys { all, add, remove }
+trait HistoryStore { put, remove, changes, put_media, media, remove_media, clear }
 ```
 
 ```swift
@@ -391,15 +404,16 @@ try await client.apply(deviceList: signedBytes)
 let messages = try await client.history(in: conversation, last: 50) // in memory
 ```
 
-`HistoryOption` is `.none`, `.iCloud(container:)`, or `.store(_:)`. The default is
+In Swift, `HistoryOption` will be `.none`, `.iCloud(container:)`, or `.store(_:)`.
+In Rust it is `None`, `Local`, or `Store { keys, store }`. The default is
 `.none`, so no host syncs by accident.
 
 New events: `DeviceAdded`, `DeviceRemoved`, `AllDevicesReplaced`,
 `DeviceRejected`, `DirectoryConflict`, `DeviceNotAdded`, `ThisDeviceRemoved`,
 `HistoryApprovalWanted`, `HistoryImported`, `HistoryStoreFull`, and
 `ConversationRenamed` for the change of key below. With SDK history on, the
-client records each message before it hands the event over, so a host stores
-nothing.
+client records each message before it hands the event over, so a host stores no
+messages. Delivery and read marks still reach it only as events.
 
 ## Hosts without accounts
 
@@ -502,7 +516,7 @@ what such a contact sends until the user adds them.
 | --- | --- |
 | `device_list.pv` (D2, done) | A client accepts only a list the directory signed, never an older one. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. A documented gap: a dishonest directory adds a device. |
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
-| `sealed_history.pv` (new) | The store learns no entry and cannot forge one. A device without the key learns nothing. A documented gap: a removed device that keeps the synced key. |
+| `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3) |
 | `message_changes.pv` | An edit or delete needs a device of the same person |
 | `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
@@ -542,7 +556,7 @@ repository.
 | --- | --- | --- |
 | D2 | `feat(core): signed device lists and persons`. `device_list.pv`, golden lists under `proto/`. The vouching fix landed in #325. | R2 |
 | D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
-| D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. | D2 |
+| D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. Done. | D2 |
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test, a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |
 | D7 | `feat(client): keep group devices in step` | D3, D6 |

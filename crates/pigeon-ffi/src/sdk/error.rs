@@ -133,6 +133,7 @@ impl From<ClientError> for MessagingError {
             | ClientError::NotAllowed(_)
             | ClientError::Group(_)
             | ClientError::Invite(_) => Self::Refused { message },
+            ClientError::History(_) => Self::Storage { message },
             ClientError::Core(_) => Self::Core { message },
         }
     }

@@ -1,0 +1,100 @@
+# Keep message history
+
+By default your app records every message itself. `pigeon-client` can keep the
+history instead, sealed, on this device and in a store that your user's other
+devices share. This guide turns it on. It is in the Rust crate only for now, and
+nobody has audited it yet.
+
+[Old messages on a new device](../design/multi-device-history.md) explains the
+format and what a hostile store can do. The code below is from
+[`crates/pigeon-client/examples/history.rs`](https://github.com/isaiah-harville/Pigeon/blob/main/crates/pigeon-client/examples/history.rs).
+
+## Turn it on
+
+1. Turn on the `history` feature. It links SQLite.
+
+   ```toml
+   pigeon-client = { git = "https://github.com/isaiah-harville/Pigeon", rev = "<commit>", features = ["history"] }
+   ```
+
+2. Call `use_history` each time you open the client, before you read events.
+
+   ```rust
+   --8<-- "crates/pigeon-client/examples/history.rs:open"
+   ```
+
+`HistoryOption::Local` keeps history in the vault directory. The default,
+`HistoryOption::None`, writes nothing.
+
+Keep draining events as [the event contract](events.md) says. A message is in
+history before `next_event` returns it, so you don't store it. You still get
+delivery receipts, read receipts, and typing only as events. History does not
+hold them.
+
+## Show a chat
+
+`history()` reads from the sealed database and returns plaintext in memory. Don't
+write it anywhere. `HistoryMessage` implements no serialization trait, so a
+database call with one does not compile.
+
+```rust
+--8<-- "crates/pigeon-client/examples/history.rs:chats"
+```
+
+- `mine` says whether your user sent the message, from any of their devices.
+- `origin` says whether this device received the message or got it from the store.
+- `HistoryBody::Deleted` means that the sender deleted it for everyone.
+- A blocked member's group messages are in history. Check `is_blocked` when you
+  show one.
+
+`search` returns what it found and a `next` position. Call it again with `next`
+until it is `None`. One call can find nothing and still have more to search.
+
+## Delete
+
+| Your user wants to | Call |
+| --- | --- |
+| Remove a message from their own devices | `history_mut()`, then `delete_for_me` |
+| Clear a chat | `clear` |
+| Delete a message for everyone | `Client::delete_for_everyone`, or `delete_group_message_for_everyone` |
+| Delete all history | `delete_all`, then `sync_history` |
+| Keep a chat out of history | `Client::set_ephemeral`, which tells the contact too |
+
+With history on, the client itself refuses an edit or a delete that the
+[rules](events.md#edits-and-deletes) do not allow.
+
+Declining or blocking someone leaves their messages in history. Call `clear` if
+your app removes the chat.
+
+## Keep photos and files
+
+A relay deletes attachments after 30 days. After you fetch or send one, hand its
+bytes to `keep_attachment`. `open_attachment` gives them back, on any of the user's
+devices. Each copy takes its full size on the device.
+
+## Share it with the user's other devices
+
+Implement two traits and pass them in `HistoryOption::Store`:
+
+- `HistoryStore` files sealed entries under names. It sees no message, chat, or
+  contact.
+- `HistoryKeys` keeps the history keys. **Whoever gets a history key can read the
+  history.** Keep the keys apart from the store, in a place that only the user's own
+  devices can read.
+
+Call `sync_history` after you open the client, when the store changes, and after
+you recorded something. Call it again if `more` is true. If it fails, everything
+waits for the next call.
+
+`waiting_for_keys` means that the store holds entries whose key has not reached
+this device. The client makes no new key while it holds none and entries wait.
+
+When one of the user's devices is removed, call `rotate_history_key`. The removed
+device keeps what it could already read. If your key store still reaches it, it
+also gets the new key.
+
+## Contacts on a new device
+
+`contacts()` lists the people the user's devices knew, with their cards. It adds
+nobody and blocks nobody. Your app decides, and should block again each contact
+marked `blocked`. History never says that someone was verified in person.

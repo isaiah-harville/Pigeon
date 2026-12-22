@@ -95,3 +95,13 @@ device_list	any-directory-adds-only-the-owners-devices	gap	event(JoinedAnyDirect
 device_list	sanity-newer-list-replaces-an-older-one	sanity	not event(Replaced(
 device_list	sanity-device-joins	sanity	not event(Joined(
 device_list	sanity-device-shows-a-payload	sanity	not event(Shown(
+sealed_history	store-learns-no-text	property	not (event(Secret(
+sealed_history	removed-device-reads-nothing-under-the-new-key	property	not (event(SecretAfterRemoval(
+sealed_history	removed-device-still-in-the-keychain-reads-on	gap	not (event(SecretWhileStillSynced(
+sealed_history	entry-opens-only-under-its-own-name	property	event(Opened(
+sealed_history	imported-message-is-one-its-sender-sent	property	event(ImportedMessage(
+sealed_history	old-key-holder-writes-no-message	gap	event(ImportedUnderAnyKey(
+sealed_history	imported-edit-is-the-senders-own	property	event(AppliedEdit(
+sealed_history	sanity-message-imported	sanity	not event(ImportedMessage(
+sealed_history	sanity-edit-applied	sanity	not event(AppliedEdit(
+sealed_history_names	store-cannot-tell-which-message-an-entry-is	property	Observational equivalence

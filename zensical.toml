@@ -39,6 +39,7 @@ nav = [
     { "Swift quickstart" = "pigeon-client/swift.md" },
     { "Python quickstart" = "pigeon-client/python.md" },
     { "Event contract" = "pigeon-client/events.md" },
+    { "Keep message history" = "pigeon-client/history.md" },
     { "Trust levels" = "pigeon-client/trust.md" },
   ] },
   { "pigeon-core" = [

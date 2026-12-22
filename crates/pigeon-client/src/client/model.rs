@@ -4,6 +4,7 @@
 use pigeon_core::{wire_proto as proto, DirectoryError, Error as CoreError, PolicyError};
 
 use crate::card;
+use crate::history::{HistoryError, HistoryStoreError};
 use crate::route::{self, Disposition};
 use crate::vault::VaultError;
 
@@ -29,6 +30,8 @@ pub enum ClientError {
     Exported,
     Group(GroupError),
     Invite(InviteError),
+    /// The history the client keeps could not be read or written.
+    History(HistoryError),
     /// A host named an empty, oversized, or unprintable directory or account.
     InvalidAttestation {
         field: &'static str,
@@ -43,7 +46,9 @@ impl ClientError {
     pub fn needs_keys(&self) -> bool {
         matches!(
             self,
-            Self::Core(CoreError::Identity(_)) | Self::Vault(VaultError::KeysUnavailable)
+            Self::Core(CoreError::Identity(_))
+                | Self::Vault(VaultError::KeysUnavailable)
+                | Self::History(HistoryError::Store(HistoryStoreError::KeysUnavailable))
         )
     }
 
@@ -87,6 +92,7 @@ impl std::fmt::Display for ClientError {
             ),
             Self::Group(error) => write!(f, "{error}"),
             Self::Invite(error) => write!(f, "{error}"),
+            Self::History(error) => write!(f, "{error}"),
             Self::InvalidAttestation { field, max_bytes } => write!(
                 f,
                 "{}",
@@ -104,6 +110,12 @@ impl std::error::Error for ClientError {}
 impl From<VaultError> for ClientError {
     fn from(error: VaultError) -> Self {
         Self::Vault(error)
+    }
+}
+
+impl From<HistoryError> for ClientError {
+    fn from(error: HistoryError) -> Self {
+        Self::History(error)
     }
 }
 

@@ -22,11 +22,18 @@ mod group_move;
 mod group_receipts;
 mod group_relay;
 mod group_sends;
+#[cfg(feature = "history")]
+mod history;
+#[cfg(not(feature = "history"))]
+#[path = "history_off.rs"]
+mod history;
 pub mod import;
 mod interrupted;
 mod invite;
 mod known_relays;
 mod model;
+#[cfg(feature = "history")]
+mod observed;
 mod persons;
 mod push;
 mod quiet;
@@ -84,6 +91,8 @@ pub struct Client {
     receipts_due: BTreeMap<Vec<u8>, Instant>,
     /// Whether a locked key kept receipts from being sent.
     receipts_need_keys: bool,
+    #[cfg(feature = "history")]
+    history: Option<history::Kept>,
 }
 
 impl Client {
@@ -191,6 +200,8 @@ impl Client {
             refused_for_keys: false,
             receipts_due: BTreeMap::new(),
             receipts_need_keys: false,
+            #[cfg(feature = "history")]
+            history: None,
         };
         client.schedule_kept_group_receipts()?;
         Ok(client)

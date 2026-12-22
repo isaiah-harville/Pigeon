@@ -4,7 +4,10 @@ Issue #263, unit D1. This page is part of the
 [multi-device design](multi-device.md), which defines its words and lists the
 systems it follows. The decision is
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
-Nothing here is built yet.
+D4 is built: the entries, the merge, deletion, the copy on this device, and the
+exchange with a store, in `crates/pigeon-client/src/history/`. The three routes
+are not. [Keep message history](../pigeon-client/history.md) is the guide for a
+host.
 
 One entry format and one merge serve all three routes.
 
@@ -19,54 +22,165 @@ messages only.
 
 ## Entries
 
+A *fact* is one thing that happened, such as a message or an edit. A device keeps
+facts in memory only. What it writes anywhere is a sealed entry.
+
 ```rust
 /// The only history type that can be serialized. It has no plaintext field.
-struct SealedEntry { name: [u8; 16], key_id: [u8; 16], bytes: Vec<u8> }
+struct SealedEntry { name: EntryName, key_id: HistoryKeyId, bytes: Vec<u8> }
 
-/// Plaintext, in memory only. It implements neither Serialize nor Codable.
+/// Plaintext, private to the client. It implements no serialization trait.
 enum HistoryFact {
-    Message { .. }, Edit { .. }, Reaction { .. },
-    ReadUpTo { .. },      // one per device and chat
-    Contact { .. },       // name, card, blocked; never above "vouched"
-    MessageDeleted { .. }, // for everyone, or on this person's devices
-    ChatCleared { .. },   // a chat, up to a time
+    Message(..), Edit(..), Reaction(..),
+    Deletion(..),          // by the sender, for everyone
+    Media(..),             // history's own copy of an attachment
+    ReadUpTo { .. },       // one per chat
+    Contact(..),           // one per contact and device; never above "vouched"
+    GroupName { .. },
+    Removed(..),           // messages this person removed, by fact id
+    HistoryDeleted { .. },
 }
 ```
 
-- Sealed with XChaCha20-Poly1305 and a random 24-byte nonce, from the
-  `chacha20poly1305` crate the vault already uses. The associated data is
-  `"pigeon.history-entry.v1" || key_id || name`.
-- Padded to a power of two, at least 256 bytes.
-- `name` is the first 16 bytes of HMAC-SHA-256 over the fact's id. The HMAC key
-  comes from the history key by HKDF. A store sees no message id or chat id.
-- Every fact is written once and never changed. Two devices that write the same
-  message use the same name, so either copy is right.
-- Attachments are sealed again under a fresh key, in the chunk format of
-  [attachments.md](attachments.md). Their bytes differ from the relay's copy, so
-  the two stores cannot be matched. The entry holds the key. A photo therefore
-  outlives the relay's 30 days.
+- **Keys.** HKDF-SHA-256 derives three keys from each history key, for sealing,
+  names, and the database's index.
+- **Sealing.** XChaCha20-Poly1305 with a random 24-byte nonce. The associated data
+  is `"pigeon.history-entry.v1" || key_id || name`. `bytes` starts with a format
+  byte.
+- **Padding.** To a power of two, at least 256 bytes and at most 256 KiB.
+- **Fact id.** The first 16 bytes of SHA-256 over a domain string, the kind of
+  fact, and what names it. A message is named by its group if it has one, the
+  device that sent it, and its message id without regard to letter case. A member
+  who copies another's message id names a different message.
+- **Entry name.** The first 16 bytes of HMAC-SHA-256 over the fact id. A store sees
+  no message id or chat id. Two devices that write one fact under one key use the
+  same name. After a rotation a fact can have one name under each key, so a
+  deletion removes all of them.
+- **Attachments.** History seals its own copy under a fresh key, in the chunk
+  format of [attachments.md](attachments.md), when the host hands it the bytes. The
+  copy shares no bytes with the relay's, so nobody can match the two stores. A
+  photo therefore outlives the relay's 30 days.
 
-**Merge** is a union by fact id. A deletion beats what it names, whatever order
-they arrive in. The SDK checks an edit against the original's sender again when
-it imports one. Imported messages keep a mark that says which device or store
-they came from.
+**A 1:1 chat is named by `PersonId`**, the type that D2 added. Today that is
+always `PersonId::Device`, because each device is a contact of its own. The name
+is not part of a message's fact id, so devices that name a chat differently still
+write one message. When D3 names chats by account, the `Contact` facts already
+say which account each device was vouched for under. D3 changes three places:
+`direct_conversation` in `client/observed.rs`, `may_change` in `history/fact.rs`,
+and `mine` in `history/record.rs`.
 
-**The host's local copy** is the same sealed entries in an SQLite file. Its key
-is the SDK vault key, `ThisDeviceOnly`. The SDK opens entries in memory. The
-prototype opened 50,000 in 0.42 s on an M5 Pro. Search builds its index in
-memory.
+### How facts combine
+
+A device holds the union of the facts it has seen, by fact id. A deletion beats
+what it names, whatever order they arrive in.
+
+Two devices can hold different copies of one fact, because each writes down when
+it got a message. The copy with the earlier time wins, and the bytes break a tie.
+A read mark or a name takes the latest instead. A device writes its copy to the
+store only when that copy beats the one there, so devices stop writing once they
+agree.
+
+- **What this device received itself stands.** An import can move its time
+  earlier. It cannot change its text.
+- **An edit or a deletion is checked twice** against the original's sender: when it
+  is recorded, and again when it is imported. The time limits of ADR 0014 apply
+  when it is recorded.
+- **A change can arrive before its message**, as on a new phone whose history is
+  still on its way. It waits, and applies only to a message from the same sender.
+  Its time limit cannot be checked then.
+- **Imported messages keep a mark** that says whether they came from the store or
+  from a named device.
+
+### The copy on this device
+
+It is an SQLite database, `history.sqlite3`, in the vault directory. Its entries
+have the same format under a key derived from the open vault. That key does not
+sync, and it stays in memory while the vault is open, so recording works on a
+locked device. A history key that a locked device cannot read delays only the
+exchange with the store.
+
+Rows are found by keyed tags, for example of a chat and a day. Someone with the
+file and no key sees how many rows there are, their padded sizes, which ones share
+a chat and a day, and the order they were written in.
+
+Reading opens one day at a time, newest first. Search opens messages newest first
+too, and each call stops after about 20,000, so a long search never holds the
+client for long. Measured on an M5 Pro in a release build, with 1,000,000
+messages over ten years, half of them in one chat:
+
+| What | Time |
+| --- | --- |
+| The latest 50 messages of the chat with 500,000 | 0.3 ms |
+| The list of 101 chats | 5 ms |
+| The 50 newest matches of a common word | 26 ms |
+| One search call that finds nothing | 0.17 s |
+| Finding a word that only the oldest message has, in 50 calls | 8.4 s |
+| Recording one message, flushed to the disk | 3 ms |
+| Taking in all 1,000,000 entries | 84 s |
+| Clearing the chat with 500,000 | 21 s |
+
+The first four and the recording are medians of 21 runs with the file cached and
+other jobs on the machine. The rest ran once. The flush takes nearly all of the
+recording time: 0.07 ms without it. The database is 458 MB. The
+`a_million_messages_over_ten_years` test repeats this. Nothing was measured on a
+phone.
+
+### Recording
+
+The client records a message before it hands over the event
+([ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)).
+A crash before the host's `ack` brings the event back, and recording it again
+changes nothing. For what the user sends, the client first notes the command in
+the database, then runs it in the core, then records the message and drops the
+note, in one transaction. If a crash comes between, the client runs the command
+again at the next start. The core recognizes one that it already ran.
+
+Delivery and read marks on the user's own messages are not history. A host that
+shows them keeps them from the events.
 
 ## Deleting
 
 | Action | What happens |
 | --- | --- |
-| Delete for me, or clear a chat | The entries and their media are removed from every store. A sealed marker stays, so an offline device cannot bring them back. |
-| Deleted for everyone | The same, and the marker shows "This message was deleted". |
-| Ephemeral chat | Nothing is written to history. If timed messages are added later, they are left out too. |
-| Delete the account's history | Every entry, marker, and key goes. |
+| Delete for me, or clear a chat | The entries and their media are removed from every store. A `Removed` entry stays, so an offline device cannot bring them back. |
+| Deleted for everyone | The same, and a `Deletion` entry stays in the message's place. It shows "This message was deleted". |
+| Ephemeral chat | Nothing new is written to history. An earlier message can still be deleted. If timed messages are added later, they are left out too. |
+| Delete all history | The store is emptied and every history key is replaced. Only `Removed` entries and one `HistoryDeleted` entry are left, under the new key. |
+
+**A clear names the messages it removes, not a time.** Someone can write a message
+before the user clears the chat and have it arrive after, because their phone had
+no signal. A clear up to a time would drop that message unseen. The cost is 16
+bytes for each message removed.
+
+**Deleting everything leaves entries behind.** The first version of this design
+removed those too. A device that was offline would then have uploaded its copy
+again. On that device, `HistoryDeleted` removes what it had recorded by then, by
+its own clock.
 
 Deleting asks CloudKit to delete a record. This design did not check how long
-Apple's own copies last. They hold only sealed bytes.
+Apple's own copies last. They hold only sealed bytes. On the device, SQLite
+overwrites deleted rows and the log is emptied. Flash storage may still keep old
+copies of a block.
+
+## What a hostile store can do
+
+The store can be iCloud, a host's server, or anyone who can write to either.
+
+| The store | Result |
+| --- | --- |
+| Reads, changes, or invents entries | Nothing opens. The sync counts it as refused. |
+| Files an entry under another name or key id | It does not open. |
+| Repeats or reorders entries | Nothing changes. |
+| Says that an entry was removed | Nothing. Only a sealed entry deletes from a device. |
+| Returns a deleted message to a device that saw the deletion | It stays deleted. |
+| Withholds an entry | The message is missing on a new device. **The SDK cannot detect it.** |
+| Withholds a deletion and returns the deleted message | **A new device shows the message.** A device that saw the deletion does not. |
+| Returns an old read mark, name, or contact | **A new device shows the old one.** |
+
+Whoever holds a history key can also write entries under it. A removed device that
+still reaches the store can add false messages, and can delete, on the person's
+other devices. It cannot change the text of a message that a device received
+itself.
 
 ## Sealed iCloud history
 
@@ -83,7 +197,9 @@ Checked against Apple's documents. None contradicts this route.
 | Do iPhone and iPad apps on a Mac share the item? | They use the [data protection keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains), which iCloud Keychain syncs. Not yet tried on hardware. |
 
 **The key.** Each history key is 32 random bytes with a random id and a creation
-time. It is one generic-password item, synchronizable, `WhenUnlocked`. Entries
+time. A key's time is always later than the newest one known, so a slow clock
+cannot make a new key lose. It is one generic-password item, synchronizable,
+`WhenUnlocked`. Entries
 that arrive while the device is locked wait in the local store and are uploaded
 after unlock. Items are added, never changed, so two devices that each make a
 key at the same time end up with both. Everyone writes with the newest, and the
@@ -109,7 +225,7 @@ attachment type.
 | Case | Result |
 | --- | --- |
 | iCloud Keychain off, or a different Apple Account | New messages only |
-| Entries exist but their key has not arrived | The device writes locally, makes no new key, and reports `waitingForKey` |
+| Entries exist but their key has not arrived | The device writes locally, makes no new key, and reports `waiting_for_keys`. When the key arrives, it reads the store again from the start. |
 | The user switches Apple Accounts | Upload stops. The app must ask before it uploads old entries to the new account. |
 | The user resets iCloud Keychain | Devices make a new key and upload their local copies again |
 | iCloud is full | Entries stay local, and the SDK emits `HistoryStoreFull` |

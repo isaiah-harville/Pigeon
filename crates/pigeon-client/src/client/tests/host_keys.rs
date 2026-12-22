@@ -72,7 +72,7 @@ fn try_open(dir: &Path, keys: HostKeys) -> Result<Client, ClientError> {
 }
 
 /// Ada, whose keys her device holds, and Bob with a passphrase vault.
-fn paired_with_host(
+pub(super) fn paired_with_host(
     a_dir: &Path,
     b_dir: &Path,
     keys: &Arc<DeviceKeys>,

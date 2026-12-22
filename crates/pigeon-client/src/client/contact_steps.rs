@@ -210,7 +210,7 @@ fn member_of(member_id: &str) -> Result<MemberId, ClientError> {
 
 /// Whether storage or an unreadable key stopped the change, so trying it again
 /// can finish it.
-fn stopped_here(error: &ClientError) -> bool {
+pub(super) fn stopped_here(error: &ClientError) -> bool {
     error.needs_keys()
         || matches!(
             error,

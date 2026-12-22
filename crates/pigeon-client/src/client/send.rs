@@ -81,7 +81,7 @@ impl Client {
         };
         let introduced = current.relationship == Relationship::OutgoingRequest
             && self.introduction_sent(current)?;
-        let sent = self.execute_proto(
+        let sent = self.execute_recorded(
             command_id,
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),

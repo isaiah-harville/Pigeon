@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, or device list code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, or sealed history code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -88,6 +88,9 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-core/src/client/transaction/group_invite/ \
   crates/pigeon-core/src/directory/ \
   crates/pigeon-core/src/client/transaction/persons.rs \
+  crates/pigeon-client/src/history/ \
+  crates/pigeon-client/src/client/history.rs \
+  crates/pigeon-client/src/client/observed.rs \
   formal/ scripts/verify-protocols.sh
 ```
 
@@ -110,7 +113,9 @@ something other than the authenticated sender; and a new caller of
 `RecoveryProposal`, or a relay path that inserts a group (`register_at`) or
 skips the admission challenge; and a new way to get a `HeldList` other than
 `PinnedDirectory::verify`, a new writer of `claimed_account` or `own_account`,
-or code that acts for a person without `speaks_through`. If nothing
+or code that acts for a person without `speaks_through`; and a new caller of
+`EntryKeys::encrypt` or `Merge::apply`, a new way to import history, or a check of
+who changed a message that does not ask `may_change`. If nothing
 covered changed, run the check once (step 2) and stop.
 
 ## Coverage record
@@ -154,6 +159,8 @@ covered changed, run the check once (step 2) and stop.
 | `list-never-gives-way-to-an-older-one` | `device_list.pv` `Client` | `crates/pigeon-core/src/directory/person.rs`: `ListedPerson::replace` |
 | `device-joins-only-an-account-it-named`, `device-joins-only-an-account-that-lists-it` | `device_list.pv` `Device` and `Client` | `directory/person.rs`: `Person::speaks_through`; `client/transaction/persons.rs`: `claimed`, `person_header`, `receive_person_header`, `stage_set_own_account` |
 | `device-shows-only-payloads-for-its-account` | `device_list.pv` `DeviceReads` | `client/transaction/persons.rs`: `receive_person_header` |
+| `store-learns-no-text`, `removed-device-reads-nothing-under-the-new-key`, `entry-opens-only-under-its-own-name`, `imported-message-is-one-its-sender-sent`, `imported-edit-is-the-senders-own` | `sealed_history.pv` | `crates/pigeon-client/src/history/key.rs`: `EntryKeys::derive`, `encrypt`, `decrypt`; `history/seal.rs`: `seal`, `open`, `associated_data`; `history/fact.rs`: `may_change`; `history/sync.rs`: `import_one`; `history/merge.rs`: `apply_new`; `crates/pigeon-client/src/client/history.rs`: `observe`, `record`; `client/observed.rs`: `observed`, `direct` |
+| `store-cannot-tell-which-message-an-entry-is` | `sealed_history_names.pv` | `history/key.rs`: `mac`; `history/seal.rs`: `EntryKeys::name`; `history/fact.rs`: `MessageRef::fact_id`, `HistoryFact::id` |
 
 ## 2. Run the check
 

@@ -1,0 +1,221 @@
+(* Message history sealed for a store that is not trusted (ADR 0018,
+   docs/design/multi-device-history.md).
+
+   A person's devices write each message and edit as a sealed entry, and take
+   in entries that others of their devices wrote. The attacker is the store and
+   the network: it reads, drops, repeats, and renames every entry, and makes
+   its own. It is also any number of senders with keys of its own.
+
+   Code:
+   - crates/pigeon-client/src/history/key.rs `EntryKeys::derive`, `mac`,
+     `encrypt`, `decrypt`.
+   - crates/pigeon-client/src/history/seal.rs `EntryKeys::name`, `seal`,
+     `open`, `associated_data`.
+   - crates/pigeon-client/src/history/fact.rs `MessageRef::fact_id`,
+     `HistoryFact::id`, `may_change`.
+   - crates/pigeon-client/src/history/sync.rs `import_one`.
+   - crates/pigeon-client/src/history/merge.rs `Merge::apply_new`.
+   - crates/pigeon-client/src/client/history.rs `observe`, `record`.
+
+   There are three kinds of person. One never removed a device. One removed a
+   device, so the attacker has the old history key, and wrote on under a new
+   one. The third did the same, but the removed device is still signed in to
+   iCloud Keychain, which gives it the new key too.
+
+   A text reaches a device in an MLS chat, which first_contact.pv proves
+   names its sender. *)
+
+free net: channel.
+
+type key.
+type person.
+
+(* HKDF-SHA-256 with one info string for each use. *)
+fun seal_key(key): key.
+fun name_key(key): key.
+fun hmac(key, bitstring): bitstring.
+
+fun xchacha(key, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, a: bitstring, m: bitstring;
+  xchacha_open(k, a, (n, xchacha(k, n, a, m))) = m.
+
+(* SHA-256 under pigeon.history-fact.v1, with a kind and each part's length. *)
+fun message_fact_id(bitstring, bitstring): bitstring.
+fun edit_fact_id(bitstring, bitstring, bitstring): bitstring.
+
+(* A message: sender, id, text. An edit: the original's sender and id, who
+   made the edit, the edit's id, the new text. *)
+fun message(bitstring, bitstring, bitstring): bitstring [data].
+fun edit(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring [data].
+
+const entry_domain: bitstring.
+letfun entry_key(k: key, key_id: bitstring) = seal_key(k).
+letfun entry_name(k: key, fact_id: bitstring) = hmac(name_key(k), fact_id).
+letfun associated_data(key_id: bitstring, name: bitstring) = (entry_domain, key_id, name).
+
+(* MLS deliveries to a person's devices: whose devices, sender, payload. *)
+table delivered(person, bitstring, bitstring).
+fun sent_text(bitstring, bitstring): bitstring [data].
+fun sent_edit(bitstring, bitstring, bitstring): bitstring [data].
+(* The keys a person's devices hold, and the newest, which they write with:
+   person, key id, key. *)
+table held_key(person, bitstring, key).
+table newest_key(person, bitstring, key).
+(* The messages a person's devices took from the store, by key id. *)
+table history(person, bitstring, bitstring, bitstring).
+
+event HonestSender(bitstring).
+event Sent(person, bitstring, bitstring, bitstring).
+event Edited(person, bitstring, bitstring, bitstring).
+event Wrote(bitstring, bitstring, bitstring).
+event Opened(bitstring, bitstring, bitstring).
+event ImportedMessage(person, bitstring, bitstring, bitstring, bitstring).
+event ImportedUnderAnyKey(person, bitstring, bitstring, bitstring, bitstring).
+event AppliedEdit(person, bitstring, bitstring, bitstring, bitstring).
+event ClosedKey(bitstring).
+event OldKey(bitstring).
+event Secret(bitstring).
+event SecretAfterRemoval(bitstring).
+event SecretWhileStillSynced(bitstring).
+
+(* Someone who chats with p and edits their message. *)
+let Sender(p: person, sender: bitstring) =
+  new id: bitstring;
+  new text: bitstring;
+  new edit_id: bitstring;
+  new new_text: bitstring;
+  event Sent(p, sender, id, text);
+  insert delivered(p, sender, sent_text(id, text));
+  event Edited(p, sender, id, new_text);
+  insert delivered(p, sender, sent_edit(id, edit_id, new_text));
+  out(net, (id, edit_id)).
+
+(* One of p's devices records what it receives and puts it in the store. *)
+let Write(k: key, key_id: bitstring, fact_id: bitstring, fact: bitstring) =
+  new nonce: bitstring;
+  let name = entry_name(k, fact_id) in
+  event Wrote(key_id, name, fact);
+  out(net, (key_id, name, (nonce, xchacha(entry_key(k, key_id), nonce, associated_data(key_id, name), fact)))).
+
+let Record(p: person) =
+  ! get delivered(=p, from, payload) in
+    get newest_key(=p, key_id, k) in
+    let sent_text(id, text) = payload in (
+      Write(k, key_id, message_fact_id(from, id), message(from, id, text))
+    ) else let sent_edit(target, edit_id, text) = payload in (
+      (* The recording device checks who sent the original as well. The model
+         lets it take any sender's name, to show the import check is enough. *)
+      in(net, original_sender: bitstring);
+      Write(k, key_id,
+        edit_fact_id(message_fact_id(original_sender, target), from, edit_id),
+        edit(original_sender, target, from, edit_id, text))
+    ).
+
+(* Another of p's devices takes in whatever the store gives it. *)
+let Import(p: person) =
+  ! in(net, (key_id: bitstring, name: bitstring, sealed: bitstring));
+    get held_key(=p, =key_id, k) in
+    let fact = xchacha_open(entry_key(k, key_id), associated_data(key_id, name), sealed) in
+    event Opened(key_id, name, fact);
+    let message(sender, id, text) = fact in (
+      if entry_name(k, message_fact_id(sender, id)) = name then
+      event ImportedMessage(p, key_id, sender, id, text);
+      event ImportedUnderAnyKey(p, key_id, sender, id, text);
+      insert history(p, sender, id, text)
+    ) else let edit(sender, id, from, edit_id, new_text) = fact in (
+      if entry_name(k, edit_fact_id(message_fact_id(sender, id), from, edit_id)) = name then
+      if from = sender then
+      get history(=p, =sender, =id, old_text) in
+      event AppliedEdit(p, key_id, sender, id, new_text)
+    ).
+
+(* The key p's devices write with. Only they have it. *)
+let WriteWith(p: person, k: key) =
+  new key_id: bitstring;
+  event ClosedKey(key_id);
+  insert held_key(p, key_id, k);
+  insert newest_key(p, key_id, k);
+  out(net, key_id).
+
+(* A text whose secrecy is asked about comes from an honest sender. *)
+let Deliver(p: person, sender: bitstring, text: bitstring) =
+  new id: bitstring;
+  event Sent(p, sender, id, text);
+  insert delivered(p, sender, sent_text(id, text));
+  out(net, id).
+
+(* A store never learns a text it holds. *)
+query text: bitstring; event(Secret(text)) && attacker(text).
+
+(* A device that was removed, and has the old key only, never learns a text
+   written after. *)
+query text: bitstring; event(SecretAfterRemoval(text)) && attacker(text).
+
+(* The gap: iCloud Keychain gives the new key to a device that is still signed
+   in, and it reads what was written after it was removed. *)
+query text: bitstring; event(SecretWhileStillSynced(text)) && attacker(text).
+
+(* An entry opens only under the name it was written with, by one of the
+   person's own devices. *)
+query key_id: bitstring, name: bitstring, fact: bitstring;
+  event(Opened(key_id, name, fact)) && event(ClosedKey(key_id)) ==>
+    event(Wrote(key_id, name, fact)).
+
+(* A message in history is one its sender sent to this person. *)
+query p: person, key_id: bitstring, sender: bitstring, id: bitstring, text: bitstring;
+  event(ImportedMessage(p, key_id, sender, id, text)) && event(ClosedKey(key_id)) && event(HonestSender(sender)) ==>
+    event(Sent(p, sender, id, text)).
+
+(* The gap: whoever has a key can write under it, so a removed device that
+   reaches the store can add messages under the old key, which the person's
+   devices still hold. *)
+query p: person, key_id: bitstring, sender: bitstring, id: bitstring, text: bitstring;
+  event(ImportedUnderAnyKey(p, key_id, sender, id, text)) && event(OldKey(key_id)) && event(HonestSender(sender)) ==>
+    event(Sent(p, sender, id, text)).
+
+(* An imported edit changes a message only when the message's own sender made
+   that edit. *)
+query p: person, key_id: bitstring, sender: bitstring, id: bitstring, new_text: bitstring;
+  event(AppliedEdit(p, key_id, sender, id, new_text)) && event(ClosedKey(key_id)) && event(HonestSender(sender)) ==>
+    event(Edited(p, sender, id, new_text)).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query p: person, key_id: bitstring, sender: bitstring, id: bitstring, text: bitstring;
+  event(ImportedMessage(p, key_id, sender, id, text)).
+query p: person, key_id: bitstring, sender: bitstring, id: bitstring, new_text: bitstring;
+  event(AppliedEdit(p, key_id, sender, id, new_text)).
+
+process
+  (* A person who never removed a device. *)
+  (! new p: person; new k: key; new sender: bitstring;
+     event HonestSender(sender);
+     out(net, sender);
+     (WriteWith(p, k) | Record(p) | Import(p) | (! Sender(p, sender))
+    | (! new text: bitstring; event Secret(text); Deliver(p, sender, text))
+      (* The attacker chats with p under names of its own. *)
+    | (! in(net, (id: bitstring, text: bitstring));
+         new mallory: bitstring;
+         out(net, mallory);
+         insert delivered(p, mallory, sent_text(id, text)))
+    | (! in(net, (id: bitstring, edit_id: bitstring, text: bitstring));
+         new mallory: bitstring;
+         out(net, mallory);
+         insert delivered(p, mallory, sent_edit(id, edit_id, text)))))
+  (* A person who removed a device: it has the old key and not the new one. *)
+| (! new p: person; new old: key; new k: key; new sender: bitstring;
+     new old_id: bitstring;
+     event HonestSender(sender);
+     event OldKey(old_id);
+     insert held_key(p, old_id, old);
+     out(net, (old_id, old, sender));
+     let writes_with = k in
+     (WriteWith(p, writes_with) | Record(p) | Import(p) | (! Sender(p, sender))
+    | (! new text: bitstring; event SecretAfterRemoval(text); Deliver(p, sender, text))))
+  (* The same, with the removed device still in the person's iCloud Keychain. *)
+| (! new p: person; new k: key; new sender: bitstring;
+     new key_id: bitstring;
+     insert held_key(p, key_id, k);
+     insert newest_key(p, key_id, k);
+     out(net, (key_id, k, sender));
+     (Record(p) | Import(p)
+    | (! new text: bitstring; event SecretWhileStillSynced(text); Deliver(p, sender, text))))
