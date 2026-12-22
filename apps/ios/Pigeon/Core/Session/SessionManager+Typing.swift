@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 /// Typing indicators: always on, never stored, never a notification. They go
 /// only to an accepted contact or a group with no blocked member, and only
@@ -51,7 +51,6 @@ extension SessionManager {
     case .direct(let id):
       guard let contact = contacts.first(where: { $0.id == id }) else { return false }
       return contact.requestState == .none && !isBlocked(memberID: id)
-        && canUseCorePairwise(with: contact)
     case .group(let id):
       guard let group = groups.first(where: { $0.groupID == id }),
         group.isActive(for: myID)
@@ -74,13 +73,9 @@ extension SessionManager {
   private func sendTyping(_ typing: Bool, in conversation: ConversationID) {
     switch conversation {
     case .direct(let id):
-      guard let contact = contacts.first(where: { $0.id == id }) else { return }
-      _ = try? sendDirectCoreApplication(.typing(isTyping: typing), id: UUID(), to: contact)
+      command { try $0.setTyping(memberId: id.hexEncoded, typing: typing) }
     case .group(let id):
-      _ = try? executeCore(
-        PigeonCoreCommand(
-          id: "send-group-typing:\(UUID().uuidString.lowercased())",
-          body: .sendGroupTyping(groupID: id, typing: typing)))
+      command { try $0.setGroupTyping(groupId: id.hexEncoded, typing: typing) }
     }
   }
 

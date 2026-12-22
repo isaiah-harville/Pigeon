@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 extension SessionManager {
 
@@ -16,11 +16,12 @@ extension SessionManager {
 
   private func sendReaction(_ emoji: String?, messageID: UUID, to contact: Contact) {
     guard let current = contacts.first(where: { $0.id == contact.id }),
-      current.requestState == .none,
-      canUseCorePairwise(with: current)
+      current.requestState == .none
     else { return }
-    _ = try? sendDirectCoreApplication(
-      .reaction(messageID: messageID.uuidString, emoji: emoji), id: UUID(), to: current)
+    command { engine in
+      _ = try engine.sendReaction(
+        memberId: current.id.hexEncoded, messageId: messageID.uuidString, reaction: emoji)
+    }
   }
 
   private func setReaction(

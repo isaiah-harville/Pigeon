@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 struct GroupInviteSettingsSection: View {
@@ -59,37 +58,25 @@ struct GroupInviteSettingsSection: View {
   }
 
   private var pendingInviteRequests: some View {
-    ForEach(groupInvites, id: \.ticket) { invite in
-      if let link = GroupInviteLink(ticket: invite.ticket) {
-        ForEach(invite.requests.filter { $0.progress == .pending }, id: \.requestID) { request in
-          VStack(alignment: .leading, spacing: 8) {
-            requesterSummary(request.requesterIdentity)
-            HStack {
-              Button("Approve") {
-                decideInvite(
-                  address: link.metadata.inboxAddress,
-                  requestID: request.requestID, approve: true)
-              }
-              Button("Reject", role: .destructive) {
-                decideInvite(
-                  address: link.metadata.inboxAddress,
-                  requestID: request.requestID, approve: false)
-              }
-            }
+    ForEach(groupInvites, id: \.link) { invite in
+      ForEach(invite.requests.filter { $0.progress == .pending }, id: \.requestId) { request in
+        VStack(alignment: .leading, spacing: 8) {
+          requesterSummary(request.memberId)
+          HStack {
+            Button("Approve") { decide(request, of: invite, approve: true) }
+            Button("Reject", role: .destructive) { decide(request, of: invite, approve: false) }
           }
         }
       }
     }
   }
 
-  private var groupInvites: [PigeonGroupInviteState] {
-    session.groupInvites.filter { invite in
-      GroupInviteLink(ticket: invite.ticket)?.metadata.groupId == groupID
-    }
+  private var groupInvites: [Invite] {
+    session.groupInvites.filter { $0.groupId == groupID.hexEncoded }
   }
 
   private var activeInvite: GroupInviteLink? {
-    groupInvites.compactMap { GroupInviteLink(ticket: $0.ticket) }.first
+    groupInvites.compactMap { GroupInviteLink(scanned: $0.link) }.first
   }
 
   private func createInvite() {
@@ -104,18 +91,17 @@ struct GroupInviteSettingsSection: View {
     }
   }
 
-  private func decideInvite(address: Data, requestID: Data, approve: Bool) {
+  private func decide(_ request: JoinRequest, of invite: Invite, approve: Bool) {
     do {
-      try session.decideGroupInviteRequest(
-        inboxAddress: address, requestID: requestID, approve: approve)
+      try session.decideGroupInviteRequest(request, of: invite, approve: approve)
     } catch {
       errorMessage = "Could not save the decision. Check storage and try again."
     }
   }
 
   @ViewBuilder
-  private func requesterSummary(_ identity: Data) -> some View {
-    let requester = session.joinRequester(identity)
+  private func requesterSummary(_ memberID: String) -> some View {
+    let requester = session.joinRequester(memberID)
     if let contact = requester.contact {
       HStack(spacing: 5) {
         Text(contact.displayName)

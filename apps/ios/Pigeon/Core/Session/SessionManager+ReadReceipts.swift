@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 /// Read receipts, on by default and reciprocal per chat: with them off this
 /// device neither sends them nor shows the ones it receives.
@@ -62,8 +62,7 @@ extension SessionManager {
     groupReadReceipts[groupID, default: ReadReceiptBatch()].add(messages)
   }
 
-  /// Sends from a task, never inside the core transaction that recorded the
-  /// messages being read.
+  /// Sends from a task, never while the messages being read are recorded.
   private func scheduleReadReceiptFlush(_ conversation: ConversationID) {
     guard readReceiptFlushes[conversation] == nil, let dueAt = readReceiptDueAt(conversation)
     else { return }
@@ -94,27 +93,19 @@ extension SessionManager {
         !messageIDs.isEmpty, let contact = contacts.first(where: { $0.id == id }),
         contact.requestState == .none
       else { break }
-      _ = try? sendDirectCoreApplication(
-        .readReceipt(messageIDs: messageIDs), id: UUID(), to: contact)
+      command { try $0.markRead(memberId: contact.id.hexEncoded, messageIds: messageIDs) }
     case .group(let id):
       guard let messages = groupReadReceipts[id]?.take(at: now, limit: limit),
         !messages.isEmpty, let group = groups.first(where: { $0.groupID == id }),
         group.isActive(for: myID)
       else { break }
-      // Someone who left the group no longer reads receipts, and the core does
-      // not take one for them.
-      let rootKeys = memberRootKeys(in: id)
-      let readable = messages.compactMap { message in
-        rootKeys[message.sender].map { rootKey in
-          PigeonGroupReadMessage(originalSenderIdentity: rootKey, messageID: message.messageID)
-        }
+      // Someone who left the group no longer reads receipts, and the engine
+      // does not take one for them.
+      let readable = messages.filter { group.members.contains($0.sender) }.map { message in
+        GroupReadMessage(sender: message.sender.hexEncoded, messageId: message.messageID)
       }
       guard !readable.isEmpty else { break }
-      _ = try? executeCore(
-        PigeonCoreCommand(
-          id: "send-group-read:\(UUID().uuidString.lowercased())",
-          body: .sendGroupReadReceipts(
-            PigeonSendGroupReadReceipts(groupID: id, messages: readable))))
+      command { try $0.markGroupRead(groupId: id.hexEncoded, messages: readable) }
     }
     scheduleReadReceiptFlush(conversation)
   }

@@ -1,26 +1,23 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 extension SessionManager {
   /// Sets this user's reaction to a group message, or removes it when it is
-  /// already `emoji`. The core echoes the reaction as the same event other
-  /// members receive, so the entry updates through the group event reducer.
-  @discardableResult
+  /// already `emoji`.
   func toggleGroupReaction(
     _ emoji: String, to entry: GroupChatEntry, in groupID: Data
-  ) throws -> PigeonCoreOutput {
+  ) throws {
     guard let group = groups.first(where: { $0.groupID == groupID }),
       group.isActive(for: myID)
     else { throw GroupMessagingError.inactiveGroup }
-    let current = groupConversations[groupID]?.messages.first { $0.id == entry.id }?
-      .reactions[myID]
-    return try executeCore(
-      PigeonCoreCommand(
-        id: "send-group-reaction:\(UUID().uuidString.lowercased())",
-        body: .sendGroupReaction(
-          PigeonSendGroupReaction(
-            groupID: groupID, targetMessageID: entry.id,
-            reaction: current == emoji ? nil : emoji,
-            senderTimestampMilliseconds: Int64(Date().timeIntervalSince1970 * 1_000)))))
+    guard
+      let index = groupConversations[groupID]?.messages.firstIndex(where: { $0.id == entry.id })
+    else { return }
+    let current = groupConversations[groupID]?.messages[index].reactions[myID]
+    let reaction = current == emoji ? nil : emoji
+    try requireEngine().sendGroupReaction(
+      groupId: groupID.hexEncoded, messageId: entry.id, reaction: reaction)
+    groupConversations[groupID]?.messages[index].reactions[myID] = reaction
+    guard persist() else { throw HistoryError.saveFailed }
   }
 }

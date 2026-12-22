@@ -84,9 +84,13 @@ nonisolated struct MessageAttachment: Identifiable, Equatable, Codable, Sendable
   /// chunk never share stored media. The pointer holds every locator and the
   /// key.
   static func id(of pointer: PigeonAttachmentPointer) -> String {
+    id(ofPointer: pointer.encoded)
+  }
+
+  static func id(ofPointer encoded: Data) -> String {
     var hash = SHA256()
     hash.update(data: Data(mediaIDDomain.utf8))
-    hash.update(data: pointer.encoded)
+    hash.update(data: encoded)
     return Data(hash.finalize()).hexEncoded
   }
 

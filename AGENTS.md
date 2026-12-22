@@ -63,11 +63,9 @@ deleted; do not reintroduce it.
   bindings + protobuf, and assembles
   `sdks/swift/PigeonClientSDKBindings.xcframework`, the one XCFramework that the
   app and other SDK hosts link. The feature adds bindings for `pigeon-client`
-  (`src/sdk/`). The app does not call those yet
-  ([the app on the SDK](docs/design/app-on-sdk.md)): it runs the core through
-  `FfiClient`, routes every group relay item, Welcome fetch, and invite
-  envelope, and decides which refused 1:1 frames to delete from the relay, with
-  `pigeon_client::route`. The XCFramework and generated bindings are build artifacts
+  (`src/sdk/`), which run the app's messaging. The app uses `FfiClient` only to hand over the
+  state of versions before 2.6.0
+  ([the app on the SDK](docs/design/app-on-sdk.md)). The XCFramework and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
 - `apps/ios/PigeonFFI/` is the app's thin Swift facade (module `PigeonFFI`:
   `PigeonCoreClient`, contact-card codec, protobuf) over the bindings in
@@ -127,7 +125,7 @@ deleted; do not reintroduce it.
   `#[ignore]`d; `scripts/e2e.sh` runs them.
 - `apps/ios/PigeonNotificationService/` is the notification service extension that
   spools relay ciphertext while the phone is locked; `apps/ios/Shared/` holds the
-  code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
+  code compiled into both it and the app (`SharedDelivery`, `SharedMailboxConfig`).
 - `apps/ios/PigeonShareExtension/` is the share extension: it saves one shared
   web link or text to `SharedLinkInbox` (`apps/ios/Shared/`) for the app's
   "Send to" sheet, and touches no keys, core state, or network.
@@ -141,21 +139,26 @@ App `Core/`:
   classical-identity upgrade (`IdentityUpgradeFlow`), the device move over
   ML-KEM-768 (`IdentityMove*`), and `SafetyNumber` (from member ids).
 - `Core/Session/` — `SessionManager` (`@MainActor @Observable`) is the central
-  coordinator: projects transactional core state, manages contacts and
-  conversations, and bridges opaque ciphertext to transports. It is split
+  coordinator: it sends the user's commands to the engine, records the engine's
+  events in the app's history, and shows contacts, groups, and conversations. It is split
   across `SessionManager.swift` and its `SessionManager+*.swift` extensions
-  (messaging, delivery, contacts, message requests, groups and the group relay,
-  relay moves, the mailbox spool, reactions, and `+UI.swift` UI passthroughs).
-  `LockedInbox` buffers what arrives on a cold locked launch.
+  (unlocking, engine events, messaging, contacts, message requests, groups,
+  relays, background delivery, reactions, and `+UI.swift` UI passthroughs).
   History records `DirectChatEvent` and `GroupChatEvent` (`ChatEvent.swift`), which
-  the app owns, and names every person by member id. Only `ChatEvent+Core.swift`
-  reads the core's own events.
+  the app owns, and names every person by member id. An event is saved before the
+  engine gets its `ack`, and an event id seen before changes nothing.
+- `Core/Engine/` — the one place that opens `MessagingClient` (`EngineLauncher`,
+  `EngineVault`), maps its events (`EngineEvent`), turns its connections on and
+  off (`EngineConnections`), and drains mail in the background
+  (`EngineBackground`). `EngineHandover` and `AppState+Import` move the state of
+  versions before 2.6.0 onto the SDK, once, at the first unlock. An app that ran
+  before the import cannot open the state after it.
 - `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).
-- `Core/Transport/` — `RelayTransport` (reads this device's mailboxes),
-  `PairwiseRelayTransport` (sends 1:1 items), the group and invite relay
-  transports, and `RelaySettings`.
+- `Core/Transport/` — `RelaySettings`, `RelayPinger`, and `RelayStatus` (why a
+  relay fails and what the user can do). The SDK owns the connections. The
+  transports left here are unused.
 - `Core/Storage/` — `Vault` and `EncryptedStore` (encrypted local persistence).
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
@@ -284,9 +287,9 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
     the live state (key reuse after relaunch). Confidentiality still comes
     from sealing the blob under the presence-gated DEK, not from the file class.
   - *Cold background relaunch while locked.* The DEK is unreachable, so the app
-    cannot decrypt or persist: buffer in memory (`LockedInbox`), fire a
-    content-free notification, and deliberately **do not ack** the relay copy so
-    it is redelivered after unlock. Never widen DEK accessibility to "fix" this.
+    cannot decrypt or open the engine: the SDK spools the ciphertext
+    (`drainWhileLocked`), fsynced before the relay gets its ack, and the app fires
+    one content-free notification. Never widen DEK accessibility to "fix" this.
   - *Push while the app is not running.* The notification service extension
     spools ciphertext (fsynced) and only then acks the relay; the app drains the
     spool after unlock (`drainMailboxSpool`). The extension must never decrypt,
@@ -402,14 +405,15 @@ relay image or the SDK package is published, and on pull requests that change
 mailbox, or relay TLS.
 
 `scripts/live-relay-test.sh` runs `PigeonTests/LiveRelayTests`: app sessions with
-their real relay transports against a local `pigeon-relay` behind TLS, on a
+their real engines against a local `pigeon-relay` behind TLS, on a
 throwaway simulator that trusts a throwaway CA. It is opt-in (the test skips
 unless `PIGEON_LIVE_RELAY_URL` is set) and needs `uv`. Run it after changing
 how the app talks to relays.
 
-`scripts/app-import-fixture.sh` rewrites the app state that `pigeon-client`'s
-import tests read, from two real app sessions on a throwaway simulator. Run it
-when what the app stores changes shape. Its keys come from fixed test seeds.
+`EngineUpgradeTests` updates from the state released apps left on disk
+(`apps/ios/PigeonTests/Fixtures/`). `scripts/write-released-state.sh` rebuilds a
+fixture from a git ref: it builds that release and runs a chat between made-up
+people on it.
 
 `scripts/system-trust-test.sh` (macOS) shows that the SDK uses a relay whose root
 certificate the user installed, on a throwaway simulator that trusts a throwaway

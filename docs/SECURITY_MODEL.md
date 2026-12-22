@@ -116,11 +116,11 @@ encryption. Relays learn routing metadata but never plaintext.
   extraction of the root seed from a phone that is powered on and was unlocked
   once. The ADR lists what that seed gives an attacker and what it doesn't.
   - A locked phone never decrypts a message.
-  - A cold background launch holds inbound envelopes in memory and leaves them
-    on the relay, unacknowledged.
+  - A cold background launch can't open the vault. It moves envelopes into the
+    spool described next, as the extension does.
   - On each content-free push, the notification service extension reads the
     same root seed from a shared `ThisDeviceOnly` Keychain access group. It
-    signs the relay's challenge with CryptoKit `MLDSA65` and moves envelopes
+    signs the relay's challenge with ML-DSA-65 and moves envelopes
     into an app-group spool (`completeUntilFirstUserAuthentication`). It
     fsyncs each envelope before it acknowledges it to the relay.
   - Spooled entries are the relay's opaque ciphertext. The only new data they
@@ -319,8 +319,8 @@ content:
   Only the official relay's push gateway signs them.
 - **TLS to relays** uses the hybrid `X25519MLKEM768` group, because client TLS
   stacks offer no ML-KEM-only group. The terminal client offers only that
-  group, and so does the SDK. The app uses the system TLS stack. Message
-  confidentiality never depends on TLS. §6.1 says who checks a relay's
+  group, and so does the SDK, which the app uses for every relay connection.
+  Message confidentiality never depends on TLS. §6.1 says who checks a relay's
   certificate.
 
 `deny.toml` refuses a direct dependency on a classical asymmetric crate.
@@ -940,9 +940,9 @@ Pigeon keeps the trust cost low:
   and a sender deposits only on that recipient's relays. Relays are independent
   and chosen by each user, like email or Nostr relays. There is no central
   party and no server-to-server protocol.
-- **The system checks a relay's certificate for the app and the Swift SDK.** The app
-  uses `URLSession`. `PigeonClientSDK` gives the certificate to `SecTrust`
-  through `rustls-platform-verifier`, so both trust the roots that the device
+- **The system checks a relay's certificate for the app and the Swift SDK.**
+  Both connect through the SDK, whose `rustls` stack hands the certificate to
+  `SecTrust` through `rustls-platform-verifier`. They trust the roots the device
   trusts, including one that the user or an MDM profile installed. Whoever holds
   the key of such a root can stand between the device and its relays, and sees
   what a relay sees. A certificate for another host, an expired one, or an
@@ -953,9 +953,9 @@ Pigeon keeps the trust cost low:
     revocation (OCSP) for an extended-validation certificate. It made no request
     for a complete chain of an ordinary certificate. These requests show the CA,
     and the network, which certificate the device checks, and so perhaps which
-    relay it uses. `URLSession` and the SDK caused the same requests, so the SDK
-    reveals no more than the app does. A relay avoids both with an ordinary
-    certificate and a complete chain.
+    relay it uses. `URLSession`, which the app used before 2.6.0, caused the same
+    requests. A relay avoids both with an ordinary certificate and a complete
+    chain.
   - A relay picks the address in its certificate, so such a download can show
     the device's IP address to a server that the relay names. The relay already
     has that address. `trustd` refuses addresses on the device and on private

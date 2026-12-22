@@ -36,14 +36,14 @@ final class DeliveryStatusTests: XCTestCase {
       ChatMessage(mine: false, text: "in").pending, "received messages are never pending")
   }
 
-  func testStatusSurvivesCodableRoundTrip() throws {
+  func testStatusSurvivesCodableRoundTrip() async throws {
     for status in [DeliveryStatus.sending, .sent, .delivered, .failed, .expired] {
       let decoded = try roundTrip(message(status))
       XCTAssertEqual(decoded.delivery, status)
     }
   }
 
-  func testLegacyPendingHistoryMigrates() throws {
+  func testLegacyPendingHistoryMigrates() async throws {
     XCTAssertEqual(try decodeLegacy(mine: true, pending: true).delivery, .sent)
     XCTAssertEqual(try decodeLegacy(mine: true, pending: false).delivery, .delivered)
     XCTAssertNil(
@@ -106,7 +106,7 @@ final class DeliveryStatusTests: XCTestCase {
     XCTAssertEqual(store.delivery(messageID: acked.id, contactID: contact), .delivered)
   }
 
-  func testAResentMessageGetsAFullDeliveryWindow() throws {
+  func testAResentMessageGetsAFullDeliveryWindow() async throws {
     let store = ConversationStore()
     let contact = Data([0x05])
     let week: TimeInterval = 7 * 24 * 60 * 60
@@ -124,7 +124,7 @@ final class DeliveryStatusTests: XCTestCase {
       relaunched.lastSentAt.timeIntervalSince(now), 0, accuracy: 1, "a relaunch keeps the window")
   }
 
-  func testSentMessageBecomesDeliveredOnAck() throws {
+  func testSentMessageBecomesDeliveredOnAck() async throws {
     let bus = TestBus()
     let keyA = SymmetricKey(size: .bits256)
     let keyB = SymmetricKey(size: .bits256)
@@ -135,14 +135,17 @@ final class DeliveryStatusTests: XCTestCase {
       wipeStoreFamily(keyB, "dsB.store")
     }
 
-    let a = try launchSession(seed: randomSeed(), key: keyA, file: "dsA.store", bus: bus)
-    let b = try launchSession(seed: randomSeed(), key: keyB, file: "dsB.store", bus: bus)
+    let a = try await launchSession(seed: randomSeed(), key: keyA, file: "dsA.store", bus: bus)
+    let b = try await launchSession(seed: randomSeed(), key: keyB, file: "dsB.store", bus: bus)
 
     b.addContact(try contactCard(a), admission: .verifiedInPerson)
+    await bus.settle()
     a.addContact(try contactCard(b), admission: .verifiedInPerson)
+    await bus.settle()
     let peer = try XCTUnwrap(a.contacts.first { $0.id == b.memberID })
 
     a.send("hello", to: peer)
+    await bus.settle()
 
     let mine = try XCTUnwrap(a.messages(with: peer).last { $0.mine && !$0.system })
     XCTAssertEqual(mine.delivery, .delivered, "the responder's ack proves delivery")

@@ -125,8 +125,7 @@ final class CleanSlateTests: XCTestCase {
   func testSessionCleanSlateStopsTransportWipesStateAndRotatesPostQuantumKeys() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 7, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let relay = RecordingRelay()
-    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: relay)
+    let manager = lockedSession(identity: identity, bus: TestBus())
     let oldIdentity = manager.identity.publicKey
     let mls = IdentityPurposeRequest(kind: .mls, groupId: Data())
     let url = FileManager.default.temporaryDirectory
@@ -134,14 +133,14 @@ final class CleanSlateTests: XCTestCase {
     let key = SymmetricKey(size: .bits256)
     let store = EncryptedStore(key: key, url: url)
     defer { wipeStoreFamily(store) }
-    try manager.attachStore(store)
+    try await manager.attachStore(store)
     manager.setMyName("Before")
     let oldMLSKey = try CoreIdentityProvider(rootIdentity: identity).ensurePublicKey(purpose: mls)
 
     try await manager.prepareCleanSlate(
       identitySeed: Data(repeating: 8, count: 32), replaceVault: {})
 
-    XCTAssertFalse(relay.isConnected)
+    XCTAssertNil(manager.engine)
     XCTAssertNotEqual(manager.identity.publicKey, oldIdentity)
     XCTAssertEqual(manager.identity.publicKey.count, 1952)
     XCTAssertEqual(keyStore.seed, Data(repeating: 8, count: 32))
@@ -154,30 +153,30 @@ final class CleanSlateTests: XCTestCase {
 
   func testSessionCleanSlateEmptiesTheNotificationSpool() async throws {
     let spool = try XCTUnwrap(MailboxSpool.shared, "the signed test host has the app group")
+    let background = try XCTUnwrap(EngineBackground.shared)
     let identity = try IdentityManager(
       store: CleanSlateKeyStore(seed: Data(repeating: 5, count: 32)))
-    let manager = SessionManager(
-      identity: identity, relay: nil, pairwiseRelay: nil)
+    let manager = lockedSession(identity: identity, bus: TestBus())
+    manager.background = background
     let store = EncryptedStore(
       key: SymmetricKey(size: .bits256),
       url: FileManager.default.temporaryDirectory
         .appendingPathComponent("pigeon-clean-slate-spool-\(UUID().uuidString).store"))
     defer { wipeStoreFamily(store) }
-    try manager.attachStore(store)
+    try await manager.attachStore(store)
     try spool.store(Data("ciphertext for the retired identity".utf8))
-    XCTAssertFalse(try spool.entries().isEmpty)
 
     try await manager.prepareCleanSlate(
       identitySeed: Data(repeating: 6, count: 32), replaceVault: {})
 
     XCTAssertEqual(try spool.entries(), [])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: background.delivery.directory.path))
   }
 
   func testFailedSessionWipeLeavesTransportDisabledAndIdentityUnchanged() async throws {
     let keyStore = CleanSlateKeyStore(seed: Data(repeating: 9, count: 32))
     let identity = try IdentityManager(store: keyStore)
-    let relay = RecordingRelay()
-    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: relay)
+    let manager = lockedSession(identity: identity, bus: TestBus())
     let oldIdentity = manager.identity.publicKey
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("pigeon-clean-slate-failure-\(UUID().uuidString).store")
@@ -192,7 +191,7 @@ final class CleanSlateTests: XCTestCase {
         throw CocoaError(.fileWriteNoPermission)
       })
     let store = EncryptedStore(key: SymmetricKey(size: .bits256), url: url, io: io)
-    try manager.attachStore(store)
+    try await manager.attachStore(store)
     manager.setMyName("Must trigger deletion")
     failRemoval = true
 
@@ -204,7 +203,7 @@ final class CleanSlateTests: XCTestCase {
       XCTAssertEqual(error as? CleanSlateError, .wipeFailed)
     }
 
-    XCTAssertFalse(relay.isConnected)
+    XCTAssertNil(manager.engine)
     XCTAssertEqual(manager.identity.publicKey, oldIdentity)
   }
 

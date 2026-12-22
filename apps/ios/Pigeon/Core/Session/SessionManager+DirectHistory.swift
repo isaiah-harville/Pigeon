@@ -52,18 +52,29 @@ extension SessionManager {
     }
   }
 
-  func addIncomingRequest(_ card: ContactCard, rootIdentity: Data?) -> Contact {
-    let sanitized = DisplayName.sanitize(card.name)
-    let contact = Contact(
-      card: card.card, displayName: sanitized.isEmpty ? "Unnamed" : sanitized,
-      relayURLs: card.relayURLs, verifiedInPerson: false, requestState: .incoming,
-      requestCreatedAt: Date(), rootIdentity: rootIdentity)
-    contacts.append(contact)
-    return contact
+  /// A relay stored something this device sent.
+  func recordSent(_ messageID: String) throws {
+    if let id = UUID(uuidString: messageID),
+      let contactID = conversationStore.contactID(awaitingRelay: id)
+    {
+      conversationStore.setDelivery(.sent, messageID: id, contactID: contactID)
+      guard persist() else { throw HistoryError.saveFailed }
+    }
+    for (groupID, conversation) in groupConversations {
+      guard
+        let index = conversation.messages.firstIndex(where: { entry in
+          entry.id == messageID && entry.delivery?.state == .sending
+        }), let delivery = conversation.messages[index].delivery
+      else { continue }
+      groupConversations[groupID]?.messages[index].delivery = GroupDeliverySummary(
+        state: .sent, deliveredCount: delivery.deliveredCount,
+        intendedCount: delivery.intendedCount)
+      guard persist() else { throw HistoryError.saveFailed }
+    }
   }
 
   private func recordDelivery(_ messageID: String, from contact: Contact) throws {
-    guard !noteCardUpdateDelivered(messageID), let id = UUID(uuidString: messageID) else { return }
+    guard let id = UUID(uuidString: messageID) else { return }
     conversationStore.setDelivery(.delivered, messageID: id, contactID: contact.id)
     guard persist() else { throw HistoryError.saveFailed }
   }

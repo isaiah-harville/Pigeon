@@ -50,4 +50,7 @@ struct PushRegistrationStore {
     guard let data = try? JSONEncoder().encode(registrations) else { return }
     defaults.set(data, forKey: Self.key)
   }
+
+  /// The engine tracks tokens once it has these.
+  func clear() { defaults.removeObject(forKey: Self.key) }
 }

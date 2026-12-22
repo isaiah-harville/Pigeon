@@ -273,7 +273,7 @@ struct ContactRow: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
 
-  private var secure: Bool { session.canUseCorePairwise(with: contact) }
+  private var secure: Bool { session.engine != nil }
 
   var body: some View {
     HStack(spacing: 14) { rowContent }

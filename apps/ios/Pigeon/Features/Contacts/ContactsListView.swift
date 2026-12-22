@@ -8,6 +8,7 @@ struct ContactsListView: View {
 
   @State private var showAddContact = false
   @State private var contactToRemove: Contact?
+  @State private var removalFailed = false
   @State private var pendingAddedChatID: Data?
 
   private var contacts: [Contact] {
@@ -31,12 +32,17 @@ struct ContactsListView: View {
         .alert(
           "Remove Contact?", isPresented: removeAlertBinding, presenting: contactToRemove
         ) { contact in
-          Button("Remove", role: .destructive) { session.removeContact(contact) }
+          Button("Remove", role: .destructive) { removalFailed = !session.removeContact(contact) }
           Button("Cancel", role: .cancel) {}
         } message: { contact in
           Text(
             "This deletes your conversation and forgets \(contact.displayName). "
               + "You'll need to scan their QR code again to reach them.")
+        }
+        .alert("Contact Not Removed", isPresented: $removalFailed) {
+          Button("OK", role: .cancel) {}
+        } message: {
+          Text("Pigeon could not finish removing this contact. Try again.")
         }
     }
   }

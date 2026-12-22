@@ -1,94 +1,79 @@
+import CryptoKit
 import Foundation
 import Network
+import PigeonClientSDK
 import PigeonFFI
 import XCTest
 
 @testable import Pigeon
 
-/// Connecting to a contact's relay shows it this device's IP address, so the
-/// app connects there only to send.
-extension SessionCoreIntegrationTests {
-  private static let settingKeys = [
-    "pigeon.relay.urls", "pigeon.relay.disabled", "pigeon.relay.dropped",
-    "pigeon.connectivity.enabled",
-  ]
-  private static let ownRelay = URL(string: "wss://own.relay.invalid/ws")!
+/// Connecting to a contact's relay shows it this device's IP address. These
+/// run the real engine, whose only relays are ports on this machine.
+extension SessionEngineTests {
+  private func realSession(_ seed: Data, _ store: EncryptedStore) async throws -> SessionManager {
+    let manager = SessionManager(
+      identity: try IdentityManager(store: InMemoryKeyStore(seed: seed)), background: nil
+    ) { session, store in
+      let provider = session.makeCoreIdentityProvider(session.identity)
+      session.coreIdentityProvider = provider
+      return try await EngineLauncher(
+        session: session, store: store, identity: provider
+      ).open()
+    }
+    manager.useSeededScopedKeys(seed)
+    try await manager.attachStore(store)
+    return manager
+  }
 
-  /// Runs `body` with an established chat whose contact reads `relay`, a port
-  /// that counts connections, and with nothing left to send.
-  private func withIdleChat(
-    _ body: (SessionManager, EncryptedStore, Contact, CountingRelay) async throws -> Void
-  ) async throws {
-    let saved = Self.settingKeys.map { UserDefaults.standard.object(forKey: $0) }
-    UserDefaults.standard.removeObject(forKey: "pigeon.relay.dropped")
-    ConnectivitySettings.setEnabled(true)
+  func testTheEngineTakesTheLongestMessageTheComposerAllowsAndNoMore() async throws {
+    ConnectivitySettings.setEnabled(false)
+    let manager = try await realSession(randomSeed(), try makeLocked().store)
+    defer { manager.releaseEngine() }
+    let card = try PigeonContactCard(
+      rootPublicKey: MLDSA65.PrivateKey().publicKey.rawRepresentation, name: "Bob",
+      relayURLs: [RelaySettings.recommendedURL.absoluteString])
+    XCTAssertTrue(manager.addContact(ContactCard(card: card), admission: .verifiedInPerson))
+    let engine = try XCTUnwrap(manager.engine)
+    let member = try XCTUnwrap(manager.contacts.first).id.hexEncoded
+    let longest = String(repeating: "a", count: MessageText.maximumBytes)
+    XCTAssertNoThrow(try engine.sendText(memberId: member, text: longest, id: nil))
+    XCTAssertThrowsError(try engine.sendText(memberId: member, text: longest + "a", id: nil)) {
+      XCTAssertEqual(($0 as? MessagingError)?.isPermanent, true)
+    }
+  }
+
+  func testAContactsRelayIsReachedToSendAndNeverWhileConnectivityIsOff() async throws {
+    let (own, theirs) = (try await CountingRelay.start(), try await CountingRelay.start())
     RelaySettings.setEntries([
-      RelayEntry(url: Self.ownRelay, enabled: true),
+      RelayEntry(url: own.url, enabled: true),
       RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
     ])
-    let relay = try await CountingRelay.start()
-    let fixture = try makeFixture()
-    let manager = SessionManager(identity: fixture.manager.identity)
+    ConnectivitySettings.setEnabled(false)
+    let store = try makeLocked().store
+    let manager = try await realSession(randomSeed(), store)
     defer {
-      manager.relay?.setEnabled(false)
-      manager.disconnectRelays()
-      relay.stop()
-      wipeStoreFamily(fixture.store)
-      for (key, value) in zip(Self.settingKeys, saved) {
-        UserDefaults.standard.set(value, forKey: key)
-      }
+      manager.releaseEngine()
+      own.stop()
+      theirs.stop()
     }
-    manager.useSeededScopedKeys(Data(repeating: 23, count: 32))
-    try manager.attachStore(fixture.store)
-    let contact = try manager.establishChat(
-      with: try makeCorePeer(seedByte: 92, relayURLs: [relay.url.absoluteString]))
-    try takePending(manager)
-    try await body(manager, fixture.store, contact, relay)
-  }
+    let card = try PigeonContactCard(
+      rootPublicKey: MLDSA65.PrivateKey().publicKey.rawRepresentation, name: "Bob",
+      relayURLs: [theirs.url.absoluteString])
+    XCTAssertTrue(
+      manager.addContact(ContactCard(card: card), admission: .outgoingRequest))
+    let contact = try XCTUnwrap(manager.contacts.first)
+    manager.openConversation(.direct(contact.id))
+    manager.setPreferredRelay(theirs.url, for: contact)
+    manager.setAppActive(true)
+    await manager.refreshChats()
+    manager.send("hello", to: contact)
+    try await Task.sleep(for: .seconds(1))
+    XCTAssertEqual(own.connectionCount, 0)
+    XCTAssertEqual(theirs.connectionCount, 0)
 
-  /// Tells the core a relay stored everything it has waiting.
-  private func takePending(_ manager: SessionManager) throws {
-    for item in try XCTUnwrap(manager.coreClient).stateSnapshot().pendingOutbound {
-      XCTAssertTrue(manager.acknowledgeCoreOutbound(item.id))
-    }
-  }
-
-  func testAnOpenOrListedChatOpensNoConnectionToTheContactsRelay() async throws {
-    try await withIdleChat { manager, store, contact, relay in
-      manager.setAppActive(true)
-      XCTAssertEqual(manager.chatContacts.map(\.id), [contact.id], "the chat is listed")
-      manager.openConversation(.direct(contact.id))
-      manager.setPreferredRelay(relay.url, for: contact)
-      await manager.refreshChats()
-
-      let relaunched = SessionManager(identity: manager.identity)
-      defer {
-        relaunched.relay?.setEnabled(false)
-        relaunched.disconnectRelays()
-      }
-      relaunched.useSeededScopedKeys(Data(repeating: 23, count: 32))
-      try relaunched.attachStore(store)
-      try await Task.sleep(for: .seconds(1))
-
-      XCTAssertEqual(relay.connectionCount, 0)
-      for session in [manager, relaunched] {
-        XCTAssertEqual(session.relay.map { Set($0.connections.keys) }, [Self.ownRelay])
-        XCTAssertEqual(try session.livePairwiseRelay.openRelays, [])
-      }
-    }
-  }
-
-  func testSendingConnectsToTheContactsRelayUntilItHasTheMessage() async throws {
-    try await withIdleChat { manager, _, contact, relay in
-      XCTAssertEqual(relay.connectionCount, 0)
-
-      manager.send("hello", to: contact)
-
-      try await relay.waitForConnection()
-      XCTAssertEqual(try manager.livePairwiseRelay.openRelays, [relay.url])
-      try takePending(manager)
-      XCTAssertEqual(try manager.livePairwiseRelay.openRelays, [])
-    }
+    manager.setConnectivityEnabled(true)
+    try await own.waitForConnection()
+    try await theirs.waitForConnection()
   }
 }
 

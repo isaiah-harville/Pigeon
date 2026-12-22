@@ -6,33 +6,39 @@ import XCTest
 
 @MainActor
 final class ChatListOrganizationTests: XCTestCase {
+  @MainActor
   private struct Trio {
+    let bus: TestBus
     let me: SessionManager
     let alice: SessionManager
     let carol: SessionManager
     func contact(_ peer: SessionManager) -> Contact {
       me.contacts.first { $0.id == peer.memberID }!
     }
-    func send(_ text: String, from peer: SessionManager) {
+    func send(_ text: String, from peer: SessionManager) async {
       peer.send(text, to: peer.contacts.first { $0.id == me.memberID }!)
+      await bus.settle()
     }
   }
 
-  private func makeTrio(_ name: String) throws -> Trio {
+  private func makeTrio(_ name: String) async throws -> Trio {
     let bus = TestBus()
     var sessions: [SessionManager] = []
     for suffix in ["me", "alice", "carol"] {
       let key = SymmetricKey(size: .bits256)
       wipeStoreFamily(key, "\(name)-\(suffix).store")
       sessions.append(
-        try launchSession(seed: randomSeed(), key: key, file: "\(name)-\(suffix).store", bus: bus))
+        try await launchSession(
+          seed: randomSeed(), key: key, file: "\(name)-\(suffix).store", bus: bus))
     }
     let me = sessions[0]
     for peer in sessions.dropFirst() {
       me.addContact(try contactCard(peer), admission: .verifiedInPerson)
+      await bus.settle()
       peer.addContact(try contactCard(me), admission: .verifiedInPerson)
+      await bus.settle()
     }
-    return Trio(me: me, alice: sessions[1], carol: sessions[2])
+    return Trio(bus: bus, me: me, alice: sessions[1], carol: sessions[2])
   }
 
   func testPinnedChatsListFirstAndKeepTheirOrder() {
@@ -42,10 +48,10 @@ final class ChatListOrganizationTests: XCTestCase {
       SessionManager.pinnedFirst(items) { $0 == "c" || $0 == "d" }, ["c", "d", "a", "b"])
   }
 
-  func testPinnedChatLeadsTheListEvenWhenOlder() throws {
-    let trio = try makeTrio("list-pin")
-    trio.send("older", from: trio.alice)
-    trio.send("newer", from: trio.carol)
+  func testPinnedChatLeadsTheListEvenWhenOlder() async throws {
+    let trio = try await makeTrio("list-pin")
+    await trio.send("older", from: trio.alice)
+    await trio.send("newer", from: trio.carol)
     XCTAssertEqual(
       trio.me.listedChatContacts.map(\.id), [trio.carol.memberID, trio.alice.memberID])
 
@@ -55,34 +61,34 @@ final class ChatListOrganizationTests: XCTestCase {
       trio.me.listedChatContacts.map(\.id), [trio.alice.memberID, trio.carol.memberID])
   }
 
-  func testArchivedChatLeavesTheListAndReturnsOnANewMessage() throws {
-    let trio = try makeTrio("list-archive")
-    trio.send("hi", from: trio.alice)
+  func testArchivedChatLeavesTheListAndReturnsOnANewMessage() async throws {
+    let trio = try await makeTrio("list-archive")
+    await trio.send("hi", from: trio.alice)
     trio.me.setArchived(true, .direct(trio.alice.memberID))
     XCTAssertFalse(trio.me.listedChatContacts.contains { $0.id == trio.alice.memberID })
     XCTAssertEqual(trio.me.archivedChatContacts.map(\.id), [trio.alice.memberID])
 
-    trio.send("still there?", from: trio.alice)
+    await trio.send("still there?", from: trio.alice)
 
     XCTAssertTrue(trio.me.listedChatContacts.contains { $0.id == trio.alice.memberID })
     XCTAssertTrue(trio.me.archivedChatContacts.isEmpty)
   }
 
-  func testMutedArchivedChatStaysArchived() throws {
-    let trio = try makeTrio("list-archive-muted")
-    trio.send("hi", from: trio.carol)
+  func testMutedArchivedChatStaysArchived() async throws {
+    let trio = try await makeTrio("list-archive-muted")
+    await trio.send("hi", from: trio.carol)
     trio.me.setArchived(true, .direct(trio.carol.memberID))
     trio.me.mute(.direct(trio.carol.memberID), for: .always)
 
-    trio.send("again", from: trio.carol)
+    await trio.send("again", from: trio.carol)
 
     XCTAssertEqual(trio.me.archivedChatContacts.map(\.id), [trio.carol.memberID])
     XCTAssertEqual(trio.me.unreadCount(.direct(trio.carol.memberID)), 2)
   }
 
-  func testDeletingAChatForgetsItsPinAndArchive() throws {
-    let trio = try makeTrio("list-delete")
-    trio.send("hi", from: trio.alice)
+  func testDeletingAChatForgetsItsPinAndArchive() async throws {
+    let trio = try await makeTrio("list-delete")
+    await trio.send("hi", from: trio.alice)
     let chat = ConversationID.direct(trio.alice.memberID)
     trio.me.setPinned(true, chat)
 
@@ -92,7 +98,7 @@ final class ChatListOrganizationTests: XCTestCase {
     XCTAssertTrue(trio.me.messages(with: trio.contact(trio.alice)).isEmpty)
   }
 
-  func testClearedGroupHistoryIsHiddenAndBlankAndLaterReactionsStillApply() throws {
+  func testClearedGroupHistoryIsHiddenAndBlankAndLaterReactionsStillApply() async throws {
     let groupID = Data(repeating: 1, count: 32)
     let messageID = "00112233445566778899aabbccddeeff"
     let sender = Data(repeating: 2, count: 32)

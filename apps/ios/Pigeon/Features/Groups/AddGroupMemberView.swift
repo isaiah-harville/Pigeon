@@ -1,4 +1,3 @@
-import PigeonFFI
 import SwiftUI
 
 struct AddGroupMemberView: View {
@@ -12,7 +11,7 @@ struct AddGroupMemberView: View {
   private var candidates: [Contact] {
     guard let group else { return [] }
     return session.contacts.filter { contact in
-      contact.rootIdentity != nil && contact.requestState == .none
+      contact.hasOpenChat && contact.requestState == .none
         && !group.members.contains(contact.id)
         && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
     }
@@ -58,9 +57,7 @@ struct AddGroupMemberView: View {
   private func add(_ contact: Contact) {
     guard let group else { return }
     do {
-      try session.changeGroupPolicy(
-        .memberAdded, in: group, subject: contact.id,
-        stringValue: "")
+      try session.changeGroup(group, .add(contact.id))
       dismiss()
     } catch {
       errorMessage =

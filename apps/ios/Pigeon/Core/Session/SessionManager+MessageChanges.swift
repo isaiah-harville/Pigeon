@@ -21,13 +21,14 @@ extension SessionManager {
   func edit(_ message: ChatMessage, to text: String, in contact: Contact) -> Bool {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard text != message.text else { return true }
-    guard !text.isEmpty, canEdit(message, in: contact) else { return false }
-    do {
-      try sendDirectCoreApplication(
-        .edit(messageID: message.id.uuidString, text: text), id: UUID(), to: contact)
-    } catch {
+    guard !text.isEmpty, !MessageText.isTooLong(text), canEdit(message, in: contact) else {
       return false
     }
+    let sent = command { engine in
+      _ = try engine.editText(
+        memberId: contact.id.hexEncoded, messageId: message.id.uuidString, text: text, id: nil)
+    }
+    guard sent else { return false }
     let now = Date()
     conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
       message.applyEdit(text, at: now)
@@ -37,12 +38,11 @@ extension SessionManager {
 
   func deleteForEveryone(_ message: ChatMessage, in contact: Contact) -> Bool {
     guard canDeleteForEveryone(message, in: contact) else { return false }
-    do {
-      try sendDirectCoreApplication(
-        .deletion(messageID: message.id.uuidString), id: UUID(), to: contact)
-    } catch {
-      return false
+    let sent = command { engine in
+      _ = try engine.deleteForEveryone(
+        memberId: contact.id.hexEncoded, messageId: message.id.uuidString)
     }
+    guard sent else { return false }
     conversationStore.mutate(messageID: message.id, contactID: contact.id) { message in
       message.applyDeletionForEveryone()
     }
@@ -57,8 +57,7 @@ extension SessionManager {
     guard message.mine, message.event == nil, !message.system, !message.deletedForEveryone,
       message.delivery == .sent || message.delivery == .delivered,
       let current = contacts.first(where: { $0.id == contact.id }),
-      current.requestState == .none, canSendMessage(to: current),
-      canUseCorePairwise(with: current)
+      current.requestState == .none, canSendMessage(to: current)
     else { return false }
     return true
   }
@@ -134,21 +133,15 @@ extension SessionManager {
 
   func editGroupMessage(_ entry: GroupChatEntry, to text: String, in groupID: Data) throws {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let body = Data(text.utf8)
-    guard !body.isEmpty, body.count <= Self.maximumGroupMessageBytes,
+    guard !text.isEmpty, !MessageText.isTooLong(text),
       canEditGroupMessage(entry, in: groupID)
     else { throw GroupMessagingError.invalidMessage }
     guard case .message(let current, _) = entry.content, current != text else { return }
     let now = Date()
-    try executeCore(
-      PigeonCoreCommand(
-        id: "send-group-edit:\(UUID().uuidString.lowercased())",
-        body: .sendGroupEdit(
-          PigeonSendGroupEdit(
-            groupID: groupID, targetMessageID: entry.id, body: body,
-            senderTimestampMilliseconds: Int64(MessageChangeRule.milliseconds(now))))))
+    try requireEngine().editGroupText(
+      groupId: groupID.hexEncoded, messageId: entry.id, text: text, id: nil)
     groupConversations[groupID]?.applyEdit(to: entry.id, text: text, by: myID, at: now)
-    guard persist() else { throw PlatformError.Unavailable }
+    guard persist() else { throw HistoryError.saveFailed }
   }
 
   func deleteGroupMessageForEveryone(_ entry: GroupChatEntry, in groupID: Data) throws {
@@ -156,15 +149,10 @@ extension SessionManager {
       throw GroupMessagingError.invalidMessage
     }
     let now = Date()
-    try executeCore(
-      PigeonCoreCommand(
-        id: "send-group-deletion:\(UUID().uuidString.lowercased())",
-        body: .sendGroupDeletion(
-          PigeonSendGroupDeletion(
-            groupID: groupID, targetMessageID: entry.id,
-            senderTimestampMilliseconds: Int64(MessageChangeRule.milliseconds(now))))))
+    try requireEngine().deleteGroupMessageForEveryone(
+      groupId: groupID.hexEncoded, messageId: entry.id)
     groupConversations[groupID]?.applyDeletionForEveryone(of: entry.id, by: myID, at: now)
-    guard persist() else { throw PlatformError.Unavailable }
+    guard persist() else { throw HistoryError.saveFailed }
     pruneMedia()
   }
 

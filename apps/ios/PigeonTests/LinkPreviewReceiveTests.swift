@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 import SwiftUI
 import XCTest
 
@@ -55,7 +55,7 @@ extension URLSessionConfiguration {
   }
 }
 
-extension SessionCoreIntegrationTests {
+extension SessionEngineTests {
   func testTheRecorderSeesAPreviewFetch() async {
     RecordingURLProtocol.install()
     defer { RecordingURLProtocol.uninstall() }
@@ -68,12 +68,9 @@ extension SessionCoreIntegrationTests {
 
   /// ADR 0013: the receiver never fetches a link. Receiving a text with a
   /// link and its preview, recording it, and drawing it starts no request.
-  func testReceivingALinkWithItsPreviewMakesNoNetworkRequest() throws {
-    let fixture = try makeFixture()
-    defer { wipeStoreFamily(fixture.store) }
-    try fixture.manager.attachStore(fixture.store)
-    let peer = try makeCorePeer(seedByte: 63)
-    let contact = try fixture.manager.establishChat(with: peer)
+  func testReceivingALinkWithItsPreviewMakesNoNetworkRequest() async throws {
+    let fixture = try await makeFixture()
+    let contact = try await addPeer("Bob", to: fixture)
     let text = "the tracker is at https://watch.example/p?id=7, and mail me at a@watch.example"
     let preview = MessageLinkPreview(
       url: "https://watch.example/p?id=7", title: "A page", siteName: "Watch",
@@ -82,19 +79,15 @@ extension SessionCoreIntegrationTests {
     RecordingURLProtocol.install()
     defer { RecordingURLProtocol.uninstall() }
 
-    try fixture.manager.absorbCoreEvents([
-      PigeonCoreEvent(
+    fixture.state.events = [
+      Event(
         id: "link-event",
-        body: .directApplicationReceived(
-          PigeonDirectApplicationReceivedEvent(
-            senderIdentity: peer.identity.rootPublicKey,
-            senderMemberID: contact.id,
-            application: PigeonDirectApplication(
-              id: "33333333-3333-3333-3333-333333333333",
-              body: .message(
-                PigeonDirectMessage(
-                  text: text, senderTimestampMilliseconds: 1, linkPreview: preview.forCore))))))
-    ])
+        body: .message(
+          from: ContactRef(memberId: contact.id.hexEncoded, name: "Bob"),
+          messageId: UUID().uuidString, text: text, request: false, sentAtMs: 1,
+          replyQuote: nil, linkPreview: preview.forEngine, attachments: []))
+    ]
+    fixture.manager.absorbEngineEvents()
     let received = try XCTUnwrap(fixture.manager.conversationStore.messages(for: contact.id).last)
     XCTAssertEqual(received.linkPreview, preview)
 
@@ -104,7 +97,7 @@ extension SessionCoreIntegrationTests {
       )
       .frame(width: 320))
     XCTAssertNotNil(renderer.uiImage)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    try await Task.sleep(for: .milliseconds(500))
 
     XCTAssertFalse(
       RecordingURLProtocol.hosts.contains("watch.example"),

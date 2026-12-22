@@ -55,22 +55,6 @@ final class RelayRoutingTests: XCTestCase {
       ]))
   }
 
-  func testRelayProbeTimeoutCancelsAStalledOperation() async {
-    let clock = ContinuousClock()
-    let started = clock.now
-    do {
-      let _: String = try await RelayPinger.withTimeout(.milliseconds(20)) {
-        try await Task.sleep(for: .seconds(10))
-        return "late"
-      }
-      XCTFail("A silent relay must time out")
-    } catch RelayError.timeout {
-      XCTAssertLessThan(started.duration(to: clock.now), .seconds(1))
-    } catch {
-      XCTFail("Unexpected error: \(error)")
-    }
-  }
-
   func testOlderCompatibleRelayWithoutReleaseMetadataRemainsUsable() {
     XCTAssertEqual(
       RelayTransport.relayInfo(from: ["type": "compatible", "protocol_version": 5]),

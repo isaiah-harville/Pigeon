@@ -6,7 +6,7 @@ import Foundation
 import PigeonClientSDK
 
 /// What two sessions of the Pigeon app kept after chatting, as the app wrote
-/// it. See `scripts/app-import-fixture.sh`.
+/// it before 2.6.0.
 struct AppFixture: Decodable {
   let alice: Person
   let bob: Person

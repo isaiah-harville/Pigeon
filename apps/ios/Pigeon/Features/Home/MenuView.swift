@@ -173,7 +173,7 @@ extension MenuView {
     switch session.relayLinkState {
     case .online: return "Connected"
     case .connecting: return "Connecting…"
-    case .failed: return "Unreachable"
+    case .failed: return "Not connected"
     case .incompatible: return "Incompatible"
     case .disabled: return "Off"
     }

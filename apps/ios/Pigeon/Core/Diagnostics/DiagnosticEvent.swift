@@ -13,6 +13,9 @@ enum DiagnosticEvent: CaseIterable {
   case contactAdded
   case messageQueued
   case legacyContactsDropped
+  case relayChangeFailed
+  case spoolUnreadable
+  case messageFromUnknownSender
 
   var message: String {
     switch self {
@@ -26,13 +29,17 @@ enum DiagnosticEvent: CaseIterable {
     case .contactAdded: "Contact added"
     case .messageQueued: "Message queued until connected"
     case .legacyContactsDropped: "Contacts from an older Pigeon must share their card again"
+    case .relayChangeFailed: "Relay connections could not be changed"
+    case .spoolUnreadable: "Mail received while locked could not be read yet"
+    case .messageFromUnknownSender: "A message whose sender has no chat was left out"
     }
   }
 
   var isReleaseVisible: Bool {
     switch self {
     case .coreUnavailable, .lockedDeliveryMigrationFailed, .persistenceFailed,
-      .legacyContactsDropped:
+      .legacyContactsDropped, .relayChangeFailed, .spoolUnreadable,
+      .messageFromUnknownSender:
       true
     default:
       false

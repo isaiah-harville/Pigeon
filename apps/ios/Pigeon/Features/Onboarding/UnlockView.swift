@@ -1,3 +1,4 @@
+import PigeonClientSDK
 import SwiftUI
 
 struct UnlockView: View {
@@ -36,11 +37,28 @@ struct UnlockView: View {
       .disabled(unlocking)
       .padding(.horizontal, 40)
 
+      if session.isMovingToEngine { movingNotice }
       if let error {
         Text(error).font(.footnote).foregroundStyle(.red)
       }
       Spacer()
     }
+  }
+
+  private var movingNotice: some View {
+    VStack(spacing: 8) {
+      ProgressView()
+      Text(
+        """
+        Updating how Pigeon stores your chats. This happens once and can take a moment. \
+        Your identity, contacts, and messages stay on this phone.
+        """
+      )
+      .font(.footnote)
+      .foregroundStyle(.secondary)
+      .multilineTextAlignment(.center)
+    }
+    .padding(.horizontal)
   }
 
   private var explanation: String {
@@ -57,16 +75,12 @@ struct UnlockView: View {
       do {
         try await vault.unlock()
         guard let key = vault.key else { throw VaultError.authenticationFailed }
-        try session.attachStore(EncryptedStore(key: key))
-      } catch is SessionPersistenceError {
-        self.error =
-          "Stored data couldn't be opened. Pigeon did not reset it; restart and try again."
-      } catch VaultError.missingStoredKey {
-        self.error =
-          "The storage key is missing. Pigeon preserved your identity and did not create an "
-          + "empty message history."
+        try await session.attachStore(EncryptedStore(key: key))
       } catch {
-        self.error = "Couldn't unlock. Please try again."
+        let isFull = await Task.detached {
+          UnlockFailure.storageIsFull(near: FileManager.default.temporaryDirectory)
+        }.value
+        self.error = UnlockFailure.message(for: error, storageIsFull: isFull)
       }
       unlocking = false
     }

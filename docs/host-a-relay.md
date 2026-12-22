@@ -221,12 +221,11 @@ Clients require `wss://`, so the proxy must upgrade WebSocket connections and
 serve a valid certificate. Point it at `http://127.0.0.1:8080`.
 
 The proxy must also negotiate the post-quantum TLS 1.3 key exchange
-`X25519MLKEM768`. The terminal client offers no other group. Against a proxy
-without it, every terminal client handshake fails with
-`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`. The iOS app
-uses the system TLS stack, which also offers classical groups. Without the
-hybrid group, the app's relay connections use classical TLS. Message content is
-end-to-end encrypted either way.
+`X25519MLKEM768`. The terminal client and the iOS app from 2.6.0 offer no other
+group. Against a proxy without it, every terminal client handshake fails with
+`relay <host> does not offer post-quantum TLS (X25519MLKEM768)`, and the app
+shows **Update TLS** beside the relay. Older versions of the app fall back to
+classical TLS there. Message content is end-to-end encrypted either way.
 
 Caddy 2.10 or newer, and any server built with Go 1.24 or newer, negotiate
 `X25519MLKEM768` by default. nginx needs OpenSSL 3.5 or newer and the group
@@ -298,7 +297,9 @@ iOS sets rules of its own for the relay's certificate. It must name the relay's
 host in `subjectAltName`, list `serverAuth` as an extended key usage, and be
 valid for 825 days or less. Configure the proxy to send every intermediate
 certificate. If one is missing, iOS tries to download it from the address in the
-certificate, which it does not do for an address on a private network.
+certificate, which it does not do for an address on a private network. The app
+shows **Certificate refused** beside a relay whose certificate iOS does not
+accept.
 
 An app that embeds `PigeonClientSDK` follows the same rules, and can also ship
 your root itself, as `relayCaFile`. Those rules do not apply to a certificate

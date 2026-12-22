@@ -48,8 +48,7 @@ final class RelaySettingsTests: XCTestCase {
   func testRelaySelectorRemainsAvailableWhileConnectivityIsOffline() throws {
     let identity = try IdentityManager(
       store: InMemoryKeyStore(seed: randomSeed()))
-    let manager = SessionManager(
-      identity: identity, relay: nil, pairwiseRelay: nil)
+    let manager = SessionManager(identity: identity)
 
     XCTAssertFalse(manager.relayURLs.isEmpty)
     XCTAssertTrue(manager.hasRelay)

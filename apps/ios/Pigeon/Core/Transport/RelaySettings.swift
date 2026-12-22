@@ -13,6 +13,8 @@ enum RelaySettings {
   private static let disabledKey = "pigeon.relay.disabled"
   private static let pushKey = "pigeon.relay.push"
   private static let droppedKey = "pigeon.relay.dropped"
+  private static let incompatibleKey = "pigeon.relay.incompatible"
+  private static let signInRemovedKey = "pigeon.relay.signInRemoved"
 
   /// APNs push wake-ups are on unless the user opts out. When on, the app binds
   /// its device token to its mailbox on the official relay so a suspended app is
@@ -54,6 +56,57 @@ enum RelaySettings {
     UserDefaults.standard.set(entries.map(\.url.absoluteString), forKey: key)
     let disabled = entries.filter { !$0.enabled }.map(\.url.absoluteString)
     UserDefaults.standard.set(disabled, forKey: disabledKey)
+  }
+
+  /// Relays an earlier version saved with a username and password, kept here
+  /// without them, that have not connected since.
+  static var signInRemoved: Set<URL> {
+    get { storedURLs(signInRemovedKey) }
+    set { store(newValue, forKey: signInRemovedKey) }
+  }
+
+  /// Relays that answered with a protocol this version cannot speak, and have
+  /// not answered better since.
+  static var incompatible: Set<URL> {
+    get { storedURLs(incompatibleKey) }
+    set { store(newValue, forKey: incompatibleKey) }
+  }
+
+  private static func storedURLs(_ key: String) -> Set<URL> {
+    Set((UserDefaults.standard.stringArray(forKey: key) ?? []).compactMap(URL.init(string:)))
+  }
+
+  private static func store(_ urls: Set<URL>, forKey key: String) {
+    UserDefaults.standard.set(urls.map(\.absoluteString).sorted(), forKey: key)
+  }
+
+  /// Earlier versions let the user add a relay with credentials in its URL,
+  /// which the engine refuses.
+  static func removeSignIns() {
+    let stored = entries()
+    guard stored.contains(where: { $0.url.user != nil || $0.url.password != nil }) else { return }
+    let plain = withoutSignIns(stored)
+    signInRemoved.formUnion(plain.removed)
+    setEntries(plain.entries)
+  }
+
+  /// Two entries that differed only in their credentials become one, on if
+  /// either was.
+  static func withoutSignIns(_ stored: [RelayEntry]) -> (
+    entries: [RelayEntry], removed: Set<URL>
+  ) {
+    var kept: [RelayEntry] = []
+    var removed: Set<URL> = []
+    for entry in stored {
+      guard let url = RelayURL.movable(entry.url) else { continue }
+      if url != entry.url { removed.insert(url) }
+      if let index = kept.firstIndex(where: { $0.url == url }) {
+        kept[index].enabled = kept[index].enabled || entry.enabled
+      } else {
+        kept.append(RelayEntry(url: url, enabled: entry.enabled))
+      }
+    }
+    return (kept, removed)
   }
 
   /// Holds relay URLs, times, and the random ids of card updates, none of them

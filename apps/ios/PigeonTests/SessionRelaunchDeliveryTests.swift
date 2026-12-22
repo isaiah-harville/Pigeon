@@ -7,7 +7,7 @@ import XCTest
 
 @MainActor
 final class SessionRelaunchDeliveryTests: XCTestCase {
-  func testTerminatedPeerReceivesQueuedCoreMessageAfterRelaunch() throws {
+  func testTerminatedPeerReceivesQueuedCoreMessageAfterRelaunch() async throws {
     let bus = TestBus()
     let senderSeed = randomSeed()
     let receiverSeed = randomSeed()
@@ -19,15 +19,17 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
       wipeStoreFamily(senderKey, senderFile)
       wipeStoreFamily(receiverKey, receiverFile)
     }
-    let sender = try launchSession(
+    let sender = try await launchSession(
       seed: senderSeed, key: senderKey, file: senderFile, bus: bus)
-    var receiver: SessionManager? = try launchSession(
+    var receiver: SessionManager? = try await launchSession(
       seed: receiverSeed, key: receiverKey, file: receiverFile, bus: bus)
-    try exchangeCards(sender, try XCTUnwrap(receiver))
+    try await exchangeCards(sender, try XCTUnwrap(receiver), on: bus)
+    await bus.settle()
     let receiverMemberID = try XCTUnwrap(receiver).memberID
     let receiverOnSender = try XCTUnwrap(sender.contacts.first { $0.id == receiverMemberID })
 
     sender.send("before termination", to: receiverOnSender)
+    await bus.settle()
     XCTAssertEqual(
       try XCTUnwrap(receiver).messages(
         with: try XCTUnwrap(receiver?.contacts.first { $0.id == sender.memberID })
@@ -37,19 +39,23 @@ final class SessionRelaunchDeliveryTests: XCTestCase {
     bus.disconnect(try XCTUnwrap(receiver))
     receiver = nil
     sender.send("while terminated", to: receiverOnSender)
+    await bus.settle()
 
-    let relaunched = try launchSession(
+    let relaunched = try await launchSession(
       seed: receiverSeed, key: receiverKey, file: receiverFile, bus: bus)
     let senderOnReceiver = try XCTUnwrap(
       relaunched.contacts.first { $0.id == sender.memberID })
     XCTAssertEqual(relaunched.messages(with: senderOnReceiver).last?.text, "while terminated")
-    XCTAssertTrue(bus.dispositions.allSatisfy { $0 == .consumed })
   }
 
-  private func exchangeCards(_ first: SessionManager, _ second: SessionManager) throws {
+  private func exchangeCards(
+    _ first: SessionManager, _ second: SessionManager, on bus: TestBus
+  ) async throws {
     let firstCard = try XCTUnwrap(first.myCard)
     let secondCard = try XCTUnwrap(second.myCard)
     XCTAssertTrue(first.addContact(secondCard, admission: .verifiedInPerson))
+    await bus.settle()
     XCTAssertTrue(second.addContact(firstCard, admission: .verifiedInPerson))
+    await bus.settle()
   }
 }

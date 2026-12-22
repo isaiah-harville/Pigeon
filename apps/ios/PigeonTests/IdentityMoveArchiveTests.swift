@@ -17,10 +17,6 @@ final class IdentityMoveArchiveTests: XCTestCase {
     state.conversations["peer"] = []
     state.groupConversations[groupID.base64EncodedString()] = group
     state.myName = "Ada"
-    let checkpointBytes = Data("checkpoint".utf8)
-    let checkpoint = PersistedCoreCheckpoint(
-      generation: 1, bytes: checkpointBytes,
-      sha256: Data(SHA256.hash(data: checkpointBytes)))
 
     let groupHex = String(repeating: "05", count: 32)
     let scopedSeeds = [
@@ -31,11 +27,11 @@ final class IdentityMoveArchiveTests: XCTestCase {
     let archive = try IdentityMoveArchive(
       transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
       scopedKeySeeds: scopedSeeds,
-      checkpoint: checkpoint, appState: state, relayURLs: [],
-      disabledRelayURLs: [], droppedRelays: DroppedRelays())
+      engineState: Data("state".utf8), appState: state, relayURLs: [],
+      disabledRelayURLs: [])
     let decoded = try IdentityMoveArchive.decode(archive.encode())
 
-    XCTAssertEqual(decoded.formatVersion, 2)
+    XCTAssertEqual(decoded.formatVersion, 3)
     XCTAssertEqual(decoded.rootSeed, Data(repeating: 9, count: 32))
     XCTAssertEqual(decoded.scopedKeySeeds, scopedSeeds)
     XCTAssertEqual(decoded.appState.myName, "Ada")
@@ -47,77 +43,81 @@ final class IdentityMoveArchiveTests: XCTestCase {
         "old-message") == true)
   }
 
-  func testArchiveRejectsWrongCheckpointDigestAndInvalidKeySlot() {
-    let checkpoint = PersistedCoreCheckpoint(
-      generation: 1, bytes: Data("checkpoint".utf8), sha256: Data(repeating: 0, count: 32))
-    XCTAssertThrowsError(
-      try IdentityMoveArchive(
-        transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
-        scopedKeySeeds: [:], checkpoint: checkpoint, appState: PersistedState(), relayURLs: [],
-        disabledRelayURLs: [], droppedRelays: DroppedRelays()))
-    let validBytes = Data("checkpoint".utf8)
-    let validCheckpoint = PersistedCoreCheckpoint(
-      generation: 1, bytes: validBytes, sha256: Data(SHA256.hash(data: validBytes)))
-    XCTAssertThrowsError(
-      try IdentityMoveArchive(
-        transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
-        scopedKeySeeds: ["identity.ed25519.private": Data(repeating: 8, count: 32)],
-        checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: [],
-        disabledRelayURLs: [], droppedRelays: DroppedRelays()))
-    for classical in [
-      "identity.mls.ed25519.private",
+  private let state = Data("state".utf8)
+
+  private func archive(
+    engineState: Data, scopedSeeds: [String: Data] = [:], relays: [String] = []
+  ) throws -> IdentityMoveArchive {
+    try IdentityMoveArchive(
+      transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: scopedSeeds,
+      engineState: engineState, appState: PersistedState(), relayURLs: relays,
+      disabledRelayURLs: [])
+  }
+
+  /// What a phone on `version` sends: `archive` with some fields replaced.
+  private func archive(version: Int, changing fields: [String: Any], without: [String])
+    throws -> Data
+  {
+    var stored = try XCTUnwrap(
+      PropertyListSerialization.propertyList(
+        from: archive(engineState: state, relays: ["wss://relay.example/ws"]).encode(),
+        format: nil) as? [String: Any])
+    stored["formatVersion"] = version
+    stored.merge(fields) { _, new in new }
+    for key in without { stored[key] = nil }
+    return try PropertyListSerialization.data(
+      fromPropertyList: stored, format: .binary, options: 0)
+  }
+
+  private func checkpoint(digestOf digested: Data) -> [String: Any] {
+    let bytes = Data("checkpoint".utf8)
+    return ["generation": 1, "bytes": bytes, "sha256": Data(SHA256.hash(data: digested))]
+  }
+
+  func testArchiveRejectsNoStateAndAnInvalidKeySlot() {
+    XCTAssertThrowsError(try archive(engineState: Data()))
+    for account in [
+      "identity.ed25519.private", "identity.mls.ed25519.private",
       "identity.group.\(String(repeating: "05", count: 32)).capability.ed25519.private",
     ] {
       XCTAssertThrowsError(
-        try IdentityMoveArchive(
-          transferID: UUID(), rootSeed: Data(repeating: 9, count: 32),
-          scopedKeySeeds: [classical: Data(repeating: 8, count: 32)],
-          checkpoint: validCheckpoint, appState: PersistedState(), relayURLs: [],
-          disabledRelayURLs: [], droppedRelays: DroppedRelays()),
-        classical)
+        try archive(
+          engineState: state, scopedSeeds: [account: Data(repeating: 8, count: 32)]), account)
     }
   }
 
   func testAClassicalVersionOneArchiveIsRefused() throws {
-    let bytes = Data("checkpoint".utf8)
-    let archive = try IdentityMoveArchive(
-      transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
-      checkpoint: PersistedCoreCheckpoint(
-        generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
-      appState: PersistedState(), relayURLs: [], disabledRelayURLs: [],
-      droppedRelays: DroppedRelays())
-    var fields = try XCTUnwrap(
-      PropertyListSerialization.propertyList(from: archive.encode(), format: nil)
-        as? [String: Any])
-    fields["formatVersion"] = 1
-    let versionOne = try PropertyListSerialization.data(
-      fromPropertyList: fields, format: .binary, options: 0)
-
-    XCTAssertThrowsError(try IdentityMoveArchive.decode(versionOne)) {
-      XCTAssertEqual($0 as? IdentityMoveArchiveError, .invalidArchive)
+    let versionOne = try archive(
+      version: 1, changing: ["checkpoint": checkpoint(digestOf: Data("checkpoint".utf8))],
+      without: ["engineState"])
+    XCTAssertThrowsError(try IdentityMoveArchive.decode(versionOne)) { error in
+      XCTAssertEqual(error as? IdentityMoveArchiveError, .invalidArchive)
     }
   }
 
-  func testAnArchiveWithoutDroppedOrDisabledRelaysFromAnOlderBuildIsAccepted() throws {
-    let bytes = Data("checkpoint".utf8)
-    let archive = try IdentityMoveArchive(
-      transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
-      checkpoint: PersistedCoreCheckpoint(
-        generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
-      appState: PersistedState(), relayURLs: ["wss://relay.example/ws"],
-      disabledRelayURLs: [], droppedRelays: DroppedRelays())
-    var fields = try XCTUnwrap(
-      PropertyListSerialization.propertyList(from: archive.encode(), format: nil)
-        as? [String: Any])
-    XCTAssertNotNil(fields.removeValue(forKey: "droppedRelays"))
-    XCTAssertNotNil(fields.removeValue(forKey: "disabledRelayURLs"))
-    let older = try PropertyListSerialization.data(
-      fromPropertyList: fields, format: .binary, options: 0)
+  func testAnArchiveFromAPhoneOnAnEarlierVersionIsAccepted() throws {
+    let older = try archive(
+      version: 2, changing: ["checkpoint": checkpoint(digestOf: Data("checkpoint".utf8))],
+      without: ["engineState", "droppedRelays", "disabledRelayURLs"])
 
     let decoded = try IdentityMoveArchive.decode(older)
 
+    XCTAssertEqual(decoded.checkpoint?.bytes, Data("checkpoint".utf8))
     XCTAssertEqual(decoded.relayURLs, ["wss://relay.example/ws"])
     XCTAssertNil(decoded.droppedRelays)
     XCTAssertNil(decoded.disabledRelayURLs)
+  }
+
+  func testAnEarlierArchiveWithAWrongDigestOrBothStatesIsRefused() throws {
+    XCTAssertThrowsError(
+      try IdentityMoveArchive.decode(
+        archive(
+          version: 2, changing: ["checkpoint": checkpoint(digestOf: Data("other".utf8))],
+          without: ["engineState"])))
+    XCTAssertThrowsError(
+      try IdentityMoveArchive.decode(
+        archive(
+          version: 3, changing: ["checkpoint": checkpoint(digestOf: Data("checkpoint".utf8))],
+          without: [])))
   }
 }

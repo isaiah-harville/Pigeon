@@ -165,11 +165,13 @@ struct PigeonApp: App {
       startupError = "The old phone retired its identity. Reopen Pigeon to finish setup."
       return
     }
-    do {
-      try rebuildServices(afterCleanSlateWith: key, displayName: moveDisplayName)
-    } catch {
-      services = nil
-      startupError = "The old phone retired its identity. Reopen Pigeon to finish setup."
+    Task {
+      do {
+        try await rebuildServices(afterCleanSlateWith: key, displayName: moveDisplayName)
+      } catch {
+        services = nil
+        startupError = "The old phone retired its identity. Reopen Pigeon to finish setup."
+      }
     }
   }
 
@@ -189,12 +191,12 @@ struct PigeonApp: App {
     let recovery = CleanSlateRecovery()
     if try recovery.finishCleanupIfNeeded() {
       guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed }
-      try rebuildServices(afterCleanSlateWith: key, displayName: displayName)
+      try await rebuildServices(afterCleanSlateWith: key, displayName: displayName)
       return
     }
     try await retireCurrentIdentity(current)
     guard let key = vault.key else { throw CleanSlateError.vaultRotationFailed }
-    try rebuildServices(afterCleanSlateWith: key, displayName: displayName)
+    try await rebuildServices(afterCleanSlateWith: key, displayName: displayName)
   }
 
   private func retireCurrentIdentity(_ current: AppServices) async throws {
@@ -207,7 +209,9 @@ struct PigeonApp: App {
     try recovery.finish()
   }
 
-  private func rebuildServices(afterCleanSlateWith key: SymmetricKey, displayName: String) throws {
+  private func rebuildServices(afterCleanSlateWith key: SymmetricKey, displayName: String)
+    async throws
+  {
     let startup = StartupBootstrap.loadServices()
     guard let replacement = startup.services else {
       services = nil
@@ -215,7 +219,7 @@ struct PigeonApp: App {
       throw CleanSlateError.serviceRestartFailed
     }
     do {
-      try replacement.session.attachStore(EncryptedStore(key: key))
+      try await replacement.session.attachStore(EncryptedStore(key: key))
       replacement.session.setMyName(displayName)
     } catch {
       services = replacement

@@ -7,14 +7,17 @@ import XCTest
 final class BlockedGroupMemberTests: XCTestCase {
   private let groupID = Data(repeating: 7, count: 32)
 
-  private func launch(_ name: String) throws -> (bob: SessionManager, mallory: Data, carol: Data) {
+  private func launch(_ name: String) async throws -> (
+    bob: SessionManager, mallory: Data, carol: Data
+  ) {
     let bus = TestBus()
     var sessions: [SessionManager] = []
     for suffix in ["bob", "mallory", "carol"] {
       let key = SymmetricKey(size: .bits256)
       wipeStoreFamily(key, "\(name)-\(suffix).store")
       sessions.append(
-        try launchSession(seed: randomSeed(), key: key, file: "\(name)-\(suffix).store", bus: bus))
+        try await launchSession(
+          seed: randomSeed(), key: key, file: "\(name)-\(suffix).store", bus: bus))
     }
     return (sessions[0], sessions[1].myID, sessions[2].myID)
   }
@@ -27,8 +30,8 @@ final class BlockedGroupMemberTests: XCTestCase {
       content: .message(text, replyToMessageID: replyTo))
   }
 
-  func testABlockedMembersGroupMessagesAreCollapsedUncountedAndUnquoted() throws {
-    let (bob, mallory, carol) = try launch("blocked-group-member")
+  func testABlockedMembersGroupMessagesAreCollapsedUncountedAndUnquoted() async throws {
+    let (bob, mallory, carol) = try await launch("blocked-group-member")
     var conversation = GroupConversation(id: groupID)
     var fromMallory = message("m1", from: mallory, "buy my crypto")
     fromMallory.reactions = [mallory: "🔥", carol: "👍"]
@@ -53,8 +56,8 @@ final class BlockedGroupMemberTests: XCTestCase {
     XCTAssertEqual(bob.unreadCount(.group(groupID)), 2)
   }
 
-  func testABlockedMembersPhotosAreLeftOutOfThePhotosViewerUntilUnblocked() throws {
-    let (bob, mallory, carol) = try launch("blocked-group-member-photos")
+  func testABlockedMembersPhotosAreLeftOutOfThePhotosViewerUntilUnblocked() async throws {
+    let (bob, mallory, carol) = try await launch("blocked-group-member-photos")
     var fromMallory = message("m1", from: mallory, "")
     fromMallory.attachments = [photo("mallory-photo")]
     var fromCarol = message("c1", from: carol, "")
@@ -73,8 +76,8 @@ final class BlockedGroupMemberTests: XCTestCase {
     XCTAssertEqual(bob.groupPhotos(in: groupID).map(\.id), ["carol-photo", "mallory-photo"])
   }
 
-  func testAGroupReadReceiptLeavesOutABlockedMembersMessages() throws {
-    let (bob, mallory, carol) = try launch("blocked-group-member-receipts")
+  func testAGroupReadReceiptLeavesOutABlockedMembersMessages() async throws {
+    let (bob, mallory, carol) = try await launch("blocked-group-member-receipts")
     var conversation = GroupConversation(id: groupID)
     conversation.messages = [
       message("m1", from: mallory, "psst"), message("c1", from: carol, "hi"),

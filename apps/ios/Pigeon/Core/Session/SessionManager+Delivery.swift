@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 extension SessionManager {
 
@@ -19,82 +19,33 @@ extension SessionManager {
       conversationSettings.seedReadMarkers(latestIncoming: latestIncomingDates())
     }
     if loaded.droppedLegacyContactCount > 0 { note(.legacyContactsDropped) }
-    markUnlockedAfterRestore()
     isPersistenceHealthy = true
-    lockedInbox.reset()
-  }
-
-  /// Runs only on connectivity events, never on a timer, so a peer that stays
-  /// offline does not make us re-encrypt on a cadence and outrun the ratchet's
-  /// skip limit.
-  func flushOnConnectivity() {
-    guard isUnlocked, !isIdentityMoveFrozen else { return }
-    drainMailboxSpool()
-    expireStaleDeliveries(now: Date())
-    sendPending()
-  }
-
-  /// The unlock prompt is content-free and fires once per locked session.
-  func bufferWhileLocked(_ envelope: Data) {
-    if lockedInbox.buffer(envelope) { presenter.notifyLocal() }
-  }
-
-  /// Returns whether anything was buffered, so the caller can re-pull the relay
-  /// copies left unacked while locked.
-  @discardableResult
-  func drainLockedInbox() -> Bool {
-    let buffered = lockedInbox.drain()
-    for envelope in buffered { _ = handleInbound(envelope) }
-    return !buffered.isEmpty
-  }
-
-  private func sendPending() {
-    if let snapshot = try? coreClient?.stateSnapshot() {
-      reconfigurePairwiseRelay(snapshot: snapshot)
-    }
+    announcedWhileLocked = false
   }
 
   /// Sends `message` again under its own id, so a contact who already has it
-  /// keeps one copy. A copy the core still holds is only pushed out again.
+  /// keeps one copy. A copy the engine still holds is only waiting.
   func resend(_ message: ChatMessage, to contact: Contact) {
-    guard !isIdentityMoveFrozen, isPersistenceHealthy,
-      let contact = contacts.first(where: { $0.id == contact.id }),
+    guard let contact = contacts.first(where: { $0.id == contact.id }),
       let current = conversationStore.message(id: message.id, for: contact.id),
       current.mine, let delivery = current.delivery, delivery != .delivered,
-      !current.deletedForEveryone, (try? current.attachments.pointers()) != nil,
-      let snapshot = try? coreClient?.stateSnapshot()
+      !current.deletedForEveryone, let attachments = try? current.attachments.forEngine(),
+      engine != nil, !isIdentityMoveFrozen, isPersistenceHealthy
     else { return }
     note(.manualRetry)
     conversationStore.markResending(messageID: current.id, contactID: contact.id, now: Date())
     armDeliveryDeadline(messageID: current.id, contactID: contact.id)
-    if snapshot.pendingOutbound.contains(where: { $0.id == current.id.uuidString }) {
-      sendPending()
-    } else if snapshot.pairwiseContacts.first(where: { $0.memberID == contact.id })?
-      .established == true
-    {
-      sendAgain(current, to: contact)
+    if current.event == nil {
+      command { engine in
+        try engine.resend(
+          memberId: contact.id.hexEncoded, messageId: current.id.uuidString,
+          sentAtMs: current.date.unixMilliseconds, text: current.text, attachments: attachments,
+          linkPreview: current.linkPreview?.forEngine, replyQuote: current.replySnippet)
+      }
     } else {
-      // With no chat yet the core may be holding the message for it. The first
-      // command's id makes this a no-op then, and a first send otherwise.
       transmit(current, to: contact)
     }
     persist()
-  }
-
-  private func sendAgain(_ message: ChatMessage, to contact: Contact) {
-    do {
-      // The core allows one introduction until the request is answered; setting
-      // the same relationship again allows it once more.
-      if contact.requestState == .outgoing {
-        try setCorePairwiseRelationship(.outgoingRequest, for: contact.id)
-      }
-    } catch {
-      return
-    }
-    let attempt = UUID().uuidString.lowercased()
-    transmit(
-      message, to: contact,
-      commandID: "resend-direct:\(message.id.uuidString.lowercased()):\(attempt)")
   }
 
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {
@@ -113,21 +64,10 @@ extension SessionManager {
     }
   }
 
-  /// A 1:1 item's id is its message's id. Returns false when the new status
-  /// could not be saved.
-  func markTakenByRelay(_ itemID: String) -> Bool {
-    guard let id = UUID(uuidString: itemID),
-      let contactID = conversationStore.contactID(awaitingRelay: id)
-    else { return true }
-    setDelivery(.sent, messageID: id, contactID: contactID)
-    return persist()
-  }
-
-  /// Until the contact's app answers, the core holds their messages, which can
-  /// take days and is not a failure.
+  /// Until the contact's app answers, the engine holds their messages, which
+  /// can take days and is not a failure.
   private func waitsForChat(_ contactID: Data) -> Bool {
-    guard let state = try? coreClient?.stateSnapshot().pairwiseContacts else { return false }
-    return state.contains { $0.memberID == contactID && !$0.established }
+    engine != nil && contacts.first { $0.id == contactID }?.hasOpenChat == false
   }
 
   func armDeliveryDeadline(messageID: UUID, contactID: Data) {
@@ -155,10 +95,6 @@ extension SessionManager {
     }
   }
 
-  func setTransport(_ channel: TransportChannel?, messageID: UUID, contactID: Data) {
-    conversationStore.setTransport(channel, messageID: messageID, contactID: contactID)
-  }
-
   func note(_ event: DiagnosticEvent) {
     DiagnosticLog.record(event, in: &log, limit: 200)
   }
@@ -173,7 +109,7 @@ extension SessionManager {
 
   @discardableResult
   func persist() -> Bool {
-    guard isUnlocked, isPersistenceHealthy else { return false }
+    guard persistence.isAttached, isPersistenceHealthy else { return false }
     return recordSaveOutcome(persistence.save(snapshot()))
   }
 

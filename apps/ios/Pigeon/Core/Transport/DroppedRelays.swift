@@ -7,7 +7,7 @@ import Foundation
 /// expired anything still there. It also holds the relay change still owed to
 /// contacts. Mirrors pigeon-client's `Directory.dropped` and
 /// `Directory.pending_move`.
-struct DroppedRelays: Codable, Equatable {
+nonisolated struct DroppedRelays: Codable, Equatable {
   /// pigeon-relay's default envelope lifetime (`PIGEON_RELAY_TTL_SECS`), after
   /// which it has deleted anything left for this mailbox.
   static let lifetime: TimeInterval = 30 * 24 * 3_600

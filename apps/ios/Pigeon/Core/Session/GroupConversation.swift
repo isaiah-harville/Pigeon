@@ -115,7 +115,7 @@ enum GroupChatContent: Equatable, Codable {
   }
 }
 
-enum GroupStatusEvent: Equatable, Codable {
+nonisolated enum GroupStatusEvent: Equatable, Codable {
   case created(owner: Data)
   case memberAdded(actor: Data, subject: Data)
   case memberRemoved(actor: Data, subject: Data)
@@ -164,7 +164,7 @@ enum GroupStatusEvent: Equatable, Codable {
   }
 }
 
-struct GroupDeliverySummary: Equatable, Codable {
+nonisolated struct GroupDeliverySummary: Equatable, Codable {
   let state: GroupDeliveryStatus
   let deliveredCount: UInt32
   let intendedCount: UInt32

@@ -186,58 +186,42 @@ extension RelaySettingsView {
         .lineLimit(1)
         .truncationMode(.middle)
         .foregroundStyle(entry.enabled ? .primary : .secondary)
-      relayVersionLabel(entry.url)
+      relayDetailLabel(entry)
     }
   }
 
   @ViewBuilder
   private func pingLabel(_ url: URL) -> some View {
-    switch pinger.pings[url] {
-    case .available(let ms, let info):
-      switch info.compatibility {
-      case .compatible:
-        Text("\(ms) ms")
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(pingColor(ms))
-      case .updateRelay:
-        updateLabel("Update relay")
-      case .updateApp:
-        updateLabel("Update Pigeon")
-      case .incompatible:
-        updateLabel("Incompatible")
-      }
-    case .unreachable:
-      Text("offline")
-        .font(.caption)
-        .foregroundStyle(.red)
-    case .measuring, .none:
-      if session.incompatibleRelayURLs.contains(url) {
-        updateLabel("Incompatible")
-      } else {
-        ProgressView().controlSize(.mini)
-      }
+    if let problem = problem(with: url) {
+      updateLabel(problem.label)
+    } else if case .available(let ms, _) = pinger.pings[url] {
+      Text("\(ms) ms")
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(pingColor(ms))
+    } else {
+      ProgressView().controlSize(.mini)
     }
+  }
+
+  /// A relay may answer here and still refuse messages, so what the running
+  /// connection hit comes first.
+  private func problem(with url: URL) -> RelayProblem? {
+    if let problem = session.relayProblem(url) { return problem }
+    guard case .failed(let problem) = pinger.pings[url] else { return nil }
+    return problem
   }
 
   @ViewBuilder
-  private func relayVersionLabel(_ url: URL) -> some View {
-    if case .available(_, let info) = pinger.pings[url] {
-      Text(relayVersionText(info))
+  private func relayDetailLabel(_ entry: RelayEntry) -> some View {
+    if entry.enabled, let advice = problem(with: entry.url)?.advice {
+      Text(advice)
+        .font(.caption)
+        .foregroundStyle(.red)
+    } else if case .available(_, let version) = pinger.pings[entry.url] {
+      Text("Protocol \(version)")
         .font(.caption2.monospaced())
         .foregroundStyle(.secondary)
     }
-  }
-
-  private func relayVersionText(_ info: RelayTransport.RelayInfo) -> String {
-    let release = info.relayVersion.map { "Relay \($0)" } ?? "Relay version unavailable"
-    if let selected = info.selectedProtocolVersion {
-      return "\(release) · Protocol \(selected)"
-    }
-    if let minimum = info.minimumProtocolVersion, let maximum = info.maximumProtocolVersion {
-      let range = minimum == maximum ? "\(minimum)" : "\(minimum)–\(maximum)"
-      return "\(release) · Protocol \(range)"
-    }
-    return release
   }
 
   private func updateLabel(_ text: String) -> some View {
@@ -296,7 +280,7 @@ extension RelaySettingsView {
     switch session.relayLinkState {
     case .online: return "Connected"
     case .connecting: return "Connecting…"
-    case .failed: return "Unreachable"
+    case .failed: return "Not connected"
     case .incompatible: return "Incompatible with this app version"
     case .disabled: return "No relays enabled"
     }

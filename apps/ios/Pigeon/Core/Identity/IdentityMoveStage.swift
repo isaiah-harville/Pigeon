@@ -26,7 +26,9 @@ struct IdentityMoveStage {
   }
 
   private struct Payload: Codable {
-    let checkpoint: PersistedCoreCheckpoint
+    /// From a phone on a version before 2.6.
+    let checkpoint: PersistedCoreCheckpoint?
+    let engineState: Data?
     let appState: PersistedState
     let relayURLs: [String]
     let scopedAccounts: [String]
@@ -82,7 +84,8 @@ struct IdentityMoveStage {
     let key = SymmetricKey(data: keyData)
     let store = EncryptedStore(key: key, url: payloadURL)
     let payload = Payload(
-      checkpoint: archive.checkpoint, appState: archive.appState,
+      checkpoint: archive.checkpoint, engineState: archive.engineState,
+      appState: archive.appState,
       relayURLs: archive.relayURLs, scopedAccounts: archive.scopedKeySeeds.keys.sorted(),
       droppedRelays: archive.droppedRelays, disabledRelayURLs: archive.disabledRelayURLs)
     do {
@@ -93,8 +96,9 @@ struct IdentityMoveStage {
           .set(seed, accessibility: .whenUnlocked)
       }
       guard store.save(payload),
-        try store.load(Payload.self)?.checkpoint.sha256
-          == archive.checkpoint.sha256,
+        let saved = try store.load(Payload.self),
+        saved.checkpoint?.sha256 == archive.checkpoint?.sha256,
+        saved.engineState == archive.engineState,
         try rootStore.get() == archive.rootSeed,
         try vaultStore.get() == keyData
       else { throw StageError.storageFailed }
@@ -145,7 +149,7 @@ struct IdentityMoveStage {
     let key = SymmetricKey(data: keyData)
     let sourceStore = EncryptedStore(key: key, url: payloadURL)
     guard let payload = try sourceStore.load(Payload.self),
-      payload.checkpoint.sha256 == Data(SHA256.hash(data: payload.checkpoint.bytes)),
+      payload.checkpoint?.isIntact ?? (payload.engineState != nil),
       payload.scopedAccounts.allSatisfy(CoreIdentityProvider.isScopedIdentityAccount)
     else { throw StageError.invalidState }
     try promotePayload(payload, key: key)
@@ -159,38 +163,6 @@ struct IdentityMoveStage {
     marker.activated = true
     try writeMarker(marker)
     try cleanup(accounts: payload.scopedAccounts)
-  }
-
-  private func promotePayload(_ payload: Payload, key: SymmetricKey) throws {
-    // Write checkpoint and metadata under the target DEK, then promote keys.
-    // The marker blocks normal startup across every partial write.
-    let appStore = EncryptedStore(key: key)
-    let coreStore = appStore.companion(suffix: CoreCheckpointStore.companionSuffix)
-    guard appStore.save(payload.appState), coreStore.save(payload.checkpoint),
-      try appStore.load(PersistedState.self) != nil,
-      try coreStore.load(PersistedCoreCheckpoint.self)?.sha256
-        == payload.checkpoint.sha256
-    else { throw StageError.storageFailed }
-    let appURL = markerURL.deletingLastPathComponent()
-      .appendingPathComponent("pigeon.store")
-    try synchronize(appURL)
-    try synchronize(appURL.appendingPathExtension("core"))
-  }
-
-  private func promoteKeys(_ accounts: [String], root: Data, vaultKey: Data) throws {
-    try CoreIdentityProvider.deleteStoredScopedKeys()
-    for account in accounts {
-      let staged = KeychainStore(account: Self.scopedPrefix + account)
-      guard let seed = try staged.get(), seed.count == 32 else {
-        throw StageError.invalidState
-      }
-      let active = KeychainStore(account: account)
-      try active.set(seed, accessibility: .whenUnlocked)
-      guard try active.get() == seed else { throw StageError.storageFailed }
-    }
-    try IdentityManager.installRoot(seed: root)
-    try IdentityManager.deleteClassicalRoot()
-    try Vault.replaceStoredKeyAfterCleanSlate(with: vaultKey)
   }
 
   private var payloadURL: URL {
@@ -233,6 +205,50 @@ struct IdentityMoveStage {
     guard EncryptedStore(key: SymmetricKey(size: .bits256), url: payloadURL).wipe()
     else { throw StageError.storageFailed }
     if isPending { try FileManager.default.removeItem(at: markerURL) }
+  }
+}
+
+extension IdentityMoveStage {
+  private func promotePayload(_ payload: Payload, key: SymmetricKey) throws {
+    // Write the moved state and metadata under the target DEK, then promote keys.
+    // The marker blocks normal startup across every partial write.
+    let appStore = EncryptedStore(key: key)
+    let coreStore = appStore.companion(suffix: CoreCheckpointStore.companionSuffix)
+    let movedStore = appStore.companion(suffix: MovedEngineState.companionSuffix)
+    guard SessionPersistence.wipeEngine(appStore.engineDirectory), coreStore.wipe(),
+      movedStore.wipe(), appStore.save(payload.appState),
+      try appStore.load(PersistedState.self) != nil
+    else { throw StageError.storageFailed }
+    let appURL = markerURL.deletingLastPathComponent()
+      .appendingPathComponent("pigeon.store")
+    try synchronize(appURL)
+    if let checkpoint = payload.checkpoint {
+      guard coreStore.save(checkpoint),
+        try coreStore.load(PersistedCoreCheckpoint.self)?.sha256 == checkpoint.sha256
+      else { throw StageError.storageFailed }
+      try synchronize(appURL.appendingPathExtension("core"))
+    } else if let state = payload.engineState {
+      guard movedStore.save(MovedEngineState(state: state)),
+        try movedStore.load(MovedEngineState.self)?.state == state
+      else { throw StageError.storageFailed }
+      try synchronize(appURL.appendingPathExtension("moved"))
+    }
+  }
+
+  private func promoteKeys(_ accounts: [String], root: Data, vaultKey: Data) throws {
+    try CoreIdentityProvider.deleteStoredScopedKeys()
+    for account in accounts {
+      let staged = KeychainStore(account: Self.scopedPrefix + account)
+      guard let seed = try staged.get(), seed.count == 32 else {
+        throw StageError.invalidState
+      }
+      let active = KeychainStore(account: account)
+      try active.set(seed, accessibility: .whenUnlocked)
+      guard try active.get() == seed else { throw StageError.storageFailed }
+    }
+    try IdentityManager.installRoot(seed: root)
+    try IdentityManager.deleteClassicalRoot()
+    try Vault.replaceStoredKeyAfterCleanSlate(with: vaultKey)
   }
 }
 

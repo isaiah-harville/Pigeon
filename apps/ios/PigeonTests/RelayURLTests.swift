@@ -7,13 +7,10 @@ import XCTest
 @MainActor
 final class RelayURLTests: XCTestCase {
   private func archive(relayURLs: [String], disabled: [String] = []) throws -> IdentityMoveArchive {
-    let bytes = Data("checkpoint".utf8)
     let archive = try IdentityMoveArchive(
       transferID: UUID(), rootSeed: Data(repeating: 9, count: 32), scopedKeySeeds: [:],
-      checkpoint: PersistedCoreCheckpoint(
-        generation: 1, bytes: bytes, sha256: Data(SHA256.hash(data: bytes))),
-      appState: PersistedState(), relayURLs: relayURLs, disabledRelayURLs: disabled,
-      droppedRelays: DroppedRelays())
+      engineState: Data("state".utf8), appState: PersistedState(), relayURLs: relayURLs,
+      disabledRelayURLs: disabled)
     return try IdentityMoveArchive.decode(archive.encode())
   }
 

@@ -1,0 +1,141 @@
+import Foundation
+import PigeonClientSDK
+
+/// What one fake engine keeps across a relaunch.
+nonisolated final class FakeClientState: @unchecked Sendable {
+  let memberID: String
+  var name: String
+  var relays: [String]
+  var contacts: [String: PigeonClientSDK.Contact] = [:]
+  var blocked: [BlockedMember] = []
+  var events: [Event] = []
+  /// Every command id this client ever sent under.
+  var sentIDs: Set<String> = []
+  var outbox: [FakeDelivery] = []
+  /// Messages held until the contact's chat opens.
+  var waiting: [String: [FakeDelivery]] = [:]
+  var pushTokens: [String?] = []
+  var isExported = false
+  var groups: [Group] = []
+  var invites: [Invite] = []
+  var joins: [InviteJoin] = []
+  /// Who has each of this client's group messages.
+  var delivered: [String: Set<String>] = [:]
+  /// The introductions this client has shown its user, by sender.
+  var introductions: Set<String> = []
+
+  init(memberID: String, name: String, relays: [String]) {
+    self.memberID = memberID
+    self.name = name
+    self.relays = relays
+  }
+
+  var reference: ContactRef { ContactRef(memberId: memberID, name: name) }
+
+  func emit(_ body: EventBody) {
+    events.append(Event(id: UUID().uuidString, body: body))
+  }
+}
+
+/// One thing on its way from a client to another over a relay.
+nonisolated struct FakeDelivery {
+  enum Payload {
+    case hello
+    case welcome
+    case accepted(String)
+    case application(EventBody)
+    case receipt(String)
+    case group(Group)
+    case groupEvent(EventBody)
+    case groupReceipt(groupID: String, messageID: String)
+  }
+
+  let from: String
+  let to: String
+  let payload: Payload
+  /// The id a `sent` event names. Nil for what no history shows.
+  var messageID: String?
+}
+
+nonisolated extension FakeClientState {
+  /// Applies a delivery the way the engine does, and queues what it answers.
+  func receive(_ delivery: FakeDelivery, sender: ContactRef, relays: [String]) {
+    if receiveGroup(delivery) { return }
+    guard !blocked.contains(where: { $0.memberId == delivery.from }) else { return }
+    switch delivery.payload {
+    case .hello:
+      if contacts[delivery.from] == nil {
+        contacts[delivery.from] = .fake(sender, relays: relays, .incomingRequest)
+      }
+      contacts[delivery.from]?.chatOpen = true
+      send(.welcome, to: delivery.from)
+    case .welcome:
+      contacts[delivery.from]?.chatOpen = true
+      outbox += waiting.removeValue(forKey: delivery.from) ?? []
+    case .accepted(let id):
+      contacts[delivery.from]?.relationship = .contact
+      emit(.accepted(by: sender, acceptanceId: id))
+    case .receipt(let id): emit(.delivered(to: sender, messageId: id))
+    case .application(let body): receive(body, delivery: delivery)
+    case .group, .groupEvent, .groupReceipt: break
+    }
+  }
+
+  private func receiveGroup(_ delivery: FakeDelivery) -> Bool {
+    switch delivery.payload {
+    case .group(let group):
+      let isNew = !groups.contains { $0.groupId == group.groupId }
+      groups = groups.filter { $0.groupId != group.groupId } + [group]
+      if isNew {
+        emit(.groupCreated(groupId: group.groupId, name: group.name, owner: group.owner))
+      }
+    case .groupEvent(let body):
+      emit(body)
+      if case .groupMessage(let group, _, let id, _, _, _, _) = body {
+        send(.groupReceipt(groupID: group, messageID: id), to: delivery.from)
+      }
+    case .groupReceipt(let group, let id):
+      delivered[id, default: []].insert(delivery.from)
+      let intended = groups.first { $0.groupId == group }?.members.count ?? 1
+      emit(
+        .groupDelivered(
+          groupId: group, messageId: id, delivered: UInt32(delivered[id]?.count ?? 0),
+          intended: UInt32(max(0, intended - 1))))
+    default: return false
+    }
+    return true
+  }
+
+  private func receive(_ body: EventBody, delivery: FakeDelivery) {
+    guard let contact = contacts[delivery.from] else { return }
+    if contact.relationship == .incomingRequest {
+      guard case .message = body, introductions.insert(delivery.from).inserted else { return }
+    }
+    if contact.relationship == .outgoingRequest {
+      contacts[delivery.from]?.relationship = .contact
+    }
+    emit(body)
+    if let id = delivery.messageID { send(.receipt(id), to: delivery.from) }
+  }
+
+  func send(_ payload: FakeDelivery.Payload, to member: String, messageID: String? = nil) {
+    let delivery = FakeDelivery(
+      from: memberID, to: member, payload: payload, messageID: messageID)
+    if case .application = payload, contacts[member]?.chatOpen != true {
+      waiting[member, default: []].append(delivery)
+    } else {
+      outbox.append(delivery)
+    }
+  }
+}
+
+nonisolated extension PigeonClientSDK.Contact {
+  static func fake(
+    _ reference: ContactRef, relays: [String], _ relationship: Relationship
+  ) -> PigeonClientSDK.Contact {
+    PigeonClientSDK.Contact(
+      memberId: reference.memberId, name: reference.name, relays: relays,
+      relationship: relationship, trust: .unverified, preferredRelay: nil, chatOpen: false,
+      introductionSent: false)
+  }
+}

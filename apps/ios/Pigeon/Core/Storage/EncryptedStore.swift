@@ -1,7 +1,8 @@
 import CryptoKit
 import Foundation
+import PigeonClientSDK
 
-enum EncryptedStoreError: Error {
+nonisolated enum EncryptedStoreError: Error {
   case locationUnavailable
   case unreadable
   case authenticationFailed
@@ -10,8 +11,11 @@ enum EncryptedStoreError: Error {
 
 struct PersistedContact: Codable {
   var name: String
-  /// The contact's encoded version 4 card. Nil for a contact stored before
-  /// post-quantum Pigeon, which cannot be carried forward.
+  /// Nil in a store written before 2.6, where the card names the contact.
+  var memberID: Data?
+  /// The contact's encoded version 4 card. A contact with neither this nor a
+  /// member id was stored before post-quantum Pigeon and cannot be carried
+  /// forward.
   var contactCard: Data?
   var relayURLs: [String]
   var preferredRelayURL: String?
@@ -25,7 +29,7 @@ struct PersistedContact: Codable {
 
 extension PersistedContact {
   private enum CodingKeys: String, CodingKey {
-    case name, contactCard, relayURLs, preferredRelayURL
+    case name, memberID, contactCard, relayURLs, preferredRelayURL
     case verifiedInPerson, requestState, introductionSent, introductionReceived, requestCreatedAt
     case cardIssuedAt
   }
@@ -36,6 +40,7 @@ extension PersistedContact {
   init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     name = try values.decode(String.self, forKey: .name)
+    memberID = try values.decodeIfPresent(Data.self, forKey: .memberID)
     contactCard = try values.decodeIfPresent(Data.self, forKey: .contactCard)
     relayURLs = try values.decodeIfPresent([String].self, forKey: .relayURLs) ?? []
     preferredRelayURL = try values.decodeIfPresent(String.self, forKey: .preferredRelayURL)
@@ -107,7 +112,7 @@ struct PersistedStateTransaction: Codable {
   let bulk: PersistedState
 }
 
-struct EncryptedStoreIO {
+nonisolated struct EncryptedStoreIO {
   let write: (Data, URL, Data.WritingOptions) throws -> Void
   let remove: (URL) throws -> Void
 
@@ -118,7 +123,7 @@ struct EncryptedStoreIO {
   }
 }
 
-struct EncryptedStore {
+nonisolated struct EncryptedStore {
   private let key: SymmetricKey
   private let url: URL?
   private let io: EncryptedStoreIO
@@ -170,6 +175,25 @@ struct EncryptedStore {
       key: key,
       optionalURL: companionURL,
       io: io)
+  }
+
+  /// Where the engine keeps its vault, beside this store.
+  var engineDirectory: URL? {
+    url.map { storeURL in
+      storeURL.deletingLastPathComponent()
+        .appendingPathComponent(
+          storeURL.lastPathComponent + EngineVault.companionSuffix, isDirectory: true)
+    }
+  }
+
+  func engineVault(
+    identity: any PlatformIdentity, checkpoints: any CheckpointStore
+  ) throws -> EngineVault {
+    guard let engineDirectory else { throw EncryptedStoreError.locationUnavailable }
+    return EngineVault(
+      directory: engineDirectory, key: key, identity: identity, checkpoints: checkpoints,
+      moved: companion(suffix: MovedEngineState.companionSuffix),
+      hadState: isDefaultStore && CoreCheckpointStore.hasCheckpointEvidence)
   }
 
   /// Sealed attachments, in a directory beside this store and under its key.

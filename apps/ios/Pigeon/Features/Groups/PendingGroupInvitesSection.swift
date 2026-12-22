@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 struct PendingGroupInvitesSection: View {
@@ -12,9 +11,9 @@ struct PendingGroupInvitesSection: View {
     }
     if !active.isEmpty {
       Section("Group requests") {
-        ForEach(active, id: \.requestID) { join in
+        ForEach(active, id: \.link) { join in
           if let link = GroupInviteLink(
-            ticket: join.ticket, now: Date(timeIntervalSince1970: 0))
+            scanned: join.link, now: Date(timeIntervalSince1970: 0))
           {
             HStack {
               Image(systemName: "clock")
@@ -31,7 +30,7 @@ struct PendingGroupInvitesSection: View {
     }
   }
 
-  private func joinStatus(_ progress: PigeonGroupInviteProgress, expiresAtMs: Int64) -> String {
+  private func joinStatus(_ progress: InviteProgress, expiresAtMs: Int64) -> String {
     if progress == .approved { return "Approved · waiting for membership" }
     if Int64(Date().timeIntervalSince1970 * 1_000) >= expiresAtMs {
       return "Invite expired · request may not complete"
