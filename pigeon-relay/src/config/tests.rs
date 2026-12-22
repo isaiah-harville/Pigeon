@@ -167,19 +167,21 @@ fn coordinator_seed_is_redacted_from_debug_output() {
 }
 
 #[test]
-fn inbound_budget_defaults_to_256_mib_and_must_hold_one_group_frame() {
+fn shared_byte_budgets_must_hold_one_group_frame() {
     let config = RelayConfig::from_lookup(|_| None).unwrap();
     assert_eq!(config.max_inbound_bytes, 256 * 1024 * 1024);
-    let error = RelayConfig::from_lookup(|key| {
-        (key == "PIGEON_RELAY_MAX_INBOUND_BYTES").then(|| (MAX_GROUP_FRAME_BYTES - 1).to_string())
-    })
-    .unwrap_err();
-    assert_eq!(error.variable(), "PIGEON_RELAY_MAX_INBOUND_BYTES");
-    let config = RelayConfig::from_lookup(|key| {
-        (key == "PIGEON_RELAY_MAX_INBOUND_BYTES").then(|| MAX_GROUP_FRAME_BYTES.to_string())
-    })
-    .unwrap();
-    assert_eq!(config.max_inbound_bytes, MAX_GROUP_FRAME_BYTES);
+    assert_eq!(config.max_outbound_bytes, 128 * 1024 * 1024);
+    for budget in [
+        "PIGEON_RELAY_MAX_INBOUND_BYTES",
+        "PIGEON_RELAY_MAX_OUTBOUND_BYTES",
+    ] {
+        let with = |bytes: usize| {
+            RelayConfig::from_lookup(|key| (key == budget).then(|| bytes.to_string()))
+        };
+        let error = with(MAX_GROUP_FRAME_BYTES - 1).unwrap_err();
+        assert_eq!(error.variable(), budget);
+        assert!(with(MAX_GROUP_FRAME_BYTES).is_ok());
+    }
 }
 
 #[test]

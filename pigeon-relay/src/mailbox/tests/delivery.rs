@@ -6,182 +6,113 @@ use super::*;
 #[test]
 fn publish_receipt_echoes_request_id_after_storage() {
     let state = state(60, 10);
-    let (tx, mut rx) = mpsc::channel(4);
-    state.mailbox.publish(
-        &state.message_ids,
-        &state.push,
-        &tx,
-        Publication {
-            recipient: "aa".repeat(32),
-            ciphertext: "ciphertext".into(),
-            request_id: Some("request-42".into()),
-            delivery: None,
-        },
+    let reply = publish_as(
+        &state,
+        addr(1),
+        "ciphertext".into(),
+        Some("request-42".into()),
     );
     assert!(
-        matches!(rx.try_recv().unwrap(), ServerMsg::Published { request_id: Some(value), .. } if value == "request-42")
+        matches!(reply, ServerMsg::Published { request_id: Some(value), .. } if value == "request-42")
     );
 }
 
 #[test]
 fn publish_error_echoes_valid_request_id_without_storing() {
     let state = state(60, 10);
-    let (tx, mut rx) = mpsc::channel(4);
-    state.mailbox.publish(
-        &state.message_ids,
-        &state.push,
-        &tx,
-        Publication {
-            recipient: "bad".into(),
-            ciphertext: "ciphertext".into(),
-            request_id: Some("request-43".into()),
-            delivery: None,
-        },
+    let refuse = |recipient: String, request_id: String| match publish_as(
+        &state,
+        recipient,
+        "ciphertext".into(),
+        Some(request_id),
+    ) {
+        ServerMsg::Error { request_id, .. } => request_id,
+        other => panic!("expected an Error reply, got {other:?}"),
+    };
+    assert_eq!(
+        refuse("bad".into(), "request-43".into()).as_deref(),
+        Some("request-43")
     );
-    assert!(
-        matches!(rx.try_recv().unwrap(), ServerMsg::Error { request_id: Some(value), .. } if value == "request-43")
-    );
-    state.mailbox.publish(
-        &state.message_ids,
-        &state.push,
-        &tx,
-        Publication {
-            recipient: "aa".repeat(32),
-            ciphertext: "ciphertext".into(),
-            request_id: Some("x".repeat(129)),
-            delivery: None,
-        },
-    );
-    assert!(matches!(
-        rx.try_recv().unwrap(),
-        ServerMsg::Error {
-            request_id: None,
-            ..
-        }
-    ));
-    assert!(state
-        .mailbox
-        .store
-        .lock()
-        .unwrap()
-        .get(&"aa".repeat(32))
-        .is_none());
+    assert_eq!(refuse(addr(1), "x".repeat(129)), None);
+    assert_eq!(mailbox_count(&state), 0);
 }
 
 #[test]
 fn publish_rejects_invalid_recipient() {
     let st = state(3600, 100);
-    let (tx, mut rx) = channel();
-    publish(&st, &tx, "nothex".into(), "Y2lwaGVy".into());
-    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
-    assert_eq!(st.mailbox.store.lock().unwrap().len(), 0);
+    let reply = publish(&st, "nothex".into(), "Y2lwaGVy".into());
+    assert!(matches!(reply, ServerMsg::Error { .. }));
+    assert_eq!(mailbox_count(&st), 0);
 }
 
 #[test]
 fn publish_rejects_empty_and_oversized_ciphertext() {
     let st = state(3600, 100);
-    let (tx, mut rx) = channel();
-    publish(&st, &tx, addr(1), String::new());
-    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
-    publish(&st, &tx, addr(1), "a".repeat(MAX_CIPHERTEXT_LEN + 1));
-    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
+    for ciphertext in [String::new(), "a".repeat(MAX_CIPHERTEXT_LEN + 1)] {
+        let reply = publish(&st, addr(1), ciphertext);
+        assert!(matches!(reply, ServerMsg::Error { .. }));
+    }
     assert_eq!(queue_len(&st, &addr(1)), 0);
 }
 
 #[test]
 fn publish_is_addressed_to_one_mailbox() {
     let st = state(3600, 100);
-    let (tx, mut rx) = channel();
-    publish(&st, &tx, addr(1), "Y2lwaGVy".into());
-    assert!(matches!(
-        rx.try_recv().unwrap(),
-        ServerMsg::Published { .. }
-    ));
+    let reply = publish(&st, addr(1), "Y2lwaGVy".into());
+    assert!(matches!(reply, ServerMsg::Published { .. }));
     assert_eq!(queue_len(&st, &addr(1)), 1);
     assert_eq!(queue_len(&st, &addr(2)), 0);
 }
 
-#[test]
-fn publish_fans_out_live_and_still_queues() {
+#[tokio::test(start_paused = true)]
+async fn a_reader_gets_stored_mail_then_live_mail_and_both_stay_queued() {
     let st = state(3600, 100);
-    let (ptx, _prx) = channel();
-    let (stx, mut srx) = channel();
-    st.mailbox.register_subscriber(&addr(1), 7, stx, false);
-    publish(&st, &ptx, addr(1), "Y2lwaGVy".into());
-    assert!(matches!(
-        srx.try_recv().unwrap(),
-        ServerMsg::Envelope { .. }
-    ));
-    assert_eq!(queue_len(&st, &addr(1)), 1);
+    publish(&st, addr(1), "b25l".into());
+    publish(&st, addr(1), "dHdv".into());
+    let mut reader = read_mailbox(&st, &addr(1), 7);
+    assert_eq!(received(&mut reader).await, ["b25l", "dHdv"]);
+    publish(&st, addr(1), "bGl2ZQ==".into());
+    assert_eq!(received(&mut reader).await, ["bGl2ZQ=="]);
+    assert_eq!(queue_len(&st, &addr(1)), 3);
 }
 
-#[tokio::test]
-async fn flush_queue_replays_everything_stored() {
-    let st = state(3600, 100);
-    let (ptx, _prx) = channel();
-    publish(&st, &ptx, addr(1), "b25l".into());
-    publish(&st, &ptx, addr(1), "dHdv".into());
-    let (ftx, mut frx) = channel();
-    st.mailbox.flush_queue(&addr(1), &ftx).await;
-    let mut count = 0;
-    while let Ok(ServerMsg::Envelope { .. }) = frx.try_recv() {
-        count += 1;
+#[tokio::test(start_paused = true)]
+async fn mail_that_arrives_while_a_reader_is_behind_is_delivered_in_order() {
+    let st = state(3600, usize::MAX);
+    for index in 0..300 {
+        publish(&st, addr(1), format!("{index}"));
     }
-    assert_eq!(count, 2);
+    let mut reader = read_mailbox(&st, &addr(1), 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    for index in 300..900 {
+        publish(&st, addr(1), format!("{index}"));
+    }
+    let expected: Vec<String> = (0..900).map(|index| index.to_string()).collect();
+    assert_eq!(received(&mut reader).await, expected);
 }
 
-#[tokio::test]
-async fn flush_queue_delivers_a_backlog_larger_than_the_channel() {
-    let backlog = SUBSCRIBER_CHANNEL_CAPACITY * 3;
-    let st = state(3600, backlog);
-    let (ptx, _prx) = mpsc::channel(backlog * 2);
-    for index in 0..backlog {
-        publish(&st, &ptx, addr(1), B64.encode(index.to_be_bytes()));
-    }
-    let (ftx, mut frx) = channel();
-    let reader = async {
-        let mut ids = std::collections::HashSet::new();
-        while let Some(message) = frx.recv().await {
-            if let ServerMsg::Envelope { id, .. } = message {
-                ids.insert(id);
-            }
+#[tokio::test(start_paused = true)]
+async fn mail_acked_before_its_turn_is_not_delivered() {
+    let st = state(3600, usize::MAX);
+    let mut ids = Vec::new();
+    for index in 0..400 {
+        if let ServerMsg::Published { id, .. } = publish(&st, addr(1), format!("{index}")) {
+            ids.push(id);
         }
-        ids
-    };
-    let flush = async move {
-        st.mailbox.flush_queue(&addr(1), &ftx).await;
-    };
-    let ((), ids) = tokio::join!(flush, reader);
-    assert_eq!(ids.len(), backlog);
-}
-
-#[tokio::test]
-async fn flush_queue_stops_when_the_reader_disconnects() {
-    let st = state(3600, 600);
-    let (ptx, _prx) = mpsc::channel(1200);
-    for index in 0..600_usize {
-        publish(&st, &ptx, addr(1), B64.encode(index.to_be_bytes()));
     }
-    let (ftx, frx) = channel();
-    drop(frx);
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        st.mailbox.flush_queue(&addr(1), &ftx),
-    )
-    .await
-    .expect("flush must not hang on a closed reader");
+    let mut reader = read_mailbox(&st, &addr(1), 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    st.mailbox.ack(&addr(1), &ids[399]);
+    assert_eq!(received(&mut reader).await.len(), 399);
 }
 
 #[test]
 fn ack_deletes_only_the_named_envelope() {
     let st = state(3600, 100);
-    let (ptx, mut prx) = channel();
-    publish(&st, &ptx, addr(1), "b25l".into());
-    publish(&st, &ptx, addr(1), "dHdv".into());
-    let id = match prx.try_recv().unwrap() {
-        ServerMsg::Published { id, .. } => id,
-        _ => panic!("expected a Published reply"),
+    let ServerMsg::Published { id, .. } = publish(&st, addr(1), "b25l".into()) else {
+        panic!("expected a Published reply")
     };
+    publish(&st, addr(1), "dHdv".into());
     st.mailbox.ack(&addr(1), &id);
     assert_eq!(queue_len(&st, &addr(1)), 1);
     st.mailbox.ack(&addr(1), "deadbeef");
@@ -191,9 +122,8 @@ fn ack_deletes_only_the_named_envelope() {
 #[test]
 fn max_queue_drops_oldest() {
     let st = state(3600, 2);
-    let (tx, _rx) = channel();
     for i in 0..5 {
-        publish(&st, &tx, addr(1), format!("e{i}"));
+        publish(&st, addr(1), format!("e{i}"));
     }
     assert_eq!(queue_len(&st, &addr(1)), 2);
 }
@@ -201,8 +131,7 @@ fn max_queue_drops_oldest() {
 #[test]
 fn expire_drops_old_envelopes_and_reclaims_empty_mailboxes() {
     let st = state(3600, 100);
-    let (tx, _rx) = channel();
-    publish(&st, &tx, addr(1), "b25l".into());
+    publish(&st, addr(1), "b25l".into());
     st.mailbox.expire(crate::clock::now() + 1);
     assert_eq!(mailbox_count(&st), 0);
     assert_eq!(total_bytes(&st), 0);
@@ -211,28 +140,25 @@ fn expire_drops_old_envelopes_and_reclaims_empty_mailboxes() {
 #[test]
 fn deposits_to_a_new_mailbox_are_refused_at_the_mailbox_cap() {
     let st = bounded_state(3600, 100, 2, usize::MAX);
-    let (tx, mut rx) = channel();
-    publish(&st, &tx, addr(1), "b25l".into());
-    publish(&st, &tx, addr(2), "b25l".into());
-    while rx.try_recv().is_ok() {}
+    publish(&st, addr(1), "b25l".into());
+    publish(&st, addr(2), "b25l".into());
 
-    publish(&st, &tx, addr(3), "b25l".into());
-    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Error { .. }));
+    let refused = publish(&st, addr(3), "b25l".into());
+    assert!(matches!(refused, ServerMsg::Error { .. }));
     assert_eq!(mailbox_count(&st), 2);
     assert_eq!(queue_len(&st, &addr(3)), 0);
 
-    publish(&st, &tx, addr(1), "dHdv".into());
+    publish(&st, addr(1), "dHdv".into());
     assert_eq!(queue_len(&st, &addr(1)), 2);
 }
 
 #[test]
 fn the_global_byte_ceiling_evicts_from_the_largest_mailbox() {
     let st = bounded_state(3600, 100, 100, 40);
-    let (tx, _rx) = channel();
 
-    publish(&st, &tx, addr(1), "b25l".into());
+    publish(&st, addr(1), "b25l".into());
     for _ in 0..20 {
-        publish(&st, &tx, addr(2), "Zmxvb2Q=".into());
+        publish(&st, addr(2), "Zmxvb2Q=".into());
     }
 
     assert!(total_bytes(&st) <= 40);
@@ -243,9 +169,8 @@ fn the_global_byte_ceiling_evicts_from_the_largest_mailbox() {
 #[test]
 fn byte_accounting_tracks_deposits_acks_and_expiry() {
     let st = state(3600, 100);
-    let (tx, _rx) = channel();
-    publish(&st, &tx, addr(1), "b25l".into());
-    publish(&st, &tx, addr(1), "dHdvdHdv".into());
+    publish(&st, addr(1), "b25l".into());
+    publish(&st, addr(1), "dHdvdHdv".into());
     assert_eq!(total_bytes(&st), 12);
 
     let first = state_first_id(&st, &addr(1));

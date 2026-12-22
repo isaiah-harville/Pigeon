@@ -100,8 +100,9 @@ its own relay with its own key, its bundle ID as `PIGEON_APNS_TOPIC`, and its
 own `PIGEON_APNS_ALERT_TITLE` and `PIGEON_APNS_ALERT_BODY`. Without a key, the
 relay refuses `register_push` and never pushes. With one, it sends a
 content-free wake-up alert for each ordinary deposit, at most once every
-`PIGEON_APNS_MIN_INTERVAL_SECS` for each mailbox or group reader. A `quiet` or
-`live` publish never pushes. The gateway keeps device tokens in
+`PIGEON_APNS_MIN_INTERVAL_SECS` for each mailbox or group reader. Deposits
+inside that interval get one push when it ends, unless the mailbox is empty by
+then. A `quiet` or `live` publish never pushes. The gateway keeps device tokens in
 memory only, and the push payload carries no sender, content, or count. The
 alert text is the same for every push.
 [SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
@@ -204,6 +205,13 @@ relay.
    …(queued, then live as they arrive)…
 { "type": "ack", "id": "<id>" }     // deletes the envelope
 ```
+
+Two connections may read one mailbox at once. A third replaces the oldest,
+which the relay closes. The relay also closes a reader that sends nothing, not
+even a WebSocket ping, for `PIGEON_RELAY_MAILBOX_IDLE_SECS`. Every endpoint
+holds only a bounded number of unread reply bytes and reads no further request
+until the client catches up (see Sizing in
+[Operating notes](../docs/host-a-relay.md#operating-notes)).
 
 **Push wake-up.** The recipient sends these after `auth`, on the official relay
 only.

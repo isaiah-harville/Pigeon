@@ -1,14 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rand::RngCore;
 use rusqlite::{params, Connection, OptionalExtension};
-use tokio::sync::mpsc;
 
 use crate::durable::{self, fail_stop, DurableError};
 use crate::mailbox::protocol::ServerMsg;
-use crate::mailbox::store::{has_room_for, Subscriber};
+use crate::mailbox::subscriber::{self, NewMail, Subscriber};
+use crate::socket::outbound::Outbox;
 
 #[cfg(test)]
 mod tests;
@@ -43,13 +43,6 @@ pub struct Config {
     pub max_deposits_per_minute: usize,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Envelope {
-    pub id: String,
-    pub ciphertext: String,
-    pub timestamp: u64,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StoreError {
     AtCapacity,
@@ -76,9 +69,7 @@ impl Service {
         }
     }
 
-    /// Deposits before sending a receipt or notifying live readers. This lock
-    /// also serializes subscriptions with deposits, so no envelope is missed
-    /// between registering a reader and fetching its durable backlog.
+    /// Commits the deposit before it tells live readers or returns a receipt.
     pub fn deposit(
         &self,
         mailbox: [u8; 32],
@@ -86,65 +77,26 @@ impl Service {
         now: u64,
     ) -> Result<String, StoreError> {
         let mut store = self.0.lock().unwrap();
-        let id = store.deposit(mailbox, ciphertext.clone(), now)?;
+        let id = store.deposit(mailbox, ciphertext, now)?;
         if let Some(subscribers) = store.subscribers.get_mut(&mailbox) {
-            subscribers.retain(|subscriber| {
-                subscriber
-                    .tx
-                    .try_send(ServerMsg::Envelope {
-                        id: id.clone(),
-                        ciphertext: ciphertext.clone(),
-                        ts: now,
-                    })
-                    .is_ok()
-            });
+            subscriber::notify(subscribers);
         }
         Ok(id)
     }
 
-    pub fn subscribe(
-        &self,
-        mailbox: [u8; 32],
-        connection_id: u64,
-        tx: mpsc::Sender<ServerMsg>,
-    ) -> bool {
+    pub fn subscribe(&self, mailbox: [u8; 32], connection_id: u64, outbox: Outbox) -> NewMail {
         let mut store = self.0.lock().unwrap();
-        if let Some(subscribers) = store.subscribers.get_mut(&mailbox) {
-            if !has_room_for(subscribers, connection_id) {
-                return false;
-            }
-        }
-        let pending = store.fetch(mailbox);
-        if tx.is_closed() || tx.capacity() < pending.len() + 1 {
-            return false;
-        }
-        if tx
-            .try_send(ServerMsg::Ok {
-                detail: "authenticated".into(),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        for envelope in pending {
-            if tx
-                .try_send(ServerMsg::Envelope {
-                    id: envelope.id,
-                    ciphertext: envelope.ciphertext,
-                    ts: envelope.timestamp,
-                })
-                .is_err()
-            {
-                return false;
-            }
-        }
         let subscribers = store.subscribers.entry(mailbox).or_default();
-        subscribers.push(Subscriber {
-            conn_id: connection_id,
-            tx,
-            signals: false,
-        });
-        true
+        subscriber::admit(subscribers, connection_id, outbox, false)
+    }
+
+    /// Sends the reader everything stored for `mailbox`, then what arrives.
+    pub async fn deliver(&self, mailbox: [u8; 32], outbox: Outbox, new_mail: NewMail) {
+        let mut sent = HashSet::new();
+        subscriber::deliver(outbox, new_mail, || {
+            self.0.lock().unwrap().next_unsent(mailbox, &mut sent)
+        })
+        .await;
     }
 
     pub fn unsubscribe(&self, mailbox: [u8; 32], connection_id: u64) {
@@ -244,23 +196,36 @@ impl Store {
         Ok(hex::encode(id))
     }
 
-    pub fn fetch(&self, mailbox: [u8; 32]) -> Vec<Envelope> {
-        let mut statement = self
+    /// The oldest stored envelope that is not in `sent`, which then holds it
+    /// too. Ids are random, so only the set of them says what a reader has.
+    fn next_unsent(&self, mailbox: [u8; 32], sent: &mut HashSet<Vec<u8>>) -> Option<ServerMsg> {
+        let ids = self.ids(mailbox);
+        sent.retain(|id| ids.contains(id));
+        let id = ids.into_iter().find(|id| !sent.contains(id))?;
+        let (ciphertext, ts) = self
             .connection
-            .prepare(
-                "SELECT id, ciphertext, timestamp FROM envelopes WHERE mailbox = ?1
-             ORDER BY timestamp, id",
+            .query_row(
+                "SELECT ciphertext, timestamp FROM envelopes WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)),
             )
             .unwrap_or_else(|error| fail_stop(error.into()));
+        let envelope = ServerMsg::Envelope {
+            id: hex::encode(&id),
+            ciphertext,
+            ts,
+        };
+        sent.insert(id);
+        Some(envelope)
+    }
+
+    fn ids(&self, mailbox: [u8; 32]) -> Vec<Vec<u8>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM envelopes WHERE mailbox = ?1 ORDER BY timestamp, id")
+            .unwrap_or_else(|error| fail_stop(error.into()));
         let rows = statement
-            .query_map(params![mailbox.as_slice()], |row| {
-                let id: Vec<u8> = row.get(0)?;
-                Ok(Envelope {
-                    id: hex::encode(id),
-                    ciphertext: row.get(1)?,
-                    timestamp: row.get::<_, i64>(2)? as u64,
-                })
-            })
+            .query_map(params![mailbox.as_slice()], |row| row.get(0))
             .unwrap_or_else(|error| fail_stop(error.into()));
         rows.map(|row| row.unwrap_or_else(|error| fail_stop(error.into())))
             .collect()

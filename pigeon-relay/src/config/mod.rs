@@ -19,11 +19,14 @@ use crate::welcome::Config as WelcomeConfig;
 
 mod apns;
 mod blob;
+mod parse;
 
 use self::apns::apns_config;
 pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey};
 use self::blob::blob_config;
+use self::parse::{at_most, parse_seed, parse_u64, parse_usize};
 
+const MIB: usize = 1024 * 1024;
 const DEFAULT_TTL_SECS: u64 = 30 * 24 * 3600;
 const WITHIN_ONE_ITEM: &str = "must not exceed one MLS object plus its envelope (4.25 MiB)";
 const COORDINATOR_SEED_VARIABLE: &str = "PIGEON_COORDINATOR_MLDSA65_SEED_HEX";
@@ -35,6 +38,9 @@ pub struct RelayConfig {
     pub bind_addr: String,
     pub max_connections: usize,
     pub max_inbound_bytes: usize,
+    pub max_outbound_bytes: usize,
+    /// How long a connection that reads a mailbox may send nothing.
+    pub mailbox_idle: Duration,
     pub trusted_proxy_ip: Option<IpAddr>,
     pub mailbox: MailboxConfig,
     pub group: GroupConfig,
@@ -57,6 +63,9 @@ impl fmt::Debug for RelayConfig {
             .field("max_connections", &self.max_connections)
             .field("max_inbound_bytes", &self.max_inbound_bytes)
             .field("trusted_proxy_ip", &self.trusted_proxy_ip)
+            .field("max_inbound_bytes", &self.max_inbound_bytes)
+            .field("max_outbound_bytes", &self.max_outbound_bytes)
+            .field("mailbox_idle", &self.mailbox_idle)
             .field("mailbox", &self.mailbox)
             .field("group", &self.group)
             .field("invite", &self.invite)
@@ -114,24 +123,15 @@ impl RelayConfig {
             return Err(ConfigError::new("PIGEON_RELAY_ADDR", "must not be empty"));
         }
         let max_connections = parse_usize(&mut lookup, "PIGEON_RELAY_MAX_CONNECTIONS", 1024)?;
-        let max_inbound_bytes = parse_usize(
+        let max_inbound_bytes =
+            frame_budget(&mut lookup, "PIGEON_RELAY_MAX_INBOUND_BYTES", 256 * MIB)?;
+        let max_outbound_bytes =
+            frame_budget(&mut lookup, "PIGEON_RELAY_MAX_OUTBOUND_BYTES", 128 * MIB)?;
+        let mailbox_idle = Duration::from_secs(parse_u64(
             &mut lookup,
-            "PIGEON_RELAY_MAX_INBOUND_BYTES",
-            256 * 1024 * 1024,
-        )?;
-        if max_inbound_bytes < MAX_GROUP_FRAME_BYTES {
-            return Err(ConfigError::new(
-                "PIGEON_RELAY_MAX_INBOUND_BYTES",
-                "must be at least one group frame (about 5.7 MiB), or a full-size group item \
-                 could never be received",
-            ));
-        }
-        at_most(
-            "PIGEON_RELAY_MAX_INBOUND_BYTES",
-            max_inbound_bytes,
-            tokio::sync::Semaphore::MAX_PERMITS,
-            "is larger than this platform can count",
-        )?;
+            "PIGEON_RELAY_MAILBOX_IDLE_SECS",
+            90,
+        )?);
         let trusted_proxy_ip = lookup("PIGEON_TRUSTED_PROXY_IP")
             .map(|value| {
                 value.parse::<IpAddr>().map_err(|_| {
@@ -391,6 +391,8 @@ impl RelayConfig {
             bind_addr,
             max_connections,
             max_inbound_bytes,
+            max_outbound_bytes,
+            mailbox_idle,
             trusted_proxy_ip,
             mailbox,
             group,
@@ -407,57 +409,27 @@ impl RelayConfig {
     }
 }
 
-fn parse_u64(
-    lookup: &mut impl FnMut(&str) -> Option<String>,
-    variable: &'static str,
-    default: u64,
-) -> Result<u64, ConfigError> {
-    let Some(value) = lookup(variable) else {
-        return Ok(default);
-    };
-    let parsed = value
-        .parse::<u64>()
-        .map_err(|_| ConfigError::new(variable, "must be a positive integer"))?;
-    if parsed == 0 {
-        return Err(ConfigError::new(variable, "must be greater than zero"));
-    }
-    Ok(parsed)
-}
-
-fn parse_usize(
+/// A relay-wide byte budget that whole group frames are charged to.
+fn frame_budget(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     variable: &'static str,
     default: usize,
 ) -> Result<usize, ConfigError> {
-    let parsed = parse_u64(lookup, variable, default as u64)?;
-    usize::try_from(parsed).map_err(|_| ConfigError::new(variable, "does not fit this platform"))
-}
-
-fn parse_seed(
-    value: Option<String>,
-    variable: &'static str,
-) -> Result<Option<[u8; SEED_BYTES]>, ConfigError> {
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    let decoded = hex::decode(value)
-        .map_err(|_| ConfigError::new(variable, "must be 64 hexadecimal characters"))?;
-    let seed = decoded
-        .try_into()
-        .map_err(|_| ConfigError::new(variable, "must encode exactly 32 bytes"))?;
-    Ok(Some(seed))
-}
-
-fn at_most<T: PartialOrd>(
-    variable: &'static str,
-    value: T,
-    limit: T,
-    reason: &'static str,
-) -> Result<(), ConfigError> {
-    if value > limit {
-        return Err(ConfigError::new(variable, reason));
+    let bytes = parse_usize(lookup, variable, default)?;
+    if bytes < MAX_GROUP_FRAME_BYTES {
+        return Err(ConfigError::new(
+            variable,
+            "must be at least one group frame (about 5.7 MiB), or a full-size group item \
+             could never pass",
+        ));
     }
-    Ok(())
+    at_most(
+        variable,
+        bytes,
+        tokio::sync::Semaphore::MAX_PERMITS,
+        "is larger than this platform can count",
+    )?;
+    Ok(bytes)
 }
 
 #[cfg(test)]

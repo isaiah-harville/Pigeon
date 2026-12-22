@@ -4,6 +4,7 @@
 pub(crate) mod connection;
 pub(crate) mod protocol;
 pub(crate) mod store;
+pub(crate) mod subscriber;
 
 #[cfg(test)]
 mod tests;
@@ -12,17 +13,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
-use tokio::sync::mpsc;
 
 use self::protocol::{Delivery, ServerMsg};
-use self::store::{
-    has_room_for, is_valid_address, Config, Deposit, Store, StoredEnvelope, Subscriber,
-    ADDRESS_BYTES, MAX_CIPHERTEXT_LEN,
-};
+use self::store::{is_valid_address, Config, Deposit, Store, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
+use self::subscriber::NewMail;
 use crate::clock::now;
-use crate::durable::{DurableError, MailboxJournal};
+use crate::durable::{DurableError, MailboxEnvelopeRecord, MailboxJournal};
 use crate::push::{self, PushRegistry};
 use crate::signing::{PublicKey, Signature};
+use crate::socket::outbound::Outbox;
 
 const MAX_REQUEST_ID_LEN: usize = 128;
 
@@ -62,13 +61,13 @@ impl Service {
         self.store.lock().unwrap().expire(cutoff);
     }
 
+    /// Stores or hands on one publication and returns the reply to its sender.
     pub fn publish(
         &self,
         message_ids: &AtomicU64,
         push_registry: &Arc<PushRegistry>,
-        tx: &mpsc::Sender<ServerMsg>,
         publication: Publication,
-    ) {
+    ) -> ServerMsg {
         let Publication {
             recipient,
             ciphertext,
@@ -76,125 +75,64 @@ impl Service {
             delivery,
         } = publication;
         if !is_valid_request_id(request_id.as_deref()) {
-            send_error(tx, "invalid request id", None);
-            return;
+            return error("invalid request id", None);
         }
         if !is_valid_address(&recipient) {
-            send_error(tx, "invalid recipient", request_id);
-            return;
+            return error("invalid recipient", request_id);
         }
         if ciphertext.is_empty() || ciphertext.len() > MAX_CIPHERTEXT_LEN {
-            send_error(tx, "invalid ciphertext", request_id);
-            return;
+            return error("invalid ciphertext", request_id);
         }
 
         let id = format!("{:016x}", message_ids.fetch_add(1, Ordering::Relaxed));
-        if delivery == Some(Delivery::Live) {
-            self.store
-                .lock()
-                .unwrap()
-                .signal(&recipient, &ServerMsg::Signal { ciphertext });
-            let _ = tx.try_send(ServerMsg::Published { id, request_id });
-            return;
-        }
-
-        let envelope = StoredEnvelope {
-            id: id.clone(),
-            ciphertext,
-            ts: now(),
-        };
-
-        let live = ServerMsg::Envelope {
-            id: envelope.id.clone(),
-            ciphertext: envelope.ciphertext.clone(),
-            ts: envelope.ts,
-        };
-
         let mut store = self.store.lock().unwrap();
-        if store.deposit(&recipient, envelope, &self.config) == Deposit::AtCapacity {
-            drop(store);
-            send_error(tx, "relay at capacity", request_id);
-            return;
+        if delivery == Some(Delivery::Live) {
+            store.signal(&recipient, &ServerMsg::Signal { ciphertext });
+            return ServerMsg::Published { id, request_id };
         }
-        // A full channel skips this live send but keeps the subscription: the
-        // envelope stays queued and the socket may still be healthy. Only a closed
-        // channel drops it. The relay never buffers past the channel bound.
-        store.subscribers_mut(&recipient).retain(|s| {
-            !matches!(
-                s.tx.try_send(live.clone()),
-                Err(mpsc::error::TrySendError::Closed(_))
-            )
-        });
+        let record = MailboxEnvelopeRecord {
+            mailbox: recipient,
+            id,
+            ciphertext,
+            timestamp: now(),
+        };
+        if store.deposit(&record, &self.config) == Deposit::AtCapacity {
+            return error("relay at capacity", request_id);
+        }
+        subscriber::notify(store.subscribers_mut(&record.mailbox));
         drop(store);
 
         if delivery.is_none() {
-            push::notify_deposit(push_registry.clone(), recipient);
+            let (service, mailbox) = (self.clone(), record.mailbox.clone());
+            push::notify_deposit(push_registry.clone(), record.mailbox, move || {
+                service.has_mail(&mailbox)
+            });
         }
-
-        let _ = tx.try_send(ServerMsg::Published { id, request_id });
+        ServerMsg::Published {
+            id: record.id,
+            request_id,
+        }
     }
 
-    pub fn switch_subscription(
-        &self,
-        previous: Option<&str>,
-        mailbox: &str,
-        conn_id: u64,
-        tx: mpsc::Sender<ServerMsg>,
-        signals: bool,
-    ) -> bool {
-        if !self.register_subscriber(mailbox, conn_id, tx, signals) {
-            return false;
-        }
-        if let Some(previous) = previous {
-            if previous != mailbox {
-                self.remove_subscriber(previous, conn_id);
-            }
-        }
-        true
-    }
-
-    pub fn register_subscriber(
-        &self,
-        mailbox: &str,
-        conn_id: u64,
-        tx: mpsc::Sender<ServerMsg>,
-        signals: bool,
-    ) -> bool {
+    pub fn subscribe(&self, mailbox: &str, conn_id: u64, outbox: Outbox, signals: bool) -> NewMail {
         let mut store = self.store.lock().unwrap();
-        let subscribers = store.subscribers_mut(mailbox);
-        if !has_room_for(subscribers, conn_id) {
-            return false;
-        }
-        subscribers.push(Subscriber {
-            conn_id,
-            tx,
-            signals,
-        });
-        true
+        subscriber::admit(store.subscribers_mut(mailbox), conn_id, outbox, signals)
     }
 
-    /// Waits for channel capacity rather than dropping, so a device back from being
-    /// locked or offline receives a backlog larger than the channel bound.
-    pub async fn flush_queue(&self, mailbox: &str, tx: &mpsc::Sender<ServerMsg>) {
-        let backlog: Vec<ServerMsg> = {
-            let store = self.store.lock().unwrap();
-            store.get(mailbox).map_or_else(Vec::new, |entry| {
-                entry
-                    .queue
-                    .iter()
-                    .map(|envelope| ServerMsg::Envelope {
-                        id: envelope.id.clone(),
-                        ciphertext: envelope.ciphertext.clone(),
-                        ts: envelope.ts,
-                    })
-                    .collect()
-            })
-        };
-        for envelope in backlog {
-            if tx.send(envelope).await.is_err() {
-                break;
-            }
-        }
+    /// Sends the reader everything stored for `mailbox`, then what arrives.
+    pub async fn deliver(&self, mailbox: &str, outbox: Outbox, new_mail: NewMail) {
+        let mut cursor = 0;
+        subscriber::deliver(outbox, new_mail, || {
+            self.store.lock().unwrap().next_after(mailbox, &mut cursor)
+        })
+        .await;
+    }
+
+    fn has_mail(&self, mailbox: &str) -> bool {
+        let store = self.store.lock().unwrap();
+        store
+            .get(mailbox)
+            .is_some_and(|entry| !entry.queue.is_empty())
     }
 
     pub fn ack(&self, mailbox: &str, id: &str) {
@@ -209,11 +147,11 @@ impl Service {
     }
 }
 
-pub fn send_error(tx: &mpsc::Sender<ServerMsg>, message: &str, request_id: Option<String>) {
-    let _ = tx.try_send(ServerMsg::Error {
+pub fn error(message: &str, request_id: Option<String>) -> ServerMsg {
+    ServerMsg::Error {
         message: message.into(),
         request_id,
-    });
+    }
 }
 
 pub fn is_valid_request_id(request_id: Option<&str>) -> bool {
@@ -222,34 +160,28 @@ pub fn is_valid_request_id(request_id: Option<&str>) -> bool {
 
 pub fn register_push(
     push_registry: &PushRegistry,
-    tx: &mpsc::Sender<ServerMsg>,
     authed_mailbox: Option<&str>,
     invite_mailbox: bool,
     token: String,
-) {
+) -> ServerMsg {
     let Some(mailbox) = authed_mailbox else {
-        send_error(tx, "not authenticated", None);
-        return;
+        return error("not authenticated", None);
     };
     if invite_mailbox {
-        send_error(tx, "invite push not supported", None);
-        return;
+        return error("invite push not supported", None);
     }
     if !push_registry.enabled() {
-        send_error(tx, "push not supported", None);
-        return;
+        return error("push not supported", None);
     }
     if !push::is_valid_token(&token) {
-        send_error(tx, "invalid token", None);
-        return;
+        return error("invalid token", None);
     }
     if !push_registry.register(mailbox, token) {
-        send_error(tx, "push registry full", None);
-        return;
+        return error("push registry full", None);
     }
-    let _ = tx.try_send(ServerMsg::Ok {
+    ServerMsg::Ok {
         detail: "push registered".into(),
-    });
+    }
 }
 
 /// Answers every authenticated pairwise `unregister_push` with the same `ok`,
@@ -257,23 +189,20 @@ pub fn register_push(
 /// push gateway. Clients keep a removal pending until they read this reply.
 pub fn unregister_push(
     push_registry: &PushRegistry,
-    tx: &mpsc::Sender<ServerMsg>,
     authed_mailbox: Option<&str>,
     invite_mailbox: bool,
     token: &str,
-) {
+) -> ServerMsg {
     let Some(mailbox) = authed_mailbox else {
-        send_error(tx, "not authenticated", None);
-        return;
+        return error("not authenticated", None);
     };
     if invite_mailbox {
-        send_error(tx, "invite push not supported", None);
-        return;
+        return error("invite push not supported", None);
     }
     push_registry.unregister(mailbox, token);
-    let _ = tx.try_send(ServerMsg::Ok {
+    ServerMsg::Ok {
         detail: PUSH_UNREGISTERED.into(),
-    });
+    }
 }
 
 pub const PUSH_UNREGISTERED: &str = "push unregistered";

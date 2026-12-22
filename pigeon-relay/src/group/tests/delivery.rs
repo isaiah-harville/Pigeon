@@ -237,3 +237,29 @@ fn permanent_owner_tombstones_group_until_offline_readers_can_fetch_dissolution(
         Err(StoreError::AlreadyRegistered)
     );
 }
+
+#[test]
+fn a_waiting_push_is_still_due_only_while_the_reader_has_something_to_fetch() {
+    let (directory, mut store) = temp_store(config());
+    let group = store.register_at(registration(2), 0).unwrap();
+    let reader = group.capability(1);
+    let unread = |store: &Store| store.unread(group.id(), &reader.capability_id, 5);
+    assert_eq!(unread(&store), Some(false));
+    let receipt = store
+        .append(&group.capability(0), b"entry".to_vec(), 5)
+        .unwrap();
+    assert_eq!(unread(&store), Some(true));
+    store.advance(&reader, receipt.sequence).unwrap();
+    assert_eq!(unread(&store), Some(false));
+    store.revoke_group(&group.capability(0), 0, 5).unwrap();
+    assert_eq!(unread(&store), Some(true));
+    assert_eq!(store.unread(group.id(), &[0; 32], 5), None);
+
+    let mut coordinator = coordinator_store(&directory, 0);
+    let submitter = group.capability(0).capability_id;
+    coordinator
+        .submit(*group.id(), submitter, 0, b"commit".to_vec(), 5)
+        .unwrap();
+    assert!(coordinator.has_candidate_since(group.id(), 5));
+    assert!(!coordinator.has_candidate_since(group.id(), 6));
+}

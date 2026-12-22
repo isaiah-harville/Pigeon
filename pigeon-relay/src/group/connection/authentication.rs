@@ -9,7 +9,6 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use rand::RngCore;
-use tokio::sync::mpsc;
 
 use super::delivery::{capacity_error, generic_error, remove_subscriber};
 use super::ConnectionState;
@@ -17,6 +16,7 @@ use crate::clock::now;
 use crate::group::protocol::{decode_group_capability, verify_challenge, GroupServerMsg};
 use crate::group::store::{GroupCapability, StoreError};
 use crate::group::Subscriber;
+use crate::socket::outbound::Outbox;
 
 /// A challenge sent and not yet answered.
 pub(super) type Pending = Option<(GroupCapability, [u8; 32])>;
@@ -50,7 +50,7 @@ pub(super) fn challenge(
 pub(super) fn answer(
     state: &ConnectionState,
     connection_id: u64,
-    tx: &mpsc::Sender<GroupServerMsg>,
+    outbox: &Outbox,
     pending: &mut Pending,
     authenticated: &mut Option<GroupCapability>,
     signature: &str,
@@ -90,7 +90,7 @@ pub(super) fn answer(
             .push(Subscriber {
                 connection_id,
                 capability: capability.clone(),
-                tx: tx.clone(),
+                outbox: outbox.clone(),
                 signals,
             });
     }

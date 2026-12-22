@@ -1,7 +1,27 @@
-use super::{Config, Store, StoreError};
-use tokio::sync::mpsc;
+use std::time::Duration;
 
+use super::{Config, Service, Store, StoreError};
 use crate::mailbox::protocol::ServerMsg;
+use crate::socket::outbound::tests::{socket, TestSocket};
+
+/// `(id, ciphertext)` of everything stored for `mailbox`, oldest first.
+fn stored(store: &Store, mailbox: [u8; 32]) -> Vec<(String, String)> {
+    let mut sent = std::collections::HashSet::new();
+    std::iter::from_fn(|| store.next_unsent(mailbox, &mut sent))
+        .map(|frame| match frame {
+            ServerMsg::Envelope { id, ciphertext, .. } => (id, ciphertext),
+            other => panic!("expected an envelope, got {other:?}"),
+        })
+        .collect()
+}
+
+fn read_inbox(service: &Service, mailbox: [u8; 32], connection_id: u64) -> TestSocket {
+    let (outbox, client) = socket();
+    let service = service.clone();
+    let new_mail = service.subscribe(mailbox, connection_id, outbox.clone());
+    tokio::spawn(async move { service.deliver(mailbox, outbox, new_mail).await });
+    client
+}
 
 fn config() -> Config {
     Config {
@@ -22,14 +42,12 @@ fn acknowledged_deposit_survives_restart_until_owner_ack() {
     let id = store.deposit(address, "opaque".into(), 1).unwrap();
     drop(store);
     let mut restored = Store::open(directory.path(), config(), 2).unwrap();
-    assert_eq!(restored.fetch(address)[0].id, id);
-    assert_eq!(restored.fetch(address)[0].ciphertext, "opaque");
+    assert_eq!(stored(&restored, address)[0].0, id);
+    assert_eq!(stored(&restored, address)[0].1, "opaque");
     restored.ack(address, &id);
     drop(restored);
-    assert!(Store::open(directory.path(), config(), 3)
-        .unwrap()
-        .fetch(address)
-        .is_empty());
+    let reopened = Store::open(directory.path(), config(), 3).unwrap();
+    assert!(stored(&reopened, address).is_empty());
 }
 
 #[test]
@@ -43,49 +61,25 @@ fn quota_and_rate_rejections_do_not_evict_acknowledged_ciphertext() {
         store.deposit(address, "third".into(), 1),
         Err(StoreError::AtCapacity)
     );
-    assert_eq!(store.fetch(address).len(), 2);
-    assert!(store
-        .fetch(address)
-        .iter()
-        .any(|envelope| envelope.id == first));
+    assert_eq!(stored(&store, address).len(), 2);
+    assert!(stored(&store, address).iter().any(|(id, _)| *id == first));
     store.expire(62).unwrap();
-    assert!(store.fetch(address).is_empty());
+    assert!(stored(&store, address).is_empty());
 }
 
-#[test]
-fn authenticated_subscriber_receives_live_durable_deposit() {
+#[tokio::test(start_paused = true)]
+async fn a_reader_gets_stored_then_live_deposits_once_each() {
     let directory = tempfile::tempdir().unwrap();
-    let service = super::Service::open(directory.path(), config(), 1).unwrap();
+    let service = Service::open(directory.path(), config(), 1).unwrap();
     let address = [7; 32];
-    let (tx, mut rx) = mpsc::channel(4);
-    assert!(service.subscribe(address, 42, tx));
-    assert!(matches!(rx.try_recv().unwrap(), ServerMsg::Ok { .. }));
-    let id = service.deposit(address, "opaque".into(), 2).unwrap();
-    assert!(
-        matches!(rx.try_recv().unwrap(), ServerMsg::Envelope { id: received, ciphertext, .. }
-        if received == id && ciphertext == "opaque")
-    );
-    drop(service);
-    assert_eq!(
-        Store::open(directory.path(), config(), 3)
-            .unwrap()
-            .fetch(address)[0]
-            .id,
-        id
-    );
-}
-
-#[test]
-fn closed_subscriber_does_not_panic_or_poison_invite_store() {
-    let directory = tempfile::tempdir().unwrap();
-    let service = super::Service::open(directory.path(), config(), 1).unwrap();
-    let address = [7; 32];
-    service.deposit(address, "opaque".into(), 1).unwrap();
-    let (tx, rx) = mpsc::channel(4);
-    drop(rx);
-
-    assert!(!service.subscribe(address, 42, tx));
-    assert_eq!(service.0.lock().unwrap().fetch(address).len(), 1);
+    let first = service.deposit(address, "stored".into(), 1).unwrap();
+    let mut reader = read_inbox(&service, address, 42);
+    assert_eq!(reader.next().await.unwrap()["id"], first.as_str());
+    let second = service.deposit(address, "live".into(), 1).unwrap();
+    assert_eq!(reader.next().await.unwrap()["id"], second.as_str());
+    let more = tokio::time::timeout(Duration::from_secs(1), reader.next());
+    assert!(more.await.is_err());
+    assert_eq!(stored(&service.0.lock().unwrap(), address).len(), 2);
 }
 
 #[test]
@@ -104,24 +98,16 @@ fn total_byte_quota_counts_utf8_bytes() {
     );
 }
 
-#[test]
-fn one_invite_inbox_has_at_most_two_backlog_readers() {
+#[tokio::test(start_paused = true)]
+async fn a_third_inbox_reader_replaces_the_oldest() {
     let directory = tempfile::tempdir().unwrap();
-    let service = super::Service::open(directory.path(), config(), 1).unwrap();
+    let service = Service::open(directory.path(), config(), 1).unwrap();
     let address = [7; 32];
+    let mut readers: Vec<_> = (1..=3)
+        .map(|connection_id| read_inbox(&service, address, connection_id))
+        .collect();
     service.deposit(address, "opaque".into(), 1).unwrap();
-    let (first_tx, _first_rx) = mpsc::channel(4);
-    let (second_tx, _second_rx) = mpsc::channel(4);
-    let (third_tx, mut third_rx) = mpsc::channel(4);
-    assert!(service.subscribe(address, 1, first_tx));
-    assert!(service.subscribe(address, 2, second_tx));
-    assert!(!service.subscribe(address, 3, third_tx.clone()));
-    assert!(third_rx.try_recv().is_err());
-    service.unsubscribe(address, 1);
-    assert!(service.subscribe(address, 3, third_tx));
-    assert!(matches!(third_rx.try_recv().unwrap(), ServerMsg::Ok { .. }));
-    assert!(matches!(
-        third_rx.try_recv().unwrap(),
-        ServerMsg::Envelope { .. }
-    ));
+    assert_eq!(readers[0].next().await, None);
+    assert_eq!(readers[1].next().await.unwrap()["ciphertext"], "opaque");
+    assert_eq!(readers[2].next().await.unwrap()["ciphertext"], "opaque");
 }

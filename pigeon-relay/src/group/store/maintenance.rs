@@ -23,6 +23,26 @@ impl Store {
             .unwrap_or_default()
     }
 
+    /// Whether a reader has entries past its cursor or a dissolution made
+    /// since `since` to fetch, or `None` if it no longer reads the group.
+    pub fn unread(
+        &self,
+        coordination_id: &[u8; GROUP_ID_BYTES],
+        reader: &[u8; CAPABILITY_ID_BYTES],
+        since: u64,
+    ) -> Option<bool> {
+        let group = self.groups.get(coordination_id)?;
+        let reader = group
+            .capabilities
+            .get(reader)
+            .filter(|reader| reader.can_read)?;
+        let has_entries = group
+            .entries
+            .back()
+            .is_some_and(|entry| entry.sequence > reader.cursor);
+        Some(has_entries || group.revoked_at.is_some_and(|revoked| revoked >= since))
+    }
+
     pub fn expire(&mut self, cutoff: u64) {
         let mut freed = 0;
         for group in self.groups.values_mut() {

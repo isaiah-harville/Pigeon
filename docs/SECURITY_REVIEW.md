@@ -182,8 +182,12 @@ states. The models leave out compromise, privacy, and group policy.
       evicting from the *largest* mailbox, so a flooder pays for the pressure
       it causes
     - age expiry
-    - a bounded outbound channel for each subscriber, which skips a reader that
-      falls behind instead of buffering for it
+    - an outbound byte budget for each socket, and one for the relay
+      (`PIGEON_RELAY_MAX_OUTBOUND_BYTES`) of which a client IP may hold a
+      quarter. A client that stops reading stops being served, and its mail
+      waits in the store
+    - an idle limit on mailbox readers, and a limit on how long any client may
+      take no bytes
     - a relay-wide inbound byte budget for authenticated group sockets
       (`PIGEON_RELAY_MAX_INBOUND_BYTES`)
     - caps on registered push tokens, for each mailbox and in total

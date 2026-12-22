@@ -27,6 +27,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{sleep, Duration, Sleep};
 
+use super::activity::Activity;
+
 const BUDGET_CHUNK: usize = 64 * 1024;
 
 /// Processing one message takes milliseconds, so a socket that waits this long
@@ -150,11 +152,16 @@ impl InboundBudget {
 pub(super) struct LimitedRead<S> {
     inner: S,
     budget: Arc<InboundBudget>,
+    activity: Arc<Activity>,
 }
 
 impl<S> LimitedRead<S> {
-    pub(super) fn new(inner: S, budget: Arc<InboundBudget>) -> Self {
-        Self { inner, budget }
+    pub(super) fn new(inner: S, budget: Arc<InboundBudget>, activity: Arc<Activity>) -> Self {
+        Self {
+            inner,
+            budget,
+            activity,
+        }
     }
 }
 
@@ -172,6 +179,9 @@ impl<S: AsyncRead + Unpin> AsyncRead for LimitedRead<S> {
         let read = limited.filled().len();
         buffer.advance(read);
         this.budget.record(read);
+        if read > 0 {
+            this.activity.read.mark();
+        }
         result
     }
 }
@@ -182,7 +192,12 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for LimitedRead<S> {
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().inner).poll_write(context, bytes)
+        let this = self.get_mut();
+        let written = ready!(Pin::new(&mut this.inner).poll_write(context, bytes))?;
+        if written > 0 {
+            this.activity.written.mark();
+        }
+        Poll::Ready(Ok(written))
     }
 
     fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {

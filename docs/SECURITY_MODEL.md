@@ -1024,7 +1024,7 @@ The cost is metadata, not confidentiality. Push centralizes the wake signal.
   T"`, and Apple sees push delivery metadata. That is more than the blind relay
   alone learns.
 - The gateway coalesces pushes for each mailbox to blunt timing leaks from
-  deposits.
+  deposits. Mail that arrives inside the interval gets one push at its end.
 - Group chats extend the same wake signal to group readers. The gateway learns
   `device token ↔ "this group has a new entry, coordinator receipt, or
   dissolution at time T"`. That also shows which registered tokens read the
