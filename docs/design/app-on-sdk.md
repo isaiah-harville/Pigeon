@@ -68,6 +68,7 @@ with `sdk/`.
 | Reconnect when the network returns | `Core/Transport/RelayTransport+Delivery.swift:27` | Backoff up to 30 s | Done in 0.16.0: `reconnect` |
 | Connectivity off | `SM+Relays.swift:36` | `stop()`, but transfers and `createGroup` still connect | Keep in the app: gate those calls and the extension |
 | A contact's relay reachable (green dot) | `Core/Transport/RelayTransport.swift:117` | None | Dropped, and gone from the app since 2.5.3. It showed contacts' relays the user's address |
+| Relay behind a root the user installed | `URLSession` accepts it | WebPKI roots and `relay_ca_file` only (`tls.rs:27`) | Done in 0.17.0: the system checks the certificate. A reason that starts with `certificate refused: ` is the app's "Certificate refused" |
 | Classical relay TLS | `URLSession` accepts it | `X25519MLKEM768` only (`tls.rs:52`) | Take the SDK's rule and announce it |
 
 ### Attachments and lifecycle

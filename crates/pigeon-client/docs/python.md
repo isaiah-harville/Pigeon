@@ -37,7 +37,8 @@ asyncio program, call them with `asyncio.to_thread`. `open` raises
 `MessagingError.WrongPassphrase` for the wrong passphrase, and
 `MessagingError.Busy` when another client has the directory open. Pass
 `relay_ca`, the path of a PEM file, only when your relay's certificate chains
-to a private CA.
+to a private CA. The package trusts the WebPKI roots built into it, on macOS
+too, and not the system's.
 
 ## Record events, then acknowledge them
 

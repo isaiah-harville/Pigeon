@@ -83,7 +83,13 @@ stored it, or two minutes after the last typing signal.
 
 `tls::client_config` builds the TLS settings that every relay connection uses.
 It trusts the WebPKI roots, plus the roots in a PEM file if you pass
-`TlsRoots::with_pem_file`.
+`TlsRoots::with_pem_file`. On Apple platforms, turn on the `system-trust` feature
+and pass `TlsRoots::System` to have the system check certificates instead. It then
+also trusts the roots that the user installed.
+
+When a relay answers but its certificate is refused, the reason in
+`RelayState::Offline` and `LinkError::Failed` starts with
+`tls::CERTIFICATE_REFUSED`.
 
 ## Record events, then acknowledge them
 

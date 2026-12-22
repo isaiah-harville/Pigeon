@@ -10,9 +10,12 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
+use rustls::ServerConfig;
 use serde_json::{json, Value};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
 use tokio::sync::watch;
+use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::Message;
 
 #[derive(Default)]
@@ -88,6 +91,32 @@ impl TestRelay {
         relay
     }
 
+    /// Serves `wss://localhost`, so a certificate can match or miss the name.
+    pub(super) async fn start_tls(tls: ServerConfig) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = Self {
+            url: format!(
+                "wss://localhost:{}/ws",
+                listener.local_addr().unwrap().port()
+            ),
+            state: Arc::default(),
+            hang_ups: watch::Sender::new(()),
+        };
+        let state = relay.state.clone();
+        let acceptor = TlsAcceptor::from(Arc::new(tls));
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let (acceptor, state) = (acceptor.clone(), state.clone());
+                tokio::spawn(async move {
+                    if let Ok(stream) = acceptor.accept(stream).await {
+                        serve(stream, state).await;
+                    }
+                });
+            }
+        });
+        relay
+    }
+
     /// Stores an envelope the next subscription gets.
     pub(super) fn store(&self, id: &str, frame: &str) {
         self.state
@@ -128,7 +157,7 @@ impl TestRelay {
     }
 }
 
-async fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
+async fn serve(stream: impl AsyncRead + AsyncWrite + Unpin, state: Arc<Mutex<State>>) {
     let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
         return;
     };

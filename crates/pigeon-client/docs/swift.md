@@ -46,8 +46,12 @@ login keychain, which is backed up and migrated with their account.
 `create` and `open` block while Argon2id stretches the passphrase. Call them off
 the main actor. `open` throws `MessagingError.WrongPassphrase` for the wrong
 passphrase, and `MessagingError.Busy` when another client has the directory
-open. Pass `relayCA`, the path of a PEM file, only when your relay's
-certificate chains to a private CA.
+open.
+
+The system checks each relay's certificate, so a relay works if the device trusts
+its root, including a root that the user installed. Pass `relayCaFile`, the path
+of a PEM file, only when your relay's certificate chains to a private CA that the
+device does not trust. Its roots are added to the system's.
 
 ### Backups and new phones
 
@@ -247,6 +251,12 @@ Both end with a `.groupChanged` event on every member.
 `groupRelayStates()` does the same per group, with `.registering` while a group
 is set up and `.full` when its relay has no room. Read them again on each
 `.connectionsChanged` update. The `.status` lines are for logs.
+
+A reason that starts with `certificate refused: ` means that the relay answered
+and its certificate was not accepted. Other reasons mean that the relay could not
+be reached or did not work. Compare only that prefix, because the rest is text for
+a person. `probeRelay` throws `MessagingError.Relay` with a message that follows
+the same rule.
 
 An incompatible relay delivers nothing until its operator or your app updates.
 Tell the user, and offer to take it off their card with `setRelays`. The client

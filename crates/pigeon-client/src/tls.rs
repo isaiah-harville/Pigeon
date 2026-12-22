@@ -8,9 +8,12 @@
 //! group exists only in TLS 1.3, so TLS 1.2 is not built in. A relay whose
 //! TLS endpoint cannot negotiate it is refused.
 //!
-//! A relay's certificate must chain to a WebPKI root or to an extra root the
-//! host configured, such as a self-hoster's private CA. Extra roots are added
-//! to WebPKI, never in its place, and never change the key exchange.
+//! A relay's certificate must chain to a public root or to an extra root the
+//! host configured, such as a self-hoster's private CA. The public roots are
+//! the WebPKI roots built into this crate or, with the `system-trust` feature
+//! on Apple platforms, whatever the system trusts, which includes roots the
+//! user installed. Extra roots are added, never put in the public roots'
+//! place, and no choice of roots changes the key exchange.
 
 use std::io::Read;
 use std::path::Path;
@@ -20,10 +23,17 @@ use rustls::crypto::{aws_lc_rs, CryptoProvider};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 pub use rustls::ClientConfig;
-use rustls::{AlertDescription, RootCertStore};
+use rustls::{AlertDescription, CertificateError, RootCertStore};
 use tokio_tungstenite::tungstenite::Error as WsError;
 
+#[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+mod system;
+
 const MAX_CA_FILE_BYTES: u64 = 1 << 20;
+
+/// What the reason for a failed connection starts with when the relay answered
+/// but its certificate was refused. No other failure starts with it.
+pub const CERTIFICATE_REFUSED: &str = "certificate refused: ";
 
 /// The roots a relay's certificate may chain to.
 #[derive(Debug, Clone, Default)]
@@ -31,20 +41,24 @@ pub enum TlsRoots {
     #[default]
     WebPki,
     WebPkiPlus(Vec<CertificateDer<'static>>),
+    /// The system verifies the certificate by its own rules. One that chains
+    /// to a root listed here is accepted by the rules of the other variants.
+    #[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+    System(Vec<CertificateDer<'static>>),
 }
 
 impl TlsRoots {
     /// WebPKI plus every certificate in the PEM file at `path`. The file must
     /// hold at least one certificate, and each must parse as a root.
     pub fn with_pem_file(path: &Path) -> Result<Self, String> {
-        let pem = read_ca_file(path)?;
-        let extra = parse_roots(&pem).map_err(|problem| {
-            format!(
-                "relay CA file {}: {problem}. Pass the CA's root certificate in PEM form, the block that starts with -----BEGIN CERTIFICATE-----",
-                path.display()
-            )
-        })?;
-        Ok(Self::WebPkiPlus(extra))
+        roots_in_file(path).map(Self::WebPkiPlus)
+    }
+
+    /// [`TlsRoots::System`] with every certificate in the PEM file at `path`,
+    /// which must hold what [`TlsRoots::with_pem_file`] asks for.
+    #[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+    pub fn system_with_pem_file(path: &Path) -> Result<Self, String> {
+        roots_in_file(path).map(Self::System)
     }
 }
 
@@ -58,16 +72,32 @@ pub fn provider() -> CryptoProvider {
 
 /// The TLS configuration for relay connections: [`provider`] and `roots`.
 pub fn client_config(roots: &TlsRoots) -> Result<Arc<ClientConfig>, String> {
-    let extra = match roots {
-        TlsRoots::WebPki => &[][..],
-        TlsRoots::WebPkiPlus(extra) => extra.as_slice(),
-    };
-    let config = ClientConfig::builder_with_provider(Arc::new(provider()))
+    let invalid = |error: rustls::Error| format!("relay TLS configuration: {error}");
+    let builder = ClientConfig::builder_with_provider(Arc::new(provider()))
         .with_protocol_versions(&[&rustls::version::TLS13])
-        .map_err(|error| format!("relay TLS configuration: {error}"))?
-        .with_root_certificates(root_store(extra)?)
-        .with_no_client_auth();
-    Ok(Arc::new(config))
+        .map_err(invalid)?;
+    let builder = match roots {
+        TlsRoots::WebPki => builder.with_root_certificates(root_store(&[])?),
+        TlsRoots::WebPkiPlus(extra) => builder.with_root_certificates(root_store(extra)?),
+        #[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+        TlsRoots::System(extra) => {
+            let verifier = system::verifier(extra, builder.crypto_provider())?;
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(verifier)
+        }
+    };
+    Ok(Arc::new(builder.with_no_client_auth()))
+}
+
+fn roots_in_file(path: &Path) -> Result<Vec<CertificateDer<'static>>, String> {
+    let pem = read_ca_file(path)?;
+    parse_roots(&pem).map_err(|problem| {
+        format!(
+            "relay CA file {}: {problem}. Pass the CA's root certificate in PEM form, the block that starts with -----BEGIN CERTIFICATE-----",
+            path.display()
+        )
+    })
 }
 
 fn read_ca_file(path: &Path) -> Result<Vec<u8>, String> {
@@ -103,6 +133,11 @@ fn root_store(extra: &[CertificateDer<'_>]) -> Result<RootCertStore, String> {
     let mut store = RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    add_roots(&mut store, extra)?;
+    Ok(store)
+}
+
+fn add_roots(store: &mut RootCertStore, extra: &[CertificateDer<'_>]) -> Result<(), String> {
     for (index, root) in extra.iter().enumerate() {
         store.add(root.clone()).map_err(|error| {
             format!(
@@ -111,36 +146,42 @@ fn root_store(extra: &[CertificateDer<'_>]) -> Result<RootCertStore, String> {
             )
         })?;
     }
-    Ok(store)
+    Ok(())
 }
 
-/// Names the cause when a relay's TLS endpoint refuses the only key
-/// exchange this client offers; `None` for any other failure.
-pub fn no_post_quantum_group(host: &str, error: &WsError) -> Option<String> {
-    let WsError::Io(error) = error else {
-        return None;
+/// Why connecting to a relay failed, for a person to read. It names the cause
+/// when the relay's TLS endpoint refuses the only key exchange this client
+/// offers, and starts with [`CERTIFICATE_REFUSED`] when this client refuses
+/// the relay's certificate.
+pub(crate) fn connect_failure(host: &str, error: &WsError) -> String {
+    let WsError::Io(io_error) = error else {
+        return error.to_string();
     };
-    if closed_during_handshake(error) {
-        return Some(format!(
+    if closed_during_handshake(io_error) {
+        return format!(
             "relay {host} closed the TLS handshake; it probably does not offer post-quantum TLS (X25519MLKEM768), see docs/host-a-relay.md"
-        ));
+        );
     }
-    let refused = error
+    let tls_error = io_error
         .get_ref()
-        .and_then(|inner| inner.downcast_ref::<rustls::Error>())
-        .is_some_and(|tls| {
-            matches!(
-                tls,
-                rustls::Error::AlertReceived(AlertDescription::HandshakeFailure)
-                    | rustls::Error::AlertReceived(AlertDescription::InsufficientSecurity)
-                    | rustls::Error::AlertReceived(AlertDescription::ProtocolVersion)
-            )
-        });
-    refused.then(|| {
-        format!(
+        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
+    match tls_error {
+        Some(rustls::Error::AlertReceived(
+            AlertDescription::HandshakeFailure
+            | AlertDescription::InsufficientSecurity
+            | AlertDescription::ProtocolVersion,
+        )) => format!(
             "relay {host} does not offer post-quantum TLS (X25519MLKEM768); its TLS proxy must support it, see docs/host-a-relay.md"
-        )
-    })
+        ),
+        Some(rustls::Error::InvalidCertificate(why)) => {
+            let why = match why {
+                CertificateError::Other(system) => system.0.to_string(),
+                why => why.to_string(),
+            };
+            format!("{CERTIFICATE_REFUSED}relay {host}: {why}")
+        }
+        _ => error.to_string(),
+    }
 }
 
 /// A classical-only endpoint hangs up instead of sending an alert, and
@@ -204,6 +245,13 @@ OfICIQCIVgE80PHIQzDGlqrF5o1ljhwbvBWYsDVFPODQqvt8qg==
         assert_eq!(offered_groups(&roots), [NamedGroup::X25519MLKEM768]);
     }
 
+    #[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+    #[test]
+    fn the_systems_roots_keep_the_hybrid_post_quantum_group_as_the_only_offer() {
+        let roots = TlsRoots::System(Vec::new());
+        assert_eq!(offered_groups(&roots), [NamedGroup::X25519MLKEM768]);
+    }
+
     #[test]
     fn extra_roots_are_added_to_webpki_not_in_its_place() {
         let file = ca_file(TEST_ROOT);
@@ -262,26 +310,24 @@ OfICIQCIVgE80PHIQzDGlqrF5o1ljhwbvBWYsDVFPODQqvt8qg==
 
     #[test]
     fn a_handshake_refusal_is_reported_as_missing_post_quantum_tls() {
-        let message = no_post_quantum_group(
+        let message = connect_failure(
             "relay.example.com",
             &tls_error(rustls::Error::AlertReceived(
                 AlertDescription::HandshakeFailure,
             )),
-        )
-        .unwrap();
+        );
         assert!(message.contains("relay.example.com does not offer post-quantum TLS"));
         assert!(message.contains("docs/host-a-relay.md"));
     }
 
     #[test]
     fn a_relay_without_tls_1_3_is_reported_as_missing_post_quantum_tls() {
-        let message = no_post_quantum_group(
+        let message = connect_failure(
             "relay.example.com",
             &tls_error(rustls::Error::AlertReceived(
                 AlertDescription::ProtocolVersion,
             )),
-        )
-        .unwrap();
+        );
         assert!(message.contains("relay.example.com does not offer post-quantum TLS"));
     }
 
@@ -291,25 +337,20 @@ OfICIQCIVgE80PHIQzDGlqrF5o1ljhwbvBWYsDVFPODQqvt8qg==
             io::ErrorKind::UnexpectedEof,
             "tls handshake eof",
         ));
-        let message = no_post_quantum_group("relay.example.com", &eof).unwrap();
+        let message = connect_failure("relay.example.com", &eof);
         assert!(message.contains("relay.example.com closed the TLS handshake"));
         assert!(message.contains("probably does not offer post-quantum TLS (X25519MLKEM768)"));
         assert!(message.contains("docs/host-a-relay.md"));
     }
 
     #[test]
-    fn an_end_of_stream_after_the_handshake_keeps_its_own_error() {
-        let eof = WsError::Io(io::Error::from(io::ErrorKind::UnexpectedEof));
-        assert_eq!(no_post_quantum_group("relay", &eof), None);
-    }
-
-    #[test]
     fn other_connection_failures_keep_their_own_error() {
-        let refused = WsError::Io(io::Error::from(io::ErrorKind::ConnectionRefused));
-        assert_eq!(no_post_quantum_group("relay", &refused), None);
-        let bad_certificate = tls_error(rustls::Error::InvalidCertificate(
-            rustls::CertificateError::Expired,
-        ));
-        assert_eq!(no_post_quantum_group("relay", &bad_certificate), None);
+        for kind in [
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::ConnectionRefused,
+        ] {
+            let error = WsError::Io(io::Error::from(kind));
+            assert_eq!(connect_failure("relay", &error), error.to_string());
+        }
     }
 }

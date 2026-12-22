@@ -48,6 +48,8 @@ use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
 use crate::tasks::Tasks;
 
+#[cfg(test)]
+mod certificate_tests;
 mod connections;
 #[cfg(test)]
 mod delivery_tests;

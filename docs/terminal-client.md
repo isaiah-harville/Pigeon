@@ -394,7 +394,7 @@ standard error.
   message is safe in your vault, and `pigeon` retries it on the next run.
   `/status` shows how many items are waiting.
 
-`invalid peer certificate: UnknownIssuer`
+`certificate refused: … UnknownIssuer`
 : The relay's certificate does not chain to a public root. If it is your own
   relay behind a private CA, pass that CA's root with `--relay-ca`. See
   [Relays behind a private CA](#relays-behind-a-private-ca).

@@ -16,8 +16,9 @@ pub struct MessagingConfig {
     /// Seals the vault, stretched with Argon2id. A host without a user
     /// passphrase stores a random one in its platform key store.
     pub passphrase: String,
-    /// A PEM file of extra root certificates for relays behind a private CA,
-    /// added to the WebPKI roots, as the CLI's `--relay-ca`.
+    /// A PEM file of extra root certificates for relays behind a private CA.
+    /// They are added to the roots the system trusts in the Swift package, and
+    /// to the bundled WebPKI roots elsewhere, as the CLI's `--relay-ca`.
     pub relay_ca_file: Option<String>,
 }
 

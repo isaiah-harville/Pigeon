@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use rustls::ClientConfig;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
 use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
@@ -130,9 +133,36 @@ pub(crate) async fn next_reply(socket: &mut Socket) -> Result<ServerFrame, Strin
 }
 
 /// Opens a TLS WebSocket that refuses frames over `max_frame_bytes`.
+///
+/// It connects on a thread of its own, because rustls checks a certificate
+/// without yielding, and a system verifier may spend seconds in that check
+/// downloading an intermediate certificate the relay did not send. On the
+/// caller's runtime, one such relay would hold up all the others.
 pub(crate) async fn open(
     url: &str,
     tls: &Arc<ClientConfig>,
+    max_frame_bytes: usize,
+) -> Result<Socket, String> {
+    let (mut opened, opening) = oneshot::channel();
+    let (runtime, relay, tls) = (Handle::current(), url.to_owned(), tls.clone());
+    spawn_blocking(move || {
+        runtime.block_on(async {
+            let result = tokio::select! {
+                result = handshake(&relay, tls, max_frame_bytes) => result,
+                () = opened.closed() => return,
+            };
+            let _ = opened.send(result);
+        });
+    });
+    timeout(HANDSHAKE_TIMEOUT, opening)
+        .await
+        .map_err(|_| "connection timed out")?
+        .map_err(|_| "connection attempt stopped")?
+}
+
+async fn handshake(
+    url: &str,
+    tls: Arc<ClientConfig>,
     max_frame_bytes: usize,
 ) -> Result<Socket, String> {
     let config = WebSocketConfig {
@@ -140,18 +170,11 @@ pub(crate) async fn open(
         max_frame_size: Some(max_frame_bytes),
         ..WebSocketConfig::default()
     };
-    let (socket, _) = timeout(
-        HANDSHAKE_TIMEOUT,
-        tokio_tungstenite::connect_async_tls_with_config(
-            url,
-            Some(config),
-            false,
-            Some(Connector::Rustls(tls.clone())),
-        ),
-    )
-    .await
-    .map_err(|_| "connection timed out".to_string())?
-    .map_err(|error| tls::no_post_quantum_group(host(url), &error).unwrap_or(error.to_string()))?;
+    let connector = Some(Connector::Rustls(tls));
+    let (socket, _) =
+        tokio_tungstenite::connect_async_tls_with_config(url, Some(config), false, connector)
+            .await
+            .map_err(|error| tls::connect_failure(host(url), &error))?;
     Ok(socket)
 }
 
