@@ -215,6 +215,7 @@ fn a_contact_sealed_before_trust_levels_keeps_its_verification() {
         relays: Vec::new(),
         relationship: Relationship::Contact,
         trust: vouched("bob"),
+        preferred_relay: None,
     };
     let round_trip: Contact =
         serde_json::from_slice(&serde_json::to_vec(&contact).unwrap()).unwrap();

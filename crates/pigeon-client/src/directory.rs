@@ -68,6 +68,8 @@ pub struct Contact {
     pub relays: Vec<String>,
     pub relationship: Relationship,
     pub trust: TrustLevel,
+    /// The one of `relays` this user chose to deliver to first.
+    pub preferred_relay: Option<String>,
 }
 
 /// A contact as sealed by any build: before trust levels, a directory held
@@ -82,6 +84,8 @@ struct StoredContact {
     trust: Option<TrustLevel>,
     #[serde(default)]
     verified: bool,
+    #[serde(default)]
+    preferred_relay: Option<String>,
 }
 
 impl From<StoredContact> for Contact {
@@ -97,6 +101,7 @@ impl From<StoredContact> for Contact {
             relays: stored.relays,
             relationship: stored.relationship,
             trust,
+            preferred_relay: stored.preferred_relay,
         }
     }
 }
@@ -104,6 +109,13 @@ impl From<StoredContact> for Contact {
 impl Contact {
     pub fn member(&self) -> Result<MemberId, CoreError> {
         MemberId::from_bytes(&hex::decode(&self.member_id).unwrap_or_default())
+    }
+
+    /// The relays on the contact's card, the preferred one first.
+    pub fn relays_in_order(&self) -> Vec<String> {
+        let mut relays = self.relays.clone();
+        relays.sort_by_key(|relay| Some(relay) != self.preferred_relay.as_ref());
+        relays
     }
 }
 
@@ -206,7 +218,13 @@ pub enum ContactChange {
         #[serde(default)]
         quiet: bool,
     },
-    Decline {
+    /// Forgets a contact or a declined requester.
+    #[serde(alias = "Decline")]
+    Remove {
+        member_id: String,
+    },
+    /// Turns a contact into a request of this user's.
+    Request {
         member_id: String,
     },
     Block {

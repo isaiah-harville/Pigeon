@@ -90,7 +90,7 @@ user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it
 
 A blocked member's `GroupMessage` and `GroupReaction` events still arrive,
 because every member must process a group's messages to stay in it. Check
-`Client::is_blocked(from)` (Swift: look for `from` in `blocked()`) when you
+`Client::is_blocked(from)` when you
 show one, and collapse it behind "Message
 from a blocked person" with a way to reveal it. Check again each time you show
 it, so unblocking reveals it

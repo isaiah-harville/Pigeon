@@ -5,6 +5,7 @@
 //! and the core forgets each one only after the host acknowledges it.
 
 use pigeon_core::{wire_proto as proto, AttachmentPointer, ClientCommand, MemberId};
+use sha2::{Digest, Sha256};
 
 use super::content::{quote, received_content};
 use super::relays::CardUpdate;
@@ -15,11 +16,14 @@ use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, Event, EventBody, LinkPreview};
 
-/// Prefix of the ids of `Sent` events; the rest is the outbound item id.
+/// Prefix of the ids of `Sent` events.
 const SENT_EVENT: &str = "sent:";
 
 /// An outbound item a relay stored, and the message id its `Sent` event names.
 pub(super) struct Stored {
+    /// Names the item and its ciphertext, so the event for a message sent
+    /// again is not taken for a repeat of the first one.
+    event_id: String,
     item_id: String,
     message_id: String,
 }
@@ -76,7 +80,7 @@ impl Client {
             }
         }
         Ok(self.stored.first().map(|stored| Event {
-            id: format!("{SENT_EVENT}{}", stored.item_id),
+            id: stored.event_id.clone(),
             body: EventBody::Sent {
                 message_id: stored.message_id.clone(),
             },
@@ -94,12 +98,11 @@ impl Client {
         if self.forget_key_change(id)? {
             return Ok(());
         }
-        if let Some(item) = id.strip_prefix(SENT_EVENT) {
-            if let Some(index) = self.stored.iter().position(|stored| stored.item_id == item) {
-                self.forget_outbound(item)?;
-                self.stored.remove(index);
-                return Ok(());
-            }
+        if let Some(index) = self.stored.iter().position(|stored| stored.event_id == id) {
+            let item_id = self.stored[index].item_id.clone();
+            self.forget_outbound(&item_id)?;
+            self.stored.remove(index);
+            return Ok(());
         }
         let snapshot = self.snapshot()?;
         let pending = snapshot
@@ -121,14 +124,19 @@ impl Client {
     /// relay's receipt for an item whose `Sent` event was already
     /// acknowledged is ignored, so the host is not handed it again.
     pub(super) fn mark_stored(&mut self, item_id: &str, message_id: String) {
-        let pending = self.snapshot().is_ok_and(|snapshot| {
+        if self.is_stored(item_id) {
+            return;
+        }
+        let pending = self.snapshot().ok().and_then(|snapshot| {
             snapshot
                 .pending_outbound
-                .iter()
-                .any(|item| item.item_id == item_id)
+                .into_iter()
+                .find(|item| item.item_id == item_id)
         });
-        if pending && !self.is_stored(item_id) {
+        if let Some(item) = pending {
+            let ciphertext = Sha256::digest(&item.payload);
             self.stored.push(Stored {
+                event_id: format!("{SENT_EVENT}{item_id}:{}", hex::encode(&ciphertext[..8])),
                 item_id: item_id.to_owned(),
                 message_id,
             });
@@ -310,6 +318,7 @@ impl Client {
             relays: card.relay_urls,
             relationship: Relationship::IncomingRequest,
             trust: TrustLevel::Unverified,
+            preferred_relay: None,
         };
         self.directory.contacts.push(contact.clone());
         self.save()?;

@@ -18,6 +18,7 @@ mod content;
 mod events;
 mod group;
 mod group_members;
+mod group_move;
 mod group_receipts;
 mod group_relay;
 mod group_sends;
@@ -30,6 +31,7 @@ mod persons;
 mod quiet;
 mod receive;
 mod relays;
+mod resend;
 mod send;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -47,6 +49,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub use crate::route::Disposition;
+pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
@@ -289,6 +292,7 @@ impl Client {
             relays: card.relay_urls,
             relationship,
             trust,
+            preferred_relay: None,
         };
         self.change_contact(ContactChange::Add {
             contact: contact.clone(),
@@ -316,11 +320,14 @@ impl Client {
         if registered && existing.relays == card.relay_urls {
             return Ok(existing);
         }
-        self.register_in_core(&new_uuid(), card, existing.relationship)?;
         let refreshed = Contact {
             relays: card.relay_urls.clone(),
+            preferred_relay: existing
+                .preferred_relay
+                .filter(|preferred| card.relay_urls.contains(preferred)),
             ..existing
         };
+        self.register_in_core(&new_uuid(), card, refreshed.relationship)?;
         if let Some(stored) = self.directory.find_mut(&refreshed.member_id) {
             *stored = refreshed.clone();
         }
@@ -351,6 +358,13 @@ impl Client {
                 own_relay_urls: self.advertised_relays(),
             }),
         )
+    }
+
+    /// Changes this user's own display name. Cards made from now on carry it;
+    /// contacts who have an earlier card keep the name they gave this user.
+    pub fn set_name(&mut self, name: &str) -> Result<(), ClientError> {
+        self.directory.name = card::sanitize_name(name);
+        self.save()
     }
 
     /// Resolves a contact by name prefix (case-insensitive) or member id hex prefix.

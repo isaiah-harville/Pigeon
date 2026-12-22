@@ -203,6 +203,66 @@ fn relay_challenge_signature_is_bound_to_the_authenticated_group_capability() {
 }
 
 #[test]
+fn a_recoverys_new_relay_is_answered_with_the_capability_it_registered() {
+    let mut anchored = create_anchored_group();
+    let (group_id, moved_to, nonce) = (anchored.group_id, [77; 32], [42; 32]);
+    let begin = pigeon_core::ClientCommand::begin_group_recovery(
+        "recover",
+        group_id,
+        "https://replacement-relay.example",
+        moved_to,
+        common::TestIdentity::new(61).root_public(),
+    )
+    .unwrap();
+    let staged = anchored.owner.execute(begin).unwrap();
+    let registration =
+        common::outbound_of(&staged, wire_proto::OutboundKind::GroupRelayRegistration);
+    let registration =
+        <wire_proto::GroupRelayRegistration as prost::Message>::decode(&registration.payload[..])
+            .unwrap();
+    let owner_key = snapshot(&anchored.owner).groups[0]
+        .capability_public_key
+        .clone();
+    let registered = registration
+        .capabilities
+        .iter()
+        .find(|capability| capability.public_key == owner_key)
+        .unwrap();
+
+    let signature = anchored
+        .owner
+        .sign_group_relay_challenge_at(group_id, moved_to, nonce)
+        .unwrap();
+    let transcript = [
+        b"pigeon.relay.group.challenge.v2".as_slice(),
+        &moved_to,
+        &registered.capability_id,
+        &nonce,
+    ]
+    .concat();
+    pigeon_core::SigningPublicKey::from_bytes(&owner_key)
+        .unwrap()
+        .verify(&transcript, &signature)
+        .unwrap();
+
+    // Anywhere else, the group's own relay is the one being answered.
+    for elsewhere in [anchored.coordination_id, [78; 32]] {
+        assert_eq!(
+            anchored
+                .owner
+                .sign_group_relay_challenge_at(group_id, elsewhere, nonce)
+                .unwrap()
+                .as_bytes(),
+            anchored
+                .owner
+                .sign_group_relay_challenge(group_id, nonce)
+                .unwrap()
+                .as_bytes()
+        );
+    }
+}
+
+#[test]
 fn only_the_committing_admin_moves_the_relay_to_a_commits_capabilities() {
     let group = create_group_with_dave();
     let mut owner = group.owner;

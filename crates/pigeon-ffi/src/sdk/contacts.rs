@@ -11,12 +11,12 @@ use super::{BlockedMember, Contact, MessagingClient, MessagingError};
 #[uniffi::export]
 impl MessagingClient {
     pub fn contacts(&self) -> Result<Vec<Contact>, MessagingError> {
-        self.read(|client| Ok(client.contacts().iter().cloned().map(Into::into).collect()))
+        self.read(|client| records(client, client.contacts()))
     }
 
     /// Contacts whose message request waits for an answer, oldest first.
     pub fn requests(&self) -> Result<Vec<Contact>, MessagingError> {
-        self.read(|client| Ok(client.requests().cloned().map(Into::into).collect()))
+        self.read(|client| records(client, client.requests()))
     }
 
     pub fn blocked(&self) -> Result<Vec<BlockedMember>, MessagingError> {
@@ -27,9 +27,10 @@ impl MessagingClient {
     /// people scanned each other in person: they are verified and message
     /// freely. Otherwise the first message is a request the other accepts.
     pub fn add_contact(&self, card: String, mutual: bool) -> Result<Contact, MessagingError> {
-        Ok(self
-            .change(|client| client.add_contact(&card, mutual))?
-            .into())
+        self.change(|client| {
+            let added = client.add_contact(&card, mutual)?;
+            record(client, added)
+        })
     }
 
     /// Adds the contact the host's key directory `directory` holds for
@@ -43,9 +44,10 @@ impl MessagingClient {
         account: String,
     ) -> Result<Contact, MessagingError> {
         let attestation = Attestation::new(&card, &directory, &account)?;
-        Ok(self
-            .change(|client| client.add_vouched_contact(&attestation))?
-            .into())
+        self.change(|client| {
+            let added = client.add_vouched_contact(&attestation)?;
+            record(client, added)
+        })
     }
 
     /// The safety number two people compare to verify each other.
@@ -81,11 +83,52 @@ impl MessagingClient {
         })
     }
 
-    pub fn block(&self, member_id: String) -> Result<(), MessagingError> {
+    /// Forgets a contact and the chat with them, without telling them. A
+    /// request they send later still arrives; `block` stops that too.
+    pub fn remove_contact(&self, member_id: String) -> Result<(), MessagingError> {
         self.change(|client| {
             let contact = find_contact(client, &member_id)?;
-            client.block(&contact)
+            client.remove_contact(&contact)
         })
+    }
+
+    /// Turns a contact into a message request of this user's, for someone who
+    /// was scanned in person and has not scanned this user back.
+    pub fn make_request(&self, member_id: String) -> Result<(), MessagingError> {
+        self.change(|client| {
+            let contact = find_contact(client, &member_id)?;
+            client.make_request(&contact)
+        })
+    }
+
+    /// Sends to `relay`, one of the contact's, before their others, which
+    /// still get what it does not take soon. Without one, all get it at once.
+    pub fn set_preferred_relay(
+        &self,
+        member_id: String,
+        relay: Option<String>,
+    ) -> Result<(), MessagingError> {
+        self.change(|client| {
+            let contact = find_contact(client, &member_id)?;
+            client.set_preferred_relay(&contact, relay.as_deref())
+        })
+    }
+
+    /// Blocks a contact, a requester, or anyone else by member id, such as a
+    /// member of a shared group. The blocked list shows `name`, or the
+    /// contact's name when it is absent.
+    #[uniffi::method(default(name = None))]
+    pub fn block(&self, member_id: String, name: Option<String>) -> Result<(), MessagingError> {
+        self.change(|client| {
+            let name = name
+                .or_else(|| Some(find_contact(client, &member_id).ok()?.name))
+                .unwrap_or_default();
+            client.block_member(&member_id, &name)
+        })
+    }
+
+    pub fn is_blocked(&self, member_id: String) -> Result<bool, MessagingError> {
+        self.read(|client| Ok(client.is_blocked(&member_id)))
     }
 
     pub fn unblock(&self, member_id: String) -> Result<(), MessagingError> {
@@ -99,6 +142,24 @@ impl MessagingClient {
             client.unblock(&blocked)
         })
     }
+}
+
+fn records<'a>(
+    client: &Client,
+    contacts: impl IntoIterator<Item = &'a directory::Contact>,
+) -> Result<Vec<Contact>, ClientError> {
+    let chats = client.chats()?;
+    Ok(contacts
+        .into_iter()
+        .map(|contact| {
+            let chat = chats.get(&contact.member_id).copied().unwrap_or_default();
+            Contact::of(contact.clone(), chat)
+        })
+        .collect())
+}
+
+fn record(client: &Client, contact: directory::Contact) -> Result<Contact, ClientError> {
+    Ok(records(client, [&contact])?.remove(0))
 }
 
 /// The contact with exactly this member id.

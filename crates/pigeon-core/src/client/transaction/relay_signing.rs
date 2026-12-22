@@ -3,6 +3,7 @@
 //! handles the capability key.
 
 use super::PigeonClient;
+use super::group_policy::is_recovery;
 use super::snapshot::pending_active_capability_id;
 use crate::attachment::{BLOB_LOCATOR_BYTES, BlobPutAuthorization, blob_put_transcript};
 use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
@@ -19,6 +20,25 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         nonce: [u8; 32],
     ) -> Result<Signature, Error> {
         let (coordination_id, capability_id) = self.relay_capability(group_id)?;
+        self.sign_with_capability(
+            group_id,
+            &group_relay_challenge_transcript(coordination_id, capability_id, nonce),
+        )
+    }
+
+    /// Signs the challenge of the relay connection for `coordination_id`: the
+    /// group's own, or the one a recovery this admin started would move it to.
+    /// The relay there must take the recovery's commit before the group moves,
+    /// so it is answered with the capability the recovery registered.
+    pub fn sign_group_relay_challenge_at(
+        &self,
+        group_id: GroupId,
+        coordination_id: [u8; 32],
+        nonce: [u8; 32],
+    ) -> Result<Signature, Error> {
+        let Some(capability_id) = self.recovery_capability(group_id, coordination_id)? else {
+            return self.sign_group_relay_challenge(group_id, nonce);
+        };
         self.sign_with_capability(
             group_id,
             &group_relay_challenge_transcript(coordination_id, capability_id, nonce),
@@ -85,6 +105,44 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )
             });
         Ok((policy.coordination_id(), capability_id))
+    }
+
+    /// The capability id this member has under a pending recovery of the group
+    /// to `coordination_id`, or `None` when there is no such recovery.
+    fn recovery_capability(
+        &self,
+        group_id: GroupId,
+        coordination_id: [u8; 32],
+    ) -> Result<Option<[u8; 32]>, Error> {
+        let own = self
+            .identity
+            .ensure_public_key(IdentityPurpose::GroupCapability(*group_id.as_bytes()))?;
+        for pending in &self.state.pending_group_mutations {
+            if pending.group_id != group_id.as_bytes() {
+                continue;
+            }
+            let next = PigeonGroupPolicy::decode(&pending.next_policy)?;
+            if next.coordination_id() != coordination_id || !is_recovery(pending)? {
+                continue;
+            }
+            let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+            if next.member_capability_key(local_identity) != Some(own) {
+                return Err(Error::InvalidSignature);
+            }
+            let epoch = pending
+                .base_epoch
+                .checked_add(1)
+                .ok_or(Error::Serialization)?;
+            return Ok(Some(relay_capability_id(
+                *next.group_id().as_bytes(),
+                coordination_id,
+                epoch,
+                next.revision(),
+                next.roster_hash(),
+                own,
+            )));
+        }
+        Ok(None)
     }
 
     fn sign_with_capability(

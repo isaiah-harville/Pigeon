@@ -5,8 +5,22 @@
 //! requests and drops a blocked member's KeyPackages. The directory mirrors
 //! them so a host can list requests and blocked members by name.
 
+use std::collections::HashMap;
+
 use super::{Client, ClientError, Contact, Relationship};
+use crate::card;
 use crate::directory::{Blocked, ContactChange};
+
+/// The chat with one contact.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chat {
+    /// It has formed on this device. Until then what this user sends waits
+    /// for the contact's app to answer, which can take days.
+    pub open: bool,
+    /// This user's introduction went out, and the core takes no more messages
+    /// until the contact accepts. Only for a request of this user's.
+    pub introduction_sent: bool,
+}
 
 impl Client {
     /// Contacts whose message request waits for an answer, oldest first.
@@ -60,10 +74,80 @@ impl Client {
     /// they reach this user again only by adding the card anew.
     pub fn decline_request(&mut self, contact: &Contact) -> Result<(), ClientError> {
         let contact = self.pending_request(contact)?;
-        self.change_contact(ContactChange::Decline {
+        self.change_contact(ContactChange::Remove {
             member_id: contact.member_id,
         })
         .map(drop)
+    }
+
+    /// Forgets an accepted contact, or one this user asked, and the chat with
+    /// them, without telling them. Unlike [`Client::block`], a request they
+    /// send later arrives. Groups they share with this user stay as they are.
+    pub fn remove_contact(&mut self, contact: &Contact) -> Result<(), ClientError> {
+        self.known(contact)?;
+        self.change_contact(ContactChange::Remove {
+            member_id: contact.member_id.clone(),
+        })
+        .map(drop)
+    }
+
+    /// Turns a contact into a message request of this user's, for someone who
+    /// was scanned in person and has not scanned this user back. The first
+    /// message to them then introduces this user. How the contact was verified
+    /// stays as it is.
+    pub fn make_request(&mut self, contact: &Contact) -> Result<(), ClientError> {
+        if self.known(contact)?.relationship != Relationship::Contact {
+            return Err(ClientError::NotAllowed(
+                "only an accepted contact can be asked again",
+            ));
+        }
+        self.change_contact(ContactChange::Request {
+            member_id: contact.member_id.clone(),
+        })
+        .map(drop)
+    }
+
+    /// Delivers to `relay` first, one of the relays on the contact's card. The
+    /// others still get what it does not take soon. `None` treats them alike.
+    /// It is forgotten when the contact's card no longer names it.
+    pub fn set_preferred_relay(
+        &mut self,
+        contact: &Contact,
+        relay: Option<&str>,
+    ) -> Result<(), ClientError> {
+        let mut current = self.known(contact)?;
+        if let Some(relay) = relay {
+            if !current.relays.iter().any(|known| known == relay) {
+                return Err(ClientError::NotAllowed(
+                    "choose one of the relays on the contact's card",
+                ));
+            }
+        }
+        current.preferred_relay = relay.map(str::to_owned);
+        *self.listed(&contact.member_id)? = current;
+        self.save()
+    }
+
+    /// Every contact's chat, by member id.
+    pub fn chats(&self) -> Result<HashMap<String, Chat>, ClientError> {
+        let states = self.snapshot()?.pairwise_contacts.into_iter();
+        Ok(states
+            .map(|state| {
+                (
+                    hex::encode(&state.member_id),
+                    Chat {
+                        open: state.established,
+                        introduction_sent: state.introduction_sent,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    fn known(&self, contact: &Contact) -> Result<Contact, ClientError> {
+        self.find_by_member(&contact.member()?)
+            .cloned()
+            .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))
     }
 
     /// Blocks a contact or a requester: the chat is dropped, anything of
@@ -72,9 +156,18 @@ impl Client {
     /// Their frames on the relay are consumed, so they cannot fill the
     /// mailbox. Blocking twice is a no-op.
     pub fn block(&mut self, contact: &Contact) -> Result<(), ClientError> {
+        self.block_member(&contact.member_id, &contact.name)
+    }
+
+    /// [`Client::block`] for anyone, such as a member of a shared group who is
+    /// not a contact. `name` is what the blocked list shows.
+    pub fn block_member(&mut self, member_id: &str, name: &str) -> Result<(), ClientError> {
+        if member_id == hex::encode(self.member_id().as_bytes()) {
+            return Err(ClientError::NotAllowed("you cannot block yourself"));
+        }
         self.change_contact(ContactChange::Block {
-            member_id: contact.member_id.clone(),
-            name: contact.name.clone(),
+            member_id: member_id.to_owned(),
+            name: card::sanitize_name(name),
         })
         .map(drop)
     }

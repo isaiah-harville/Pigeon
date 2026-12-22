@@ -124,6 +124,7 @@ fn a_contact_whose_chat_never_opened_has_no_blob_route() {
         relays: vec!["wss://n.relay.example/ws".into()],
         relationship: Relationship::Contact,
         trust: TrustLevel::Unverified,
+        preferred_relay: None,
     };
     assert!(matches!(
         alice.blob_route(&stranger),

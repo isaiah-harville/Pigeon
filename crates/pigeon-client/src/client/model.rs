@@ -153,6 +153,8 @@ pub enum GroupError {
     UnknownMember(String),
     /// A group message id is 32 lowercase hex digits.
     InvalidMessageId(String),
+    /// The relay a group would move to has another coordinator key.
+    OtherCoordinator,
     /// This user's role in the group does not allow the change.
     NotPermitted,
     /// The group is dissolved, or this user is no longer in it.
@@ -196,7 +198,11 @@ impl std::fmt::Display for GroupError {
                 f,
                 "\"{id}\" is not a group message id; use the one its event or your send gave you"
             ),
-            Self::NotPermitted => f.write_str("only a group admin can make that change"),
+            Self::OtherCoordinator => f.write_str(
+                "that is a different relay, which cannot continue this group; recover the group \
+                 there instead",
+            ),
+            Self::NotPermitted => f.write_str("your role in this group does not allow that change"),
             Self::Inactive => f.write_str("this group is dissolved or you are no longer in it"),
             Self::Busy => f.write_str(
                 "your previous change to this group is still being ordered; try again after its \
@@ -298,6 +304,9 @@ pub struct Deposit {
     /// What the relay may do with it: [`route::relay_delivery`] decides how
     /// each relay connection carries it.
     pub delivery: proto::OutboundDelivery,
+    /// The contact has a preferred relay and this is another of theirs, used
+    /// when that one does not take the item.
+    pub fallback: bool,
 }
 
 /// What applying one relay frame did.

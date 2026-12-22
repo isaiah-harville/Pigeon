@@ -113,6 +113,11 @@ async fn serve(
                 if connection.sync(reconciled.target, reconciled.effects) == Resync::Handshake {
                     return Ok(End::Handshake);
                 }
+                // A recovery's connection becomes the group's own only once
+                // the core moved the group, after it authenticated.
+                if !connection.catching_up() {
+                    confirm_authorization(connection, shared)?;
+                }
             }
             frame = socket.next() => {
                 let frame = frame.ok_or("connection closed")?.map_err(|e| e.to_string())?;
@@ -307,7 +312,7 @@ async fn authenticate(
         .client
         .lock()
         .unwrap()
-        .sign_group_relay_challenge(target.group_id, nonce)
+        .sign_group_relay_challenge(target.group_id, target.coordination_id, nonce)
         .map_err(|error| format!("cannot sign the group relay challenge: {error}"))?;
     send(socket, &ClientFrame::auth(signature.as_bytes())).await?;
     match handshake_frame(socket).await? {

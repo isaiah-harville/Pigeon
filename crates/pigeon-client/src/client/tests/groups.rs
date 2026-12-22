@@ -342,3 +342,55 @@ fn removing_someone_who_has_not_answered_cancels_the_invitation() {
         GroupError::UnknownMember(carol.member_id)
     );
 }
+
+#[test]
+fn a_group_moves_only_to_its_own_relay_and_recovers_on_another() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, _carol) = trio(&dirs);
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let same = key.public_key();
+    let other = SigningKeypair::from_seed(&[0x62; 32]).public_key();
+    let (group_id, coordination_id) = create_group(&mut alice, &mut [&mut bob], &key);
+    let mut coordinator = Coordinator {
+        key,
+        coordination_id,
+        sequence: 0,
+        head: [0; 32],
+    };
+    order(&mut coordinator, &mut [&mut alice, &mut bob], 0, "created");
+    let group_id = hex::encode(group_id);
+    const MOVED: &str = "wss://moved.relay.example/ws";
+
+    assert_eq!(
+        group_error(alice.move_group(&group_id, MOVED, other)),
+        GroupError::OtherCoordinator
+    );
+    assert_eq!(
+        group_error(alice.move_group(&group_id, "ws://plain.example", same)),
+        GroupError::InvalidRelay
+    );
+    for refused in [
+        bob.move_group(&group_id, MOVED, same),
+        bob.recover_group(&group_id, MOVED, other),
+    ] {
+        assert_eq!(group_error(refused), GroupError::NotPermitted);
+    }
+
+    alice.move_group(&group_id, MOVED, same).unwrap();
+    order(&mut coordinator, &mut [&mut alice, &mut bob], 0, "moved");
+    for member in [&alice, &bob] {
+        assert_eq!(member.group(&group_id).unwrap().relay_url, MOVED);
+    }
+
+    alice
+        .recover_group(&group_id, "wss://new.relay.example/ws", other)
+        .unwrap();
+    let pending = alice.snapshot().unwrap().pending_outbound;
+    assert!(
+        pending.iter().any(|item| {
+            item.kind == proto::OutboundKind::GroupRelayRegistration as i32
+                && item.relay_url == "wss://new.relay.example/ws"
+        }),
+        "the group is registered on the new relay"
+    );
+}

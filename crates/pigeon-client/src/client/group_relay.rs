@@ -202,15 +202,19 @@ impl Client {
         }
     }
 
-    /// Signs the relay's capability challenge inside the core.
+    /// Signs the capability challenge of the connection for `coordination_id`
+    /// inside the core.
     pub(crate) fn sign_group_relay_challenge(
         &self,
         group_id: [u8; 32],
+        coordination_id: [u8; 32],
         nonce: [u8; 32],
     ) -> Result<Signature, ClientError> {
-        Ok(self
-            .core
-            .sign_group_relay_challenge(GroupId::from_bytes(group_id), nonce)?)
+        Ok(self.core.sign_group_relay_challenge_at(
+            GroupId::from_bytes(group_id),
+            coordination_id,
+            nonce,
+        )?)
     }
 
     /// Tells the core the relay accepted this capability.
