@@ -56,8 +56,8 @@ message ListStamp {
 message PersonHeader {
   // The sending device's own account.
   AccountName sender = 1;
-  // The account the receiving device named as its own. A device refuses a
-  // payload for another account.
+  // The account the payload is for. A device refuses a payload for an account
+  // other than its own.
   AccountName recipient = 2;
   // The newest lists the sender holds for the two accounts.
   ListStamp sender_list = 3;
@@ -77,6 +77,113 @@ message ApplyDeviceList {
   // The member the host vouched for under this account before it had a list,
   // or empty. It counts as older than every other device.
   bytes vouched_member_id = 2;
+  int64 now_ms = 3;
+}
+
+// Makes the person with this id, whose device list this client holds, a
+// contact. The host asked for them, so no message request is needed.
+message AddPerson {
+  bytes person_id = 1;
+}
+
+// Forgets a person: every device's chat, and that they are a contact. With
+// block set, none of their devices opens a chat again, listed now or later,
+// until UnblockPerson.
+message RemovePerson {
+  bytes person_id = 1;
+  bool block = 2;
+}
+
+message UnblockPerson {
+  bytes person_id = 1;
+}
+
+// "Not mine": the user says a device listed under their account is not theirs.
+message RejectDevice {
+  bytes member_id = 1;
+}
+
+// Tells this user's other devices what the user decided about a contact.
+message TellOwnDevices {
+  string note_id = 1;
+  ContactDecision decision = 2;
+  repeated string own_relay_urls = 3;
+}
+
+enum ContactDecisionKind {
+  CONTACT_DECISION_KIND_UNSPECIFIED = 0;
+  CONTACT_DECISION_KIND_BLOCKED = 1;
+  CONTACT_DECISION_KIND_UNBLOCKED = 2;
+  CONTACT_DECISION_KIND_ACCEPTED = 3;
+  CONTACT_DECISION_KIND_DECLINED = 4;
+}
+
+message ContactDecision {
+  ContactDecisionKind kind = 1;
+  // Who it is about: an account, or a member with none.
+  AccountName account = 2;
+  bytes member_id = 3;
+  string name = 4;
+  // Their card, for ACCEPTED, so a device that never saw the request can write
+  // to them.
+  bytes contact_card = 5;
+}
+
+// A payload between devices that no history shows.
+message DeviceNote {
+  string note_id = 1;
+  oneof body {
+    // The sender says this member is not one of its person's devices.
+    bytes rejected_member_id = 2;
+    // Only between devices of one person.
+    ContactDecision decision = 3;
+  }
+}
+
+// What changed in a person's devices. A host shows it in the conversation.
+message PersonDevicesChanged {
+  AccountName account = 1;
+  repeated bytes added = 2;
+  repeated bytes removed = 3;
+  // Listed, and rejected by an older device of the person.
+  repeated bytes rejected = 4;
+  // No device from before is left.
+  bool all_replaced = 5;
+  // This device's own account no longer lists it.
+  bool this_device_removed = 6;
+}
+
+// A contact's device proved to be this person's: the list names it, and it
+// named the account.
+message DeviceJoinedPerson {
+  AccountName account = 1;
+  bytes member_id = 2;
+}
+
+// The directory signed two lists with one version, or a peer says it did.
+message DirectoryConflict {
+  AccountName account = 1;
+  uint64 version = 2;
+  // The device that quoted the other list, or empty when the host gave it.
+  bytes quoted_by = 3;
+}
+
+// A peer quoted a newer list than the one held. The host fetches it.
+message DeviceListWanted {
+  AccountName account = 1;
+  uint64 version = 2;
+}
+
+// A device's queue is full, so this message was not queued for it. The
+// person's other devices got it.
+message DeviceMissedMessage {
+  bytes member_id = 1;
+  string message_id = 2;
+}
+
+message DeviceNoteReceived {
+  bytes sender_member_id = 1;
+  ContactDecision decision = 2;
 }
 
 message StoredPerson {
@@ -86,6 +193,16 @@ message StoredPerson {
   bytes signed_list = 2;
   repeated SeenDevice seen = 3;
   repeated DeviceRejection rejections = 4;
+  // Added to list versions before they are compared with first_seen.
+  uint64 seen_offset = 5;
+  // The user has a conversation with this person.
+  bool is_contact = 6;
+  // When the host last gave a list for the account (Unix milliseconds).
+  int64 refreshed_at_ms = 7;
+  // The highest version a peer quoted that the host was asked to fetch.
+  uint64 wanted_version = 8;
+  // The last version two different lists were reported for.
+  uint64 conflict_version = 9;
 }
 
 message SeenDevice {

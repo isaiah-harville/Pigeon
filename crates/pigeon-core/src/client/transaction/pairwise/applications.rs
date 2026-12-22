@@ -7,10 +7,13 @@
 use sha2::{Digest, Sha256};
 
 use super::derived_item_id;
-use super::outbound::{direct_application_payload, holds_pending_share};
+use super::outbound::holds_pending_share;
+use super::payload::direct_application_payload;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::group_welcome::stage_fetch_welcome;
+use crate::client::transaction::persons::{Notices, is_copy_of, proven_person};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::identity::MemberId;
 use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
 use crate::{Error, SecureIdentity};
@@ -20,6 +23,8 @@ struct DirectArrival<'a> {
     contact: usize,
     application: proto::DirectApplication,
     sender_contact_card: Vec<u8>,
+    /// Set on a copy from another device of this user.
+    conversation_id: String,
     arrival_hash: &'a [u8],
 }
 
@@ -35,13 +40,31 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        let conversation_id = payload
+            .person
+            .map(|header| header.conversation_id)
+            .unwrap_or_default();
+        let from_own_device = candidate.pairwise_contacts[contact].joined
+            && candidate.pairwise_contacts[contact].claimed_account == candidate.own_account;
+        if !conversation_id.is_empty() && !from_own_device {
+            return Err(Error::InvalidSignature);
+        }
         match payload.body.ok_or(Error::MalformedBundle)? {
+            proto::pairwise_payload::Body::DeviceNote(note) => self.stage_receive_note(
+                command_id,
+                contact,
+                note,
+                from_own_device,
+                candidate,
+                output,
+            ),
             proto::pairwise_payload::Body::DirectApplication(application) => self
                 .stage_receive_application(
                     DirectArrival {
                         contact,
                         application,
                         sender_contact_card: payload.sender_contact_card,
+                        conversation_id,
                         arrival_hash,
                     },
                     candidate,
@@ -49,6 +72,55 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 ),
             proto::pairwise_payload::Body::GroupControl(control) => {
                 self.stage_receive_group_control(command_id, contact, control, candidate, output)
+            }
+        }
+    }
+
+    /// Applies a note between devices. A rejection the sender may not make is
+    /// passed over, and a decision counts only from the user's own device.
+    fn stage_receive_note(
+        &self,
+        command_id: &str,
+        contact: usize,
+        note: proto::DeviceNote,
+        from_own_device: bool,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        let sender = candidate.pairwise_contacts[contact].member_id.clone();
+        match note.body.ok_or(Error::MalformedBundle)? {
+            proto::device_note::Body::RejectedMemberId(device) => {
+                let device = MemberId::from_bytes(&device).map_err(|_| Error::MalformedBundle)?;
+                let mut events = Vec::new();
+                self.stage_peer_rejection(
+                    contact,
+                    device,
+                    candidate,
+                    &mut Notices {
+                        command_id: &format!("{command_id}:note"),
+                        events: &mut events,
+                    },
+                )?;
+                output.events.append(&mut events);
+                Ok(())
+            }
+            proto::device_note::Body::Decision(_) if !from_own_device => {
+                Err(Error::InvalidSignature)
+            }
+            proto::device_note::Body::Decision(decision) => {
+                output.events.push(AppEvent {
+                    inner: proto::AppEvent {
+                        version: PROTOCOL_VERSION,
+                        event_id: format!("{command_id}:decision"),
+                        body: Some(proto::app_event::Body::DeviceNoteReceived(
+                            proto::DeviceNoteReceived {
+                                sender_member_id: sender,
+                                decision: Some(decision),
+                            },
+                        )),
+                    },
+                });
+                Ok(())
             }
         }
     }
@@ -127,7 +199,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         if let Some(proto::direct_application::Body::Acknowledgement(ack)) = &application.body {
             candidate.pending_outbound.retain(|item| {
-                item.item_id != ack.message_id
+                !is_copy_of(&item.item_id, &ack.message_id)
                     || item.kind != proto::OutboundKind::Pairwise as i32
                     || item.destination != contact.mailbox_address
             });
@@ -142,6 +214,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         application: Some(application),
                         sender_contact_card: arrival.sender_contact_card,
                         sender_member_id: contact.member_id.clone(),
+                        sender_person_id: proven_person(contact)?,
+                        conversation_id: arrival.conversation_id,
                     },
                 )),
             },
@@ -171,6 +245,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     | Body::Typing(_)
             ) | None
         ) || holds_pending_share(candidate, contact)
+            || self.is_own_device(candidate, &candidate.pairwise_contacts[contact].member_id)?
         {
             return Ok(());
         }

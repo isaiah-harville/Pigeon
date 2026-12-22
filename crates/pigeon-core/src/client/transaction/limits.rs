@@ -43,6 +43,9 @@ impl Growth {
             | Body::ConfirmGroupRelayAuthorization(_)
             | Body::RemovePairwiseContact(_)
             | Body::UnblockPairwiseContact(_)
+            | Body::RemovePerson(_)
+            | Body::UnblockPerson(_)
+            | Body::RejectDevice(_)
             | Body::SetPairwiseRelationship(_)
             | Body::RevokeGroupInvite(_)
             | Body::RefreshGroupInvites(_) => true,

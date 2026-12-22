@@ -139,16 +139,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Err(Error::InvalidKey)
             };
         };
-        let identity = candidate.pairwise_contacts[index].identity.clone();
-        if !identity.is_empty() {
-            cancel_invitations(candidate, None, &identity);
-        }
-        let retired = forget_contact(candidate, index)?;
-        if candidate.retired_pairwise_peers.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
-            candidate.retired_pairwise_peers.remove(0);
-        }
-        candidate.retired_pairwise_peers.push(retired);
-        Ok(())
+        retire_contact(candidate, index)
     }
 }
 
@@ -177,6 +168,23 @@ fn unblock(candidate: &mut proto::ClientCheckpoint, member: MemberId) {
     candidate
         .blocked_pairwise_members
         .retain(|blocked| blocked.as_slice() != member.as_bytes());
+}
+
+/// Forgets the contact at `index` for good, and keeps their KeyPackage floor.
+pub(in crate::client::transaction) fn retire_contact(
+    candidate: &mut proto::ClientCheckpoint,
+    index: usize,
+) -> Result<(), Error> {
+    let identity = candidate.pairwise_contacts[index].identity.clone();
+    if !identity.is_empty() {
+        cancel_invitations(candidate, None, &identity);
+    }
+    let retired = forget_contact(candidate, index)?;
+    if candidate.retired_pairwise_peers.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
+        candidate.retired_pairwise_peers.remove(0);
+    }
+    candidate.retired_pairwise_peers.push(retired);
+    Ok(())
 }
 
 /// Deletes the contact at `index` with their chat, its keys, and everything
@@ -220,7 +228,10 @@ pub(super) fn retire_evicted_peer(
 }
 
 /// The floor a removed contact left behind, moved back onto the contact.
-pub(super) fn take_retired_floor(candidate: &mut proto::ClientCheckpoint, member: MemberId) -> u64 {
+pub(in crate::client::transaction) fn take_retired_floor(
+    candidate: &mut proto::ClientCheckpoint,
+    member: MemberId,
+) -> u64 {
     match candidate
         .retired_pairwise_peers
         .iter()

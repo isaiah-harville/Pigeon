@@ -51,6 +51,14 @@ message ClientCheckpoint {
   // as every released client reads it, and one stored in parts holds each
   // entry in a CheckpointPart.
   repeated StoredMlsState mls_states = 33;
+  // Blocked accounts, oldest first.
+  repeated BlockedPerson blocked_persons = 34;
+}
+
+message BlockedPerson {
+  bytes person_id = 1;
+  // The devices that proved to be theirs. The core drops their KeyPackages.
+  repeated bytes member_ids = 2;
 }
 
 // The MLS state of one chat or group, one unused KeyPackage, or what belongs

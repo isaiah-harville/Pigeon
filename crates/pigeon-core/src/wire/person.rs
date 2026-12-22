@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! Bounds on the commands about persons, and on what their devices tell each
+//! other.
+
+use super::{
+    MAX_CONTACT_CARD_BYTES, MAX_DIRECT_RELAY_URLS, MAX_RELAY_URL_BYTES, MAX_STABLE_ID_BYTES,
+    MEMBER_ID_BYTES, check_bytes, check_count, proto, validate_direct_application,
+};
+use crate::Error;
+use crate::directory::{AccountName, MAX_ACCOUNT_BYTES, MAX_DEVICE_LIST_BYTES};
+use crate::identity::is_relay_url;
+use proto::client_command::Body;
+
+const PERSON_ID_BYTES: usize = 32;
+const MAX_NAME_BYTES: usize = 256;
+
+pub(super) fn validate_person_command(body: &Body) -> Result<(), Error> {
+    match body {
+        Body::SetOwnAccount(set) => check_bytes(set.account.len(), MAX_ACCOUNT_BYTES, "account id"),
+        Body::ApplyDeviceList(apply) => {
+            check_bytes(
+                apply.signed_list.len(),
+                MAX_DEVICE_LIST_BYTES,
+                "device list bytes",
+            )?;
+            if apply.now_ms < 0 {
+                return Err(Error::MalformedBundle);
+            }
+            check_length(&apply.vouched_member_id, &[0, MEMBER_ID_BYTES])
+        }
+        Body::SendToPerson(send) => {
+            match send.to.as_ref().ok_or(Error::MalformedBundle)? {
+                proto::send_to_person::To::MemberId(id) => check_length(id, &[MEMBER_ID_BYTES])?,
+                proto::send_to_person::To::PersonId(id) => check_length(id, &[PERSON_ID_BYTES])?,
+            }
+            check_relays(&send.own_relay_urls)?;
+            check_bytes(
+                send.sender_contact_card.len(),
+                MAX_CONTACT_CARD_BYTES,
+                "sender contact card",
+            )?;
+            validate_direct_application(send.application.as_ref().ok_or(Error::MalformedBundle)?)
+        }
+        Body::AddPerson(add) => check_length(&add.person_id, &[PERSON_ID_BYTES]),
+        Body::RemovePerson(remove) => check_length(&remove.person_id, &[PERSON_ID_BYTES]),
+        Body::UnblockPerson(unblock) => check_length(&unblock.person_id, &[PERSON_ID_BYTES]),
+        Body::RejectDevice(reject) => check_length(&reject.member_id, &[MEMBER_ID_BYTES]),
+        Body::TellOwnDevices(tell) => {
+            check_note_id(&tell.note_id)?;
+            check_relays(&tell.own_relay_urls)?;
+            validate_decision(tell.decision.as_ref().ok_or(Error::MalformedBundle)?)
+        }
+        _ => Err(Error::MalformedBundle),
+    }
+}
+
+/// Checks a note from another device.
+pub(crate) fn validate_device_note(note: &proto::DeviceNote) -> Result<(), Error> {
+    check_note_id(&note.note_id)?;
+    match note.body.as_ref().ok_or(Error::MalformedBundle)? {
+        proto::device_note::Body::RejectedMemberId(member) => {
+            check_length(member, &[MEMBER_ID_BYTES]).map_err(|_| Error::MalformedBundle)
+        }
+        proto::device_note::Body::Decision(decision) => validate_decision(decision),
+    }
+}
+
+fn validate_decision(decision: &proto::ContactDecision) -> Result<(), Error> {
+    if decision.kind() == proto::ContactDecisionKind::Unspecified
+        || decision.account.is_none() && decision.member_id.is_empty()
+    {
+        return Err(Error::MalformedBundle);
+    }
+    if let Some(account) = &decision.account {
+        AccountName::from_proto(account).map_err(|_| Error::MalformedBundle)?;
+    }
+    check_length(&decision.member_id, &[0, MEMBER_ID_BYTES]).map_err(|_| Error::MalformedBundle)?;
+    check_bytes(decision.name.len(), MAX_NAME_BYTES, "contact name")?;
+    check_bytes(
+        decision.contact_card.len(),
+        MAX_CONTACT_CARD_BYTES,
+        "contact card bytes",
+    )
+}
+
+fn check_note_id(id: &str) -> Result<(), Error> {
+    if id.is_empty() {
+        return Err(Error::MalformedBundle);
+    }
+    check_bytes(id.len(), MAX_STABLE_ID_BYTES, "device note id")
+}
+
+fn check_relays(urls: &[String]) -> Result<(), Error> {
+    check_count(urls.len(), MAX_DIRECT_RELAY_URLS, "own relay urls")?;
+    urls.iter()
+        .try_for_each(|url| check_bytes(url.len(), MAX_RELAY_URL_BYTES, "relay url"))?;
+    if urls.iter().all(|url| is_relay_url(url)) {
+        Ok(())
+    } else {
+        Err(Error::MalformedBundle)
+    }
+}
+
+fn check_length(id: &[u8], allowed: &[usize]) -> Result<(), Error> {
+    if allowed.contains(&id.len()) {
+        Ok(())
+    } else {
+        Err(Error::InvalidKey)
+    }
+}

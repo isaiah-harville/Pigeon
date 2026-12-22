@@ -331,13 +331,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .map(|inner| crate::client::OutboundItem { inner }),
                 );
             }
-            proto::client_command::Body::SetOwnAccount(set) => {
-                if !self.stage_set_own_account(set, &mut candidate)? {
-                    return Ok(None);
-                }
-            }
-            proto::client_command::Body::ApplyDeviceList(apply) => {
-                if !self.stage_apply_device_list(apply, &mut candidate)? {
+            body @ (proto::client_command::Body::SetOwnAccount(_)
+            | proto::client_command::Body::ApplyDeviceList(_)
+            | proto::client_command::Body::SendToPerson(_)
+            | proto::client_command::Body::AddPerson(_)
+            | proto::client_command::Body::RemovePerson(_)
+            | proto::client_command::Body::UnblockPerson(_)
+            | proto::client_command::Body::RejectDevice(_)
+            | proto::client_command::Body::TellOwnDevices(_)) => {
+                if !self.stage_person_command(&effect_base, body, &mut candidate, &mut output)? {
                     return Ok(None);
                 }
             }
@@ -368,6 +370,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
         };
 
+        attempt(&|candidate, output| self.stage_settle_persons(&id, candidate, output));
         attempt(&|candidate, output| self.stage_release_held(&id, candidate, output));
         if let Ok(proto::client_command::Body::ApplyInbound(inbound)) = command.body()
             && inbound.kind == proto::OutboundKind::GroupCoordinator as i32
@@ -448,15 +451,16 @@ fn effect_id_base(command_id: &str) -> String {
 }
 
 fn is_delivery_receipt(body: &proto::client_command::Body) -> bool {
+    let application = match body {
+        proto::client_command::Body::SendDirectApplication(send) => &send.application,
+        proto::client_command::Body::SendToPerson(send) => &send.application,
+        _ => return false,
+    };
     matches!(
-        body,
-        proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
-            application: Some(proto::DirectApplication {
-                body: Some(proto::direct_application::Body::Acknowledgement(_)),
-                ..
-            }),
-            ..
-        })
+        application
+            .as_ref()
+            .and_then(|application| application.body.as_ref()),
+        Some(proto::direct_application::Body::Acknowledgement(_))
     )
 }
 

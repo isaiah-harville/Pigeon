@@ -51,6 +51,14 @@ pub enum DirectoryError {
     AccountAlreadySet,
     /// The rejection names a device its sender may not reject.
     RejectionRefused,
+    /// No list is held for the account.
+    NoList,
+    /// The user has not added this person.
+    NotAContact,
+    /// The user blocked this person.
+    Blocked,
+    /// The list names no device that could receive anything.
+    NoDevices,
 }
 
 impl fmt::Display for DirectoryError {
@@ -85,6 +93,12 @@ impl fmt::Display for DirectoryError {
             Self::RejectionRefused => {
                 f.write_str("only an older device of the same person can reject a device")
             }
+            Self::NoList => {
+                f.write_str("apply the account's device list before using it as a contact")
+            }
+            Self::NotAContact => f.write_str("add this person before writing to them"),
+            Self::Blocked => f.write_str("this person is blocked; unblock them first"),
+            Self::NoDevices => f.write_str("this person has no device to send to"),
         }
     }
 }

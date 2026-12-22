@@ -3,6 +3,7 @@ use std::sync::PoisonError;
 use sha2::{Digest, Sha256};
 
 use super::pairwise::{Admission, AppliedPairwise, hold_payload, remember_pairwise_digest};
+use super::persons::{Notices, person_of};
 use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
@@ -116,16 +117,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .state
             .pairwise_contacts
             .iter()
-            .map(|contact| proto::PairwiseContactState {
-                identity: contact.identity.clone(),
-                relationship: contact.relationship,
-                introduction_received: contact.introduction_received,
-                introduction_sent: contact.introduction_sent,
-                member_id: contact.member_id.clone(),
-                established: !contact.group_id.is_empty(),
-                mailbox_address: contact.mailbox_address.clone(),
+            .map(|contact| {
+                Ok(proto::PairwiseContactState {
+                    identity: contact.identity.clone(),
+                    relationship: contact.relationship,
+                    introduction_received: contact.introduction_received,
+                    introduction_sent: contact.introduction_sent,
+                    member_id: contact.member_id.clone(),
+                    established: !contact.group_id.is_empty(),
+                    mailbox_address: contact.mailbox_address.clone(),
+                    person_id: person_of(contact)?
+                        .filter(|_| contact.joined || !contact.opened_for.is_empty())
+                        .map_or_else(Vec::new, |person| person.to_vec()),
+                })
             })
-            .collect();
+            .collect::<Result<_, Error>>()?;
         Ok(ClientSnapshot {
             inner: proto::ClientSnapshot {
                 checkpoint_generation: self.state.generation,
@@ -184,7 +190,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     return Ok(());
                 }
                 let mut opened = Vec::new();
-                let applied = self.stage_apply_pairwise(inbound, candidate, &mut opened)?;
+                let mut events = Vec::new();
+                let mut notices = Notices {
+                    command_id,
+                    events: &mut events,
+                };
+                let applied =
+                    self.stage_apply_pairwise(inbound, candidate, &mut opened, &mut notices)?;
+                output.events.append(&mut events);
                 output.outbound.extend(
                     opened
                         .into_iter()

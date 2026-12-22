@@ -6,13 +6,17 @@ mod contacts;
 mod held;
 mod inbound;
 mod outbound;
+mod payload;
 mod requests;
 
 pub(super) use applications::remember_pairwise_digest;
-pub(super) use contacts::is_blocked;
+pub(super) use contacts::{is_blocked, retire_contact, take_retired_floor};
 pub(super) use held::hold_payload;
 pub(super) use inbound::{Admission, AppliedPairwise, is_addressed_group_control};
-pub(super) use outbound::is_contact;
+pub(super) use outbound::{
+    MAX_PENDING_BYTES_PER_CONTACT, MAX_PENDING_PER_CONTACT, is_contact, pending_for,
+};
+pub(super) use payload::{direct_application_payload, is_receipt, is_written_by_user};
 
 use prost::Message;
 use sha2::{Digest, Sha256};

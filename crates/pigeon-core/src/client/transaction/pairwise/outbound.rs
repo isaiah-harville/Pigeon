@@ -2,27 +2,29 @@ use prost::Message;
 
 use super::contacts::group_id;
 use super::inbound::is_addressed_group_control;
+use super::payload::{
+    direct_application_payload, group_control, is_receipt, is_written_by_user, payload_delivery,
+};
 use super::{
     MAX_QUEUED_PAYLOADS, chat_of, contact_index, derived_item_id, envelope_item, local_member,
     pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::persons::person_header;
+use crate::client::transaction::persons::address;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
 use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{
-    MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION,
-    direct_delivery, proto,
-};
+use crate::wire::{MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, proto};
 use crate::{Error, SecureIdentity, pairwise};
 
 /// Undelivered items one contact may have before receipts to them are dropped.
 const MAX_PENDING_BEFORE_RECEIPTS_DROP: usize = 128;
 /// Undelivered items one contact may have before what the user writes to them is
 /// refused: a quarter of what all chats share.
-const MAX_PENDING_PER_CONTACT: usize = MAX_PENDING_OUTBOUND_ENTRIES / 4;
-const MAX_PENDING_BYTES_PER_CONTACT: usize = MAX_PENDING_EFFECT_BYTES / 4;
+pub(in crate::client::transaction) const MAX_PENDING_PER_CONTACT: usize =
+    MAX_PENDING_OUTBOUND_ENTRIES / 4;
+pub(in crate::client::transaction) const MAX_PENDING_BYTES_PER_CONTACT: usize =
+    MAX_PENDING_EFFECT_BYTES / 4;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_send_pairwise_control(
@@ -88,12 +90,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
-        let is_receipt = is_acknowledgement
-            || matches!(
-                application.body,
-                Some(proto::direct_application::Body::ReadReceipt(_))
-            );
-        if is_receipt && holds_pending_share(candidate, index) {
+        if is_receipt(&application) && holds_pending_share(candidate, index) {
             return Ok(Vec::new());
         }
         if is_written_by_user(&application) && holds_pending_limit(candidate, index) {
@@ -171,18 +168,29 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// exists. Queuing sends the contact a KeyPackage if none is outstanding.
     /// A live payload, typing, is never queued: with no chat it fails with
     /// [`Error::InvalidKey`], as for a member who is not a contact.
-    pub(super) fn stage_pairwise_payload(
+    pub(in crate::client::transaction) fn stage_pairwise_payload(
         &self,
         item_id: &str,
         index: usize,
         payload: proto::PairwisePayload,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
-        let delivery = payload_delivery(&payload);
-        let payload = proto::PairwisePayload {
-            person: person_header(candidate, index)?,
-            ..payload
-        };
+        let payload = address(candidate, index, "", payload)?;
+        self.stage_addressed_payload(item_id, index, payload, candidate)
+    }
+
+    /// As [`Self::stage_pairwise_payload`], for a payload whose header is
+    /// filled in.
+    pub(in crate::client::transaction) fn stage_addressed_payload(
+        &self,
+        item_id: &str,
+        index: usize,
+        payload: proto::PairwisePayload,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<Vec<proto::OutboundItem>, Error> {
+        let to_own_device =
+            self.is_own_device(candidate, &candidate.pairwise_contacts[index].member_id)?;
+        let delivery = payload_delivery(&payload, to_own_device);
         let contact = &mut candidate.pairwise_contacts[index];
         if contact.group_id.is_empty() {
             if delivery == proto::OutboundDelivery::Live {
@@ -229,11 +237,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let issued = pairwise::issue_key_package(&self.identity, storage, peer)?;
         contact.pending_key_package_ref = issued.reference.clone();
         drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
-        Ok(key_package_item(
+        let item = key_package_item(
             derived_item_id("pairwise-key-package", &issued.reference),
             contact,
             issued.tls_bytes,
-        ))
+        );
+        self.quiet_for_own_device(candidate, index, item)
     }
 
     /// Sends the contact at `index` this client's outstanding KeyPackage
@@ -256,14 +265,33 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return self.stage_key_package(storage, candidate, index);
         };
         drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
-        Ok(key_package_item(
+        let item = key_package_item(
             derived_item_id(
                 "pairwise-key-package-again",
                 &[&reference, answering].concat(),
             ),
             contact,
             tls_bytes,
-        ))
+        );
+        self.quiet_for_own_device(candidate, index, item)
+    }
+
+    /// Marks an object that opens a chat with one of the user's own devices,
+    /// so the relay does not alert them about it.
+    pub(super) fn quiet_for_own_device(
+        &self,
+        candidate: &proto::ClientCheckpoint,
+        index: usize,
+        item: proto::OutboundItem,
+    ) -> Result<proto::OutboundItem, Error> {
+        let member = &candidate.pairwise_contacts[index].member_id;
+        if !self.is_own_device(candidate, member)? {
+            return Ok(item);
+        }
+        Ok(proto::OutboundItem {
+            delivery: proto::OutboundDelivery::Quiet as i32,
+            ..item
+        })
     }
 
     /// Encrypts everything queued for the contact at `index`, in order, now
@@ -276,6 +304,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<Vec<proto::OutboundItem>, Error> {
         let queued = std::mem::take(&mut candidate.pairwise_contacts[index].queued);
         let contact = &candidate.pairwise_contacts[index];
+        let to_own_device = self.is_own_device(candidate, &contact.member_id)?;
         queued
             .into_iter()
             .map(|queued| {
@@ -286,7 +315,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     contact,
                     &queued.item_id,
                     &queued.payload,
-                    payload_delivery(&payload),
+                    payload_delivery(&payload, to_own_device),
                 )
             })
             .collect()
@@ -427,59 +456,12 @@ fn holds_pending_limit(candidate: &proto::ClientCheckpoint, index: usize) -> boo
             >= MAX_PENDING_BYTES_PER_CONTACT
 }
 
-fn pending_for(
+pub(in crate::client::transaction) fn pending_for(
     candidate: &proto::ClientCheckpoint,
     index: usize,
 ) -> impl Iterator<Item = &proto::OutboundItem> {
     let mailbox = &candidate.pairwise_contacts[index].mailbox_address;
     candidate.pending_outbound.iter().filter(move |item| {
         item.kind == proto::OutboundKind::Pairwise as i32 && &item.destination == mailbox
-    })
-}
-
-fn is_written_by_user(application: &proto::DirectApplication) -> bool {
-    use proto::direct_application::Body;
-    matches!(
-        application.body,
-        Some(Body::Message(_) | Body::Reaction(_) | Body::Edit(_) | Body::Deletion(_))
-    )
-}
-
-pub(super) fn direct_application_payload(
-    application: proto::DirectApplication,
-    sender_contact_card: Vec<u8>,
-) -> proto::PairwisePayload {
-    proto::PairwisePayload {
-        version: PAIRWISE_PAYLOAD_VERSION,
-        sender_contact_card,
-        accepts_sealed: true,
-        person: None,
-        body: Some(proto::pairwise_payload::Body::DirectApplication(
-            application,
-        )),
-    }
-}
-
-fn payload_delivery(payload: &proto::PairwisePayload) -> proto::OutboundDelivery {
-    match &payload.body {
-        Some(proto::pairwise_payload::Body::DirectApplication(application)) => {
-            direct_delivery(application)
-        }
-        _ => proto::OutboundDelivery::Unspecified,
-    }
-}
-
-fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, Error> {
-    Ok(proto::PairwisePayload {
-        version: PAIRWISE_PAYLOAD_VERSION,
-        sender_contact_card: Vec::new(),
-        accepts_sealed: true,
-        person: None,
-        body: Some(proto::pairwise_payload::Body::GroupControl(
-            proto::PairwiseGroupControl {
-                content_kind: kind.try_into().map_err(|_| Error::MalformedBundle)?,
-                payload,
-            },
-        )),
     })
 }

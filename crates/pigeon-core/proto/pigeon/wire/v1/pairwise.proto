@@ -50,9 +50,13 @@ message PairwisePayload {
   bool accepts_sealed = 7;
   // Absent from a client that has not been told its account (ADR 0018).
   PersonHeader person = 8;
+  // The SignedDeviceList of the sender's own account, on the first payload in
+  // a chat after it changes.
+  bytes sender_device_list = 9;
   oneof body {
     PairwiseGroupControl group_control = 10;
     DirectApplication direct_application = 11;
+    DeviceNote device_note = 12;
   }
 }
 
@@ -240,6 +244,18 @@ message StoredPairwiseContact {
   repeated bytes held_payloads = 16;
   // The account this contact last named as its own in a PersonHeader.
   AccountName claimed_account = 17;
+  // The person this contact was opened for because their list names it, or
+  // empty for one the user or the device itself brought.
+  bytes opened_for = 18;
+  // The device proved to be its person's, and the host was told.
+  bool joined = 19;
+  // SHA-256 of the own device list last sent in this chat.
+  bytes told_own_list = 20;
+  // The devices this client said here are not its person's.
+  repeated bytes told_rejections = 21;
+  // A verified list of the account the contact names, kept until the contact is
+  // one the user has a conversation with.
+  bytes offered_list = 22;
 }
 
 message QueuedPairwisePayload {

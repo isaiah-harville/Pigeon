@@ -1,6 +1,7 @@
 mod direct;
 mod limits;
 mod link_preview;
+mod person;
 
 use prost::Message;
 
@@ -9,6 +10,7 @@ use crate::Error;
 pub(crate) use direct::{direct_delivery, validate_direct_application};
 pub use limits::*;
 pub(crate) use link_preview::validate_link_preview;
+pub(crate) use person::validate_device_note;
 
 #[allow(dead_code)]
 pub mod proto {
@@ -351,21 +353,14 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::InvalidKey);
             }
         }
-        proto::client_command::Body::SetOwnAccount(set) => check_bytes(
-            set.account.len(),
-            crate::directory::MAX_ACCOUNT_BYTES,
-            "account id",
-        )?,
-        proto::client_command::Body::ApplyDeviceList(apply) => {
-            check_bytes(
-                apply.signed_list.len(),
-                crate::directory::MAX_DEVICE_LIST_BYTES,
-                "device list bytes",
-            )?;
-            if !matches!(apply.vouched_member_id.len(), 0 | MEMBER_ID_BYTES) {
-                return Err(Error::InvalidKey);
-            }
-        }
+        body @ (proto::client_command::Body::SetOwnAccount(_)
+        | proto::client_command::Body::ApplyDeviceList(_)
+        | proto::client_command::Body::SendToPerson(_)
+        | proto::client_command::Body::AddPerson(_)
+        | proto::client_command::Body::RemovePerson(_)
+        | proto::client_command::Body::UnblockPerson(_)
+        | proto::client_command::Body::RejectDevice(_)
+        | proto::client_command::Body::TellOwnDevices(_)) => person::validate_person_command(body)?,
         proto::client_command::Body::SendPairwiseControl(send) => {
             if send.recipient_identity.len() != IDENTITY_KEY_BYTES {
                 return Err(Error::InvalidKey);

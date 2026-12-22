@@ -21,11 +21,13 @@ impl ClientCommand {
     }
 
     /// Applies an encoded `SignedDeviceList`. `vouched` is the member the host
-    /// vouched for under the account before it had a list, if any.
+    /// vouched for under the account before it had a list, if any. `now_ms` is
+    /// when the host fetched it.
     pub fn apply_device_list(
         command_id: impl Into<String>,
         signed_list: Vec<u8>,
         vouched: Option<MemberId>,
+        now_ms: i64,
     ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
@@ -33,6 +35,7 @@ impl ClientCommand {
                 signed_list,
                 vouched_member_id: vouched
                     .map_or_else(Vec::new, |member| member.as_bytes().to_vec()),
+                now_ms,
             }),
         )
     }

@@ -239,6 +239,19 @@ impl HeldList {
         &self.signed
     }
 
+    pub(crate) fn lists(&self, device: &MemberId) -> bool {
+        self.card_of(device).is_some()
+    }
+
+    /// The card the directory lists `device` with.
+    pub fn card_of(&self, device: &MemberId) -> Option<&ContactCard> {
+        self.list
+            .devices
+            .iter()
+            .find(|listed| listed.member_id() == *device)
+            .map(|listed| &listed.card)
+    }
+
     pub fn person_id(&self) -> PersonId {
         self.list.account.person_id()
     }
@@ -266,8 +279,10 @@ impl HeldList {
 }
 
 /// The directory a host trusts to list devices: its name and its signing
-/// keys, which ship inside the host's app. Two keys let a directory change
-/// keys without an app update on the same day.
+/// keys, which ship inside the host's app. Two keys, the old one first, let a
+/// directory change keys without an app update on the same day. After a theft
+/// the host pins only the new key: a list the stolen key signed then stops
+/// binding, however high its version, and no other is taken.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinnedDirectory {
     name: String,
@@ -291,18 +306,24 @@ impl PinnedDirectory {
     /// bytes as received, and only then what they say.
     pub fn verify(&self, signed: &[u8]) -> Result<HeldList, DirectoryError> {
         let parsed = SignedDeviceList::decode(signed)?;
-        let transcript = transcript(&parsed.body);
-        if !self
-            .keys
-            .iter()
-            .any(|key| key.verify(&transcript, &parsed.signature).is_ok())
-        {
-            return Err(DirectoryError::Untrusted);
-        }
+        self.signer(&parsed).ok_or(DirectoryError::Untrusted)?;
         let held = HeldList::read(parsed, signed)?;
         if held.list.account.directory() != self.name {
             return Err(DirectoryError::OtherDirectory);
         }
         Ok(held)
+    }
+
+    /// Which pinned key signed `held`, or `None` once that key is not pinned
+    /// any more.
+    pub(crate) fn signer_of(&self, held: &HeldList) -> Option<usize> {
+        self.signer(&SignedDeviceList::decode(&held.signed).ok()?)
+    }
+
+    fn signer(&self, list: &SignedDeviceList) -> Option<usize> {
+        let transcript = transcript(&list.body);
+        self.keys
+            .iter()
+            .position(|key| key.verify(&transcript, &list.signature).is_ok())
     }
 }
