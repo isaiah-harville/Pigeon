@@ -62,7 +62,9 @@ identity in an empty directory. Later runs open it.
 `KdfCost::default()` stretches the passphrase with Argon2id (64 MiB, 3
 passes). `Client::open` fails with `ClientError::Vault(VaultError::Unseal)`
 when the passphrase is wrong, and `Vault::open` fails with `VaultError::Busy`
-when another client has the directory open.
+when another client has the directory open. If the program stops while it is
+creating an identity, `Vault::exists` returns `false`, and creating again
+replaces what was left. It never replaces an identity that was finished.
 
 ## Connect to the relays
 
@@ -137,7 +139,11 @@ every chunk.
 one's plaintext to a sink. Write to a temporary file and keep it only when
 `fetch` returns `Ok`. Each fetch uses one of the relay's three reads per reader. `AttachmentError::Missing`
 means the relay no longer has it: it expired, after 30 days by default, or its
-fetches are used up. Show it as no longer available. To fetch later, keep the
+fetches are used up. Show it as no longer available. `fetch` connects only to
+the user's own relays and their groups' relays, current ones and ones left in
+the last 60 days. An attachment on any other relay fails with
+`AttachmentError::UnknownRelay`, because fetching it would show that server the
+user's network address. To fetch later, keep the
 pointer with `Attachment::to_bytes` and restore it with `from_bytes`.
 
 ## Next steps

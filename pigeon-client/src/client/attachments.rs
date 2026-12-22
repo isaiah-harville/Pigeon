@@ -6,12 +6,15 @@
 
 use pigeon_core::{BlobPutAuthorization, GroupId, BLOB_LOCATOR_BYTES};
 
-use super::{Client, ClientError, Contact};
+use super::{Client, ClientError, Contact, GroupError};
 use crate::attachment::AttachmentError;
+use crate::group_relay::plan::tls_endpoint;
 
 /// A group's relay and who reads what is stored there.
 pub(crate) struct GroupBlobRoute {
     pub group_id: [u8; 32],
+    /// `wss://`, as a pointer needs, also when the group names its relay by
+    /// an `https://` URL.
     pub relay_url: String,
     /// Every member but this one, and at least one.
     pub readers: u32,
@@ -46,7 +49,8 @@ impl Client {
                 .as_slice()
                 .try_into()
                 .map_err(|_| ClientError::Core(pigeon_core::Error::Serialization))?,
-            relay_url: state.relay_url,
+            relay_url: tls_endpoint(&state.relay_url, "")
+                .ok_or(ClientError::Group(GroupError::InvalidRelay))?,
             readers: readers as u32,
         })
     }

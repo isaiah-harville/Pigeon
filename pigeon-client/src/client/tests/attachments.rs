@@ -6,7 +6,7 @@
 
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
-use super::coordinator::{create_group, trio};
+use super::coordinator::{create_group, create_group_on, trio};
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
 use crate::client::group::group_event;
@@ -126,7 +126,12 @@ fn a_group_blob_is_signed_for_every_other_member_on_the_group_relay() {
 
     let route = alice.group_blob_route(&group).unwrap();
     assert_eq!(route.readers, 2);
-    assert_eq!(route.relay_url, alice.group(&group).unwrap().relay_url);
+    assert_eq!(
+        route.relay_url,
+        "wss://groups.relay.example",
+        "the group names it {}",
+        alice.group(&group).unwrap().relay_url
+    );
     let authorization = alice
         .sign_group_blob_put(pigeon_core::GroupId::from_bytes(group_id), [0x3c; 32], 2)
         .unwrap();
@@ -162,4 +167,74 @@ fn another_members_group_photo_reaches_the_host_with_its_pointer() {
         Some(EventBody::GroupMessage { text, attachments, .. })
             if text.is_empty() && attachments == vec![photo]
     ));
+}
+
+#[test]
+fn attachments_are_fetched_only_from_relays_that_already_know_this_user() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, mut carol) = trio(&dirs);
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    create_group(&mut alice, &mut [&mut bob, &mut carol], &key);
+
+    let allowed = |bob: &mut Client, url: &str| match bob.check_blob_relay(url) {
+        Ok(()) => true,
+        Err(AttachmentError::UnknownRelay(host)) => {
+            assert!(url.contains(&host), "{host}");
+            false
+        }
+        Err(error) => panic!("{error}"),
+    };
+    assert!(allowed(&mut bob, "wss://b.relay.example/ws"));
+    assert!(allowed(&mut bob, "wss://groups.relay.example"));
+    for refused in [
+        "wss://a.relay.example/ws",
+        "wss://tracker.example/ws",
+        "ws://b.relay.example/ws",
+    ] {
+        assert!(!allowed(&mut bob, refused), "{refused}");
+    }
+
+    bob.set_relays(vec!["wss://new.relay.example/ws".into()])
+        .unwrap();
+    settle(&mut alice, &mut bob);
+    bob.forget_moves();
+    assert!(bob.relay_drained("wss://b.relay.example/ws").unwrap());
+    drop(bob);
+    let mut bob = reopen(dirs[1].path());
+    assert!(
+        allowed(&mut bob, "wss://b.relay.example/ws"),
+        "a photo uploaded before the move stays readable"
+    );
+    assert!(allowed(&mut bob, "wss://new.relay.example/ws"));
+    for relay in &mut bob.directory.known_relays {
+        relay.left_at_ms = relay.left_at_ms.map(|left| left - 61 * 24 * 3600 * 1000);
+    }
+    assert!(!allowed(&mut bob, "wss://b.relay.example/ws"));
+}
+
+#[test]
+fn a_group_photo_stays_readable_after_the_group_moves_to_another_relay() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (_alice, mut bob, _carol) = trio(&dirs);
+    bob.directory
+        .known_relays
+        .push(crate::directory::KnownRelay {
+            url: "https://old-group.example".into(),
+            left_at_ms: None,
+        });
+    bob.note_relays().unwrap();
+    assert!(bob.check_blob_relay("wss://old-group.example").is_ok());
+}
+
+#[test]
+fn a_group_on_an_https_relay_takes_attachments() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let relay = "https://groups.relay.example";
+    let (group_id, _) = create_group_on(relay, &mut alice, &mut [&mut bob], &key);
+    let route = alice.group_blob_route(&hex::encode(group_id)).unwrap();
+    assert_eq!(route.relay_url, "wss://groups.relay.example");
+    photo(&route.relay_url);
+    assert!(bob.check_blob_relay(&route.relay_url).is_ok());
 }

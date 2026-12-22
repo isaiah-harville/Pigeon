@@ -25,8 +25,9 @@ impl Client {
     /// The groups and the pending group relay items, routed, and the Welcome
     /// drops to fetch. A group text the relay stored stays pending until the
     /// host acknowledges its `Sent` event, and is not appended again.
-    pub(crate) fn group_relay_work(&self) -> Result<(View, Vec<Fetch>), ClientError> {
+    pub(crate) fn group_relay_work(&mut self) -> Result<(View, Vec<Fetch>), ClientError> {
         let snapshot = self.snapshot()?;
+        self.note_relays_of(&snapshot.groups)?;
         let mut pending = Vec::new();
         let mut fetches = Vec::new();
         for item in snapshot.pending_outbound {

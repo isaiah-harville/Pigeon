@@ -12,12 +12,14 @@
 
 mod attachments;
 mod changes;
+mod contact_steps;
 mod contacts;
 mod events;
 mod group;
 mod group_reaction;
 mod group_relay;
 mod invite;
+mod known_relays;
 mod model;
 mod receive;
 mod relays;
@@ -45,9 +47,9 @@ pub use receive::SpoolApplied;
 pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
-use crate::directory::{Contact, Directory, Relationship, TrustLevel};
+use crate::directory::{Contact, ContactChange, Directory, Relationship, TrustLevel};
 use crate::identity::{CliIdentity, SealedCheckpointStore};
-use crate::vault::Vault;
+use crate::vault::{Vault, VaultError};
 
 pub struct Client {
     vault: Arc<Vault>,
@@ -62,27 +64,35 @@ pub struct Client {
 }
 
 impl Client {
-    /// Creates a new identity in an empty vault.
     /// Creates a new identity in an empty vault. The vault is shared with
-    /// the host, which may seal its own state under labels of its own.
+    /// the host, which may seal its own state under labels of its own. The
+    /// identity is written last, so a crash before that leaves a vault that
+    /// [`Vault::create`] replaces.
     pub fn create(vault: Arc<Vault>, name: &str, relays: Vec<String>) -> Result<Self, ClientError> {
-        let identity = CliIdentity::create(&vault)?;
         let directory = Directory {
             name: card::sanitize_name(name),
             relays,
             ..Directory::default()
         };
-        let client = Self::assemble(vault, identity, directory)?;
-        client.save()?;
-        Ok(client)
+        if CliIdentity::exists(&vault)? {
+            return Err(VaultError::AlreadyExists.into());
+        }
+        directory.save(&vault)?;
+        let identity = CliIdentity::create(&vault)?;
+        Self::assemble(vault, identity, directory)
     }
 
     /// Opens an existing identity. Events the host had not acknowledged
     /// before the last run ended are returned by `next_event` again.
     pub fn open(vault: Arc<Vault>) -> Result<Self, ClientError> {
+        if vault.is_unfinished()? {
+            return Err(VaultError::NotInitialized.into());
+        }
         let identity = CliIdentity::load(&vault)?;
         let directory = Directory::load(&vault)?;
         let mut client = Self::assemble(vault, identity, directory)?;
+        client.reconcile_contacts()?;
+        client.note_relays()?;
         client.announce_move()?;
         Ok(client)
     }
@@ -172,25 +182,45 @@ impl Client {
         } else {
             Relationship::OutgoingRequest
         };
-        self.register_in_core(&verified, relationship)?;
-        // The core unblocks a member whose card is added; so does the list.
-        self.directory
-            .blocked
-            .retain(|blocked| blocked.member_id != hex::encode(verified.member_id.as_bytes()));
-        let contact = Contact {
-            member_id: hex::encode(verified.member_id.as_bytes()),
-            name: verified.name,
-            relays: verified.relay_urls,
-            relationship,
-            trust: if mutual {
-                TrustLevel::VerifiedInPerson
-            } else {
-                TrustLevel::Unverified
-            },
+        let trust = if mutual {
+            TrustLevel::VerifiedInPerson
+        } else {
+            TrustLevel::Unverified
         };
-        self.directory.contacts.push(contact.clone());
-        self.save()?;
-        Ok(contact)
+        self.add(verified, relationship, trust)
+    }
+
+    /// Adds a new contact. When their KeyPackage arrived first, the core
+    /// holds them as a waiting request. Both sides then chose each other, so
+    /// adding them accepts it, as the app does, also when `relationship` asks
+    /// for a request of this user's own.
+    fn add(
+        &mut self,
+        card: VerifiedCard,
+        relationship: Relationship,
+        trust: TrustLevel,
+    ) -> Result<Contact, ClientError> {
+        let member = card.member_id;
+        let contact = Contact {
+            member_id: hex::encode(member.as_bytes()),
+            name: card.name,
+            relays: card.relay_urls,
+            relationship,
+            trust,
+        };
+        self.change_contact(ContactChange::Add {
+            contact: contact.clone(),
+            card: card.encoded,
+        })?;
+        let added = self.find_by_member(&member).cloned().unwrap_or(contact);
+        if added.relationship == Relationship::IncomingRequest {
+            self.accept_request(&added)?;
+            return Ok(Contact {
+                relationship: Relationship::Contact,
+                ..added
+            });
+        }
+        Ok(added)
     }
 
     /// A contact's newer card moves where we deliver to them. Name, trust,
@@ -200,10 +230,11 @@ impl Client {
         existing: Contact,
         card: &VerifiedCard,
     ) -> Result<Contact, ClientError> {
-        if existing.relays == card.relay_urls {
+        let registered = self.core_relationship(&card.member_id)?.is_some();
+        if registered && existing.relays == card.relay_urls {
             return Ok(existing);
         }
-        self.register_in_core(card, existing.relationship)?;
+        self.register_in_core(&new_uuid(), card, existing.relationship)?;
         let refreshed = Contact {
             relays: card.relay_urls.clone(),
             ..existing
@@ -215,16 +246,18 @@ impl Client {
         Ok(refreshed)
     }
 
+    /// `id` is fresh for each registration: after a block or decline the
+    /// same card must register again and send a fresh KeyPackage, not replay
+    /// the first.
     fn register_in_core(
         &mut self,
+        id: &str,
         card: &VerifiedCard,
         relationship: Relationship,
     ) -> Result<(), ClientError> {
         let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
-        // A fresh id each time: after a block or decline the same card must
-        // register again and send a fresh KeyPackage, not replay the first.
         self.execute_proto(
-            format!("register-pairwise-contact:{}", new_uuid()),
+            format!("register-pairwise-contact:{id}"),
             proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
                 contact_card: card.encoded.clone(),
                 relay_url,

@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! A mailbox relay on a loopback socket that keeps a relay's promises: a
+//! subscriber gets everything not acked yet, once per subscription.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+
+#[derive(Default)]
+struct State {
+    waiting: Vec<(String, String)>,
+    subscriptions: usize,
+    published: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct TestRelay {
+    pub(super) url: String,
+    state: Arc<Mutex<State>>,
+}
+
+impl TestRelay {
+    pub(super) async fn start() -> Self {
+        Self::listen(TcpListener::bind("127.0.0.1:0").await.unwrap())
+    }
+
+    pub(super) fn listen(listener: TcpListener) -> Self {
+        let relay = Self {
+            url: format!("ws://{}/ws", listener.local_addr().unwrap()),
+            state: Arc::default(),
+        };
+        let state = relay.state.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serve(stream, state.clone()));
+            }
+        });
+        relay
+    }
+
+    /// Stores an envelope the next subscription gets.
+    pub(super) fn store(&self, id: &str, frame: &str) {
+        self.state
+            .lock()
+            .unwrap()
+            .waiting
+            .push((id.into(), frame.into()));
+    }
+
+    /// Ids of the envelopes nobody acked.
+    pub(super) fn waiting(&self) -> Vec<String> {
+        let state = self.state.lock().unwrap();
+        state.waiting.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    pub(super) fn subscriptions(&self) -> usize {
+        self.state.lock().unwrap().subscriptions
+    }
+
+    /// Request ids of every publish, in order.
+    pub(super) fn published(&self) -> Vec<String> {
+        self.state.lock().unwrap().published.clone()
+    }
+}
+
+async fn serve(stream: TcpStream, state: Arc<Mutex<State>>) {
+    let Ok(mut socket) = tokio_tungstenite::accept_async(stream).await else {
+        return;
+    };
+    while let Some(Ok(message)) = socket.next().await {
+        let Message::Text(text) = message else {
+            continue;
+        };
+        let frame: Value = serde_json::from_str(&text).unwrap();
+        let replies = match frame["type"].as_str().unwrap() {
+            "hello" => vec![json!({"type": "compatible", "protocol_version": 6})],
+            "subscribe" => vec![json!({"type": "challenge", "nonce": B64.encode([9u8; 32])})],
+            "auth" => {
+                let mut state = state.lock().unwrap();
+                state.subscriptions += 1;
+                let mut replies = vec![json!({"type": "ok"})];
+                replies.extend(state.waiting.iter().map(|(id, ciphertext)| {
+                    json!({"type": "envelope", "id": id, "ciphertext": ciphertext, "ts": 1})
+                }));
+                replies
+            }
+            "ack" => {
+                let mut state = state.lock().unwrap();
+                state.waiting.retain(|(id, _)| frame["id"] != **id);
+                Vec::new()
+            }
+            "publish" => {
+                let id = frame["request_id"].as_str().unwrap();
+                state.lock().unwrap().published.push(id.into());
+                vec![json!({"type": "published", "id": "1", "request_id": id})]
+            }
+            _ => Vec::new(),
+        };
+        for reply in replies {
+            if socket.send(Message::Text(reply.to_string())).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
+pub(super) async fn eventually(what: &str, condition: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < Duration::from_secs(20), "never: {what}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

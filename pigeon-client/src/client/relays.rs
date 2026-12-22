@@ -25,6 +25,7 @@ impl Client {
         if relays == self.directory.relays {
             return Ok(());
         }
+        self.note_relays()?;
         let now = now_ms();
         let previous = std::mem::replace(&mut self.directory.relays, relays);
         self.directory
@@ -43,6 +44,7 @@ impl Client {
         }
         self.directory.pending_move = Some(new_uuid());
         self.save()?;
+        self.note_relays()?;
         self.announce_move()
     }
 

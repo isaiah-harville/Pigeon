@@ -4,6 +4,7 @@
 //! Directory-vouched contacts and trust levels over a real relay (ADR 0008).
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use pigeon_client::directory::{Contact, TrustLevel};
 use pigeon_client::event::EventBody;
@@ -132,4 +133,63 @@ fn a_remapped_account_is_a_separate_contact_and_a_loud_event() {
     assert!(!mallory.recorded().iter().any(
         |event| matches!(&event.body, EventBody::Message { text, .. } if text == "the old chat")
     ));
+}
+
+fn chat_both_ways(alice: &mut Peer, bob: &mut Peer) {
+    alice.send("Bob", "found you");
+    bob.expect("Alice's message, not a request", |b| {
+        matches!(b, EventBody::Message { from, text, request: false, .. }
+            if from.name == "Alice" && text == "found you")
+    });
+    alice.expect("Bob's receipt", |b| is_delivered(b, "Bob"));
+    bob.send("Alice", "hi");
+    alice.expect("Bob's reply", |b| is_message(b, "Bob", "hi"));
+    assert!(alice.requests().is_empty() && bob.requests().is_empty());
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn vouching_works_when_the_other_persons_key_package_came_first() {
+    for (first, second) in [("alice", "bob"), ("bob", "alice")] {
+        let world = World::start();
+        let mut alice = world.peer("Alice");
+        let mut bob = world.peer("Bob");
+        let mut directory = FakeDirectory::default();
+        directory.publish("alice", &alice);
+        directory.publish("bob", &bob);
+        alice.go_online();
+        bob.go_online();
+        let (early, late) = if first == "alice" {
+            (&alice, &bob)
+        } else {
+            (&bob, &alice)
+        };
+        directory.vouch(early, second);
+        early.wait_until("the relay stores the KeyPackage", |client| {
+            client.pending_deposits().expect("deposits").is_empty()
+        });
+        // Whoever reads the KeyPackage answers it with a Welcome.
+        std::thread::sleep(Duration::from_secs(1));
+        let added = directory.vouch(late, first);
+        assert_eq!(added.trust, vouched(first));
+        chat_both_ways(&mut alice, &mut bob);
+    }
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn two_people_who_vouch_for_each_other_at_once_can_chat() {
+    let world = World::start();
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer("Bob");
+    let mut directory = FakeDirectory::default();
+    directory.publish("alice", &alice);
+    directory.publish("bob", &bob);
+    alice.go_online();
+    bob.go_online();
+    std::thread::scope(|scope| {
+        scope.spawn(|| directory.vouch(&alice, "bob"));
+        scope.spawn(|| directory.vouch(&bob, "alice"));
+    });
+    chat_both_ways(&mut alice, &mut bob);
 }

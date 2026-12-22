@@ -9,13 +9,16 @@ use super::*;
 use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
+mod acks;
 mod attachments;
 mod changes;
+mod contact_steps;
 pub(crate) mod coordinator;
 mod groups;
 mod invites;
 mod link_previews;
 mod moves;
+mod partial_vaults;
 mod relays;
 mod repeats;
 mod requests;
@@ -102,6 +105,24 @@ fn send_unread(from: &mut Client, to: &mut Client, text: &str) -> String {
         Disposition::Consumed
     );
     id
+}
+
+impl Client {
+    /// Pretends every contact acknowledged the last card this user sent.
+    pub(crate) fn forget_moves(&mut self) {
+        for dropped in &mut self.directory.dropped {
+            dropped.awaiting.clear();
+        }
+        self.save().unwrap();
+    }
+
+    pub(crate) fn set_contact_relays(&mut self, contact: &Contact) {
+        self.directory
+            .find_mut(&contact.member_id)
+            .unwrap()
+            .relays
+            .clone_from(&contact.relays);
+    }
 }
 
 fn message(body: &EventBody) -> Option<(&str, &str, bool)> {

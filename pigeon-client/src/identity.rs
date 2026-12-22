@@ -23,8 +23,8 @@ use zeroize::Zeroizing;
 
 use crate::vault::{Vault, VaultError};
 
-const IDENTITY_LABEL: &str = "identity.mldsa65";
-const MLS_IDENTITY_LABEL: &str = "identity.mls.mldsa65";
+pub(crate) const IDENTITY_LABEL: &str = "identity.mldsa65";
+pub(crate) const MLS_IDENTITY_LABEL: &str = "identity.mls.mldsa65";
 const CHECKPOINT_LABEL: &str = "checkpoint";
 
 #[derive(Clone)]
@@ -45,14 +45,20 @@ impl std::fmt::Debug for CliIdentity {
 }
 
 impl CliIdentity {
-    /// Generates a fresh identity and seals it. Never overwrites an existing one.
+    /// Generates a fresh identity and seals it, the root key last: a vault
+    /// that holds the root key holds everything else. Never overwrites an
+    /// existing one.
     pub fn create(vault: &Arc<Vault>) -> Result<Self, VaultError> {
-        if vault.load(IDENTITY_LABEL)?.is_some() {
+        if Self::exists(vault)? {
             return Err(VaultError::AlreadyExists);
         }
-        let root = fresh_key(vault, IDENTITY_LABEL)?;
         let mls = fresh_key(vault, MLS_IDENTITY_LABEL)?;
+        let root = fresh_key(vault, IDENTITY_LABEL)?;
         Ok(Self::assemble(root, mls, vault))
+    }
+
+    pub(crate) fn exists(vault: &Vault) -> Result<bool, VaultError> {
+        Ok(vault.load(IDENTITY_LABEL)?.is_some())
     }
 
     /// Unseals the identity; this is also the vault's passphrase check.

@@ -224,16 +224,19 @@ fn a_group_texts_sent_event_names_its_id_and_the_core_keeps_it_until_the_host_ac
         .unwrap();
     assert!(drain(&mut alice).is_empty(), "a sent text is not echoed");
     let item = pending_item(&alice, proto::OutboundKind::GroupMessage).expect("the text");
-    let appending = |client: &Client| {
+    let appending = |client: &mut Client| {
         let (view, _) = client.group_relay_work().unwrap();
         view.pending
             .iter()
             .any(|pending| pending.item_id == item.item_id)
     };
-    assert!(appending(&alice));
+    assert!(appending(&mut alice));
 
     alice.group_item_delivered(&item.item_id).unwrap();
-    assert!(!appending(&alice), "a stored text is not appended again");
+    assert!(
+        !appending(&mut alice),
+        "a stored text is not appended again"
+    );
     let sent = alice.next_event().unwrap().expect("a Sent event");
     assert_eq!(sent.body, EventBody::Sent { message_id: id });
     assert!(pending_item(&alice, proto::OutboundKind::GroupMessage).is_some());

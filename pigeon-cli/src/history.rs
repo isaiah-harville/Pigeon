@@ -102,6 +102,8 @@ struct Sealed {
 pub struct History {
     vault: Arc<Vault>,
     sealed: Sealed,
+    /// Holds a change no save has sealed yet, after a failed one.
+    unsaved: bool,
 }
 
 impl History {
@@ -115,7 +117,11 @@ impl History {
                 .map_err(|_| VaultError::Corrupt("message history"))?,
             None => Sealed::default(),
         };
-        Ok(Self { vault, sealed })
+        Ok(Self {
+            vault,
+            sealed,
+            unsaved: false,
+        })
     }
 
     pub fn of(&self, member_id: &str) -> &[HistoryEntry] {
@@ -153,8 +159,9 @@ impl History {
 
     /// Hands every pending event to `show` if it is new to history, seals
     /// history, and then acknowledges the event. Typing is shown and never
-    /// recorded. A crash before the ack
-    /// redelivers the event, and the duplicate changes nothing.
+    /// recorded. A crash before the ack redelivers the event, and the
+    /// duplicate changes nothing. An event whose save failed stays
+    /// unacknowledged, and the next drain saves before it acknowledges it.
     pub fn drain(
         &mut self,
         client: &Mutex<Client>,
@@ -166,7 +173,7 @@ impl History {
             };
             if matches!(event.body, EventBody::Typing { .. }) {
                 show(&event.body, self);
-            } else if self.apply(&event.body) {
+            } else if self.apply(&event.body) || self.unsaved {
                 self.save()?;
                 show(&event.body, self);
             }
@@ -306,11 +313,13 @@ impl History {
         }
     }
 
-    fn save(&self) -> Result<()> {
+    fn save(&mut self) -> Result<()> {
+        self.unsaved = true;
         let bytes = zeroize::Zeroizing::new(
             serde_json::to_vec(&self.sealed).map_err(|_| VaultError::Corrupt("message history"))?,
         );
         self.vault.store(LABEL, &bytes)?;
+        self.unsaved = false;
         Ok(())
     }
 }

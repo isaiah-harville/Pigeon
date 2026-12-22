@@ -60,7 +60,8 @@ with the root seed alone.
   `start` keeps a replay after a crash inside the core's window.
 - **One spool.** `pigeon_client::spool::Spool` is the only reader and writer.
   It uses the format and bounds of the app's `MailboxSpool`: one
-  `<15-digit ms>-<sha256 hex>.envelope` file per envelope, and at most 2,000
+  `<15-digit stamp>-<sha256 hex>.envelope` file per envelope, where the stamp is
+  the time in ms or one more than the highest stamp there, and at most 2,000
   entries, 64 MiB, and 512 KiB per entry. The drainer is written once, in
   Rust. So the extension uses `pigeon-client`'s `X25519MLKEM768`-only TLS and
   frames.

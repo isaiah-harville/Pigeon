@@ -141,7 +141,7 @@ impl Client {
 
     pub(super) fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
         self.execute_proto(
-            format!("ack-outbound:{item_id}"),
+            format!("ack-outbound:{}", new_uuid()),
             proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
                 outbound_item_ids: vec![item_id.to_owned()],
                 event_ids: Vec::new(),
@@ -149,17 +149,20 @@ impl Client {
         )
     }
 
-    /// Sends the receipt (if owed) and acknowledges the core event. The
-    /// receipt's command id derives from the event id, so a retry after a
-    /// crash between the two is absorbed by the core instead of repeated.
-    /// Each acknowledgement is its own command, because a peer can send one
-    /// application id twice and bring back an event id already acknowledged.
+    /// Sends the receipt, if one is owed to a contact the core still holds,
+    /// and acknowledges the core event. The receipt's command id derives from
+    /// the event id, so a retry after a crash between the two is absorbed by
+    /// the core instead of repeated. Each acknowledgement is its own command,
+    /// because a peer can send one application id twice and bring back an
+    /// event id already acknowledged.
     fn settle(&mut self, id: &str, receipt: Option<(MemberId, String)>) -> Result<(), ClientError> {
         if let Some((member, message_id)) = receipt {
-            let receipt_id = derived_uuid(format!("receipt:{id}").as_bytes());
-            self.execute(ClientCommand::send_direct_acknowledgement(
-                receipt_id, member, message_id,
-            )?)?;
+            if self.core_relationship(&member)?.is_some() {
+                let receipt_id = derived_uuid(format!("receipt:{id}").as_bytes());
+                self.execute(ClientCommand::send_direct_acknowledgement(
+                    receipt_id, member, message_id,
+                )?)?;
+            }
         }
         self.execute_proto(
             format!("ack-event:{}", new_uuid()),

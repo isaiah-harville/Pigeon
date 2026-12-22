@@ -89,18 +89,7 @@ impl Client {
         }
         let mut contact = match self.find_by_member(&card.member_id).cloned() {
             Some(existing) => self.vouch_for_existing(existing, card)?,
-            None => {
-                self.register_in_core(card, Relationship::Contact)?;
-                let contact = Contact {
-                    member_id,
-                    name: card.name.clone(),
-                    relays: card.relay_urls.clone(),
-                    relationship: Relationship::Contact,
-                    trust: TrustLevel::Unverified,
-                };
-                self.directory.contacts.push(contact.clone());
-                contact
-            }
+            None => self.add(card.clone(), Relationship::Contact, TrustLevel::Unverified)?,
         };
         contact.trust = contact.trust.raised_to(attestation.level());
         if let Some(stored) = self.directory.find_mut(&contact.member_id) {
