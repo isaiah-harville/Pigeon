@@ -7,6 +7,7 @@ use super::{
     contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::persons::receive_person_header;
 use crate::identity::{ContactCard, IdentityPurpose, MemberId, is_relay_url, mailbox_address};
 use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::StateStore;
@@ -266,6 +267,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 version: payload.version,
             });
         }
+        receive_person_header(candidate, index, payload.person.as_ref())?;
         let contact = &mut candidate.pairwise_contacts[index];
         let admission = admit_payload(contact, &payload, peer)?;
         contact.peer_accepts_sealed |= payload.accepts_sealed;
@@ -400,6 +402,7 @@ mod tests {
             version: PAIRWISE_PAYLOAD_VERSION,
             sender_contact_card: Vec::new(),
             accepts_sealed: true,
+            person: None,
             body: Some(proto::pairwise_payload::Body::DirectApplication(
                 proto::DirectApplication {
                     application_id: "move".into(),

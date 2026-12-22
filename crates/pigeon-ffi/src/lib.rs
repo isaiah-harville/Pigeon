@@ -107,7 +107,7 @@ impl From<pigeon_core::Error> for PigeonError {
         use pigeon_core::Error as CoreError;
         match error {
             CoreError::InvalidKey => PigeonError::InvalidKey,
-            CoreError::InvalidSignature => PigeonError::InvalidSignature,
+            CoreError::InvalidSignature | CoreError::Directory(_) => PigeonError::InvalidSignature,
             CoreError::MalformedBundle => PigeonError::MalformedBundle,
             CoreError::Entropy => PigeonError::Entropy,
             CoreError::Decryption => PigeonError::Decryption,

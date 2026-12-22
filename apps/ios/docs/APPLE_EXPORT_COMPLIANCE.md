@@ -2,7 +2,7 @@
 
 Effective date: December 22, 2026
 
-Describes: Pigeon for iOS 2.5.0
+Describes: Pigeon for iOS 2.5.1
 
 ## App description
 

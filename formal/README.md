@@ -18,6 +18,7 @@ of those steps:
 - Edits, deletes, read receipts, and delivery receipts (`message_changes.pv`).
 - Sealing a 1:1 message so a relay sees only its recipient
   (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
+- A host directory's signed lists of an account's devices (`device_list.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -68,6 +69,7 @@ Alice scans Bob's card, sends a KeyPackage, and joins the chat Bob creates
 | `adder-accepts-only-the-owners-messages` | Every message Alice accepts in the chat was sent by Bob in that chat. | Someone else speaks as Bob. |
 | `owner-accepts-only-the-adders-messages` | Every message Bob accepts in the chat was sent by Alice in that chat. | Someone else speaks as Alice. |
 | `card-update-names-its-sender` | A card update either side accepts in a chat names the chat's peer, even when that peer is dishonest. | A contact sends a card with someone else's member id and moves where Alice delivers to that person. |
+| `recorded-account-is-one-the-peer-named` | The account a client records for an honest contact is one that contact named in the chat. | A relay changes which account a device says it belongs to. |
 
 Code: `crates/pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
 `PeerKeyPackage::parse`, `create`, `PairwiseWelcome::is_for`, `join`,
@@ -871,6 +873,60 @@ counts an equivalence query as broken when ProVerif reconstructs a trace, and
 - Groups, whose group relay authenticates each member's capability and so
   names the sender to the relay.
 
+### Device lists (`device_list.pv`)
+
+A host's directory signs the list of each account's devices, and a client works
+out who a person is from the list and from what each device says about itself
+([ADR 0018](../docs/adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)).
+The attacker owns accounts of its own and may list anyone's device under them. It
+also holds the signing key of a second directory, which clients may pin.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `client-accepts-only-lists-its-directory-signed` | Every list a client accepts under an honest directory's key is one that directory published, whole. | The network adds a device to someone's account. |
+| `list-never-gives-way-to-an-older-one` | A list replaces the one held only if its version is higher, whoever signed it. | A removed device returns on a replayed list. |
+| `device-joins-only-an-account-it-named` | An honest device speaks for an account only if it named that account itself, even under a dishonest directory. | Mallory lists Bob's phone as her own, and Bob's messages count as Mallory's. |
+| `device-joins-only-an-account-that-lists-it` | A device speaks for an account only if the honest directory lists it there, even if the device is dishonest. | Mallory's phone says "I am Bob" and is believed. |
+| `device-shows-only-payloads-for-its-account` | A device shows a payload only if it names no other account as its recipient. | Bob's phone shows messages that were meant for Mallory. |
+| `honest-directory-adds-only-the-owners-devices` | Under an honest directory, a device speaks for a user's account only if that user added it while signed in. | Someone who is not signed in joins the account. |
+| `any-directory-adds-only-the-owners-devices` (known gap) | Expected to fail. It is the property above without the honest directory. | See the finding below. |
+
+Code: `crates/pigeon-core/src/directory/list.rs` (`PinnedDirectory::verify`,
+`transcript`), `crates/pigeon-core/src/directory/person.rs`
+(`ListedPerson::replace`, `Person::speaks_through`), and
+`crates/pigeon-core/src/client/transaction/persons.rs`
+(`stage_set_own_account`, `stage_apply_device_list`, `person_header`,
+`receive_person_header`).
+
+A client in the model applies one list and then another. That stands for every
+step of its life, because each application compares only with the one list held.
+
+#### Findings
+
+**A dishonest directory can add a device.** ProVerif finds the attack on
+`any-directory-adds-only-the-owners-devices`. Whoever holds the signing key
+signs a list with their own device on it, and the device names the account. ADR
+0018 accepts this gap, because the user takes no step to add a device.
+[SECURITY_MODEL.md §4](../docs/SECURITY_MODEL.md) states it. The device can't be
+someone else's honest one, which `device-joins-only-an-account-it-named` shows.
+
+#### Assumptions
+
+- The chat that carries a payload authenticates its sender. `first_contact.pv`
+  proves this.
+- The directory's key signs nothing that starts with `pigeon.device-list.v1`
+  except lists. The model lets it sign any other statement.
+
+#### Not covered
+
+- Rejecting a device, and which device is older. `crates/pigeon-core/tests/persons.rs`
+  tests these rules.
+- Two lists with one version, the bounds on a list, and a second pinned key.
+  `persons.rs` and `device_lists.rs` test them.
+- A directory that withholds a list, or shows two clients different ones. A
+  payload names the lists its sender holds, and no client compares them yet.
+- A device that was never told its account. It shows a payload for any.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -948,6 +1004,13 @@ nothing, so CI runs these on every change too.
 | `header-names-the-sender` | the session envelope keeps the sender's mailbox | unlinkability |
 | `seal-key-names-the-chat` | `seal_key` derives the key from the group id | unlinkability |
 | `message-left-unsealed` | `encrypted_item` sends the plain MLS message to a peer that accepts sealing | unlinkability |
+| `account-read-outside-the-chat` | `receive_person_header` reads the account from the envelope and not from the MLS plaintext | recorded accounts |
+| `no-list-signature-check` | `PinnedDirectory::verify` accepts any signature on the first list | signed lists, listed devices, the owner's devices |
+| `no-newer-list-signature-check` | `PinnedDirectory::verify` accepts any signature on a later list | signed lists |
+| `no-list-version-check` | `ListedPerson::replace` takes an older list | list order |
+| `device-joins-on-the-lists-word` | `Person::speaks_through` stops asking whether the device named the account | accounts a device named |
+| `device-joins-on-its-own-word` | `Person::speaks_through` stops asking whether the list names the device | listed devices, the owner's devices |
+| `no-recipient-account-check` | `receive_person_header` takes a payload for another account | payloads for the device's account |
 
 
 ## Findings

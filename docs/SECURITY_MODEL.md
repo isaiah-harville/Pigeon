@@ -45,7 +45,8 @@ The protocol steps Pigeon adds on top of MLS have symbolic models in
 The models cover first contact and card updates (§5.7), relay mailbox
 ownership (§6.1), Welcome drops and invite links (§5.8), group relay
 capabilities, registration, coordinator receipts, and recovery (§5.8),
-attachments (§5.9), edits and receipts (§5.10), and the identity move (§4).
+attachments (§5.9), edits and receipts (§5.10), device lists (§4), and the
+identity move (§4).
 ProVerif proves their authentication, secrecy, and replay properties against
 an attacker who controls the network and, in most models, every relay. Some
 models also give the attacker a removed or dishonest member.
@@ -59,7 +60,9 @@ runs them.
 - Strong metadata privacy: who talks to whom, when, and message sizes and
   timing.
 - Protection from a compromised or unlocked endpoint device.
-- One identity synced across several devices.
+- One identity synced across several devices. An app that embeds
+  `pigeon-client` can learn which devices a person has (§4), but a message still
+  goes to one of them.
 
 ---
 
@@ -168,6 +171,27 @@ encryption. Relays learn routing metadata but never plaintext.
   contact. Comparing safety numbers upgrades a vouched contact to verified in
   person
   ([ADR 0008](adr/0008-directory-vouched-contacts-carry-their-own-trust-level.md)).
+- Such an app's directory can also state every device of an account in a signed
+  list ([ADR 0018](adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)).
+  The Pigeon app has no directory and uses none of this.
+  - The signature is ML-DSA-65 over `"pigeon.device-list.v1"` and the list's
+    bytes. The app pins one public key, or two while its server changes keys. The
+    client checks the signature before it reads the list.
+  - A list has a version. The client refuses an older one, so a removed device
+    can't return on a replayed list. It refuses a second list with the version it
+    holds, and keeps the first.
+  - A device speaks for the account only if the list names it and it names the
+    account itself, inside its own encrypted chat. So nobody can list another
+    person's device as theirs and have its messages count as their own. A device
+    refuses a message for an account other than the one its own app gave it.
+  - **Whoever controls the directory or its signing key can add a device that
+    speaks for an account.** The user has no way to reject it yet. Whoever holds the key can also sign a very high version,
+    which blocks every later list for that account.
+  - A list changes no contact, trust level, or block, and sends nothing. The
+    client doesn't send to listed devices yet, so an added device gets no message
+    that is meant for another one.
+  - Everyone a device writes to learns its account id. A relay doesn't, because
+    the id is inside the encrypted message.
 - The core derives a 60-digit safety number from the two member ids. Each
   side's 30 digits come from its member id, iterated 5,200 times through
   SHA-512 under `pigeon.safety-number.v2`. The halves are ordered by member id,
@@ -355,7 +379,8 @@ encode them identically. A 1:1 chat crosses the wire as
 - a chat message, as a TLS-encoded `MLSMessage` that holds a `PrivateMessage`
 
 The plaintext of a chat message is `PairwisePayload`. The first message of a
-message request also carries the sender's card. Measured sizes are a card of
+message request also carries the sender's card. A device that knows its account
+adds a `PersonHeader` (§4), which clients at 2.5.0 and older ignore. Measured sizes are a card of
 132 B, a KeyPackage envelope of 16,400 B, a Welcome of 28,501 B, a first
 message of 3,572 B, and a later message of 3,450 B.
 

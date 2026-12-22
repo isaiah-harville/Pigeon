@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, Error as CoreError, PolicyError};
+use pigeon_core::{wire_proto as proto, DirectoryError, Error as CoreError, PolicyError};
 
 use crate::card;
 use crate::route::{self, Disposition};
@@ -27,8 +27,7 @@ pub enum ClientError {
     NotAllowed(&'static str),
     Group(GroupError),
     Invite(InviteError),
-    /// A host key directory's attestation named an empty, oversized, or
-    /// unprintable directory name or account id.
+    /// A host named an empty, oversized, or unprintable directory or account.
     InvalidAttestation {
         field: &'static str,
         max_bytes: usize,
@@ -75,8 +74,11 @@ impl std::fmt::Display for ClientError {
             Self::Invite(error) => write!(f, "{error}"),
             Self::InvalidAttestation { field, max_bytes } => write!(
                 f,
-                "the directory's {field} must be 1 to {max_bytes} bytes, with no control \
-                 characters, bidi marks, or leading or trailing spaces"
+                "{}",
+                DirectoryError::InvalidName {
+                    field,
+                    max_bytes: *max_bytes
+                }
             ),
         }
     }
@@ -108,6 +110,9 @@ impl From<CoreError> for ClientError {
             }
             CoreError::GroupPolicy(PolicyError::Terminal) => Self::Group(GroupError::Inactive),
             CoreError::GroupBusy(_) => Self::Group(GroupError::Busy),
+            CoreError::Directory(DirectoryError::InvalidName { field, max_bytes }) => {
+                Self::InvalidAttestation { field, max_bytes }
+            }
             error => Self::Core(error),
         }
     }

@@ -142,6 +142,7 @@ if [[ "$PRODUCT" == PigeonFFIBindings ]]; then
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/attachment.proto" \
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/identity.proto" \
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/link_preview.proto" \
+    "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/person.proto" \
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/pairwise.proto" \
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/group.proto" \
     "$CRATE_DIR/../pigeon-core/proto/pigeon/wire/v1/group_membership.proto" \

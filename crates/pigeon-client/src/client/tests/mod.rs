@@ -19,6 +19,7 @@ mod invites;
 mod link_previews;
 mod moves;
 mod partial_vaults;
+mod persons;
 mod quiet;
 mod relays;
 mod repeats;

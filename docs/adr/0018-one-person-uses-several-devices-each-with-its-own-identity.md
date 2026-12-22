@@ -1,6 +1,6 @@
 # 0018. One person uses several devices, each with its own identity
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 - Amends: [0003](0003-mls-members-named-by-digest-with-keys-in-the-leaf.md),
   [0004](0004-one-to-one-chats-are-two-member-mls-groups.md),
@@ -37,10 +37,13 @@ in [docs/design/multi-device.md](../design/multi-device.md).
    *person* is a layer above: a set of at most 8 devices. No private key moves
    between devices.
 2. **A directory states a person's devices in a signed device list.** The list
-   names the account, a version that only rises, and each device's card. The
-   host's server signs it with ML-DSA-65, and the host app pins the public
-   key. Clients refuse a list with a bad signature or an older version. They
-   compare the list with the chats they hold and apply the difference.
+   names the directory, the account, a version that only rises, and each
+   device's card. The host's server signs it with ML-DSA-65, and the host app
+   pins the public key, or two while the server changes keys. A person is named
+   by directory and account, never by a key. Clients refuse a list with a bad
+   signature or an older version. They compare the list with the chats they
+   hold and apply the difference. A device speaks for the person only once it
+   names the account itself, which its own host tells it.
 3. **A 1:1 chat stays a set of two-member MLS chats, one per pair of devices.**
    The sending device encrypts each message once for every device of the peer
    and once for every other device of its own person, with one message id. No
@@ -141,8 +144,10 @@ every history key. Removing it from the Apple Account ends that. Pigeon cannot.
 - Each device chat adds about 34 KB of client state, and a send now rewrites
   all of it. The client must write once per message and store chats apart
   before fan-out ships.
-- Clients at 2.4.0 see each device as a separate contact. They keep working,
+- Clients at 2.5.0 and older see each device as a separate contact. They keep working,
   and they cannot join a policy version 5 group.
-- `AGENTS.md` changes when the code lands: the ban on cloud sync gains an
+- Everyone a device writes to learns its account id, inside the encrypted
+  message. A host should use an id that is not an email address.
+- `AGENTS.md` changes when the history code lands: the ban on cloud sync gains an
   exception for sealed history, and the rule on Keychain sync names the
   history key.

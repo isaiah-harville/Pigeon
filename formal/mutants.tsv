@@ -70,3 +70,10 @@ accepts-flag-ignored	sealed_sender	user-seals-only-to-a-peer-that-accepts	if acc
 header-names-the-sender	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	out(net, (zero_sender, bob,	out(net, (sender, bob,
 seal-key-names-the-chat	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
 message-left-unsealed	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	sealed(n, gcm(seal_key(s, g), n, seal_ad(bob), inner))	inner
+account-read-outside-the-chat	first_contact	recorded-account-is-one-the-peer-named	    let person_payload(creator_account: bitstring, reply_text: bitstring) = reply in	    in(net, creator_account: bitstring);
+no-list-signature-check	device_list	client-accepts-only-lists-its-directory-signed,device-joins-only-an-account-that-lists-it,honest-directory-adds-only-the-owners-devices	  if checksign(held_signature, directory, device_list_transcript(held)) then	  if true then
+no-newer-list-signature-check	device_list	client-accepts-only-lists-its-directory-signed	    if checksign(next_signature, directory, device_list_transcript(next)) then	    if true then
+no-list-version-check	device_list	list-never-gives-way-to-an-older-one	    if next_version > held_version then	    if true then
+device-joins-on-the-lists-word	device_list	device-joins-only-an-account-it-named	    if claimed = account then	    if true then
+device-joins-on-its-own-word	device_list	device-joins-only-an-account-that-lists-it,honest-directory-adds-only-the-owners-devices	    if from = held_first || from = held_second then	    if true then
+no-recipient-account-check	device_list	device-shows-only-payloads-for-its-account	  if recipient = account then	  if true then
