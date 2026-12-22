@@ -17,7 +17,10 @@ pub enum ClientError {
     Card(card::CardError),
     UnknownContact(String),
     Ambiguous(String),
-    UnknownEvent(String),
+    /// A relay URL that is not `ws://` or `wss://` with a host.
+    InvalidRelayUrl(String),
+    /// An id a host chose for a message or an edit that is not a UUID.
+    InvalidMessageId(String),
     /// A stranger's message request was refused because the core's cap on
     /// waiting requests is reached.
     RequestsFull,
@@ -55,9 +58,13 @@ impl std::fmt::Display for ClientError {
             Self::Card(error) => write!(f, "{error}"),
             Self::UnknownContact(name) => write!(f, "no contact matches \"{name}\""),
             Self::Ambiguous(name) => write!(f, "\"{name}\" matches more than one contact"),
-            Self::UnknownEvent(id) => write!(
+            Self::InvalidRelayUrl(url) => write!(
                 f,
-                "no pending event has id \"{id}\"; acknowledge only ids that next_event returned"
+                "\"{url}\" is not a relay URL; one starts with wss:// or ws:// and names a host"
+            ),
+            Self::InvalidMessageId(id) => write!(
+                f,
+                "\"{id}\" is not a message id; use a UUID such as 6F9619FF-8B86-4D01-B42D-00CF4FC964FF"
             ),
             Self::RequestsFull => f.write_str(
                 "a message request was refused because too many requests are waiting; \

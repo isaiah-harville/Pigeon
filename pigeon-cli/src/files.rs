@@ -138,10 +138,12 @@ pub async fn send_file(
             }
             error => format!("could not send {name}: {error}"),
         })?;
-    let id = client
-        .lock()
-        .unwrap()
-        .send_message(contact, "", std::slice::from_ref(&attachment))?;
+    let id = client.lock().unwrap().send_message(
+        contact,
+        "",
+        std::slice::from_ref(&attachment),
+        None,
+    )?;
     Ok((id, attachment))
 }
 

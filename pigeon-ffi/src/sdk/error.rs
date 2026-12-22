@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
+use pigeon_client::attachment::AttachmentError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
 use pigeon_client::vault::VaultError;
 
@@ -15,9 +16,13 @@ pub enum MessagingError {
     NotInitialized,
     /// Another client holds this storage directory.
     Busy,
-    /// Reading or writing the vault failed. The change did not happen.
+    /// `close` ended this client. Open the storage directory again.
+    Closed,
+    /// Reading or writing the vault, or a file, failed. A change may still
+    /// have happened: read the state back, or call again with the same `id`.
     Storage { message: String },
-    /// No contact, group, invite, or request has this id.
+    /// No contact, group, invite, or request has this id, or the relay no
+    /// longer has this attachment.
     Unknown { message: String },
     /// The input was refused: a malformed card, link, URL, name, or attestation.
     Invalid { message: String },
@@ -43,6 +48,7 @@ impl std::fmt::Display for MessagingError {
             Self::Busy => {
                 f.write_str("another Pigeon client is using this storage directory; close it first")
             }
+            Self::Closed => f.write_str("this Pigeon client was closed; open it again"),
             Self::Storage { message }
             | Self::Unknown { message }
             | Self::Invalid { message }
@@ -75,13 +81,14 @@ impl From<ClientError> for MessagingError {
         match error {
             ClientError::Vault(error) => error.into(),
             ClientError::UnknownContact(_)
-            | ClientError::UnknownEvent(_)
             | ClientError::Group(GroupError::UnknownGroup(_) | GroupError::UnknownMember(_))
             | ClientError::Invite(InviteError::UnknownInvite | InviteError::UnknownRequest(_)) => {
                 Self::Unknown { message }
             }
             ClientError::Card(_)
             | ClientError::Ambiguous(_)
+            | ClientError::InvalidRelayUrl(_)
+            | ClientError::InvalidMessageId(_)
             | ClientError::InvalidAttestation { .. }
             | ClientError::Group(GroupError::InvalidName | GroupError::InvalidRelay)
             | ClientError::Invite(
@@ -92,6 +99,22 @@ impl From<ClientError> for MessagingError {
             | ClientError::Group(_)
             | ClientError::Invite(_) => Self::Refused { message },
             ClientError::Core(_) => Self::Core { message },
+        }
+    }
+}
+
+impl From<AttachmentError> for MessagingError {
+    fn from(error: AttachmentError) -> Self {
+        let message = error.to_string();
+        match error {
+            AttachmentError::Client(error) => error.into(),
+            AttachmentError::Invalid | AttachmentError::TooLarge => Self::Invalid { message },
+            AttachmentError::NoRelay
+            | AttachmentError::UnknownRelay(_)
+            | AttachmentError::Refused(_) => Self::Refused { message },
+            AttachmentError::Offline(_) | AttachmentError::Corrupt => Self::Relay { message },
+            AttachmentError::Missing => Self::Unknown { message },
+            AttachmentError::Io(_) => Self::Storage { message },
         }
     }
 }

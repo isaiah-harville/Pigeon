@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use tokio::task::JoinHandle;
+use tokio::task::AbortHandle;
 
 use super::plan::endpoint;
 use super::session::{handshake_frame, hello, send, unexpected};
@@ -62,7 +62,7 @@ pub(crate) enum Settled {
 #[derive(Clone)]
 pub(super) struct WelcomeFetches {
     shared: Shared,
-    running: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
+    running: Arc<Mutex<HashMap<String, AbortHandle>>>,
 }
 
 impl WelcomeFetches {
@@ -87,7 +87,7 @@ impl WelcomeFetches {
         for fetch in wanted {
             if !running.contains_key(&fetch.item_id) {
                 let id = fetch.item_id.clone();
-                running.insert(id, tokio::spawn(run(fetch, self.shared.clone())));
+                running.insert(id, self.shared.tasks.spawn(run(fetch, self.shared.clone())));
             }
         }
     }

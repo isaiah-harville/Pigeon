@@ -32,7 +32,7 @@ fn an_edit_and_a_delete_reach_the_contact_from_their_authenticated_sender() {
     let id = alice.send_text(&to_bob, "see you at 5").unwrap();
     deliver(&mut alice, &mut bob);
 
-    let edit_id = alice.edit_text(&to_bob, &id, "see you at 6").unwrap();
+    let edit_id = alice.edit_text(&to_bob, &id, "see you at 6", None).unwrap();
     assert_eq!(deliveries(&alice), vec![OutboundDelivery::Quiet]);
     let edited = deliver(&mut alice, &mut bob);
     let alice_id = hex::encode(alice.member_id().as_bytes());
@@ -83,7 +83,7 @@ fn an_edit_that_names_the_original_sender_in_its_text_is_still_from_its_real_sen
     let alice_id = hex::encode(alice.member_id().as_bytes());
 
     mallory
-        .edit_text(&mallory.resolve("Bob").unwrap(), &id, &alice_id)
+        .edit_text(&mallory.resolve("Bob").unwrap(), &id, &alice_id, None)
         .unwrap();
     let forged = deliver(&mut mallory, &mut bob);
     let [EventBody::MessageEdited { from, .. }] = &forged[..] else {

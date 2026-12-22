@@ -19,10 +19,9 @@ use std::time::Duration;
 use pigeon_client::card;
 use pigeon_client::client::Client;
 use pigeon_client::event::{Event, EventBody};
-use pigeon_client::relay::{Hub, Update};
+use pigeon_client::relay::{Hub, Listener, Update, Updates};
 use pigeon_client::tls::{self, ClientConfig, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
-use tokio::sync::mpsc;
 
 type Error = Box<dyn std::error::Error>;
 // --8<-- [end:imports]
@@ -48,18 +47,19 @@ fn open_or_create(
 struct Online {
     client: Arc<Mutex<Client>>,
     hub: Hub,
-    updates: mpsc::UnboundedReceiver<Update>,
+    updates: Listener,
 }
 
 fn go_online(client: Client, tls: Arc<ClientConfig>) -> Online {
     let client = Arc::new(Mutex::new(client));
-    let (sender, updates) = mpsc::unbounded_channel();
-    let hub = Hub::new(client.clone(), sender, tls);
+    let updates = Updates::default();
+    let listener = updates.listen();
+    let hub = Hub::new(client.clone(), updates, tls);
     hub.start(true);
     Online {
         client,
         hub,
-        updates,
+        updates: listener,
     }
 }
 // --8<-- [end:online]
@@ -72,10 +72,10 @@ impl Online {
             if let Some(event) = event {
                 return Ok(event);
             }
-            match self.updates.recv().await {
+            match self.updates.next().await {
                 Some(Update::EventsReady) => {}
                 Some(Update::Status(line)) => eprintln!("relay: {line}"),
-                None => return Err("the relay hub stopped".into()),
+                None => return Err("the updates were closed".into()),
             }
         }
     }
@@ -156,6 +156,9 @@ async fn main() -> Result<(), Error> {
     .await??;
     println!("Ada saw it delivered");
 
+    for user in [&ada, &bob] {
+        user.hub.stop().await;
+    }
     drop((ada, bob));
     std::fs::remove_dir_all(&home)?;
     Ok(())

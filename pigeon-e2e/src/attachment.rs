@@ -53,7 +53,7 @@ pub fn send(
     .unwrap_or_else(|error| panic!("{}: upload for {to}: {error}", peer.name()));
     let id = peer
         .client()
-        .send_message(&contact, text, std::slice::from_ref(&attachment))
+        .send_message(&contact, text, std::slice::from_ref(&attachment), None)
         .expect("send the message");
     peer.kick();
     (id, attachment)
@@ -76,7 +76,7 @@ pub fn send_to_group(
     .unwrap_or_else(|error| panic!("{}: group upload: {error}", peer.name()));
     let id = peer
         .client()
-        .send_group_message(group, text, std::slice::from_ref(&attachment))
+        .send_group_message(group, text, std::slice::from_ref(&attachment), None)
         .expect("send the group message");
     peer.kick();
     (id, attachment)

@@ -15,7 +15,7 @@ func openMessaging(
   let config = MessagingConfig(
     storageDir: storage.path,
     passphrase: try KeychainPassphrase.loadOrCreate(
-      service: keychainService, account: storage.lastPathComponent),
+      service: keychainService, account: storage.lastPathComponent, storage: storage),
     relayCaFile: relayCA)
   if messagingIdentityExists(storageDir: storage.path) {
     return try MessagingClient.open(config: config)
@@ -30,7 +30,6 @@ protocol EventStore: Sendable {
 }
 
 func deliverEvents(from client: MessagingClient, to store: some EventStore) async {
-  drain(client, into: store)
   for await update in client.updates {
     switch update {
     case .eventsReady:
@@ -87,8 +86,7 @@ final class QuickstartTests: XCTestCase {
     ]
     defer {
       for user in users {
-        user.listener.cancel()
-        user.client.stop()
+        user.client.close()
         try? KeychainPassphrase.delete(service: Self.keychainService, account: user.account)
       }
       try? FileManager.default.removeItem(at: home)
@@ -104,7 +102,7 @@ final class QuickstartTests: XCTestCase {
 
     try await waitUntil("Bob records Ada's message") {
       bobEvents.contains { body in
-        guard case .message(let from, let id, let text, _, _) = body else { return false }
+        guard case .message(let from, let id, let text, _, _, _) = body else { return false }
         return from.name == "Ada" && id == messageId && text == "hello, Bob"
       }
     }
@@ -120,7 +118,6 @@ final class QuickstartTests: XCTestCase {
     let account: String
     let client: MessagingClient
     let events: MemoryStore
-    let listener: Task<Void, Never>
   }
 
   private func online(
@@ -131,8 +128,8 @@ final class QuickstartTests: XCTestCase {
       name: name, relays: [relay], relayCA: relayCA)
     try client.start()
     let events = MemoryStore()
-    let listener = Task { await deliverEvents(from: client, to: events) }
-    return Online(account: account, client: client, events: events, listener: listener)
+    Task { await deliverEvents(from: client, to: events) }
+    return Online(account: account, client: client, events: events)
   }
 
   private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {

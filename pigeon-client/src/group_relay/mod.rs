@@ -40,11 +40,12 @@ use std::sync::{Arc, Mutex};
 
 use rustls::ClientConfig;
 use tokio::sync::{mpsc, Notify};
-use tokio::task::JoinHandle;
+use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
-use crate::relay::{Update, OUTBOX_SWEEP};
+use crate::relay::{Update, Updates, OUTBOX_SWEEP};
+use crate::tasks::Tasks;
 use connection::Connection;
 pub use coordinator::coordinator_key;
 use plan::{Effect, Target};
@@ -61,14 +62,15 @@ struct Reconciled {
 struct Handle {
     target: Target,
     syncs: mpsc::UnboundedSender<Reconciled>,
-    task: JoinHandle<()>,
+    task: AbortHandle,
 }
 
 /// What a connection's session needs from outside it.
 #[derive(Clone)]
 struct Shared {
     client: Arc<Mutex<Client>>,
-    updates: mpsc::UnboundedSender<Update>,
+    updates: Updates,
+    tasks: Tasks,
     tls: Arc<ClientConfig>,
     /// Wakes the reconcile loop after a session changed the core.
     changed: Arc<Notify>,
@@ -83,11 +85,11 @@ impl Shared {
     fn core_changed(&self) {
         self.changed.notify_one();
         self.outbox.notify_one();
-        let _ = self.updates.send(Update::EventsReady);
+        self.updates.send(Update::EventsReady);
     }
 
     fn status(&self, message: String) {
-        let _ = self.updates.send(Update::Status(message));
+        self.updates.send(Update::Status(message));
     }
 }
 
@@ -101,13 +103,15 @@ pub(crate) struct GroupRelays {
 impl GroupRelays {
     pub(crate) fn new(
         client: Arc<Mutex<Client>>,
-        updates: mpsc::UnboundedSender<Update>,
+        updates: Updates,
         tls: Arc<ClientConfig>,
         outbox: Arc<Notify>,
+        tasks: Tasks,
     ) -> Self {
         let shared = Shared {
             client,
             updates,
+            tasks,
             tls,
             changed: Arc::new(Notify::new()),
             outbox,
@@ -123,7 +127,7 @@ impl GroupRelays {
     /// [`GroupRelays::kick`].
     pub(crate) fn start(&self) {
         let relays = self.clone();
-        tokio::spawn(async move {
+        self.shared.tasks.spawn(async move {
             loop {
                 relays.reconcile();
                 let _ = timeout(OUTBOX_SWEEP, relays.shared.changed.notified()).await;
@@ -168,7 +172,7 @@ impl GroupRelays {
             let id = opening.target.coordination_id;
             let connection =
                 Connection::new(opening.target.clone(), opening.confirms_authorization);
-            let task = tokio::spawn(session::supervise(
+            let task = self.shared.tasks.spawn(session::supervise(
                 connection,
                 receiver,
                 self.shared.clone(),

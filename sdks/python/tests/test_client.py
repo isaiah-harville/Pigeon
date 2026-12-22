@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Pigeon contributors.
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,7 @@ def test_a_created_identity_reopens_with_its_passphrase(tmp_path: Path) -> None:
     assert not messaging_identity_exists(str(storage))
     created = MessagingClient.create(config(storage), "Ada", [RELAY])
     member_id = created.member_id()
-    del created
+    created.close()
 
     assert messaging_identity_exists(str(storage))
     reopened = MessagingClient.open(config(storage))
@@ -45,7 +46,7 @@ def test_opening_fails_with_a_specific_error(tmp_path: Path) -> None:
 
     with pytest.raises(MessagingError.Busy):
         MessagingClient.open(config(storage))
-    del held
+    held.close()
     with pytest.raises(MessagingError.WrongPassphrase):
         MessagingClient.open(config(storage, passphrase="wrong"))
     with pytest.raises(MessagingError.AlreadyExists):
@@ -63,6 +64,38 @@ def test_contacts_swapped_in_person_start_verified(tmp_path: Path) -> None:
     assert isinstance(contact.trust, TrustLevel.VERIFIED_IN_PERSON)
     assert ada.send_text(contact.member_id, "queued until the client starts")
     assert ada.next_event() is None
+
+
+async def ready(client: MessagingClient) -> int:
+    return sum([1 async for update in pigeon.updates(client) if update.is_events_ready()])
+
+
+def test_closing_ends_every_listener_and_the_directory_opens_again_at_once(tmp_path: Path) -> None:
+    async def run() -> None:
+        ada = MessagingClient.create(config(tmp_path / "ada"), "Ada", ["ws://127.0.0.1:1/ws"])
+        ada.start()
+        listeners = [asyncio.create_task(ready(ada)) for _ in range(2)]
+        await asyncio.sleep(0.1)
+
+        ada.close()
+
+        MessagingClient.open(config(tmp_path / "ada")).close()
+        assert all(count >= 1 for count in await asyncio.gather(*listeners))
+        with pytest.raises(MessagingError.Closed):
+            ada.contacts()
+
+    asyncio.run(run())
+
+
+def test_a_text_sent_again_under_its_id_is_one_message(tmp_path: Path) -> None:
+    ada = MessagingClient.create(config(tmp_path / "ada"), "Ada", [RELAY])
+    bob = MessagingClient.create(config(tmp_path / "bob"), "Bob", [RELAY])
+    contact = ada.add_contact(bob.card_qr_payload(), True)
+    id = pigeon.new_message_id()
+    assert ada.send_text(contact.member_id, "once", id) == id
+    assert ada.send_text(contact.member_id, "once", id=id) == id
+    with pytest.raises(MessagingError.Invalid):
+        ada.send_text(contact.member_id, "once", "not a uuid")
 
 
 def sent(id: str) -> Event:

@@ -11,12 +11,11 @@ use pigeon_client::card;
 use pigeon_client::client::{Attestation, Client};
 use pigeon_client::directory::Contact;
 use pigeon_client::event::{Event, EventBody};
-use pigeon_client::relay::{Hub, PushToken, Update};
+use pigeon_client::relay::{Hub, Listener, PushToken, Update, Updates};
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::vault::{KdfCost, Vault};
 use pigeon_core::SigningPublicKey;
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc::{self, UnboundedReceiver};
 
 use crate::DEADLINE;
 
@@ -52,7 +51,7 @@ pub struct Peer {
 
 struct Online {
     hub: Hub,
-    updates: UnboundedReceiver<Update>,
+    updates: Listener,
     runtime: Runtime,
 }
 
@@ -112,8 +111,9 @@ impl Peer {
             .enable_all()
             .build()
             .expect("start the peer's runtime");
-        let (tx, updates) = mpsc::unbounded_channel();
-        let hub = Hub::new(client, tx, self.tls.clone());
+        let updates = Updates::default();
+        let listener = updates.listen();
+        let hub = Hub::new(client, updates, self.tls.clone());
         hub.set_push_token(self.push_token.clone());
         {
             let _entered = runtime.enter();
@@ -121,7 +121,7 @@ impl Peer {
         }
         self.online = Some(Online {
             hub,
-            updates,
+            updates: listener,
             runtime,
         });
     }
@@ -396,7 +396,7 @@ impl Peer {
             .as_mut()
             .unwrap_or_else(|| panic!("{name} is offline; it cannot receive {what}"));
         let remaining = DEADLINE.saturating_sub(started.elapsed());
-        match runtime.block_on(async { tokio::time::timeout(remaining, updates.recv()).await }) {
+        match runtime.block_on(async { tokio::time::timeout(remaining, updates.next()).await }) {
             Ok(Some(_)) if remaining.is_zero() => panic!(
                 "{name}: no {what} within {DEADLINE:?} while updates kept arriving; statuses: {:?}",
                 self.statuses

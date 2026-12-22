@@ -38,11 +38,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::ClientConfig;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::Notify;
 
 use crate::client::Client;
 use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
+use crate::tasks::Tasks;
 
 #[cfg(test)]
 mod delivery_tests;
@@ -55,6 +56,7 @@ mod push;
 mod socket;
 #[cfg(test)]
 mod test_relay;
+mod updates;
 pub mod wire;
 #[cfg(test)]
 mod wire_corpus_live_tests;
@@ -68,6 +70,7 @@ pub use socket::host;
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
 };
+pub use updates::{Listener, Update, Updates};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const PING_EVERY: Duration = Duration::from_secs(20);
@@ -78,23 +81,16 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// A connection healthy this long reconnects promptly after it fails.
 const HEALTHY: Duration = Duration::from_secs(60);
 
-/// What the hub reports to its host.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Update {
-    /// The client may have events for the host: drain
-    /// [`Client::next_event`] and acknowledge each one.
-    EventsReady,
-    /// A line about relay connectivity, for people.
-    Status(String),
-}
-
 pub(crate) type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
+/// The relay connections of one client. A hub runs once: after
+/// [`Hub::stop`], make another to connect again.
 #[derive(Clone)]
 pub struct Hub {
     client: Arc<Mutex<Client>>,
-    updates: mpsc::UnboundedSender<Update>,
+    updates: Updates,
+    tasks: Tasks,
     outbox_changed: Arc<Notify>,
     publishers: Arc<Mutex<HashMap<String, Publisher>>>,
     /// The protocol of each publish connection that is open now.
@@ -108,17 +104,15 @@ pub struct Hub {
 
 impl Hub {
     /// `tls` comes from [`tls::client_config`].
-    pub fn new(
-        client: Arc<Mutex<Client>>,
-        updates: mpsc::UnboundedSender<Update>,
-        tls: Arc<ClientConfig>,
-    ) -> Self {
+    pub fn new(client: Arc<Mutex<Client>>, updates: Updates, tls: Arc<ClientConfig>) -> Self {
+        let tasks = Tasks::default();
         let outbox_changed = Arc::new(Notify::new());
         let groups = GroupRelays::new(
             client.clone(),
             updates.clone(),
             tls.clone(),
             outbox_changed.clone(),
+            tasks.clone(),
         );
         let core_changed = {
             let (outbox, groups) = (outbox_changed.clone(), groups.clone());
@@ -127,10 +121,17 @@ impl Hub {
                 groups.kick();
             })
         };
-        let invites = InviteRelays::new(client.clone(), updates.clone(), tls.clone(), core_changed);
+        let invites = InviteRelays::new(
+            client.clone(),
+            updates.clone(),
+            tls.clone(),
+            core_changed,
+            tasks.clone(),
+        );
         Self {
             client,
             updates,
+            tasks,
             tls,
             outbox_changed,
             publishers: Arc::default(),
@@ -151,11 +152,19 @@ impl Hub {
             let relays = self.client.lock().unwrap().reading_relays();
             for url in relays {
                 let hub = self.clone();
-                tokio::spawn(async move { hub.supervise_mailbox(url).await });
+                self.tasks
+                    .spawn(async move { hub.supervise_mailbox(url).await });
             }
         }
         let hub = self.clone();
-        tokio::spawn(async move { hub.run_outbox().await });
+        self.tasks.spawn(async move { hub.run_outbox().await });
+    }
+
+    /// Ends every relay connection and waits until each has let go of the
+    /// client. What was queued stays pending in the core for the next hub.
+    pub async fn stop(&self) {
+        self.tasks.stop().await;
+        self.online.lock().unwrap().clear();
     }
 
     /// Wakes the outbox, the group relay connections, and the invite inboxes
@@ -181,6 +190,6 @@ impl Hub {
     }
 
     fn status(&self, message: impl Into<String>) {
-        let _ = self.updates.send(Update::Status(message.into()));
+        self.updates.send(Update::Status(message.into()));
     }
 }

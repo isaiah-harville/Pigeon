@@ -41,8 +41,8 @@ to a private CA.
 
 ## Record events, then acknowledge them
 
-Call `start()` to connect to the relays. Then read events in a task that lives
-as long as the client.
+Call `start()` to connect to the relays. Then read events in a task. It ends when
+you close the client.
 
 ```python
 --8<-- "sdks/python/tests/test_quickstart.py:events"
@@ -51,8 +51,9 @@ as long as the client.
 `pigeon.updates` yields each update from the relay connections.
 `pigeon.drain_events` passes each pending event to `record` and acknowledges
 it after `record` returns. Make `record` write to your database, keyed by
-`event.id`, and skip an id that is already there. The first drain picks up
-events left from the last run. [The event contract](events.md) lists every
+`event.id`, and skip an id that is already there. The first update is always
+`EVENTS_READY`, so the first drain picks up events left from the last run. [The
+event contract](events.md) lists every
 event.
 
 ## Swap cards and send
@@ -73,6 +74,31 @@ the message, Ada's records an `EventBody.DELIVERED` event.
 If your service has user accounts, add contacts from your own key directory
 with `add_vouched_contact` instead. See [trust levels](trust.md).
 
+To send a message once even if the program crashes, pass your own `id`:
+`send_text(member_id, text, id=...)`. See
+[Send once, even across a crash](events.md#send-once-even-across-a-crash).
+
+## Close the client
+
+`stop()` closes the relay connections and keeps the client open. `close()` ends
+it, along with every `pigeon.updates` iterator and attachment transfer, and frees
+the storage directory before it returns. Later calls raise
+`MessagingError.Closed`. Close each client when you are done with it, rather
+than relying on garbage collection.
+
+## Attachments
+
+Upload a file first, then send the message that carries it:
+
+```python
+--8<-- "sdks/python/tests/test_quickstart.py:attachment"
+```
+
+A message event lists its `attachments`, and
+`await client.fetch_attachment(attachment, path)` saves one. The
+[Swift guide](swift.md#send-and-receive-attachments) explains the limits and
+errors.
+
 ## Reading events
 
 Each `EventBody` case and each `ClientUpdate` case is a nested class. Test
@@ -81,5 +107,6 @@ because `from` is a Python keyword. Errors are subclasses of `MessagingError`,
 such as `MessagingError.Busy`; the [Swift guide](swift.md#errors) lists them.
 
 The Python package has the same API as the Swift SDK, with snake_case names,
-and lacks the same parts of `pigeon-client`: attachments, group reactions, and
-`is_blocked`. See [what the Swift SDK does not have yet](swift.md#what-the-swift-sdk-does-not-have-yet).
+and lacks the same parts of `pigeon-client`: group reactions and `is_blocked`. See
+[what the Swift SDK does not have yet](swift.md#what-the-swift-sdk-does-not-have-yet).
+On a Mac, it also keeps the storage directory out of Time Machine backups.

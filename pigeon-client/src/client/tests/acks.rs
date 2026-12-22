@@ -15,3 +15,23 @@ fn an_event_from_a_contact_the_core_dropped_can_still_be_acknowledged() {
     assert_eq!(drain(&mut bob).len(), 1);
     assert!(bob.next_event().unwrap().is_none());
 }
+
+#[test]
+fn acknowledging_twice_does_nothing_also_after_reopening() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    send_unread(&mut alice, &mut bob, "ack twice");
+    let event = bob.next_event().unwrap().unwrap();
+    bob.ack(&event.id).unwrap();
+    let receipts = bob.pending_deposits().unwrap().len();
+    bob.ack(&event.id).unwrap();
+    drop(bob);
+
+    let mut bob = reopen(b_dir.path());
+    bob.ack(&event.id).unwrap();
+    assert_eq!(
+        bob.pending_deposits().unwrap().len(),
+        receipts,
+        "no second receipt"
+    );
+}

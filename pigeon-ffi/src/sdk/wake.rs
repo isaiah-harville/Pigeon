@@ -13,7 +13,7 @@ use pigeon_client::relay::{drain_to_spool, PushToken};
 use pigeon_client::wake::{WakeDir, WakeSettings};
 use zeroize::Zeroizing;
 
-use super::{relay_tls, MessagingClient, MessagingError};
+use super::{exclude_from_backup, relay_tls, MessagingClient, MessagingError};
 
 /// What one drain without the vault moved into the spool.
 #[derive(Debug, PartialEq, Eq, uniffi::Record)]
@@ -46,31 +46,31 @@ impl MessagingClient {
                 message: error.to_string(),
             })?;
         *self.push_token.lock().expect("push token lock") = token;
-        if self.is_started() {
-            self.stop();
-            self.start()?;
-        }
-        Ok(())
+        self.restart()
     }
 
     /// Writes `wake.json` in `dir`: this user's relays, the push token, and
     /// the relay CA, so a drain without the vault knows where to go. Call it
-    /// again after `set_relays` or `set_push_token`.
+    /// again after `set_relays` or `set_push_token`. It also keeps `dir` out
+    /// of device backups.
     pub fn write_wake_settings(&self, dir: String) -> Result<(), MessagingError> {
-        let settings = WakeSettings::of(
-            &self.lock(),
-            self.push_token.lock().expect("push token lock").clone(),
-            self.relay_ca_file.clone(),
-        );
-        WakeDir::new(PathBuf::from(dir))
-            .save(&settings)
-            .map_err(storage)
+        let push_token = self.push_token.lock().expect("push token lock").clone();
+        let settings = self.read(|client| {
+            Ok(WakeSettings::of(
+                client,
+                push_token,
+                self.relay_ca_file.clone(),
+            ))
+        })?;
+        let dir = PathBuf::from(dir);
+        WakeDir::new(dir.clone()).save(&settings).map_err(storage)?;
+        exclude_from_backup(&dir)
     }
 
     /// The 32-byte root seed, only for the platform key store a drain reads
     /// it from. Whoever holds it can empty the mailbox and sign as this user.
     pub fn root_seed(&self) -> Result<Vec<u8>, MessagingError> {
-        Ok(self.lock().root_seed()?.to_vec())
+        self.read(|client| Ok(client.root_seed()?.to_vec()))
     }
 
     /// Applies what drains left in `dir`'s spool, oldest first, and deletes

@@ -49,7 +49,7 @@ pub async fn interactive(
     tls: &Arc<ClientConfig>,
     initial: Option<String>,
 ) -> Result<()> {
-    let (hub, mut updates) = start_session(&client, tls);
+    let (hub, updates) = start_session(&client, tls);
     hub.start(true);
     let mut session = Session {
         attachments: Attachments::new(client.clone(), tls.clone()),
@@ -83,7 +83,7 @@ pub async fn interactive(
                     prompt(&current);
                 }
             }
-            update = updates.recv() => {
+            update = updates.next() => {
                 let Some(update) = update else { break };
                 clear_prompt();
                 match update {
@@ -264,7 +264,10 @@ async fn handle_line(
                 &contact,
                 MessageChange::Edit { empty_text: false },
             )?;
-            client.lock().unwrap().edit_text(&contact, &id, rest)?;
+            client
+                .lock()
+                .unwrap()
+                .edit_text(&contact, &id, rest, None)?;
             history.change_own(&contact.member_id, &id, Some(rest))?;
             hub.kick();
             println!("  Edited your last message.");

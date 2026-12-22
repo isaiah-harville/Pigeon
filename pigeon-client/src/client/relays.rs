@@ -6,7 +6,8 @@
 
 use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
 
-use super::{derived_uuid, new_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
+use super::quiet::quiet_id;
+use super::{new_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
 use crate::card;
 use crate::directory::{Contact, DroppedRelay};
 
@@ -67,14 +68,7 @@ impl Client {
         let mut awaiting = Vec::new();
         for contact in contacts {
             let member = contact.member()?;
-            let id = derived_uuid(
-                &[
-                    b"card-update:".as_slice(),
-                    move_id.as_bytes(),
-                    member.as_bytes(),
-                ]
-                .concat(),
-            );
+            let id = quiet_id(&move_id, &member);
             self.execute(ClientCommand::send_direct_contact_card_update(
                 &id,
                 member,
@@ -87,6 +81,7 @@ impl Client {
             dropped.awaiting = awaiting.clone();
         }
         self.directory.pending_move = None;
+        self.note_quiet_seed(&move_id);
         self.save()
     }
 

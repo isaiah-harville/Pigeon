@@ -41,13 +41,13 @@ final class MessagingClientTests: XCTestCase {
       Contact(
         memberId: bob.memberId(), name: "Bob", relays: [relay], relationship: .contact,
         trust: .verifiedInPerson))
-    XCTAssertEqual(ada.contacts(), [added])
+    XCTAssertEqual(try ada.contacts(), [added])
     XCTAssertEqual(
       try ada.safetyNumber(memberId: bob.memberId()),
       try bob.safetyNumber(memberId: ada.memberId()))
     XCTAssertNil(try ada.nextEvent())
     XCTAssertEqual(ada.name(), "Ada")
-    XCTAssertEqual(ada.relays(), [relay])
+    XCTAssertEqual(try ada.relays(), [relay])
   }
 
   func testAKeyDirectoryVouchesForAContactUntilTheSafetyNumberIsCompared() async throws {
@@ -60,7 +60,7 @@ final class MessagingClientTests: XCTestCase {
     XCTAssertEqual(vouched.trust, .directoryVouched(directory: "Inner Swings", account: "bob-42"))
     XCTAssertEqual(vouched.relationship, .contact)
     try ada.markVerified(memberId: bob.memberId())
-    XCTAssertEqual(ada.contacts().first?.trust, .verifiedInPerson)
+    XCTAssertEqual(try ada.contacts().first?.trust, .verifiedInPerson)
   }
 
   func testALinkContactIsAnUnverifiedRequestThatCanBeBlockedAndUnblocked() throws {
@@ -73,23 +73,23 @@ final class MessagingClientTests: XCTestCase {
     XCTAssertFalse(try ada.sendText(memberId: bob.memberId(), text: "hello").isEmpty)
 
     try ada.block(memberId: bob.memberId())
-    XCTAssertEqual(ada.blocked(), [BlockedMember(memberId: bob.memberId(), name: "Bob")])
-    XCTAssertTrue(ada.contacts().isEmpty)
+    XCTAssertEqual(try ada.blocked(), [BlockedMember(memberId: bob.memberId(), name: "Bob")])
+    XCTAssertTrue(try ada.contacts().isEmpty)
     try ada.unblock(memberId: bob.memberId())
-    XCTAssertTrue(ada.blocked().isEmpty)
+    XCTAssertTrue(try ada.blocked().isEmpty)
   }
 
   func testReopeningNeedsTheSamePassphraseAndOneClientPerDirectory() throws {
     let directory = home.appendingPathComponent("Ada").path
     XCTAssertFalse(messagingIdentityExists(storageDir: directory))
-    var ada: MessagingClient? = try create("Ada")
-    let memberId = ada!.memberId()
+    let ada = try create("Ada")
+    let memberId = ada.memberId()
     XCTAssertTrue(messagingIdentityExists(storageDir: directory))
 
     XCTAssertThrowsError(try MessagingClient.open(config: config("Ada"))) { error in
       XCTAssertEqual(error as? MessagingError, .Busy)
     }
-    ada = nil
+    ada.close()
     XCTAssertThrowsError(try MessagingClient.open(config: config("Ada", passphrase: "wrong"))) {
       error in
       XCTAssertEqual(error as? MessagingError, .WrongPassphrase)
@@ -137,20 +137,6 @@ final class MessagingClientTests: XCTestCase {
     XCTAssertTrue(try ada.groups().isEmpty)
     XCTAssertTrue(try ada.invites().isEmpty)
     XCTAssertTrue(try ada.joins().isEmpty)
-  }
-
-  func testTheKeychainPassphraseIsMadeOnceAndReadBack() throws {
-    let service = "app.pigeonwire.sdk-tests.\(UUID().uuidString)"
-    defer { try? KeychainPassphrase.delete(service: service, account: "vault") }
-
-    let first = try KeychainPassphrase.loadOrCreate(service: service, account: "vault")
-    let second = try KeychainPassphrase.loadOrCreate(service: service, account: "vault")
-
-    XCTAssertEqual(first, second)
-    XCTAssertEqual(Data(base64Encoded: first)?.count, 32)
-    try KeychainPassphrase.delete(service: service, account: "vault")
-    XCTAssertNotEqual(
-      try KeychainPassphrase.loadOrCreate(service: service, account: "vault"), first)
   }
 }
 

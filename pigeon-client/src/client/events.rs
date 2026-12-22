@@ -81,29 +81,30 @@ impl Client {
 
     /// Records that the host has durably handled event `id`. The client then
     /// sends the sender's delivery receipt, if one is owed, and tells the
-    /// core to forget the event. Acknowledging an id twice is a no-op.
+    /// core to forget the event. Acknowledging an id that is not pending, such
+    /// as one already acknowledged in this run or an earlier one, does nothing.
     pub fn ack(&mut self, id: &str) -> Result<(), ClientError> {
         if self.acked.contains(id) {
             return Ok(());
         }
         if self.forget_key_change(id)? {
-            self.acked.insert(id.to_owned());
             return Ok(());
         }
         if let Some(item) = id.strip_prefix(SENT_EVENT) {
             if let Some(index) = self.stored.iter().position(|stored| stored.item_id == item) {
                 self.forget_outbound(item)?;
                 self.stored.remove(index);
-                self.acked.insert(id.to_owned());
                 return Ok(());
             }
         }
-        let event = self
+        let pending = self
             .snapshot()?
             .pending_events
             .into_iter()
-            .find(|event| event.event_id == id)
-            .ok_or_else(|| ClientError::UnknownEvent(id.to_owned()))?;
+            .find(|event| event.event_id == id);
+        let Some(event) = pending else {
+            return Ok(());
+        };
         let reading = self.read(event)?;
         self.settle(id, reading.receipt)
     }
@@ -114,8 +115,13 @@ impl Client {
     /// relay's receipt for an item whose `Sent` event was already
     /// acknowledged is ignored, so the host is not handed it again.
     pub(super) fn mark_stored(&mut self, item_id: &str, message_id: String) {
-        let sent = format!("{SENT_EVENT}{item_id}");
-        if !self.acked.contains(&sent) && !self.is_stored(item_id) {
+        let pending = self.snapshot().is_ok_and(|snapshot| {
+            snapshot
+                .pending_outbound
+                .iter()
+                .any(|item| item.item_id == item_id)
+        });
+        if pending && !self.is_stored(item_id) {
             self.stored.push(Stored {
                 item_id: item_id.to_owned(),
                 message_id,
@@ -219,12 +225,12 @@ impl Client {
                 }))
             }
             Some(Body::Acknowledgement(ack)) => Reading {
-                body: (!self.card_update_delivered(&ack.message_id)?).then_some(
-                    EventBody::Delivered {
-                        to: from,
-                        message_id: ack.message_id,
-                    },
-                ),
+                body: (!self.card_update_delivered(&ack.message_id)?
+                    && !self.sent_quietly(&sender, &ack.message_id))
+                .then_some(EventBody::Delivered {
+                    to: from,
+                    message_id: ack.message_id,
+                }),
                 receipt: None,
             },
             Some(Body::ContactCardUpdate(update)) => {

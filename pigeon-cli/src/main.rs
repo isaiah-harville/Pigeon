@@ -225,9 +225,9 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Command::Listen => {
-            let (hub, mut updates) = start_session(&client, &tls);
+            let (hub, updates) = start_session(&client, &tls);
             hub.start(true);
-            while let Some(update) = updates.recv().await {
+            while let Some(update) = updates.next().await {
                 match update {
                     Update::EventsReady => history.drain(&client, print_event)?,
                     Update::Status(status) => print_status(&status),

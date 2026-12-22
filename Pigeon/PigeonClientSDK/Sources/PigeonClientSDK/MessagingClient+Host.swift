@@ -4,18 +4,15 @@
 import Foundation
 
 extension MessagingClient {
-  /// Updates from the relay connections. The stream ends after the task
-  /// iterating it is cancelled and one more update arrives.
+  /// Updates from the relay connections, from this call on, starting with
+  /// `.eventsReady` for events already pending. Each stream gets every
+  /// update. It ends when the task iterating it is cancelled or the client is
+  /// closed, and it does not keep the client alive.
   public var updates: AsyncStream<ClientUpdate> {
-    AsyncStream { continuation in
-      let task = Task {
-        while !Task.isCancelled {
-          continuation.yield(await self.nextUpdate())
-        }
-        continuation.finish()
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+    let listener = listen()
+    return AsyncStream(
+      unfolding: { await listener.nextUpdate() },
+      onCancel: { listener.cancel() })
   }
 
   /// Hands every pending event to `record` and acknowledges it once

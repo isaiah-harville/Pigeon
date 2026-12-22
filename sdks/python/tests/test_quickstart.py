@@ -45,7 +45,6 @@ class EventStore(Protocol):
 
 
 async def deliver_events(client: MessagingClient, store: EventStore) -> None:
-    drain(client, store)
     async for update in pigeon.updates(client):
         if isinstance(update, ClientUpdate.EVENTS_READY):
             drain(client, store)
@@ -125,11 +124,37 @@ async def exchange(home: Path, relay: str, relay_ca: str) -> None:
                 )
             ),
         )
+        await send_a_photo(ada, bob, bob_events, home)
     finally:
-        for listener in (ada_listener, bob_listener):
-            listener.cancel()
-        ada.stop()
-        bob.stop()
+        ada.close()
+        bob.close()
+        await asyncio.gather(ada_listener, bob_listener)
+
+
+async def send_a_photo(
+    ada: MessagingClient, bob: MessagingClient, bob_events: MemoryStore, home: Path
+) -> None:
+    client, member_id = ada, bob.member_id()
+    path = home / "beach.jpg"
+    path.write_bytes(bytes(range(250)) * 1_200)
+    # --8<-- [start:attachment]
+    metadata = pigeon.AttachmentMetadata(media_type="image/jpeg", file_name="beach.jpg")
+    photo = await client.upload_attachment(member_id, str(path), metadata)
+    photo_id = client.send_message(member_id, "the beach", [photo])
+    # --8<-- [end:attachment]
+    await wait_until(
+        "Bob records the photo",
+        lambda: bob_events.contains(
+            lambda body: (
+                isinstance(body, pigeon.EventBody.MESSAGE)
+                and body.message_id == photo_id
+                and body.attachments == [photo]
+            )
+        ),
+    )
+    saved = home / "saved.jpg"
+    await bob.fetch_attachment(photo, str(saved))
+    assert saved.read_bytes() == path.read_bytes()
 
 
 def test_the_quickstart_delivers_a_message_and_its_receipt(tmp_path: Path) -> None:

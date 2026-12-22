@@ -34,9 +34,10 @@ package.
 ## Open or create the user's vault
 
 Each user has a storage directory and a passphrase. If your users do not type a
-passphrase, `KeychainPassphrase` keeps a random one in the Keychain. The item
-stays on this device and is readable after the first unlock, so the client can
-open its vault while the screen is locked.
+passphrase, `KeychainPassphrase` keeps a random one in the Keychain. On iOS the
+item stays on this device and is readable after the first unlock, so the client
+can open its vault while the screen is locked. On macOS it goes into the user's
+login keychain, which is backed up and migrated with their account.
 
 ```swift
 --8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift:open"
@@ -48,10 +49,25 @@ passphrase, and `MessagingError.Busy` when another client has the directory
 open. Pass `relayCA`, the path of a PEM file, only when your relay's
 certificate chains to a private CA.
 
+### Backups and new phones
+
+The SDK marks the storage directory, and the wake directory described below, as
+excluded from device backups. An old copy of a vault would run its encryption
+state backwards, so the client must never open one. After a restore or on a new
+phone, the user therefore starts without a vault, and `messagingIdentityExists`
+returns `false`. Create a new identity, and tell the user that their contacts
+have to add them again.
+
+A vault can still arrive without its passphrase, for example if something other
+than a device backup copied the directory. `loadOrCreate` then throws
+`KeychainPassphrase.MissingForVault` instead of making a new passphrase that
+could never open it. Nothing can recover that vault. Tell the user, delete the
+storage directory, and create a new identity.
+
 ## Record events, then acknowledge them
 
-Call `start()` to connect to the relays. Then read events in a task that lives
-as long as the client.
+Call `start()` to connect to the relays. Then read events in a task. It ends when
+you close the client.
 
 ```swift
 --8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift:events"
@@ -59,8 +75,9 @@ as long as the client.
 
 `drainEvents` passes each pending event to `record` and acknowledges it after
 `record` returns. Make `record` write to your app's database, keyed by
-`event.id`, and skip an id that is already there. The first drain picks up
-events left from the last run. [The event contract](events.md) lists every
+`event.id`, and skip an id that is already there. The first update is always
+`.eventsReady`, so the first drain picks up events left from the last run. [The
+event contract](events.md) lists every
 event.
 
 ## Swap cards and send
@@ -81,6 +98,39 @@ records a `.delivered` event.
 If your app has user accounts, add contacts from your own key directory
 instead. See [trust levels](trust.md).
 
+To send a message once even if the app crashes, pass your own `id`:
+`sendText(memberId:text:id:)`. See
+[Send once, even across a crash](events.md#send-once-even-across-a-crash).
+
+## Close the client
+
+`stop()` closes the relay connections and keeps the client open. `close()` ends
+it: the relay connections, attachment transfers, and every `updates` stream end,
+and the storage directory is free when it returns, so you can open it again at
+once. Later calls throw `MessagingError.Closed`. Both wait for work in progress,
+so call them off the main actor. Close the client when a user signs out or
+switches accounts. Do not rely on releasing the last reference.
+
+## Send and receive attachments
+
+Upload a file first, then send the message that carries it:
+
+```swift
+--8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:attachment"
+```
+
+`uploadGroupAttachment` and `sendGroupMessage` do the same for a group. A
+`.message` or `.groupMessage` event lists its `attachments`. `fetchAttachment`
+writes one to a path of your choice, never to its `fileName`, which the sender
+chose. The path holds the whole file or is left as it was. An attachment's
+`pointer` holds the key that opens it, so store it with file protection and never
+log an event.
+
+A relay deletes an attachment after 30 days by default, or after three fetches
+per reader. `fetchAttachment` then throws `.Unknown`. It throws `.Refused` for an
+attachment on a relay that neither the user nor their groups use, because
+fetching it would show that server the user's network address.
+
 ## What the Swift SDK does not have yet
 
 The SDK sends and reports edits, deletes for everyone, read receipts, and
@@ -88,8 +138,6 @@ typing, as the [event contract](events.md#edits-and-deletes) describes. Its
 1:1 methods take a member id where Rust takes a `Contact`. It does not yet
 have these parts of `pigeon-client`:
 
-- Attachments. `sendText` and `sendGroupText` send text only, and the
-  `.message` and `.groupMessage` events leave out received attachments.
 - Group reactions. Rust has `send_group_reaction`.
 - `isBlocked`. Look for the member id in `blocked()` instead.
 
@@ -103,9 +151,10 @@ Every throwing call throws `MessagingError`:
 | `.AlreadyExists` | `create` found an identity in the storage directory. Call `open`. |
 | `.NotInitialized` | `open` found no identity in the storage directory. Call `create`. |
 | `.Busy` | Another client has this storage directory open. |
-| `.Storage(message)` | A vault read or write failed, so the change did not persist. |
-| `.Unknown(message)` | No such contact, group, invite, request, or event. |
-| `.Invalid(message)` | A malformed card, link, URL, name, or attestation. |
+| `.Closed` | You closed this client. Open the storage directory again. |
+| `.Storage(message)` | Reading or writing the vault or a file failed. The change may still have happened. Read the state back, or send again with the same `id`. |
+| `.Unknown(message)` | No such contact, group, invite, or request, or an attachment that is no longer available. |
+| `.Invalid(message)` | A malformed card, link, URL, name, attestation, message id, or attachment. |
 | `.Refused(message)` | Not allowed now, because of a group role, a change still in progress, or a full request inbox. |
 | `.Relay(message)` | A relay setting or connection problem. |
 | `.Core(message)` | The messaging core refused the operation. |

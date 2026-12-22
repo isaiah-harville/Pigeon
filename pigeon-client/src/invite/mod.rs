@@ -24,13 +24,14 @@ use std::sync::{Arc, Mutex};
 
 use pigeon_core::SigningPublicKey;
 use rustls::ClientConfig;
-use tokio::sync::{mpsc, watch, Notify};
-use tokio::task::JoinHandle;
+use tokio::sync::{watch, Notify};
+use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
 use crate::group_relay::plan::tls_endpoint;
-use crate::relay::{Update, OUTBOX_SWEEP};
+use crate::relay::{Update, Updates, OUTBOX_SWEEP};
+use crate::tasks::Tasks;
 
 /// An invite or reply inbox on a relay.
 #[derive(Clone, Debug)]
@@ -104,7 +105,8 @@ fn endpoint(relay_url: &str) -> Option<String> {
 #[derive(Clone)]
 struct Shared {
     client: Arc<Mutex<Client>>,
-    updates: mpsc::UnboundedSender<Update>,
+    updates: Updates,
+    tasks: Tasks,
     tls: Arc<ClientConfig>,
     /// Wakes the hub's outbox and group relays after the core changed.
     core_changed: Arc<dyn Fn() + Send + Sync>,
@@ -112,7 +114,7 @@ struct Shared {
 
 impl Shared {
     fn status(&self, message: String) {
-        let _ = self.updates.send(Update::Status(message));
+        self.updates.send(Update::Status(message));
     }
 }
 
@@ -120,26 +122,28 @@ impl Shared {
 pub(crate) struct InviteRelays {
     shared: Shared,
     changed: Arc<Notify>,
-    readers: Arc<Mutex<HashMap<InboxId, JoinHandle<()>>>>,
+    readers: Arc<Mutex<HashMap<InboxId, AbortHandle>>>,
     publishers: Arc<Mutex<HashMap<String, Publisher>>>,
 }
 
 struct Publisher {
     queue: watch::Sender<Vec<Publish>>,
-    task: JoinHandle<()>,
+    task: AbortHandle,
 }
 
 impl InviteRelays {
     pub(crate) fn new(
         client: Arc<Mutex<Client>>,
-        updates: mpsc::UnboundedSender<Update>,
+        updates: Updates,
         tls: Arc<ClientConfig>,
         core_changed: Arc<dyn Fn() + Send + Sync>,
+        tasks: Tasks,
     ) -> Self {
         Self {
             shared: Shared {
                 client,
                 updates,
+                tasks,
                 tls,
                 core_changed,
             },
@@ -153,7 +157,7 @@ impl InviteRelays {
     /// [`InviteRelays::kick`]. Inboxes are read only when `receive` is set.
     pub(crate) fn start(&self, receive: bool) {
         let relays = self.clone();
-        tokio::spawn(async move {
+        self.shared.tasks.spawn(async move {
             loop {
                 relays.reconcile(receive);
                 let _ = timeout(OUTBOX_SWEEP, relays.changed.notified()).await;
@@ -191,7 +195,11 @@ impl InviteRelays {
         });
         for inbox in inboxes {
             if let std::collections::hash_map::Entry::Vacant(entry) = readers.entry(inbox.id()) {
-                entry.insert(tokio::spawn(session::read(inbox, self.relay_shared())));
+                entry.insert(
+                    self.shared
+                        .tasks
+                        .spawn(session::read(inbox, self.relay_shared())),
+                );
             }
         }
     }
@@ -223,7 +231,7 @@ impl InviteRelays {
                 }
                 None => {
                     let (sender, receiver) = watch::channel(queue);
-                    let task = tokio::spawn(session::publish(
+                    let task = self.shared.tasks.spawn(session::publish(
                         endpoint.clone(),
                         receiver,
                         self.relay_shared(),

@@ -9,19 +9,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
 
 use super::test_relay::{eventually, TestRelay};
-use super::{Hub, Update};
+use super::{Hub, Updates};
 use crate::client::tests::{drain, paired};
 use crate::client::Client;
 use crate::event::EventBody;
 use crate::tls::{self, TlsRoots};
+use crate::vault::Vault;
 
-fn hub(client: &Arc<Mutex<Client>>) -> (Hub, mpsc::UnboundedReceiver<Update>) {
-    let (updates, receiver) = mpsc::unbounded_channel();
+fn hub(client: &Arc<Mutex<Client>>) -> Hub {
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
-    (Hub::new(client.clone(), updates, tls), receiver)
+    Hub::new(client.clone(), Updates::default(), tls)
 }
 
 /// A directory where the core checkpoint's next generation is written makes
@@ -75,7 +74,7 @@ async fn a_message_the_vault_could_not_take_is_asked_for_again() {
         }
         deposit(&mut alice, &relay, "early", "while the disk was full");
         let bob = Arc::new(Mutex::new(bob));
-        let (hub, _updates) = hub(&bob);
+        let hub = hub(&bob);
 
         writable(b_dir.path(), false);
         hub.start(true);
@@ -105,7 +104,7 @@ async fn an_outage_leaves_one_copy_of_each_item_to_publish() {
         alice.send_text(&to_bob, text).unwrap();
     }
     let alice = Arc::new(Mutex::new(alice));
-    let (hub, _updates) = hub(&alice);
+    let hub = hub(&alice);
     hub.start(false);
     for _ in 0..50 {
         hub.kick();
@@ -116,4 +115,30 @@ async fn an_outage_leaves_one_copy_of_each_item_to_publish() {
     eventually("every item is stored", || hub.pending_count() == 0).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(relay.published().len(), 3, "{:?}", relay.published());
+}
+
+#[tokio::test]
+async fn a_stopped_hub_lets_go_of_the_client_so_its_vault_opens_again() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let relay = TestRelay::start().await;
+    bob.set_relays(vec![relay.url.clone(), "ws://127.0.0.1:1/ws".into()])
+        .unwrap();
+    let mut to_bob = alice.resolve("bob").unwrap();
+    to_bob.relays = vec![relay.url.clone(), "ws://127.0.0.1:1/ws".into()];
+    alice.set_contact_relays(&to_bob);
+    alice.send_text(&to_bob, "queued").unwrap();
+    for (client, dir) in [(alice, a_dir.path()), (bob, b_dir.path())] {
+        let client = Arc::new(Mutex::new(client));
+        let hub = hub(&client);
+        hub.start(true);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        hub.stop().await;
+
+        assert!(hub.online_relays().is_empty());
+        drop(hub);
+        assert!(Arc::into_inner(client).is_some(), "a task still holds it");
+        drop(Vault::open(dir, "pw").expect("the vault lock is free"));
+    }
 }

@@ -108,7 +108,7 @@ impl Client {
         card: &VerifiedCard,
     ) -> Result<Contact, ClientError> {
         let existing = if existing.relationship == Relationship::IncomingRequest {
-            self.accept_request(&existing)?;
+            self.accept_quietly(&existing)?;
             Contact {
                 relationship: Relationship::Contact,
                 ..existing

@@ -159,10 +159,17 @@ fn an_acceptance_a_crash_interrupted_reaches_the_requester_once() {
     let mut bob = client(b_dir.path(), "Bob", BOB);
     request(&mut alice, &mut bob, "hi");
     let member_id = bob.resolve("alice").unwrap().member_id;
-    crash_during(bob, ContactChange::Accept { member_id }, |bob| {
-        let step = bob.directory.contact_step.clone().unwrap();
-        bob.apply_contact_step(&step).unwrap();
-    });
+    crash_during(
+        bob,
+        ContactChange::Accept {
+            member_id,
+            quiet: false,
+        },
+        |bob| {
+            let step = bob.directory.contact_step.clone().unwrap();
+            bob.apply_contact_step(&step).unwrap();
+        },
+    );
 
     let mut bob = reopen(b_dir.path());
     assert_eq!(

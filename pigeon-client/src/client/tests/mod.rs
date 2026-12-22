@@ -19,9 +19,11 @@ mod invites;
 mod link_previews;
 mod moves;
 mod partial_vaults;
+mod quiet;
 mod relays;
 mod repeats;
 mod requests;
+mod retries;
 mod spool;
 mod trust;
 mod welcome;
@@ -256,27 +258,6 @@ fn an_acknowledged_event_is_never_redelivered() {
     drop(bob);
     let mut bob = reopen(b_dir.path());
     assert!(bob.next_event().unwrap().is_none());
-}
-
-#[test]
-fn a_duplicate_ack_is_a_no_op_and_an_unknown_id_is_an_error_naming_it() {
-    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
-    send_unread(&mut alice, &mut bob, "ack twice");
-
-    let event = bob.next_event().unwrap().unwrap();
-    bob.ack(&event.id).unwrap();
-    let receipts = bob.pending_deposits().unwrap().len();
-    bob.ack(&event.id).unwrap();
-    assert_eq!(
-        bob.pending_deposits().unwrap().len(),
-        receipts,
-        "no second receipt"
-    );
-
-    let error = bob.ack("no-such-event").unwrap_err();
-    assert!(matches!(error, ClientError::UnknownEvent(_)));
-    assert!(error.to_string().contains("\"no-such-event\""));
 }
 
 #[test]

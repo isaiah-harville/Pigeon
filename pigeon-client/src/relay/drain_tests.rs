@@ -15,11 +15,10 @@ use pigeon_core::SigningKeypair;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{drain_to_spool, DrainReport, Hub, PushToken};
+use super::{drain_to_spool, DrainReport, Hub, PushToken, Updates};
 use crate::client::Client;
 use crate::spool::Spool;
 use crate::tls::{self, TlsRoots};
@@ -254,9 +253,8 @@ async fn the_hub_registers_the_push_token_on_advertised_relays_only() {
     let mut client = Client::create(Arc::new(vault), "Bob", vec![dropped.url.clone()]).unwrap();
     client.set_relays(vec![advertised.url.clone()]).unwrap();
     assert!(client.is_draining(&dropped.url));
-    let (updates, _keep) = mpsc::unbounded_channel();
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
-    let hub = Hub::new(Arc::new(Mutex::new(client)), updates, tls);
+    let hub = Hub::new(Arc::new(Mutex::new(client)), Updates::default(), tls);
 
     hub.set_push_token(Some(PushToken::parse(TOKEN).unwrap()));
     hub.start(true);

@@ -18,16 +18,19 @@ pub struct GroupReadMessage {
 #[uniffi::export]
 impl MessagingClient {
     /// Replaces the text of this user's message `message_id` to the contact
-    /// and returns the edit's id.
+    /// and returns the edit's id, which is `id` when given. The text may be
+    /// empty only when the message has attachments.
+    #[uniffi::method(default(id = None))]
     pub fn edit_text(
         &self,
         member_id: String,
         message_id: String,
         text: String,
+        id: Option<String>,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
             let contact = find_contact(client, &member_id)?;
-            client.edit_text(&contact, &message_id, &text)
+            client.edit_text(&contact, &message_id, &text, id.as_deref())
         })
     }
 
@@ -60,13 +63,15 @@ impl MessagingClient {
         })
     }
 
+    #[uniffi::method(default(id = None))]
     pub fn edit_group_text(
         &self,
         group_id: String,
         message_id: String,
         text: String,
+        id: Option<String>,
     ) -> Result<(), MessagingError> {
-        self.change(|client| client.edit_group_text(&group_id, &message_id, &text))
+        self.change(|client| client.edit_group_text(&group_id, &message_id, &text, id.as_deref()))
     }
 
     pub fn delete_group_message_for_everyone(

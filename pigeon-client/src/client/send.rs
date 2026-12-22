@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, MemberId};
+use pigeon_core::{wire_proto as proto, Error as CoreError, MemberId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Relationship};
@@ -16,18 +16,23 @@ impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
     pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
-        self.send_message(contact, text, &[])
+        self.send_message(contact, text, &[], None)
     }
 
     /// Queues a text with attachments that a relay already stores (see
     /// [`crate::attachment`]) and returns its message id. The text may be
     /// empty when there is an attachment. A message request carries no
     /// attachments: the recipient has not agreed to fetch from this sender.
+    ///
+    /// `id`, a UUID, becomes the message id. A host that records it with the
+    /// text before calling can call again with the same `id` after a crash:
+    /// the message is queued once, whatever text the second call carries.
     pub fn send_message(
         &mut self,
         contact: &Contact,
         text: &str,
         attachments: &[Attachment],
+        id: Option<&str>,
     ) -> Result<String, ClientError> {
         let text = message_body(
             text,
@@ -38,20 +43,12 @@ impl Client {
             .find_by_member(&contact.member()?)
             .cloned()
             .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
-        match current.relationship {
-            Relationship::IncomingRequest => {
-                return Err(ClientError::NotAllowed(
-                    "accept this message request before replying (`accept <name>`)",
-                ))
-            }
-            Relationship::OutgoingRequest if self.introduction_sent(&current)? => {
-                return Err(ClientError::NotAllowed(
-                    "you sent an introduction; you can send more after they accept",
-                ))
-            }
-            _ => {}
+        if current.relationship == Relationship::IncomingRequest {
+            return Err(ClientError::NotAllowed(
+                "accept this message request before replying (`accept <name>`)",
+            ));
         }
-        let id = new_uuid();
+        let id = message_id(id)?;
         let now = now_ms();
         let recipient = current.member()?;
         let sender_contact_card = if current.relationship == Relationship::OutgoingRequest {
@@ -64,7 +61,9 @@ impl Client {
         } else {
             Vec::new()
         };
-        self.execute_proto(
+        let introduced = current.relationship == Relationship::OutgoingRequest
+            && self.introduction_sent(&current)?;
+        let sent = self.execute_proto(
             id.clone(),
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),
@@ -83,8 +82,17 @@ impl Client {
                 local_only: false,
                 sender_contact_card,
             }),
-        )?;
-        Ok(id)
+        );
+        match sent {
+            // Asked of the core, not refused up front, so that sending the
+            // introduction again under its own id still answers with it.
+            Err(ClientError::Core(CoreError::InvalidSignature)) if introduced => {
+                Err(ClientError::NotAllowed(
+                    "you sent an introduction; you can send more after they accept",
+                ))
+            }
+            other => other.map(|()| id),
+        }
     }
 
     fn introduction_sent(&self, contact: &Contact) -> Result<bool, ClientError> {
@@ -165,6 +173,23 @@ impl Client {
     pub fn deposit_confirmed(&mut self, item_id: &str) {
         self.mark_stored(item_id, item_id.to_owned());
     }
+}
+
+/// The id a host chose for what it sends, or a fresh one.
+pub(super) fn message_id(chosen: Option<&str>) -> Result<String, ClientError> {
+    match chosen {
+        None => Ok(new_uuid()),
+        Some(id) if is_uuid(id) => Ok(id.to_owned()),
+        Some(id) => Err(ClientError::InvalidMessageId(id.to_owned())),
+    }
+}
+
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
 }
 
 /// `text` trimmed, refused when over half of `max_bytes`, which leaves the

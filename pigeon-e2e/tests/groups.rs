@@ -331,7 +331,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
 
     alice
         .client()
-        .edit_group_text(&group, &id, "meet at the pier")
+        .edit_group_text(&group, &id, "meet at the pier", None)
         .expect("edit");
     alice.kick();
     bob.expect("Alice's edit", |b| {
@@ -344,7 +344,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     // text. The event names Carol, MLS's authenticated sender, so it fails.
     carol
         .client()
-        .edit_group_text(&group, &id, &alice_id)
+        .edit_group_text(&group, &id, &alice_id, None)
         .expect("forged edit");
     carol.kick();
     bob.expect("Carol's forged edit", |b| {

@@ -6,7 +6,7 @@
 
 use pigeon_client::event;
 
-use super::{ContactRef, LinkPreview};
+use super::{Attachment, ContactRef, LinkPreview};
 
 /// An event for the host. Delivery is at least once: record it durably,
 /// keyed by `id`, then call `ack(id)`.
@@ -24,6 +24,7 @@ pub enum EventBody {
         text: String,
         request: bool,
         link_preview: Option<LinkPreview>,
+        attachments: Vec<Attachment>,
     },
     Sent {
         message_id: String,
@@ -70,6 +71,7 @@ pub enum EventBody {
         message_id: String,
         text: String,
         link_preview: Option<LinkPreview>,
+        attachments: Vec<Attachment>,
     },
     GroupMessageEdited {
         group_id: String,
@@ -160,13 +162,14 @@ impl From<event::EventBody> for EventBody {
                 text,
                 request,
                 link_preview,
-                ..
+                attachments,
             } => Self::Message {
                 from: from.into(),
                 message_id,
                 text,
                 request,
                 link_preview: link_preview.map(Into::into),
+                attachments: attachments.into_iter().map(Into::into).collect(),
             },
             B::Sent { message_id } => Self::Sent { message_id },
             B::Delivered { to, message_id } => Self::Delivered {
@@ -267,13 +270,14 @@ impl From<event::EventBody> for EventBody {
                 message_id,
                 text,
                 link_preview,
-                ..
+                attachments,
             } => Self::GroupMessage {
                 group_id,
                 from,
                 message_id,
                 text,
                 link_preview: link_preview.map(Into::into),
+                attachments: attachments.into_iter().map(Into::into).collect(),
             },
             B::GroupActivity {
                 group_id,
