@@ -31,20 +31,30 @@ All versions use semantic versioning. The release-version workflow
 the code, packaging, or deployment files of one of these components without
 bumping its version:
 
-- the iOS app
+- the iOS app, including its extensions, `Pigeon/Shared`, `Pigeon/PigeonFFI`,
+  and the parts of `pigeon-ffi` it links (all but `pigeon-ffi/src/sdk`)
 - the website
 - `pigeon-core`, including its wire schemas in `pigeon-core/proto/`
 - `pigeon-mesh`
 - `pigeon-relay`
+- `pigeon-client`
+- `pigeon-cli`
+- `PigeonClientSDK` and `pigeonwire`, including the `pigeon-client` and
+  `pigeon-ffi` code they wrap
 
-The workflow does not check `pigeon-cli`, `pigeon-client`, `PigeonClientSDK`,
-or the Python package. Bump those by hand under the policy below. A change to
-documentation only needs no bump.
+It checks that the version changed, not by how much; the policy below says
+which part to bump. A change to documentation only needs no bump.
 
 Every merge to `main` publishes the `latest` website and relay container
 images. The relay image is pushed only after the end-to-end suite passes. When
 a merge changes the website's or the relay's declared version, it also
 publishes the immutable `vX.Y.Z` image tag. Git tags do not trigger releases.
+
+A published image tag is never replaced. If two pull requests bump to the same
+version, the second one's image job can find the tag already published from the
+first. It then fails without pushing any image. Bump the version again in a new
+pull request. The job compares the same files as the version check, so a merge
+that changes only `Cargo.lock` still updates `latest` alone.
 
 Release workflows upload no source archives of their own. GitHub may show its
 automatic source-code zip and tar links for a Git tag, but Pigeon does not
@@ -122,7 +132,8 @@ optimizes for size, so the zip holds the size-tuned libraries.
 
 Before it finishes, the script builds a copy of that package against the local
 zip. The workflow uploads `target/sdk-dist/` as a workflow artifact. With
-`attach` set, it also uploads the zip and the checksum to the release
+`attach` set, a separate job, the only one with write access to the repository,
+uploads the zip and the checksum from that artifact to the release
 `sdk-v<version>`, which must already exist. The workflow never creates a tag or
 a release, and it never replaces an asset that is already there.
 

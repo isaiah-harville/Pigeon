@@ -6,42 +6,46 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # The Swift linters run from pinned Linux images so they do not wait for a
+  # macOS runner.
   lint:
     name: SwiftLint
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install SwiftLint
-        run: brew install swiftlint
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Run SwiftLint
-        run: swiftlint lint --strict --reporter github-actions-logging
+        run: |
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" \
+            ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
+            swiftlint lint --strict --reporter github-actions-logging
 
       - name: Refuse classical CryptoKit key types
         run: sh scripts/check-swift-classical-crypto.sh
 
   format:
     name: SwiftFormat
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install SwiftFormat
-        run: brew install swift-format
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check formatting
         run: |
-          git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
-          if [ $? -ne 0 ]; then
+          git ls-files -z '*.swift' |
+            docker run --rm -i -v "$PWD:$PWD" -w "$PWD" \
+              swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64 \
+              xargs -0 swift-format lint --parallel --strict || {
             echo "Run swift-format on the reported tracked Swift files locally to fix."
             exit 1
-          fi
+          }
 
   # Restore the gitignored PigeonFFI XCFramework + generated bindings when a
   # cache entry exists. Any cache miss rebuilds the artifacts so pull requests
@@ -50,27 +54,31 @@ jobs:
     name: Build PigeonFFI XCFramework
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Cache the produced XCFramework + bindings. The key changes only when an
-      # input that affects the output changes (sources, the wire schema, or the
-      # locked dependency set). Bump the v1 salt to force a rebuild manually.
+      - name: Test the cache key
+        run: bash .github/scripts/test-xcframework-cache-key.sh
+
+      - name: Hash the build inputs
+        id: inputs
+        run: echo "hash=$(bash .github/scripts/xcframework-cache-key.sh)" >> "$GITHUB_OUTPUT"
+
+      # Bump the v1 salt to force a rebuild manually.
       - name: Cache PigeonFFI build output
         id: xcframework-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
             Pigeon/PigeonFFI/Sources/PigeonFFI/Generated
-          key: pigeon-ffi-xcframework-v1-${{ runner.os }}-${{ hashFiles('pigeon-core/**', 'pigeon-ffi/**', 'pigeon-mesh/**', 'proto/**', 'Cargo.lock') }}
-          restore-keys: |
-            pigeon-ffi-xcframework-v1-${{ runner.os }}-
+          key: pigeon-ffi-xcframework-v1-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the pinned toolchain
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
+        run: rustup toolchain install
       - name: Cache cargo build (target + registry)
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install protobuf tooling
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: brew install protobuf swift-protobuf
@@ -80,7 +88,7 @@ jobs:
         run: bash pigeon-ffi/build-xcframework.sh
 
       - name: Upload PigeonFFI build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pigeon-ffi-xcframework
           if-no-files-found: error
@@ -94,10 +102,10 @@ jobs:
     runs-on: macos-26
     needs: xcframework
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download PigeonFFI build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pigeon-ffi-xcframework
           path: Pigeon/PigeonFFI
@@ -112,10 +120,10 @@ jobs:
     env:
       PIGEON_SKIP_FFI_BUILD: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download PigeonFFI build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pigeon-ffi-xcframework
           path: Pigeon/PigeonFFI
