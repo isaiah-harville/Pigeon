@@ -21,7 +21,13 @@ extension SessionManager {
     coreClient != nil
   }
 
-  func transmitDirectCore(_ message: ChatMessage, to contact: Contact) -> Bool {
+  static func sendCommandID(_ id: UUID) -> String {
+    "send-direct:\(id.uuidString.lowercased())"
+  }
+
+  func transmitDirectCore(
+    _ message: ChatMessage, to contact: Contact, commandID: String
+  ) -> Bool {
     let body: PigeonDirectApplication.Body
     switch message.event {
     case .screenshot: body = .screenshotNotice
@@ -38,7 +44,8 @@ extension SessionManager {
           attachments: attachments))
     }
     do {
-      try sendDirectCoreApplication(body, id: message.id, to: contact)
+      try sendDirectCoreApplication(
+        body, id: message.id, commandID: commandID, to: contact)
       return true
     } catch {
       return false
@@ -166,6 +173,17 @@ extension SessionManager {
     id: UUID,
     to contact: Contact
   ) throws -> PigeonCoreOutput {
+    try sendDirectCoreApplication(
+      body, id: id, commandID: Self.sendCommandID(id), to: contact)
+  }
+
+  @discardableResult
+  private func sendDirectCoreApplication(
+    _ body: PigeonDirectApplication.Body,
+    id: UUID,
+    commandID: String,
+    to contact: Contact
+  ) throws -> PigeonCoreOutput {
     guard let current = contacts.first(where: { $0.id == contact.id }) else {
       throw PlatformError.Unavailable
     }
@@ -178,7 +196,7 @@ extension SessionManager {
     }
     return try executeCore(
       PigeonCoreCommand(
-        id: "send-direct:\(id.uuidString.lowercased())",
+        id: commandID,
         body: .sendDirectApplication(
           PigeonSendDirectApplication(
             recipientMemberID: current.id,
@@ -281,9 +299,7 @@ extension SessionManager {
     let snapshot = try coreClient.stateSnapshot()
     applyCoreSnapshot(snapshot)
     fanOutPairwiseMesh(snapshot: snapshot)
-    if relay != nil {
-      pairwiseRelay.reconfigure(snapshot: snapshot)
-    }
+    reconfigurePairwiseRelay(snapshot: snapshot)
   }
 
   func directHistoryID(applicationID: String, senderIdentity: Data) -> UUID {

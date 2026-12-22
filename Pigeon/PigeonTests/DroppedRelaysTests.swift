@@ -35,6 +35,31 @@ final class DroppedRelaysTests: XCTestCase {
     XCTAssertTrue(dropped.drained(old, now: expired))
   }
 
+  func testADrainedRelayStillHoldsAttachmentsUntilTheyExpire() throws {
+    var dropped = DroppedRelays()
+    dropped.change(from: [old], to: [new], now: start)
+    dropped.announced([])
+    XCTAssertTrue(dropped.drained(old, now: start + 10))
+    dropped = try JSONDecoder().decode(DroppedRelays.self, from: JSONEncoder().encode(dropped))
+
+    XCTAssertEqual(dropped.reading(now: start + 10), [])
+    XCTAssertEqual(dropped.holdingAttachments(now: start + 10), [old])
+    let expired = start + 2 * DroppedRelays.lifetime
+    XCTAssertEqual(dropped.holdingAttachments(now: expired), [])
+    dropped.change(from: [new], to: [new], now: expired)
+    XCTAssertEqual(dropped, DroppedRelays(), "an expired relay is forgotten")
+  }
+
+  func testRelaysStoredByAnEarlierBuildStillLoad() throws {
+    let stored = Data(
+      """
+      {"relays":[{"url":"wss://old.relay.example/ws","droppedAt":0,"announced":true,\
+      "awaiting":[]}]}
+      """.utf8)
+    XCTAssertEqual(
+      try JSONDecoder().decode(DroppedRelays.self, from: stored).relays.map(\.url), [old])
+  }
+
   func testAddingADroppedRelayBackStopsTreatingItAsDropped() {
     var dropped = DroppedRelays()
     dropped.change(from: [old], to: [new], now: start)

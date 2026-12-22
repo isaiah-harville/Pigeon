@@ -34,6 +34,8 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   var text: String
   var date = Date()
   var sentAt: Date?
+  /// When the user last pressed Resend.
+  var resentAt: Date?
   var delivery: DeliveryStatus?
   var system: Bool = false
   /// Authenticated cooperative event reported by the peer's client. This is not
@@ -51,6 +53,8 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   /// When the other side last reported it displayed this message.
   var readAt: Date?
   var attachments: [MessageAttachment] = []
+
+  var lastSentAt: Date { resentAt ?? date }
 
   var pending: Bool {
     guard let delivery else { return false }
@@ -81,7 +85,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     case id, mine, text, date, sentAt, delivery, pending, system, transport
     case personalReaction, otherReactions, replySnippet, event, transientOutbox
     case relayRecommendationURLs, linkPreview, edits, deletedForEveryone, readAt
-    case attachments
+    case attachments, resentAt
   }
 
   init(from decoder: Decoder) throws {
@@ -105,6 +109,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     edits = try? container.decode(MessageEditHistory.self, forKey: .edits)
     deletedForEveryone = (try? container.decode(Bool.self, forKey: .deletedForEveryone)) ?? false
     readAt = try? container.decode(Date.self, forKey: .readAt)
+    resentAt = try? container.decode(Date.self, forKey: .resentAt)
     attachments =
       try container.decodeIfPresent([MessageAttachment].self, forKey: .attachments) ?? []
   }
@@ -131,6 +136,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     try container.encodeIfPresent(edits, forKey: .edits)
     if deletedForEveryone { try container.encode(true, forKey: .deletedForEveryone) }
     try container.encodeIfPresent(readAt, forKey: .readAt)
+    try container.encodeIfPresent(resentAt, forKey: .resentAt)
     if !attachments.isEmpty {
       try container.encode(attachments, forKey: .attachments)
     }

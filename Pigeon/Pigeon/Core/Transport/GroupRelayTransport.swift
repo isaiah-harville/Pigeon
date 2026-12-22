@@ -41,6 +41,9 @@ final class GroupRelayTransport {
     welcomeFetcher = GroupWelcomeFetcher(session: session)
   }
 
+  /// The groups this transport holds a relay connection for.
+  var openGroups: Set<Data> { Set(connections.keys) }
+
   func disconnect() {
     for connection in connections.values {
       stop(connection)

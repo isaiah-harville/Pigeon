@@ -33,14 +33,14 @@ protocol KeyStore {
   func delete() throws
 }
 
-protocol KeychainClient {
+nonisolated protocol KeychainClient {
   func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?)
   func add(_ attributes: [String: Any]) -> OSStatus
   func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus
   func delete(_ query: [String: Any]) -> OSStatus
 }
 
-private struct SystemKeychainClient: KeychainClient {
+nonisolated struct SystemKeychainClient: KeychainClient {
   func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?) {
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)

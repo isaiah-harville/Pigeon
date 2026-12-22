@@ -28,6 +28,7 @@ nonisolated struct MailboxSpool: Sendable {
   enum SpoolError: Error, Equatable {
     case full
     case writeFailed
+    case sealed
   }
 
   /// Bounds so a flood of deposits cannot exhaust the device. Past either
@@ -37,6 +38,7 @@ nonisolated struct MailboxSpool: Sendable {
   static let maximumEntryBytes = 512 * 1024
 
   private static let fileExtension = "envelope"
+  private static let sealMarkerName = "sealed"
 
   let directory: URL
 
@@ -55,7 +57,17 @@ nonisolated struct MailboxSpool: Sendable {
   /// directory entry are on stable storage, so acking the relay afterwards
   /// can never lose the message. Writing the same envelope twice keeps one
   /// file (the name is derived from the bytes).
+  ///
+  /// The app can seal the spool from its own process at any point. Checking
+  /// after the write means that either this call throws, and the relay keeps
+  /// its copy, or the entry was in place for the drain that follows `seal`.
   func store(_ data: Data, receivedAt date: Date = Date()) throws {
+    guard !isSealed else { throw SpoolError.sealed }
+    try write(data, receivedAt: date)
+    guard !isSealed else { throw SpoolError.sealed }
+  }
+
+  private func write(_ data: Data, receivedAt date: Date) throws {
     guard !data.isEmpty, data.count <= Self.maximumEntryBytes else { throw SpoolError.writeFailed }
     try prepareDirectory()
     let digest = Data(SHA256.hash(data: data)).hexEncoded
@@ -71,8 +83,8 @@ nonisolated struct MailboxSpool: Sendable {
     guard existing.count < Self.maximumEntries, bytes + data.count <= Self.maximumBytes else {
       throw SpoolError.full
     }
-    let stamp = String(format: "%015llu", UInt64(max(0, date.timeIntervalSince1970 * 1_000)))
-    let target = directory.appendingPathComponent("\(stamp)-\(digest).\(Self.fileExtension)")
+    let name = String(format: "%015llu", stamp(at: date, after: existing))
+    let target = directory.appendingPathComponent("\(name)-\(digest).\(Self.fileExtension)")
     let temporary = directory.appendingPathComponent(".\(UUID().uuidString).tmp")
     guard
       FileManager.default.createFile(
@@ -93,6 +105,40 @@ nonisolated struct MailboxSpool: Sendable {
       throw SpoolError.writeFailed
     }
     try synchronizeDirectory()
+  }
+
+  /// Entries apply in name order, so each stamp is later than every stored one,
+  /// also within one millisecond and after the clock steps back.
+  private func stamp(at date: Date, after existing: [URL]) -> UInt64 {
+    let now = UInt64(max(0, date.timeIntervalSince1970 * 1_000))
+    let stored = existing.compactMap { url in
+      url.lastPathComponent.split(separator: "-").first.flatMap { UInt64($0) }
+    }
+    return max(now, stored.max().map { $0 + 1 } ?? 0)
+  }
+
+  private var sealMarker: URL { directory.appendingPathComponent(Self.sealMarkerName) }
+
+  private var isSealed: Bool { FileManager.default.fileExists(atPath: sealMarker.path) }
+
+  /// Stops `store` in every process until `reopen`.
+  func seal() throws {
+    try prepareDirectory()
+    guard
+      FileManager.default.createFile(
+        atPath: sealMarker.path, contents: nil,
+        attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    else { throw SpoolError.writeFailed }
+    try synchronizeDirectory()
+  }
+
+  func reopen() throws {
+    guard isSealed else { return }
+    try FileManager.default.removeItem(at: sealMarker)
+  }
+
+  var isEmpty: Bool {
+    get throws { try entryURLs().isEmpty }
   }
 
   /// Every spooled envelope, oldest first. Unreadable files are skipped and

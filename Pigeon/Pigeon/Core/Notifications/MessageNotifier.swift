@@ -10,6 +10,8 @@ final class MessageNotifier: NSObject {
   /// alert would only duplicate it.
   var handlesIncomingItself: () -> Bool = { false }
 
+  var onRelayPush: () -> Void = {}
+
   func start() {
     center.delegate = self
     center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -26,6 +28,12 @@ final class MessageNotifier: NSObject {
     center.add(request)
   }
 
+  func received(isRelayPush: Bool) -> UNNotificationPresentationOptions {
+    if isRelayPush { onRelayPush() }
+    return Self.presentation(
+      isRelayPush: isRelayPush, appHandlesIncoming: handlesIncomingItself())
+  }
+
   static func presentation(isRelayPush: Bool, appHandlesIncoming: Bool)
     -> UNNotificationPresentationOptions
   {
@@ -38,8 +46,6 @@ extension MessageNotifier: UNUserNotificationCenterDelegate {
     _: UNUserNotificationCenter, willPresent notification: UNNotification
   ) async -> UNNotificationPresentationOptions {
     let isRelayPush = notification.request.trigger is UNPushNotificationTrigger
-    return await MainActor.run {
-      Self.presentation(isRelayPush: isRelayPush, appHandlesIncoming: handlesIncomingItself())
-    }
+    return await MainActor.run { received(isRelayPush: isRelayPush) }
   }
 }

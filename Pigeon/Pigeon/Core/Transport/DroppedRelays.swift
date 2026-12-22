@@ -20,6 +20,9 @@ struct DroppedRelays: Codable, Equatable {
     var announced: Bool
     /// Ids of the card updates whose delivery receipts are still owed.
     var awaiting: Set<String>
+    /// When this device stopped reading its mailbox here. The relay is kept
+    /// after that only because attachments sent earlier are still on it.
+    var drainedAt: Date?
   }
 
   private(set) var relays: [Relay] = []
@@ -32,7 +35,9 @@ struct DroppedRelays: Codable, Equatable {
   /// Records the relays `current` leaves out of `previous`, and forgets any
   /// that `current` reads again.
   mutating func change(from previous: [URL], to current: [URL], now: Date) {
-    relays.removeAll { current.contains($0.url) }
+    relays.removeAll { relay in
+      current.contains(relay.url) || now >= relay.droppedAt + 2 * Self.lifetime
+    }
     for url in previous where !current.contains(url) && !relays.contains(where: { $0.url == url }) {
       relays.append(Relay(url: url, droppedAt: now, announced: false, awaiting: []))
     }
@@ -64,17 +69,26 @@ struct DroppedRelays: Codable, Equatable {
 
   /// The dropped relays still worth reading.
   func reading(now: Date) -> [URL] {
-    relays.filter { now < $0.droppedAt + Self.lifetime }.map(\.url)
+    relays.filter { $0.drainedAt == nil && now < $0.droppedAt + Self.lifetime }.map(\.url)
+  }
+
+  /// The dropped relays that may still have attachments. A contact can store
+  /// one until the relay stops being read, and the relay keeps it as long as
+  /// an envelope.
+  func holdingAttachments(now: Date) -> [URL] {
+    relays.filter { now < $0.droppedAt + 2 * Self.lifetime }.map(\.url)
   }
 
   /// `url` had nothing left for this mailbox. Returns whether to stop reading
-  /// it, forgetting it if so: every contact has the card that leaves it out,
+  /// it, which it records if so: every contact has the card that leaves it out,
   /// or it is past its lifetime, or it is not a dropped relay.
   mutating func drained(_ url: URL, now: Date) -> Bool {
-    guard let relay = relays.first(where: { $0.url == url }) else { return true }
+    guard let index = relays.firstIndex(where: { $0.url == url }) else { return true }
+    let relay = relays[index]
+    guard relay.drainedAt == nil else { return true }
     let done =
       now >= relay.droppedAt + Self.lifetime || (relay.announced && relay.awaiting.isEmpty)
-    if done { relays.removeAll { $0.url == url } }
+    if done { relays[index].drainedAt = now }
     return done
   }
 }

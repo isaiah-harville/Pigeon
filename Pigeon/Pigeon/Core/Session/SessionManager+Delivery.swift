@@ -29,6 +29,7 @@ extension SessionManager {
   /// skip limit.
   func flushOnConnectivity() {
     guard isUnlocked, !isIdentityMoveFrozen else { return }
+    drainMailboxSpool()
     expireStaleDeliveries(now: Date())
     for contact in contacts where canUseCorePairwise(with: contact) {
       sendPending(to: contact)
@@ -58,10 +59,51 @@ extension SessionManager {
         .map(\.id)
       meshedPairwiseOutboundIDs.subtract(contactItemIDs)
       fanOutPairwiseMesh(snapshot: snapshot)
-      if relay != nil {
-        pairwiseRelay.reconfigure(snapshot: snapshot)
-      }
+      reconfigurePairwiseRelay(snapshot: snapshot)
     }
+  }
+
+  /// Sends `message` again under its own id, so a contact who already has it
+  /// keeps one copy. A copy the core still holds is only pushed out again.
+  func resend(_ message: ChatMessage, to contact: Contact) {
+    guard !isIdentityMoveFrozen, isPersistenceHealthy,
+      let contact = contacts.first(where: { $0.id == contact.id }),
+      let current = conversationStore.message(id: message.id, for: contact.id),
+      current.mine, let delivery = current.delivery, delivery != .delivered,
+      !current.deletedForEveryone, (try? current.attachments.pointers()) != nil,
+      let snapshot = try? coreClient?.stateSnapshot()
+    else { return }
+    note(.manualRetry)
+    conversationStore.markResending(messageID: current.id, contactID: contact.id, now: Date())
+    armDeliveryDeadline(messageID: current.id, contactID: contact.id)
+    if snapshot.pendingOutbound.contains(where: { $0.id == current.id.uuidString }) {
+      sendPending(to: contact)
+    } else if snapshot.pairwiseContacts.first(where: { $0.memberID == contact.id })?
+      .established == true
+    {
+      sendAgain(current, to: contact)
+    } else {
+      // With no chat yet the core may be holding the message for it. The first
+      // command's id makes this a no-op then, and a first send otherwise.
+      transmit(current, to: contact)
+    }
+    persist()
+  }
+
+  private func sendAgain(_ message: ChatMessage, to contact: Contact) {
+    do {
+      // The core allows one introduction until the request is answered; setting
+      // the same relationship again allows it once more.
+      if contact.requestState == .outgoing {
+        try setCorePairwiseRelationship(.outgoingRequest, for: contact.id)
+      }
+    } catch {
+      return
+    }
+    let attempt = UUID().uuidString.lowercased()
+    transmit(
+      message, to: contact,
+      commandID: "resend-direct:\(message.id.uuidString.lowercased()):\(attempt)")
   }
 
   func setDelivery(_ status: DeliveryStatus, messageID: UUID, contactID: Data) {
@@ -92,7 +134,8 @@ extension SessionManager {
     let window = Self.deliveryConfidenceWindow
     for contact in contacts {
       for message in conversationStore.pending(for: contact.id) where message.delivery == .sending {
-        if message.delivery?.timedOut(age: now.timeIntervalSince(message.date), window: window)
+        if message.delivery?.timedOut(
+          age: now.timeIntervalSince(message.lastSentAt), window: window)
           == true
         {
           setDelivery(.failed, messageID: message.id, contactID: contact.id)

@@ -36,4 +36,17 @@ final class PushWakeupDefaultTests: XCTestCase {
     XCTAssertFalse(RelaySettings.isPushEnabled(in: defaults))
     XCTAssertEqual(enabled, 0)
   }
+
+  func testLaunchingLeavesTheRegisteredTokenAloneUntilAPNsAnswers() {
+    let manager = RemoteNotificationManager()
+    var reported: [String?] = []
+
+    manager.onToken = { reported.append($0) }
+    XCTAssertEqual(reported, [], "nil would unregister a valid token at every relay")
+
+    manager.didRegister(tokenData: Data([0xAA, 0x11]))
+    XCTAssertEqual(reported, ["aa11"])
+    manager.disable()
+    XCTAssertEqual(reported, ["aa11", nil], "turning pushes off unregisters the token")
+  }
 }

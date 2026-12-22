@@ -26,6 +26,17 @@
 - Mail that arrives while a long backlog is being delivered reaches the same connection, in order. Before, the relay skipped it once 256 envelopes were waiting, and it arrived only after a reconnect. Relay 0.9.1.
 - A new connection always gets a mailbox's live mail. When two older connections were still open, often dead ones, the relay said `authenticated` and delivered nothing new. The newest now replaces the oldest, and the relay closes mailbox readers that send nothing for 90 seconds. Relay 0.9.1.
 - A message that arrives within 30 seconds of the last push wakes a locked phone when the 30 seconds end, if it is still waiting on the relay. Before, that push was dropped. A mailbox still gets at most one push every 30 seconds. Relay 0.9.1.
+- Turning Connectivity off closes every relay connection. Group and 1:1 connections used to stay open or reopen after the next message, and attachments kept transferring. App 2.4.2.
+- A message that the notification extension collects during a move to a new phone is no longer erased with the old phone. The old phone reads collected messages before it exports, and the relay keeps anything later for the new phone.
+- A message that the notification extension takes off the relay while Pigeon is open shows at once. It used to wait until you left the app and came back.
+- The app fetches an attachment only from your own relays or the group's relays. It used to connect to any server the sender named, which let a contact learn your IP address. An attachment that names another server shows as no longer available.
+- **Resend** sends the message again. It used to do nothing once the message had left the queue. The message keeps its id, so a contact who already has it sees one copy.
+- Messages the notification extension collects are applied in the order they arrived, even when several arrive in the same millisecond or the clock steps back.
+- Unlocking after a crash applies each waiting event once. It used to repeat entries in a message's edit history and send a second delivery receipt.
+- An unlock that fails part way stays on the unlock screen and says so.
+- Opening the app no longer asks relays to forget a push token that is still valid.
+- If you set a passcode after installing Pigeon, the next unlock puts the storage key behind Face ID or the passcode.
+- Someone typing no longer raises a "New message" notification while Pigeon is locked.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)

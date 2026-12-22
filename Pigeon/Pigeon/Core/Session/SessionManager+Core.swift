@@ -166,6 +166,8 @@ extension SessionManager {
 
   func applyCoreSnapshot(_ snapshot: PigeonCoreSnapshot) {
     guard snapshot.checkpointGeneration >= coreSnapshotGeneration else { return }
+    rememberFormerRelays(
+      changedBy: snapshot.groups.map { ($0.groupID, $0.relayURL) })
     groups = snapshot.groups
     groupInvites = snapshot.groupInvites
     groupInviteJoins = snapshot.groupInviteJoins
@@ -211,12 +213,8 @@ extension SessionManager {
     }
     applyCoreSnapshot(snapshot)
     let refreshed = try absorbCoreEvents(snapshot.pendingEvents) ?? snapshot
-    groupRelay.reconfigure(snapshot: refreshed)
-    reconfigureGroupInviteRelay(snapshot: refreshed)
+    reconfigureRelays(snapshot: refreshed)
     fanOutPairwiseMesh(snapshot: refreshed)
-    if relay != nil {
-      pairwiseRelay.reconfigure(snapshot: refreshed)
-    }
     return output
   }
 

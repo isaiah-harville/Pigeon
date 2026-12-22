@@ -87,8 +87,9 @@ extension SessionManager {
     return transport
   }
 
+  /// Call through `reconfigureRelays`, which decides whether relays may connect.
   func reconfigureGroupInviteRelay(snapshot: PigeonCoreSnapshot) {
-    guard ConnectivitySettings.isEnabled, isAppActive, isUnlocked, isPersistenceHealthy else {
+    guard isAppActive else {
       groupInviteRelay.disconnect()
       return
     }

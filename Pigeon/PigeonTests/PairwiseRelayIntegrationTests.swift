@@ -120,12 +120,13 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
     let aliceOnBob = try addInPerson(alice, to: bob)
     try settle(alice, aliceTransport, bob, bobTransport)
     let spool = MailboxSpool(directory: spoolDirectory)
+    bob.mailboxSpool = spool
 
     alice.send("While you were locked", to: bobOnAlice)
     let frames = try relayFrames(from: alice, to: bob)
     for frame in frames { try spool.store(frame) }
 
-    XCTAssertEqual(bob.drainMailboxSpool(spool), frames.count)
+    XCTAssertEqual(bob.drainMailboxSpool(), frames.count)
     XCTAssertTrue(try spool.entries().isEmpty)
     XCTAssertEqual(
       bob.messages(with: aliceOnBob).filter { !$0.system }.map(\.text),
@@ -135,11 +136,11 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       XCTAssertEqual(bobTransport.deliver(frame), .consumed)
       try spool.store(frame)
     }
-    XCTAssertEqual(bob.drainMailboxSpool(spool), frames.count)
+    XCTAssertEqual(bob.drainMailboxSpool(), frames.count)
     XCTAssertEqual(bob.messages(with: aliceOnBob).filter { !$0.system }.count, 1)
   }
 
-  private func relayFrames(from sender: SessionManager, to recipient: SessionManager) throws
+  func relayFrames(from sender: SessionManager, to recipient: SessionManager) throws
     -> [Data]
   {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()
@@ -154,13 +155,13 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
       }
   }
 
-  private func addInPerson(_ peer: SessionManager, to manager: SessionManager) throws -> Contact {
+  func addInPerson(_ peer: SessionManager, to manager: SessionManager) throws -> Contact {
     let card = try XCTUnwrap(peer.myCard)
     XCTAssertTrue(manager.addContact(card, admission: .verifiedInPerson))
     return try XCTUnwrap(manager.contacts.first { $0.id == peer.memberID })
   }
 
-  private func launch(key: SymmetricKey, file: String, bus: TestBus) throws
+  func launch(key: SymmetricKey, file: String, bus: TestBus) throws
     -> (SessionManager, BusTransport)
   {
     let seed = randomSeed()
@@ -175,7 +176,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
 
   /// Relays pending envelopes both ways until neither side has any left: the
   /// KeyPackage, the Welcome, then the messages queued behind them.
-  private func settle(
+  func settle(
     _ first: SessionManager, _ firstTransport: BusTransport,
     _ second: SessionManager, _ secondTransport: BusTransport
   ) throws {
@@ -189,7 +190,7 @@ final class PairwiseRelayIntegrationTests: XCTestCase {
   }
 
   @discardableResult
-  private func deliverPending(
+  func deliverPending(
     from sender: SessionManager, to recipient: SessionManager, over transport: BusTransport
   ) throws -> Int {
     let snapshot = try XCTUnwrap(sender.coreClient).stateSnapshot()

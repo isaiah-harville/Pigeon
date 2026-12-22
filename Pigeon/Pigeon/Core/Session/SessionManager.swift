@@ -34,6 +34,13 @@ final class SessionManager {
   func markUnlockedAfterRestore() {
     isUnlocked = true
   }
+
+  /// Returns to the unlock screen, so a restore that fails part way is shown
+  /// there and can be tried again.
+  private func lockAfterFailedRestore() {
+    isUnlocked = false
+    disconnectRelays()
+  }
   /// False after any persistence failure. Processing stays frozen for the rest
   /// of the run so the live ratchet can never advance farther than sealed state.
   var isPersistenceHealthy = true
@@ -50,7 +57,7 @@ final class SessionManager {
   }
   @ObservationIgnored var makeCoreIdentityProvider: (IdentityManager) -> CoreIdentityProvider =
     { identity in CoreIdentityProvider(rootIdentity: identity) }
-  private var coreCheckpointStore: CoreCheckpointStore?
+  private(set) var coreCheckpointStore: CoreCheckpointStore?
   @ObservationIgnored private(set) lazy var groupRelay = makeGroupRelay()
   @ObservationIgnored private(set) lazy var pairwiseRelay = makePairwiseRelay()
   @ObservationIgnored private(set) lazy var groupInviteRelay = makeGroupInviteRelay()
@@ -69,6 +76,7 @@ final class SessionManager {
   var coreSnapshotGeneration: UInt64 = 0
   var meshedPairwiseOutboundIDs: Set<String> = []
   @ObservationIgnored var mediaStore: MediaStore?
+  @ObservationIgnored var mailboxSpool: MailboxSpool? = .shared
   let attachmentTransfers = AttachmentTransfers()
   @ObservationIgnored var groupAcknowledgementFlushes: [Data: Task<Void, Never>] = [:]
   var typingIndicators: [ConversationID: TypingIndicators] = [:]
@@ -120,6 +128,7 @@ final class SessionManager {
       relay.onCompatibilityChange = { [weak self] incompatible in
         self?.advertiseRelays(excluding: incompatible)
       }
+      relay.acceptsSignals = { [weak self] in self?.isUnlocked ?? false }
       relay.onDrained = { [weak self] url in self?.relayDrained(url) ?? false }
       relay.reconfigure(
         RelaySettings.urls(), draining: RelaySettings.droppedRelays.reading(now: Date()))
@@ -144,11 +153,7 @@ final class SessionManager {
 
   func attachStore(_ store: EncryptedStore) throws {
     let resumeMove = try makeSourceMoveJournal().requiresSourceFreeze(identity: identity)
-    if resumeMove {
-      isIdentityMoveFrozen = true
-      mesh.setConnectivityEnabled(false)
-      groupInviteRelay.disconnect()
-    }
+    if resumeMove { freezeForIdentityMove() }
     mediaStore = store.mediaStore()
     let loaded = try loadCore(store)
     let coreClient = loaded.client
@@ -158,6 +163,16 @@ final class SessionManager {
     applyCoreSnapshot(coreSnapshot)
     failInterruptedUploads()
     if resumeMove { return }
+    do {
+      try resumeSession(coreClient)
+    } catch {
+      lockAfterFailedRestore()
+      throw error
+    }
+  }
+
+  /// The first command here absorbs the events an earlier run left behind.
+  private func resumeSession(_ coreClient: PigeonCoreClient) throws {
     try refreshGroupInvites()
     try registerPairwiseContacts()
     guard persist() else { throw SessionPersistenceError.unreadableStore }
@@ -166,22 +181,16 @@ final class SessionManager {
     guard purgeExpiredIncomingRequests(now: Date()) else {
       throw SessionPersistenceError.unreadableStore
     }
-    try absorbCoreEvents(coreSnapshot.pendingEvents)
-    let refreshedCoreSnapshot = try coreClient.stateSnapshot()
-    groupRelay.reconfigure(snapshot: refreshedCoreSnapshot)
-    reconfigureGroupInviteRelay(snapshot: refreshedCoreSnapshot)
-    fanOutPairwiseMesh(snapshot: refreshedCoreSnapshot)
-    if relay != nil {
-      pairwiseRelay.reconfigure(snapshot: refreshedCoreSnapshot)
-    }
+    let snapshot = try coreClient.stateSnapshot()
+    reconfigureRelays(snapshot: snapshot)
+    fanOutPairwiseMesh(snapshot: snapshot)
     refreshRelay()
     flushGroupAcknowledgements()
     // Envelopes buffered while locked were never acked, so the relay still
     // holds them; pull them again now that they can be acked.
     if drainLockedInbox() { relay?.resubscribeOwnRelays() }
     preloadGroupSigningKeys()
-    publishSpoolConfiguration()
-    drainMailboxSpool()
+    resumeSpool()
     announceRelayMove()
     expireStaleDeliveries(now: Date())
     reconcileDeliveryStatuses(now: Date())
@@ -223,8 +232,12 @@ final class SessionManager {
 
 extension SessionManager {
   func transmit(_ message: ChatMessage, to contact: Contact) {
+    transmit(message, to: contact, commandID: Self.sendCommandID(message.id))
+  }
+
+  func transmit(_ message: ChatMessage, to contact: Contact, commandID: String) {
     guard canUseCorePairwise(with: contact),
-      transmitDirectCore(message, to: contact)
+      transmitDirectCore(message, to: contact, commandID: commandID)
     else { return }
     let channel = outboundChannel(for: contact)
     if message.transport != channel {
@@ -266,48 +279,6 @@ extension SessionManager {
     self.coreClient = coreClient
     return (loaded, coreClient)
   }
-
-  func prepareIdentityMoveArchive(transferID: UUID) throws -> IdentityMoveArchive {
-    guard isUnlocked, isPersistenceHealthy, !isIdentityMoveFrozen,
-      let coreCheckpointStore, let checkpoint = try coreCheckpointStore.load()
-    else { throw PlatformError.Unavailable }
-    isIdentityMoveFrozen = true
-    mesh.setConnectivityEnabled(false)
-    groupRelay.disconnect()
-    groupInviteRelay.disconnect()
-    pairwiseRelay.disconnect()
-    do {
-      guard persist() else { throw SessionPersistenceError.unreadableStore }
-      let persisted = PersistedCoreCheckpoint(
-        generation: checkpoint.generation, bytes: checkpoint.bytes,
-        sha256: checkpoint.sha256)
-      return try IdentityMoveArchive(
-        transferID: transferID,
-        rootSeed: identity.rootSeed,
-        scopedKeySeeds: CoreIdentityProvider.exportStoredScopedKeys(),
-        checkpoint: persisted,
-        appState: persistence.exportIdentityMoveState(),
-        relayURLs: RelaySettings.urls().map(\.absoluteString),
-        disabledRelayURLs: RelaySettings.entries().filter { !$0.enabled }
-          .map(\.url.absoluteString),
-        droppedRelays: RelaySettings.droppedRelays)
-    } catch {
-      cancelIdentityMove()
-      throw error
-    }
-  }
-
-  func cancelIdentityMove() {
-    guard isIdentityMoveFrozen else { return }
-    isIdentityMoveFrozen = false
-    mesh.setConnectivityEnabled(ConnectivitySettings.isEnabled)
-    if let snapshot = try? coreClient?.stateSnapshot() {
-      groupRelay.reconfigure(snapshot: snapshot)
-      reconfigureGroupInviteRelay(snapshot: snapshot)
-      pairwiseRelay.reconfigure(snapshot: snapshot)
-    }
-  }
-
 }
 
 extension SessionManager {
