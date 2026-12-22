@@ -27,6 +27,7 @@ use tokio::time::{timeout, timeout_at, Instant};
 use super::wire::{ClientFrame, ServerFrame};
 use super::{connect, next_frame, next_reply, received, send, unexpected, PushToken};
 use crate::spool::Spool;
+use crate::wake::WakeSettings;
 
 /// The relay sends a subscriber its whole backlog at once, so this long with
 /// nothing new means the mailbox is empty.
@@ -40,21 +41,23 @@ pub struct DrainReport {
     pub unreachable: Vec<String>,
 }
 
-/// Drains every relay in `relays` at once until each is quiet or `deadline`
-/// passes. `push_token`, when given, is registered on each relay once it
-/// authenticates the mailbox, which renews a registration a relay restart
-/// lost.
+/// Drains every relay in `settings` at once until each is quiet or `deadline`
+/// passes. The push token, if there is one, is registered on each advertised
+/// relay once it authenticates the mailbox, which renews a registration the
+/// relay lost.
 pub async fn drain_to_spool(
     seed: &[u8; 32],
-    relays: &[String],
-    push_token: Option<&PushToken>,
+    settings: &WakeSettings,
     spool: &Spool,
     tls: Arc<ClientConfig>,
     deadline: Instant,
 ) -> DrainReport {
     let key = SigningKeypair::from_seed(seed);
     let spooled = AtomicU32::new(0);
-    let drains = relays.iter().map(|url| {
+    let token = settings.push_token.as_ref();
+    let advertised = settings.relays.iter().map(|url| (url, token));
+    let relays = advertised.chain(settings.draining.iter().map(|url| (url, None)));
+    let drains = relays.map(|(url, push_token)| {
         let relay = Relay {
             url,
             key: &key,

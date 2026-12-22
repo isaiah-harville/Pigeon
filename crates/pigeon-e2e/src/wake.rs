@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use pigeon_client::relay::{drain_to_spool, DrainReport};
 use pigeon_client::spool::Spool;
 use pigeon_client::tls::ClientConfig;
+use pigeon_client::wake::WakeSettings;
 use rcgen::{KeyPair, PKCS_ECDSA_P256_SHA256};
 
 use crate::Peer;
@@ -73,11 +74,11 @@ impl FakeApns {
 /// What a notification service extension does on a push: drains `peer`'s
 /// relays into `spool` with its root seed alone, without its vault.
 pub fn drain_as_extension(peer: &Peer, spool: &Spool, tls: Arc<ClientConfig>) -> DrainReport {
-    let (seed, relays) = {
+    let (seed, settings) = {
         let client = peer.client();
         (
             client.root_seed().expect("the root seed"),
-            client.relays().to_vec(),
+            WakeSettings::of(&client, None, None),
         )
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -86,6 +87,6 @@ pub fn drain_as_extension(peer: &Peer, spool: &Spool, tls: Arc<ClientConfig>) ->
         .expect("start the extension's runtime");
     runtime.block_on(async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        drain_to_spool(&seed, &relays, None, spool, tls, deadline).await
+        drain_to_spool(&seed, &settings, spool, tls, deadline).await
     })
 }

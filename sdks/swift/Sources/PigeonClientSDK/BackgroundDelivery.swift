@@ -20,19 +20,34 @@ public struct BackgroundDelivery: Sendable {
 
   private static let seedAccount = "pigeon.wake.root-seed"
 
+  /// Where the drain reads the root seed.
+  private enum Seed {
+    /// A copy `enable` takes out of the vault and `disable` deletes.
+    case copy(service: String, accessGroup: String?)
+    /// The identity's own root key, which nothing here writes or deletes.
+    case identity(KeychainIdentity.Location)
+  }
+
   public let directory: URL
-  private let keychainService: String
-  private let keychainAccessGroup: String?
+  private let seed: Seed
 
   /// `keychainAccessGroup` must be shared by the app and its extension only.
   /// Pass `nil` where there is no extension, such as in tests.
   public init(directory: URL, keychainService: String, keychainAccessGroup: String?) {
     self.directory = directory
-    self.keychainService = keychainService
-    self.keychainAccessGroup = keychainAccessGroup
+    self.seed = .copy(service: keychainService, accessGroup: keychainAccessGroup)
   }
 
-  /// Stores the root seed for the extension and writes the wake settings.
+  /// For an app whose `KeychainIdentity` holds the root key: the extension
+  /// reads that key, and no copy of it is made. The location's access group
+  /// must be shared by the app and its extension only.
+  public init(directory: URL, identity: KeychainIdentity.Location) {
+    self.directory = directory
+    self.seed = .identity(identity)
+  }
+
+  /// Stores the root seed for the extension, unless the extension reads the
+  /// identity's own, and writes the wake settings.
   /// Call it after opening the client and again after `setRelays` or
   /// `setPushToken`. The seed item stays on this device, never syncs, and is
   /// readable after the first unlock since boot, so the extension can drain
@@ -40,11 +55,13 @@ public struct BackgroundDelivery: Sendable {
   public func enable(for client: MessagingClient) throws {
     try prepare(directory)
     try prepare(directory.appendingPathComponent("spool", isDirectory: true))
-    try storeSeed(client.rootSeed())
+    if case .copy(let service, let accessGroup) = seed {
+      try storeSeed(client.rootSeed(), in: Self.copyQuery(service, accessGroup))
+    }
     try client.writeWakeSettings(dir: directory.path)
   }
 
-  /// Turns background delivery off: deletes the seed item, then applies the
+  /// Turns background delivery off: deletes the seed copy, then applies the
   /// spool to `client` and deletes the directory. The extension acked every
   /// spooled envelope, so the spool holds the only copy. Pass `nil` only when
   /// the identity itself is being deleted and its mail with it. Throws
@@ -52,9 +69,11 @@ public struct BackgroundDelivery: Sendable {
   /// every entry yet; call it again later.
   @discardableResult
   public func disable(applyingTo client: MessagingClient?) throws -> SpoolDrain {
-    let status = SecItemDelete(seedQuery() as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else {
-      throw Failure(status: status)
+    if case .copy(let service, let accessGroup) = seed {
+      let status = SecItemDelete(Self.copyQuery(service, accessGroup) as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else {
+        throw Failure(status: status)
+      }
     }
     guard FileManager.default.fileExists(atPath: directory.path) else {
       return SpoolDrain(applied: 0, kept: 0)
@@ -119,20 +138,27 @@ public struct BackgroundDelivery: Sendable {
       at: directory, withIntermediateDirectories: true, attributes: attributes)
   }
 
-  private func storeSeed(_ seed: Data) throws {
+  private func storeSeed(_ seed: Data, in query: [String: Any]) throws {
     let attributes: [String: Any] = [
       kSecValueData as String: seed,
       kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
     ]
-    let updated = SecItemUpdate(seedQuery() as CFDictionary, attributes as CFDictionary)
+    let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     if updated == errSecSuccess { return }
     guard updated == errSecItemNotFound else { throw Failure(status: updated) }
-    let added = SecItemAdd(seedQuery().merging(attributes) { $1 } as CFDictionary, nil)
+    let added = SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
     guard added == errSecSuccess else { throw Failure(status: added) }
   }
 
   private func loadSeed() throws -> Data? {
-    var request = seedQuery()
+    let service: String
+    let accessGroup: String?
+    switch seed {
+    case .identity(let location): return try location.rootSeed()
+    case .copy(let copyService, let copyAccessGroup):
+      (service, accessGroup) = (copyService, copyAccessGroup)
+    }
+    var request = Self.copyQuery(service, accessGroup)
     request[kSecReturnData as String] = true
     request[kSecMatchLimit as String] = kSecMatchLimitOne
     var result: CFTypeRef?
@@ -144,15 +170,15 @@ public struct BackgroundDelivery: Sendable {
     return seed
   }
 
-  private func seedQuery() -> [String: Any] {
+  private static func copyQuery(_ service: String, _ accessGroup: String?) -> [String: Any] {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: keychainService,
-      kSecAttrAccount as String: Self.seedAccount,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: seedAccount,
       kSecAttrSynchronizable as String: false,
     ]
-    if let keychainAccessGroup {
-      query[kSecAttrAccessGroup as String] = keychainAccessGroup
+    if let accessGroup {
+      query[kSecAttrAccessGroup as String] = accessGroup
     }
     return query
   }

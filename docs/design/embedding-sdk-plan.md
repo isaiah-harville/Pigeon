@@ -58,6 +58,9 @@ Rust crates. Tracks issue #263.
 - **The app runs on the SDK.** The Pigeon iOS app replaces its Swift delivery
   code with `PigeonClientSDK`, so delivery exists once. Existing users keep
   their identity, contacts, and history.
+- **Keys.** A host may hold the vault key and the identity keys, and an app that
+  ran the core itself imports its state once (ADR 0022). [The app on the
+  SDK](app-on-sdk.md) lists what A1 still has to add and how it splits.
 - **General features.** Multi-device and history are SDK features for any host.
   Nothing in the API names or favors one app. Inner Swings is an example
   consumer. It runs on iPhone, iPad, and Mac, and its users connect through its
@@ -139,6 +142,9 @@ alone, because they touch every path.
 - **D9, D10.** Old messages arrive after one tap or with the recovery key. A
   device added by a hostile directory gets none.
 - **D11.** Two Pigeon devices link by QR and share one person.
+- **H1.** Tests cover a lock while running, a locked cold launch, a key lost part
+  way, a reset, and a passcode set later. State the released app wrote is imported
+  and keeps chatting with a contact, and the old core cannot run after it.
 - **S5.** A scratch app resolves the package by URL from a local tag and
   builds.
 - **S6.** The workspace suite and `scripts/e2e.sh` pass unchanged on native.

@@ -64,6 +64,63 @@ than a device backup copied the directory. `loadOrCreate` then throws
 could never open it. Nothing can recover that vault. Tell the user, delete the
 storage directory, and create a new identity.
 
+## Hold the keys yourself
+
+With `KeychainPassphrase`, anyone who can read your app's Keychain after the first
+unlock can open the vault. An app that wants Face ID or the passcode in front of
+its messages holds the keys itself, with `HostKeyedVault`:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/HostKeyedVaultTests.swift:open"
+```
+
+- `KeychainVaultKey` is the key that seals the vault. It is readable only while
+  the phone is unlocked, and only after Face ID, Touch ID, or the passcode. On a
+  phone with no passcode, it is stored without that question. The first `load`
+  after the user sets a passcode moves it behind the question.
+- `KeychainIdentity` holds the identity keys. The root key is readable after the
+  first unlock since boot, so your extension can drain the mailbox. The others are
+  readable only while the phone is unlocked. The SDK gets signatures, never a key.
+  To keep the keys elsewhere, write your own `PlatformIdentity`. The client calls it
+  while it is busy, so it must not call the client.
+
+None of them syncs or leaves the device. Make these calls off the main actor,
+because `load` waits for the user.
+
+**When the phone locks,** an open client keeps working: it has the vault key and
+the keys it already read. A call that needs a key it cannot read throws
+`MessagingError.KeysUnavailable`, and nothing is used up. After the unlock, call
+`keysAvailable()`, then make the call again.
+
+**When iOS launches your app while the phone is locked,** `load` throws
+`KeychainKeyError.locked`. Call `BackgroundDelivery.drain()` and leave the client
+closed. Make that `BackgroundDelivery` with `init(directory:identity:)`, so the
+extension reads the root key itself and no copy is made.
+
+**When the user erases everything,** close the client, then do these in order. If
+the app crashes part way, do all of them again, so record that an erase has started
+before the first one:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/HostKeyedVaultTests.swift:erase"
+```
+
+Call `BackgroundDelivery.disable(applyingTo: nil)` too, if you use it.
+
+### Move an app that already runs the messaging core
+
+`HostKeyedVault.importApp` moves an app that ran `FfiClient` itself. Pass the
+app's `PlatformIdentity`, its `CheckpointStore`, and an `AppState` with its
+contacts, blocked members, and relays. Before you call it, let the old client hand
+over its pending events, record them, and drop it.
+
+The import completes or changes nothing. Its last step replaces the app's
+checkpoint with one that no core client opens, so the old code can never run beside
+the SDK. If it throws, or the app crashes, and `exists` is still `false`, call it
+again with the same arguments. Until then do not create a client or erase
+anything: the unfinished vault may hold the only copy. Your message history stays
+in your app.
+
 ## Record events, then acknowledge them
 
 Call `start()` to connect to the relays. Then read events in a task. It ends when
@@ -147,15 +204,16 @@ Every throwing call throws `MessagingError`:
 
 | Case | Meaning |
 | --- | --- |
-| `.WrongPassphrase` | The passphrase does not open this vault, or a sealed file was changed. |
+| `.WrongPassphrase` | The passphrase or vault key does not open this vault, or a sealed file was changed. |
 | `.AlreadyExists` | `create` found an identity in the storage directory. Call `open`. |
 | `.NotInitialized` | `open` found no identity in the storage directory. Call `create`. |
 | `.Busy` | Another client has this storage directory open. |
 | `.Closed` | You closed this client. Open the storage directory again. |
+| `.KeysUnavailable` | Your key store cannot be read now, for example because the phone is locked. Nothing was used up. Call again after the unlock. |
 | `.Storage(message)` | Reading or writing the vault or a file failed. The change may still have happened. Read the state back, or send again with the same `id`. |
 | `.Unknown(message)` | No such contact, group, invite, or request, or an attachment that is no longer available. |
 | `.Invalid(message)` | A malformed card, link, URL, name, attestation, message id, or attachment. |
-| `.Refused(message)` | Not allowed now, because of a group role, a change still in progress, or a full request inbox. |
+| `.Refused(message)` | Not allowed now, because of a group role, a change still in progress, or a full request inbox. Also a vault opened with another identity's keys, or app state that was already imported. |
 | `.Relay(message)` | A relay setting or connection problem. |
 | `.Core(message)` | The messaging core refused the operation. |
 
@@ -231,8 +289,8 @@ extension uses:
 ```
 
 `enable` copies the root seed into the shared Keychain item and writes
-`wake.json`: the relays the user advertises, the push token, and the relay CA
-path. Call it again after `setRelays` and after each new token. The client
+`wake.json`: the relays the user advertises, dropped relays that may still hold
+mail, the push token, and the relay CA path. Call it again after `setRelays` and after each new token. The client
 registers the token on each relay the user advertises when it connects.
 
 ### 5. Receive the spool before `start`

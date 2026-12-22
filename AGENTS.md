@@ -72,7 +72,9 @@ deleted; do not reintroduce it.
 - `sdks/swift/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
-  `MessagingClient`. `BackgroundDelivery.swift` and
+  `MessagingClient`. `HostKeyedVault`, `KeychainVaultKey`, and `KeychainIdentity`
+  are for an app that holds its own keys
+  ([ADR 0022](docs/adr/0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md)). `BackgroundDelivery.swift` and
   `PigeonNotificationService.swift` let a host receive while iOS suspends it:
   the host's own relay pushes, its extension drains the mailbox into a spool
   with a Keychain copy of the root seed and never opens the vault, and the
@@ -99,7 +101,8 @@ deleted; do not reintroduce it.
   messages over relays, interoperable with the app. It links `pigeon-core` and
   `pigeon-mesh` directly (no FFI), offers only `X25519MLKEM768` in relay TLS,
   and seals its identity seed, core checkpoint, and contact directory with
-  XChaCha20-Poly1305 under an Argon2id passphrase key. It has no terminal code
+  XChaCha20-Poly1305 under an Argon2id passphrase key, or under a key the host
+  supplies while the host's own key store signs. It has no terminal code
   and keeps no message history: history belongs to the host. The client hands
   the host each event at least once with a stable id (`next_event`), and
   acknowledges it to the core, and sends its delivery receipt, only after the
@@ -177,11 +180,11 @@ under `crates/pigeon-core/tests/`.
 `PigeonMesh.swift` (the relay item framing over the generated bindings); `Generated/`
 (UniFFI + protobuf bindings — gitignored build output).
 
-`crates/pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
-and core checkpoint store), `card.rs` (contact cards and share links),
+`crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
+the vault or the host's key store, and the core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),

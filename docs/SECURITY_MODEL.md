@@ -1034,7 +1034,9 @@ and that relay pushes to that app the same way, with the app's own fixed alert
 text. Its extension drains the mailbox with a Keychain copy of the root seed
 and never opens the vault.
 [ADR 0017](adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)
-states what that copy exposes.
+states what that copy exposes. An app that keeps its identity keys in its own
+Keychain items makes no copy: the extension reads the root key itself
+([ADR 0022](adr/0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md)).
 
 Push is on by default. Turning off **Push wake-ups** in **Relays** settings
 falls back to best-effort background reception.

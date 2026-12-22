@@ -36,6 +36,16 @@ pub enum ClientError {
 }
 
 impl ClientError {
+    /// Whether the host's key store could not be read, as on a locked device.
+    /// Nothing the call would have used up was used, so the same call works
+    /// once the keys are readable.
+    pub fn needs_keys(&self) -> bool {
+        matches!(
+            self,
+            Self::Core(CoreError::Identity(_)) | Self::Vault(VaultError::KeysUnavailable)
+        )
+    }
+
     /// Whether a relay frame refused with this error may be deleted from the
     /// relay. A full request inbox gives the same answer on every redelivery,
     /// and so does a group that refuses what the frame asks.

@@ -25,6 +25,9 @@ const SPOOL_DIR: &str = "spool";
 pub struct WakeSettings {
     /// The relays this user advertises, the only ones that push to it.
     pub relays: Vec<String>,
+    /// Relays this user stopped advertising that contacts may still use. They
+    /// are read, and never given the push token.
+    pub draining: Vec<String>,
     pub push_token: Option<PushToken>,
     /// A PEM CA to trust for relay TLS besides the WebPKI roots.
     pub relay_ca_file: Option<String>,
@@ -36,8 +39,11 @@ impl WakeSettings {
         push_token: Option<PushToken>,
         relay_ca_file: Option<String>,
     ) -> Self {
+        let mut draining = client.reading_relays();
+        draining.retain(|relay| client.is_draining(relay));
         Self {
             relays: client.relays().to_vec(),
+            draining,
             push_token,
             relay_ca_file,
         }
@@ -48,6 +54,8 @@ impl WakeSettings {
 #[serde(deny_unknown_fields)]
 struct SettingsFile {
     relays: Vec<String>,
+    #[serde(default)]
+    draining: Vec<String>,
     push_token: Option<String>,
     relay_ca_file: Option<String>,
 }
@@ -71,6 +79,7 @@ impl WakeDir {
         fs::create_dir_all(self.dir.join(SPOOL_DIR))?;
         let file = SettingsFile {
             relays: settings.relays.clone(),
+            draining: settings.draining.clone(),
             push_token: settings
                 .push_token
                 .as_ref()
@@ -101,7 +110,9 @@ impl WakeDir {
         };
         let file: SettingsFile =
             serde_json::from_slice(&bytes).map_err(|error| invalid(error.to_string()))?;
-        validate_relays(&file.relays).map_err(|error| invalid(error.to_string()))?;
+        for relays in [&file.relays, &file.draining] {
+            validate_relays(relays).map_err(|error| invalid(error.to_string()))?;
+        }
         let push_token = file
             .push_token
             .as_deref()
@@ -110,6 +121,7 @@ impl WakeDir {
             .map_err(|error| invalid(error.to_string()))?;
         Ok(Some(WakeSettings {
             relays: file.relays,
+            draining: file.draining,
             push_token,
             relay_ca_file: file.relay_ca_file,
         }))
@@ -123,6 +135,7 @@ mod tests {
     fn settings() -> WakeSettings {
         WakeSettings {
             relays: vec!["wss://relay.example/ws".into()],
+            draining: vec!["wss://old.example/ws".into()],
             push_token: Some(PushToken::parse("a1b2").unwrap()),
             relay_ca_file: Some("/ca.pem".into()),
         }
@@ -138,6 +151,21 @@ mod tests {
         assert_eq!(wake.load().unwrap(), Some(settings()));
         wake.spool().store(b"sealed").unwrap();
         assert!(dir.path().join("wake/spool").is_dir());
+    }
+
+    #[test]
+    fn settings_written_before_dropped_relays_were_listed_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            r#"{"relays": ["wss://relay.example/ws"], "push_token": null, "relay_ca_file": null}"#,
+        )
+        .unwrap();
+        let settings = WakeDir::new(dir.path().to_path_buf())
+            .load()
+            .unwrap()
+            .unwrap();
+        assert!(settings.draining.is_empty());
     }
 
     #[test]

@@ -27,7 +27,7 @@ Pigeon is pre-release and has not had an independent security audit. Read the
 The client owns everything between the messaging core and your app:
 
 - The identity, the encrypted sessions, and the contact list, sealed in a vault
-  directory with a passphrase.
+  directory with a passphrase, or with a key your app holds.
 - Delivery. The client deposits outgoing items, sends receipts, retries, and
   acknowledges what it received, on the user's relays, each group's relay, and
   invite inboxes.
@@ -39,7 +39,8 @@ Your app owns:
 - **Message history.** The client keeps none. Record each event in your own
   store before you acknowledge it ([ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)).
 - **The vault passphrase.** Ask the user for it, or keep a random one in the
-  platform keychain.
+  platform keychain. An iOS app can instead keep the vault key and the identity
+  keys in its own Keychain items ([Hold the keys yourself](swift.md#hold-the-keys-yourself)).
 - **The storage directory.** One client opens a directory at a time. A second
   open of the same directory fails with `Busy`.
 - **Relay URLs.** Run your own relay ([Host a relay](../host-a-relay.md)) or use

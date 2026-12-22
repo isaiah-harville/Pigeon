@@ -73,7 +73,7 @@ async fn take(peer: &Peer, relay_url: &str, tls: Arc<ClientConfig>) -> Vec<u8> {
         let client = peer.client();
         ClientFrame::auth(
             &client.public_identity(),
-            &client.sign_relay_challenge(&nonce),
+            &client.sign_relay_challenge(&nonce).expect("the root key"),
         )
         .to_message()
     };

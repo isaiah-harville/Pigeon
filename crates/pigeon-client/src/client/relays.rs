@@ -24,7 +24,7 @@ impl Client {
     pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), ClientError> {
         validate_relays(&relays)?;
         if relays == self.directory.relays {
-            return Ok(());
+            return self.announce_move();
         }
         self.note_relays()?;
         let now = now_ms();
