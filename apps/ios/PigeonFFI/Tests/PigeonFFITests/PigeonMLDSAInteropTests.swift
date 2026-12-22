@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PigeonClientSDK
 import SwiftProtobuf
 import XCTest
 

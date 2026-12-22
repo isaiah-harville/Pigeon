@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 /// The earlier texts of an edited message, oldest first.

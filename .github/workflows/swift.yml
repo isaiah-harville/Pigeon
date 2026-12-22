@@ -47,11 +47,11 @@ jobs:
             exit 1
           }
 
-  # Restore the gitignored PigeonFFI XCFramework + generated bindings when a
+  # Restore the gitignored XCFramework + generated bindings when a
   # cache entry exists. Any cache miss rebuilds the artifacts so pull requests
   # do not lose their app test coverage when GitHub evicts the main cache.
   xcframework:
-    name: Build PigeonFFI XCFramework
+    name: Build the XCFramework
     runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -64,14 +64,15 @@ jobs:
         run: echo "hash=$(bash .github/scripts/xcframework-cache-key.sh)" >> "$GITHUB_OUTPUT"
 
       # Bump the v1 salt to force a rebuild manually.
-      - name: Cache PigeonFFI build output
+      - name: Cache the build output
         id: xcframework-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
-            apps/ios/PigeonFFI/PigeonFFIBindings.xcframework
+            sdks/swift/PigeonClientSDKBindings.xcframework
+            sdks/swift/Sources/PigeonClientSDK/Generated
             apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
-          key: pigeon-ffi-xcframework-v1-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
+          key: pigeon-sdk-xcframework-v1-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
 
       - name: Install the pinned toolchain
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
@@ -83,35 +84,38 @@ jobs:
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: brew install protobuf swift-protobuf
 
-      - name: Build PigeonFFI XCFramework
+      - name: Build the XCFramework
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: bash crates/pigeon-ffi/build-xcframework.sh
 
-      - name: Upload PigeonFFI build artifacts
+      - name: Upload the build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pigeon-ffi-xcframework
+          name: pigeon-sdk-xcframework
           if-no-files-found: error
           retention-days: 1
           path: |
-            apps/ios/PigeonFFI/PigeonFFIBindings.xcframework
+            sdks/swift/PigeonClientSDKBindings.xcframework
+            sdks/swift/Sources/PigeonClientSDK/Generated
             apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
 
   core-tests:
-    name: PigeonFFI XCFramework Tests
+    name: Swift Package Tests
     runs-on: macos-26
     needs: xcframework
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Download PigeonFFI build artifacts
+      - name: Download the build artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: pigeon-ffi-xcframework
-          path: apps/ios/PigeonFFI
+          name: pigeon-sdk-xcframework
 
       - name: Test PigeonFFI
         run: swift test --package-path apps/ios/PigeonFFI
+
+      - name: Test PigeonClientSDK
+        run: swift test --package-path sdks/swift
 
   app:
     name: iOS App Build & Tests
@@ -122,11 +126,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Download PigeonFFI build artifacts
+      - name: Download the build artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: pigeon-ffi-xcframework
-          path: apps/ios/PigeonFFI
+          name: pigeon-sdk-xcframework
 
       # Confirm the app compiles for a real device (no signing), then run the
       # PigeonTests suite on the simulator. xcodebuild test reuses the build, so

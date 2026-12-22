@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import PigeonClientSDK
 import SwiftProtobuf
 
 /// The transactional application core. It accepts and returns versioned wire

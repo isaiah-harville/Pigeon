@@ -1,3 +1,5 @@
+import PigeonClientSDK
+
 public enum PigeonGroupMessageOutcome: Equatable, Sendable {
   case unspecified
   case accepted

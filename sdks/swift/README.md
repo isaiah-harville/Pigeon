@@ -17,15 +17,15 @@ The XCFramework and the generated Swift bindings are build products, so they
 are not committed. Build and test them with these commands:
 
 ```sh
-bash crates/pigeon-ffi/build-xcframework.sh --sdk
+bash crates/pigeon-ffi/build-xcframework.sh
 swift test --package-path sdks/swift
 ```
 
 The first command builds `pigeon-ffi` with its `sdk` feature, as arm64 only,
 for iOS devices, the iOS simulator, and macOS. It writes
 `PigeonClientSDKBindings.xcframework` and `Sources/PigeonClientSDK/Generated/`.
-The SDK builds with the workspace's `sdk` profile, which optimizes for size.
-It adds about 6.7 MB to an arm64 iOS app, as measured by
+The SDK builds with the workspace's `sdk` profile, which optimizes for size, and for speed in the messaging core and its cryptography.
+It adds about 8.5 MB to an arm64 iOS app, as measured by
 `scripts/measure-sdk-size.sh`. The release zip of the XCFramework is about
 39 MB.
 

@@ -31,7 +31,7 @@ The repo has the **app** (`apps/ios/`), a seven-crate Rust workspace under
 `crates/` (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-relay`,
 `pigeon-client`, `pigeon-cli`, and the test-only `pigeon-e2e`), the SDK
 packages (`sdks/swift/`, `sdks/python/`), and `apps/ios/PigeonFFI/`, the thin
-Swift package that vends the app's generated FFI bindings and XCFramework. A
+Swift package that wraps the messaging core for the app. A
 new crate goes in `crates/`, and a new SDK in `sdks/<language>/`
 ([ADR 0021](docs/adr/0021-crates-apps-and-sdks-each-have-a-directory.md)). The Xcode project uses file-system-synchronized
 groups (auto-include).
@@ -39,7 +39,7 @@ groups (auto-include).
 The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
 on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
 [ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
-packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
+packaged in the `PigeonClientSDK` XCFramework. The shared protobuf wire schema lives
 under `crates/pigeon-core/proto/pigeon/wire/v1/`, inside the crate so it ships in
 the crates.io package; `crates/pigeon-ffi/build-xcframework.sh` generates the
 Swift types from the same files. The golden relay frames (mailbox protocols 5
@@ -59,18 +59,19 @@ deleted; do not reintroduce it.
   the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
 - `crates/pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
-  builds the Apple static libs, generates the Swift bindings + protobuf, and
-  assembles `apps/ios/PigeonFFI/PigeonFFIBindings.xcframework`. Its `sdk` feature
-  adds bindings for `pigeon-client` (`src/sdk/`), which only the SDK product
-  (`build-xcframework.sh --sdk`) turns on, so the app links no tokio or relay
-  code through it. Without `sdk` it links `pigeon-client` with its `runtime`
-  feature off, for `src/route.rs`: the app routes every group relay item,
-  Welcome fetch, and invite envelope, and decides which refused 1:1 frames to
-  delete from the relay, with `pigeon_client::route`. The XCFrameworks and generated bindings are build artifacts
+  builds the Apple static libs with the `sdk` feature, generates the Swift
+  bindings + protobuf, and assembles
+  `sdks/swift/PigeonClientSDKBindings.xcframework`, the one XCFramework that the
+  app and other SDK hosts link. The feature adds bindings for `pigeon-client`
+  (`src/sdk/`). The app does not call those yet
+  ([the app on the SDK](docs/design/app-on-sdk.md)): it runs the core through
+  `FfiClient`, routes every group relay item, Welcome fetch, and invite
+  envelope, and decides which refused 1:1 frames to delete from the relay, with
+  `pigeon_client::route`. The XCFramework and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
-- `apps/ios/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
-  `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
-  contact-card codec) over the generated bindings.
+- `apps/ios/PigeonFFI/` is the app's thin Swift facade (module `PigeonFFI`:
+  `PigeonCoreClient`, contact-card codec, protobuf) over the bindings in
+  `PigeonClientSDK`.
 - `sdks/swift/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
@@ -181,7 +182,7 @@ under `crates/pigeon-core/tests/`.
 
 `apps/ios/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
 `PigeonMesh.swift` (the relay item framing over the generated bindings); `Generated/`
-(UniFFI + protobuf bindings — gitignored build output).
+(protobuf bindings — gitignored build output).
 
 `crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
@@ -328,7 +329,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 
 ```sh
 scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
-scripts/check.sh --all   # also both XCFrameworks, their Swift tests, iOS device build, and the Python package (macOS)
+scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, and the Python package (macOS)
 ```
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
@@ -342,13 +343,12 @@ cargo test --manifest-path crates/pigeon-mesh/Cargo.toml    # relay item framing
 cargo test --manifest-path crates/pigeon-ffi/Cargo.toml     # FFI seam
 bash crates/pigeon-ffi/build-xcframework.sh                 # regenerate bindings + XCFramework
 swift test --package-path apps/ios/PigeonFFI                # Swift round-trip across the FFI
-bash crates/pigeon-ffi/build-xcframework.sh --sdk           # the messaging SDK's XCFramework
 swift test --package-path sdks/swift                        # the SDK from Swift (live tests skipped)
 scripts/e2e.sh --swift                                      # the SDK from Swift against a real relay
 uv run --directory sdks/python pytest                       # the SDK from Python (builds it; live test skipped)
 scripts/e2e.sh --python                                     # the Python wheel against a real relay
 scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
-scripts/measure-sdk-size.sh                                 # bytes each XCFramework adds to a linked iOS app
+scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
 cargo test --manifest-path crates/pigeon-client/Cargo.toml  # headless client: vault, client, relay hub (Rust)

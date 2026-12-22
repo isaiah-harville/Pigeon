@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 
 /// Replaces the text of a message this device sent. Check it first with
 /// `pigeonCheckMessageChange`; every member checks it again.

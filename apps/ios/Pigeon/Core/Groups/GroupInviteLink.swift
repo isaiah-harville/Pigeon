@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 /// The shareable bearer ticket. Its URL fragment is never sent in an HTTP

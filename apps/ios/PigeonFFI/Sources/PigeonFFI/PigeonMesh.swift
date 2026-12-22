@@ -1,4 +1,5 @@
 import Foundation
+import PigeonClientSDK
 
 extension MeshPacket {
   /// Decodes a packet from wire bytes, throwing on malformed input.

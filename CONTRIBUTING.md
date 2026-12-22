@@ -39,8 +39,8 @@ The ban list in `deny.toml` stops a workspace crate from depending directly on
 a classical asymmetric crate. Install cargo-deny with
 `cargo install --locked cargo-deny`.
 
-On macOS, `--all` also rebuilds both XCFrameworks, the app's and the messaging
-SDK's. It runs the Swift tests of `apps/ios/PigeonFFI` and
+On macOS, `--all` also rebuilds the XCFramework that the app and the messaging
+SDK share. It runs the Swift tests of `apps/ios/PigeonFFI` and
 `sdks/swift`, and it builds the app for a generic iOS device.
 
 ## End-to-end suite

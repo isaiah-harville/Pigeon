@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
-# Measures how much the app's bridge (PigeonFFIBindings) and the embeddable
-# SDK (PigeonClientSDKBindings) add to a linked iOS app, as an App Store
+# Measures how much the core bridge alone (pigeon-ffi without its `sdk` feature)
+# and the embeddable SDK (PigeonClientSDKBindings) add to a linked iOS app, as an App Store
 # device install would see it.
 #
 # For each product it builds the aarch64-apple-ios static lib the way
-# build-xcframework.sh does (the app bridge with the `release` profile, the
-# SDK with the `sdk` profile, in the same target directories), links it into an empty
+# build-xcframework.sh does (the core bridge with the `release` profile, the
+# SDK with the `sdk` profile), links it into an empty
 # arm64 iOS executable with dead stripping, keeps every exported UniFFI
 # function of that product's surface alive (an integrator that calls the
 # whole API), strips the result as an Xcode release archive does, and
@@ -19,11 +19,11 @@
 # install size of the code is the stripped arm64 executable.
 #
 # The SDK surface is the UniFFI functions the `sdk` feature adds. The SDK lib
-# also carries the app bridge's functions; an SDK host does not call them,
+# also carries the core bridge's functions; an SDK host does not call them,
 # so dead stripping removes them.
 #
 # Usage: scripts/measure-sdk-size.sh
-# Experiments: PIGEON_SDK_PROFILE=release builds the SDK like the app bridge.
+# Experiments: PIGEON_SDK_PROFILE=release builds the SDK like the core bridge.
 # To try other settings, set CARGO_PROFILE_<NAME>_* (for example
 # CARGO_PROFILE_RELEASE_LTO=fat) with PIGEON_SIZE_TARGET_SUFFIX=-lto so the
 # objects land in their own target directory.
@@ -120,15 +120,15 @@ report() {
 }
 
 echo
-echo "UniFFI symbols kept: app bridge $(wc -l <"$WORK/app.syms"), SDK $(wc -l <"$WORK/sdk.syms"), SDK lib $(wc -l <"$WORK/sdk-all.syms")"
+echo "UniFFI symbols kept: core bridge $(wc -l <"$WORK/app.syms"), SDK $(wc -l <"$WORK/sdk.syms"), SDK lib $(wc -l <"$WORK/sdk-all.syms")"
 echo "Stripped arm64 iOS executables, bytes (empty host: $EMPTY; SDK profile: $SDK_PROFILE)"
 printf '%-34s %12s %12s %12s %12s %12s %12s\n' product executable added __TEXT __DATA_CONST __DATA swift-layer
-report "PigeonFFIBindings (app surface)" "$WORK/app" "$WORK/app-swift.o"
+report "core bridge" "$WORK/app" "$WORK/app-swift.o"
 report "PigeonClientSDKBindings (SDK)" "$WORK/sdk" "$WORK/sdk-swift.o"
 report "SDK lib, every function kept" "$WORK/sdk-all" ""
 APP_ADDED=$(($(bytes "$WORK/app") - EMPTY + $(object_size "$WORK/app-swift.o")))
 SDK_ADDED=$(($(bytes "$WORK/sdk") - EMPTY + $(object_size "$WORK/sdk-swift.o")))
 echo
-echo "Added with the Swift layer: app bridge $APP_ADDED, SDK $SDK_ADDED"
+echo "Added with the Swift layer: core bridge $APP_ADDED, SDK $SDK_ADDED"
 awk -v a="$APP_ADDED" -v s="$SDK_ADDED" \
-  'BEGIN { printf "SDK against the app bridge: %+.1f%% (plan bound: +25%%)\n", (s / a - 1) * 100 }'
+  'BEGIN { printf "SDK against the core bridge: %+.1f%% (plan bound: +25%%)\n", (s / a - 1) * 100 }'

@@ -30,6 +30,6 @@ commercial use, redistribution as an app, and App Store/TestFlight publication
 require permission from the Pigeon maintainers.
 
 The app links the `PigeonFFI` package — the Rust `pigeon-core` messaging core
-and the `pigeon-mesh` relay framing, both bridged via UniFFI and shipped as one
-XCFramework. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
+and the `pigeon-mesh` relay framing, bridged via UniFFI. Their code comes from
+the XCFramework of `PigeonClientSDK`, in `sdks/swift/`. `pigeon-core`, `pigeon-mesh`, and `pigeon-ffi` are MPL-2.0, so a
 modified messaging-core file stays open. `pigeon-relay` is AGPL-3.0-only.
