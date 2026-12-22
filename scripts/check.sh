@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The repository check: Rust formatting, lints, tests, file length, and the
-# classical-crypto bans (Swift CryptoKit and cargo-deny).
+# The repository check: Rust formatting, lints, tests, file length, Swift
+# formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
 # With --all (macOS only), also rebuilds the XCFramework the app and the
 # messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
 # generic device, and builds, lints, and tests the Python package.
@@ -43,6 +43,7 @@ step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
 step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
+step sh scripts/check-swift-format.sh
 
 if ! cargo deny --version >/dev/null 2>&1; then
   echo "error: cargo-deny is missing. Install it with \`cargo install --locked cargo-deny\`, then rerun." >&2

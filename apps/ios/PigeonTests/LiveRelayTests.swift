@@ -37,7 +37,7 @@ final class LiveRelayTests: XCTestCase {
   override func tearDown() async throws {
     // Every session shares one address, and a relay admits 32 sockets from
     // one address, so a finished test's sessions must let theirs go.
-    sessions.forEach { $0.releaseEngine() }
+    for session in sessions { session.releaseEngine() }
     sessions = []
     stores.forEach(wipeStoreFamily)
     stores = []

@@ -39,13 +39,9 @@ jobs:
 
       - name: Check formatting
         run: |
-          git ls-files -z '*.swift' |
-            docker run --rm -i -v "$PWD:$PWD" -w "$PWD" \
-              swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64 \
-              xargs -0 swift-format lint --parallel --strict || {
-            echo "Run swift-format on the reported tracked Swift files locally to fix."
-            exit 1
-          }
+          image=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          SWIFT_FORMAT="docker run --rm -v $PWD:$PWD -w $PWD $image swift-format" \
+            sh scripts/check-swift-format.sh
 
   # Restore the gitignored XCFramework + generated bindings when a
   # cache entry exists. Any cache miss rebuilds the artifacts so pull requests
