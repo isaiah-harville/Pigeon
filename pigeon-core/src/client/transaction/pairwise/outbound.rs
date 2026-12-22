@@ -237,7 +237,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Sends the contact at `index` this client's outstanding KeyPackage
-    /// again, in answer to the crossing KeyPackage `answering`. The peer may
+    /// again. `answering` is the crossing KeyPackage it answers, or the attempt
+    /// it belongs to, and gives this copy its own item id. The peer may
     /// never have processed the first copy, for instance because it was
     /// blocked then. If the peer did, it ignores this copy as already
     /// consumed. An expired KeyPackage is replaced by a fresh one.
@@ -355,19 +356,28 @@ pub(super) fn drop_superseded_openings(
     pending_outbound: &mut Vec<proto::OutboundItem>,
     mailbox: &[u8],
 ) {
-    pending_outbound.retain(|item| {
-        item.kind != proto::OutboundKind::Pairwise as i32
-            || item.destination != mailbox
-            || !proto::PairwiseEnvelope::decode(item.payload.as_slice()).is_ok_and(|envelope| {
-                matches!(
-                    envelope.body,
-                    Some(
-                        proto::pairwise_envelope::Body::KeyPackage(_)
-                            | proto::pairwise_envelope::Body::Welcome(_)
-                    )
+    pending_outbound.retain(|item| !is_opening(item, mailbox));
+}
+
+/// Whether a KeyPackage or Welcome is still pending for `mailbox`.
+pub(super) fn holds_opening(pending_outbound: &[proto::OutboundItem], mailbox: &[u8]) -> bool {
+    pending_outbound
+        .iter()
+        .any(|item| is_opening(item, mailbox))
+}
+
+fn is_opening(item: &proto::OutboundItem, mailbox: &[u8]) -> bool {
+    item.kind == proto::OutboundKind::Pairwise as i32
+        && item.destination == mailbox
+        && proto::PairwiseEnvelope::decode(item.payload.as_slice()).is_ok_and(|envelope| {
+            matches!(
+                envelope.body,
+                Some(
+                    proto::pairwise_envelope::Body::KeyPackage(_)
+                        | proto::pairwise_envelope::Body::Welcome(_)
                 )
-            })
-    });
+            )
+        })
 }
 
 enum Wrapped {

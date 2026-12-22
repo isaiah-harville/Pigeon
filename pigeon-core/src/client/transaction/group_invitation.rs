@@ -182,7 +182,11 @@ pub(super) fn remove_pending_invitee(
     let before = invitees.len();
     invitees.retain(|invitee| invitee.identity != subject);
     let removed = invitees.len() < before;
-    if invitees.is_empty() {
+    if invitees.is_empty()
+        && candidate.pending_group_invitations[index]
+            .in_flight
+            .is_empty()
+    {
         candidate.pending_group_invitations.remove(index);
     }
     removed
@@ -326,11 +330,7 @@ fn invitation_is_ready(
     let mutating = candidate
         .pending_group_mutations
         .iter()
-        .any(|pending| pending.group_id == invitation.group_id)
-        || candidate
-            .pending_group_additions
-            .iter()
-            .any(|addition| addition.group_id == invitation.group_id);
+        .any(|pending| pending.group_id == invitation.group_id);
     let unreleased = candidate
         .pending_outbound
         .iter()

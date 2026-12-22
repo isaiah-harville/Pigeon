@@ -134,19 +134,27 @@ fn a_quiet_item_appends_quietly_on_protocol_10_and_plainly_on_9() {
 }
 
 #[test]
-fn an_inbound_signal_is_handed_over_without_disturbing_the_request_in_flight() {
+fn an_inbound_signal_is_handed_over_only_once_the_backlog_is_read() {
     let mut connection = session(10, Vec::new());
-    assert_eq!(connection.next(), Some(Operation::FetchMessages));
-    let signal = ServerFrame::Signal {
+    let signal = || ServerFrame::Signal {
         ciphertext: vec![4, 2],
     };
-    assert_eq!(connection.on_frame(signal), Ok(Step::Signal(vec![4, 2])));
+    let empty = || ServerFrame::Entries {
+        entries: Vec::new(),
+    };
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
+    assert_eq!(connection.on_frame(signal()), Ok(Step::Nothing));
+    assert!(matches!(connection.on_frame(empty()), Ok(Step::Apply(_))));
+    connection.applied(None);
+
     assert!(matches!(
-        connection.on_frame(ServerFrame::Entries {
-            entries: Vec::new()
-        }),
-        Ok(Step::Apply(_))
+        connection.next(),
+        Some(Operation::FetchCoordinator(_))
     ));
+    assert_eq!(connection.on_frame(signal()), Ok(Step::Signal(vec![4, 2])));
+
+    assert_eq!(connection.on_frame(ServerFrame::Wake), Ok(Step::Nothing));
+    assert_eq!(connection.on_frame(signal()), Ok(Step::Nothing));
 }
 
 #[test]

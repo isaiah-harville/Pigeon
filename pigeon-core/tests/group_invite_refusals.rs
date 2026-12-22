@@ -1,5 +1,5 @@
 //! An invite inbox is read in order, so an envelope the admin can never use
-//! is refused for good, and one it cannot use yet is kept.
+//! is refused for good, and one it cannot use yet waits in the core.
 
 mod common;
 
@@ -169,17 +169,24 @@ fn unusable_join_material_is_refused_for_good() {
 }
 
 #[test]
-fn join_material_that_arrives_during_another_change_is_kept() {
+fn join_material_that_arrives_during_another_change_is_used_after_it() {
     let mut asked = asked();
     let group_id = asked.ticket.group_id();
-    asked
+    let renamed = asked
         .admin
         .execute(ClientCommand::rename_group("rename", group_id, "Busy").unwrap())
         .unwrap();
     let good = material(&asked.ticket);
 
-    let kept = send(&mut asked, "good", &good).unwrap_err();
+    assert!(!is_rejected(&send(&mut asked, "good", &good).unwrap()));
 
-    assert!(matches!(kept, Error::GroupBusy(_)), "{kept:?}");
-    assert!(kept.may_clear());
+    let candidate = sequence_submission(&renamed, 1, [0; 32], asked.ticket.coordination_id());
+    apply_candidate(&mut asked.admin, "renamed", candidate);
+    common::fixtures::acknowledge_all(&mut asked.admin, "settled");
+    let pending = checkpoint(&asked.admin).pending_group_mutations;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(
+        pending[0].subject_identities,
+        [TestIdentity::new(2).root_public().to_vec()]
+    );
 }

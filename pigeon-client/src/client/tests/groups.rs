@@ -6,7 +6,7 @@
 
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
-use super::coordinator::{create_group, pending_item, trio};
+use super::coordinator::{create_group, order, pending_item, trio, Coordinator};
 use super::*;
 use crate::client::group::group_event;
 use crate::event::GroupChange;
@@ -308,4 +308,36 @@ fn a_group_reaction_reaches_the_other_members_and_so_does_removing_it() {
             "{events:?}"
         );
     }
+}
+
+#[test]
+fn removing_someone_who_has_not_answered_cancels_the_invitation() {
+    let dirs = [(); 3].map(|_| tempfile::tempdir().unwrap());
+    let (mut alice, mut bob, carol) = trio(&dirs);
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (group_id, coordination_id) = create_group(&mut alice, &mut [&mut bob], &key);
+    let mut coordinator = Coordinator {
+        key,
+        coordination_id,
+        sequence: 0,
+        head: [0; 32],
+    };
+    order(&mut coordinator, &mut [&mut alice, &mut bob], 0, "created");
+    let group_id = hex::encode(group_id);
+    let carol = alice.resolve(carol.name()).unwrap();
+
+    assert_eq!(
+        group_error(alice.remove_group_member(&group_id, &carol.member_id)),
+        GroupError::UnknownMember(carol.member_id.clone())
+    );
+    alice.add_group_member(&group_id, &carol).unwrap();
+    alice.add_group_member(&group_id, &carol).unwrap();
+    alice
+        .remove_group_member(&group_id, &carol.member_id)
+        .unwrap();
+
+    assert_eq!(
+        group_error(alice.remove_group_member(&group_id, &carol.member_id)),
+        GroupError::UnknownMember(carol.member_id)
+    );
 }

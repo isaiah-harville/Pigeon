@@ -72,7 +72,13 @@ final class GroupRelayConnection {
   var awaiting: GroupRelayOperation?
   var ready = false
   var access = GroupRelayAccess.full
-  var fetchedAfterConnect = false
+  var fetchedAfterConnect = false {
+    didSet { if !fetchedAfterConnect { readBacklog = false } }
+  }
+  /// The last page was empty and no `wake` has come since. A signal comes after
+  /// everything in the log, so applied sooner it would age out the keys of the
+  /// messages it skips.
+  private(set) var readBacklog = false
   var needsMessageFetch = false
   var needsCoordinatorFetch = false
   var authorization: GroupRelayAuthorizationState
@@ -100,8 +106,14 @@ final class GroupRelayConnection {
   }
 
   func noteWake() {
+    readBacklog = false
     needsMessageFetch = true
     needsCoordinatorFetch = true
+  }
+
+  /// The log had no more entries. A `wake` during the fetch means it has now.
+  func noteEmptyPage() {
+    readBacklog = !needsMessageFetch
   }
 
   func scheduleNextMessagePage(after sequence: UInt64) {

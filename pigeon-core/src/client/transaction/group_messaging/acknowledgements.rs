@@ -11,7 +11,9 @@ use crate::wire::{MAX_GROUP_ACKNOWLEDGEMENT_BATCH, proto};
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Encrypts queued delivery receipts as batched acknowledgements for
     /// `only_group`, or for every group. Receipts for groups this device has
-    /// left, or that were dissolved, are dropped: nobody can read them.
+    /// left, or that were dissolved, are dropped: nobody can read them. So are
+    /// those for a group it is leaving, where MLS sends nothing until an admin
+    /// commits the leave.
     pub(in crate::client::transaction) fn stage_flush_group_acknowledgements(
         &self,
         command_id: &str,
@@ -52,6 +54,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 });
             }
             candidate.pending_group_acknowledgements = retained;
+            if candidate
+                .pending_group_leaves
+                .iter()
+                .any(|leave| &leave.group_id == group_id)
+            {
+                continue;
+            }
 
             let Some(stored) = candidate
                 .groups

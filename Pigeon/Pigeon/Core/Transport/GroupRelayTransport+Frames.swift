@@ -11,9 +11,11 @@ extension GroupRelayTransport {
     case .wake:
       connection.noteWake()
     case .signal(let ciphertext):
-      _ = onMessage?(
-        ciphertext,
-        Self.signalRequestID(ciphertext, coordinationID: connection.group.coordinationID))
+      if connection.readBacklog {
+        _ = onMessage?(
+          ciphertext,
+          Self.signalRequestID(ciphertext, coordinationID: connection.group.coordinationID))
+      }
     case .entries(let entries):
       guard connection.awaiting == .fetchMessages else { throw RelayError.protocolError }
       connection.awaiting = nil
@@ -66,7 +68,11 @@ extension GroupRelayTransport {
       }
       lastSequence = entry.sequence
     }
-    if let lastSequence { connection.scheduleNextMessagePage(after: lastSequence) }
+    if let lastSequence {
+      connection.scheduleNextMessagePage(after: lastSequence)
+    } else {
+      connection.noteEmptyPage()
+    }
   }
 
   private func completeSimpleEffect(for connection: Connection) throws {

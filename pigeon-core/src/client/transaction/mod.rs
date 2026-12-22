@@ -3,6 +3,7 @@ mod execution;
 mod group_creation;
 mod group_invitation;
 mod group_invite;
+mod group_join;
 mod group_messaging;
 mod group_policy;
 mod group_recovery;

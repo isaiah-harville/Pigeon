@@ -4,4 +4,5 @@ mod coordinator;
 mod leave;
 mod membership;
 
-pub(super) use membership::StagedAddition;
+pub(super) use coordinator::{drop_submission, is_recovery};
+pub(super) use membership::{StagedAddition, await_addition, cancel_invitations};

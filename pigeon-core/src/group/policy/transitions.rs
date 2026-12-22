@@ -374,7 +374,7 @@ pub(super) fn validate_name(name: &str) -> Result<(), PolicyError> {
 }
 
 pub(super) fn validate_relay(relay: &str) -> Result<(), PolicyError> {
-    if relay.len() > 2048 || !(relay.starts_with("https://") || relay.starts_with("wss://")) {
+    if !crate::identity::is_tls_relay_url(relay) {
         Err(PolicyError::InvalidRelay)
     } else {
         Ok(())

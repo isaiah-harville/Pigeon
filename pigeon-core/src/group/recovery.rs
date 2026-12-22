@@ -423,7 +423,5 @@ fn capability_set_hash(
 }
 
 fn valid_relay(value: &str) -> bool {
-    (value.starts_with("https://") || value.starts_with("wss://"))
-        && !value.contains(char::is_whitespace)
-        && value.len() <= 2048
+    crate::identity::is_tls_relay_url(value) && !value.contains(char::is_whitespace)
 }

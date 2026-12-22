@@ -156,6 +156,13 @@ pub(crate) fn is_relay_url(url: &str) -> bool {
         && !url.chars().any(char::is_whitespace)
 }
 
+/// A relay URL other people are told to use: a TLS scheme and a bounded length.
+/// It checks no more than that, because a group's policy stores the URL, and a
+/// URL one member's version refused would split the group.
+pub(crate) fn is_tls_relay_url(url: &str) -> bool {
+    url.len() <= MAX_RELAY_URL_BYTES && (url.starts_with("https://") || url.starts_with("wss://"))
+}
+
 /// The 60-digit number two contacts compare in person, in groups of five.
 /// Each side's 30 digits come from its member id, iterated through SHA-512
 /// under a fixed domain string; the halves are ordered by member id, so both

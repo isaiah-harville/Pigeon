@@ -8,7 +8,7 @@
 //! with them every leaf they signed.
 //!
 //! Wire types use the `pigeon.wire.v1` protobuf schemas in
-//! `proto/pigeon/wire/v1/`.
+//! `pigeon-core/proto/pigeon/wire/v1/`.
 
 #![forbid(unsafe_code)]
 
@@ -35,23 +35,21 @@ pub use client::{
 };
 pub use error::Error;
 pub use group::{
-    AcknowledgedMessage, Actor, AuthenticatedGroupMessage, BufferDisposition, CanonicalCandidate,
-    CoordinatorBinding, CoordinatorChain, CoordinatorChainError, CoordinatorReceipt,
-    DeliveryLedger, EpochBuffer, GroupAction, GroupApplication, GroupCiphertext,
-    GroupCreationConfig, GroupDeliveryState, GroupEngine, GroupId, GroupMessageId,
-    GroupMutationCandidate, GroupRelayCapability, GroupRelayControl, GroupRelayControlKind,
-    GroupRelayRegistration, PendingMutation, PigeonGroupPolicy, PolicyError, PolicyEvent,
-    PolicyEventKind, RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
-    coordinator_receipt_transcript, relay_capability_id, select_canonical_candidate,
-    validate_transition,
+    AcknowledgedMessage, Actor, AuthenticatedGroupMessage, CoordinatorBinding, CoordinatorChain,
+    CoordinatorChainError, CoordinatorReceipt, GroupAction, GroupApplication, GroupCiphertext,
+    GroupCreationConfig, GroupEngine, GroupId, GroupMessageId, GroupMutationCandidate,
+    GroupRelayCapability, GroupRelayControl, GroupRelayControlKind, GroupRelayRegistration,
+    PendingMutation, PigeonGroupPolicy, PolicyError, PolicyEvent, PolicyEventKind,
+    RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
+    coordinator_receipt_transcript, relay_capability_id, validate_transition,
 };
 pub use identity::{
     CONTACT_CARD_VERSION, ContactCard, GroupInviteInbox, GroupInviteIntent, GroupInviteMode,
     GroupInviteReply, GroupInviteReplyInbox, GroupInviteReplyStatus, GroupInviteTicket,
-    GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys, IdentityError, IdentityPurpose,
-    KeyPackagePool, MemberId, MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES,
-    SIGNING_PUBLIC_KEY_BYTES, SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair,
-    SigningPublicKey, mailbox_address, mailbox_challenge_transcript, safety_number,
+    GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys, IdentityError, IdentityPurpose, MemberId,
+    MlsIdentityBinding, ReservedKeyPackage, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES,
+    SIGNING_SEED_BYTES, SecureIdentity, Signature, SigningKeypair, SigningPublicKey,
+    mailbox_address, mailbox_challenge_transcript, safety_number,
 };
 pub use message_change::{
     DELETE_WINDOW_MS, EDIT_WINDOW_MS, MAX_KEPT_EDIT_VERSIONS, MAX_READ_RECEIPT_IDS, MessageChange,

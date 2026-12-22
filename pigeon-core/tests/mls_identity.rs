@@ -1,9 +1,7 @@
 mod common;
 
 use common::{TestIdentity, member_keys};
-use pigeon_core::{
-    GroupId, KeyPackagePool, MlsIdentityBinding, ReservedKeyPackage, TransactionalOpenMlsStorage,
-};
+use pigeon_core::{GroupId, MlsIdentityBinding, ReservedKeyPackage, TransactionalOpenMlsStorage};
 
 #[test]
 fn mls_key_is_distinct_and_bound_to_the_root_identity() {
@@ -18,7 +16,7 @@ fn mls_key_is_distinct_and_bound_to_the_root_identity() {
 }
 
 #[test]
-fn key_package_is_single_use_and_reserved_to_its_consumer() {
+fn key_package_is_reserved_to_its_consumer() {
     let alice = TestIdentity::new(1);
     let bob = TestIdentity::new(2);
     let carol = TestIdentity::new(3);
@@ -36,17 +34,6 @@ fn key_package_is_single_use_and_reserved_to_its_consumer() {
     assert!(
         ReservedKeyPackage::decode(&tampered)
             .and_then(|package| package.verify_for(bob.root_public()))
-            .is_err()
-    );
-
-    let mut pool = KeyPackagePool::default();
-    pool.insert_for(bob.root_public(), package).unwrap();
-    let consumed = pool
-        .consume(alice.root_public(), bob.root_public())
-        .unwrap();
-    assert!(!consumed.tls_bytes().is_empty());
-    assert!(
-        pool.consume(alice.root_public(), bob.root_public())
             .is_err()
     );
 }

@@ -16,6 +16,7 @@ mod contact_steps;
 mod contacts;
 mod events;
 mod group;
+mod group_members;
 mod group_reaction;
 mod group_relay;
 mod group_sends;

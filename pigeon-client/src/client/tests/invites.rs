@@ -5,6 +5,7 @@
 //! between invite inboxes as the relay would, and acting as the relay
 //! coordinator.
 
+use crate::group_relay::wire::Receipt;
 use pigeon_core::SigningKeypair;
 
 use super::coordinator::{group, pending_item, submission, Coordinator, GROUP_RELAY};
@@ -290,4 +291,79 @@ fn an_envelope_the_core_already_applied_is_consumed_again() {
         Disposition::Consumed
     );
     assert_eq!(admin.invites().unwrap()[0].requests.len(), 1);
+}
+
+/// Carries a public link's request, approval, material, and Welcome until
+/// `joiner` is in the group. Returns the coordinator entry that added them.
+fn join_by_public_link(
+    admin: &mut Client,
+    joiner: &mut Client,
+    coordinator: &mut Coordinator,
+    link: &str,
+) -> (Receipt, Vec<u8>) {
+    joiner.join(link).unwrap();
+    assert_eq!(carry(joiner, admin), 1, "the request");
+    assert_eq!(carry(admin, joiner), 1, "the approval");
+    assert_eq!(carry(joiner, admin), 1, "the key material");
+    let added = ordered(coordinator, admin);
+    let drop = pending_item(admin, proto::OutboundKind::GroupWelcomeDrop).expect("a drop");
+    let welcome = proto::GroupWelcomeDrop::decode(drop.payload.as_slice())
+        .unwrap()
+        .welcome;
+    admin.group_item_delivered(&drop.item_id).unwrap();
+    assert_eq!(carry(admin, joiner), 1, "the Welcome notice");
+    let fetch = pending_item(joiner, proto::OutboundKind::GroupWelcomeFetch).expect("a fetch");
+    assert!(matches!(
+        joiner.settle_welcome_fetch(&fetch.item_id, Some(welcome)),
+        crate::group_relay::Settled::Joined
+    ));
+    added
+}
+
+/// Orders `admin`'s pending submission, applies it there, and returns it.
+fn ordered(coordinator: &mut Coordinator, admin: &mut Client) -> (Receipt, Vec<u8>) {
+    let (item, submitted) = submission(admin);
+    let receipt = coordinator.order(&submitted);
+    admin
+        .apply_coordinator_candidate(&receipt, submitted.candidate.clone(), &item)
+        .unwrap();
+    admin.forget_outbound(&item).unwrap();
+    (receipt, submitted.candidate)
+}
+
+#[test]
+fn a_former_member_rejoins_by_link() {
+    let (a_dir, j_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut admin = client(a_dir.path(), "Admin", "wss://a.relay.example/ws");
+    let mut joiner = client(j_dir.path(), "Joiner", "wss://j.relay.example/ws");
+    let mut coordinator = Coordinator {
+        key: SigningKeypair::from_seed(&[0x61; 32]),
+        coordination_id: [0; 32],
+        sequence: 0,
+        head: [0; 32],
+    };
+    let group_id = solo_group(&mut admin, &mut coordinator);
+    let link = admin
+        .create_invite(&group_id, InviteMode::Public, now_ms() + DAY_MS)
+        .unwrap()
+        .link;
+    let added = join_by_public_link(&mut admin, &mut joiner, &mut coordinator, &link);
+    assert_eq!(invite_error(joiner.join(&link)), InviteError::AlreadyMember);
+    let control = pending_item(&admin, proto::OutboundKind::GroupRelayControl).unwrap();
+    admin.group_item_delivered(&control.item_id).unwrap();
+    admin
+        .remove_group_member(&group_id, &hex::encode(joiner.member_id().as_bytes()))
+        .unwrap();
+    let removed = ordered(&mut coordinator, &mut admin);
+    for (index, (receipt, candidate)) in [added, removed].into_iter().enumerate() {
+        joiner
+            .apply_coordinator_candidate(&receipt, candidate, &format!("log-{index}"))
+            .unwrap();
+    }
+
+    join_by_public_link(&mut admin, &mut joiner, &mut coordinator, &link);
+
+    let group = joiner.group(&group_id).unwrap();
+    assert_eq!(group.members.len(), 2);
+    assert_eq!(group.epoch, admin.group(&group_id).unwrap().epoch);
 }

@@ -44,20 +44,22 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
     }
     let group = group::create(&mut alice, &mut [&mut bob], &world.relay_url());
 
-    let add = |alice: &Peer, name: &str| {
+    for name in ["Carol", "Dave"] {
         let contact = alice.contact(name);
-        let added = alice.client().add_group_member(&group, &contact);
-        alice.kick();
-        added
-    };
-    add(&alice, "Carol").expect("add Carol");
-    assert!(
-        matches!(
-            add(&alice, "Dave"),
-            Err(ClientError::Group(GroupError::Busy))
-        ),
-        "a second addition waits for the first"
-    );
+        alice
+            .client()
+            .add_group_member(&group, &contact)
+            .expect("invitations do not wait for each other");
+    }
+    alice.kick();
+    // Either may answer first. The core adds the other once Alice's host has
+    // acknowledged the first addition.
+    for member in [carol.member_id(), dave.member_id()] {
+        alice.expect("both additions", |b| {
+            matches!(b, EventBody::GroupChanged { change: GroupChange::MemberAdded { member: added }, .. }
+                if *added == member)
+        });
+    }
     carol.expect(
         "Carol joined",
         |b| matches!(b, EventBody::GroupCreated { group_id, .. } if *group_id == group),
@@ -70,10 +72,6 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
             member: carol_id.clone(),
         },
     );
-    group::settled(&[&alice, &bob, &carol], &group, "Carol's addition", |_| {
-        true
-    });
-    add(&alice, "Dave").expect("add Dave once Carol landed");
     dave.expect(
         "Dave joined",
         |b| matches!(b, EventBody::GroupCreated { group_id, .. } if *group_id == group),
@@ -85,6 +83,13 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
         GroupChange::MemberAdded {
             member: dave_id.clone(),
         },
+    );
+
+    group::settled(
+        &[&alice, &bob, &carol, &dave],
+        &group,
+        "both additions",
+        |state| state.members.len() == 4,
     );
 
     group::send(&carol, &group, "hello from Carol");

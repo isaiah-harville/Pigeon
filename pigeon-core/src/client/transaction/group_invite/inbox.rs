@@ -7,6 +7,7 @@ use super::{
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::group_policy::await_addition;
 use crate::group::PigeonGroupPolicy;
 use crate::identity::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReplyInbox,
@@ -165,10 +166,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if candidate.group_invite_joins.len() >= MAX_INVITE_JOINS {
             return Err(Error::ResourceLimit("pending group invite joins"));
         }
-        if candidate
-            .groups
-            .iter()
-            .any(|group| group.group_id.as_slice() == ticket.group_id().as_bytes())
+        let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        let is_member = group_policy(candidate, ticket.group_id())
+            .is_ok_and(|policy| policy.dissolved() || policy.members().contains(&local_identity));
+        if is_member
             || candidate
                 .group_invite_joins
                 .iter()
@@ -284,23 +285,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     ticket.group_id(),
                     ticket.coordination_id(),
                 )?;
-                if candidate
-                    .pending_group_mutations
-                    .iter()
-                    .any(|pending| pending.group_id.as_slice() == ticket.group_id().as_bytes())
-                    || candidate.pending_group_additions.iter().any(|addition| {
-                        addition.group_id.as_slice() == ticket.group_id().as_bytes()
-                    })
-                {
-                    return Err(Error::GroupBusy("group mutation"));
-                }
-                candidate
-                    .pending_group_additions
-                    .push(proto::PendingGroupAddition {
+                await_addition(
+                    candidate,
+                    proto::PendingGroupAddition {
                         request_id: format!("{command_id}:addition"),
                         group_id: ticket.group_id().as_bytes().to_vec(),
                         member_identity: intent.requester_identity().to_vec(),
-                    });
+                    },
+                );
                 if !self.stage_apply_group_addition_material(
                     command_id,
                     material.material(),
