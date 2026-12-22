@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+use openmls::prelude::{KeyPackage, KeyPackageBundle};
 use openmls_rust_crypto::{MemoryStorage, RustCrypto};
 use openmls_traits::OpenMlsProvider;
+use openmls_traits::storage::StorageProvider;
 use zeroize::Zeroize;
 
 use super::openmls_codec::{decode_json, encode_json};
@@ -12,6 +14,8 @@ use crate::wire::MAX_MLS_OBJECT_BYTES;
 /// First byte of an exported OpenMLS checkpoint. Version 2 stores each value
 /// with the compact codec in `openmls_codec`; version 1 stored OpenMLS's JSON.
 const CHECKPOINT_FORMAT: u8 = 2;
+/// How `MemoryStorage` starts the storage key of a KeyPackage.
+const KEY_PACKAGE_LABEL: &[u8] = b"KeyPackage";
 const MAX_STORAGE_ENTRIES: usize = 65_536;
 const MAX_STORAGE_BYTES: usize = 64 * MAX_MLS_OBJECT_BYTES;
 
@@ -131,6 +135,32 @@ impl TransactionalOpenMlsStorage {
             }
         }
         Ok(output)
+    }
+
+    /// Every KeyPackage whose private keys are stored.
+    pub(crate) fn key_packages(&self) -> Result<Vec<KeyPackage>, Error> {
+        self.provider
+            .storage
+            .values
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|(key, _)| key.starts_with(KEY_PACKAGE_LABEL))
+            .map(|(_, json)| {
+                serde_json::from_slice::<KeyPackageBundle>(json)
+                    .map(|bundle| bundle.key_package().clone())
+                    .map_err(|_| Error::Serialization)
+            })
+            .collect()
+    }
+
+    /// Forgets a KeyPackage's private keys.
+    pub(crate) fn delete_key_package(&self, key_package: &KeyPackage) -> Result<(), Error> {
+        let reference = key_package
+            .hash_ref(self.provider.crypto())
+            .map_err(|_| Error::Serialization)?;
+        StorageProvider::delete_key_package(&self.provider.storage, &reference)
+            .map_err(|_| Error::Serialization)
     }
 
     pub fn entry_count(&self) -> usize {

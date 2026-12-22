@@ -29,14 +29,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|pending| pending.group_id == change.group_id)
         {
-            return Err(Error::Mls("group leave already pending"));
+            return Err(Error::GroupBusy("group leave"));
         }
         if candidate
             .pending_group_mutations
             .iter()
             .any(|pending| pending.group_id == change.group_id)
         {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
@@ -147,7 +147,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|pending| pending.group_id == stored.group_id)
         {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;

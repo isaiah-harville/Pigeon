@@ -19,12 +19,13 @@ extension SessionManager {
   }
 
   /// Hands the core a fetched Welcome drop. A drop the relay no longer has,
-  /// or bytes the core refuses, can never join this device, so the fetch ends.
+  /// or bytes the core refuses, can never join this device, so the fetch ends. A
+  /// failure of this device, such as a full core, keeps it.
   func settleWelcomeFetch(_ itemID: String, welcome: Data?) -> Bool {
     guard isUnlocked, isPersistenceHealthy, !isIdentityMoveFrozen, coreClient != nil else {
       return false
     }
-    guard let welcome else { return acknowledgeCoreOutbound(itemID) }
+    guard let welcome, !welcome.isEmpty else { return acknowledgeCoreOutbound(itemID) }
     let commandID = Self.coreCommandID("welcome-drop", itemID)
     do {
       try executeCore(
@@ -33,6 +34,7 @@ extension SessionManager {
           body: .applyInbound(try .welcomeDrop(welcome, requestID: commandID))))
       return true
     } catch {
+      guard TransportMessageDisposition(pairwiseFailure: error) == .consumed else { return false }
       return acknowledgeCoreOutbound(itemID)
     }
   }

@@ -45,7 +45,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|pending| pending.group_id == stored.group_id)
         {
-            return Err(Error::Mls("group recovery already pending"));
+            return Err(Error::GroupBusy("group recovery"));
         }
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
@@ -69,7 +69,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .verify(&policy, stored.epoch, chain.receipt_head())
                 .is_ok()
             {
-                return Err(Error::Mls("group recovery already pending"));
+                return Err(Error::GroupBusy("group recovery"));
             }
             candidate.pending_group_recoveries.remove(index);
         }
@@ -300,7 +300,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|pending| pending.group_id == stored.group_id)
         {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;

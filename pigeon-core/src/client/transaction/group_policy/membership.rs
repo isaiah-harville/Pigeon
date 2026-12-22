@@ -41,7 +41,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|pending| pending.group_id == addition.group_id)
         {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let stored = find_stored_group(candidate, &addition.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
@@ -143,7 +143,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .iter()
                 .any(|addition| addition.group_id == change.group_id)
         {
-            return Err(Error::Mls("group mutation already pending"));
+            return Err(Error::GroupBusy("group mutation"));
         }
         let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;

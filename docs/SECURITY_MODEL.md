@@ -463,8 +463,15 @@ so the same KeyPackage counts once that member is unblocked.
   different person's card. That is the same as handing Alice someone else's
   card, and the safety number shows it.
 - **A stranger learns that a device is online.** Bob's device answers any
-  KeyPackage that names him with a 28 KB Welcome, up to the cap of 50
-  requests.
+  KeyPackage that names him with a 28 KB Welcome.
+- **Strangers can't use up what contacts need.** Bob's device holds at most 50
+  requests. A request is visible to Bob only once its first message arrives.
+  When all 50 places are taken, the oldest request with no message gives up its
+  place, so requests nobody sees can't shut out a real one. Someone who sends 50
+  KeyPackages before a person's first message arrives can evict that person's
+  request, and they have to ask again. A new KeyPackage replaces the last
+  pending Welcome to the same person, and everything pending for requests has
+  its own 4 MiB budget, apart from the 16 MiB that contacts and groups share.
 
 **Replay and replacement.**
 

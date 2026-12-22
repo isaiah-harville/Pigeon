@@ -59,9 +59,12 @@ pub enum PigeonError {
     Decryption,
     Serialization,
     ResourceLimit,
-    /// An MLS group buffered as many future-epoch messages as it holds. The
-    /// buffer drains once the missing epoch arrives, so the frame is retried.
-    FutureEpochBufferFull,
+    /// This client holds as much as it may. Acknowledging effects always works
+    /// and makes room, so a refused frame is retried.
+    ClientFull,
+    /// Another change to the group, made on this device, is still waiting to
+    /// be ordered, so the frame is retried.
+    GroupBusy,
     UnsupportedVersion,
     Persistence,
     Identity,
@@ -82,7 +85,8 @@ impl std::fmt::Display for PigeonError {
             PigeonError::Decryption => "ciphertext did not authenticate",
             PigeonError::Serialization => "state serialization failed",
             PigeonError::ResourceLimit => "resource limit exceeded",
-            PigeonError::FutureEpochBufferFull => "future-epoch group message buffer is full",
+            PigeonError::ClientFull => "this client holds too much; acknowledge delivered effects",
+            PigeonError::GroupBusy => "another change to this group is already pending",
             PigeonError::UnsupportedVersion => "unsupported protocol version",
             PigeonError::Persistence => "checkpoint persistence failed",
             PigeonError::Identity => "secure identity operation failed",
@@ -109,7 +113,8 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::Decryption => PigeonError::Decryption,
             CoreError::Serialization => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
-            CoreError::FutureEpochBufferFull => PigeonError::FutureEpochBufferFull,
+            CoreError::ClientFull(_) => PigeonError::ClientFull,
+            CoreError::GroupBusy(_) => PigeonError::GroupBusy,
             CoreError::UnsupportedVersion { .. } | CoreError::UnsupportedCiphersuite(_) => {
                 PigeonError::UnsupportedVersion
             }

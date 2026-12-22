@@ -15,6 +15,7 @@
 
 ### Changed
 
+- `pigeon-core` 0.5.0 replaces `Error::FutureEpochBufferFull` with `Error::ClientFull` and adds `Error::GroupBusy`, for a group whose last change is still waiting to be ordered. `Error::may_clear` says whether to keep an input and try it again. `Error::Mls` and `Error::GroupPolicy` now mean the input was refused for good; a signing key that is unavailable, as on a locked device, is `Error::Identity`.
 - The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
 
 ### Fixed
@@ -48,6 +49,14 @@
 - A phone with more than eight relays, or a relay added with a user name in its URL, can move to a new phone. The move used to fail.
 - A staged move whose data is damaged can be discarded.
 - Cleaning up old media no longer breaks an attachment that is still downloading.
+- A client no longer saves a checkpoint it cannot load. The core checked its limits (64 MiB, and 1,024 contacts or groups) only at launch, so one contact too many was accepted and the next launch failed. It now refuses the command that would pass a limit. A client that is already past one opens, and acknowledging, removing a contact, and leaving, removing from, or dissolving a group still work, so it can make room. App 2.4.4, `pigeon-core` 0.5.0.
+- A message that arrives while your device's queue is full is no longer lost. The core reported the full queue as a fault in the message, so the relay's copy was deleted. It now returns `Error::ClientFull`, the relay keeps its copy, and an effect can always be acknowledged, even under a command id used before. App 2.4.4, `pigeon-client` 0.6.0, `PigeonClientSDK` 0.6.0, `pigeonwire` 0.6.0.
+- Strangers and contacts can no longer fill the queue your other chats share. A new KeyPackage from someone replaces the last Welcome waiting for them. Message requests have their own 4 MiB budget. When 50 requests are waiting, the oldest one that never sent its first message makes room. A contact whose relays never answer can hold at most a quarter of that queue, 256 items or 4 MiB. Past 128, receipts to them are dropped, and past 256 a new message to them is refused so you can send it later. Answers to their group invitations stop at 32. `pigeon-core` 0.5.0.
+- One group member can no longer stop your other groups by sending messages for a future epoch. Each group holds at most 64 of them, or 2 MiB, and the group's log moves on past the rest. `pigeon-core` 0.5.0.
+- One joiner can no longer block an invite link's inbox. Join material the group can never use is refused for good, and only material that arrives while another change is pending is kept. `pigeon-core` 0.5.0.
+- A contact who reuses a message id no longer brings back an event you already handled, which sent the host into a loop. The core remembers at least the last 512 message ids for this, and answers a real resend with a new delivery receipt. Once an id ages out, its event comes back with the same event id. `pigeon-core` 0.5.0.
+- 1:1 envelopes that do not decode are deleted from the relay instead of tried again on every reconnect. `pigeon-core` 0.5.0.
+- The core no longer keeps a KeyPackage for every group join request it answers. It keeps the newest 4 for each group and 128 in all. `pigeon-core` 0.5.0.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)

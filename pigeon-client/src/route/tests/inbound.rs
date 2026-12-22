@@ -66,13 +66,14 @@ fn every_core_error_has_a_disposition() {
             Consumed,
         ),
         (CoreError::UnsupportedCiphersuite(1), Consumed),
-        (CoreError::FutureEpochBufferFull, Retry),
+        (CoreError::GroupPolicy(PolicyError::Unauthorized), Consumed),
+        (CoreError::Mls("merge"), Consumed),
+        (CoreError::ClientFull("pending effects"), Retry),
+        (CoreError::GroupBusy("group mutation"), Retry),
         (CoreError::Entropy, Retry),
         (CoreError::Serialization, Retry),
         (CoreError::Persistence(StorageError::Unavailable), Retry),
         (CoreError::Identity(IdentityError::SigningFailed), Retry),
-        (CoreError::GroupPolicy(PolicyError::Unauthorized), Retry),
-        (CoreError::Mls("merge"), Retry),
     ];
     for (error, disposition) in cases {
         assert_eq!(failure_disposition(&error), disposition, "{error:?}");

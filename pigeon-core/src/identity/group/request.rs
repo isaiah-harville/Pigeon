@@ -117,7 +117,7 @@ impl GroupJoinRequest {
             bytes,
             MAX_MLS_OBJECT_BYTES,
             Error::ResourceLimit("group join request bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         check_version("group join request", request.version, JOIN_REQUEST_VERSION)?;
         let request = Self {

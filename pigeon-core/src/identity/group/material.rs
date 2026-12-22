@@ -1,7 +1,9 @@
+use openmls::prelude::KeyPackage;
 use prost::Message;
 
 use super::super::{
-    IdentityPurpose, ReservedKeyPackage, SecureIdentity, Signature, SigningPublicKey,
+    IdentityPurpose, MlsLeafBinding, ReservedKeyPackage, SecureIdentity, Signature,
+    SigningPublicKey,
 };
 use crate::Error;
 use crate::group::GroupId;
@@ -175,6 +177,7 @@ impl GroupJoinMaterial {
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
         let member_keys = GroupMemberKeys::issue(identity, intended_creator, group_id)?;
+        make_room_for_join_key_package(storage, &member_keys)?;
         Ok(Self {
             group_id,
             coordination_id,
@@ -262,7 +265,7 @@ impl GroupJoinMaterial {
             bytes,
             MAX_MLS_OBJECT_BYTES,
             Error::ResourceLimit("group join material bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         check_version(
             "group join material",
@@ -274,10 +277,53 @@ impl GroupJoinMaterial {
             coordination_id: fixed(&material.coordination_id, Error::InvalidKey)?,
             key_package: ReservedKeyPackage::decode(&material.reserved_key_package)?,
             member_keys: GroupMemberKeys::from_proto(
-                material.member_keys.ok_or(Error::Serialization)?,
+                material.member_keys.ok_or(Error::MalformedBundle)?,
             )?,
         })
     }
+}
+
+/// Unused join KeyPackages this client keeps for one group: enough for several
+/// admins to ask at once. Asking again replaces the oldest.
+const MAX_JOIN_KEY_PACKAGES_PER_GROUP: usize = 4;
+/// Unused join KeyPackages this client keeps in all, about 25 KB each.
+const MAX_JOIN_KEY_PACKAGES: usize = 128;
+
+/// Deletes the expired join KeyPackages, then the oldest for the group and the
+/// oldest overall, until one more fits. A Welcome to a deleted one cannot be
+/// opened, and the admin who sent it adds this client again.
+fn make_room_for_join_key_package(
+    storage: &TransactionalOpenMlsStorage,
+    wanted: &GroupMemberKeys,
+) -> Result<(), Error> {
+    let mut for_group = Vec::new();
+    let mut for_others = Vec::new();
+    for key_package in storage.key_packages()? {
+        let binding = MlsLeafBinding::from_leaf(key_package.leaf_node())?;
+        let Some(keys) = binding.member_keys(wanted.group_id, wanted.intended_creator) else {
+            continue;
+        };
+        if key_package.life_time().validate().is_err() {
+            storage.delete_key_package(&key_package)?;
+        } else if keys.capability_public_key == wanted.capability_public_key
+            && keys
+                .verify(wanted.intended_creator, wanted.group_id)
+                .is_ok()
+        {
+            for_group.push(key_package);
+        } else {
+            for_others.push(key_package);
+        }
+    }
+    let delete_oldest = |key_packages: &mut Vec<KeyPackage>, keep: usize| {
+        key_packages.sort_by_key(|key_package| key_package.life_time().not_before());
+        let surplus = key_packages.len().saturating_sub(keep);
+        key_packages
+            .drain(..surplus)
+            .try_for_each(|key_package| storage.delete_key_package(&key_package))
+    };
+    delete_oldest(&mut for_group, MAX_JOIN_KEY_PACKAGES_PER_GROUP - 1)?;
+    delete_oldest(&mut for_others, MAX_JOIN_KEY_PACKAGES - 1 - for_group.len())
 }
 
 fn member_keys_transcript(

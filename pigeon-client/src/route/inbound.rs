@@ -36,24 +36,13 @@ pub fn inbound(frame: &[u8], mailbox: &[u8; 32]) -> Result<InboundPairwise, Disp
 ///
 /// A failure about the message itself gives the same answer on every
 /// redelivery, so the copy is consumed; retrying would let anyone holding our
-/// public key fill the mailbox. A failure of this device may clear, so the
-/// copy stays.
+/// public key fill the mailbox. A failure of this device, a full queue
+/// included, may clear, so the copy stays. The core draws the line in
+/// [`CoreError::may_clear`].
 pub fn failure_disposition(error: &CoreError) -> Disposition {
-    match error {
-        CoreError::InvalidKey
-        | CoreError::InvalidSignature
-        | CoreError::MalformedBundle
-        | CoreError::Decryption
-        | CoreError::LegacyContactCard
-        | CoreError::ResourceLimit(_)
-        | CoreError::UnsupportedVersion { .. }
-        | CoreError::UnsupportedCiphersuite(_) => Disposition::Consumed,
-        CoreError::FutureEpochBufferFull
-        | CoreError::Entropy
-        | CoreError::Serialization
-        | CoreError::Persistence(_)
-        | CoreError::Identity(_)
-        | CoreError::GroupPolicy(_)
-        | CoreError::Mls(_) => Disposition::Retry,
+    if error.may_clear() {
+        Disposition::Retry
+    } else {
+        Disposition::Consumed
     }
 }

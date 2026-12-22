@@ -33,7 +33,7 @@ impl GroupEngine {
             .map_err(|_| Error::InvalidSignature)?;
         let actor = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         let (candidate, event) = self.policy.recovered_policy(actor, certificate)?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
         let bundle = group
@@ -43,7 +43,7 @@ impl GroupEngine {
             .load_psks(provider.storage())
             .map_err(|_| Error::Mls("load pre-shared keys"))?
             .build(provider.rand(), provider.crypto(), &signer, |_| true)
-            .map_err(|_| Error::Mls("build recovery commit"))?
+            .map_err(|_| signer.refused("build recovery commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage recovery commit"))?;
         let pending = PendingMutation {
@@ -66,14 +66,14 @@ impl GroupEngine {
     ) -> Result<Vec<u8>, Error> {
         let actor = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         self.policy.can_leave(actor)?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
         require_own_leaf(&group, actor)?;
         let own_index = group.own_leaf_index();
         let (proposal, _) = group
             .propose_remove_member(provider, &signer, own_index)
-            .map_err(|_| Error::Mls("create self-remove proposal"))?;
+            .map_err(|_| signer.refused("create self-remove proposal"))?;
         proposal
             .tls_serialize_detached()
             .map_err(|_| Error::Serialization)
@@ -112,7 +112,7 @@ impl GroupEngine {
             return Err(Error::ResourceLimit("MLS proposal bytes"));
         }
         let committer = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
-        let signer = PlatformMlsSigner(identity);
+        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
         if group.has_pending_proposals() {
@@ -399,8 +399,8 @@ pub(super) fn load_group(
         provider.storage(),
         &openmls::prelude::GroupId::from_slice(group_id.as_bytes()),
     )
-    .map_err(|_| Error::Mls("load group"))?
-    .ok_or(Error::Mls("group not found"))
+    .map_err(|_| Error::Serialization)?
+    .ok_or(Error::Serialization)
 }
 
 pub(super) fn action_actor(action: &GroupAction) -> SigningPublicKey {

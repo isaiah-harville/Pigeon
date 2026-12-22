@@ -144,10 +144,10 @@ fn an_expired_or_revoked_link_is_refused_by_name_and_its_inbox_is_not_read() {
     let group_id = solo_group(&mut admin, &mut coordinator);
 
     let brief = admin
-        .create_invite(&group_id, InviteMode::Public, now_ms() + 300)
+        .create_invite(&group_id, InviteMode::Public, now_ms() + 3_000)
         .unwrap();
     assert_eq!(admin.invite_work().unwrap().inboxes.len(), 1);
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    std::thread::sleep(std::time::Duration::from_millis(3_100));
     assert_eq!(invite_error(joiner.join(&brief.link)), InviteError::Expired);
     assert!(admin.invite_work().unwrap().inboxes.is_empty());
 

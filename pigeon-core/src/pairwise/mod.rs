@@ -56,16 +56,17 @@ pub(crate) fn issue_key_package<I: SecureIdentity>(
 ) -> Result<IssuedKeyPackage, Error> {
     let binding = MlsIdentityBinding::create(identity)?;
     let provider = storage.provider();
+    let signer = PlatformMlsSigner::new(identity);
     let bundle = KeyPackage::builder()
         .leaf_node_capabilities(leaf_capabilities())
         .leaf_node_extensions(MlsLeafBinding::pairwise(&binding, peer, now_ms()?).extensions()?)
         .build(
             CIPHERSUITE,
             provider,
-            &PlatformMlsSigner(identity),
+            &signer,
             binding.credential_with_key(),
         )
-        .map_err(|_| Error::InvalidKey)?;
+        .map_err(|_| signer.refused("issue pairwise KeyPackage"))?;
     let key_package = bundle.key_package();
     Ok(IssuedKeyPackage {
         tls_bytes: key_package
@@ -134,7 +135,7 @@ impl PeerKeyPackage {
         }
         let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
         let key_package = KeyPackageIn::tls_deserialize_exact(bytes)
-            .map_err(|_| Error::Serialization)?
+            .map_err(|_| Error::MalformedBundle)?
             .validate(provider.crypto(), ProtocolVersion::Mls10)
             .map_err(|_| Error::InvalidSignature)?;
         require_ciphersuite(key_package.ciphersuite())?;
@@ -176,7 +177,7 @@ pub(crate) fn create<I: SecureIdentity>(
     let mut group_id = [0; 32];
     getrandom::getrandom(&mut group_id).map_err(|_| Error::Entropy)?;
     let binding = MlsIdentityBinding::create(identity)?;
-    let signer = PlatformMlsSigner(identity);
+    let signer = PlatformMlsSigner::new(identity);
     let provider = storage.provider();
     let mut group = MlsGroup::builder()
         .with_group_id(GroupId::from_slice(&group_id))
@@ -190,14 +191,14 @@ pub(crate) fn create<I: SecureIdentity>(
         )
         .map_err(|_| Error::Mls("set pairwise leaf binding"))?
         .build(provider, &signer, binding.credential_with_key())
-        .map_err(|_| Error::Mls("create pairwise group"))?;
+        .map_err(|_| signer.refused("create pairwise group"))?;
     let bundle = group
         .commit_builder()
         .propose_adds([peer.key_package.clone()])
         .load_psks(provider.storage())
         .map_err(|_| Error::Mls("load pre-shared keys"))?
         .build(provider.rand(), provider.crypto(), &signer, |_| true)
-        .map_err(|_| Error::Mls("build pairwise add commit"))?
+        .map_err(|_| signer.refused("build pairwise add commit"))?
         .stage_commit(provider)
         .map_err(|_| Error::Mls("stage pairwise add commit"))?;
     let welcome = bundle
@@ -222,9 +223,9 @@ impl PairwiseWelcome {
             return Err(Error::ResourceLimit("pairwise Welcome bytes"));
         }
         let message =
-            MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Error::Serialization)?;
+            MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Error::MalformedBundle)?;
         let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
-            return Err(Error::Serialization);
+            return Err(Error::MalformedBundle);
         };
         require_ciphersuite(welcome.ciphersuite())?;
         Ok(Self { welcome })
@@ -311,13 +312,13 @@ fn parse_message(bytes: &[u8]) -> Result<ProtocolMessage, Error> {
     if bytes.len() > MAX_MLS_OBJECT_BYTES {
         return Err(Error::ResourceLimit("pairwise message bytes"));
     }
-    let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Error::Serialization)?;
+    let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| Error::MalformedBundle)?;
     if message.wire_format() != WireFormat::PrivateMessage {
         return Err(Error::InvalidSignature);
     }
     message
         .try_into_protocol_message()
-        .map_err(|_| Error::Serialization)
+        .map_err(|_| Error::MalformedBundle)
 }
 
 pub(crate) fn encrypt<I: SecureIdentity>(
@@ -327,10 +328,11 @@ pub(crate) fn encrypt<I: SecureIdentity>(
     plaintext: &[u8],
 ) -> Result<Vec<u8>, Error> {
     let provider = storage.provider();
+    let signer = PlatformMlsSigner::new(identity);
     let mut group = load(storage, group_id)?;
     group
-        .create_message(provider, &PlatformMlsSigner(identity), plaintext)
-        .map_err(|_| Error::Mls("encrypt pairwise message"))?
+        .create_message(provider, &signer, plaintext)
+        .map_err(|_| signer.refused("encrypt pairwise message"))?
         .tls_serialize_detached()
         .map_err(|_| Error::Serialization)
 }
@@ -389,8 +391,8 @@ fn load(storage: &TransactionalOpenMlsStorage, group_id: PigeonGroupId) -> Resul
         storage.provider().storage(),
         &GroupId::from_slice(group_id.as_bytes()),
     )
-    .map_err(|_| Error::Mls("load pairwise group"))?
-    .ok_or(Error::Mls("pairwise group not found"))
+    .map_err(|_| Error::Serialization)?
+    .ok_or(Error::Serialization)
 }
 
 #[cfg(test)]

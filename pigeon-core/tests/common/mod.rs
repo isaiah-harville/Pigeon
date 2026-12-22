@@ -240,6 +240,16 @@ pub fn checkpoint<S: StateStore>(client: &TestClient<S>) -> wire_proto::ClientCh
     wire_proto::ClientCheckpoint::decode(sealed.bytes.as_slice()).unwrap()
 }
 
+/// `state` as a store would hand it to a launching client.
+pub fn sealed(state: &wire_proto::ClientCheckpoint) -> SealedCheckpoint {
+    let bytes = state.encode_to_vec();
+    SealedCheckpoint {
+        generation: state.generation,
+        sha256: Sha256::digest(&bytes).into(),
+        bytes,
+    }
+}
+
 pub fn decode_outbound(item: &pigeon_core::OutboundItem) -> wire_proto::OutboundItem {
     wire_proto::OutboundItem::decode(item.encode().as_slice()).unwrap()
 }

@@ -209,14 +209,14 @@ impl MlsLeafBinding {
             bytes,
             MAX_LEAF_BINDING_BYTES,
             Error::ResourceLimit("MLS leaf binding bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         crate::wire::check_version("MLS leaf binding", binding.version, LEAF_BINDING_VERSION)?;
         let group_fields_empty = binding.capability_public_key.is_empty()
             && binding.recovery_public_key.is_empty()
             && binding.member_keys_signature.is_empty();
         if binding.pairwise_peer.is_empty() && binding.pairwise_issued_at_ms != 0 {
-            return Err(Error::Serialization);
+            return Err(Error::MalformedBundle);
         }
         let scope = match (binding.pairwise_peer.is_empty(), group_fields_empty) {
             (true, false) => LeafScope::Group(Box::new(GroupLeafKeys {
@@ -230,7 +230,7 @@ impl MlsLeafBinding {
                 peer: MemberId::from_bytes(&binding.pairwise_peer)?,
                 issued_at_ms: binding.pairwise_issued_at_ms,
             },
-            _ => return Err(Error::Serialization),
+            _ => return Err(Error::MalformedBundle),
         };
         Ok(Self {
             root_public_key: SigningPublicKey::from_bytes(&binding.root_public_key)?,

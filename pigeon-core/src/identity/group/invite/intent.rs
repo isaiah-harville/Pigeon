@@ -93,7 +93,7 @@ impl GroupInviteIntent {
             bytes,
             MAX_INTENT_BYTES,
             Error::ResourceLimit("group invite intent bytes"),
-            Error::Serialization,
+            Error::MalformedBundle,
         )?;
         if wire.encode_to_vec() != bytes {
             return Err(Error::MalformedBundle);

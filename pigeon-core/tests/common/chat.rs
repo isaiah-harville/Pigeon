@@ -2,7 +2,8 @@
 //! that pass between them.
 
 use pigeon_core::{
-    ClientCommand, ClientOutput, Error, MemberId, MemoryStateStore, PigeonClient, wire_proto,
+    ClientCommand, ClientOutput, Error, MemberId, MemoryStateStore, PigeonClient, StateStore,
+    wire_proto,
 };
 use prost::Message;
 
@@ -14,6 +15,14 @@ pub const RELAY: &str = "https://relay.example";
 
 pub fn client(seed: u8) -> Client {
     Client::new(MemoryStateStore::default(), TestIdentity::new(seed)).unwrap()
+}
+
+/// A client that launches from `state`, as saved by the client with `seed`.
+pub fn launched(mut state: wire_proto::ClientCheckpoint, seed: u8) -> Client {
+    state.generation = 1;
+    let mut store = MemoryStateStore::default();
+    store.replace(0, super::sealed(&state)).unwrap();
+    Client::new(store, TestIdentity::new(seed)).unwrap()
 }
 
 pub fn member(seed: u8) -> MemberId {

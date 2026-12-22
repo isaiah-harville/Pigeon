@@ -61,8 +61,5 @@ fn a_message_sent_again_under_the_same_id_does_not_hold_back_later_events() {
     drop(bob);
     let mut bob = reopen(b_dir.path());
     send_as(&mut alice, &mut bob, "chosen-id", 3);
-    let again = bob.next_event().unwrap().unwrap();
-    assert_eq!(again.id, first.id, "hosts deduplicate a repeat by its id");
-    bob.ack(&again.id).unwrap();
-    assert_eq!(bob.next_event().unwrap(), None);
+    assert_eq!(bob.next_event().unwrap(), None, "the core remembers the id");
 }

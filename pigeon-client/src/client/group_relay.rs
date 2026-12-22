@@ -8,7 +8,7 @@
 //! A fetched Welcome drop is applied as the app's
 //! `SessionManager.settleWelcomeFetch` does.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, GroupId, Signature};
+use pigeon_core::{wire_proto as proto, ClientCommand, GroupId, Signature};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
@@ -77,9 +77,7 @@ impl Client {
         );
         match applied {
             Ok(()) => Settled::Joined,
-            Err(ClientError::Core(
-                error @ (CoreError::Persistence(_) | CoreError::Entropy | CoreError::Serialization),
-            )) => Settled::Retry(error.to_string()),
+            Err(ClientError::Core(error)) if error.may_clear() => Settled::Retry(error.to_string()),
             Err(refused) => match self.forget_outbound(item_id) {
                 Ok(()) => Settled::Refused(refused.to_string()),
                 Err(error) => Settled::Retry(error.to_string()),

@@ -7,6 +7,7 @@ mod group_messaging;
 mod group_policy;
 mod group_recovery;
 mod group_welcome;
+mod limits;
 mod pairwise;
 mod relay_signing;
 mod snapshot;

@@ -114,7 +114,7 @@ fn send_unchecked(sender: &Member, text: &str) -> GroupCiphertext {
     let provider = sender.storage.provider();
     let ciphertext = load_group(provider, GROUP)
         .unwrap()
-        .create_message(provider, &PlatformMlsSigner(&sender.keys), &plaintext)
+        .create_message(provider, &PlatformMlsSigner::new(&sender.keys), &plaintext)
         .unwrap()
         .tls_serialize_detached()
         .unwrap();

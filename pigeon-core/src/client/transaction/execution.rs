@@ -1,19 +1,17 @@
 use super::PigeonClient;
-use super::checkpoint::{decode_checkpoint, encode_checkpoint};
-use super::snapshot::{
-    is_rejected_invite_envelope, is_rejected_sequenced_input, pending_active_capability_id,
-};
+use super::limits::{Growth, open_checkpoint, seal_checkpoint};
+use super::snapshot::{is_rejected_sequenced_input, pending_active_capability_id};
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
 use crate::group::{PigeonGroupPolicy, relay_capability_id};
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::StateStore;
+use crate::storage::{SealedCheckpoint, StateStore};
 use crate::wire::{CHECKPOINT_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub fn new(store: S, identity: I) -> Result<Self, Error> {
         let state = match store.load()? {
-            Some(checkpoint) => decode_checkpoint(checkpoint)?,
+            Some(checkpoint) => open_checkpoint(checkpoint)?,
             None => proto::ClientCheckpoint {
                 version: CHECKPOINT_VERSION,
                 ..Default::default()
@@ -34,14 +32,71 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .applied_command_ids
             .iter()
             .any(|existing| existing == command.command_id())
+            && !self.acknowledges_pending_effects(&command)
         {
             return Ok(ClientOutput::empty(self.state.generation));
         }
 
+        let Some((candidate, output)) = self.stage_command(&command)? else {
+            return Ok(ClientOutput::empty(self.state.generation));
+        };
+        // The follow-up work belongs to other groups and contacts as much as to
+        // this command, and is staged again at the end of the next one. When it
+        // fails or does not fit, the command lands without it, so neither a
+        // full client nor one broken group stops everything else.
+        let followed = self
+            .stage_follow_up(&command, candidate.clone(), output.clone())
+            .and_then(|(candidate, output)| {
+                self.settle(&command, candidate, output, Growth::Limited)
+            });
+        let settled = match followed {
+            Ok(settled) => settled,
+            Err(_) => {
+                match self.settle(&command, candidate, output, Growth::of(command.body()?)) {
+                    // A host sends the receipt before it acknowledges the event,
+                    // so refusing one would keep a full client from draining.
+                    Err(Error::ClientFull(_)) if is_delivery_receipt(command.body()?) => {
+                        return Ok(ClientOutput::empty(self.state.generation));
+                    }
+                    settled => settled?,
+                }
+            }
+        };
+        self.store
+            .replace(self.state.generation, settled.checkpoint)?;
+        self.state = settled.state;
+        Ok(settled.output)
+    }
+
+    /// Whether `command` acknowledges something still pending. Hosts derive an
+    /// acknowledgement's command id from the effect's, so a repeated id is no
+    /// reason to leave a pending effect in place.
+    fn acknowledges_pending_effects(&self, command: &ClientCommand) -> bool {
+        let Ok(proto::client_command::Body::AcknowledgeEffects(acknowledgement)) = command.body()
+        else {
+            return false;
+        };
+        self.state
+            .pending_events
+            .iter()
+            .any(|event| acknowledgement.event_ids.contains(&event.event_id))
+            || self
+                .state
+                .pending_outbound
+                .iter()
+                .any(|item| acknowledgement.outbound_item_ids.contains(&item.item_id))
+    }
+
+    /// Stages what `command` itself does, or returns `None` when it changes
+    /// nothing worth a checkpoint.
+    fn stage_command(
+        &self,
+        command: &ClientCommand,
+    ) -> Result<Option<(proto::ClientCheckpoint, ClientOutput)>, Error> {
         let effect_base = effect_id_base(&command.inner.command_id);
         let mut candidate = self.state.clone();
         let mut output = ClientOutput::empty(candidate.generation + 1);
-        match command.inner.body.as_ref().ok_or(Error::MalformedBundle)? {
+        match command.body()? {
             body @ (proto::client_command::Body::SendGroupEdit(_)
             | proto::client_command::Body::SendGroupDeletion(_)
             | proto::client_command::Body::SendGroupReadReceipts(_)
@@ -80,7 +135,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::client_command::Body::RefreshGroupInvites(value) => {
                 if !self.stage_refresh_group_invites(value.now_ms, &mut candidate)? {
-                    return Ok(ClientOutput::empty(self.state.generation));
+                    return Ok(None);
                 }
             }
             proto::client_command::Body::CreateGroup(create) => {
@@ -129,7 +184,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     && output.outbound.is_empty()
                     && output.events.is_empty()
                 {
-                    return Ok(ClientOutput::empty(self.state.generation));
+                    return Ok(None);
                 }
             }
             proto::client_command::Body::SendGroupMessage(send) => {
@@ -187,7 +242,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 if pending_active_capability_id(&candidate, policy.group_id())
                     == Some(confirmation.capability_id.as_slice())
                 {
-                    return Ok(ClientOutput::empty(self.state.generation));
+                    return Ok(None);
                 }
                 let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 let capability_public_key = policy
@@ -234,7 +289,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .iter()
                     .any(|pending| flush.group_id.is_empty() || pending.group_id == flush.group_id)
                 {
-                    return Ok(ClientOutput::empty(self.state.generation));
+                    return Ok(None);
                 }
                 self.stage_flush_group_acknowledgements(
                     &effect_base,
@@ -280,9 +335,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_send_pairwise_control(&effect_base, send, &mut candidate, &mut output)?;
             }
         }
+        Ok(Some((candidate, output)))
+    }
 
-        if let Some(proto::client_command::Body::ApplyInbound(inbound)) =
-            command.inner.body.as_ref()
+    /// Stages the work any command may have released.
+    fn stage_follow_up(
+        &self,
+        command: &ClientCommand,
+        mut candidate: proto::ClientCheckpoint,
+        mut output: ClientOutput,
+    ) -> Result<(proto::ClientCheckpoint, ClientOutput), Error> {
+        let effect_base = effect_id_base(&command.inner.command_id);
+        if let proto::client_command::Body::ApplyInbound(inbound) = command.body()?
             && inbound.kind == proto::OutboundKind::GroupCoordinator as i32
             && inbound.now_ms > 0
         {
@@ -312,26 +376,24 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.stage_flush_full_acknowledgement_batches(&effect_base, &mut candidate, &mut output)?;
         self.stage_add_pending_invitees(&effect_base, &mut candidate, &mut output)?;
         super::group_welcome::stage_send_group_welcomes(&mut candidate, &mut output)?;
-        self.stage_wrap_addressed_controls(&mut candidate, &mut output)?;
+        Ok((candidate, output))
+    }
 
-        if candidate.pending_outbound.len() + output.outbound.len()
-            > crate::MAX_PENDING_OUTBOUND_ENTRIES
-            || candidate.pending_events.len() + output.events.len()
-                > crate::MAX_PENDING_OUTBOUND_ENTRIES
-            || candidate.deferred_events.len() > crate::MAX_PENDING_OUTBOUND_ENTRIES
-        {
-            return Err(Error::ResourceLimit("pending core effects"));
-        }
-        if pending_effect_bytes(&candidate, &output) > crate::wire::MAX_PENDING_EFFECT_BYTES {
-            return Err(Error::ResourceLimit("pending core effect bytes"));
-        }
+    /// Queues `output` in `candidate` and seals the next generation.
+    fn settle(
+        &self,
+        command: &ClientCommand,
+        mut candidate: proto::ClientCheckpoint,
+        mut output: ClientOutput,
+        growth: Growth,
+    ) -> Result<Settled, Error> {
+        self.stage_wrap_addressed_controls(&mut candidate, &mut output)?;
         candidate
             .pending_outbound
             .extend(output.outbound.iter().map(|item| item.inner.clone()));
         candidate
             .pending_events
             .extend(output.events.iter().map(|event| event.inner.clone()));
-
         candidate.generation += 1;
         if candidate.applied_command_ids.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
             candidate.applied_command_ids.remove(0);
@@ -339,12 +401,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate
             .applied_command_ids
             .push(command.inner.command_id.clone());
-        let checkpoint = encode_checkpoint(&candidate);
-        self.store.replace(self.state.generation, checkpoint)?;
-
-        self.state = candidate;
-        Ok(output)
+        let checkpoint = seal_checkpoint(&self.state, &candidate, growth)?;
+        Ok(Settled {
+            state: candidate,
+            output,
+            checkpoint,
+        })
     }
+}
+
+/// A transaction ready to save: its next state, that state sealed for the
+/// store, and what the host gets once it is durable.
+struct Settled {
+    state: proto::ClientCheckpoint,
+    output: ClientOutput,
+    checkpoint: SealedCheckpoint,
 }
 
 /// Command ids longer than this are hashed before the core derives effect ids
@@ -362,39 +433,17 @@ fn effect_id_base(command_id: &str) -> String {
     super::pairwise::derived_item_id("sha256", command_id.as_bytes())
 }
 
-/// Encoded bytes of every effect the host has not yet acknowledged, counting
-/// the ones `output` is about to add.
-pub(super) fn pending_effect_bytes(
-    candidate: &proto::ClientCheckpoint,
-    output: &ClientOutput,
-) -> usize {
-    let queued = candidate
-        .pending_outbound
-        .iter()
-        .map(prost::Message::encoded_len)
-        .chain(
-            candidate
-                .pending_events
-                .iter()
-                .map(prost::Message::encoded_len),
-        )
-        .chain(
-            candidate
-                .deferred_events
-                .iter()
-                .map(prost::Message::encoded_len),
-        );
-    let staged = output
-        .outbound
-        .iter()
-        .map(|item| prost::Message::encoded_len(&item.inner))
-        .chain(
-            output
-                .events
-                .iter()
-                .map(|event| prost::Message::encoded_len(&event.inner)),
-        );
-    queued.chain(staged).sum()
+fn is_delivery_receipt(body: &proto::client_command::Body) -> bool {
+    matches!(
+        body,
+        proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
+            application: Some(proto::DirectApplication {
+                body: Some(proto::direct_application::Body::Acknowledgement(_)),
+                ..
+            }),
+            ..
+        })
+    )
 }
 
 fn stage_invite_envelope(
@@ -405,7 +454,7 @@ fn stage_invite_envelope(
     let pristine = candidate.clone();
     match stage(candidate, output) {
         Ok(()) => output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Accepted,
-        Err(error) if is_rejected_invite_envelope(&error) => {
+        Err(error) if !error.may_clear() => {
             *candidate = pristine;
             *output = ClientOutput::empty(candidate.generation + 1);
             output.invite_envelope_outcome = GroupInviteEnvelopeOutcome::Rejected;

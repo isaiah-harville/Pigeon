@@ -4,17 +4,15 @@
 //! batch's effects.
 
 use super::PigeonClient;
-use super::execution::pending_effect_bytes;
 use super::group_policy::StagedAddition;
 use super::group_welcome::{keeps_welcome_for, welcome_drop_bytes};
+use super::limits::available_effect_bytes;
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput};
 use crate::group::{PigeonGroupPolicy, PolicyError, admit_member};
 use crate::identity::{GroupJoinMaterial, IdentityPurpose, SecureIdentity, SigningPublicKey};
 use crate::storage::StateStore;
-use crate::wire::{
-    MAX_GROUP_CONTENT_BYTES, MAX_GROUP_MEMBERS, MAX_PENDING_EFFECT_BYTES, PROTOCOL_VERSION, proto,
-};
+use crate::wire::{MAX_GROUP_CONTENT_BYTES, MAX_GROUP_MEMBERS, PROTOCOL_VERSION, proto};
 
 /// Bounds the bytes an outbound coordinator item adds around its commit: the
 /// item id, relay URL, destination, and protobuf framing.
@@ -123,8 +121,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate.pending_group_invitations.remove(index);
                 continue;
             }
-            let available =
-                MAX_PENDING_EFFECT_BYTES.saturating_sub(pending_effect_bytes(candidate, output));
+            let available = available_effect_bytes(candidate, output);
             let staged = stage_largest_batch(materials.len(), available, |batch| {
                 let staged = self.build_group_addition(
                     &stored,
