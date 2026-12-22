@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! What a host sees of its relays, taking a push token back, following an
+//! What a host sees of its relays, leaving a contact's relay, taking a push token back, following an
 //! upload, and moving a client to another device.
 
 use std::io::Cursor;
@@ -59,6 +59,67 @@ fn relay_and_group_states_follow_a_relay_down_and_up() {
     assert!(runtime.block_on(probe(&url, &world.tls)).is_err());
     world.relay.resume();
     eventually("both connections are up again", || online(&alice));
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_contacts_relay_sees_the_connection_close_once_it_stored_a_message() {
+    let world = World::start();
+    let bobs = world.another_relay("bobs-relay");
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer_on("Bob", &[bobs.url()]);
+    pair(&mut alice, &mut bob);
+    let only_the_owner_is_connected = || {
+        eventually("Bob's relay is left to Bob", || {
+            bobs.proxy.relay_connections() == 1
+        });
+        eventually("Alice's relay is left to Alice", || {
+            world.proxy.relay_connections() == 1
+        });
+    };
+    only_the_owner_is_connected();
+
+    let id = alice.send("Bob", "in and out");
+    bob.expect("Alice's message", |b| is_message(b, "Alice", "in and out"));
+    wait_until_delivered(&mut alice, &id);
+    only_the_owner_is_connected();
+
+    bob.go_offline();
+    eventually("nobody is connected", || {
+        bobs.proxy.relay_connections() == 0
+    });
+    alice.send("Bob", "while you are away");
+    alice.wait_until("the relay stored it", |client| {
+        client.pending_deposits().unwrap().is_empty()
+    });
+    eventually("Alice left again", || bobs.proxy.relay_connections() == 0);
+}
+
+/// A relay limits the connections of one address, so a client must not hold a
+/// second one to a relay it shares with its contact.
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_client_holds_one_connection_to_a_relay_it_shares_with_its_contact() {
+    const BEFORE_ANY_SWEEP: Duration = Duration::from_secs(8);
+    let world = World::start();
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer("Bob");
+    pair(&mut alice, &mut bob);
+    let id = alice.send("Bob", "on our relay");
+    bob.expect("Alice's message", |b| {
+        is_message(b, "Alice", "on our relay")
+    });
+    wait_until_delivered(&mut alice, &id);
+
+    let stored = std::time::Instant::now();
+    eventually("one connection each", || {
+        world.proxy.relay_connections() == 2
+    });
+    assert!(
+        stored.elapsed() < BEFORE_ANY_SWEEP,
+        "{:?}",
+        stored.elapsed()
+    );
 }
 
 #[test]

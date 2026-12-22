@@ -369,7 +369,8 @@ property or a model to make it pass.
 
 `scripts/e2e.sh` is the end-to-end suite: it builds the relay and runs the
 `pigeon-e2e` scenarios (pairing, 1:1 both ways, requests accepted and declined, blocking, directory-vouched contacts and key changes, delivery receipts, edits, deletes, read receipts, and typing in 1:1 chats and groups with a forged group edit refused,
-redelivery after a crash, a relay restart with deposits in flight, peers on
+redelivery after a crash, a relay restart with deposits in flight, a contact's relay seeing the connection
+close once it stored a message, one connection each to a shared relay, peers on
 different relays, a card with two relays while one is down, first contact
 across relays, a user moving relays, a move announced in the chat, a message
 left on a dropped relay, the classical-only TLS hint, three peers messaging in

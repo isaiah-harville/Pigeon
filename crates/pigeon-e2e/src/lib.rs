@@ -174,7 +174,7 @@ impl Address {
 /// A relay beyond the world's first, behind its own proxy.
 pub struct Site {
     pub relay: Relay,
-    proxy: TlsProxy,
+    pub proxy: TlsProxy,
 }
 
 impl Site {

@@ -23,6 +23,7 @@
 //!   publishes what is still pending (the recipient's core deduplicates).
 //!   A contact's preferred relay goes first, and their other relays only when
 //!   it does not take an item ([`preferred`]).
+//!   The connection closes once nothing is left to send ([`publish`]).
 //!   A publisher watches the pending set, so an outage piles nothing up. A
 //!   quiet item is
 //!   published quietly to a protocol 6 relay and as an ordinary entry to an
@@ -57,6 +58,9 @@ mod mailbox;
 mod preferred;
 mod probe;
 mod publish;
+#[cfg(test)]
+mod publish_tests;
+mod published;
 mod push;
 mod socket;
 #[cfg(test)]
@@ -105,7 +109,8 @@ pub struct Hub {
     publishers: Arc<Mutex<HashMap<String, Publisher>>>,
     /// The protocol of each publish connection that is open now.
     publishing: Arc<Mutex<HashMap<String, u32>>>,
-    /// Relays whose last publish connection failed.
+    /// Relays whose last publish connection failed. One that closed with
+    /// nothing left to send did not.
     failing: Arc<Mutex<HashSet<String>>>,
     connections: Connections,
     tls: Arc<ClientConfig>,

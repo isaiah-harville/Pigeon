@@ -4,6 +4,7 @@ The app connects to relays only over TLS, and pigeon-relay expects a reverse
 proxy in front of it to terminate TLS. Used by scripts/live-relay-test.sh and
 the pigeon-e2e harness. `--only-group` limits the key exchange to one group,
 such as `prime256v1`, to act like a relay behind a classical-only TLS proxy.
+Prints how many connections the relay holds each time one opens or closes.
 
 Usage: tls_proxy.py <listen-port> <target-port> <cert.pem> <key.pem> [--only-group <name>]
 """
@@ -32,6 +33,13 @@ async def serve(
     if only_group:
         context.set_ecdh_curve(only_group)
 
+    held = 0
+
+    def count(change: int) -> None:
+        nonlocal held
+        held += change
+        print(f"relay connections: {held}", flush=True)
+
     async def handle(
         client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
     ) -> None:
@@ -42,9 +50,12 @@ async def serve(
         except OSError:
             client_writer.close()
             return
+        count(1)
+        # Both ways end only once the relay has closed its side too.
         await asyncio.gather(
             pipe(client_reader, upstream_writer), pipe(upstream_reader, client_writer)
         )
+        count(-1)
 
     server = await asyncio.start_server(
         handle, ["127.0.0.1", "::1"], listen_port, ssl=context
