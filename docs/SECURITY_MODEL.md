@@ -319,8 +319,9 @@ content:
   Only the official relay's push gateway signs them.
 - **TLS to relays** uses the hybrid `X25519MLKEM768` group, because client TLS
   stacks offer no ML-KEM-only group. The terminal client offers only that
-  group. The app uses the system TLS stack. Message confidentiality never
-  depends on TLS.
+  group, and so does the SDK. The app uses the system TLS stack. Message
+  confidentiality never depends on TLS. §6.1 says who checks a relay's
+  certificate.
 
 `deny.toml` refuses a direct dependency on a classical asymmetric crate.
 `scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and
@@ -939,6 +940,32 @@ Pigeon keeps the trust cost low:
   and a sender deposits only on that recipient's relays. Relays are independent
   and chosen by each user, like email or Nostr relays. There is no central
   party and no server-to-server protocol.
+- **The system checks a relay's certificate for the app and the Swift SDK.** The app
+  uses `URLSession`. `PigeonClientSDK` gives the certificate to `SecTrust`
+  through `rustls-platform-verifier`, so both trust the roots that the device
+  trusts, including one that the user or an MDM profile installed. Whoever holds
+  the key of such a root can stand between the device and its relays, and sees
+  what a relay sees. A certificate for another host, an expired one, or an
+  unknown root is refused, and nothing falls back.
+  - The system can make requests of its own during the check. In the iOS 27.3
+    simulator, `trustd` downloaded a missing intermediate certificate over plain
+    HTTP from the address in the relay's certificate, and asked the CA about
+    revocation (OCSP) for an extended-validation certificate. It made no request
+    for a complete chain of an ordinary certificate. These requests show the CA,
+    and the network, which certificate the device checks, and so perhaps which
+    relay it uses. `URLSession` and the SDK caused the same requests, so the SDK
+    reveals no more than the app does. A relay avoids both with an ordinary
+    certificate and a complete chain.
+  - A relay picks the address in its certificate, so such a download can show
+    the device's IP address to a server that the relay names. The relay already
+    has that address. `trustd` refuses addresses on the device and on private
+    networks, and gives up after 3 seconds each and 9 in all. Meanwhile the
+    SDK keeps serving its other relays.
+  - A certificate that chains to the host's own `relay_ca_file` is checked by
+    rustls, inside the SDK. That makes no request.
+  - The terminal client, the Python package, and `pigeon-client` by default trust
+    the WebPKI roots built into them, make no such request, and ignore the
+    system's roots.
 - **Relay URLs are unauthenticated delivery hints.** The card's relay list is
   unsigned (§5.7), and so is the list that travels with a KeyPackage. A wrong or
   malicious relay can see that ciphertext for a mailbox exists, or drop it as a

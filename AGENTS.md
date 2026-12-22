@@ -411,6 +411,10 @@ how the app talks to relays.
 import tests read, from two real app sessions on a throwaway simulator. Run it
 when what the app stores changes shape. Its keys come from fixed test seeds.
 
+`scripts/system-trust-test.sh` (macOS) shows that the SDK uses a relay whose root
+certificate the user installed, on a throwaway simulator that trusts a throwaway
+CA. Run it after changing `pigeon-client/src/tls.rs` or `src/tls/`.
+
 Useful discovery command:
 
 ```sh

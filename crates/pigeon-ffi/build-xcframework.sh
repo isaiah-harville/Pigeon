@@ -68,11 +68,11 @@ for target in "$DEVICE_TARGET" "$SIM_TARGET" "$MAC_TARGET"; do
   if [[ "$target" == "$MAC_TARGET" ]]; then
     MACOSX_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --profile "$PROFILE" --target "$target" --lib --features sdk
+      cargo build --locked --profile "$PROFILE" --target "$target" --lib --features system-trust
   else
     IPHONEOS_DEPLOYMENT_TARGET="$APPLE_DEPLOYMENT_TARGET" \
       CARGO_TARGET_DIR="$APPLE_BUILD_DIR" \
-      cargo build --locked --profile "$PROFILE" --target "$target" --lib --features sdk
+      cargo build --locked --profile "$PROFILE" --target "$target" --lib --features system-trust
   fi
 done
 

@@ -22,7 +22,9 @@ pub enum RelayState {
     Connecting,
     /// Authenticated and receiving.
     Online,
-    /// The last attempt failed. The client keeps trying.
+    /// The last attempt failed. The client keeps trying. `reason` starts with
+    /// `certificate refused: ` if and only if the relay's certificate was not
+    /// accepted.
     Offline { reason: String },
     /// The relay and this SDK have no protocol in common, so nothing can be
     /// received there until the relay's operator or this app updates.
@@ -45,7 +47,8 @@ pub struct RelayStatus {
 pub enum GroupRelayState {
     Connecting,
     Online,
-    /// The last attempt failed. The client keeps trying.
+    /// The last attempt failed. The client keeps trying. `reason` is as in
+    /// `RelayState`.
     Offline {
         reason: String,
     },
@@ -130,7 +133,8 @@ impl MessagingClient {
 
 /// Connects to a relay the user may want, and leaves. It names no user, so
 /// the relay learns only this device's network address. `relay_ca_file` is as
-/// in `MessagingConfig`. Fails with `Relay` when nothing usable answers.
+/// in `MessagingConfig`. Fails with `Relay` when nothing usable answers, with
+/// a message that is as the reason in `RelayState`.
 #[uniffi::export(default(relay_ca_file = None))]
 pub async fn probe_relay(
     url: String,

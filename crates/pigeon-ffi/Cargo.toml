@@ -26,7 +26,7 @@ pigeon-mesh = { version = "=0.4.0", path = "../pigeon-mesh" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
-pigeon-client = { version = "=0.16.1", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.17.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
@@ -42,6 +42,10 @@ core-foundation = { version = "0.10", features = ["mac_os_10_8_features"], optio
 # (`build-xcframework.sh`) and the Python wheel turn it on. Without it, the crate
 # has no tokio, rustls, or relay code.
 sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex", "dep:zeroize", "dep:core-foundation"]
+# On Apple platforms, the system verifies relay certificates, so a relay whose
+# root the user installed works. The XCFramework turns it on. The Python wheel
+# does not: a server's relay connections then depend on nothing but the wheel.
+system-trust = ["sdk", "pigeon-client/system-trust"]
 bindgen = ["uniffi/cli"]
 
 [[test]]
@@ -55,6 +59,10 @@ required-features = ["sdk"]
 [[test]]
 name = "sdk_host_keys"
 required-features = ["sdk"]
+
+[[test]]
+name = "sdk_system_trust"
+required-features = ["system-trust"]
 
 [dev-dependencies]
 tempfile.workspace = true

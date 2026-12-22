@@ -1,3 +1,7 @@
+[graph]
+# Optional dependencies ship too: the XCFramework turns on `system-trust`.
+all-features = true
+
 [advisories]
 # Transitive unmaintained crates remain visible as warnings. Direct
 # unmaintained dependencies fail the check, as do vulnerabilities and

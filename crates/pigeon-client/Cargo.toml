@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-client"
-version = "0.16.1"
+version = "0.17.0"
 edition = "2021"
 rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."
@@ -41,8 +41,15 @@ argon2 = { version = "0.5", optional = true }
 # already in the tree via RustCrypto.
 hkdf = { version = "0.12", optional = true }
 
+# Asks the system to verify a relay's certificate, because iOS has no API that
+# lists the root certificates a user installed.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rustls-platform-verifier = { version = "0.7.1", optional = true }
+
 [features]
 default = ["runtime"]
+# On Apple platforms, adds `TlsRoots::System`. Elsewhere it changes nothing.
+system-trust = ["runtime", "dep:rustls-platform-verifier"]
 # The vault, the client engine, and its relay connections. Without it the
 # crate is the pure `card` and `route` modules, which the app links through
 # pigeon-ffi without tokio, rustls, or a vault.
@@ -68,6 +75,9 @@ required-features = ["runtime"]
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+# Certificates for loopback TLS servers, made fresh for every run.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio-rustls = { version = "0.26", default-features = false }
 
 [lints]
 workspace = true

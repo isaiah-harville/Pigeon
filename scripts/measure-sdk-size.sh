@@ -50,7 +50,7 @@ APP_DIR="$ROOT/target/apple-$DEPLOYMENT_TARGET$SUFFIX"
 SDK_DIR="$ROOT/target/apple-$DEPLOYMENT_TARGET-sdk$SUFFIX"
 echo "==> Building aarch64-apple-ios static libs" >&2
 build_lib "$APP_DIR" release
-build_lib "$SDK_DIR" "$SDK_PROFILE" --features sdk
+build_lib "$SDK_DIR" "$SDK_PROFILE" --features system-trust
 APP_LIB="$APP_DIR/aarch64-apple-ios/release/libpigeon_ffi.a"
 SDK_LIB="$SDK_DIR/aarch64-apple-ios/$SDK_PROFILE/libpigeon_ffi.a"
 

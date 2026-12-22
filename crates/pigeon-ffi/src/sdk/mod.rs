@@ -345,10 +345,20 @@ fn finish_on(runtime: &Runtime, work: impl Future<Output = ()> + Send + 'static)
 }
 
 fn relay_tls(relay_ca_file: Option<&str>) -> Result<Arc<ClientConfig>, MessagingError> {
-    let roots = match relay_ca_file {
-        Some(path) => TlsRoots::with_pem_file(Path::new(path))
-            .map_err(|message| MessagingError::Invalid { message })?,
-        None => TlsRoots::WebPki,
-    };
-    tls::client_config(&roots).map_err(|message| MessagingError::Invalid { message })
+    relay_roots(relay_ca_file.map(Path::new))
+        .and_then(|roots| tls::client_config(&roots))
+        .map_err(|message| MessagingError::Invalid { message })
+}
+
+#[cfg(all(feature = "system-trust", target_vendor = "apple"))]
+fn relay_roots(relay_ca_file: Option<&Path>) -> Result<TlsRoots, String> {
+    relay_ca_file.map_or(
+        Ok(TlsRoots::System(Vec::new())),
+        TlsRoots::system_with_pem_file,
+    )
+}
+
+#[cfg(not(all(feature = "system-trust", target_vendor = "apple")))]
+fn relay_roots(relay_ca_file: Option<&Path>) -> Result<TlsRoots, String> {
+    relay_ca_file.map_or(Ok(TlsRoots::WebPki), TlsRoots::with_pem_file)
 }

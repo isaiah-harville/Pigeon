@@ -116,6 +116,9 @@ pub fn drain_mailbox_to_spool(
         let deadline = tokio::time::Instant::now() + Duration::from_millis(budget_ms.into());
         drain_to_spool(&seed, &settings, &wake.spool(), tls, deadline).await
     });
+    // Dropping the runtime would wait for a certificate check still under way,
+    // and the budget is spent.
+    runtime.shutdown_background();
     Ok(Some(WakeDrain {
         spooled: report.spooled,
         unreachable: report.unreachable,

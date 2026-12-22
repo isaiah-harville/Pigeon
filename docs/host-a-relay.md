@@ -283,8 +283,26 @@ a public one. Give the terminal client the CA's root with
 `--relay-ca <pem file>`, as described in
 [Relays behind a private CA](terminal-client.md#relays-behind-a-private-ca).
 Without it, the client refuses the relay with
-`invalid peer certificate: UnknownIssuer`. The proxy still has to offer
-`X25519MLKEM768`. The iOS app trusts only roots installed on the device.
+`certificate refused: relay relay.example.com: UnknownIssuer`. The proxy still
+has to offer `X25519MLKEM768`.
+
+The iOS app trusts the roots that iOS trusts, which include one you install on
+the iPhone:
+
+1. Open the root certificate on the iPhone, for example from AirDrop or Files,
+   and install the profile in **Settings**.
+2. In **Settings > General > About > Certificate Trust Settings**, turn on full
+   trust for it.
+
+iOS sets rules of its own for the relay's certificate. It must name the relay's
+host in `subjectAltName`, list `serverAuth` as an extended key usage, and be
+valid for 825 days or less. Configure the proxy to send every intermediate
+certificate. If one is missing, iOS tries to download it from the address in the
+certificate, which it does not do for an address on a private network.
+
+An app that embeds `PigeonClientSDK` follows the same rules, and can also ship
+your root itself, as `relayCaFile`. Those rules do not apply to a certificate
+from that root.
 
 ## 3. Verify it
 
