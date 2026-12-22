@@ -1,12 +1,14 @@
+use prost::Message;
+
 use super::membership::{
-    action_from_change, coordinator_fork_event, coordinator_submission, decode_event, event_kind,
-    pending_group_mutation,
+    action_from_change, cancel_invitations, coordinator_fork_event, coordinator_submission,
+    decode_event, event_kind, pending_group_mutation,
 };
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::find_stored_group;
 use crate::client::transaction::group_invitation::{
-    hold_pending_invitees, remove_pending_invitee, settle_in_flight_invitees,
+    hold_pending_invitees, settle_in_flight_invitees,
 };
 use crate::client::transaction::group_welcome::keep_group_welcome;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -123,7 +125,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
-        let mut engine = if let Some(pending) = &pending {
+        let mut engine = if let Some(pending) = pending.as_ref().filter(|_| canonical_is_local) {
             let next_policy = PigeonGroupPolicy::decode(&pending.next_policy)?;
             let event = decode_event(pending, next_policy.revision())?;
             if let Some(certificate) = &recovery {
@@ -147,7 +149,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )?
             }
         } else {
-            GroupEngine::restore(&mls_storage, prior.clone(), stored.epoch)?
+            let mut engine = GroupEngine::restore(&mls_storage, prior.clone(), stored.epoch)?;
+            if pending.is_some() {
+                engine.discard_pending_commit(&mls_storage)?;
+            }
+            engine
         };
         let recovery_broadcast = if recovery.is_some() && canonical_is_local {
             Some(engine.encrypt_application(
@@ -194,12 +200,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             } else {
                 None
             };
+        if !engine.policy().members().contains(&local_identity) {
+            engine.delete(&mls_storage)?;
+        }
         candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
         let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
         updated.coordinator_chain = chain.encode();
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
-            candidate.pending_group_mutations.remove(index);
+            let settled = candidate.pending_group_mutations.remove(index);
+            if !canonical_is_local {
+                drop_submission(candidate, &settled)?;
+            }
             settle_in_flight_invitees(candidate, &stored.group_id, canonical_is_local);
         }
         let first_effect = output.outbound.len();
@@ -322,7 +334,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return self.stage_propose_group_leave(command_id, change, candidate, output);
         }
         if kind == proto::GroupPolicyChangeKind::MemberRemoved
-            && remove_pending_invitee(candidate, &change.group_id, &change.subject_identity)
+            && cancel_invitations(candidate, Some(&change.group_id), &change.subject_identity)
             && !PigeonGroupPolicy::decode(&find_stored_group(candidate, &change.group_id)?.policy)?
                 .members()
                 .iter()
@@ -366,6 +378,36 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         ));
         Ok(())
     }
+}
+
+/// Drops what is still pending for a change that lost its epoch: its commit,
+/// and for a recovery the registration on the relay it proposed.
+pub(in crate::client::transaction) fn drop_submission(
+    candidate: &mut proto::ClientCheckpoint,
+    lost: &proto::PendingGroupMutation,
+) -> Result<(), Error> {
+    let recovers = is_recovery(lost)?;
+    let coordination_id = PigeonGroupPolicy::decode(&lost.next_policy)?.coordination_id();
+    candidate.pending_outbound.retain(|item| {
+        let is_commit = item.kind == proto::OutboundKind::GroupCoordinator as i32
+            && proto::GroupCoordinatorSubmission::decode(item.payload.as_slice())
+                .is_ok_and(|submission| submission.candidate == lost.coordinator_candidate);
+        let is_registration = recovers
+            && item.kind == proto::OutboundKind::GroupRelayRegistration as i32
+            && item.destination == coordination_id;
+        !is_commit && !is_registration
+    });
+    Ok(())
+}
+
+pub(in crate::client::transaction) fn is_recovery(
+    pending: &proto::PendingGroupMutation,
+) -> Result<bool, Error> {
+    Ok(
+        GroupMutationCandidate::decode(&pending.coordinator_candidate)?
+            .recovery_certificate()
+            .is_some(),
+    )
 }
 
 /// The app events for a canonical policy change: one per member it names, so

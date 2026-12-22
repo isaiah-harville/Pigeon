@@ -56,8 +56,8 @@ pub enum Step {
     /// acknowledge it to the core, or hand it back with
     /// [`Connection::restore`] if that fails.
     Delivered(Effect),
-    /// Another session's `signal`: apply it to the core. Nothing on the
-    /// relay waits for the outcome.
+    /// Another session's `signal`, on a session that has read the backlog:
+    /// apply it to the core. Nothing on the relay waits for the outcome.
     Signal(Vec<u8>),
     /// The coordinator ordered this submission: apply the receipt with the
     /// submitted candidate to the core, then acknowledge the effect. If
@@ -118,6 +118,8 @@ pub struct Connection {
     access: Access,
     fetched_after_connect: bool,
     needs_message_fetch: bool,
+    /// The last page was empty and no `wake` has come since.
+    read_backlog: bool,
     needs_coordinator_fetch: bool,
     authorization: Authorization,
     quiet_and_live: bool,
@@ -137,6 +139,7 @@ impl Connection {
             access: Access::Full,
             fetched_after_connect: false,
             needs_message_fetch: false,
+            read_backlog: false,
             needs_coordinator_fetch: false,
             authorization: Authorization {
                 required: confirms_authorization,
@@ -255,6 +258,7 @@ impl Connection {
         self.ready = true;
         self.access = access;
         self.fetched_after_connect = false;
+        self.read_backlog = false;
     }
 
     pub fn catching_up(&self) -> bool {
@@ -328,6 +332,7 @@ impl Connection {
     pub fn on_frame(&mut self, frame: ServerFrame) -> Result<Step, Unexpected> {
         match frame {
             ServerFrame::Wake => {
+                self.read_backlog = false;
                 self.needs_message_fetch = true;
                 self.needs_coordinator_fetch = true;
                 Ok(Step::Nothing)
@@ -351,7 +356,10 @@ impl Connection {
                     Err(self.unexpected("appended"))
                 }
             },
-            ServerFrame::Signal { ciphertext } => Ok(Step::Signal(ciphertext)),
+            // A signal comes after everything in the log. Applied before the
+            // backlog, it would age out the keys of the messages it skips.
+            ServerFrame::Signal { ciphertext } if self.read_backlog => Ok(Step::Signal(ciphertext)),
+            ServerFrame::Signal { .. } => Ok(Step::Nothing),
             ServerFrame::Ok => match self.awaiting.take() {
                 Some(Operation::Effect(
                     effect @ Effect {
@@ -438,6 +446,8 @@ impl Connection {
         if let Some(sequence) = last_sequence {
             self.queue.push_front(Operation::FetchMessages);
             self.queue.push_front(Operation::Advance(sequence));
+        } else {
+            self.read_backlog = !self.needs_message_fetch;
         }
     }
 

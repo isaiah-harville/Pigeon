@@ -221,7 +221,8 @@ impl Client {
         if self
             .groups()?
             .iter()
-            .any(|group| group.group_id == group_id)
+            .any(|group| group.group_id == group_id && group.dissolved)
+            || self.active_group(&group_id).is_ok()
         {
             return Err(InviteError::AlreadyMember.into());
         }

@@ -113,7 +113,7 @@ pub(crate) fn validate_direct_application(
             )?;
             for relay_url in &recommendation.relay_urls {
                 check_bytes(relay_url.len(), MAX_RELAY_URL_BYTES, "relay url")?;
-                if !(relay_url.starts_with("https://") || relay_url.starts_with("wss://")) {
+                if !crate::identity::is_tls_relay_url(relay_url) {
                     return Err(Error::MalformedBundle);
                 }
             }

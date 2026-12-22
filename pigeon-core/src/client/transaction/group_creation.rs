@@ -4,9 +4,9 @@ use super::PigeonClient;
 use super::checkpoint::consume_key_packages;
 use super::checkpoint::stored_group;
 use super::group_invitation::{BatchCost, COORDINATOR_ITEM_FRAMING_BYTES, stage_largest_batch};
-use super::group_welcome::{keep_group_welcome, take_fetched_welcome};
+use super::group_welcome::keep_group_welcome;
 use super::limits::available_effect_bytes;
-use super::pairwise::{is_blocked, is_contact};
+use super::pairwise::is_contact;
 
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
@@ -379,78 +379,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             },
         })
     }
-
-    /// Joins from a fetched Welcome drop, only if a pending fetch's notice
-    /// names its hash. A Welcome whose adder this client blocked is consumed
-    /// without a join or an event, and ends the invite join it answers
-    /// (ADR 0015).
-    pub(super) fn stage_apply_group_welcome(
-        &self,
-        command_id: &str,
-        inbound: &proto::ApplyInbound,
-        candidate: &mut proto::ClientCheckpoint,
-        output: &mut ClientOutput,
-    ) -> Result<(), Error> {
-        take_fetched_welcome(candidate, &inbound.payload)?;
-        let mut mls_storage = if candidate.openmls_checkpoint.is_empty() {
-            TransactionalOpenMlsStorage::new()
-        } else {
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?
-        };
-        let (engine, adder) =
-            GroupEngine::join_welcome_from(&self.identity, &mut mls_storage, &inbound.payload)?;
-        if candidate
-            .groups
-            .iter()
-            .any(|group| group.group_id.as_slice() == engine.group_id().as_bytes())
-        {
-            return Err(Error::InvalidSignature);
-        }
-        if is_blocked(candidate, adder) {
-            return settle_invite_join(candidate, engine.group_id(), false);
-        }
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
-        candidate.groups.push(stored_group(&engine));
-        settle_invite_join(candidate, engine.group_id(), true)?;
-        output
-            .events
-            .push(group_created_event(format!("{command_id}:joined"), &engine));
-        Ok(())
-    }
-}
-
-/// Ends the approved invite join for `group_id`, if there is one: joined, or
-/// rejected when this client refused the Welcome.
-fn settle_invite_join(
-    candidate: &mut proto::ClientCheckpoint,
-    group_id: GroupId,
-    joined: bool,
-) -> Result<(), Error> {
-    for join in &mut candidate.group_invite_joins {
-        let Ok(ticket) = crate::identity::GroupInviteTicket::decode(&join.ticket) else {
-            continue;
-        };
-        if join.progress != proto::GroupInviteProgress::Approved as i32
-            || ticket.group_id() != group_id
-        {
-            continue;
-        }
-        if joined && join.reply_address.is_empty() {
-            join.reply_address = crate::identity::GroupInviteReplyInbox::import_state(
-                &join.reply_inbox_state,
-                &ticket,
-            )?
-            .address()
-            .to_vec();
-        }
-        join.reply_inbox_state.clear();
-        join.progress = if joined {
-            proto::GroupInviteProgress::Joined
-        } else {
-            proto::GroupInviteProgress::Rejected
-        } as i32;
-    }
-    Ok(())
 }
 
 struct CreatedGroup {
@@ -462,7 +390,7 @@ struct CreatedGroup {
     registration: OutboundItem,
 }
 
-fn group_created_event(event_id: String, engine: &GroupEngine) -> AppEvent {
+pub(super) fn group_created_event(event_id: String, engine: &GroupEngine) -> AppEvent {
     let policy = engine.policy();
     AppEvent {
         inner: proto::AppEvent {

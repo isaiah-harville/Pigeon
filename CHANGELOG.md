@@ -19,6 +19,7 @@
 
 ### Changed
 
+- `pigeon-core` 0.5.2 removes `EpochBuffer`, `DeliveryLedger`, `KeyPackagePool`, `select_canonical_candidate`, and `ClientCommand::apply_group_join_request`, which nothing used.
 - `pigeon-core` 0.5.0 replaces `Error::FutureEpochBufferFull` with `Error::ClientFull` and adds `Error::GroupBusy`, for a group whose last change is still waiting to be ordered. `Error::may_clear` says whether to keep an input and try it again. `Error::Mls` and `Error::GroupPolicy` now mean the input was refused for good; a signing key that is unavailable, as on a locked device, is `Error::Identity`.
 - **Breaking for apps that embed Pigeon** (`pigeon-client` 0.8.0, `PigeonClientSDK` 0.8.0, `pigeonwire` 0.8.0; none is published yet):
   - `nextUpdate` moves from `MessagingClient` to the `UpdateListener` that `listen()` returns, so two listeners no longer take updates from each other. `updates` works as before in Swift and Python, and now starts with `EventsReady`. In Rust, `Hub::new` takes `Updates` instead of a channel sender.
@@ -31,6 +32,13 @@
 
 ### Fixed
 
+- An admin who joined a group, rather than creating it, can add members. Their Welcome left out the ratchet tree, so the person showed up in the roster but could never open the group. Groups you already joined are corrected too. `pigeon-core` 0.5.2.
+- Someone who was removed from a group, or left it, can be added again or rejoin by link. A Welcome from before the removal still reopens nothing. Someone who became an admin after the removal can't add them back. `pigeon-core` 0.5.2.
+- An invitation nobody answers no longer blocks every later invitation to that group. Invite the same person again to resend it. To cancel it, remove them from the group or remove the contact. `pigeon-core` 0.5.2.
+- An admin with a change still waiting to be ordered no longer gets stuck when the group moves to another relay, or when a recovery they started loses to the old relay. Starting a recovery replaces your own unordered change. `pigeon-core` 0.5.2.
+- Typing indicators no longer make unread group messages unreadable. A group now tolerates 64 messages out of order, like a 1:1 chat, instead of 5, and the app and `pigeon-client` ignore live signals until they have read the backlog. Your device keeps the keys of more skipped messages for this. App 2.4.6, `pigeon-core` 0.5.2, `pigeon-client` 0.8.2, `PigeonClientSDK` 0.8.2, `pigeonwire` 0.8.2.
+- Adding a contact's card again sends a new copy of the request that opens the chat, in case a relay lost the first. `pigeon-core` 0.5.2.
+- Leaving one group no longer stops delivery receipts in your other groups. `pigeon-core` 0.5.2.
 - What someone else sends can no longer stop the app from messaging. If you joined a group and a member then reacted to a message from before you joined, the app could not place the reaction and kept trying. Until it succeeded, every chat stopped sending and receiving, and the app could not unlock after a restart. It now ignores a reaction or receipt for a message it does not have, shows group text it cannot read with replacement characters, and drops anything else it cannot use. Only a failure on your own device, such as a failed save, is retried. A phone that is already stuck recovers when it updates. App 2.4.1.
 - Group messages and edits must be valid UTF-8, as 1:1 messages already had to be. The core refuses anything else and carries on with the next message. `pigeon-core` 0.4.2.
 - A message sent twice under the same id no longer stays in the queue for good. In `pigeon-client` it held back every later event, and the app sent its receipt again on every command. App 2.4.1, `pigeon-client` 0.5.4, `PigeonClientSDK` 0.5.4, `pigeonwire` 0.5.4, `pigeon-cli` 0.4.2.

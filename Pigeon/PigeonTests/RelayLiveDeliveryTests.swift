@@ -159,7 +159,6 @@ final class RelayLiveDeliveryTests: XCTestCase {
 
   func testAGroupSignalReachesTheCoreAndMovesNoCursor() throws {
     let connection = GroupRelayConnection(group: GroupRelayFixture.group())
-    connection.awaiting = .fetchMessages
     let transport = GroupRelayTransport(signer: { _, _ in Data() })
     var received: [(Data, String)] = []
     transport.onMessage = {
@@ -168,6 +167,16 @@ final class RelayLiveDeliveryTests: XCTestCase {
     }
     let ciphertext = Data([1, 2, 3])
 
+    for unread in ["after connecting", "after a wake"] {
+      XCTAssertNoThrow(try transport.handle(.signal(ciphertext), for: connection))
+      XCTAssertTrue(received.isEmpty, "the backlog is unread \(unread)")
+      connection.noteWake()
+    }
+    connection.needsMessageFetch = false
+    connection.awaiting = .fetchMessages
+    XCTAssertNoThrow(try transport.handle(.entries([]), for: connection))
+    connection.awaiting = .fetchMessages
+    connection.queue = []
     XCTAssertNoThrow(try transport.handle(.signal(ciphertext), for: connection))
 
     XCTAssertEqual(received.map(\.0), [ciphertext])

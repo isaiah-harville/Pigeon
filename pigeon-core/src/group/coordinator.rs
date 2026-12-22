@@ -94,7 +94,6 @@ pub enum CoordinatorChainError {
     InvalidReceipt,
     Malformed,
     MissingReceipt,
-    NoValidCandidate,
     ResourceLimit,
 }
 
@@ -287,44 +286,6 @@ impl CoordinatorChain {
         }
         Ok(())
     }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CanonicalCandidate {
-    pub candidate: Vec<u8>,
-    pub sequence: u64,
-    pub skipped_invalid: usize,
-}
-
-pub fn select_canonical_candidate<'a, I, F>(
-    chain: &mut CoordinatorChain,
-    encoded_candidates: I,
-    mut validates: F,
-) -> Result<CanonicalCandidate, CoordinatorChainError>
-where
-    I: IntoIterator<Item = &'a [u8]>,
-    F: FnMut(&[u8]) -> bool,
-{
-    let mut candidates = encoded_candidates
-        .into_iter()
-        .map(CoordinatorReceipt::decode_candidate)
-        .collect::<Result<Vec<_>, _>>()?;
-    candidates.sort_unstable_by_key(|(receipt, _)| receipt.sequence);
-    let mut skipped_invalid = 0;
-    for (receipt, candidate) in candidates {
-        if !chain.accept(&receipt, &candidate)? {
-            continue;
-        }
-        if validates(&candidate) {
-            return Ok(CanonicalCandidate {
-                candidate,
-                sequence: receipt.sequence,
-                skipped_invalid,
-            });
-        }
-        skipped_invalid += 1;
-    }
-    Err(CoordinatorChainError::NoValidCandidate)
 }
 
 pub fn coordinator_receipt_transcript(

@@ -1,5 +1,7 @@
+use super::outbound::holds_opening;
 use super::{contact_index, local_member, pairwise_relationship, with_mls};
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::group_policy::cancel_invitations;
 use crate::identity::{ContactCard, MemberId, is_relay_url};
 use crate::storage::StateStore;
 use crate::wire::{MAX_BLOCKED_PAIRWISE_MEMBERS, MAX_PENDING_OUTBOUND_ENTRIES, proto};
@@ -7,8 +9,9 @@ use crate::{Error, SecureIdentity, pairwise};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Adds a contact from their card, or refreshes how to reach one. A
-    /// contact without a chat and without an outstanding KeyPackage is sent
-    /// one. Adding a blocked member's card is deliberate, so it unblocks them.
+    /// contact without a chat is sent a KeyPackage unless one is still pending:
+    /// an outstanding one the relay took may have been lost, so it goes again.
+    /// Adding a blocked member's card is deliberate, so it unblocks them.
     /// Adding someone as a contact who already asked for a chat, and whose
     /// request the user never saw, makes them one: there is nothing to accept.
     pub(in crate::client::transaction) fn stage_register_pairwise_contact(
@@ -61,10 +64,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
         };
         let contact = &candidate.pairwise_contacts[index];
-        if !contact.group_id.is_empty() || !contact.pending_key_package_ref.is_empty() {
+        if !contact.group_id.is_empty()
+            || holds_opening(&candidate.pending_outbound, &contact.mailbox_address)
+        {
             return Ok(Vec::new());
         }
         with_mls(candidate, |storage, candidate| {
+            if !candidate.pairwise_contacts[index]
+                .pending_key_package_ref
+                .is_empty()
+            {
+                let attempt = candidate.generation.to_be_bytes();
+                return Ok(vec![
+                    self.stage_key_package_again(storage, candidate, index, &attempt)?,
+                ]);
+            }
             Ok(vec![self.stage_key_package(storage, candidate, index)?])
         })
     }
@@ -124,6 +138,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 Err(Error::InvalidKey)
             };
         };
+        let identity = candidate.pairwise_contacts[index].identity.clone();
+        if !identity.is_empty() {
+            cancel_invitations(candidate, None, &identity);
+        }
         let retired = forget_contact(candidate, index)?;
         if candidate.retired_pairwise_peers.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
             candidate.retired_pairwise_peers.remove(0);

@@ -320,49 +320,6 @@ impl ReservedKeyPackage {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct KeyPackagePool {
-    entries: Vec<(ReservedKeyPackage, bool)>,
-}
-
-impl KeyPackagePool {
-    pub fn insert_for(
-        &mut self,
-        local_consumer: SigningPublicKey,
-        package: ReservedKeyPackage,
-    ) -> Result<(), Error> {
-        package.verify_for(local_consumer)?;
-        if self
-            .entries
-            .iter()
-            .any(|(existing, _)| existing.package_hash == package.package_hash)
-        {
-            return Err(Error::InvalidSignature);
-        }
-        self.entries.push((package, false));
-        Ok(())
-    }
-
-    pub fn consume(
-        &mut self,
-        issuer: SigningPublicKey,
-        consumer: SigningPublicKey,
-    ) -> Result<ReservedKeyPackage, Error> {
-        let (package, consumed) = self
-            .entries
-            .iter_mut()
-            .find(|(package, consumed)| {
-                !*consumed
-                    && package.binding.root_public_key == issuer
-                    && package.intended_consumer == consumer
-            })
-            .ok_or(Error::InvalidKey)?;
-        package.verify_for(consumer)?;
-        *consumed = true;
-        Ok(package.clone())
-    }
-}
-
 fn binding_message(root: SigningPublicKey, mls: SigningPublicKey) -> Vec<u8> {
     let mut message = BINDING_DOMAIN.to_vec();
     message.extend_from_slice(&BINDING_VERSION.to_be_bytes());

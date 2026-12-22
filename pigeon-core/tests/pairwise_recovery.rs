@@ -302,3 +302,28 @@ fn a_member_blocked_again_before_the_chat_opens_cannot_open_it() {
         );
     }
 }
+
+#[test]
+fn adding_a_card_again_resends_a_key_package_that_was_lost() {
+    use wire_proto::PairwiseRelationship::Contact;
+    let mut alice = client(1);
+    let mut bob = client(2);
+    let first = envelopes(&register(&mut alice, "add", card(&bob, "Bob"), Contact));
+    assert!(
+        register(&mut alice, "still-pending", card(&bob, "Bob"), Contact)
+            .outbound
+            .is_empty()
+    );
+    common::fixtures::acknowledge_all(&mut alice, "the-relay-took-it-and-lost-it");
+    let queued = text(&mut alice, "queued", member(2), "hello");
+    assert!(queued.outbound.is_empty());
+
+    let again = envelopes(&register(&mut alice, "again", card(&bob, "Bob"), Contact));
+
+    assert_eq!(again.len(), 1);
+    let welcome = pump(&mut bob, "in", &again);
+    assert!(apply(&mut bob, "the-first-copy", &replayed(&first[0])).is_err());
+    let sent = pump(&mut alice, "welcome", &welcome);
+    assert_eq!(sent.len(), 1, "what waited for the chat goes out");
+    apply(&mut bob, "hello", &sent[0]).unwrap();
+}

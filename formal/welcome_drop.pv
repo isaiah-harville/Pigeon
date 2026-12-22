@@ -9,7 +9,7 @@
    Code: pigeon-core/src/client/transaction/group_welcome.rs
    `keep_group_welcome` and `stage_send_group_welcomes` (admin),
    `stage_fetch_welcome` and `take_fetched_welcome` (member), and
-   pigeon-core/src/client/transaction/group_creation.rs
+   pigeon-core/src/client/transaction/group_join.rs
    `stage_apply_group_welcome`.
 
    The relay, and the network to it, is the attacker. The notice travels in

@@ -119,7 +119,7 @@ transcript in `pigeon-core/src/identity/contact.rs`
 Code: `pigeon-core/src/client/transaction/group_welcome.rs`
 (`keep_group_welcome`, `stage_send_group_welcomes`, `stage_fetch_welcome`,
 `take_fetched_welcome`, `welcome_hash`) and
-`pigeon-core/src/client/transaction/group_creation.rs`
+`pigeon-core/src/client/transaction/group_join.rs`
 (`stage_apply_group_welcome`).
 
 ### Joining a group by invite link (`invite_link.pv`)
@@ -746,7 +746,7 @@ for this group. The `no-member-keys-check` variant shows it.
    The admins can't authenticate on the replacement relay, so the recovery
    commit is never ordered and the recovery stalls. The admin who finalized
    keeps it as a pending mutation, which the core clears only when a
-   coordinator orders a candidate for the group. While it is pending, that
+   coordinator, the old one included, orders a candidate for the group. While it is pending, that
    admin can't start another recovery. Another admin can, and Mallory can
    register that proposal's coordination id too. This is denial of service
    only: members derive their capability ids from the policy, so Mallory's
@@ -1059,6 +1059,11 @@ nothing, so CI runs these on every change too.
   1,024-entry list of removed peers. The model keeps every issue-time floor
   forever. So it says nothing about a KeyPackage replayed after its peer has
   left that list.
+- A change that is still in flight. The coordination model has no pending
+  commits, so it doesn't check that a member drops its own when another commit
+  or a recovery becomes canonical. `group_unfinished_changes.rs` tests it.
+- When a former member may be added again (`readmits`). The Welcome drop model
+  checks only that a member joins a Welcome a notice names.
 - What a card update changes. The model checks only which member id the update
   may name. It does not check the relay URLs that the update installs or its
   `issued_at_ms` ordering.

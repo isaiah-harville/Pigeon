@@ -1,5 +1,6 @@
 use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
+use openmls_traits::storage::StorageProvider as _;
 use tls_codec::{Deserialize, Serialize};
 
 use super::GroupEngine;
@@ -14,8 +15,9 @@ use crate::group::{
     PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
 use crate::identity::{MemberId, PlatformMlsSigner, SecureIdentity, SigningPublicKey};
+use crate::pairwise::sender_ratchet;
 use crate::storage::TransactionalOpenMlsStorage;
-use crate::wire::MAX_MLS_OBJECT_BYTES;
+use crate::wire::{MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
 
 impl GroupEngine {
     pub fn stage_recovery<I: SecureIdentity>(
@@ -77,6 +79,36 @@ impl GroupEngine {
         proposal
             .tls_serialize_detached()
             .map_err(|_| Error::Serialization)
+    }
+
+    /// Gives up this member's staged commit, so the epoch can take another. The
+    /// proposals it carried stay in the MLS proposal store.
+    pub(crate) fn discard_pending_commit(
+        &mut self,
+        storage: &TransactionalOpenMlsStorage,
+    ) -> Result<(), Error> {
+        let provider = storage.provider();
+        load_group(provider, self.group_id)?
+            .clear_pending_commit(provider.storage())
+            .map_err(|_| Error::Mls("discard staged commit"))
+    }
+
+    /// Deletes the group's MLS state once this client is out of it. It can read
+    /// nothing later, and its relay capability is revoked.
+    pub(crate) fn delete(&self, storage: &TransactionalOpenMlsStorage) -> Result<(), Error> {
+        let provider = storage.provider();
+        delete_group(provider, load_group(provider, self.group_id)?)
+    }
+
+    /// Empties the MLS proposal store, whose proposals every commit includes.
+    pub(crate) fn discard_proposals(
+        &mut self,
+        storage: &TransactionalOpenMlsStorage,
+    ) -> Result<(), Error> {
+        let provider = storage.provider();
+        load_group(provider, self.group_id)?
+            .clear_pending_proposals(provider.storage())
+            .map_err(|_| Error::Mls("discard proposals"))
     }
 
     /// The member's self-remove proposal wrapped as a group relay entry, so
@@ -395,12 +427,47 @@ pub(super) fn load_group(
     provider: &impl OpenMlsProvider,
     group_id: GroupId,
 ) -> Result<MlsGroup, Error> {
-    MlsGroup::load(
+    let mut group = MlsGroup::load(
         provider.storage(),
         &openmls::prelude::GroupId::from_slice(group_id.as_bytes()),
     )
     .map_err(|_| Error::Serialization)?
-    .ok_or(Error::Serialization)
+    .ok_or(Error::Serialization)?;
+    let config = group_config();
+    if *group.configuration() != config {
+        group
+            .set_configuration(provider.storage(), &config)
+            .map_err(|_| Error::Serialization)?;
+    }
+    Ok(group)
+}
+
+/// Deletes a group's state and this client's current private keys in it.
+pub(super) fn delete_group(
+    provider: &impl OpenMlsProvider,
+    mut group: MlsGroup,
+) -> Result<(), Error> {
+    let storage = provider.storage();
+    if let Some(leaf) = group.own_leaf_node() {
+        storage
+            .delete_encryption_key_pair(leaf.encryption_key())
+            .map_err(|_| Error::Mls("delete group leaf key"))?;
+    }
+    group
+        .delete(storage)
+        .map_err(|_| Error::Mls("delete group"))
+}
+
+/// How this client runs every group, whoever created it. Loading a group
+/// applies it, so a group stored under another configuration is corrected. A
+/// Welcome must carry the ratchet tree, or the member it adds cannot join.
+pub(super) fn group_config() -> MlsGroupJoinConfig {
+    MlsGroupJoinConfig::builder()
+        .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+        .use_ratchet_tree_extension(true)
+        .max_past_epochs(MAX_PAST_EPOCHS)
+        .sender_ratchet_configuration(sender_ratchet())
+        .build()
 }
 
 pub(super) fn action_actor(action: &GroupAction) -> SigningPublicKey {

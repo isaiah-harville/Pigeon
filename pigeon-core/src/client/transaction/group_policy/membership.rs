@@ -4,6 +4,7 @@ use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{consume_key_packages, find_stored_group};
+use crate::client::transaction::group_invitation::remove_pending_invitee;
 use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -14,7 +15,7 @@ use crate::identity::{
     GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
 };
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
-use crate::wire::{PROTOCOL_VERSION, proto};
+use crate::wire::{MAX_GROUP_MEMBERS, PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_apply_group_addition_material(
@@ -35,13 +36,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(false);
         };
         let addition = candidate.pending_group_additions[addition_index].clone();
-        if candidate
-            .pending_group_mutations
-            .iter()
-            .any(|pending| pending.group_id == addition.group_id)
-        {
-            return Err(Error::GroupBusy("group mutation"));
-        }
         let stored = find_stored_group(candidate, &addition.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
@@ -55,6 +49,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::InvalidSignature);
         }
         candidate.pending_group_additions.remove(addition_index);
+        if candidate
+            .pending_group_mutations
+            .iter()
+            .any(|pending| pending.group_id == addition.group_id)
+        {
+            queue_invitee(candidate, addition, material)?;
+            return Ok(true);
+        }
         let staged =
             self.build_group_addition(&stored, policy, candidate, vec![material.clone()])?;
         self.stage_group_addition(command_id, &stored, staged, candidate, output)?;
@@ -137,10 +139,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .pending_group_mutations
             .iter()
             .any(|pending| pending.group_id == change.group_id)
-            || candidate
-                .pending_group_additions
-                .iter()
-                .any(|addition| addition.group_id == change.group_id)
         {
             return Err(Error::GroupBusy("group mutation"));
         }
@@ -160,13 +158,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.relay_url(),
         )?;
         let request_id = format!("{command_id}:join");
-        candidate
-            .pending_group_additions
-            .push(proto::PendingGroupAddition {
+        await_addition(
+            candidate,
+            proto::PendingGroupAddition {
                 request_id: request_id.clone(),
                 group_id: change.group_id.clone(),
                 member_identity: subject.to_vec(),
-            });
+            },
+        );
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
                 item_id: request_id,
@@ -180,6 +179,85 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
+}
+
+/// Waits for one member's join material. Inviting the same member again
+/// replaces the earlier wait, whose request may have been lost.
+pub(in crate::client::transaction) fn await_addition(
+    candidate: &mut proto::ClientCheckpoint,
+    addition: proto::PendingGroupAddition,
+) {
+    candidate.pending_group_additions.retain(|waiting| {
+        waiting.group_id != addition.group_id || waiting.member_identity != addition.member_identity
+    });
+    candidate.pending_group_additions.push(addition);
+}
+
+/// Adds an invitee whose material arrived during another change to the
+/// invitees the core adds once the group is free.
+fn queue_invitee(
+    candidate: &mut proto::ClientCheckpoint,
+    addition: proto::PendingGroupAddition,
+    material: &GroupJoinMaterial,
+) -> Result<(), Error> {
+    let invitee = proto::PendingGroupInvitee {
+        identity: addition.member_identity,
+        join_material: material.encode(),
+    };
+    let Some(invitation) = candidate
+        .pending_group_invitations
+        .iter_mut()
+        .find(|invitation| invitation.group_id == addition.group_id)
+    else {
+        candidate
+            .pending_group_invitations
+            .push(proto::PendingGroupInvitation {
+                group_id: addition.group_id,
+                invitees: vec![invitee],
+                ..Default::default()
+            });
+        return Ok(());
+    };
+    invitation
+        .invitees
+        .retain(|waiting| waiting.identity != invitee.identity);
+    if invitation.invitees.len() + invitation.in_flight.len() + 1 >= MAX_GROUP_MEMBERS {
+        return Err(Error::ResourceLimit("pending group invitees"));
+    }
+    invitation.invitees.push(invitee);
+    Ok(())
+}
+
+/// Cancels the additions of `member` that have no commit yet, in `group_id` or
+/// in every group. Returns whether there was one.
+pub(in crate::client::transaction) fn cancel_invitations(
+    candidate: &mut proto::ClientCheckpoint,
+    group_id: Option<&[u8]>,
+    member: &[u8],
+) -> bool {
+    let (cancelled, kept) = std::mem::take(&mut candidate.pending_group_additions)
+        .into_iter()
+        .partition::<Vec<_>, _>(|addition| {
+            addition.member_identity == member
+                && group_id.is_none_or(|group_id| addition.group_id == group_id)
+        });
+    candidate.pending_group_additions = kept;
+    candidate.pending_outbound.retain(|item| {
+        !cancelled
+            .iter()
+            .any(|addition| addition.request_id == item.item_id)
+    });
+    let groups: Vec<_> = candidate
+        .pending_group_invitations
+        .iter()
+        .map(|invitation| invitation.group_id.clone())
+        .filter(|invited| group_id.is_none_or(|group_id| invited == group_id))
+        .collect();
+    let mut removed = !cancelled.is_empty();
+    for group in groups {
+        removed |= remove_pending_invitee(candidate, &group, member);
+    }
+    removed
 }
 
 pub(super) fn coordinator_fork_event(

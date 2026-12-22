@@ -159,10 +159,7 @@ fn join_request_transcript(
 }
 
 fn validate_relay_url(relay_url: &str) -> Result<(), Error> {
-    if relay_url.is_empty()
-        || relay_url.len() > crate::wire::MAX_RELAY_URL_BYTES
-        || !(relay_url.starts_with("https://") || relay_url.starts_with("wss://"))
-    {
+    if !crate::identity::is_tls_relay_url(relay_url) {
         return Err(Error::MalformedBundle);
     }
     Ok(())

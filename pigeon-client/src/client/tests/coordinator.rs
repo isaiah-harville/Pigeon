@@ -264,8 +264,17 @@ fn two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer() 
     peers[1].promote_group_admin(&group_id, &carol_id).unwrap();
     let base = |peer: &Client| submission(peer).1.claimed_base_epoch;
     assert_eq!(base(peers[0]), base(peers[1]), "both commit on one epoch");
+    let (_, already_sent) = submission(peers[0]);
     order(&mut coordinator, &mut peers, 1, "bob-first");
-    order(&mut coordinator, &mut peers, 0, "alice-second");
+    assert!(
+        pending_item(peers[0], proto::OutboundKind::GroupCoordinator).is_none(),
+        "a commit that lost its epoch is not sent"
+    );
+    let second = coordinator.order(&already_sent);
+    for peer in peers.iter_mut() {
+        peer.apply_coordinator_candidate(&second, already_sent.candidate.clone(), "alice-second")
+            .unwrap();
+    }
 
     let states = peers.each_ref().map(|peer| group(peer));
     for state in &states {

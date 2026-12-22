@@ -1,10 +1,7 @@
 mod common;
 
 use common::{TestIdentity, coordinator_candidate_signed};
-use pigeon_core::{
-    CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, select_canonical_candidate,
-    wire_proto,
-};
+use pigeon_core::{CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, wire_proto};
 
 fn candidate(
     coordinator: &TestIdentity,
@@ -20,32 +17,6 @@ fn candidate(
         candidate: candidate.to_vec(),
     };
     coordinator_candidate_signed(&submission, sequence, prior, coordination_id, coordinator)
-}
-
-#[test]
-fn invalid_first_candidate_does_not_block_first_valid_commit() {
-    let signer = TestIdentity::new(1);
-    let coordination_id = [2; 32];
-    let first = candidate(&signer, coordination_id, 1, [0; 32], 7, b"invalid");
-    let first_receipt = CoordinatorReceipt::decode_candidate(&first).unwrap().0;
-    let second = candidate(
-        &signer,
-        coordination_id,
-        2,
-        first_receipt.receipt_hash(),
-        7,
-        b"valid",
-    );
-    let mut chain = CoordinatorChain::new(coordination_id, signer.root_public());
-
-    let canonical = select_canonical_candidate(&mut chain, [&first[..], &second[..]], |bytes| {
-        bytes == b"valid"
-    })
-    .unwrap();
-
-    assert_eq!(canonical.candidate, b"valid");
-    assert_eq!(canonical.sequence, 2);
-    assert_eq!(canonical.skipped_invalid, 1);
 }
 
 #[test]

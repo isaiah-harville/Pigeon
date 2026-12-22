@@ -17,7 +17,7 @@ use prost::Message;
 use super::events::{attachments, Reading};
 use super::group_sends::group_send_command;
 use super::send::{message_body, pointers};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
+use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError};
 use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{EventBody, GroupChange, LinkPreview};
@@ -203,67 +203,6 @@ impl Client {
         Ok(message_id)
     }
 
-    /// Adds a contact to the group. The core adds one member per commit, so
-    /// a second call before the first lands is refused with
-    /// [`GroupError::Busy`].
-    pub fn add_group_member(
-        &mut self,
-        group_id: &str,
-        member: &Contact,
-    ) -> Result<(), ClientError> {
-        let state = self.active_group(group_id)?;
-        if state
-            .member_identities
-            .iter()
-            .any(|identity| member_hex(identity).as_deref() == Some(member.member_id.as_str()))
-        {
-            return Err(GroupError::AlreadyMember(member.name.clone()).into());
-        }
-        let identity = self.member_identity(member, &self.snapshot()?.pairwise_contacts)?;
-        self.change_group(
-            state,
-            proto::GroupPolicyChangeKind::MemberAdded,
-            identity.to_vec(),
-            String::new(),
-        )
-    }
-
-    pub fn remove_group_member(
-        &mut self,
-        group_id: &str,
-        member_id: &str,
-    ) -> Result<(), ClientError> {
-        self.change_member(
-            group_id,
-            member_id,
-            proto::GroupPolicyChangeKind::MemberRemoved,
-        )
-    }
-
-    pub fn promote_group_admin(
-        &mut self,
-        group_id: &str,
-        member_id: &str,
-    ) -> Result<(), ClientError> {
-        self.change_member(
-            group_id,
-            member_id,
-            proto::GroupPolicyChangeKind::AdminPromoted,
-        )
-    }
-
-    pub fn demote_group_admin(
-        &mut self,
-        group_id: &str,
-        member_id: &str,
-    ) -> Result<(), ClientError> {
-        self.change_member(
-            group_id,
-            member_id,
-            proto::GroupPolicyChangeKind::AdminDemoted,
-        )
-    }
-
     pub fn rename_group(&mut self, group_id: &str, name: &str) -> Result<(), ClientError> {
         let state = self.active_group(group_id)?;
         self.change_group(
@@ -305,23 +244,7 @@ impl Client {
         )
     }
 
-    fn change_member(
-        &mut self,
-        group_id: &str,
-        member_id: &str,
-        kind: proto::GroupPolicyChangeKind,
-    ) -> Result<(), ClientError> {
-        let state = self.active_group(group_id)?;
-        let subject = state
-            .member_identities
-            .iter()
-            .find(|identity| member_hex(identity).as_deref() == Some(member_id))
-            .cloned()
-            .ok_or_else(|| GroupError::UnknownMember(member_id.to_owned()))?;
-        self.change_group(state, kind, subject, String::new())
-    }
-
-    fn change_group(
+    pub(super) fn change_group(
         &mut self,
         state: proto::GroupState,
         kind: proto::GroupPolicyChangeKind,
@@ -360,27 +283,6 @@ impl Client {
             return Err(GroupError::Inactive.into());
         }
         Ok(state)
-    }
-
-    /// The root key of a contact who can join a group: a mutual contact
-    /// whose chat is open.
-    fn member_identity(
-        &self,
-        member: &Contact,
-        contacts: &[proto::PairwiseContactState],
-    ) -> Result<SigningPublicKey, ClientError> {
-        let id = member.member()?;
-        let current = self
-            .find_by_member(&id)
-            .ok_or_else(|| ClientError::UnknownContact(member.name.clone()))?;
-        if current.relationship != Relationship::Contact {
-            return Err(GroupError::NotAContact(current.name.clone()).into());
-        }
-        contacts
-            .iter()
-            .find(|state| state.member_id == id.as_bytes())
-            .and_then(|state| SigningPublicKey::from_bytes(&state.identity).ok())
-            .ok_or_else(|| GroupError::NoChat(current.name.clone()).into())
     }
 
     /// A core group event as a host event. This device's own texts and

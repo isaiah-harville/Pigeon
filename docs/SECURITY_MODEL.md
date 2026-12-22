@@ -569,6 +569,17 @@ later.
 - The creation commit adds the largest batch whose commit, Welcome drop, and
   other effects fit the 16 MiB pending-effect budget. A 128-member group fits
   in one commit.
+- Several invitations can wait at once, one for each person. Material that
+  arrives while another change is being ordered joins the queue. Removing the
+  person from the group, or removing the contact, cancels an invitation they
+  haven't answered.
+- **Coming back.** A former member can be added again. Their core accepts a
+  Welcome into a group it already knows only if the group has the same owner,
+  its epoch is past the last one the core saw, and the adder was an admin at
+  that point or the user asked to join by link. So a Welcome from before a
+  removal reopens nothing. Someone promoted after the removal can't bring a
+  person back, because a Welcome doesn't prove the promotion; an earlier admin
+  or an invite link can.
 - If another admin's commit takes the epoch first, the batch goes back to the
   front of the queue and a later commit adds it.
 - If the budget is short, the remaining invitees are added in more batches
@@ -623,6 +634,14 @@ authenticated 1:1 wrapper. It refuses a command that would address a control
 to someone with no 1:1 chat. It issues join material only to the contact that
 signed the request. Normal group messages are encrypted once with MLS, not sent
 separately to each member.
+
+**Out-of-order messages.** As in a 1:1 chat, a member keeps the keys of up to 64
+earlier messages from each sender in each epoch it can read, the current one
+and the 8 before it. OpenMLS's default is 5. The higher number means someone who
+copies a device's group state can read up to 64 skipped messages from each
+sender that hadn't arrived, instead of 5. In exchange, a message that overtakes
+others doesn't make them unreadable. Clients also drop live signals, such as
+typing, until they have read the group's backlog.
 
 **Cursors.** Clients persist a coordinator receipt sequence separately from the
 group message cursor. A wake drains both bounded streams until they are empty.
@@ -679,6 +698,9 @@ coordinator binding.
   MLS group, over its current group mailbox. Recovery can go ahead without the
   owner while that relay is reachable. A relay outage blocks proposal delivery
   until the connection returns.
+- A recovery takes the epoch from a change of the same admin's that the old
+  coordinator hasn't ordered. An admin with a change or a recovery in flight
+  drops it when another commit becomes canonical, and follows that commit.
 - The result is an ordinary MLS epoch change. Stale, replayed, minority, or
   removed-member certificates fail closed.
 - Endorsing admins' devices sign a matching proposal on their own, with no

@@ -1,6 +1,8 @@
 use prost::Message;
 
 use super::PigeonClient;
+use super::group_invitation::settle_in_flight_invitees;
+use super::group_policy::{drop_submission, is_recovery};
 use crate::Error;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{
@@ -40,10 +42,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .find(|stored| stored.group_id.as_slice() == group_id.as_bytes())
             .cloned()
             .ok_or(Error::InvalidKey)?;
-        if candidate
-            .pending_group_mutations
-            .iter()
-            .any(|pending| pending.group_id == stored.group_id)
+        if let Some(index) = pending_mutation_index(candidate, &stored.group_id)
+            && is_recovery(&candidate.pending_group_mutations[index])?
         {
             return Err(Error::GroupBusy("group recovery"));
         }
@@ -295,12 +295,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             })
             .ok_or(Error::InvalidKey)?;
         let stored = candidate.groups[group_index].clone();
-        if candidate
-            .pending_group_mutations
-            .iter()
-            .any(|pending| pending.group_id == stored.group_id)
+        let replaced = pending_mutation_index(candidate, &stored.group_id);
+        if let Some(index) = replaced
+            && is_recovery(&candidate.pending_group_mutations[index])?
         {
-            return Err(Error::GroupBusy("group mutation"));
+            return Err(Error::GroupBusy("group recovery"));
         }
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
@@ -320,6 +319,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let mut mls_storage =
             TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
+        // The old coordinator has not ordered this admin's own change, and the
+        // recovery takes its epoch.
+        if let Some(index) = replaced {
+            engine.discard_pending_commit(&mls_storage)?;
+            engine.discard_proposals(&mls_storage)?;
+            let lost = candidate.pending_group_mutations.remove(index);
+            drop_submission(candidate, &lost)?;
+            settle_in_flight_invitees(candidate, &stored.group_id, false);
+        }
         let pending = engine.stage_recovery(
             &self.identity,
             &mut mls_storage,
@@ -413,6 +421,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
+}
+
+fn pending_mutation_index(candidate: &proto::ClientCheckpoint, group_id: &[u8]) -> Option<usize> {
+    candidate
+        .pending_group_mutations
+        .iter()
+        .position(|pending| pending.group_id == group_id)
 }
 
 fn pending_recovery_index(

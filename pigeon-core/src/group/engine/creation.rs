@@ -2,7 +2,7 @@ use openmls::prelude::*;
 use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
-use super::mutation::{action_actor, load_group};
+use super::mutation::{action_actor, delete_group, group_config, load_group};
 use super::roster::{
     group_policy, member_index, policy_extensions, require_own_leaf, verify_group_policy,
 };
@@ -16,6 +16,7 @@ use crate::identity::{
     CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MemberId, MlsIdentityBinding, MlsLeafBinding,
     PlatformMlsSigner, SecureIdentity, SigningPublicKey, leaf_capabilities, require_ciphersuite,
 };
+use crate::pairwise::sender_ratchet;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
 
@@ -206,6 +207,7 @@ impl GroupEngine {
             .map_err(|_| Error::Mls("set owner leaf binding"))?
             .with_group_context_extensions(policy_extensions(&policy)?)
             .max_past_epochs(MAX_PAST_EPOCHS)
+            .sender_ratchet_configuration(sender_ratchet())
             .build(provider, &signer, binding.credential_with_key())
             .map_err(|_| signer.refused("create group"))?;
 
@@ -267,7 +269,9 @@ impl GroupEngine {
     }
 
     /// Joins from `welcome` and returns the member whose commit added this
-    /// client, so the caller can refuse a join it should not keep.
+    /// client, so the caller can refuse a join it should not keep. It replaces
+    /// any state `storage` holds for the group, so the caller must also decide
+    /// whether a group it already knows may be joined again.
     pub(crate) fn join_welcome_from<I: SecureIdentity>(
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
@@ -282,12 +286,19 @@ impl GroupEngine {
             return Err(Error::MalformedBundle);
         };
         require_ciphersuite(welcome.ciphersuite())?;
-        let join_config = MlsGroupJoinConfig::builder()
-            .max_past_epochs(MAX_PAST_EPOCHS)
-            .build();
-        let staged =
-            StagedWelcome::new_from_welcome(storage.provider(), &join_config, welcome, None)
-                .map_err(|_| Error::Mls("stage Welcome"))?;
+        let provider = storage.provider();
+        let opened = StagedWelcome::build_from_welcome(provider, &group_config(), welcome)
+            .map_err(|_| Error::Mls("open Welcome"))?;
+        let group_id = opened
+            .processed_welcome()
+            .unverified_group_info()
+            .group_id();
+        if let Some(former) =
+            MlsGroup::load(provider.storage(), group_id).map_err(|_| Error::Serialization)?
+        {
+            delete_group(provider, former)?;
+        }
+        let staged = opened.build().map_err(|_| Error::Mls("stage Welcome"))?;
         let adder = MemberId::from_credential(
             staged
                 .welcome_sender()

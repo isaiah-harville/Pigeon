@@ -6,7 +6,7 @@ use crate::Error;
 use crate::group::GroupId;
 use crate::identity::SigningPublicKey;
 use crate::identity::group::hpke::KEM_PUBLIC_KEY_BYTES;
-use crate::wire::{MAX_RELAY_URL_BYTES, check_version, decode_bounded, fixed, proto};
+use crate::wire::{check_version, decode_bounded, fixed, proto};
 
 impl GroupInviteTicket {
     #[allow(clippy::too_many_arguments)]
@@ -50,8 +50,7 @@ impl GroupInviteTicket {
             || self.coordination_id == [0; 32]
             || self.inbox_kem_public_key.len() != KEM_PUBLIC_KEY_BYTES
             || self.bearer_secret == [0; 32]
-            || self.relay_url.len() > MAX_RELAY_URL_BYTES
-            || !(self.relay_url.starts_with("wss://") || self.relay_url.starts_with("https://"))
+            || !crate::identity::is_tls_relay_url(&self.relay_url)
             || self.relay_url.contains(['#', '?', '@'])
         {
             return Err(Error::MalformedBundle);

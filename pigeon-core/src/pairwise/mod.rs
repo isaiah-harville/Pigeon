@@ -25,8 +25,8 @@ use crate::wire::MAX_MLS_OBJECT_BYTES;
 mod seal;
 pub(crate) use seal::{open as open_sealed, seal, seal_key};
 
-/// A chat crosses relays and mesh, so messages arrive out of order more often
-/// than in a group; this many earlier generations stay decryptable.
+/// Relays and mesh deliver out of order; this many earlier generations from each
+/// sender stay decryptable.
 const OUT_OF_ORDER_TOLERANCE: u32 = 64;
 const MAXIMUM_FORWARD_DISTANCE: u32 = 1000;
 
@@ -37,7 +37,9 @@ fn now_ms() -> Result<u64, Error> {
     u64::try_from(elapsed.as_millis()).map_err(|_| Error::InvalidKey)
 }
 
-fn sender_ratchet() -> SenderRatchetConfiguration {
+/// How far out of order messages may arrive, in a 1:1 chat and in a group. Each
+/// message skipped over keeps its key until it arrives or falls 64 behind.
+pub(crate) fn sender_ratchet() -> SenderRatchetConfiguration {
     SenderRatchetConfiguration::new(OUT_OF_ORDER_TOLERANCE, MAXIMUM_FORWARD_DISTANCE)
 }
 

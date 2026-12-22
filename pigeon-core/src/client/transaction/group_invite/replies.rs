@@ -289,10 +289,6 @@ pub(super) fn group_has_pending_mutation(
         .pending_group_mutations
         .iter()
         .any(|pending| pending.group_id.as_slice() == group_id.as_bytes())
-        || candidate
-            .pending_group_additions
-            .iter()
-            .any(|addition| addition.group_id.as_slice() == group_id.as_bytes())
 }
 
 pub(super) fn invite_outbound(

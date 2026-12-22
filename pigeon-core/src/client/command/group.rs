@@ -89,19 +89,6 @@ impl ClientCommand {
         )
     }
 
-    pub fn apply_group_join_request(
-        command_id: impl Into<String>,
-        request_id: impl Into<String>,
-        request: Vec<u8>,
-    ) -> Result<Self, Error> {
-        Self::apply_inbound(
-            command_id.into(),
-            request_id.into(),
-            proto::OutboundKind::GroupJoinRequest,
-            request,
-        )
-    }
-
     pub fn apply_pairwise_control(
         command_id: impl Into<String>,
         envelope: Vec<u8>,

@@ -11,10 +11,10 @@ mod mls_leaf;
 mod signing;
 
 pub use boundary::{IdentityError, IdentityPurpose, SecureIdentity};
-pub(crate) use contact::is_relay_url;
 pub use contact::{
     CONTACT_CARD_VERSION, ContactCard, mailbox_address, mailbox_challenge_transcript, safety_number,
 };
+pub(crate) use contact::{is_relay_url, is_tls_relay_url};
 pub use group::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReply, GroupInviteReplyInbox,
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
@@ -24,7 +24,7 @@ pub(crate) use mls::{
     CIPHERSUITE, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, leaf_capabilities,
     pigeon_extension_types, require_ciphersuite,
 };
-pub use mls::{KeyPackagePool, MlsIdentityBinding, ReservedKeyPackage};
+pub use mls::{MlsIdentityBinding, ReservedKeyPackage};
 pub use mls_leaf::MemberId;
 pub(crate) use mls_leaf::MlsLeafBinding;
 pub use signing::{
