@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 
 nonisolated enum MediaStoreError: Error, Equatable {
   case invalidID
@@ -28,6 +29,8 @@ nonisolated final class MediaStore: Sendable {
 
   let directory: URL
   private let key: SymmetricKey
+  /// Files `save` is writing now, which `removeAll` leaves alone.
+  private let saving = Mutex<Set<String>>([])
 
   init(key: SymmetricKey, directory: URL) {
     self.key = key
@@ -44,6 +47,14 @@ nonisolated final class MediaStore: Sendable {
   func save(_ id: String, from source: URL) throws {
     let destination = try fileURL(id)
     let partial = destination.appendingPathExtension("partial")
+    saving.withLock { _ = $0.insert(partial.lastPathComponent) }
+    defer { saving.withLock { _ = $0.remove(partial.lastPathComponent) } }
+    try write(id, from: source, to: destination, through: partial)
+  }
+
+  private func write(
+    _ id: String, from source: URL, to destination: URL, through partial: URL
+  ) throws {
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let input = try FileHandle(forReadingFrom: source)
@@ -149,7 +160,11 @@ nonisolated final class MediaStore: Sendable {
     let files =
       (try? FileManager.default.contentsOfDirectory(
         at: directory, includingPropertiesForKeys: nil)) ?? []
-    for file in files where !keep.contains(file.deletingPathExtension().lastPathComponent) {
+    let current = saving.withLock(\.self)
+    for file in files
+    where !keep.contains(file.deletingPathExtension().lastPathComponent)
+      && !current.contains(file.lastPathComponent)
+    {
       try? FileManager.default.removeItem(at: file)
     }
   }
@@ -163,18 +178,6 @@ nonisolated final class MediaStore: Sendable {
     } catch {
       return false
     }
-  }
-
-  static func segmentCount(size: UInt64) -> Int {
-    max(1, Int((size + UInt64(segmentBytes) - 1) / UInt64(segmentBytes)))
-  }
-
-  static func isValidID(_ id: String) -> Bool {
-    (1...80).contains(id.utf8.count)
-      && id.utf8.allSatisfy { byte in
-        (0x30...0x39).contains(byte) || (0x61...0x7A).contains(byte)
-          || (0x41...0x5A).contains(byte) || byte == 0x2D
-      }
   }
 
   private func fileURL(_ id: String) throws -> URL {
@@ -242,5 +245,19 @@ nonisolated final class MediaStore: Sendable {
     Self.append(UInt32(count), to: &data)
     Self.append(size, to: &data)
     return data
+  }
+}
+
+nonisolated extension MediaStore {
+  static func segmentCount(size: UInt64) -> Int {
+    max(1, Int((size + UInt64(segmentBytes) - 1) / UInt64(segmentBytes)))
+  }
+
+  static func isValidID(_ id: String) -> Bool {
+    (1...80).contains(id.utf8.count)
+      && id.utf8.allSatisfy { byte in
+        (0x30...0x39).contains(byte) || (0x61...0x7A).contains(byte)
+          || (0x41...0x5A).contains(byte) || byte == 0x2D
+      }
   }
 }

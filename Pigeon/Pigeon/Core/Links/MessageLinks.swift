@@ -104,16 +104,22 @@ enum LinkHost {
   }
 
   /// Whether the sender's phone may fetch a preview for this URL: http(s) on a
-  /// public name, never an IP literal or a local name.
+  /// public name, never an IP literal, a local name, or either one hidden by a
+  /// trailing dot.
   static func isFetchable(_ url: URL?) -> Bool {
     guard let url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
       url.user == nil, url.password == nil,
       let host = url.host()?.lowercased(), host.contains(".")
     else { return false }
+    // A URL parser reads a host as an IPv4 address when its last label is a
+    // decimal, octal, or hex number, whatever the others are.
+    guard let last = host.split(separator: ".", omittingEmptySubsequences: false).last,
+      !last.isEmpty
+    else { return false }
     let isIPLiteral =
-      host.hasPrefix("[") || host.split(separator: ".").allSatisfy { $0.allSatisfy(\.isNumber) }
+      host.hasPrefix("[") || last.hasPrefix("0x") || last.allSatisfy(\.isNumber)
     let isLocal =
-      host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".localhost")
+      host.hasSuffix(".local") || host.hasSuffix(".localhost")
       || host.hasSuffix(".internal") || host.hasSuffix(".home.arpa")
     return !isIPLiteral && !isLocal
   }

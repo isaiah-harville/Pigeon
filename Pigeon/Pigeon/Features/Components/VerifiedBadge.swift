@@ -16,19 +16,6 @@ struct VerifiedBadge: View {
   }
 }
 
-struct VerifiedLabel: View {
-  let verified: Bool
-
-  var body: some View {
-    HStack(spacing: 5) {
-      VerifiedBadge(verified: verified, font: .caption2)
-      Text(verified ? "Verified in person" : "Not verified in person")
-        .foregroundStyle(verified ? Color.green : Color.orange)
-    }
-    .accessibilityElement(children: .combine)
-  }
-}
-
 #Preview {
   VStack(alignment: .leading, spacing: 12) {
     HStack {
@@ -39,8 +26,6 @@ struct VerifiedLabel: View {
       Text("Grace").font(.headline)
       VerifiedBadge(verified: false)
     }
-    VerifiedLabel(verified: true).font(.footnote)
-    VerifiedLabel(verified: false).font(.footnote)
   }
   .padding()
 }

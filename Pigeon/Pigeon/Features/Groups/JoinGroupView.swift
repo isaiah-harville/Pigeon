@@ -8,7 +8,6 @@ struct JoinGroupView: View {
   let onJoin: (GroupInviteLink) -> Bool
 
   @State private var pasted = ""
-  @State private var scanning = true
   @State private var selectedLink: GroupInviteLink?
   @State private var errorMessage: String?
   @State private var requestSent = false
@@ -42,28 +41,18 @@ struct JoinGroupView: View {
 
   @ViewBuilder
   private var input: some View {
-    Picker("Invite", selection: $scanning) {
-      Text("Scan QR").tag(true)
-      Text("Paste Link").tag(false)
-    }
-    .pickerStyle(.segmented)
-    if scanning {
-      QRScanner { code in select(code) }
-        .frame(height: 320)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-      Text("Scan a group invite QR code.")
-        .foregroundStyle(.secondary)
-    } else {
-      TextField("https://pigeonwire.app/group#ticket=…", text: $pasted)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .keyboardType(.URL)
-        .textFieldStyle(.roundedBorder)
-        .onSubmit { select(pasted) }
-      Button("Review Invite") { select(pasted) }
-        .buttonStyle(.borderedProminent)
-        .disabled(pasted.isEmpty)
-    }
+    Text("Paste the invite link someone sent you.")
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+    TextField("https://pigeonwire.app/group#ticket=…", text: $pasted)
+      .textInputAutocapitalization(.never)
+      .autocorrectionDisabled()
+      .keyboardType(.URL)
+      .textFieldStyle(.roundedBorder)
+      .onSubmit { select(pasted) }
+    Button("Review Invite") { select(pasted) }
+      .buttonStyle(.borderedProminent)
+      .disabled(pasted.isEmpty)
     if let errorMessage {
       Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
         .font(.footnote)

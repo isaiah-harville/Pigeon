@@ -124,7 +124,6 @@ struct AddContactView: View {
         myQRCode
       } else {
         QRScanner { code in handle(code, verifiedInPerson: true) }
-        ScannerReticle()
       }
     }
     .aspectRatio(1, contentMode: .fit)

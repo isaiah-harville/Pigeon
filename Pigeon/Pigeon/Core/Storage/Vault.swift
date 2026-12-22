@@ -17,6 +17,8 @@ final class Vault {
 
   private(set) var isUnlocked = false
   private(set) var key: SymmetricKey?
+  /// Face ID or the passcode prompt is up, which makes the scene inactive.
+  private(set) var isAuthenticating = false
 
   func unlock() async throws {
     try await unlock(reason: "Unlock your Pigeon messages")
@@ -24,6 +26,8 @@ final class Vault {
 
   func unlock(reason: String) async throws {
     if isUnlocked { return }
+    isAuthenticating = true
+    defer { isAuthenticating = false }
     let keyData = try await Self.loadOrCreateKey(reason: reason)
     self.key = SymmetricKey(data: keyData)
     self.isUnlocked = true
@@ -40,6 +44,8 @@ final class Vault {
       if unavailable?.code == LAError.passcodeNotSet.rawValue { return }
       throw VaultError.authenticationFailed
     }
+    isAuthenticating = true
+    defer { isAuthenticating = false }
     do {
       guard
         try await context.evaluatePolicy(

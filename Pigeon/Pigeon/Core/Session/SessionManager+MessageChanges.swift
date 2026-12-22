@@ -18,10 +18,10 @@ extension SessionManager {
   }
 
   /// Returns false when the edit was not sent, and the message is unchanged.
-  @discardableResult
   func edit(_ message: ChatMessage, to text: String, in contact: Contact) -> Bool {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, text != message.text, canEdit(message, in: contact) else { return false }
+    guard text != message.text else { return true }
+    guard !text.isEmpty, canEdit(message, in: contact) else { return false }
     do {
       try sendDirectCoreApplication(
         .edit(messageID: message.id.uuidString, text: text), id: UUID(), to: contact)
@@ -35,7 +35,6 @@ extension SessionManager {
     return persist()
   }
 
-  @discardableResult
   func deleteForEveryone(_ message: ChatMessage, in contact: Contact) -> Bool {
     guard canDeleteForEveryone(message, in: contact) else { return false }
     do {

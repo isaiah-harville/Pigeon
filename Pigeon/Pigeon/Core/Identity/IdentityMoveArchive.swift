@@ -12,8 +12,6 @@ struct IdentityMoveArchive: Codable {
   /// Version 1 carried an Ed25519 root seed and is refused.
   static let version: UInt32 = 2
   static let maximumEncodedBytes = 96 * 1024 * 1024
-  static let maximumDroppedRelays = 64
-  static let maximumDisabledRelays = 64
 
   let formatVersion: UInt32
   let transferID: UUID
@@ -52,10 +50,21 @@ struct IdentityMoveArchive: Codable {
     self.scopedKeySeeds = scopedKeySeeds
     self.checkpoint = checkpoint
     self.appState = state
-    self.relayURLs = relayURLs
-    self.droppedRelays = droppedRelays
-    self.disabledRelayURLs = disabledRelayURLs
+    self.relayURLs = relayURLs.map(Self.movable)
+    var dropped = droppedRelays
+    dropped.mapURLs { RelayURL.movable($0) ?? $0 }
+    self.droppedRelays = dropped
+    self.disabledRelayURLs = disabledRelayURLs.map(Self.movable)
     try validate()
+  }
+
+  private static func movable(_ relayURL: String) -> String {
+    URL(string: relayURL).flatMap(RelayURL.movable)?.absoluteString ?? relayURL
+  }
+
+  private static func areRelayURLs(_ urls: [String]) -> Bool {
+    urls.count <= RelayURL.maximumCount
+      && urls.allSatisfy { URL(string: $0).map(RelayURL.isValid) == true }
   }
 
   func encode() throws -> Data {
@@ -87,21 +96,9 @@ struct IdentityMoveArchive: Codable {
       scopedKeySeeds.allSatisfy({ account, seed in
         CoreIdentityProvider.isScopedIdentityAccount(account) && seed.count == 32
       }),
-      relayURLs.count <= 8,
-      relayURLs.allSatisfy(Self.isRelayURL),
-      (droppedRelays?.relays.count ?? 0) <= Self.maximumDroppedRelays,
-      (droppedRelays?.relays ?? []).allSatisfy({ Self.isRelayURL($0.url.absoluteString) }),
-      (disabledRelayURLs?.count ?? 0) <= Self.maximumDisabledRelays,
-      (disabledRelayURLs ?? []).allSatisfy(Self.isRelayURL)
+      Self.areRelayURLs(relayURLs),
+      Self.areRelayURLs((droppedRelays?.relays ?? []).map(\.url.absoluteString)),
+      Self.areRelayURLs(disabledRelayURLs ?? [])
     else { throw IdentityMoveArchiveError.invalidArchive }
-  }
-
-  nonisolated private static func isRelayURL(_ value: String) -> Bool {
-    guard let url = URL(string: value),
-      let scheme = url.scheme?.lowercased(),
-      scheme == "ws" || scheme == "wss",
-      url.host?.isEmpty == false, url.user == nil, url.password == nil
-    else { return false }
-    return true
   }
 }

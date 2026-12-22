@@ -37,7 +37,7 @@ struct GroupInviteSettingsSection: View {
       Label(
         active.metadata.publicMode ? "Public · automatic approval" : "Private · admin approval",
         systemImage: active.metadata.publicMode ? "person.3.fill" : "lock.fill")
-      Button("Show Link and QR") {
+      Button("Show Link") {
         selectedInviteLink = active
         showInvite = true
       }
@@ -53,7 +53,7 @@ struct GroupInviteSettingsSection: View {
       )
       .font(.footnote)
       .foregroundStyle(.secondary)
-      Button("Create Link and QR") { createInvite() }
+      Button("Create Link") { createInvite() }
     }
   }
 
@@ -62,11 +62,7 @@ struct GroupInviteSettingsSection: View {
       if let link = GroupInviteLink(ticket: invite.ticket) {
         ForEach(invite.requests.filter { $0.progress == .pending }, id: \.requestID) { request in
           VStack(alignment: .leading, spacing: 8) {
-            Text(requesterLabel(request.requesterIdentity))
-            Text(request.requesterIdentity.hexEncoded)
-              .font(.caption.monospaced())
-              .textSelection(.enabled)
-              .accessibilityLabel("Requester identity fingerprint")
+            requesterSummary(request.requesterIdentity)
             HStack {
               Button("Approve") {
                 decideInvite(
@@ -116,10 +112,25 @@ struct GroupInviteSettingsSection: View {
     }
   }
 
-  private func requesterLabel(_ identity: Data) -> String {
-    if let contact = session.contacts.first(where: { $0.id == identity }) {
-      return contact.displayName
+  @ViewBuilder
+  private func requesterSummary(_ identity: Data) -> some View {
+    let requester = session.joinRequester(identity)
+    if let contact = requester.contact {
+      HStack(spacing: 5) {
+        Text(contact.displayName)
+        VerifiedBadge(verified: contact.verifiedInPerson)
+      }
+    } else {
+      Text("Unknown requester · verify identity before approving")
     }
-    return "Unknown requester · verify identity before approving"
+    VStack(alignment: .leading, spacing: 2) {
+      Text("Safety number")
+      Text(requester.safetyNumber)
+        .monospaced()
+        .textSelection(.enabled)
+    }
+    .font(.caption)
+    .foregroundStyle(.secondary)
+    .accessibilityElement(children: .combine)
   }
 }

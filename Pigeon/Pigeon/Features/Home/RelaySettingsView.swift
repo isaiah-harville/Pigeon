@@ -160,7 +160,7 @@ struct RelaySettingsView: View {
         .font(.callout.monospaced())
         .onSubmit(add)
       Button("Add", action: add)
-        .disabled(!RelaySettings.isValidEndpoint(newURL))
+        .disabled(RelayURL.parse(newURL) == nil || entries.count >= RelayURL.maximumCount)
     }
   }
 
@@ -270,8 +270,7 @@ extension RelaySettingsView {
   }
 
   private func add() {
-    let trimmed = newURL.trimmingCharacters(in: .whitespaces)
-    guard RelaySettings.isValidEndpoint(trimmed), let url = URL(string: trimmed),
+    guard let url = RelayURL.parse(newURL), entries.count < RelayURL.maximumCount,
       !entries.contains(where: { $0.url == url })
     else { return }
     entries.append(RelayEntry(url: url, enabled: true))

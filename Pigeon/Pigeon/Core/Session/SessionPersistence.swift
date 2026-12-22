@@ -11,14 +11,12 @@ enum SessionPersistenceError: Error {
 final class SessionPersistence {
 
   private var store: EncryptedStore?
-  /// The retired crypto store. Every save writes it empty, so Olm bytes from an
-  /// older install do not outlive the first save.
-  private var cryptoStore: EncryptedStore?
-  /// Durable intent for a full two-file generation. It exists only while a
-  /// recoverable full-state commit still needs to be applied or cleaned up.
+  /// Durable intent for a full save. It exists only while a commit still needs
+  /// to be applied or cleaned up.
   private var transactionStore: EncryptedStore?
 
-  private static let cryptoSuffix = ".crypto"
+  /// The Olm state of an install from before post-quantum Pigeon.
+  private static let retiredCryptoSuffix = ".crypto"
   private static let transactionSuffix = ".transaction"
 
   struct Loaded {
@@ -50,19 +48,15 @@ final class SessionPersistence {
   }
 
   func attach(_ store: EncryptedStore) throws -> Loaded {
-    let cryptoStore = store.companion(suffix: Self.cryptoSuffix)
     let transactionStore = store.companion(suffix: Self.transactionSuffix)
     let bulk: PersistedState
     do {
       if let pending = try transactionStore.load(PersistedStateTransaction.self) {
-        let bulkRecovered = store.save(pending.bulk)
-        let cryptoRecovered = cryptoStore.save(pending.crypto)
-        guard bulkRecovered, cryptoRecovered, transactionStore.wipe() else {
+        guard store.save(pending.bulk), transactionStore.wipe() else {
           throw SessionPersistenceError.unreadableStore
         }
       }
       bulk = try store.load(PersistedState.self) ?? PersistedState()
-      _ = try cryptoStore.load(PersistedCrypto.self)
     } catch {
       throw SessionPersistenceError.unreadableStore
     }
@@ -80,8 +74,8 @@ final class SessionPersistence {
       myName: bulk.myName,
       conversationSettings: try bulk.conversationSettings.map(Self.decodeConversationSettings),
       droppedLegacyContactCount: bulk.contacts.count - contacts.count)
+    store.companion(suffix: Self.retiredCryptoSuffix).wipe()
     self.store = store
-    self.cryptoStore = cryptoStore
     self.transactionStore = transactionStore
     return loaded
   }
@@ -182,27 +176,23 @@ final class SessionPersistence {
 extension SessionPersistence {
   static func wipeDefaultStoreFamily() -> Bool {
     let store = EncryptedStore(key: SymmetricKey(size: .bits256))
-    let cryptoStore = store.companion(suffix: Self.cryptoSuffix)
     let transactionStore = store.companion(suffix: Self.transactionSuffix)
     let coreStore = store.companion(suffix: CoreCheckpointStore.companionSuffix)
     return wipe(
       store: store,
-      cryptoStore: cryptoStore,
       transactionStore: transactionStore,
       coreStore: coreStore)
   }
 
   @discardableResult
   func wipeAll() -> Bool {
-    guard let store, let cryptoStore, let transactionStore else { return false }
+    guard let store, let transactionStore else { return false }
     let wiped = Self.wipe(
       store: store,
-      cryptoStore: cryptoStore,
       transactionStore: transactionStore,
       coreStore: store.companion(suffix: CoreCheckpointStore.companionSuffix))
     if wiped {
       self.store = nil
-      self.cryptoStore = nil
       self.transactionStore = nil
     }
     return wiped
@@ -210,13 +200,12 @@ extension SessionPersistence {
 
   private static func wipe(
     store: EncryptedStore,
-    cryptoStore: EncryptedStore,
     transactionStore: EncryptedStore,
     coreStore: EncryptedStore
   ) -> Bool {
     // Do not short-circuit: every path must be attempted on each recovery pass.
     let bulkWiped = store.wipe()
-    let cryptoWiped = cryptoStore.wipe()
+    let cryptoWiped = store.companion(suffix: retiredCryptoSuffix).wipe()
     let transactionWiped = transactionStore.wipe()
     let coreWiped = coreStore.wipe()
     let mediaWiped = store.mediaStore()?.wipe() ?? false
@@ -224,13 +213,10 @@ extension SessionPersistence {
   }
 
   /// Writes one recoverable full generation. The journal becomes durable before
-  /// either split destination changes and is removed only after both land.
+  /// the store changes and is removed only after the store lands.
   @discardableResult
   func save(_ snapshot: Snapshot) -> Bool {
-    guard let store, let cryptoStore, let transactionStore,
-      transactionIsClear()
-    else { return false }
-    let crypto = PersistedCrypto()
+    guard let store, let transactionStore, transactionIsClear() else { return false }
     var conversationsByKey: [String: [ChatMessage]] = [:]
     for (id, messages) in snapshot.conversations {
       conversationsByKey[id.base64EncodedString()] = messages
@@ -256,12 +242,10 @@ extension SessionPersistence {
           uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
             (id.storageKey, settings)
           })))
-    guard transactionStore.save(PersistedStateTransaction(bulk: bulk, crypto: crypto)) else {
+    guard transactionStore.save(PersistedStateTransaction(bulk: bulk)) else {
       return false
     }
-    let bulkSaved = store.save(bulk)
-    let cryptoSaved = cryptoStore.save(crypto)
-    guard bulkSaved, cryptoSaved else { return false }
+    guard store.save(bulk) else { return false }
     return transactionStore.wipe()
   }
 

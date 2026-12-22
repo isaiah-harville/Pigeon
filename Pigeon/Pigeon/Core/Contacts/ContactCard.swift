@@ -23,11 +23,10 @@ struct ContactCard: Equatable {
   private static let sharePath = "/contact"
   private static let legacyShareScheme = "pigeon"
   private static let legacyShareHost = "contact"
-  nonisolated private static let maximumRelayURLLength = 2_048
 
   init(card: PigeonContactCard) {
     self.card = card
-    self.relayURLs = card.relayURLs.compactMap(URL.init(string:)).filter(Self.isValidRelayURL)
+    self.relayURLs = card.relayURLs.compactMap(URL.init(string:)).filter(RelayURL.isValid)
   }
 
   init(bytes: Data) throws(ContactCardError) {
@@ -44,7 +43,7 @@ struct ContactCard: Equatable {
   init(parsing string: String) throws(ContactCardError) {
     let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
     let encoded = Self.cardPayload(from: trimmed) ?? trimmed
-    guard let raw = Data(base64Encoded: Self.base64Standard(encoded)) else { throw .invalid }
+    guard let raw = Data(base64URLEncoded: encoded) else { throw .invalid }
     try self.init(bytes: raw)
   }
 
@@ -62,7 +61,7 @@ struct ContactCard: Equatable {
     components.scheme = Self.shareScheme
     components.host = Self.shareHost
     components.path = Self.sharePath
-    components.fragment = "card=\(Self.base64URL(encoded()))"
+    components.fragment = "card=\(card.encoded.base64URLEncoded)"
     return components.url
   }
 
@@ -70,15 +69,6 @@ struct ContactCard: Equatable {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.utf8.count >= 32
       && !trimmed.unicodeScalars.contains { CharacterSet.whitespacesAndNewlines.contains($0) }
-  }
-
-  nonisolated private static func isValidRelayURL(_ url: URL) -> Bool {
-    guard url.absoluteString.utf8.count <= maximumRelayURLLength,
-      let scheme = url.scheme?.lowercased(), scheme == "ws" || scheme == "wss",
-      let host = url.host, !host.isEmpty,
-      url.user == nil, url.password == nil
-    else { return false }
-    return true
   }
 
   private static func cardPayload(from string: String) -> String? {
@@ -93,26 +83,5 @@ struct ContactCard: Equatable {
       return String(fragment.dropFirst("card=".count))
     }
     return components.queryItems?.first { $0.name == "card" }?.value
-  }
-
-  /// Base64 uses `+` and `/`, which survive a `URLComponents` round trip but are
-  /// mangled by any intermediary that form-decodes a query (`+` becomes a space).
-  /// Links travel through channels we don't control, so they carry base64url.
-  private static func base64URL(_ base64: String) -> String {
-    base64
-      .replacingOccurrences(of: "+", with: "-")
-      .replacingOccurrences(of: "/", with: "_")
-      .replacingOccurrences(of: "=", with: "")
-  }
-
-  /// Standard base64 contains neither `-` nor `_`, so scanned QR payloads pass through unchanged.
-  private static func base64Standard(_ encoded: String) -> String {
-    var standard =
-      encoded
-      .replacingOccurrences(of: "-", with: "+")
-      .replacingOccurrences(of: "_", with: "/")
-    let remainder = standard.count % 4
-    if remainder > 0 { standard += String(repeating: "=", count: 4 - remainder) }
-    return standard
   }
 }

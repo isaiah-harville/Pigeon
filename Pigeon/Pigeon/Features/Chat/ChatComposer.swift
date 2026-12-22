@@ -13,7 +13,8 @@ struct ChatComposer: View {
   /// The original text while the composer edits a sent message.
   var editingText: String?
   var onCancelEdit: () -> Void = {}
-  let onSend: (String, ChatMessage?, PigeonLinkPreview?) -> Void
+  /// Returns whether the text was taken. The composer keeps it otherwise.
+  let onSend: (String, ChatMessage?, PigeonLinkPreview?) -> Bool
 
   var body: some View {
     VStack(spacing: 6) {
@@ -74,8 +75,9 @@ struct ChatComposer: View {
 
   private var sendButton: some View {
     Button {
-      guard canSend else { return }
-      onSend(trimmedDraft, replyTarget, linkPreview.preview(for: trimmedDraft))
+      guard canSend,
+        onSend(trimmedDraft, replyTarget, linkPreview.preview(for: trimmedDraft))
+      else { return }
       draft = ""
       replyTarget = nil
       linkPreview.reset()

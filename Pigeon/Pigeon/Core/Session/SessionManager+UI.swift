@@ -188,12 +188,22 @@ extension SessionManager {
 
   func groupMemberName(_ identity: Data) -> String {
     if identity == myID { return "You" }
-    if let contact = contacts.first(where: { $0.rootIdentity == identity || $0.id == identity }) {
+    if let contact = contacts.first(where: { $0.id == identity }) ?? contact(forRoot: identity) {
       return contact.displayName
     }
     let memberID = memberID(forRoot: identity)
     return blockedContacts.first { $0.id == memberID }?.displayName
       ?? "Member \(identity.prefix(3).hexEncoded)"
+  }
+
+  private func contact(forRoot identity: Data) -> Contact? {
+    let memberID = memberID(forRoot: identity)
+    return contacts.first { $0.rootIdentity == identity || $0.id == memberID }
+  }
+
+  /// Who a group invite request is from, by the root key it is signed with.
+  func joinRequester(_ identity: Data) -> (contact: Contact?, safetyNumber: String) {
+    (contact(forRoot: identity), safetyNumber(withMember: memberID(forRoot: identity)))
   }
 
   func setMyName(_ name: String) {
@@ -322,9 +332,11 @@ extension SessionManager {
     conversationStore.lastNonSystem(for: contact.id)
   }
 
-  func safetyNumber(with contact: Contact) -> String {
-    guard let myMemberID,
-      let number = try? SafetyNumber.compute(localMemberID: myMemberID, remoteMemberID: contact.id)
+  func safetyNumber(with contact: Contact) -> String { safetyNumber(withMember: contact.id) }
+
+  private func safetyNumber(withMember memberID: Data?) -> String {
+    guard let myMemberID, let memberID,
+      let number = try? SafetyNumber.compute(localMemberID: myMemberID, remoteMemberID: memberID)
     else { return "—" }
     return number
   }

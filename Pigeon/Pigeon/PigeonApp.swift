@@ -36,7 +36,9 @@ struct PigeonApp: App {
   var body: some Scene {
     WindowGroup {
       rootContent
-        .screenCaptureShield()
+        .privacyShield {
+          services?.session.isUnlocked == true && !vault.isAuthenticating
+        }
         .onOpenURL(perform: queueContactImport)
         .task { retryStartupIfNeeded() }
         .onChange(of: scenePhase) { _, phase in

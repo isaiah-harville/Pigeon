@@ -272,16 +272,7 @@ extension IdentityMoveStage {
     guard isPending else { return }
     let marker = try readMarker()
     guard marker.retirementSignature == nil else { throw StageError.invalidState }
-    let accounts: [String]
-    if let key = try vaultStore.get(),
-      let payload = try EncryptedStore(key: SymmetricKey(data: key), url: payloadURL)
-        .load(Payload.self)
-    {
-      accounts = payload.scopedAccounts
-    } else {
-      accounts = []
-    }
-    try cleanup(accounts: accounts)
+    try cleanup(accounts: marker.scopedAccounts)
   }
 
   static func retirementMessage(transferID: UUID, digest: Data) -> Data {

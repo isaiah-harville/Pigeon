@@ -111,9 +111,8 @@ nonisolated struct MailboxDrainer: Sendable {
 }
 
 nonisolated enum SharedIdentityKey {
-  /// Reads the ML-DSA-65 root seed from the shared Keychain group. Fails while
-  /// the device is locked if the user turned Background Delivery off, since
-  /// the seed is then stored `whenUnlocked`.
+  /// Reads the ML-DSA-65 root seed from the shared Keychain group. Fails until
+  /// the first unlock after a restart.
   static func load() -> MLDSA65.PrivateKey? {
     var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,

@@ -15,6 +15,7 @@ struct ChatView: View {
   @State private var replyTarget: ChatMessage?
   @State private var editTarget: ChatMessage?
   @State private var messageToDeleteForEveryone: ChatMessage?
+  @State private var changeError: String?
   @State private var expandedEdits: Set<UUID> = []
   @State private var isAtBottom = true
   @State private var linkPreview = LinkPreviewDraft.live()
@@ -50,9 +51,10 @@ struct ChatView: View {
           set: { if !$0 { messageToDeleteForEveryone = nil } })
       ) {
         if let messageToDeleteForEveryone {
-          session.deleteForEveryone(messageToDeleteForEveryone, in: contact)
+          deleteForEveryone(messageToDeleteForEveryone)
         }
       }
+      .modifier(MessageChangeErrorAlert(message: $changeError))
       .onChange(of: draft) { _, text in
         if editTarget == nil { session.draftChanged(text, in: .direct(contact.id)) }
       }
@@ -137,8 +139,7 @@ struct ChatView: View {
       onCancelEdit: cancelEdit
     ) { text, reply, preview in
       if let editTarget {
-        session.edit(editTarget, to: text, in: contact)
-        self.editTarget = nil
+        saveEdit(editTarget, to: text)
       } else {
         send(text, reply: reply, preview: preview)
       }
@@ -147,20 +148,37 @@ struct ChatView: View {
 
   /// A message with attachments goes without a link preview: a preview's
   /// image must name one of the message's own attachments.
-  private func send(_ text: String, reply: ChatMessage?, preview: PigeonLinkPreview?) {
+  private func send(_ text: String, reply: ChatMessage?, preview: PigeonLinkPreview?) -> Bool {
     guard !attachments.isEmpty else {
       session.send(
         text, replySnippet: reply?.replySnippetText, linkPreview: preview, to: contact)
-      return
+      return true
     }
     let includeLocation = attachments.includeLocation
     do {
       try session.send(
         text, attachments: attachments.take(), includingLocation: includeLocation,
         replySnippet: reply?.replySnippetText, to: contact)
+      return true
     } catch {
       attachments.error = error.localizedDescription
+      return false
     }
+  }
+
+  private func saveEdit(_ message: ChatMessage, to text: String) -> Bool {
+    guard session.edit(message, to: text, in: contact) else {
+      changeError = "Pigeon could not save the edit. Messages can be edited for 15 minutes."
+      return false
+    }
+    editTarget = nil
+    return true
+  }
+
+  private func deleteForEveryone(_ message: ChatMessage) {
+    guard !session.deleteForEveryone(message, in: contact) else { return }
+    changeError =
+      "Pigeon could not delete the message for everyone. It may be too old to delete."
   }
 
   private func beginEdit(_ message: ChatMessage) {
@@ -206,22 +224,7 @@ extension ChatView {
 
   @ViewBuilder
   private var chatMenuContent: some View {
-    if !session.advertisedRelays(for: contact).isEmpty {
-      Section("Relay Selection") {
-        RelayPicker(contact: contact)
-      }
-    }
-    if contact.requestState == .none, !session.relayURLs.isEmpty {
-      Section("Share Relay") {
-        ForEach(session.relayURLs, id: \.self) { url in
-          Button {
-            session.shareRelay(url, with: contact)
-          } label: {
-            Label(url.host ?? url.absoluteString, systemImage: "square.and.arrow.up")
-          }
-        }
-      }
-    }
+    ChatRelayMenuSections(contact: contact)
     Section {
       Button("Photos", systemImage: "photo.on.rectangle") { media.showsPhotos = true }
     }

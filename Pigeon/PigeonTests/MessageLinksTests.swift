@@ -38,6 +38,15 @@ final class MessageLinksTests: XCTestCase {
     XCTAssertNil(MessageLinks.previewCandidate(in: "mail a@pigeon.example"))
     XCTAssertNil(MessageLinks.previewCandidate(in: "router at http://192.168.1.1/admin"))
     XCTAssertNil(MessageLinks.previewCandidate(in: "dev at http://printer.local/"))
+    for local in [
+      "localhost.", "printer.local.", "router.home.arpa.", "0x7f.0.0.1", "0177.0.0.1", "127.1",
+      "10.0.0.0x1", "example.com.", "[::1]", "１２７.0.0.1",
+    ] {
+      XCTAssertFalse(LinkHost.isFetchable(URL(string: "http://\(local)/a")), local)
+    }
+    for name in ["example.com", "0x7f.example", "1.2.3.example", "xn--pple-43d.com"] {
+      XCTAssertTrue(LinkHost.isFetchable(URL(string: "https://\(name)/a")), name)
+    }
     XCTAssertNil(
       MessageLinks.previewCandidate(in: "join https://pigeonwire.app/group#ticket=abc"),
       "Pigeon's own links are never fetched")

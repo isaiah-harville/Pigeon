@@ -56,14 +56,6 @@ final class RelaySettingsTests: XCTestCase {
     XCTAssertTrue(manager.hasRelay)
   }
 
-  func testOnlyWebSocketURLsWithAHostAreValidEndpoints() {
-    XCTAssertTrue(RelaySettings.isValidEndpoint("wss://relay.example/ws"))
-    XCTAssertTrue(RelaySettings.isValidEndpoint("ws://relay.example/ws"))
-    XCTAssertFalse(RelaySettings.isValidEndpoint("https://relay.example"))  // wrong scheme
-    XCTAssertFalse(RelaySettings.isValidEndpoint("wss://"))  // no host
-    XCTAssertFalse(RelaySettings.isValidEndpoint("garbage"))
-  }
-
   func testOnlyWssCountsAsSecure() throws {
     let secure = try XCTUnwrap(URL(string: "wss://relay.example/ws"))
     let insecure = try XCTUnwrap(URL(string: "ws://relay.example/ws"))

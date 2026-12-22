@@ -44,7 +44,7 @@ struct GroupInviteLink {
     components.scheme = "https"
     components.host = "pigeonwire.app"
     components.path = "/group"
-    components.fragment = "ticket=\(base64URL(ticket))"
+    components.fragment = "ticket=\(ticket.base64URLEncoded)"
     return components.url
   }
 
@@ -68,18 +68,9 @@ struct GroupInviteLink {
           || (48...57).contains(byte) || byte == 45 || byte == 95
       })
     else { return nil }
-    var standard = value.replacingOccurrences(of: "-", with: "+")
-      .replacingOccurrences(of: "_", with: "/")
-    standard += String(repeating: "=", count: (4 - standard.count % 4) % 4)
-    guard let decoded = Data(base64Encoded: standard), decoded.count <= maximumTicketBytes,
-      base64URL(decoded) == value
+    guard let decoded = Data(base64URLEncoded: value), decoded.count <= maximumTicketBytes,
+      decoded.base64URLEncoded == value
     else { return nil }
     return decoded
-  }
-
-  private static func base64URL(_ value: Data) -> String {
-    value.base64EncodedString().replacingOccurrences(of: "+", with: "-")
-      .replacingOccurrences(of: "/", with: "_")
-      .replacingOccurrences(of: "=", with: "")
   }
 }

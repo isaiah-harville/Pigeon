@@ -243,7 +243,10 @@ extension SessionManager {
     if message.transport != channel {
       setTransport(channel, messageID: message.id, contactID: contact.id)
     }
-    if conversationStore.delivery(messageID: message.id, contactID: contact.id) != .delivered {
+    let relayConfirms = relay != nil && !usesBluetooth(contact)
+    if !relayConfirms,
+      conversationStore.delivery(messageID: message.id, contactID: contact.id) != .delivered
+    {
       setDelivery(.sent, messageID: message.id, contactID: contact.id)
       persist()
     }

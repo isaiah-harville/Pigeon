@@ -26,6 +26,16 @@ final class ConversationStore {
     (conversations[contactID] ?? []).filter { $0.mine && $0.pending }
   }
 
+  /// The chat of an outgoing message no relay is known to have.
+  func contactID(awaitingRelay messageID: UUID) -> Data? {
+    conversations.first { _, messages in
+      messages.contains { message in
+        message.id == messageID && message.mine
+          && [.sending, .failed, .expired].contains(message.delivery)
+      }
+    }?.key
+  }
+
   func personalReaction(messageID: UUID, for contactID: Data) -> String? {
     conversations[contactID]?.first { $0.id == messageID }?.personalReaction
   }
