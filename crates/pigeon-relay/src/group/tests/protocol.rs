@@ -272,7 +272,7 @@ fn group_wake_and_error_frames_disclose_no_group_metadata() {
 }
 
 /// The fixed vector `pigeon-client`'s admission solver is tested against
-/// (`pigeon-client/src/group_relay/tests/admission.rs`): the corpus
+/// (`crates/pigeon-client/src/group_relay/tests/admission.rs`): the corpus
 /// registration, challenge `0a` repeated, 18 bits, answer `0x98a8`.
 #[test]
 fn the_client_admission_vector_passes_the_relay_verifier() {

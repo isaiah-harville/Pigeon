@@ -4,18 +4,18 @@
 # Swift bindings in the Swift package that vends it. Two products:
 #
 #   (default)  the app's bridge, pigeon-core and pigeon-mesh only:
-#     ../Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
-#     ../Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/   (UniFFI + protobuf Swift)
-#     ../Pigeon/PigeonFFI/PigeonFFIBindings.sha256        (tracked output manifest)
+#     ../../apps/ios/PigeonFFI/PigeonFFIBindings.xcframework
+#     ../../apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/   (UniFFI + protobuf Swift)
+#     ../../apps/ios/PigeonFFI/PigeonFFIBindings.sha256        (tracked output manifest)
 #   --sdk      the embeddable messaging SDK, built with the `sdk` feature:
-#     ../Pigeon/PigeonClientSDK/PigeonClientSDKBindings.xcframework
-#     ../Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/Generated/
-#     ../Pigeon/PigeonClientSDK/PigeonClientSDKBindings.sha256
+#     ../../sdks/swift/PigeonClientSDKBindings.xcframework
+#     ../../sdks/swift/Sources/PigeonClientSDK/Generated/
+#     ../../sdks/swift/PigeonClientSDKBindings.sha256
 #
 # Each slice holds device, simulator, and macOS static libs. Re-run whenever
 # the FFI surface changes.
 #
-# Usage: pigeon-ffi/build-xcframework.sh [--sdk]
+# Usage: crates/pigeon-ffi/build-xcframework.sh [--sdk]
 set -euo pipefail
 
 if [[ "${PIGEON_SKIP_FFI_BUILD:-0}" == "1" ]]; then
@@ -39,7 +39,7 @@ done
 cd "$(dirname "$0")"
 CRATE_DIR="$(pwd)"
 LIB_NAME="libpigeon_ffi.a"
-BUILD_DIR="$CRATE_DIR/../target"
+BUILD_DIR="$CRATE_DIR/../../target"
 APPLE_DEPLOYMENT_TARGET="26.0"
 # Cargo does not include Apple's deployment-target environment variables in its
 # artifact fingerprint. Keep these objects in a versioned target directory so a
@@ -51,7 +51,7 @@ case "${1:-}" in
     FEATURES=()
     PROFILE="release"
     PRODUCT="PigeonFFIBindings"
-    PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonFFI"
+    PACKAGE_DIR="$CRATE_DIR/../../apps/ios/PigeonFFI"
     SWIFT_TARGET="PigeonFFI"
     ;;
   --sdk)
@@ -59,12 +59,12 @@ case "${1:-}" in
     # Fat LTO and size optimization; see [profile.sdk] in the workspace Cargo.toml.
     PROFILE="sdk"
     PRODUCT="PigeonClientSDKBindings"
-    PACKAGE_DIR="$CRATE_DIR/../Pigeon/PigeonClientSDK"
+    PACKAGE_DIR="$CRATE_DIR/../../sdks/swift"
     SWIFT_TARGET="PigeonClientSDK"
     APPLE_BUILD_DIR="$APPLE_BUILD_DIR-sdk"
     ;;
   *)
-    echo "usage: pigeon-ffi/build-xcframework.sh [--sdk]" >&2
+    echo "usage: crates/pigeon-ffi/build-xcframework.sh [--sdk]" >&2
     exit 2
     ;;
 esac
@@ -77,7 +77,7 @@ trap 'rm -rf "$GEN_DIR"' EXIT
 # x86_64 targets back here if Intel-simulator support is ever needed.
 DEVICE_TARGET="aarch64-apple-ios"
 SIM_TARGET="aarch64-apple-ios-sim"
-# The macOS slice exists only so `swift test --package-path Pigeon/PigeonFFI` can link
+# The macOS slice exists only so `swift test --package-path apps/ios/PigeonFFI` can link
 # and run the round-trip tests on the host; the iOS app uses device/sim slices.
 MAC_TARGET="aarch64-apple-darwin"
 

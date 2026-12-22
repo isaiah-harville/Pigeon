@@ -16,6 +16,7 @@ enum RelayFrameCorpus {
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .deletingLastPathComponent()
+    .deletingLastPathComponent()
     .appendingPathComponent("proto/relay")
 
   static func names(_ protocolName: String) throws -> Set<String> {

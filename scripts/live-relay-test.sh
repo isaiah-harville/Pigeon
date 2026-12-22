@@ -7,7 +7,7 @@
 # simulator the script creates for this run and deletes afterwards.
 #
 # Needs macOS with Xcode, cargo, openssl, and uv. Build the XCFramework first:
-#   bash pigeon-ffi/build-xcframework.sh
+#   bash crates/pigeon-ffi/build-xcframework.sh
 #
 # Usage: scripts/live-relay-test.sh
 # Environment:
@@ -26,8 +26,8 @@ tls_port=${PIGEON_LIVE_TLS_PORT:-28443}
 second_relay_port=$((relay_port + 1))
 second_tls_port=$((tls_port + 1))
 
-if [[ ! -d Pigeon/PigeonFFI/PigeonFFIBindings.xcframework ]]; then
-  echo "error: the XCFramework is missing. Run bash pigeon-ffi/build-xcframework.sh first." >&2
+if [[ ! -d apps/ios/PigeonFFI/PigeonFFIBindings.xcframework ]]; then
+  echo "error: the XCFramework is missing. Run bash crates/pigeon-ffi/build-xcframework.sh first." >&2
   exit 2
 fi
 
@@ -73,7 +73,7 @@ openssl x509 -req -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" 
   -CAcreateserial -days 1 -extfile "$work/leaf.ext" -out "$work/leaf.pem" 2>/dev/null
 
 echo "==> building and starting pigeon-relay on 127.0.0.1:$relay_port and :$second_relay_port"
-cargo build --locked --manifest-path pigeon-relay/Cargo.toml
+cargo build --locked --manifest-path crates/pigeon-relay/Cargo.toml
 PIGEON_RELAY_ADDR="127.0.0.1:$relay_port" \
   PIGEON_RELAY_STATE_DIR="$work/state" \
   PIGEON_GROUP_ADMISSION_DIFFICULTY_BITS=8 \
@@ -107,7 +107,7 @@ echo "==> running PigeonTests/LiveRelayTests"
 status=0
 TEST_RUNNER_PIGEON_LIVE_RELAY_URL="wss://localhost:$tls_port/ws" \
   TEST_RUNNER_PIGEON_LIVE_SECOND_RELAY_URL="wss://localhost:$second_tls_port/ws" \
-  xcodebuild test -project Pigeon/Pigeon.xcodeproj -scheme Pigeon \
+  xcodebuild test -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
   -destination "id=$simulator" ARCHS=arm64 -parallel-testing-enabled NO \
   -only-testing:PigeonTests/LiveRelayTests || status=$?
 

@@ -172,10 +172,10 @@ These files have more implementation detail:
 
 - `docs/SECURITY_MODEL.md`
 - `docs/adr/0002-post-quantum-only-asymmetric-cryptography.md`
-- `pigeon-core/src/identity/mls.rs`, the ciphersuite and the MLS identity.
-- `pigeon-core/src/identity/signing.rs`, the ML-DSA-65 keys and signatures.
-- `pigeon-core/src/identity/group/hpke.rs`, the HPKE for invite inboxes.
-- `Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift`, the ML-KEM-768
+- `crates/pigeon-core/src/identity/mls.rs`, the ciphersuite and the MLS identity.
+- `crates/pigeon-core/src/identity/signing.rs`, the ML-DSA-65 keys and signatures.
+- `crates/pigeon-core/src/identity/group/hpke.rs`, the HPKE for invite inboxes.
+- `apps/ios/Pigeon/Core/Identity/IdentityMoveChannel.swift`, the ML-KEM-768
   identity move.
-- `Pigeon/Pigeon/Core/Storage/SecretBox.swift`, the AES-GCM for storage at
+- `apps/ios/Pigeon/Core/Storage/SecretBox.swift`, the AES-GCM for storage at
   rest.

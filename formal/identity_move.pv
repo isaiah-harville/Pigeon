@@ -10,7 +10,7 @@
    each only when the two codes are equal. No archive frame is sent or taken
    before both taps.
 
-   Code: Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift (`accept`,
+   Code: apps/ios/Pigeon/Core/Identity/IdentityMoveChannel.swift (`accept`,
    `complete`, `deriveKeys`, `seal`, `open`, `associatedData`),
    IdentityMoveCoordinator.swift (`connected`, `receiveHello`, `confirmCode`,
    `advanceAfterConfirmation`, `sendArchiveIfNeeded`, `receiveSecure`,
@@ -18,7 +18,7 @@
    `receiveRetired`), IdentityMoveStage.swift (`stage`, `acceptRetirement`,
    `activate`, `retirementMessage`, `isValidRetirement`),
    IdentityMoveSourceJournal.swift (`prepare`, `receipt`, `finish`),
-   IdentityMoveArchive.swift, and Pigeon/Pigeon/Features/Home/IdentityMoveView.swift
+   IdentityMoveArchive.swift, and apps/ios/Pigeon/Features/Home/IdentityMoveView.swift
    (`codeContent`, the code the person compares).
 
    The attacker controls the nearby link. MultipeerConnectivity's own
@@ -85,7 +85,7 @@ fun sha256(bitstring): bitstring.
 (* What the root key signs: the retirement receipt
    (IdentityMoveStage.retirementMessage, "pigeon.identity-move.retired.v2" ||
    transfer id || archive digest) and the mailbox challenge
-   (pigeon-core/src/identity/contact.rs mailbox_challenge_transcript,
+   (crates/pigeon-core/src/identity/contact.rs mailbox_challenge_transcript,
    "pigeon/mailbox-challenge/v1"). *)
 fun retirement_message(bitstring, bitstring): bitstring [data].
 fun mailbox_challenge_transcript(bitstring): bitstring [data].

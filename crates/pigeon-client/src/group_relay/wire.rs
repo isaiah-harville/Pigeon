@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Group relay protocol 9 and 10 frames, the JSON the relay speaks on
-//! `/group/ws` (`pigeon-relay/src/group/protocol.rs`). The golden files in
+//! `/group/ws` (`crates/pigeon-relay/src/group/protocol.rs`). The golden files in
 //! `proto/relay/group-v9/` and `group-v10/` are the contract. Outbound frames are built from
 //! typed values; an inbound frame is parsed and checked here, and one that is
 //! malformed or that this client does not use is an error, as in the app's

@@ -15,6 +15,25 @@ git cat-file -e "$base^{commit}" 2>/dev/null || {
   exit 1
 }
 
+# Prints a tree with the base revision's files at their paths in the current
+# layout, so a file that only moved, or whose only edit is an updated path, is
+# not a change.
+relocated_tree() {
+  local map=.github/scripts/repository-layout.sed scratch tree file blob mode
+  scratch="$(mktemp -d)"
+  git ls-tree -r "$1" | LC_ALL=C sed -E -f "$map" |
+    GIT_INDEX_FILE="$scratch/index" git update-index --index-info
+  tree="$(GIT_INDEX_FILE="$scratch/index" git write-tree)"
+  git diff --name-only --diff-filter=M "$tree" | while IFS= read -r file; do
+    blob="$(git cat-file blob "$tree:$file" | LC_ALL=C sed -E -f "$map" | git hash-object -w --stdin)"
+    mode="$(git ls-tree --format='%(objectmode)' "$tree" -- "$file")"
+    printf '%s %s\t%s\n' "$mode" "$blob" "$file"
+  done | GIT_INDEX_FILE="$scratch/index" git update-index --index-info
+  GIT_INDEX_FILE="$scratch/index" git write-tree
+  rm -r "$scratch"
+}
+
+base="$(relocated_tree "$base")"
 changed_files="$(git diff --name-only "$base")"
 failures=0
 checked=0
@@ -55,37 +74,37 @@ require_bump() {
   fi
 }
 
-require_bump "iOS app" Pigeon/VERSION \
-  "Pigeon/Pigeon/Core/*" "Pigeon/Pigeon/Features/*" "Pigeon/Pigeon/PigeonApp.swift" \
-  "Pigeon/Pigeon/Info.plist" "Pigeon/Pigeon.xcodeproj/*" \
-  "Pigeon/PigeonNotificationService/*" "Pigeon/PigeonShareExtension/*" "Pigeon/Shared/*" \
-  "Pigeon/PigeonFFI/Sources/*" "Pigeon/PigeonFFI/Package.swift" \
-  "Pigeon/PigeonFFI/Package.resolved" "pigeon-ffi/src/+([!/]).rs"
+require_bump "iOS app" apps/ios/VERSION \
+  "apps/ios/Pigeon/Core/*" "apps/ios/Pigeon/Features/*" "apps/ios/Pigeon/PigeonApp.swift" \
+  "apps/ios/Pigeon/Info.plist" "apps/ios/Pigeon.xcodeproj/*" \
+  "apps/ios/PigeonNotificationService/*" "apps/ios/PigeonShareExtension/*" "apps/ios/Shared/*" \
+  "apps/ios/PigeonFFI/Sources/*" "apps/ios/PigeonFFI/Package.swift" \
+  "apps/ios/PigeonFFI/Package.resolved" "crates/pigeon-ffi/src/+([!/]).rs"
 
 require_bump "website" site/VERSION \
   "site/index.html" "site/privacy-policy/*" "site/support/*" "site/styles.css" \
   "site/assets/*" "site/deploy/*"
 
-require_bump "pigeon-core" pigeon-core/Cargo.toml \
-  "pigeon-core/src/*" "pigeon-core/tests/*" "pigeon-core/build.rs" \
-  "pigeon-core/Cargo.toml" "pigeon-core/proto/*"
+require_bump "pigeon-core" crates/pigeon-core/Cargo.toml \
+  "crates/pigeon-core/src/*" "crates/pigeon-core/tests/*" "crates/pigeon-core/build.rs" \
+  "crates/pigeon-core/Cargo.toml" "crates/pigeon-core/proto/*"
 
-require_bump "pigeon-mesh" pigeon-mesh/Cargo.toml \
-  "pigeon-mesh/src/*" "pigeon-mesh/tests/*" "pigeon-mesh/Cargo.toml"
+require_bump "pigeon-mesh" crates/pigeon-mesh/Cargo.toml \
+  "crates/pigeon-mesh/src/*" "crates/pigeon-mesh/tests/*" "crates/pigeon-mesh/Cargo.toml"
 
-require_bump "pigeon-relay" pigeon-relay/Cargo.toml \
-  "pigeon-relay/src/*" "pigeon-relay/tests/*" "pigeon-relay/build.rs" \
-  "pigeon-relay/Dockerfile" "pigeon-relay/Cargo.toml"
+require_bump "pigeon-relay" crates/pigeon-relay/Cargo.toml \
+  "crates/pigeon-relay/src/*" "crates/pigeon-relay/tests/*" "crates/pigeon-relay/build.rs" \
+  "crates/pigeon-relay/Dockerfile" "crates/pigeon-relay/Cargo.toml"
 
-require_bump "pigeon-client" pigeon-client/Cargo.toml \
-  "pigeon-client/src/*" "pigeon-client/Cargo.toml"
+require_bump "pigeon-client" crates/pigeon-client/Cargo.toml \
+  "crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml"
 
-require_bump "pigeon-cli" pigeon-cli/Cargo.toml "pigeon-cli/src/*"
+require_bump "pigeon-cli" crates/pigeon-cli/Cargo.toml "crates/pigeon-cli/src/*"
 
-sdk_paths=("pigeon-client/src/*" "pigeon-client/Cargo.toml" "pigeon-ffi/src/*")
+sdk_paths=("crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml" "crates/pigeon-ffi/src/*")
 
-require_bump "PigeonClientSDK" Pigeon/PigeonClientSDK/VERSION \
-  "Pigeon/PigeonClientSDK/Sources/*" "Pigeon/PigeonClientSDK/Package.swift" "${sdk_paths[@]}"
+require_bump "PigeonClientSDK" sdks/swift/VERSION \
+  "sdks/swift/Sources/*" "sdks/swift/Package.swift" "${sdk_paths[@]}"
 
 require_bump "pigeonwire" sdks/python/pyproject.toml \
   "sdks/python/src/*" "sdks/python/pyproject.toml" "${sdk_paths[@]}"

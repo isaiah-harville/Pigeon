@@ -100,7 +100,7 @@ swift_layer() {
     -emit-object -o "$WORK/$out-swift.o" "$gen"/*.swift "$@"
 }
 swift_layer "$APP_LIB" app
-swift_layer "$SDK_LIB" sdk "$ROOT"/Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/*.swift
+swift_layer "$SDK_LIB" sdk "$ROOT"/sdks/swift/Sources/PigeonClientSDK/*.swift
 
 bytes() { stat -f %z "$1"; }
 segments() {

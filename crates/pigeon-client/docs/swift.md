@@ -2,7 +2,7 @@
 
 In this guide, you add `PigeonClientSDK` to an iOS or macOS app, open a user's
 vault, record events, and send a message. The code comes from
-[`QuickstartTests.swift`](https://github.com/isaiah-harville/Pigeon/blob/main/Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift),
+[`QuickstartTests.swift`](https://github.com/isaiah-harville/Pigeon/blob/main/sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift),
 a test that runs these steps against a real relay.
 
 `PigeonClientSDK` wraps [`pigeon-client`](index.md) through UniFFI. It needs
@@ -16,15 +16,15 @@ Pigeon repository. You need Xcode 26, `rustup`, and `protoc` with
 `protoc-gen-swift` (`brew install protobuf swift-protobuf`).
 
 ```sh
-bash pigeon-ffi/build-xcframework.sh --sdk
+bash crates/pigeon-ffi/build-xcframework.sh --sdk
 ```
 
-The script builds `Pigeon/PigeonClientSDK/PigeonClientSDKBindings.xcframework`
+The script builds `sdks/swift/PigeonClientSDKBindings.xcframework`
 and the generated Swift bindings. It builds with the size-tuned `sdk` Cargo
 profile, so the SDK adds about 6.7 MB to an arm64 iOS app.
 
 In Xcode, choose **File > Add Package Dependencies**, click **Add Local**, and
-select the `Pigeon/PigeonClientSDK` folder. Then add the `PigeonClientSDK`
+select the `sdks/swift` folder. Then add the `PigeonClientSDK`
 library to your app target.
 
 After the first SDK release, add the package by URL instead.
@@ -40,7 +40,7 @@ can open its vault while the screen is locked. On macOS it goes into the user's
 login keychain, which is backed up and migrated with their account.
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift:open"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift:open"
 ```
 
 `create` and `open` block while Argon2id stretches the passphrase. Call them off
@@ -70,7 +70,7 @@ Call `start()` to connect to the relays. Then read events in a task. It ends whe
 you close the client.
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift:events"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift:events"
 ```
 
 `drainEvents` passes each pending event to `record` and acknowledges it after
@@ -87,7 +87,7 @@ scanned. `mutual: true` means both users swapped in person, so each contact
 starts verified.
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/QuickstartTests.swift:send"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift:send"
 ```
 
 Each call that changes state wakes the relay connections, so the message goes
@@ -116,7 +116,7 @@ switches accounts. Do not rely on releasing the last reference.
 Upload a file first, then send the message that carries it:
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:attachment"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift:attachment"
 ```
 
 `uploadGroupAttachment` and `sendGroupMessage` do the same for a group. A
@@ -211,7 +211,7 @@ Make the extension's principal class a subclass of
 `delivery`, and set your own alert text in `alert`.
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift:extension"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift:extension"
 ```
 
 On each push, the extension drains the mailbox for up to 20 seconds, then
@@ -227,7 +227,7 @@ Register for remote notifications. Pass the device token from
 extension uses:
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:enable"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift:enable"
 ```
 
 `enable` copies the root seed into the shared Keychain item and writes
@@ -241,7 +241,7 @@ Each time the app comes to the foreground, call `receiveSpooled` before
 `start()`:
 
 ```swift
---8<-- "Pigeon/PigeonClientSDK/Tests/PigeonClientSDKTests/LiveRelayTests.swift:resume"
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift:resume"
 ```
 
 Spooled messages become events like any other, and `drainEvents` hands them

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Blob protocol 1 frames on `/blob/ws`, the JSON the relay speaks
-//! (`pigeon-relay/src/blob/protocol.rs`). A blob travels in the binary frame
+//! (`crates/pigeon-relay/src/blob/protocol.rs`). A blob travels in the binary frame
 //! after a `put_*` or `blob` text frame. Locators, addresses, and ids are
 //! lowercase hex; the signature is base64.
 

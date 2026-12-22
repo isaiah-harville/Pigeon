@@ -21,76 +21,76 @@ Run:
 
 ```sh
 git diff --stat 31f52c6..HEAD -- \
-  pigeon-core/src/pairwise/ \
-  pigeon-mesh/src/envelope.rs \
-  pigeon-core/src/client/transaction/pairwise/ \
-  pigeon-core/src/identity/mls_leaf.rs \
-  pigeon-core/src/identity/mls.rs \
-  pigeon-core/src/identity/contact.rs \
-  pigeon-core/src/identity/signing.rs \
-  pigeon-core/src/client/transaction/group_welcome.rs \
-  pigeon-core/src/client/transaction/group_creation.rs \
-  pigeon-core/src/client/transaction/group_join.rs \
-  pigeon-core/src/group/relay.rs \
-  pigeon-relay/src/mailbox/connection.rs \
-  pigeon-relay/src/mailbox/mod.rs \
-  pigeon-relay/src/group/connection/ \
-  pigeon-relay/src/group/protocol.rs \
-  pigeon-relay/src/group/store/ \
-  pigeon-client/src/relay/mailbox.rs \
-  pigeon-client/src/relay/drain.rs \
-  pigeon-client/src/client/mod.rs \
-  Pigeon/Shared/MailboxProtocol.swift \
-  Pigeon/Pigeon/Core/Transport/RelayTransport.swift \
-  Pigeon/PigeonNotificationService/MailboxDrainer.swift \
-  Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift \
-  Pigeon/Pigeon/Core/Identity/IdentityMoveCoordinator.swift \
-  Pigeon/Pigeon/Core/Identity/IdentityMoveStage.swift \
-  Pigeon/Pigeon/Core/Identity/IdentityMoveSourceJournal.swift \
-  Pigeon/Pigeon/Core/Identity/IdentityMoveArchive.swift \
-  Pigeon/Pigeon/Features/Home/IdentityMoveView.swift \
-  pigeon-core/src/attachment/ \
-  pigeon-core/src/client/transaction/relay_signing.rs \
-  pigeon-client/src/attachment/transfer.rs \
-  pigeon-relay/src/blob/ \
-  Pigeon/Pigeon/Core/Media/MessageAttachment.swift \
-  Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift \
-  Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift \
-  Pigeon/Pigeon/Core/Storage/MediaStore.swift \
-  pigeon-core/src/message_change.rs \
-  pigeon-core/src/group/engine/creation.rs \
-  pigeon-core/src/group/message/content.rs \
-  pigeon-core/src/client/transaction/group_messaging/ \
-  pigeon-core/src/client/transaction/checkpoint.rs \
-  pigeon-core/src/client/transaction/snapshot.rs \
-  pigeon-client/src/change.rs \
-  pigeon-client/src/client/changes.rs \
-  pigeon-cli/src/history_changes.rs \
-  Pigeon/Pigeon/Core/Session/MessageChanges.swift \
-  Pigeon/Pigeon/Core/Session/SessionManager+MessageChanges.swift \
-  Pigeon/Pigeon/Core/Session/SessionManager+DirectCore.swift \
-  Pigeon/Pigeon/Core/Session/SessionManager+IdentityMove.swift \
-  Pigeon/Pigeon/Core/Session/SessionManager+CoreEvents.swift \
-  Pigeon/Pigeon/Core/Session/GroupConversation+Changes.swift \
-  Pigeon/Pigeon/Core/Session/GroupEventReducer.swift \
-  pigeon-core/src/group/coordinator.rs \
-  pigeon-core/src/group/recovery.rs \
-  pigeon-core/src/group/policy/state.rs \
-  pigeon-core/src/group/policy/transitions.rs \
-  pigeon-core/src/identity/group/material.rs \
-  pigeon-core/src/client/transaction/group_policy/coordinator.rs \
-  pigeon-core/src/client/transaction/group_recovery.rs \
-  pigeon-relay/src/coordinator/store.rs \
-  pigeon-client/src/group_relay/admission.rs \
-  pigeon-client/src/group_relay/coordinator.rs \
-  Pigeon/Pigeon/Core/Transport/GroupRegistrationAdmission.swift \
-  pigeon-core/src/identity/group/invite.rs \
-  pigeon-core/src/identity/group/invite/ \
-  pigeon-core/src/identity/group/hpke.rs \
-  pigeon-core/src/identity/group/reply.rs \
-  pigeon-core/src/identity/group/request.rs \
-  pigeon-core/src/identity/group/welcome.rs \
-  pigeon-core/src/client/transaction/group_invite/ \
+  crates/pigeon-core/src/pairwise/ \
+  crates/pigeon-mesh/src/envelope.rs \
+  crates/pigeon-core/src/client/transaction/pairwise/ \
+  crates/pigeon-core/src/identity/mls_leaf.rs \
+  crates/pigeon-core/src/identity/mls.rs \
+  crates/pigeon-core/src/identity/contact.rs \
+  crates/pigeon-core/src/identity/signing.rs \
+  crates/pigeon-core/src/client/transaction/group_welcome.rs \
+  crates/pigeon-core/src/client/transaction/group_creation.rs \
+  crates/pigeon-core/src/client/transaction/group_join.rs \
+  crates/pigeon-core/src/group/relay.rs \
+  crates/pigeon-relay/src/mailbox/connection.rs \
+  crates/pigeon-relay/src/mailbox/mod.rs \
+  crates/pigeon-relay/src/group/connection/ \
+  crates/pigeon-relay/src/group/protocol.rs \
+  crates/pigeon-relay/src/group/store/ \
+  crates/pigeon-client/src/relay/mailbox.rs \
+  crates/pigeon-client/src/relay/drain.rs \
+  crates/pigeon-client/src/client/mod.rs \
+  apps/ios/Shared/MailboxProtocol.swift \
+  apps/ios/Pigeon/Core/Transport/RelayTransport.swift \
+  apps/ios/PigeonNotificationService/MailboxDrainer.swift \
+  apps/ios/Pigeon/Core/Identity/IdentityMoveChannel.swift \
+  apps/ios/Pigeon/Core/Identity/IdentityMoveCoordinator.swift \
+  apps/ios/Pigeon/Core/Identity/IdentityMoveStage.swift \
+  apps/ios/Pigeon/Core/Identity/IdentityMoveSourceJournal.swift \
+  apps/ios/Pigeon/Core/Identity/IdentityMoveArchive.swift \
+  apps/ios/Pigeon/Features/Home/IdentityMoveView.swift \
+  crates/pigeon-core/src/attachment/ \
+  crates/pigeon-core/src/client/transaction/relay_signing.rs \
+  crates/pigeon-client/src/attachment/transfer.rs \
+  crates/pigeon-relay/src/blob/ \
+  apps/ios/Pigeon/Core/Media/MessageAttachment.swift \
+  apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift \
+  apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift \
+  apps/ios/Pigeon/Core/Storage/MediaStore.swift \
+  crates/pigeon-core/src/message_change.rs \
+  crates/pigeon-core/src/group/engine/creation.rs \
+  crates/pigeon-core/src/group/message/content.rs \
+  crates/pigeon-core/src/client/transaction/group_messaging/ \
+  crates/pigeon-core/src/client/transaction/checkpoint.rs \
+  crates/pigeon-core/src/client/transaction/snapshot.rs \
+  crates/pigeon-client/src/change.rs \
+  crates/pigeon-client/src/client/changes.rs \
+  crates/pigeon-cli/src/history_changes.rs \
+  apps/ios/Pigeon/Core/Session/MessageChanges.swift \
+  apps/ios/Pigeon/Core/Session/SessionManager+MessageChanges.swift \
+  apps/ios/Pigeon/Core/Session/SessionManager+DirectCore.swift \
+  apps/ios/Pigeon/Core/Session/SessionManager+IdentityMove.swift \
+  apps/ios/Pigeon/Core/Session/SessionManager+CoreEvents.swift \
+  apps/ios/Pigeon/Core/Session/GroupConversation+Changes.swift \
+  apps/ios/Pigeon/Core/Session/GroupEventReducer.swift \
+  crates/pigeon-core/src/group/coordinator.rs \
+  crates/pigeon-core/src/group/recovery.rs \
+  crates/pigeon-core/src/group/policy/state.rs \
+  crates/pigeon-core/src/group/policy/transitions.rs \
+  crates/pigeon-core/src/identity/group/material.rs \
+  crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs \
+  crates/pigeon-core/src/client/transaction/group_recovery.rs \
+  crates/pigeon-relay/src/coordinator/store.rs \
+  crates/pigeon-client/src/group_relay/admission.rs \
+  crates/pigeon-client/src/group_relay/coordinator.rs \
+  apps/ios/Pigeon/Core/Transport/GroupRegistrationAdmission.swift \
+  crates/pigeon-core/src/identity/group/invite.rs \
+  crates/pigeon-core/src/identity/group/invite/ \
+  crates/pigeon-core/src/identity/group/hpke.rs \
+  crates/pigeon-core/src/identity/group/reply.rs \
+  crates/pigeon-core/src/identity/group/request.rs \
+  crates/pigeon-core/src/identity/group/welcome.rs \
+  crates/pigeon-core/src/client/transaction/group_invite/ \
   formal/ scripts/verify-protocols.sh
 ```
 
@@ -121,10 +121,10 @@ covered changed, run the check once (step 2) and stop.
 | `adder-joins-only-the-card-owners-chat`, `first-message-stays-secret`, `adder-accepts-only-the-owners-messages` | `first_contact.pv` `Adder` | `pairwise/mod.rs`: `issue_key_package`, `outstanding_key_package`, `PairwiseWelcome::is_for`, `join`, `encrypt`, `decrypt`; `pairwise/inbound.rs`: `stage_receive_welcome`; `pairwise/outbound.rs`: `stage_key_package`, `stage_key_package_again`, `flush_queued`; `mls_leaf.rs`: `MemberId::of`, `MlsLeafBinding::pairwise`, `MlsLeafBinding::from_leaf`; `mls.rs`: `MlsIdentityBinding::create`, `verify`, `binding_message` |
 | `owner-chat-answers-an-issued-key-package`, `owner-reply-stays-secret`, `owner-accepts-only-the-adders-messages` | `first_contact.pv` `CardOwner` and the `restriction` | `pairwise/mod.rs`: `PeerKeyPackage::parse`, `create`, `decrypt`; `pairwise/inbound.rs`: `stage_receive_key_package` (the `key_package_floor` check); `pairwise/requests.rs`: `admit_requester`; `pairwise/contacts.rs`: `take_retired_floor`, `retire_evicted_peer` |
 | `card-update-names-its-sender` | `first_contact.pv` `Adder` and `CardOwner` receive loops | `pairwise/inbound.rs`: `admit_payload` (the `ContactCardUpdate` member id check); `pairwise/outbound.rs`: the matching send-side check |
-| the same owner properties, through `MailboxOwner` | `first_contact.pv` `MailboxOwner` | `contact.rs`: `mailbox_challenge_transcript`; `signing.rs`: `sign_mailbox_challenge`; `MailboxProtocol.swift`: `challengeTranscript`, `answer`; `RelayTransport.swift`: `authenticate`; `MailboxDrainer.swift`; `pigeon-client/src/relay/mailbox.rs`: `serve_mailbox`; `pigeon-client/src/relay/drain.rs`: `Relay::drain`; `pigeon-client/src/client/mod.rs`: `sign_relay_challenge` |
-| `relay-grants-a-mailbox-only-to-its-key-holder`, `challenge-answer-names-the-relay` | `mailbox_ownership.pv` | `pigeon-relay/src/mailbox/connection.rs`: `Subscribe`, `InviteSubscribe`, and `Auth` handling, `pending_challenge`; `pigeon-relay/src/mailbox/mod.rs`: `mailbox_address`, `challenge_transcript`, `verify_ownership` |
+| the same owner properties, through `MailboxOwner` | `first_contact.pv` `MailboxOwner` | `contact.rs`: `mailbox_challenge_transcript`; `signing.rs`: `sign_mailbox_challenge`; `MailboxProtocol.swift`: `challengeTranscript`, `answer`; `RelayTransport.swift`: `authenticate`; `MailboxDrainer.swift`; `crates/pigeon-client/src/relay/mailbox.rs`: `serve_mailbox`; `crates/pigeon-client/src/relay/drain.rs`: `Relay::drain`; `crates/pigeon-client/src/client/mod.rs`: `sign_relay_challenge` |
+| `relay-grants-a-mailbox-only-to-its-key-holder`, `challenge-answer-names-the-relay` | `mailbox_ownership.pv` | `crates/pigeon-relay/src/mailbox/connection.rs`: `Subscribe`, `InviteSubscribe`, and `Auth` handling, `pending_challenge`; `crates/pigeon-relay/src/mailbox/mod.rs`: `mailbox_address`, `challenge_transcript`, `verify_ownership` |
 | `member-joins-only-a-noticed-welcome` | `welcome_drop.pv` | `group_welcome.rs`: `welcome_hash`, `keep_group_welcome`, `stage_send_group_welcomes`, `stage_fetch_welcome`, `take_fetched_welcome`; `group_join.rs`: `stage_apply_group_welcome`, `readmits` (`pigeon-client` `settle_welcome_fetch` and the app only carry the fetched bytes to it) |
-| `relay-grants-a-capability-only-to-its-key-holder`, `replaced-capability-reads-only-the-coordinator-log` | `group_capability.pv` | `pigeon-relay/src/group/connection/authentication.rs`: `challenge`, `answer`; `group/protocol.rs`: `challenge_transcript`, `verify_challenge`; `group/store/delivery.rs`: `resolve_capability`, `activate`, `can_read`, `can_append`, `replace_capabilities`; `group/store/replaced.rs`: `retire`, `is_replaced`, `can_read_coordinator`; the request gates in `group/connection/session.rs` and `welcome_drop.rs` `deposit`; `pigeon-core/src/group/relay.rs`: `challenge_transcript` |
+| `relay-grants-a-capability-only-to-its-key-holder`, `replaced-capability-reads-only-the-coordinator-log` | `group_capability.pv` | `crates/pigeon-relay/src/group/connection/authentication.rs`: `challenge`, `answer`; `group/protocol.rs`: `challenge_transcript`, `verify_challenge`; `group/store/delivery.rs`: `resolve_capability`, `activate`, `can_read`, `can_append`, `replace_capabilities`; `group/store/replaced.rs`: `retire`, `is_replaced`, `can_read_coordinator`; the request gates in `group/connection/session.rs` and `welcome_drop.rs` `deposit`; `crates/pigeon-core/src/group/relay.rs`: `challenge_transcript` |
 | `only-link-holders-can-request`, `admin-accepts-only-requests-their-signer-made`, `join-request-stays-secret` | `invite_link.pv` `Invite`, `AdminRequest`, and the joiner's request | `identity/group/invite/ticket.rs`: `GroupInviteTicket::new`, `digest`; `invite/intent.rs`: `GroupInviteIntent::create`, `verify`, `intent_transcript`; `invite/inbox.rs`: `GroupInviteInbox::create`, `seal_request`, `open_request` (the consumed request ids); `identity/group/hpke.rs`: `seal`, `KemInbox::open`; `group_invite/inbox.rs`: `stage_create_group_invite`, `stage_start_group_invite_join`, `stage_apply_group_invite_inbox_envelope` (request branch) |
 | `joiner-acts-only-on-the-admins-reply` | `invite_link.pv` `AdminRequest` decision and `Joiner` reply | `identity/group/reply.rs`: `GroupInviteReply::create`, `verify`, `transcript`, `check_join_request`, `GroupInviteReplyInbox::open_reply` (the `consumed` flag), `seal_reply`, `reply_aad`; `identity/group/request.rs`: `GroupJoinRequest::create_for_owner`, `verify`; `group_invite/inbox.rs`: `decide_invite_request`; `group_invite/replies.rs`: `stage_apply_group_invite_reply` (the Pending branch), `stage_flush_public_group_invites` |
 | `admin-adds-only-requests-it-approved`, `admin-adds-only-the-member-who-asked` | `invite_link.pv` `AdminMaterial` and the joiner's material | `invite/inbox.rs`: `seal_material`, `open_material`; `identity/group/material.rs`: `GroupJoinMaterial::issue_for`, `verify_for_requester`, `GroupMemberKeys::issue`, `verify`; `identity/mls.rs`: `ReservedKeyPackage::issue`, `leaf_binding_for`, `reservation_message`; `group_invite/inbox.rs`: `stage_apply_group_invite_inbox_envelope` (material branch: the `Approved` progress check and the requester check) |
@@ -132,24 +132,24 @@ covered changed, run the check once (step 2) and stop.
 | `root-seed-stays-secret`, `moved-state-stays-secret`, `old-phone-sends-only-to-the-confirmed-new-phone` | `identity_move.pv` `Source` and `Person` | `IdentityMoveChannel.swift`: `complete`, `deriveKeys`, `seal`, `associatedData`; `IdentityMoveCoordinator.swift`: `connected`, `receiveHello` (source branch), `confirmCode`, `advanceAfterConfirmation`, `sendArchiveIfNeeded`; `IdentityMoveArchive.swift`; `SessionManager+IdentityMove.swift`: `prepareIdentityMoveArchive`; `IdentityMoveView.swift`: `codeContent` |
 | `new-phone-stages-only-the-confirmed-old-phones-archive`, `new-phone-activates-only-after-the-old-phone-retires` | `identity_move.pv` `Destination`, the end of `Source`, and `Person` | `IdentityMoveChannel.swift`: `accept`, `deriveKeys`, `open`; `IdentityMoveCoordinator.swift`: `receiveHello` (destination branch), `receiveChunk`, `receiveArchiveEnd`, `receiveStaged`, `prepareRetirement`, `receiveRetired`; `IdentityMoveStage.swift`: `stage`, `acceptRetirement`, `activate`, `retirementMessage`, `isValidRetirement`; `IdentityMoveSourceJournal.swift`: `prepare`, `receipt`, `finish`; `PigeonApp.swift`: `retireSourceForMove` |
 | `move-frames-keep-direction-and-order` | `identity_move.pv` `seal_frame` and `open_frame` | `IdentityMoveChannel.swift`: `deriveKeys` (one key for each direction), `seal`, `open` (the sequence check), `associatedData` (the direction byte) |
-| `reader-opens-only-the-senders-attachment`, `attachment-stays-secret` | `attachments.pv` `Sender`, `Show` | `pigeon-core/src/attachment/chunk.rs`: `AttachmentSealer::new`, `seal`, `AttachmentOpener::open`, `open_all`, `nonce`, `associated_data`; `attachment/mod.rs`: `blob_locator`; `pigeon-client/src/attachment/transfer.rs`: `upload`, `store_on`, `fetch`; `Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift`: `download` (the FFI's `FfiAttachmentOpener` only carries bytes to `open`) |
-| `app-shows-only-the-senders-attachment` | `attachments.pv` `Show` and `Reader` | `Pigeon/Pigeon/Core/Media/MessageAttachment.swift`: `id(of:)`; `Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift`: `fetchAttachment` (the `store.contains` shortcut) |
-| `relay-stores-a-group-blob-only-for-its-signer`, `only-a-current-capability-stores-a-group-blob` | `attachments.pv` `PutGroup` and `Relay` | `pigeon-core/src/attachment/mod.rs`: `blob_put_transcript`; `pigeon-core/src/client/transaction/relay_signing.rs`: `sign_group_blob_put`; `pigeon-relay/src/blob/connection.rs`: `store`, `authorize`; `pigeon-relay/src/group/protocol.rs`: `blob_put_transcript`, `verify_blob_put`; `group/store/delivery.rs`: `resolve_capability`, `can_append` |
-| `relay-serves-only-the-bytes-a-locator-names` | `attachments.pv` `Relay` | `pigeon-relay/src/blob/mod.rs`: `blob_locator`, `Blob::verify`; `blob/connection.rs`: `store`, `get`; `blob/store.rs`: `put` (a stored locator is never replaced), `fetch` |
-| `media-store-opens-only-what-it-saved` | `attachments.pv` `MediaStore` | `Pigeon/Pigeon/Core/Storage/MediaStore.swift`: `save`, `segment`, `export`, `data`, `header`, `readSegment`, `associatedData`, `segmentCount` |
-| `group-message-names-its-sender` | `message_changes.pv` `GroupMember` receive loop | `pigeon-core/src/group/engine/creation.rs`: `decrypt_application`; `group/message/content.rs`: `decode_content` (the group id and `MemberId::of` checks); `Pigeon/Pigeon/Core/Session/SessionManager+CoreEvents.swift`: `reduceGroupEvent` (the conversation is the event's group id); `GroupEventReducer.swift`: `reduceMessage` |
-| `group-change-needs-the-original-sender` | `message_changes.pv` `GroupMember`, the `change` branch, and `change_allowed` | `pigeon-core/src/message_change.rs`: `check_message_change`; `pigeon-core/src/client/transaction/group_messaging/changes.rs`: `change_event`; `GroupConversation+Changes.swift`: `applyEdit`, `applyDeletionForEveryone`, `GroupChatEntry.original`, `reduceChange` |
-| `group-read-receipt-names-reader-and-message` | `message_changes.pv` `GroupMember`, the `read_receipt` branch | `group_messaging/changes.rs`: `change_event` (the `original_sender == local_identity` filter); `GroupConversation+Changes.swift`: `recordRead`; `pigeon-client/src/client/changes.rs`: `mark_group_read` |
-| `group-delivery-receipt-names-its-sender`, `group-delivery-receipt-counts-only-intended-members` | `message_changes.pv` `GroupMember`, the `delivery_ack` branch | `group_messaging/messages.rs`: the `Acknowledgement` loop and the `pending_group_acknowledgements` it queues on `Text`; `pigeon-core/src/client/transaction/checkpoint.rs`: `apply_delivery_acknowledgement` |
-| `direct-change-needs-the-original-sender` | `message_changes.pv` `DirectChat`, the `change` branch (app and terminal), `change_allowed`, and `app_original_sender` | `message_change.rs`: `check_message_change`; `pigeon-client/src/change.rs`: `check`; `SessionManager+MessageChanges.swift`: `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`, `original`; `SessionManager+DirectCore.swift`: `directHistoryID`; `MessageChanges.swift`: `MessageChangeRule.allows`; `pigeon-cli/src/history_changes.rs`: `received_mut`, `apply_edit`, `apply_delete` |
-| `direct-read-receipt-comes-from-the-chat` | `message_changes.pv` `DirectChat`, the `direct_read` branch | `SessionManager+MessageChanges.swift`: `absorbDirectReadReceipt`; `history_changes.rs`: `mark_read`; `pigeon-client/src/client/changes.rs`: `direct_change` |
-| `direct-delivery-receipt-comes-from-the-recipient` | `message_changes.pv` `DirectChat`, the `direct_ack` branch | `pigeon-core/src/client/transaction/pairwise/applications.rs`: `stage_receive_application`, the `Acknowledgement` branch that clears `pending_outbound` (the `destination == contact.mailbox_address` check), and `stage_repeat_receipt` |
-| `seal-key-stays-secret`, `sealed-message-opens-only-in-its-recipients-mailbox`, `relay-cannot-tell-which-chat-sent-a-sealed-message` | `sealed_sender.pv` `Send` and `Receive`; `sealed_sender_unlinkable.pv` | `pigeon-core/src/pairwise/seal.rs`: `seal_key`, `seal`, `open`, `associated_data`; `pigeon-core/src/client/transaction/pairwise/outbound.rs`: `encrypted_item`; `pairwise/inbound.rs`: `stage_receive_sealed`; `pigeon-mesh/src/envelope.rs`: `SessionEnvelope::anonymous` |
+| `reader-opens-only-the-senders-attachment`, `attachment-stays-secret` | `attachments.pv` `Sender`, `Show` | `crates/pigeon-core/src/attachment/chunk.rs`: `AttachmentSealer::new`, `seal`, `AttachmentOpener::open`, `open_all`, `nonce`, `associated_data`; `attachment/mod.rs`: `blob_locator`; `crates/pigeon-client/src/attachment/transfer.rs`: `upload`, `store_on`, `fetch`; `apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift`: `download` (the FFI's `FfiAttachmentOpener` only carries bytes to `open`) |
+| `app-shows-only-the-senders-attachment` | `attachments.pv` `Show` and `Reader` | `apps/ios/Pigeon/Core/Media/MessageAttachment.swift`: `id(of:)`; `apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift`: `fetchAttachment` (the `store.contains` shortcut) |
+| `relay-stores-a-group-blob-only-for-its-signer`, `only-a-current-capability-stores-a-group-blob` | `attachments.pv` `PutGroup` and `Relay` | `crates/pigeon-core/src/attachment/mod.rs`: `blob_put_transcript`; `crates/pigeon-core/src/client/transaction/relay_signing.rs`: `sign_group_blob_put`; `crates/pigeon-relay/src/blob/connection.rs`: `store`, `authorize`; `crates/pigeon-relay/src/group/protocol.rs`: `blob_put_transcript`, `verify_blob_put`; `group/store/delivery.rs`: `resolve_capability`, `can_append` |
+| `relay-serves-only-the-bytes-a-locator-names` | `attachments.pv` `Relay` | `crates/pigeon-relay/src/blob/mod.rs`: `blob_locator`, `Blob::verify`; `blob/connection.rs`: `store`, `get`; `blob/store.rs`: `put` (a stored locator is never replaced), `fetch` |
+| `media-store-opens-only-what-it-saved` | `attachments.pv` `MediaStore` | `apps/ios/Pigeon/Core/Storage/MediaStore.swift`: `save`, `segment`, `export`, `data`, `header`, `readSegment`, `associatedData`, `segmentCount` |
+| `group-message-names-its-sender` | `message_changes.pv` `GroupMember` receive loop | `crates/pigeon-core/src/group/engine/creation.rs`: `decrypt_application`; `group/message/content.rs`: `decode_content` (the group id and `MemberId::of` checks); `apps/ios/Pigeon/Core/Session/SessionManager+CoreEvents.swift`: `reduceGroupEvent` (the conversation is the event's group id); `GroupEventReducer.swift`: `reduceMessage` |
+| `group-change-needs-the-original-sender` | `message_changes.pv` `GroupMember`, the `change` branch, and `change_allowed` | `crates/pigeon-core/src/message_change.rs`: `check_message_change`; `crates/pigeon-core/src/client/transaction/group_messaging/changes.rs`: `change_event`; `GroupConversation+Changes.swift`: `applyEdit`, `applyDeletionForEveryone`, `GroupChatEntry.original`, `reduceChange` |
+| `group-read-receipt-names-reader-and-message` | `message_changes.pv` `GroupMember`, the `read_receipt` branch | `group_messaging/changes.rs`: `change_event` (the `original_sender == local_identity` filter); `GroupConversation+Changes.swift`: `recordRead`; `crates/pigeon-client/src/client/changes.rs`: `mark_group_read` |
+| `group-delivery-receipt-names-its-sender`, `group-delivery-receipt-counts-only-intended-members` | `message_changes.pv` `GroupMember`, the `delivery_ack` branch | `group_messaging/messages.rs`: the `Acknowledgement` loop and the `pending_group_acknowledgements` it queues on `Text`; `crates/pigeon-core/src/client/transaction/checkpoint.rs`: `apply_delivery_acknowledgement` |
+| `direct-change-needs-the-original-sender` | `message_changes.pv` `DirectChat`, the `change` branch (app and terminal), `change_allowed`, and `app_original_sender` | `message_change.rs`: `check_message_change`; `crates/pigeon-client/src/change.rs`: `check`; `SessionManager+MessageChanges.swift`: `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`, `original`; `SessionManager+DirectCore.swift`: `directHistoryID`; `MessageChanges.swift`: `MessageChangeRule.allows`; `crates/pigeon-cli/src/history_changes.rs`: `received_mut`, `apply_edit`, `apply_delete` |
+| `direct-read-receipt-comes-from-the-chat` | `message_changes.pv` `DirectChat`, the `direct_read` branch | `SessionManager+MessageChanges.swift`: `absorbDirectReadReceipt`; `history_changes.rs`: `mark_read`; `crates/pigeon-client/src/client/changes.rs`: `direct_change` |
+| `direct-delivery-receipt-comes-from-the-recipient` | `message_changes.pv` `DirectChat`, the `direct_ack` branch | `crates/pigeon-core/src/client/transaction/pairwise/applications.rs`: `stage_receive_application`, the `Acknowledgement` branch that clears `pending_outbound` (the `destination == contact.mailbox_address` check), and `stage_repeat_receipt` |
+| `seal-key-stays-secret`, `sealed-message-opens-only-in-its-recipients-mailbox`, `relay-cannot-tell-which-chat-sent-a-sealed-message` | `sealed_sender.pv` `Send` and `Receive`; `sealed_sender_unlinkable.pv` | `crates/pigeon-core/src/pairwise/seal.rs`: `seal_key`, `seal`, `open`, `associated_data`; `crates/pigeon-core/src/client/transaction/pairwise/outbound.rs`: `encrypted_item`; `pairwise/inbound.rs`: `stage_receive_sealed`; `crates/pigeon-mesh/src/envelope.rs`: `SessionEnvelope::anonymous` |
 | `receiver-names-the-chats-sender`, `user-seals-only-to-a-peer-that-accepts` | `sealed_sender.pv` `Accept` | `pairwise/inbound.rs`: `stage_receive_message` (the `peer_accepts_sealed` update), `reset_seal`; `pairwise/outbound.rs`: the `accepts_sealed` payload field |
-| `relay-registers-only-what-its-signer-signed`, `coordination-id-registered-by-its-admin` | `group_coordination.pv` `AdminRegisters` and `RelayRegistration` | `pigeon-relay/src/group/protocol.rs`: `verify_registration`, `registration_transcript`; the `Register` arm of `group/connection/session.rs`; `group/store/registration.rs`: `register_at`; `group/store/mod.rs`: `matches_registration`; `pigeon-core/src/group/relay.rs`: `GroupRelayRegistration::create`, `registration_transcript` |
-| `relay-admits-a-new-group-only-for-work-on-it` | `group_coordination.pv` `Solver` and `RelayRegistration` | `group/protocol.rs`: `verify_admission_solution`; the `registration_challenge` handling in the `Register` arm of `group/connection/session.rs`; `pigeon-client/src/group_relay/admission.rs`: `transcript`, `solve`; `Pigeon/Pigeon/Core/Transport/GroupRegistrationAdmission.swift` |
-| `member-accepts-only-the-coordinators-order`, `accepted-receipt-extends-the-members-chain` | `group_coordination.pv` `Coordinator` and `Member` | `pigeon-core/src/group/coordinator.rs`: `CoordinatorReceipt::verify`, `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`; `pigeon-core/src/client/transaction/group_policy/coordinator.rs`: `stage_apply_group_coordinator`; `pigeon-relay/src/coordinator/store.rs`: `submit`; `pigeon-client/src/group_relay/coordinator.rs`: `coordinator_key` (where the bound key comes from) |
-| `recovery-needs-an-honest-admins-endorsement` | `group_coordination.pv` `Endorser` and `Verifier` | `pigeon-core/src/group/recovery.rs`: `RecoveryProposal::new`, `verify_context`, `RecoveryEndorsement::sign`, `verify`, `RecoveryCertificate::new`, `verify`, `capability_set_hash`; `pigeon-core/src/client/transaction/group_recovery.rs`: `stage_begin_group_recovery`, `stage_apply_group_recovery_proposal`, `try_finalize_group_recovery`, `stage_recover_group`; `pigeon-core/src/group/policy/state.rs`: `can_endorse_recovery`, `roster_hash`; `pigeon-core/src/group/policy/transitions.rs`: `validate_invariants`; `pigeon-core/src/identity/group/material.rs`: `GroupMemberKeys::issue`, `verify`, `member_keys_transcript` |
+| `relay-registers-only-what-its-signer-signed`, `coordination-id-registered-by-its-admin` | `group_coordination.pv` `AdminRegisters` and `RelayRegistration` | `crates/pigeon-relay/src/group/protocol.rs`: `verify_registration`, `registration_transcript`; the `Register` arm of `group/connection/session.rs`; `group/store/registration.rs`: `register_at`; `group/store/mod.rs`: `matches_registration`; `crates/pigeon-core/src/group/relay.rs`: `GroupRelayRegistration::create`, `registration_transcript` |
+| `relay-admits-a-new-group-only-for-work-on-it` | `group_coordination.pv` `Solver` and `RelayRegistration` | `group/protocol.rs`: `verify_admission_solution`; the `registration_challenge` handling in the `Register` arm of `group/connection/session.rs`; `crates/pigeon-client/src/group_relay/admission.rs`: `transcript`, `solve`; `apps/ios/Pigeon/Core/Transport/GroupRegistrationAdmission.swift` |
+| `member-accepts-only-the-coordinators-order`, `accepted-receipt-extends-the-members-chain` | `group_coordination.pv` `Coordinator` and `Member` | `crates/pigeon-core/src/group/coordinator.rs`: `CoordinatorReceipt::verify`, `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`; `crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs`: `stage_apply_group_coordinator`; `crates/pigeon-relay/src/coordinator/store.rs`: `submit`; `crates/pigeon-client/src/group_relay/coordinator.rs`: `coordinator_key` (where the bound key comes from) |
+| `recovery-needs-an-honest-admins-endorsement` | `group_coordination.pv` `Endorser` and `Verifier` | `crates/pigeon-core/src/group/recovery.rs`: `RecoveryProposal::new`, `verify_context`, `RecoveryEndorsement::sign`, `verify`, `RecoveryCertificate::new`, `verify`, `capability_set_hash`; `crates/pigeon-core/src/client/transaction/group_recovery.rs`: `stage_begin_group_recovery`, `stage_apply_group_recovery_proposal`, `try_finalize_group_recovery`, `stage_recover_group`; `crates/pigeon-core/src/group/policy/state.rs`: `can_endorse_recovery`, `roster_hash`; `crates/pigeon-core/src/group/policy/transitions.rs`: `validate_invariants`; `crates/pigeon-core/src/identity/group/material.rs`: `GroupMemberKeys::issue`, `verify`, `member_keys_transcript` |
 
 ## 2. Run the check
 

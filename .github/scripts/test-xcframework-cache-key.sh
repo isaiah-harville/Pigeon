@@ -23,12 +23,12 @@ inputs=(
   Cargo.toml
   Cargo.lock
   rust-toolchain.toml
-  pigeon-client/src/route/mod.rs
-  pigeon-core/proto/pigeon/wire/v1/client.proto
-  pigeon-ffi/build-xcframework.sh
-  pigeon-mesh/src/lib.rs
+  crates/pigeon-client/src/route/mod.rs
+  crates/pigeon-core/proto/pigeon/wire/v1/client.proto
+  crates/pigeon-ffi/build-xcframework.sh
+  crates/pigeon-mesh/src/lib.rs
 )
-for path in "${inputs[@]}" Pigeon/Pigeon/PigeonApp.swift; do
+for path in "${inputs[@]}" apps/ios/Pigeon/PigeonApp.swift; do
   write "$path" baseline
 done
 
@@ -42,7 +42,7 @@ for path in "${inputs[@]}"; do
 done
 
 before="$(key)"
-write Pigeon/Pigeon/PigeonApp.swift changed
+write apps/ios/Pigeon/PigeonApp.swift changed
 [[ "$(key)" == "$before" ]] || {
   echo "error: an app-only change replaced the XCFramework cache key" >&2
   exit 1

@@ -93,14 +93,14 @@ These items are new or unusual, and none has had outside review.
    feature of the same name and pins every OpenMLS crate exactly. If the final
    RFC uses a different value, that is another clean break.
 3. **Hand-rolled OpenMLS storage codec.**
-   `pigeon-core/src/storage/openmls_codec.rs` converts OpenMLS's JSON values
+   `crates/pigeon-core/src/storage/openmls_codec.rs` converts OpenMLS's JSON values
    into a compact binary form
    ([ADR 0003](adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md)).
    Check that it loses nothing, that its encoded length depends only on shape
    and not on secret bytes, and that malformed input fails closed.
 4. **Hand-rolled WebSocket upgrade in the relay.**
-   `pigeon-relay/src/socket/handshake.rs` and `LimitedRead` in
-   `pigeon-relay/src/socket/inbound.rs` replace axum's upgrade, so a group
+   `crates/pigeon-relay/src/socket/handshake.rs` and `LimitedRead` in
+   `crates/pigeon-relay/src/socket/inbound.rs` replace axum's upgrade, so a group
    socket accepts only small frames until it authenticates. Check the handshake
    checks and the frame limits before and after authentication.
 5. **Welcome drops**

@@ -10,26 +10,26 @@
    change, a read receipt, or a delivery receipt touch history.
 
    Code:
-   - Groups, core: pigeon-core/src/group/engine/creation.rs
-     `decrypt_application`; pigeon-core/src/group/message/content.rs
-     `decode_content`; pigeon-core/src/client/transaction/group_messaging/
+   - Groups, core: crates/pigeon-core/src/group/engine/creation.rs
+     `decrypt_application`; crates/pigeon-core/src/group/message/content.rs
+     `decode_content`; crates/pigeon-core/src/client/transaction/group_messaging/
      messages.rs (the receive match and the acknowledgement loop) and
-     changes.rs `change_event`; pigeon-core/src/client/transaction/
+     changes.rs `change_event`; crates/pigeon-core/src/client/transaction/
      checkpoint.rs `apply_delivery_acknowledgement`.
-   - Groups, app: Pigeon/Pigeon/Core/Session/GroupEventReducer.swift
+   - Groups, app: apps/ios/Pigeon/Core/Session/GroupEventReducer.swift
      `reduceMessage`, SessionManager+CoreEvents.swift `reduceGroupEvent`
      (the conversation is the event's group id), and
      GroupConversation+Changes.swift `applyEdit`,
      `applyDeletionForEveryone`, `recordRead`.
-   - 1:1, core: pigeon-core/src/client/transaction/snapshot.rs (the
+   - 1:1, core: crates/pigeon-core/src/client/transaction/snapshot.rs (the
      `Acknowledgement` branch that clears `pending_outbound`).
-   - 1:1, app: Pigeon/Pigeon/Core/Session/SessionManager+MessageChanges.swift
+   - 1:1, app: apps/ios/Pigeon/Core/Session/SessionManager+MessageChanges.swift
      `absorbDirectEdit`, `absorbDirectDeletion`, `changeableDirectMessage`,
      `original`, `absorbDirectReadReceipt`.
-   - 1:1, terminal: pigeon-cli/src/history_changes.rs `received_mut`,
+   - 1:1, terminal: crates/pigeon-cli/src/history_changes.rs `received_mut`,
      `apply_edit`, `apply_delete`, `mark_read`.
-   - The shared rule: pigeon-core/src/message_change.rs
-     `check_message_change`, which pigeon-client/src/change.rs `check` and
+   - The shared rule: crates/pigeon-core/src/message_change.rs
+     `check_message_change`, which crates/pigeon-client/src/change.rs `check` and
      the app's `MessageChangeRule.allows` call.
 
    The attacker is the network, every relay, and any number of members whose
@@ -48,7 +48,7 @@ type verkey.
 
 fun spk(sigkey): verkey.
 
-(* pigeon-core/src/identity/mls_leaf.rs MemberId::of
+(* crates/pigeon-core/src/identity/mls_leaf.rs MemberId::of
    ("pigeon.mls.member-id.v1"): what an MLS credential names. *)
 fun member_id(verkey): bitstring.
 (* A root key's own bytes: how groups name a sender, and how the app names

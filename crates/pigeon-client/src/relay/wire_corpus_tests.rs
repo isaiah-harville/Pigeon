@@ -23,7 +23,7 @@ const GROUP: &str = "group-v9";
 
 pub(super) fn corpus_dir(protocol: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../proto/relay")
+        .join("../../proto/relay")
         .join(protocol)
 }
 

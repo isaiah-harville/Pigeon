@@ -4,9 +4,9 @@
    The attacker is the network: every relay, and any
    number of members whose root keys it generated itself. Each honest member
    also answers relay mailbox challenges, because the same root key signs
-   those (Rust: pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`,
+   those (Rust: crates/pigeon-core/src/identity/signing.rs `sign_mailbox_challenge`,
    used by pigeon-client and pigeon-cli; Swift:
-   Pigeon/Shared/MailboxProtocol.swift `answer` and `challengeTranscript`).
+   apps/ios/Shared/MailboxProtocol.swift `answer` and `challengeTranscript`).
    Every client signs only a 32-byte nonce. The model lets the member sign any
    nonce, so it shows what the domain string guards on its own.
 
@@ -52,18 +52,18 @@ const joiner_sender: bitstring.
 (* Pigeon's hashes. Each is its own constructor, so their domain strings
    never collide (scripts/verify-protocols.sh checks that no Pigeon domain
    string is a prefix of another). *)
-fun member_id(verkey): bitstring.      (* pigeon-core/src/identity/mls_leaf.rs MemberId::of *)
+fun member_id(verkey): bitstring.      (* crates/pigeon-core/src/identity/mls_leaf.rs MemberId::of *)
 fun key_package_ref(bitstring): bitstring.  (* OpenMLS KeyPackage::hash_ref *)
 
-(* What the root key signs. pigeon-core/src/identity/mls.rs binding_message
-   ("pigeon.identity.mls.v1") and pigeon-core/src/identity/contact.rs
+(* What the root key signs. crates/pigeon-core/src/identity/mls.rs binding_message
+   ("pigeon.identity.mls.v1") and crates/pigeon-core/src/identity/contact.rs
    mailbox_challenge_transcript ("pigeon/mailbox-challenge/v1"). *)
 fun mls_binding_message(verkey, verkey): bitstring [data].
 fun mailbox_challenge_transcript(bitstring): bitstring [data].
 
 (* Leaf extension 0xf002 in its pairwise scope: root key, root binding
    signature, the one peer the leaf was issued for, and issued_at_ms.
-   pigeon-core/src/identity/mls_leaf.rs MlsLeafBinding::pairwise. *)
+   crates/pigeon-core/src/identity/mls_leaf.rs MlsLeafBinding::pairwise. *)
 fun pairwise_binding(verkey, bitstring, bitstring, nat): bitstring [data].
 (* A leaf node: credential (the member id), signature key, extension. *)
 fun leaf_node(bitstring, verkey, bitstring): bitstring [data].
@@ -85,7 +85,7 @@ event ReceivedFromCreator(bitstring, bitstring, bitstring, bitstring).
 event ReceivedFromJoiner(bitstring, bitstring, bitstring, bitstring).
 event AppliedCardUpdate(bitstring, bitstring, bitstring).
 
-(* The issue-time rule: pigeon-core/src/client/transaction/pairwise/inbound.rs
+(* The issue-time rule: crates/pigeon-core/src/client/transaction/pairwise/inbound.rs
    stage_receive_key_package refuses a KeyPackage whose issued_at_ms is not
    strictly newer than contact.key_package_floor, and the floor survives
    removal (contacts.rs take_retired_floor). So one card owner accepts each
@@ -94,7 +94,7 @@ event AppliedCardUpdate(bitstring, bitstring, bitstring).
 restriction owner: bitstring, peer: bitstring, t: nat, s1: stamp, s2: stamp;
   event(AcceptsKeyPackage(owner, peer, t, s1)) && event(AcceptsKeyPackage(owner, peer, t, s2)) ==> s1 = s2.
 
-(* The adder. pigeon-core/src/pairwise/mod.rs issue_key_package, then
+(* The adder. crates/pigeon-core/src/pairwise/mod.rs issue_key_package, then
    stage_receive_welcome (inbound.rs) and join. The KeyPackage's private key
    answers one Welcome: OpenMLS deletes it on join and stage_receive_welcome
    clears pending_key_package_ref, so a second Welcome finds no KeyPackage.
@@ -148,7 +148,7 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
     event ReceivedFromCreator(local, peer, chat, reply).
 
 (* The card owner. inbound.rs stage_receive_key_package, which calls
-   PeerKeyPackage::parse and pairwise::create (pigeon-core/src/pairwise/mod.rs). *)
+   PeerKeyPackage::parse and pairwise::create (crates/pigeon-core/src/pairwise/mod.rs). *)
 let CardOwner(root: sigkey, leaf_key: sigkey) =
   let root_pub = spk(root) in
   let leaf_pub = spk(leaf_key) in

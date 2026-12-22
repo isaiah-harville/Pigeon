@@ -4,7 +4,7 @@ Version 1.0
 Copyright (c) 2026 Isaiah Harville
 
 This license applies to the Pigeon iOS app, app-specific code, project
-configuration, artwork, and other content in the `Pigeon/` directory unless a
+configuration, artwork, and other content in the `apps/ios/` directory unless a
 file or subdirectory is covered by its own license notice.
 
 Permission is granted to view, clone, fork, build, run, inspect, test, and

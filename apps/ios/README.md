@@ -1,6 +1,6 @@
 # Pigeon iOS
 
-The `Pigeon/` directory contains the iOS SwiftUI app and Xcode project.
+This directory contains the iOS SwiftUI app and Xcode project.
 
 ## Structure
 
@@ -21,7 +21,7 @@ The `Pigeon/` directory contains the iOS SwiftUI app and Xcode project.
 ## Build
 
 ```sh
-xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 ```
 
 The app source is available for transparency, review, and local development

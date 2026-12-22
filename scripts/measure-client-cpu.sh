@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # CPU that pigeon-client peers spend in two release-build scenarios against a
 # real relay: fifteen peers idle for a minute in a formed group
-# (pigeon-e2e/tests/idle_cpu.rs), and a fourteen-member group forming over
-# the relay (pigeon-e2e/tests/welcome_drops.rs). Each run prints the CPU the
+# (crates/pigeon-e2e/tests/idle_cpu.rs), and a fourteen-member group forming over
+# the relay (crates/pigeon-e2e/tests/welcome_drops.rs). Each run prints the CPU the
 # test process used; the relay and TLS proxy are separate processes and are
 # not counted. Needs cargo and uv, like scripts/e2e.sh.
 #

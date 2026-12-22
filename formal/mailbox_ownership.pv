@@ -5,12 +5,12 @@
    random 32-byte nonce, and the client returns the full key and its signature
    over "pigeon/mailbox-challenge/v1" || nonce.
 
-   Code: pigeon-relay/src/mailbox/connection.rs (Subscribe and Auth handling,
-   `pending_challenge`), pigeon-relay/src/mailbox/mod.rs `verify_ownership`,
+   Code: crates/pigeon-relay/src/mailbox/connection.rs (Subscribe and Auth handling,
+   `pending_challenge`), crates/pigeon-relay/src/mailbox/mod.rs `verify_ownership`,
    `mailbox_address`, and `challenge_transcript`; the client side is
-   pigeon-core/src/identity/contact.rs `mailbox_challenge_transcript`,
-   Pigeon/Shared/MailboxProtocol.swift `challengeTranscript`, and
-   Pigeon/Pigeon/Core/Transport/RelayTransport.swift.
+   crates/pigeon-core/src/identity/contact.rs `mailbox_challenge_transcript`,
+   apps/ios/Shared/MailboxProtocol.swift `challengeTranscript`, and
+   apps/ios/Pigeon/Core/Transport/RelayTransport.swift.
 
    The attacker runs any number of relays of its own and controls the network
    between clients and honest relays. Honest relays run the code above. *)

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Mailbox protocol 5 and 6 frames, the same JSON the relay speaks
-//! (`pigeon-relay/src/mailbox/protocol.rs`). Outbound frames are built from
+//! (`crates/pigeon-relay/src/mailbox/protocol.rs`). Outbound frames are built from
 //! typed values; inbound frames are parsed and checked here, so the hub only
 //! ever handles a well-formed [`ServerFrame`].
 

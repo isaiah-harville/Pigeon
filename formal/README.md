@@ -69,15 +69,15 @@ Alice scans Bob's card, sends a KeyPackage, and joins the chat Bob creates
 | `owner-accepts-only-the-adders-messages` | Every message Bob accepts in the chat was sent by Alice in that chat. | Someone else speaks as Alice. |
 | `card-update-names-its-sender` | A card update either side accepts in a chat names the chat's peer, even when that peer is dishonest. | A contact sends a card with someone else's member id and moves where Alice delivers to that person. |
 
-Code: `pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
+Code: `crates/pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
 `PeerKeyPackage::parse`, `create`, `PairwiseWelcome::is_for`, `join`,
-`encrypt`, `decrypt`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
+`encrypt`, `decrypt`), `crates/pigeon-core/src/client/transaction/pairwise/inbound.rs`
 (`stage_receive_key_package`, `stage_receive_welcome`, `admit_payload`),
-`pigeon-core/src/client/transaction/pairwise/outbound.rs` (`stage_key_package`,
+`crates/pigeon-core/src/client/transaction/pairwise/outbound.rs` (`stage_key_package`,
 `stage_key_package_again`),
-`pigeon-core/src/identity/mls_leaf.rs` (`MemberId::of`,
+`crates/pigeon-core/src/identity/mls_leaf.rs` (`MemberId::of`,
 `MlsLeafBinding::pairwise`, `MlsLeafBinding::from_leaf`), and
-`pigeon-core/src/identity/mls.rs` (`MlsIdentityBinding`, `binding_message`).
+`crates/pigeon-core/src/identity/mls.rs` (`MlsIdentityBinding`, `binding_message`).
 
 The model also lets every honest member answer relay mailbox challenges with
 the same root key. So the first-contact properties catch a mailbox challenge
@@ -102,12 +102,12 @@ the model checks the receive side against a dishonest peer.
 | `relay-grants-a-mailbox-only-to-its-key-holder` | An honest relay opens a mailbox only for a connection that returned the address's key and that key's signature over this relay's fresh nonce, once per nonce. | Anyone reads and acknowledges someone else's ciphertext, which deletes it before the owner sees it. |
 | `challenge-answer-names-the-relay` (known gap) | Expected to fail. The owner's answer does not say which relay it was for. | See [Findings](#findings). |
 
-Code: `pigeon-relay/src/mailbox/connection.rs` (`Subscribe` and `Auth`
-handling, `pending_challenge`), `pigeon-relay/src/mailbox/mod.rs`
+Code: `crates/pigeon-relay/src/mailbox/connection.rs` (`Subscribe` and `Auth`
+handling, `pending_challenge`), `crates/pigeon-relay/src/mailbox/mod.rs`
 (`verify_ownership`, `mailbox_address`, `challenge_transcript`), and the client
-transcript in `pigeon-core/src/identity/contact.rs`
+transcript in `crates/pigeon-core/src/identity/contact.rs`
 (`mailbox_challenge_transcript`, which `pigeon-client` signs through
-`sign_relay_challenge`) and `Pigeon/Shared/MailboxProtocol.swift`
+`sign_relay_challenge`) and `apps/ios/Shared/MailboxProtocol.swift`
 (`challengeTranscript` and `answer`).
 
 ### Welcome drops (`welcome_drop.pv`)
@@ -116,10 +116,10 @@ transcript in `pigeon-core/src/identity/contact.rs`
 | --- | --- | --- |
 | `member-joins-only-a-noticed-welcome` | A member joins only the group an admin added it to, with the secrets that admin's Welcome carried, and applies each Welcome once. | A relay swaps the stored Welcome and puts the member in a group of the relay's choosing. |
 
-Code: `pigeon-core/src/client/transaction/group_welcome.rs`
+Code: `crates/pigeon-core/src/client/transaction/group_welcome.rs`
 (`keep_group_welcome`, `stage_send_group_welcomes`, `stage_fetch_welcome`,
 `take_fetched_welcome`, `welcome_hash`) and
-`pigeon-core/src/client/transaction/group_join.rs`
+`crates/pigeon-core/src/client/transaction/group_join.rs`
 (`stage_apply_group_welcome`).
 
 ### Joining a group by invite link (`invite_link.pv`)
@@ -144,7 +144,7 @@ any link, and may hand an honest member a link of its own.
 | `joiner-joins-only-the-links-group` | A joiner joins only the group the link's admin added it to, with that admin's Welcome, once. | A relay swaps the Welcome notice or the Welcome and puts the joiner in a group of its choosing. |
 | `join-request-stays-secret` | The sealed request, and with it who is asking, stays secret from everyone but the inbox's holder, even when the link leaks. | The relay, or anyone with the link, learns who asked to join. |
 
-Code: `pigeon-core/src/identity/group/invite/ticket.rs`
+Code: `crates/pigeon-core/src/identity/group/invite/ticket.rs`
 (`GroupInviteTicket::digest`), `invite/intent.rs`
 (`GroupInviteIntent::create`, `verify`), `invite/inbox.rs` (`seal_request`,
 `open_request`, `seal_material`, `open_material`, `sign_mailbox_challenge`),
@@ -155,14 +155,14 @@ Code: `pigeon-core/src/identity/group/invite/ticket.rs`
 (`GroupJoinMaterial::issue_for`, `verify_for_requester`),
 `identity/group/hpke.rs` (`seal`, `KemInbox::open`), `identity/mls.rs`
 (`ReservedKeyPackage::issue`, `leaf_binding_for`), and
-`pigeon-core/src/client/transaction/group_invite/inbox.rs`
+`crates/pigeon-core/src/client/transaction/group_invite/inbox.rs`
 (`stage_create_group_invite`, `stage_start_group_invite_join`,
 `stage_apply_group_invite_inbox_envelope`, `decide_invite_request`) and
 `group_invite/replies.rs` (`stage_apply_group_invite_reply`,
 `invite_welcome_item`). The link itself
-(`Pigeon/Pigeon/Core/Groups/GroupInviteLink.swift`,
-`pigeon-client/src/client/invite.rs` `parse_link`) only carries the ticket
-bytes, and `pigeon-client/src/invite/` only carries ciphertext.
+(`apps/ios/Pigeon/Core/Groups/GroupInviteLink.swift`,
+`crates/pigeon-client/src/client/invite.rs` `parse_link`) only carries the ticket
+bytes, and `crates/pigeon-client/src/invite/` only carries ciphertext.
 
 The model gives the attacker more than the real relay sees. It publishes the
 inbox and reply inbox KEM keys, each KeyPackage's init key, and the group's
@@ -276,14 +276,14 @@ requests after it.
 | `relay-grants-a-capability-only-to-its-key-holder` | An honest relay opens a session for a capability only on a fresh answer to its own nonce from that capability's key, once per answer. | Someone without the key reads, appends to, or controls the group's relay log. |
 | `replaced-capability-reads-only-the-coordinator-log` | Message fetch, advance, and append, coordinator submission, Welcome deposit, capability control, and push registration succeed only for a capability in the current set. | A removed member keeps reading the group's ciphertext or keeps writing to it after the replacement. |
 
-Code: `pigeon-relay/src/group/connection/authentication.rs` (`challenge`,
-`answer`), `pigeon-relay/src/group/protocol.rs` (`challenge_transcript`,
-`verify_challenge`), `pigeon-relay/src/group/store/delivery.rs`
+Code: `crates/pigeon-relay/src/group/connection/authentication.rs` (`challenge`,
+`answer`), `crates/pigeon-relay/src/group/protocol.rs` (`challenge_transcript`,
+`verify_challenge`), `crates/pigeon-relay/src/group/store/delivery.rs`
 (`resolve_capability`, `activate`, `can_read`, `can_append`,
-`replace_capabilities`), `pigeon-relay/src/group/store/replaced.rs` (`retire`,
+`replace_capabilities`), `crates/pigeon-relay/src/group/store/replaced.rs` (`retire`,
 `is_replaced`, `can_read_coordinator`), the request gates in
-`pigeon-relay/src/group/connection/session.rs` and `welcome_drop.rs`
-(`deposit`), and the client transcript in `pigeon-core/src/group/relay.rs`
+`crates/pigeon-relay/src/group/connection/session.rs` and `welcome_drop.rs`
+(`deposit`), and the client transcript in `crates/pigeon-core/src/group/relay.rs`
 (`challenge_transcript`).
 
 ### Identity move (`identity_move.pv`)
@@ -307,7 +307,7 @@ The attacker controls the nearby link and can be either phone's peer.
 | `new-phone-activates-only-after-the-old-phone-retires` | The new phone activates an identity only after the old phone that held it retired it in this move, once. | Both phones run the same identity and MLS state, which forks the state and reuses keys. |
 | `move-frames-keep-direction-and-order` | Each frame a phone takes at position n is the frame its peer in this move sealed toward it at position n. | A frame is replayed, reordered, or sent back to its sender, for example a chunk taken twice. |
 
-Code: `Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift` (`accept`,
+Code: `apps/ios/Pigeon/Core/Identity/IdentityMoveChannel.swift` (`accept`,
 `complete`, `deriveKeys`, `seal`, `open`, `associatedData`),
 `IdentityMoveCoordinator.swift` (`connected`, `receiveHello`, `confirmCode`,
 `advanceAfterConfirmation`, `sendArchiveIfNeeded`, `receiveSecure`,
@@ -315,9 +315,9 @@ Code: `Pigeon/Pigeon/Core/Identity/IdentityMoveChannel.swift` (`accept`,
 `receiveRetired`), `IdentityMoveStage.swift` (`stage`, `acceptRetirement`,
 `activate`, `retirementMessage`, `isValidRetirement`),
 `IdentityMoveSourceJournal.swift` (`prepare`, `receipt`, `finish`),
-`IdentityMoveArchive.swift`, `Pigeon/Pigeon/Core/Session/SessionManager.swift`
-(`prepareIdentityMoveArchive`), `Pigeon/Pigeon/PigeonApp.swift`
-(`retireSourceForMove`), and `Pigeon/Pigeon/Features/Home/IdentityMoveView.swift`
+`IdentityMoveArchive.swift`, `apps/ios/Pigeon/Core/Session/SessionManager.swift`
+(`prepareIdentityMoveArchive`), `apps/ios/Pigeon/PigeonApp.swift`
+(`retireSourceForMove`), and `apps/ios/Pigeon/Features/Home/IdentityMoveView.swift`
 (`codeContent`, the code the person compares).
 
 The model has a `Person` process for each move. It reads both screens and taps
@@ -412,20 +412,20 @@ properties.
 | `relay-serves-only-the-bytes-a-locator-names` | An honest relay serves under a locator only bytes that hash to it. | Someone who learns a locator first stores other bytes under it. A put of a stored locator changes nothing, so the sender's real blob is never stored and every reader gets an error. |
 | `media-store-opens-only-what-it-saved` | The app's media store opens a segment only as it saved it: the same attachment id, index, segment count, and size. | Someone who can rewrite the app's files moves segments between attachments, reorders them, or cuts them off. |
 
-Code: `pigeon-core/src/attachment/chunk.rs` (`AttachmentSealer::new`, `seal`,
+Code: `crates/pigeon-core/src/attachment/chunk.rs` (`AttachmentSealer::new`, `seal`,
 `AttachmentOpener::open`, `open_all`, `nonce`, `associated_data`),
-`pigeon-core/src/attachment/mod.rs` (`blob_locator`, `blob_put_transcript`),
-`pigeon-core/src/client/transaction/relay_signing.rs` (`sign_group_blob_put`),
-`pigeon-client/src/attachment/transfer.rs` (`upload`, `store_on`, `fetch`),
-`pigeon-relay/src/blob/mod.rs` (`Blob::verify`),
-`pigeon-relay/src/blob/connection.rs` (`store`, `authorize`, `get`),
-`pigeon-relay/src/group/protocol.rs` (`blob_put_transcript`,
-`verify_blob_put`), `pigeon-relay/src/group/store/delivery.rs`
+`crates/pigeon-core/src/attachment/mod.rs` (`blob_locator`, `blob_put_transcript`),
+`crates/pigeon-core/src/client/transaction/relay_signing.rs` (`sign_group_blob_put`),
+`crates/pigeon-client/src/attachment/transfer.rs` (`upload`, `store_on`, `fetch`),
+`crates/pigeon-relay/src/blob/mod.rs` (`Blob::verify`),
+`crates/pigeon-relay/src/blob/connection.rs` (`store`, `authorize`, `get`),
+`crates/pigeon-relay/src/group/protocol.rs` (`blob_put_transcript`,
+`verify_blob_put`), `crates/pigeon-relay/src/group/store/delivery.rs`
 (`resolve_capability`, `can_append`),
-`Pigeon/Pigeon/Core/Media/MessageAttachment.swift` (`id(of:)`),
-`Pigeon/Pigeon/Core/Session/SessionManager+Attachments.swift`
-(`fetchAttachment`), `Pigeon/Pigeon/Core/Media/AttachmentTransfer.swift`
-(`download`), and `Pigeon/Pigeon/Core/Storage/MediaStore.swift` (`save`,
+`apps/ios/Pigeon/Core/Media/MessageAttachment.swift` (`id(of:)`),
+`apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift`
+(`fetchAttachment`), `apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift`
+(`download`), and `apps/ios/Pigeon/Core/Storage/MediaStore.swift` (`save`,
 `segment`, `header`, `readSegment`, `associatedData`).
 
 The MLS message that carries a pointer is a channel that only honest senders
@@ -532,22 +532,22 @@ reuse any id it saw.
 | `direct-read-receipt-comes-from-the-chat` | A 1:1 message shows "read" only when the contact of that chat sent a read receipt that names it. | Another contact marks your message to Bob as read. |
 | `direct-delivery-receipt-comes-from-the-recipient` | The core stops resending a 1:1 message only when its recipient acknowledged it. | Another contact acknowledges your message to Bob, and the core stops resending a message that Bob never got. |
 
-Code: `pigeon-core/src/group/engine/creation.rs` (`decrypt_application`),
-`pigeon-core/src/group/message/content.rs` (`decode_content`),
-`pigeon-core/src/client/transaction/group_messaging/messages.rs` (the receive
+Code: `crates/pigeon-core/src/group/engine/creation.rs` (`decrypt_application`),
+`crates/pigeon-core/src/group/message/content.rs` (`decode_content`),
+`crates/pigeon-core/src/client/transaction/group_messaging/messages.rs` (the receive
 match and the acknowledgement loop) and `changes.rs` (`change_event`),
-`pigeon-core/src/client/transaction/checkpoint.rs`
+`crates/pigeon-core/src/client/transaction/checkpoint.rs`
 (`apply_delivery_acknowledgement`),
-`pigeon-core/src/client/transaction/pairwise/applications.rs`
+`crates/pigeon-core/src/client/transaction/pairwise/applications.rs`
 (the `Acknowledgement` branch that clears `pending_outbound`), and
-`pigeon-core/src/message_change.rs` (`check_message_change`, which
-`pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
-call). App: `Pigeon/Pigeon/Core/Session/SessionManager+CoreEvents.swift`
+`crates/pigeon-core/src/message_change.rs` (`check_message_change`, which
+`crates/pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
+call). App: `apps/ios/Pigeon/Core/Session/SessionManager+CoreEvents.swift`
 (`reduceGroupEvent`), `GroupEventReducer.swift` (`reduceMessage`),
 `GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
 `recordRead`), and `SessionManager+MessageChanges.swift` (`absorbDirectEdit`,
 `absorbDirectDeletion`, `changeableDirectMessage`, `original`,
-`absorbDirectReadReceipt`). Terminal client: `pigeon-cli/src/history_changes.rs`
+`absorbDirectReadReceipt`). Terminal client: `crates/pigeon-cli/src/history_changes.rs`
 (`received_mut`, `apply_edit`, `apply_delete`, `mark_read`).
 
 The model has one honest group member process and one honest 1:1 chat process
@@ -680,24 +680,24 @@ recovery part it holds one of three non-owner admins and one plain member.
 | `accepted-receipt-extends-the-members-chain` | With any coordinator, honest or not, each receipt a member accepts extends the receipt that member accepted before it, or starts the chain. | A coordinator shows two members different histories that end at the same receipt head, so the receipt head in a recovery proposal no longer pins one history. |
 | `recovery-needs-an-honest-admins-endorsement` | A member applies a recovery only if an honest eligible admin endorsed that exact replacement for the member's own view of the group: epoch, policy, roster, and receipt head. | A non-admin, a removed admin, one malicious admin, or a stale view moves the group to a coordinator of the attacker's choice. |
 
-Code: `pigeon-relay/src/group/protocol.rs` (`verify_registration`,
+Code: `crates/pigeon-relay/src/group/protocol.rs` (`verify_registration`,
 `registration_transcript`, `verify_admission_solution`), the `Register` arm
-of `pigeon-relay/src/group/connection/session.rs`,
-`pigeon-relay/src/group/store/registration.rs` (`register_at`,
-`matches_registration`), `pigeon-relay/src/coordinator/store.rs` (`submit`),
-`pigeon-core/src/group/relay.rs` (`GroupRelayRegistration::create`),
-`pigeon-client/src/group_relay/admission.rs` (`solve`),
-`pigeon-core/src/group/coordinator.rs` (`CoordinatorReceipt::verify`,
+of `crates/pigeon-relay/src/group/connection/session.rs`,
+`crates/pigeon-relay/src/group/store/registration.rs` (`register_at`,
+`matches_registration`), `crates/pigeon-relay/src/coordinator/store.rs` (`submit`),
+`crates/pigeon-core/src/group/relay.rs` (`GroupRelayRegistration::create`),
+`crates/pigeon-client/src/group_relay/admission.rs` (`solve`),
+`crates/pigeon-core/src/group/coordinator.rs` (`CoordinatorReceipt::verify`,
 `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`),
-`pigeon-core/src/client/transaction/group_policy/coordinator.rs`
-(`stage_apply_group_coordinator`), `pigeon-core/src/group/recovery.rs`
+`crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs`
+(`stage_apply_group_coordinator`), `crates/pigeon-core/src/group/recovery.rs`
 (`RecoveryProposal::verify_context`, `RecoveryEndorsement::sign` and
 `verify`, `RecoveryCertificate::new` and `verify`),
-`pigeon-core/src/client/transaction/group_recovery.rs`
+`crates/pigeon-core/src/client/transaction/group_recovery.rs`
 (`stage_apply_group_recovery_proposal`, `try_finalize_group_recovery`,
-`stage_recover_group`), `pigeon-core/src/group/policy/state.rs`
-(`can_endorse_recovery`), `pigeon-core/src/group/policy/transitions.rs`
-(`validate_invariants`), and `pigeon-core/src/identity/group/material.rs`
+`stage_recover_group`), `crates/pigeon-core/src/group/policy/state.rs`
+(`can_endorse_recovery`), `crates/pigeon-core/src/group/policy/transitions.rs`
+(`validate_invariants`), and `crates/pigeon-core/src/identity/group/material.rs`
 (`GroupMemberKeys::verify`).
 
 The coordinator is trusted for ordering only. One relay key signs receipts
@@ -843,11 +843,11 @@ or older, which do neither.
 | `relay-cannot-tell-which-chat-sent-a-sealed-message` | A relay that knows every mailbox and both chats' group ids cannot tell whether a sealed message to Bob came from Alice's chat or Carol's. This is diff-equivalence. | A relay links the two people in a chat from the messages between them. |
 | `first-contact-reveals-the-chat` (gap) | The group id of an honest chat reaches the attacker. | Not prevented: the messages before the peer's first payload arrives are unsealed. |
 
-Code: `pigeon-core/src/pairwise/seal.rs` (`seal_key`, `seal`, `open`,
-`associated_data`), `pigeon-core/src/client/transaction/pairwise/outbound.rs`
-(`encrypted_item`), `pigeon-core/src/client/transaction/pairwise/inbound.rs`
+Code: `crates/pigeon-core/src/pairwise/seal.rs` (`seal_key`, `seal`, `open`,
+`associated_data`), `crates/pigeon-core/src/client/transaction/pairwise/outbound.rs`
+(`encrypted_item`), `crates/pigeon-core/src/client/transaction/pairwise/inbound.rs`
 (`stage_receive_sealed`, `stage_receive_message`, `reset_seal`), and
-`pigeon-mesh/src/envelope.rs` (`SessionEnvelope::anonymous`).
+`crates/pigeon-mesh/src/envelope.rs` (`SessionEnvelope::anonymous`).
 
 ProVerif never reports diff-equivalence as false, because a biprocess trace
 need not break observational equivalence. `scripts/verify-protocols.sh`
@@ -965,8 +965,8 @@ nothing, so CI runs these on every change too.
    Mallory can then read and acknowledge Alice's ciphertext on R. The content
    stays end-to-end encrypted, and acknowledging it deletes it from R.
 2. **The Swift clients signed a nonce of any length.** This is fixed.
-   `Pigeon/Pigeon/Core/Transport/RelayTransport.swift` and
-   `Pigeon/PigeonNotificationService/MailboxDrainer.swift` passed the relay's
+   `apps/ios/Pigeon/Core/Transport/RelayTransport.swift` and
+   `apps/ios/PigeonNotificationService/MailboxDrainer.swift` passed the relay's
    decoded bytes to `MailboxProtocol.challengeTranscript` without checking that
    they were 32 bytes. The Rust core and the terminal client take a `[u8; 32]`.
    So in the app, only the domain string separated a mailbox answer from every

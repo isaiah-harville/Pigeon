@@ -21,16 +21,16 @@ Swift cannot create or advance an MLS group directly.
 
 `build-xcframework.sh` writes two things that the Swift package uses:
 
-- `../Pigeon/PigeonFFI/PigeonFFIBindings.xcframework`, the compiled Rust, with
+- `../../apps/ios/PigeonFFI/PigeonFFIBindings.xcframework`, the compiled Rust, with
   arm64 slices for iOS devices, the iOS simulator, and macOS.
-- `../Pigeon/PigeonFFI/Sources/PigeonFFI/Generated/*.swift`, the generated
+- `../../apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/*.swift`, the generated
   UniFFI Swift bindings.
 
 Both are build products. Git ignores them, so build them after you clone the
 repository and after you change the FFI in `src/`:
 
 ```sh
-bash pigeon-ffi/build-xcframework.sh
+bash crates/pigeon-ffi/build-xcframework.sh
 ```
 
 CI builds them the same way before it builds the app or runs the `PigeonFFI`
@@ -57,7 +57,7 @@ Apple silicon. So the script builds arm64 slices only, with no x86_64.
 
 ```sh
 cargo test                                    # the FFI seam, from Rust
-swift test --package-path ../Pigeon/PigeonFFI # the same seam, through the generated Swift
+swift test --package-path ../../apps/ios/PigeonFFI # the same seam, through the generated Swift
 ```
 
 ## The messaging SDK
@@ -66,11 +66,11 @@ The `sdk` feature adds `src/sdk/`, the bindings for
 [`pigeon-client`](../pigeon-client): `MessagingClient`, its records, and
 `MessagingError`. Other apps use them to embed Pigeon without the Pigeon app.
 The app's XCFramework is built without this feature.
-`build-xcframework.sh --sdk` builds the SDK into `../Pigeon/PigeonClientSDK/`.
+`build-xcframework.sh --sdk` builds the SDK into `../../sdks/swift/`.
 That package's README links to the host contract.
 
 ```sh
 cargo test --features sdk                         # the SDK seam, with no relay
 bash build-xcframework.sh --sdk
-swift test --package-path ../Pigeon/PigeonClientSDK
+swift test --package-path ../../sdks/swift
 ```

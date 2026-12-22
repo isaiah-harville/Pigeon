@@ -1,6 +1,6 @@
 # Contributing to pigeon-relay
 
-Read the root contributor guide first. Then read `pigeon-relay/CONTRIBUTING.md`
+Read the root contributor guide first. Then read `crates/pigeon-relay/CONTRIBUTING.md`
 for what the relay expects of a change.
 
 The relay must stay a blind mailbox. It holds no plaintext, no message keys, and

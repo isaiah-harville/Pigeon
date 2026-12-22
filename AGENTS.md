@@ -27,36 +27,38 @@ permission from the Pigeon maintainers.
 
 ## Current Architecture
 
-The repo has the **app** (`Pigeon/`), a seven-crate Rust workspace
-(`pigeon-core/`, `pigeon-mesh/`, `pigeon-ffi/`, `pigeon-relay/`,
-`pigeon-client/`, `pigeon-cli/`, and the test-only `pigeon-e2e/`), and
-`Pigeon/PigeonFFI/`, the thin Swift package that vends the generated FFI
-bindings and XCFramework. The Xcode project uses file-system-synchronized
+The repo has the **app** (`apps/ios/`), a seven-crate Rust workspace under
+`crates/` (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-relay`,
+`pigeon-client`, `pigeon-cli`, and the test-only `pigeon-e2e`), the SDK
+packages (`sdks/swift/`, `sdks/python/`), and `apps/ios/PigeonFFI/`, the thin
+Swift package that vends the app's generated FFI bindings and XCFramework. A
+new crate goes in `crates/`, and a new SDK in `sdks/<language>/`
+([ADR 0021](docs/adr/0021-crates-apps-and-sdks-each-have-a-directory.md)). The Xcode project uses file-system-synchronized
 groups (auto-include).
 
 The messaging core is `pigeon-core`. Every chat, 1:1 or group, is an MLS group
 on suite `0x0051` run by OpenMLS; a 1:1 chat is a group of two (see
 [ADR 0004](docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md)). The iOS app reaches it through the `pigeon-ffi` UniFFI bridge,
 packaged in the `PigeonFFI` XCFramework. The shared protobuf wire schema lives
-under `pigeon-core/proto/pigeon/wire/v1/`, inside the crate so it ships in
-the crates.io package; `pigeon-ffi/build-xcframework.sh` generates the
+under `crates/pigeon-core/proto/pigeon/wire/v1/`, inside the crate so it ships in
+the crates.io package; `crates/pigeon-ffi/build-xcframework.sh` generates the
 Swift types from the same files. The golden relay frames (mailbox protocols 5
 and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay, `pigeon-client`,
 and `PigeonTests` all test against them, so change a frame in all three at
 once. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
-- `Pigeon/` contains the SwiftUI app and Xcode project (`Pigeon/Pigeon.xcodeproj`,
-  scheme `Pigeon`). Source lives under `Pigeon/Pigeon/`, split into `Core/`
+- `apps/ios/` contains the SwiftUI app and Xcode project (`apps/ios/Pigeon.xcodeproj`,
+  scheme `Pigeon`). Source lives under `apps/ios/Pigeon/`, split into `Core/`
   (model/logic) and `Features/` (SwiftUI views).
-- `pigeon-core/` is a Rust workspace crate (`MPL-2.0`) — the messaging
+- `crates/pigeon-core/` is a Rust workspace crate (`MPL-2.0`) — the messaging
   core. It runs 1:1 and group chats as OpenMLS groups and adds Pigeon's root
   binding to each leaf: the ML-DSA-65 root key, whose SHA-384 member id names
   the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
-- `pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
+- `crates/pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
   builds the Apple static libs, generates the Swift bindings + protobuf, and
-  assembles `Pigeon/PigeonFFI/PigeonFFIBindings.xcframework`. Its `sdk` feature
+  assembles `apps/ios/PigeonFFI/PigeonFFIBindings.xcframework`. Its `sdk` feature
   adds bindings for `pigeon-client` (`src/sdk/`), which only the SDK product
   (`build-xcframework.sh --sdk`) turns on, so the app links no tokio or relay
   code through it. Without `sdk` it links `pigeon-client` with its `runtime`
@@ -64,10 +66,10 @@ deleted; do not reintroduce it.
   Welcome fetch, and invite envelope, and decides which refused 1:1 frames to
   delete from the relay, with `pigeon_client::route`. The XCFrameworks and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
-- `Pigeon/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
+- `apps/ios/PigeonFFI/` is the Swift package the app links (module `PigeonFFI`): a
   `binaryTarget` for the XCFramework plus a thin Swift facade (`PigeonCoreClient`,
   contact-card codec) over the generated bindings.
-- `Pigeon/PigeonClientSDK/` (`MPL-2.0`) is the Swift package other apps embed
+- `sdks/swift/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
   `MessagingClient`. `BackgroundDelivery.swift` and
@@ -76,14 +78,14 @@ deleted; do not reintroduce it.
   with a Keychain copy of the root seed and never opens the vault, and the
   host applies the spool before `start`
   ([ADR 0017](docs/adr/0017-sdk-hosts-receive-while-suspended-through-a-spool.md)).
-  The embedding guide (`pigeon-client/docs/`, published as "Embed Pigeon")
+  The embedding guide (`crates/pigeon-client/docs/`, published as "Embed Pigeon")
   states the host contract and the background steps. Its code samples come
-  from `pigeon-client/examples/quickstart.rs` and the SDK's
+  from `crates/pigeon-client/examples/quickstart.rs` and the SDK's
   `QuickstartTests.swift`, `LiveRelayTests.swift`, and
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
-- `pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
+- `crates/pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
   every 1:1 relay item: the packet and the recipient-addressed session envelope.
   It carries opaque ciphertext and performs no cryptography, so every client
   shares one wire format by linking it. Its encodings never change, because
@@ -91,9 +93,9 @@ deleted; do not reintroduce it.
   as `pigeon-core`. Pigeon has no nearby delivery
   ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)); do not
   reintroduce it.
-- `pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
+- `crates/pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
   Docker image. See the Remote Delivery section below.
-- `pigeon-client/` (`MPL-2.0`) is the headless client library: direct
+- `crates/pigeon-client/` (`MPL-2.0`) is the headless client library: direct
   messages over relays, interoperable with the app. It links `pigeon-core` and
   `pigeon-mesh` directly (no FFI), offers only `X25519MLKEM768` in relay TLS,
   and seals its identity seed, core checkpoint, and contact directory with
@@ -109,19 +111,19 @@ deleted; do not reintroduce it.
   hand-written `pigeon/__init__.py` re-exports it and adds `updates` and
   `drain_events`. The Python quickstart in the embedding guide comes from its
   `tests/test_quickstart.py`.
-- `pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
+- `crates/pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, output, and its
   message history, sealed in the same vault under its own label.
-- `pigeon-e2e/` (`AGPL-3.0-only`, never published) is the end-to-end harness:
+- `crates/pigeon-e2e/` (`AGPL-3.0-only`, never published) is the end-to-end harness:
   `pigeon-client` peers against a real `pigeon-relay` behind
   `scripts/live-relay/tls_proxy.py` on uv's managed Python (OpenSSL 3.5 or newer, so
   `X25519MLKEM768`), with a CA made for each run. Its scenarios are
   `#[ignore]`d; `scripts/e2e.sh` runs them.
-- `Pigeon/PigeonNotificationService/` is the notification service extension that
-  spools relay ciphertext while the phone is locked; `Pigeon/Shared/` holds the
+- `apps/ios/PigeonNotificationService/` is the notification service extension that
+  spools relay ciphertext while the phone is locked; `apps/ios/Shared/` holds the
   code compiled into both it and the app (`MailboxSpool`, `SharedMailboxConfig`).
-- `Pigeon/PigeonShareExtension/` is the share extension: it saves one shared
-  web link or text to `SharedLinkInbox` (`Pigeon/Shared/`) for the app's
+- `apps/ios/PigeonShareExtension/` is the share extension: it saves one shared
+  web link or text to `SharedLinkInbox` (`apps/ios/Shared/`) for the app's
   "Send to" sheet, and touches no keys, core state, or network.
 
 
@@ -161,21 +163,21 @@ scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 `QRScanner`, `QRCode`), `Groups/` (create, settings, invite links, joining),
 `Components/`.
 
-`pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
+`crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
 (`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
 and safety number (`identity/contact.rs`); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
 with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
-schemas are split by domain under `pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
-under `pigeon-core/tests/`.
+schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
+under `crates/pigeon-core/tests/`.
 
-`Pigeon/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
+`apps/ios/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
 `PigeonMesh.swift` (the relay item framing over the generated bindings); `Generated/`
 (UniFFI + protobuf bindings — gitignored build output).
 
-`pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
+`crates/pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, contact changes that survive a crash between core and directory in
@@ -194,22 +196,22 @@ receipts, and candidates, and Welcome drop fetches), `invite/` (invite and
 reply inboxes over the mailbox protocol: reading and publishing), `tls.rs` (the
 post-quantum rustls provider). Behavioral tests live in each module.
 
-`pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
+`crates/pigeon-cli/src/`: `main.rs` (commands), `chat.rs` (interactive chat),
 `display.rs` (terminal output), `history.rs` (message history: records each
 event, seals, then acks), `history_changes.rs` (checked edits, deletes for
 everyone, and read receipts in history), `connect.rs` (starting the hub, flushing the outbox),
 `files.rs` (sending a file, saving an attachment under a safe new name).
 
-`pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
+`crates/pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
 (groups through the client's groups API, and a large group's owner and
 members), `wake.rs` (a loopback stand-in for APNs, and a drain as the
 notification service extension runs it). Scenarios live in
-`pigeon-e2e/tests/`.
+`crates/pigeon-e2e/tests/`.
 
-`pigeon-mesh/src/`: `packet.rs` (`MeshPacket`), `envelope.rs`
+`crates/pigeon-mesh/src/`: `packet.rs` (`MeshPacket`), `envelope.rs`
 (`SessionEnvelope`, `EnvelopeType`). Behavioral tests live in each module.
 
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
@@ -219,13 +221,13 @@ message changes and receipts, and sealed sender, with `properties.tsv` (expected
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
-Tests live in `pigeon-core/tests/`, `pigeon-mesh/src/` and `pigeon-client/src/`
-(per-module), `pigeon-ffi/src/` and `pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
-needs `--features sdk`), `Pigeon/PigeonFFI/Tests/` (Swift round-trip),
-`Pigeon/PigeonClientSDK/Tests/` (SDK from Swift; its live tests run under
+Tests live in `crates/pigeon-core/tests/`, `crates/pigeon-mesh/src/` and `crates/pigeon-client/src/`
+(per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
+needs `--features sdk`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
+`sdks/swift/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
 test runs under `scripts/e2e.sh --python`),
-and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
+and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.md`,
 `docs/HOW_IT_WORKS.md`, `docs/ROADMAP.md`.
 
 ## Security Invariants
@@ -294,19 +296,19 @@ and the app's `Pigeon/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL.m
 - Preserve Swift 6 concurrency assumptions. Add `Sendable` only when the type
   really is safe to move across isolation boundaries.
 - Keep wire encodings deterministic and documented.
-- `pigeon-core/src/storage/openmls_codec.rs` is deliberately hand-rolled: it
+- `crates/pigeon-core/src/storage/openmls_codec.rs` is deliberately hand-rolled: it
   stores OpenMLS's JSON values compactly, and no maintained crate does that
   with length independent of the secret bytes. See
   [ADR 0003](docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
 - The relay's WebSocket upgrade is deliberately hand-rolled
-  (`pigeon-relay/src/socket/handshake.rs`) and reads through `LimitedRead`
-  (`pigeon-relay/src/socket/inbound.rs`). axum's `WebSocketUpgrade` and
+  (`crates/pigeon-relay/src/socket/handshake.rs`) and reads through `LimitedRead`
+  (`crates/pigeon-relay/src/socket/inbound.rs`). axum's `WebSocketUpgrade` and
   tokio-tungstenite fix a socket's message limit at upgrade time, but a group
   socket must accept only small frames until it authenticates and then charge
   larger ones to the relay-wide inbound byte budget. The handshake checks
   mirror axum's, and tungstenite still derives the accept key and parses frames.
 - The app's link preview fetch and `<head>` meta-tag reader are deliberately
-  hand-rolled (`Pigeon/Pigeon/Core/Links/`). LinkPresentation's
+  hand-rolled (`apps/ios/Pigeon/Core/Links/`). LinkPresentation's
   `LPMetadataProvider` cannot turn off cookies or bound the bytes and
   redirects it follows, and the sender's fetch must be anonymous and bounded
   ([ADR 0013](docs/adr/0013-the-sender-builds-link-previews.md)). Only the
@@ -325,26 +327,26 @@ scripts/check.sh --all   # also both XCFrameworks, their Swift tests, iOS device
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
-`pigeon-ffi`, `pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
+`pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
 
 ```sh
-cargo test --manifest-path pigeon-core/Cargo.toml      # Rust messaging core
-cargo test --manifest-path pigeon-mesh/Cargo.toml      # relay item framing (Rust)
-cargo test --manifest-path pigeon-ffi/Cargo.toml       # FFI seam
-bash pigeon-ffi/build-xcframework.sh                   # regenerate bindings + XCFramework
-swift test --package-path Pigeon/PigeonFFI             # Swift round-trip across the FFI
-bash pigeon-ffi/build-xcframework.sh --sdk             # the messaging SDK's XCFramework
-swift test --package-path Pigeon/PigeonClientSDK       # the SDK from Swift (live tests skipped)
-scripts/e2e.sh --swift                                 # the SDK from Swift against a real relay
-uv run --directory sdks/python pytest                  # the SDK from Python (builds it; live test skipped)
-scripts/e2e.sh --python                                # the Python wheel against a real relay
-scripts/measure-sdk-size.sh                            # bytes each XCFramework adds to a linked iOS app
-xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
-cargo test --manifest-path pigeon-relay/Cargo.toml      # relay (Rust)
-cargo test --manifest-path pigeon-client/Cargo.toml     # headless client: vault, client, relay hub (Rust)
-cargo test --manifest-path pigeon-cli/Cargo.toml        # terminal client (Rust)
-scripts/verify-protocols.sh                            # ProVerif models in formal/
+cargo test --manifest-path crates/pigeon-core/Cargo.toml    # Rust messaging core
+cargo test --manifest-path crates/pigeon-mesh/Cargo.toml    # relay item framing (Rust)
+cargo test --manifest-path crates/pigeon-ffi/Cargo.toml     # FFI seam
+bash crates/pigeon-ffi/build-xcframework.sh                 # regenerate bindings + XCFramework
+swift test --package-path apps/ios/PigeonFFI                # Swift round-trip across the FFI
+bash crates/pigeon-ffi/build-xcframework.sh --sdk           # the messaging SDK's XCFramework
+swift test --package-path sdks/swift                        # the SDK from Swift (live tests skipped)
+scripts/e2e.sh --swift                                      # the SDK from Swift against a real relay
+uv run --directory sdks/python pytest                       # the SDK from Python (builds it; live test skipped)
+scripts/e2e.sh --python                                     # the Python wheel against a real relay
+scripts/measure-sdk-size.sh                                 # bytes each XCFramework adds to a linked iOS app
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
+cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
+cargo test --manifest-path crates/pigeon-client/Cargo.toml  # headless client: vault, client, relay hub (Rust)
+cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
+scripts/verify-protocols.sh                                 # ProVerif models in formal/
 ```
 
 `scripts/verify-protocols.sh` is separate from `scripts/check.sh` because it
@@ -395,7 +397,7 @@ how the app talks to relays.
 Useful discovery command:
 
 ```sh
-xcodebuild -list -project Pigeon/Pigeon.xcodeproj
+xcodebuild -list -project apps/ios/Pigeon.xcodeproj
 ```
 
 If a command fails because a sandbox blocks SwiftPM or Clang cache writes under
@@ -421,7 +423,7 @@ disable either in settings, and with every relay off they receive nothing. A
 relay is a blind ciphertext mailbox: clients address delivery to a recipient's
 advertised relay(s); the relay never sees plaintext and is never
 trusted for confidentiality, authentication, or integrity. The relay server
-lives in this repo (`pigeon-relay/`), ships as a Docker image, and is federated from the
+lives in this repo (`crates/pigeon-relay/`), ships as a Docker image, and is federated from the
 start (many independent relays, chosen per user — no server-to-server protocol).
 See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) §6.1.
 

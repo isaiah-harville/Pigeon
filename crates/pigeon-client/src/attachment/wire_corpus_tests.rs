@@ -16,7 +16,7 @@ const LOCATOR: [u8; 32] = [0x3c; 32];
 const BLOB_SIZE: usize = pigeon_core::MAX_BLOB_BYTES;
 
 fn corpus_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../proto/relay/blob-v1")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../proto/relay/blob-v1")
 }
 
 fn corpus(name: &str) -> String {

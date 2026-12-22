@@ -1,6 +1,6 @@
 # Contributing to pigeon-relay
 
-Read the root [CONTRIBUTING.md](../CONTRIBUTING.md) first.
+Read the root [CONTRIBUTING.md](../../CONTRIBUTING.md) first.
 
 The relay is untrusted infrastructure by design. It must remain a blind mailbox:
 no plaintext, no keys, no accounts, and no content-derived logs.
@@ -8,9 +8,9 @@ no plaintext, no keys, no accounts, and no content-derived logs.
 ## Checks
 
 ```sh
-cargo fmt --check --manifest-path pigeon-relay/Cargo.toml
-cargo clippy --manifest-path pigeon-relay/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path pigeon-relay/Cargo.toml
+cargo fmt --check --manifest-path crates/pigeon-relay/Cargo.toml
+cargo clippy --manifest-path crates/pigeon-relay/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/pigeon-relay/Cargo.toml
 ```
 
 ## Relay expectations

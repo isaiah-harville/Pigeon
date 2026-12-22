@@ -26,18 +26,18 @@ crate_version() {
   printf '%s' "$version"
 }
 
-ios_version="$(read_version_file Pigeon/VERSION)"
+ios_version="$(read_version_file apps/ios/VERSION)"
 website_version="$(read_version_file site/VERSION)"
-core_version="$(crate_version pigeon-core/Cargo.toml)"
-mesh_version="$(crate_version pigeon-mesh/Cargo.toml)"
-relay_version="$(crate_version pigeon-relay/Cargo.toml)"
+core_version="$(crate_version crates/pigeon-core/Cargo.toml)"
+mesh_version="$(crate_version crates/pigeon-mesh/Cargo.toml)"
+relay_version="$(crate_version crates/pigeon-relay/Cargo.toml)"
 
-ios_project_version_count="$(grep -c "MARKETING_VERSION = ${ios_version};" Pigeon/Pigeon.xcodeproj/project.pbxproj || true)"
+ios_project_version_count="$(grep -c "MARKETING_VERSION = ${ios_version};" apps/ios/Pigeon.xcodeproj/project.pbxproj || true)"
 # Debug and Release for the app and for its notification service and share
 # extensions; App Store Connect rejects an extension whose version differs from
 # the app's.
 [[ "$ios_project_version_count" == "6" ]] ||
-  die "Pigeon/VERSION ($ios_version) must match the app and extension MARKETING_VERSION values"
+  die "apps/ios/VERSION ($ios_version) must match the app and extension MARKETING_VERSION values"
 
 [[ $# -eq 0 ]] || die "version validation does not accept release tags"
 printf 'iOS %s; website %s; core %s; mesh %s; relay %s\n' \

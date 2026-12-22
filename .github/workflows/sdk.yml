@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       attach:
-        description: "Attach the XCFramework zip and checksum to the existing release sdk-v<Pigeon/PigeonClientSDK/VERSION>"
+        description: "Attach the XCFramework zip and checksum to the existing release sdk-v<sdks/swift/VERSION>"
         type: boolean
         default: false
 
@@ -41,7 +41,7 @@ jobs:
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
 
       - name: Build the SDK with the size-tuned sdk profile
-        run: bash pigeon-ffi/build-xcframework.sh --sdk
+        run: bash crates/pigeon-ffi/build-xcframework.sh --sdk
 
       - name: Run the SDK suite against a live relay
         run: scripts/e2e.sh --swift
@@ -75,7 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="sdk-v$(tr -d '[:space:]' < Pigeon/PigeonClientSDK/VERSION)"
+          tag="sdk-v$(tr -d '[:space:]' < sdks/swift/VERSION)"
           gh release view "$tag" >/dev/null || {
             echo "error: no GitHub release $tag. Create it, then run this workflow again." >&2
             exit 1

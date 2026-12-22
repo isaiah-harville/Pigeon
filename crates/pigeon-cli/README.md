@@ -9,7 +9,7 @@ same relay mailbox protocol.
 It handles direct messages only. MLS group chats stay on the phone.
 
 The full setup and usage guide is
-[docs/terminal-client.md](../docs/terminal-client.md). The documentation site
+[docs/terminal-client.md](../../docs/terminal-client.md). The documentation site
 has it under **Terminal client**.
 
 ## Build

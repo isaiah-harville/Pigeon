@@ -10,11 +10,11 @@ on:
     branches: [main]
     paths:
       - "sdks/python/**"
-      - "pigeon-ffi/**"
-      - "pigeon-client/**"
-      - "pigeon-core/**"
-      - "pigeon-mesh/**"
-      - "pigeon-e2e/**"
+      - "crates/pigeon-ffi/**"
+      - "crates/pigeon-client/**"
+      - "crates/pigeon-core/**"
+      - "crates/pigeon-mesh/**"
+      - "crates/pigeon-e2e/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

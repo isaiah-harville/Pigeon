@@ -13,7 +13,7 @@ forward secrecy, and the safety-number check end to end. A compromised relay
 learns metadata, such as who connects and when, and can drop or delay
 ciphertext. It cannot read plaintext or forge a session.
 
-[`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md) §6.1 has the full threat model
+[`SECURITY_MODEL.md`](../../docs/SECURITY_MODEL.md) §6.1 has the full threat model
 and explains why remote delivery cannot be serverless.
 
 ## Run it
@@ -38,7 +38,7 @@ image, a manifest, shell history, or logs.
 ### Configuration
 
 The relay reads its configuration from environment variables. The
-[configuration table](../docs/host-a-relay.md#configuration) in the hosting
+[configuration table](../../docs/host-a-relay.md#configuration) in the hosting
 guide lists every variable with its default and limits.
 
 The relay writes each pairwise envelope to SQLite (`mailboxes.sqlite3`) before
@@ -113,15 +113,15 @@ registered. Whoever gets the relay's disk can link a push token to a mailbox,
 but reads no message. A registration is deleted when the client unregisters it,
 when APNs reports the token dead, or after `PIGEON_APNS_TOKEN_TTL_DAYS` (90)
 without renewal. A relay without a push gateway keeps none
-([ADR 0019](../docs/adr/0019-the-relay-keeps-push-registrations-on-disk.md)).
-[SECURITY_MODEL.md](../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
+([ADR 0019](../../docs/adr/0019-the-relay-keeps-push-registrations-on-disk.md)).
+[SECURITY_MODEL.md](../../docs/SECURITY_MODEL.md) §6.1 covers the metadata this
 exposes.
 
 ## Federation
 
 Relays never talk to each other. Each user advertises the relays they read
 from, and a sender deposits only on the recipient's relays. See
-[Federation](../docs/host-a-relay.md#federation) in the hosting guide.
+[Federation](../../docs/host-a-relay.md#federation) in the hosting guide.
 
 ## Protocol
 
@@ -178,7 +178,7 @@ relay.
 ```
 
 **Quiet and live publishes (protocol 6).** A `publish` may carry a `delivery`
-([ADR 0014](../docs/adr/0014-message-changes-and-presence-ride-in-mls.md)):
+([ADR 0014](../../docs/adr/0014-message-changes-and-presence-ride-in-mls.md)):
 
 ```json
 { "type": "publish", "recipient": "<hex>", "ciphertext": "<base64>", "request_id": "<id>", "delivery": "quiet" }
@@ -225,7 +225,7 @@ which the relay closes. The relay also closes a reader that sends nothing, not
 even a WebSocket ping, for `PIGEON_RELAY_MAILBOX_IDLE_SECS`. Every endpoint
 holds only a bounded number of unread reply bytes and reads no further request
 until the client catches up (see Sizing in
-[Operating notes](../docs/host-a-relay.md#operating-notes)).
+[Operating notes](../../docs/host-a-relay.md#operating-notes)).
 
 **Push wake-up.** The recipient sends these after `auth`, on the official relay
 only.
@@ -322,7 +322,7 @@ coordinator receipts, and dissolution.
 Once a group has about a dozen members, an MLS Welcome is too large for a
 mailbox entry. An admin deposits the Welcome once on the group relay under a
 random 32-byte locator, and each joiner fetches it by that locator
-([ADR 0005](../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
+([ADR 0005](../../docs/adr/0005-group-welcomes-are-dropped-once-on-the-group-relay.md)).
 
 ```json
 { "type": "deposit_welcome", "locator": "<64 hex>", "welcome": "<base64>", "readers": 3 }
@@ -350,7 +350,7 @@ messages.
 ### Attachment blobs
 
 `GET /blob/ws` carries encrypted attachment chunks (blob protocol 1,
-[design](../docs/design/attachments.md)). Text frames are JSON of at most
+[design](../../docs/design/attachments.md)). Text frames are JSON of at most
 16 KiB. A blob travels in the binary frame right after its `put_mailbox`,
 `put_group`, or `blob` frame, at most 1,048,592 bytes.
 
@@ -398,7 +398,7 @@ release.
 ## Roadmap
 
 The main open work is metadata minimization, tracked as audit items 14, 15,
-and 16 in [SECURITY_REVIEW.md](../docs/SECURITY_REVIEW.md). This relay is not
+and 16 in [SECURITY_REVIEW.md](../../docs/SECURITY_REVIEW.md). This relay is not
 audited.
 
 ## License

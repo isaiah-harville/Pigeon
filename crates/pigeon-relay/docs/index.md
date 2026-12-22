@@ -69,7 +69,7 @@ trust and metadata.
 ## Checks
 
 ```sh
-cargo fmt --check --manifest-path pigeon-relay/Cargo.toml
-cargo clippy --manifest-path pigeon-relay/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path pigeon-relay/Cargo.toml
+cargo fmt --check --manifest-path crates/pigeon-relay/Cargo.toml
+cargo clippy --manifest-path crates/pigeon-relay/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/pigeon-relay/Cargo.toml
 ```

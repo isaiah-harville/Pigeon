@@ -2,4 +2,4 @@
 
 Read the root contributor guide, `CONTRIBUTING.md`, first. `pigeon-mesh` has no
 contributor guide of its own. Its checks and layout are in
-`pigeon-mesh/README.md`.
+`crates/pigeon-mesh/README.md`.

@@ -5,7 +5,7 @@ import Foundation
 import PigeonClientSDK
 import XCTest
 
-// The embedding guide (pigeon-client/docs/swift.md) shows the marked
+// The embedding guide (crates/pigeon-client/docs/swift.md) shows the marked
 // sections of this file.
 
 // --8<-- [start:open]

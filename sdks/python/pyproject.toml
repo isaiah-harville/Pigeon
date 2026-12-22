@@ -30,7 +30,7 @@ dev = [
 ]
 
 [tool.maturin]
-manifest-path = "../../pigeon-ffi/Cargo.toml"
+manifest-path = "../../crates/pigeon-ffi/Cargo.toml"
 bindings = "uniffi"
 features = ["sdk"]
 profile = "sdk"
@@ -46,8 +46,8 @@ cache-keys = [
   { file = "pyproject.toml" },
   { file = "src/pigeon/__init__.py" },
   { file = "../../Cargo.lock" },
-  { file = "../../pigeon-*/src/**/*.rs" },
-  { file = "../../pigeon-core/proto/**/*.proto" },
+  { file = "../../crates/*/src/**/*.rs" },
+  { file = "../../crates/pigeon-core/proto/**/*.proto" },
 ]
 
 [tool.ruff]

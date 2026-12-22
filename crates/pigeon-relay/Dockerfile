@@ -17,13 +17,13 @@ COPY Cargo.toml Cargo.lock ./
 
 # Every workspace member's manifest must be present for `--locked` to resolve
 # the workspace, even though only the relay is built.
-RUN --mount=type=bind,source=pigeon-cli,target=/src/pigeon-cli,readonly \
-    --mount=type=bind,source=pigeon-client,target=/src/pigeon-client,readonly \
-    --mount=type=bind,source=pigeon-core,target=/src/pigeon-core,readonly \
-    --mount=type=bind,source=pigeon-e2e,target=/src/pigeon-e2e,readonly \
-    --mount=type=bind,source=pigeon-ffi,target=/src/pigeon-ffi,readonly \
-    --mount=type=bind,source=pigeon-mesh,target=/src/pigeon-mesh,readonly \
-    --mount=type=bind,source=pigeon-relay,target=/src/pigeon-relay,readonly \
+RUN --mount=type=bind,source=crates/pigeon-cli,target=/src/crates/pigeon-cli,readonly \
+    --mount=type=bind,source=crates/pigeon-client,target=/src/crates/pigeon-client,readonly \
+    --mount=type=bind,source=crates/pigeon-core,target=/src/crates/pigeon-core,readonly \
+    --mount=type=bind,source=crates/pigeon-e2e,target=/src/crates/pigeon-e2e,readonly \
+    --mount=type=bind,source=crates/pigeon-ffi,target=/src/crates/pigeon-ffi,readonly \
+    --mount=type=bind,source=crates/pigeon-mesh,target=/src/crates/pigeon-mesh,readonly \
+    --mount=type=bind,source=crates/pigeon-relay,target=/src/crates/pigeon-relay,readonly \
     cargo build --locked --release -p pigeon-relay
 RUN mkdir -p /relay-state
 

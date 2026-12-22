@@ -12,17 +12,17 @@ link previews, blocking, and relays.
 
 ## Clients
 
-- **iPhone app** (`Pigeon/`): 1:1 and group chats over relays, and delivery
+- **iPhone app** (`apps/ios/`): 1:1 and group chats over relays, and delivery
   while the phone is locked.
   It sends photos, videos, and files, edits and deletes for everyone, read
   receipts, typing indicators, reactions, and link previews built by the
   sender. Chats can be muted, pinned, archived, and searched on the phone, and
   blocking someone also covers the groups you share.
-- **Terminal client** (`pigeon-cli/`): direct messages and files over relays
+- **Terminal client** (`crates/pigeon-cli/`): direct messages and files over relays
   from macOS, Linux, or Windows, interoperable with the app, with edits,
   deletes for everyone, and read receipts. See the
   [terminal client guide](docs/terminal-client.md).
-- **Embedding SDK** (`pigeon-client/`, `Pigeon/PigeonClientSDK/`,
+- **Embedding SDK** (`crates/pigeon-client/`, `sdks/swift/`,
   `sdks/python/`): 1:1 chats, groups, invite links, attachments, edits,
   deletes, read receipts, and typing over relays, for a Rust, Swift, or Python
   app. The Swift and Python SDKs do not send attachments yet. None of them is
@@ -48,16 +48,19 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
 
 ## Repository layout
 
-- `Pigeon/`: the SwiftUI app, its notification service extension, the
-  `PigeonFFI` Swift package, and the `PigeonClientSDK` Swift package.
-- `pigeon-core/`, `pigeon-mesh/`: the Rust messaging core, and the framing
-  around every relay item.
-- `pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
-- `pigeon-relay/`, `pigeon-cli/`: the relay server and the terminal client.
-- `pigeon-client/`: the headless client library the terminal client and the
-  Swift SDK are built on.
-- `pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
-- `pigeon-core/proto/`: the protobuf wire schema.
+- `apps/ios/`: the Xcode project with the SwiftUI app, its extensions, and its
+  tests, and the `PigeonFFI` Swift package it links.
+- `sdks/swift/`, `sdks/python/`: the `PigeonClientSDK` Swift package and the
+  `pigeonwire` Python package.
+- `crates/pigeon-core/`, `crates/pigeon-mesh/`: the Rust messaging core, and
+  the framing around every relay item.
+- `crates/pigeon-ffi/`: the UniFFI bridge that builds the app's XCFramework.
+- `crates/pigeon-relay/`, `crates/pigeon-cli/`: the relay server and the
+  terminal client.
+- `crates/pigeon-client/`: the headless client library the terminal client and
+  the SDKs are built on.
+- `crates/pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
+- `crates/pigeon-core/proto/`: the protobuf wire schema.
 - `proto/relay/`: the golden relay frames the relay, the client, and the app test against.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
@@ -69,16 +72,16 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
 ```sh
 scripts/check.sh         # fmt, clippy, Rust tests, file length, crypto bans
 scripts/check.sh --all   # plus both XCFrameworks, Swift FFI and SDK tests, iOS build (macOS)
-cargo test --manifest-path pigeon-core/Cargo.toml
-cargo test --manifest-path pigeon-mesh/Cargo.toml
-cargo test --manifest-path pigeon-ffi/Cargo.toml
-bash pigeon-ffi/build-xcframework.sh   # regenerate bindings + XCFramework
-swift test --package-path Pigeon/PigeonFFI
-xcodebuild -list -project Pigeon/Pigeon.xcodeproj
-xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
-cargo test --manifest-path pigeon-relay/Cargo.toml
-cargo test --manifest-path pigeon-client/Cargo.toml
-cargo test --manifest-path pigeon-cli/Cargo.toml
+cargo test --manifest-path crates/pigeon-core/Cargo.toml
+cargo test --manifest-path crates/pigeon-mesh/Cargo.toml
+cargo test --manifest-path crates/pigeon-ffi/Cargo.toml
+bash crates/pigeon-ffi/build-xcframework.sh   # regenerate bindings + XCFramework
+swift test --package-path apps/ios/PigeonFFI
+xcodebuild -list -project apps/ios/Pigeon.xcodeproj
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
+cargo test --manifest-path crates/pigeon-relay/Cargo.toml
+cargo test --manifest-path crates/pigeon-client/Cargo.toml
+cargo test --manifest-path crates/pigeon-cli/Cargo.toml
 cargo install --locked --path pigeon-cli   # install the terminal client
 scripts/e2e.sh                # end-to-end suite against a real relay (needs uv)
 uv run --group docs zensical build --strict
@@ -111,7 +114,7 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md).
 ## License
 
 The SDK path (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-client`,
-`Pigeon/PigeonClientSDK`, `sdks/python`, the protobuf schema in
-`pigeon-core/proto/`, and the `formal/` models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
+`sdks/swift`, `sdks/python`, the protobuf schema in
+`crates/pigeon-core/proto/`, and the `formal/` models) is MPL-2.0. The relay, the terminal client, and the `pigeon-e2e`
 harness are AGPL-3.0-only. The iOS app is source-available. See
 [LICENSING.md](LICENSING.md) for the repository license map.

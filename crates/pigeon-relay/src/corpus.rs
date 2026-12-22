@@ -25,7 +25,7 @@ pub const TIMESTAMP: u64 = 1_700_000_000;
 /// Every frame of one protocol, keyed by file stem (`client-hello`).
 pub fn frames(protocol: &str) -> BTreeMap<String, Value> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../proto/relay")
+        .join("../../proto/relay")
         .join(protocol);
     std::fs::read_dir(&dir)
         .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))

@@ -49,8 +49,9 @@ impl Paths {
     /// `target/debug/pigeon-relay` in this workspace.
     pub fn from_env() -> Self {
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("pigeon-e2e lives inside the repository")
+            .ancestors()
+            .nth(2)
+            .expect("pigeon-e2e lives in crates/ inside the repository")
             .to_path_buf();
         let relay_bin = std::env::var_os("PIGEON_E2E_RELAY_BIN")
             .map(PathBuf::from)

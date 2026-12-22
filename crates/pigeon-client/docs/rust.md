@@ -3,7 +3,7 @@
 In this guide, you run two Pigeon users, Ada and Bob, in one program. They swap
 contact cards, Ada sends Bob a message through a relay, and Ada sees Bob's
 delivery receipt. The code is
-[`pigeon-client/examples/quickstart.rs`](https://github.com/isaiah-harville/Pigeon/blob/main/pigeon-client/examples/quickstart.rs).
+[`crates/pigeon-client/examples/quickstart.rs`](https://github.com/isaiah-harville/Pigeon/blob/main/crates/pigeon-client/examples/quickstart.rs).
 The repository's check command compiles it, and the steps below were run
 against a real relay.
 
@@ -54,9 +54,9 @@ Each user has a vault directory and a passphrase. The first run creates an
 identity in an empty directory. Later runs open it.
 
 ```rust
---8<-- "pigeon-client/examples/quickstart.rs:imports"
+--8<-- "crates/pigeon-client/examples/quickstart.rs:imports"
 
---8<-- "pigeon-client/examples/quickstart.rs:open"
+--8<-- "crates/pigeon-client/examples/quickstart.rs:open"
 ```
 
 `KdfCost::default()` stretches the passphrase with Argon2id (64 MiB, 3
@@ -74,7 +74,7 @@ app through a mutex. The hub reports to every listener of the `Updates` you
 give it.
 
 ```rust
---8<-- "pigeon-client/examples/quickstart.rs:online"
+--8<-- "crates/pigeon-client/examples/quickstart.rs:online"
 ```
 
 `tls::client_config` builds the TLS settings that every relay connection uses.
@@ -88,7 +88,7 @@ it in your own store, then call `ack` with its id. Wait on the hub's updates
 when there is no event.
 
 ```rust
---8<-- "pigeon-client/examples/quickstart.rs:events"
+--8<-- "crates/pigeon-client/examples/quickstart.rs:events"
 ```
 
 A real app writes `record` to its database. Never acknowledge an event before
@@ -98,7 +98,7 @@ type.
 ## Swap cards and send
 
 ```rust
---8<-- "pigeon-client/examples/quickstart.rs:main"
+--8<-- "crates/pigeon-client/examples/quickstart.rs:main"
 ```
 
 `add_contact` with `mutual` set to `true` means that both users swapped cards

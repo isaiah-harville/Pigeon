@@ -42,9 +42,9 @@ Swift reaches the crate through [`pigeon-ffi`](../pigeon-ffi).
 ## Checks
 
 ```sh
-cargo fmt --check --manifest-path pigeon-mesh/Cargo.toml
-cargo clippy --manifest-path pigeon-mesh/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path pigeon-mesh/Cargo.toml
+cargo fmt --check --manifest-path crates/pigeon-mesh/Cargo.toml
+cargo clippy --manifest-path crates/pigeon-mesh/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/pigeon-mesh/Cargo.toml
 ```
 
 The tests pin the exact bytes of both formats.

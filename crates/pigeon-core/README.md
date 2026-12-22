@@ -7,8 +7,8 @@ post-quantum ciphersuite `0x0051`
 (`MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`), which uses ML-KEM-768 for key
 establishment, ML-DSA-65 for signatures, and AES-256-GCM for messages. A 1:1
 chat is a group of exactly two. See
-[ADR 0002](../docs/adr/0002-post-quantum-only-asymmetric-cryptography.md) and
-[ADR 0004](../docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
+[ADR 0002](../../docs/adr/0002-post-quantum-only-asymmetric-cryptography.md) and
+[ADR 0004](../../docs/adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
 
 The key schedule, the secret tree, and every primitive come from OpenMLS and
 the RustCrypto crates. This crate implements no cryptographic primitive.
@@ -32,7 +32,7 @@ safety number.
 
 Groups also keep an authenticated policy in the MLS group context. The policy
 names the owner, the admins, the relay capabilities, and the recovery keys. See
-[ADR 0003](../docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
+[ADR 0003](../../docs/adr/0003-mls-members-named-by-digest-with-keys-in-the-leaf.md).
 
 ## How a 1:1 chat opens
 
@@ -66,9 +66,9 @@ no bindings. Swift reaches it through [`pigeon-ffi`](../pigeon-ffi).
 ## Checks
 
 ```sh
-cargo fmt --check --manifest-path pigeon-core/Cargo.toml
-cargo clippy --manifest-path pigeon-core/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path pigeon-core/Cargo.toml
+cargo fmt --check --manifest-path crates/pigeon-core/Cargo.toml
+cargo clippy --manifest-path crates/pigeon-core/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/pigeon-core/Cargo.toml
 ```
 
 The behavioral tests live in `tests/`:
@@ -80,7 +80,7 @@ The behavioral tests live in `tests/`:
 ## Status
 
 Pre-release and not independently audited. See
-[`SECURITY_MODEL.md`](../docs/SECURITY_MODEL.md) for the threat model and what
+[`SECURITY_MODEL.md`](../../docs/SECURITY_MODEL.md) for the threat model and what
 blocks an audit.
 
 ## License

@@ -466,5 +466,5 @@ to offer its source to the users who interact with it over the network.
 
 [Security Model](SECURITY_MODEL.md) §6.1 covers the metadata that remote
 delivery exposes. The
-[pigeon-relay README](https://github.com/isaiah-harville/Pigeon/tree/main/pigeon-relay)
+[pigeon-relay README](https://github.com/isaiah-harville/Pigeon/tree/main/crates/pigeon-relay)
 documents the wire protocol.

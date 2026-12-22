@@ -1,17 +1,17 @@
 included:
-  - Pigeon/Pigeon
-  - Pigeon/PigeonFFI/Sources
-  - Pigeon/PigeonClientSDK/Sources
+  - apps/ios/Pigeon
+  - apps/ios/PigeonFFI/Sources
+  - sdks/swift/Sources
 
 excluded:
-  - Pigeon/Pigeon.xcodeproj
+  - apps/ios/Pigeon.xcodeproj
   # Build output: the UniFFI/protobuf bindings are generated, not written.
-  - Pigeon/PigeonFFI/Sources/PigeonFFI/Generated
-  - Pigeon/PigeonFFI/.build
-  - Pigeon/PigeonFFI/.swiftpm
-  - Pigeon/PigeonClientSDK/Sources/PigeonClientSDK/Generated
-  - Pigeon/PigeonClientSDK/.build
-  - Pigeon/PigeonClientSDK/.swiftpm
+  - apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
+  - apps/ios/PigeonFFI/.build
+  - apps/ios/PigeonFFI/.swiftpm
+  - sdks/swift/Sources/PigeonClientSDK/Generated
+  - sdks/swift/.build
+  - sdks/swift/.swiftpm
   - DerivedData
   - .build
 

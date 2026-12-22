@@ -8,7 +8,7 @@
 //! with them every leaf they signed.
 //!
 //! Wire types use the `pigeon.wire.v1` protobuf schemas in
-//! `pigeon-core/proto/pigeon/wire/v1/`.
+//! `crates/pigeon-core/proto/pigeon/wire/v1/`.
 
 #![forbid(unsafe_code)]
 

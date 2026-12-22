@@ -1,12 +1,12 @@
 # Pigeon app
 
-These pages follow the app's README, `Pigeon/README.md`. The site publishes
+These pages follow the app's README, `apps/ios/README.md`. The site publishes
 only selected Markdown. It does not publish the Xcode project, build products,
 user state, or app assets.
 
 ## Key areas
 
-The app's source is under `Pigeon/Pigeon/`.
+The app's source is under `apps/ios/Pigeon/`.
 
 | Path | Contents |
 | --- | --- |

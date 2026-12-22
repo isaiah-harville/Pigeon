@@ -30,12 +30,12 @@ PR that changes the frame in all three implementations.
 
 | Test | Checks |
 | --- | --- |
-| `pigeon-relay/src/{mailbox,group}/tests/corpus.rs` | every client file parses to the expected message; every server message serializes to its file; the tests name every file |
-| `pigeon-client/src/relay/wire_corpus_tests.rs`, `wire_corpus_live_tests.rs` | the frames the Rust client sends serialize to their files; every server file parses. The client says `hello` in protocol 6 and 10, so it sends neither older `hello` |
-| `pigeon-relay/src/blob/corpus_tests.rs` | every blob client file parses to the expected header; every blob server message serializes to its file |
-| `pigeon-client/src/attachment/wire_corpus_tests.rs` | every blob client file is what the Rust client sends; every blob server file parses |
-| `Pigeon/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
-| `Pigeon/PigeonTests/BlobFrameCorpusTests.swift` | the app's blob encoders produce each blob client file; its parser reads each blob server file; the test names every file |
+| `crates/pigeon-relay/src/{mailbox,group}/tests/corpus.rs` | every client file parses to the expected message; every server message serializes to its file; the tests name every file |
+| `crates/pigeon-client/src/relay/wire_corpus_tests.rs`, `wire_corpus_live_tests.rs` | the frames the Rust client sends serialize to their files; every server file parses. The client says `hello` in protocol 6 and 10, so it sends neither older `hello` |
+| `crates/pigeon-relay/src/blob/corpus_tests.rs` | every blob client file parses to the expected header; every blob server message serializes to its file |
+| `crates/pigeon-client/src/attachment/wire_corpus_tests.rs` | every blob client file is what the Rust client sends; every blob server file parses |
+| `apps/ios/PigeonTests/{Mailbox,Group}FrameCorpusTests.swift` | the app's encoders produce each client file; its decoders read each server file |
+| `apps/ios/PigeonTests/BlobFrameCorpusTests.swift` | the app's blob encoders produce each blob client file; its parser reads each blob server file; the test names every file |
 
 Files compare as JSON values, so key order and whitespace do not matter.
 The Rust client does not use push registration, and the

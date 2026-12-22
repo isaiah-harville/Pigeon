@@ -1,6 +1,6 @@
 # Contributing to the app
 
-Read the root [CONTRIBUTING.md](../CONTRIBUTING.md) first.
+Read the root [CONTRIBUTING.md](../../CONTRIBUTING.md) first.
 
 Keep UI, session orchestration, transport, storage, and reusable package code
 separate.
@@ -10,7 +10,7 @@ separate.
 Run these from the repository root:
 
 ```sh
-xcodebuild build -project Pigeon/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
 swiftlint lint --strict
 git ls-files -z '*.swift' | xargs -0 swift-format lint --parallel --strict
 ```

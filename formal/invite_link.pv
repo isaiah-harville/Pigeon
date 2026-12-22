@@ -12,7 +12,7 @@
    info string and the ticket digest, or the ticket digest and the request
    id, as associated data.
 
-   Code: pigeon-core/src/identity/group/invite/ (ticket.rs
+   Code: crates/pigeon-core/src/identity/group/invite/ (ticket.rs
    `GroupInviteTicket::digest`, intent.rs `GroupInviteIntent::create` and
    `verify`, inbox.rs `seal_request`, `open_request`, `seal_material`,
    `open_material`, `sign_mailbox_challenge`), identity/group/reply.rs
@@ -21,7 +21,7 @@
    identity/group/welcome.rs (`seal_welcome`, `open_welcome`),
    identity/group/material.rs (`GroupJoinMaterial::issue_for`,
    `verify_for_requester`), identity/mls.rs (`ReservedKeyPackage::issue`,
-   `leaf_binding_for`), and pigeon-core/src/client/transaction/group_invite/
+   `leaf_binding_for`), and crates/pigeon-core/src/client/transaction/group_invite/
    (inbox.rs `stage_start_group_invite_join`,
    `stage_apply_group_invite_inbox_envelope`, `decide_invite_request`;
    replies.rs `stage_apply_group_invite_reply`, `invite_welcome_item`).

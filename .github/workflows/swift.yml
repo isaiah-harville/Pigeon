@@ -69,8 +69,8 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
-            Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
-            Pigeon/PigeonFFI/Sources/PigeonFFI/Generated
+            apps/ios/PigeonFFI/PigeonFFIBindings.xcframework
+            apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
           key: pigeon-ffi-xcframework-v1-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
 
       - name: Install the pinned toolchain
@@ -85,7 +85,7 @@ jobs:
 
       - name: Build PigeonFFI XCFramework
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
-        run: bash pigeon-ffi/build-xcframework.sh
+        run: bash crates/pigeon-ffi/build-xcframework.sh
 
       - name: Upload PigeonFFI build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -94,8 +94,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           path: |
-            Pigeon/PigeonFFI/PigeonFFIBindings.xcframework
-            Pigeon/PigeonFFI/Sources/PigeonFFI/Generated
+            apps/ios/PigeonFFI/PigeonFFIBindings.xcframework
+            apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
 
   core-tests:
     name: PigeonFFI XCFramework Tests
@@ -108,10 +108,10 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pigeon-ffi-xcframework
-          path: Pigeon/PigeonFFI
+          path: apps/ios/PigeonFFI
 
       - name: Test PigeonFFI
-        run: swift test --package-path Pigeon/PigeonFFI
+        run: swift test --package-path apps/ios/PigeonFFI
 
   app:
     name: iOS App Build & Tests
@@ -126,7 +126,7 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: pigeon-ffi-xcframework
-          path: Pigeon/PigeonFFI
+          path: apps/ios/PigeonFFI
 
       # Confirm the app compiles for a real device (no signing), then run the
       # PigeonTests suite on the simulator. xcodebuild test reuses the build, so
@@ -134,7 +134,7 @@ jobs:
       - name: Build Pigeon (device)
         run: |
           xcodebuild build \
-            -project Pigeon/Pigeon.xcodeproj \
+            -project apps/ios/Pigeon.xcodeproj \
             -scheme Pigeon \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO
@@ -142,6 +142,6 @@ jobs:
       - name: Test Pigeon (PigeonTests)
         run: |
           xcodebuild test \
-            -project Pigeon/Pigeon.xcodeproj \
+            -project apps/ios/Pigeon.xcodeproj \
             -scheme Pigeon \
             -destination 'platform=iOS Simulator,name=iPhone 17'

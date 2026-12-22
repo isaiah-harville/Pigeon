@@ -16,14 +16,14 @@ component's manifest, and you change it in an ordinary reviewed pull request.
 
 | Component | Version source |
 | --- | --- |
-| iOS app | `Pigeon/VERSION` and app `MARKETING_VERSION` |
+| iOS app | `apps/ios/VERSION` and app `MARKETING_VERSION` |
 | Website | `site/VERSION` |
-| Relay | `pigeon-relay/Cargo.toml` |
-| Messaging core | `pigeon-core/Cargo.toml` |
-| Relay item framing | `pigeon-mesh/Cargo.toml` |
-| Terminal client | `pigeon-cli/Cargo.toml` |
-| Client library | `pigeon-client/Cargo.toml` |
-| Swift messaging SDK | `Pigeon/PigeonClientSDK/VERSION` |
+| Relay | `crates/pigeon-relay/Cargo.toml` |
+| Messaging core | `crates/pigeon-core/Cargo.toml` |
+| Relay item framing | `crates/pigeon-mesh/Cargo.toml` |
+| Terminal client | `crates/pigeon-cli/Cargo.toml` |
+| Client library | `crates/pigeon-client/Cargo.toml` |
+| Swift messaging SDK | `sdks/swift/VERSION` |
 | Python messaging SDK | `sdks/python/pyproject.toml` |
 
 All versions use semantic versioning. The release-version workflow
@@ -31,10 +31,10 @@ All versions use semantic versioning. The release-version workflow
 the code, packaging, or deployment files of one of these components without
 bumping its version:
 
-- the iOS app, including its extensions, `Pigeon/Shared`, `Pigeon/PigeonFFI`,
-  and the parts of `pigeon-ffi` it links (all but `pigeon-ffi/src/sdk`)
+- the iOS app, including its extensions, `apps/ios/Shared`, `apps/ios/PigeonFFI`,
+  and the parts of `pigeon-ffi` it links (all but `crates/pigeon-ffi/src/sdk`)
 - the website
-- `pigeon-core`, including its wire schemas in `pigeon-core/proto/`
+- `pigeon-core`, including its wire schemas in `crates/pigeon-core/proto/`
 - `pigeon-mesh`
 - `pigeon-relay`
 - `pigeon-client`
@@ -70,7 +70,7 @@ dependency order, without publishing:
 cargo package -p pigeon-mesh -p pigeon-core -p pigeon-client --locked
 ```
 
-`pigeon-core` keeps its protobuf wire schemas in `pigeon-core/proto/`, inside
+`pigeon-core` keeps its protobuf wire schemas in `crates/pigeon-core/proto/`, inside
 the crate, so its package carries them. None of the three is published yet.
 Publication stays manual until maintainers configure a crates.io trusted
 publisher and approve the first release. Until then, embedders depend on
@@ -87,8 +87,8 @@ tag or check that version. You install `pigeon-cli` from source with
 
 The embedding SDK is three products under one policy: the `pigeon-client`
 crate, the `PigeonClientSDK` Swift package, and the `pigeonwire` Python
-package. Each has its own version, in `pigeon-client/Cargo.toml`,
-`Pigeon/PigeonClientSDK/VERSION`, and `sdks/python/pyproject.toml`. The embedding
+package. Each has its own version, in `crates/pigeon-client/Cargo.toml`,
+`sdks/swift/VERSION`, and `sdks/python/pyproject.toml`. The embedding
 guide is [Embed Pigeon in your app](pigeon-client/index.md).
 
 Both stay below 1.0 while the API settles:
@@ -118,7 +118,7 @@ and live delivery only where the relay chose 6 or 10. Its relay TLS offers only
 
 The `SDK package` workflow (`.github/workflows/sdk.yml`) runs only when a
 maintainer starts it. It runs the end-to-end suite, builds the SDK with
-`pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
+`crates/pigeon-ffi/build-xcframework.sh --sdk`, and runs the Swift SDK suite against a
 live relay. `--sdk` builds with the workspace's `sdk` Cargo profile, which
 optimizes for size, so the zip holds the size-tuned libraries.
 `scripts/measure-sdk-size.sh` measures how much the SDK adds to an app. Then
@@ -140,7 +140,7 @@ a release, and it never replaces an asset that is already there.
 To package locally on a Mac, run:
 
 ```sh
-bash pigeon-ffi/build-xcframework.sh --sdk
+bash crates/pigeon-ffi/build-xcframework.sh --sdk
 scripts/package-sdk.sh
 ```
 
