@@ -133,7 +133,8 @@ enum StartupBootstrap {
   static func makeServices(identity: IdentityManager) -> AppServices {
     let session = SessionManager(identity: identity)
     let notifier = MessageNotifier()
-    // This cannot depend on view lifecycle: BLE or relay may relaunch the app.
+    // This cannot depend on view lifecycle: iOS may relaunch the app in the
+    // background.
     notifier.start()
     session.onIncomingNotification = { notifier.notifyIncomingMessage() }
     notifier.handlesIncomingItself = { [weak session] in
@@ -142,10 +143,11 @@ enum StartupBootstrap {
     notifier.onRelayPush = { [weak session] in session?.relayPushArrived() }
     #if os(iOS)
       RemoteNotificationManager.shared.onToken = { [weak session] token in
-        session?.relay?.setPushToken(token)
+        session?.setPushToken(token)
       }
       startPushWakeups()
     #endif
+    session.drainWhileLocked()
     return AppServices(identity: identity, session: session, notifier: notifier)
   }
 
@@ -167,6 +169,7 @@ enum StartupBootstrap {
     guard SessionPersistence.wipeDefaultStoreFamily() else {
       throw CleanSlateError.wipeFailed
     }
+    try EngineBackground.shared?.erase()
     CoreCheckpointStore.clearCheckpointEvidence()
     try CoreIdentityProvider.deleteStoredScopedKeys()
     try IdentityMoveStage().discardIfClassical()

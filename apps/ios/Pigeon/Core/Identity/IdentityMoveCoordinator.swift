@@ -226,7 +226,7 @@ extension IdentityMoveCoordinator {
       guard let sourceSession, let transferID else {
         throw IdentityMoveStage.StageError.invalidState
       }
-      let archive = try sourceSession.prepareIdentityMoveArchive(transferID: transferID)
+      let archive = try await sourceSession.prepareIdentityMoveArchive(transferID: transferID)
       let bytes = try archive.encode()
       sentArchive = bytes
       let digest = Data(SHA256.hash(data: bytes))

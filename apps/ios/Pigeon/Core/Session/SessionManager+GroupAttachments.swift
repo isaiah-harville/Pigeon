@@ -1,13 +1,9 @@
 import Foundation
-import PigeonClientSDK
-import PigeonFFI
 
 extension SessionManager {
-  static let localGroupEntryPrefix = "local-"
-
   /// Sends text with attachments to a group. Until every chunk is on the
-  /// group relay the message is a local entry; then it goes through the core
-  /// like any group message and the local entry gives way to the core's.
+  /// group relay it waits as a local entry; then it goes out like any group
+  /// message.
   func sendGroupMessage(
     _ text: String, attachments prepared: [PreparedAttachment], includingLocation: Bool,
     in group: ChatGroup, replyToMessageID: String?
@@ -17,15 +13,12 @@ extension SessionManager {
       throw GroupMessagingError.inactiveGroup
     }
     let attachments = try sealOutgoing(prepared, includingLocation: includingLocation)
-    var entry = GroupChatEntry(
-      id: Self.localGroupEntryPrefix + UUID().uuidString.lowercased(),
-      sender: myID, mine: true,
-      content: .message(text, replyToMessageID: replyToMessageID))
-    entry.delivery = GroupDeliverySummary(state: .sending, deliveredCount: 0, intendedCount: 0)
-    entry.attachments = attachments
-    groupConversations[group.groupID, default: GroupConversation(id: group.groupID)]
-      .messages.append(entry)
-    guard persist() else {
+    let entry: GroupChatEntry
+    do {
+      entry = try recordOutgoing(
+        text, in: group.groupID, replyToMessageID: replyToMessageID, linkPreview: nil,
+        attachments: attachments)
+    } catch {
       for attachment in attachments { mediaStore?.remove(attachment.id) }
       throw AttachmentSendError.saveFailed
     }
@@ -34,77 +27,34 @@ extension SessionManager {
 
   func uploadGroupAttachments(entryID: String, groupID: Data) {
     guard let group = groups.first(where: { $0.groupID == groupID }),
-      let entry = groupConversations[groupID]?.messages.first(where: { $0.id == entryID }),
-      let relay = URL(string: group.relayURL),
-      let relayURL = BlobRelayProtocol.pointerRelayURL(forGroupRelay: relay)
+      let entry = groupConversations[groupID]?.messages.first(where: { $0.id == entryID })
     else {
       failGroupUpload(entryID: entryID, groupID: groupID)
       return
     }
-    let readers = UInt32(max(1, group.members.count - 1))
-    let authorize: BlobPutAuthorizer = { [weak self] locator in
-      guard let client = self?.coreClient else { throw PlatformError.Unavailable }
-      return try client.groupBlobPutAuthorization(
-        groupID: groupID, locator: locator, readers: readers)
-    }
-    let scope = AttachmentUploadScope.group(
-      relayURL: relayURL, readers: readers, authorize: authorize)
     attachmentTransfers.start(entryID) { [weak self] in
       guard let self else { return }
       do {
-        let uploaded = try await self.uploadAttachments(entry.attachments, scope: scope)
-        self.finishGroupUpload(uploaded, entryID: entryID, groupID: groupID)
+        let uploaded = try await self.uploadAttachments(
+          entry.attachments, to: .group(groupID.hexEncoded), relays: [group.relayURL])
+        try self.finishGroupUpload(uploaded, entryID: entryID, groupID: groupID)
       } catch {
         self.failGroupUpload(entryID: entryID, groupID: groupID)
       }
     }
   }
 
+  /// The attachments keep their local ids, so this device never fetches its
+  /// own upload.
   private func finishGroupUpload(
     _ uploaded: [MessageAttachment], entryID: String, groupID: Data
-  ) {
-    guard let entry = groupConversations[groupID]?.messages.first(where: { $0.id == entryID }),
-      case .message(let text, let replyTo) = entry.content,
-      let group = groups.first(where: { $0.groupID == groupID }),
-      let pointers = try? uploaded.pointers()
-    else {
-      failGroupUpload(entryID: entryID, groupID: groupID)
-      return
-    }
-    let before = Set(groupConversations[groupID]?.messages.map(\.id) ?? [])
-    do {
-      try sendGroupMessage(
-        text, in: group, replyToMessageID: replyTo, linkPreview: nil, attachments: pointers)
-    } catch {
-      failGroupUpload(entryID: entryID, groupID: groupID)
-      return
-    }
-    var localIDs: [String: String] = [:]
-    for (attachment, pointer) in zip(uploaded, pointers) {
-      localIDs[MessageAttachment.id(of: pointer)] = attachment.id
-    }
-    adoptLocalMedia(localIDs, groupID: groupID, excluding: before)
-    groupConversations[groupID]?.messages.removeAll { $0.id == entryID }
-    persist()
+  ) throws {
+    editAttachments(at: .group(groupID: groupID, entryID: entryID)) { $0 = uploaded }
+    guard persist() else { throw AttachmentSendError.saveFailed }
+    try handGroupEntry(entryID, in: groupID)
   }
 
-  /// Points the core's entry for a message we sent at the media we already
-  /// hold, so it never fetches its own upload.
-  private func adoptLocalMedia(
-    _ localIDs: [String: String], groupID: Data, excluding before: Set<String>
-  ) {
-    guard var messages = groupConversations[groupID]?.messages else { return }
-    for index in messages.indices where !before.contains(messages[index].id) {
-      for item in messages[index].attachments.indices {
-        guard let local = localIDs[messages[index].attachments[item].id] else { continue }
-        messages[index].attachments[item].id = local
-        messages[index].attachments[item].state = .stored
-      }
-    }
-    groupConversations[groupID]?.messages = messages
-  }
-
-  private func failGroupUpload(entryID: String, groupID: Data) {
+  func failGroupUpload(entryID: String, groupID: Data) {
     guard
       let index = groupConversations[groupID]?.messages.firstIndex(where: { entry in
         entry.id == entryID
@@ -131,16 +81,19 @@ extension SessionManager {
     groupConversations[groupID]?.messages[index].delivery = GroupDeliverySummary(
       state: .sending, deliveredCount: 0, intendedCount: 0)
     var list = groupConversations[groupID]?.messages[index].attachments ?? []
-    for item in list.indices { list[item].state = .uploading }
+    for item in list.indices where list[item].pointer == nil { list[item].state = .uploading }
     groupConversations[groupID]?.messages[index].attachments = list
     persist()
     uploadGroupAttachments(entryID: entryID, groupID: groupID)
   }
 
+  /// An entry whose attachments are all on the relay only has to be sent.
   func failInterruptedGroupUploads() {
     for (groupID, conversation) in groupConversations {
       for (index, entry) in conversation.messages.enumerated()
-      where entry.id.hasPrefix(Self.localGroupEntryPrefix) && entry.delivery?.state == .sending {
+      where entry.id.hasPrefix(Self.localGroupEntryPrefix) && entry.delivery?.state == .sending
+        && entry.attachments.contains(where: { $0.pointer == nil })
+      {
         markGroupEntryFailed(groupID: groupID, index: index)
       }
     }

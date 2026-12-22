@@ -4,6 +4,6 @@ extension SessionManager {
     case invalidRoster
     case invalidRelay
     case unreachableMember
-    case invalidCoordinatorKey
+    case relayUnreachable
   }
 }

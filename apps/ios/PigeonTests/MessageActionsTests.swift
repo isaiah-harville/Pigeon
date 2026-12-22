@@ -10,19 +10,24 @@ final class MessageActionsTests: XCTestCase {
   private let bob = Data(repeating: 3, count: 32)
   private let messageID = "00112233445566778899aabbccddeeff"
 
-  func testDeletedReceivedMessageStaysDeletedAfterRelaunch() throws {
+  func testDeletedReceivedMessageStaysDeletedAfterRelaunch() async throws {
     let bus = TestBus()
     let (keyA, keyB) = (SymmetricKey(size: .bits256), SymmetricKey(size: .bits256))
     let seedB = randomSeed()
     wipeStoreFamily(keyA, "actions-a.store")
     wipeStoreFamily(keyB, "actions-b.store")
-    let alice = try launchSession(seed: randomSeed(), key: keyA, file: "actions-a.store", bus: bus)
-    let bob = try launchSession(seed: seedB, key: keyB, file: "actions-b.store", bus: bus)
+    let alice = try await launchSession(
+      seed: randomSeed(), key: keyA, file: "actions-a.store", bus: bus)
+    let bob = try await launchSession(seed: seedB, key: keyB, file: "actions-b.store", bus: bus)
     bob.addContact(try contactCard(alice), admission: .verifiedInPerson)
+    await bus.settle()
     alice.addContact(try contactCard(bob), admission: .verifiedInPerson)
+    await bus.settle()
     let bobOnAlice = try XCTUnwrap(alice.contacts.first { $0.id == bob.memberID })
     alice.send("keep", to: bobOnAlice)
+    await bus.settle()
     alice.send("delete me", to: bobOnAlice)
+    await bus.settle()
     let aliceOnBob = try XCTUnwrap(bob.contacts.first { $0.id == alice.memberID })
     let doomed = try XCTUnwrap(bob.messages(with: aliceOnBob).first { $0.text == "delete me" })
 
@@ -30,7 +35,8 @@ final class MessageActionsTests: XCTestCase {
 
     XCTAssertEqual(bob.messages(with: aliceOnBob).filter { !$0.system }.map(\.text), ["keep"])
     bus.disconnect(bob)
-    let relaunched = try launchSession(seed: seedB, key: keyB, file: "actions-b.store", bus: bus)
+    let relaunched = try await launchSession(
+      seed: seedB, key: keyB, file: "actions-b.store", bus: bus)
     XCTAssertEqual(
       relaunched.messages(with: aliceOnBob).filter { !$0.system }.map(\.text), ["keep"])
     XCTAssertTrue(
@@ -38,8 +44,8 @@ final class MessageActionsTests: XCTestCase {
       "the sender keeps their copy")
   }
 
-  func testAMessageStillSendingCannotBeDeleted() throws {
-    let session = try launchSession(
+  func testAMessageStillSendingCannotBeDeleted() async throws {
+    let session = try await launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-pending-\(UUID().uuidString).store", bus: TestBus())
 
@@ -47,10 +53,10 @@ final class MessageActionsTests: XCTestCase {
     XCTAssertTrue(session.canDeleteForMe(ChatMessage(mine: false, text: "x")))
   }
 
-  func testDeletedGroupMessageKeepsATombstoneThatLaterReactionsStillFind() throws {
+  func testDeletedGroupMessageKeepsATombstoneThatLaterReactionsStillFind() async throws {
     var conversation = GroupConversation(id: groupID)
     GroupEventReducer.reduce(message(), into: &conversation, localMember: bob)
-    let session = try launchSession(
+    let session = try await launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-group-\(UUID().uuidString).store", bus: TestBus())
     session.groupConversations[groupID] = conversation
@@ -65,11 +71,11 @@ final class MessageActionsTests: XCTestCase {
     XCTAssertEqual(stored.messages.first?.content, .deleted)
   }
 
-  func testGroupQuoteIsOneShortLine() throws {
+  func testGroupQuoteIsOneShortLine() async throws {
     var conversation = GroupConversation(id: groupID)
     let long = "line one\n" + String(repeating: "x", count: 120)
     GroupEventReducer.reduce(message(long), into: &conversation, localMember: bob)
-    let session = try launchSession(
+    let session = try await launchSession(
       seed: randomSeed(), key: SymmetricKey(size: .bits256),
       file: "actions-quote-\(UUID().uuidString).store", bus: TestBus())
     session.groupConversations[groupID] = conversation

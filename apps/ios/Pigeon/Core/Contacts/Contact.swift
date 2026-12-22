@@ -22,10 +22,13 @@ struct BlockedContact: Identifiable, Equatable {
   let displayName: String
 }
 
-/// A contact named by member id. The root key and its mailbox come from the
-/// core once the chat exists; until then the card's mailbox is a hint.
+/// A contact named by member id. The engine decides the relationship and the
+/// relays; the name and whether they were verified in person are this app's.
 struct Contact: Identifiable, Equatable {
-  let card: PigeonContactCard
+  let id: Data
+  /// The card a version before 2.6 stored, which moves the contact into the
+  /// engine. Nil for anyone the engine added.
+  var card: PigeonContactCard?
   var displayName: String
   var relayURLs: [URL] = []
   var preferredRelayURL: URL?
@@ -34,17 +37,9 @@ struct Contact: Identifiable, Equatable {
   var introductionSent: Bool = false
   var introductionReceived: Bool = false
   var requestCreatedAt: Date?
-  /// The contact's ML-DSA-65 root key, known once the chat exists.
-  var rootIdentity: Data?
-  /// `issuedAtMilliseconds` of the newest card update applied from this
-  /// contact, so an older one that arrives later does not move them back.
+  /// Their app has answered, so messages reach them and groups can add them.
+  var hasOpenChat = false
+  /// `issuedAtMilliseconds` of the newest card update a version before 2.6
+  /// applied from this contact.
   var cardIssuedAt: UInt64 = 0
-
-  var id: Data { card.memberID }
-
-  /// Where the core addresses chat envelopes for this contact.
-  var mailboxAddress: Data {
-    rootIdentity.flatMap { try? PigeonClientSDK.mailboxAddress(publicKey: $0) }
-      ?? card.mailboxAddress
-  }
 }

@@ -1,0 +1,171 @@
+import Foundation
+import PigeonClientSDK
+
+/// What the engine reports, on its way into history and the lists on screen.
+extension SessionManager {
+  func listen(to engine: any MessagingClientProtocol) {
+    engineUpdates?.cancel()
+    let listener = engine.listen()
+    engineUpdates = Task { [weak self] in
+      await withTaskCancellationHandler {
+        while let update = await listener.nextUpdate() { self?.handle(update) }
+      } onCancel: {
+        listener.cancel()
+      }
+    }
+  }
+
+  func handle(_ update: ClientUpdate) {
+    guard engine != nil, !isIdentityMoveFrozen else { return }
+    switch update {
+    case .eventsReady, .status: absorbEngineEvents()
+    case .connectionsChanged: refreshConnections()
+    }
+  }
+
+  /// Takes everything pending. A save that fails stops messaging; the engine
+  /// still holds the event and hands it over at the next launch.
+  func absorbEngineEvents() {
+    do {
+      try recordEngineEvents()
+      try refreshFromEngine()
+    } catch {
+      note(isPersistenceHealthy ? .coreUnavailable : .persistenceFailed)
+      if !isPersistenceHealthy { applyConnectivity() }
+    }
+  }
+
+  /// Each event is saved before it is acknowledged, and one that comes back
+  /// after a crash changes nothing.
+  func recordEngineEvents() throws {
+    guard let engine, isPersistenceHealthy else { return }
+    while let event = try engine.nextEvent() {
+      try record(EngineEvent(event))
+      try engine.ack(id: event.id)
+    }
+  }
+
+  private func record(_ event: EngineEvent) throws {
+    switch event {
+    case .direct(let direct, let sender):
+      guard let contact = try contact(for: sender, sending: direct) else {
+        if case .message = direct { note(.messageFromUnknownSender) }
+        return
+      }
+      try record(direct, from: contact)
+    case .group(let group): try record([group])
+    case .sent(let messageID): try recordSent(messageID)
+    case .contactMoved, .ignored: return
+    }
+  }
+
+  /// Nil when the sender is not a contact and has not sent a message, which is
+  /// what makes someone a request.
+  private func contact(
+    for sender: ContactRef, sending event: DirectChatEvent
+  ) throws -> Contact? {
+    guard let id = Data(hexEncoded: sender.memberId) else { return nil }
+    if let contact = contacts.first(where: { $0.id == id }) { return contact }
+    guard case .message = event,
+      let known = try engine?.contacts().first(where: { $0.memberId == sender.memberId })
+    else { return nil }
+    let contact = Contact(known, id: id)
+    contacts.append(contact)
+    return contact
+  }
+
+  /// Brings the lists on screen up to date with the engine. A contact only the
+  /// engine has is a request that sent nothing yet, so none is added here.
+  func refreshFromEngine() throws {
+    guard let engine else { return }
+    try refreshContacts(from: engine)
+    let current = try engine.groups().compactMap(ChatGroup.init)
+    rememberFormerRelays(changedBy: current.map { ($0.groupID, $0.relayURL) })
+    if groups != current {
+      let added = Set(current.map(\.groupID)).subtracting(groups.map(\.groupID))
+      groups = current
+      if !added.isEmpty { preloadGroupSigningKeys() }
+    }
+    let invites = try engine.invites()
+    if groupInvites != invites { groupInvites = invites }
+    let joins = try engine.joins()
+    if groupInviteJoins != joins { groupInviteJoins = joins }
+  }
+
+  private func refreshContacts(from engine: any MessagingClientProtocol) throws {
+    let known = Dictionary(
+      try engine.contacts().map { ($0.memberId, $0) }
+    ) { first, _ in first }
+    var updated = contacts
+    for index in updated.indices {
+      guard let state = known[updated[index].id.hexEncoded] else { continue }
+      updated[index].follow(state)
+    }
+    guard updated != contacts else { return }
+    contacts = updated
+    guard persist() else { throw HistoryError.saveFailed }
+  }
+
+  /// Runs one engine command that history does not wait for. Returns whether
+  /// the engine took it.
+  @discardableResult
+  func command(_ body: (any MessagingClientProtocol) throws -> Void) -> Bool {
+    guard let engine, !isIdentityMoveFrozen, isPersistenceHealthy else { return false }
+    do {
+      try body(engine)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// Whether the engine no longer lists someone after `body` asks it to forget
+  /// them. History forgets them only then, or their next message would bring
+  /// them back as an accepted contact.
+  func engineForgets(_ body: (any MessagingClientProtocol) throws -> Void) -> Bool {
+    command { engine in
+      do { try body(engine) } catch MessagingError.Unknown {}
+    }
+  }
+}
+
+extension Contact {
+  /// Someone the engine heard from first.
+  init(_ contact: PigeonClientSDK.Contact, id: Data) {
+    let name = DisplayName.sanitize(contact.name)
+    self.init(
+      id: id, card: nil, displayName: name.isEmpty ? "Unnamed" : name, verifiedInPerson: false)
+    follow(contact)
+  }
+
+  /// The name and the verified badge change only by the user's own action, so
+  /// they never follow the engine.
+  mutating func follow(_ contact: PigeonClientSDK.Contact) {
+    relayURLs = contact.relays.compactMap(URL.init(string:))
+    preferredRelayURL = contact.preferredRelay.flatMap(URL.init(string:))
+    hasOpenChat = contact.chatOpen
+    introductionSent = contact.introductionSent
+    switch contact.relationship {
+    case .contact:
+      requestState = .none
+      requestCreatedAt = nil
+    case .incomingRequest:
+      requestState = .incoming
+      requestCreatedAt = requestCreatedAt ?? Date()
+    case .outgoingRequest: requestState = .outgoing
+    }
+  }
+}
+
+extension ChatGroup {
+  init?(_ group: Group) {
+    guard let groupID = Data(hexEncoded: group.groupId), let owner = Data(hexEncoded: group.owner)
+    else { return nil }
+    self.init(
+      groupID: groupID, name: group.name, relayURL: group.relayUrl, owner: owner,
+      admins: group.admins.compactMap(Data.init(hexEncoded:)),
+      members: group.members.compactMap(Data.init(hexEncoded:)),
+      pendingInvitees: group.pendingInvitees.compactMap(Data.init(hexEncoded:)),
+      epoch: group.epoch, dissolved: group.dissolved, isLeaving: group.leaving)
+  }
+}

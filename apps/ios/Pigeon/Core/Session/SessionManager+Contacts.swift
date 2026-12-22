@@ -1,103 +1,43 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 extension SessionManager {
+  /// The engine takes the card first: a crash after that leaves a contact
+  /// this list lacks, and adding the card again finishes it.
   @discardableResult
   func addContact(_ card: ContactCard, admission: ContactAdmission) -> Bool {
     guard card.memberID != myMemberID else {
       note(.ownIdentityScanned)
       return false
     }
-    let sanitized = DisplayName.sanitize(card.name)
-    let displayName = sanitized.isEmpty ? "Unnamed" : sanitized
-    var contact = Contact(
-      card: card.card, displayName: displayName, relayURLs: card.relayURLs,
-      verifiedInPerson: admission.verifiedInPerson,
-      requestState: admission.requestState)
-    mergeExistingContactState(into: &contact, admission: admission)
-    do {
-      try registerPairwiseContact(contact)
-      try acceptCoreRequestOnDeliberateAdd(&contact)
-    } catch {
-      return false
+    let inPerson = admission.verifiedInPerson
+    var added: PigeonClientSDK.Contact?
+    let taken = command { engine in
+      let contact = try engine.addContact(card: card.encoded(), mutual: inPerson)
+      if inPerson { try engine.markVerified(memberId: contact.memberId) }
+      added = contact
     }
-    replaceOrAppendContact(contact)
-    activeConversationIDs.insert(contact.id)
-    blockedContacts.removeAll { $0.id == contact.id }
-    guard persist() else { return false }
-    if admission == .verifiedInPerson, contact.requestState == .incoming {
-      acceptMessageRequest(from: contact)
-    }
-    note(.contactAdded)
-    return true
-  }
-
-  /// A KeyPackage from someone not yet in the app makes them an incoming
-  /// request in the core: they already hold this device's card. Adding their
-  /// card is the user's consent, so the chat opens as a contact.
-  private func acceptCoreRequestOnDeliberateAdd(_ contact: inout Contact) throws {
-    guard contact.requestState != .incoming,
-      let state = try coreClient?.stateSnapshot().pairwiseContacts
-        .first(where: { $0.memberID == contact.id }),
-      state.relationship == .incomingRequest
-    else { return }
-    try setCorePairwiseRelationship(.contact, for: contact.id)
-    contact.requestState = .none
-  }
-
-  private func mergeExistingContactState(
-    into contact: inout Contact, admission: ContactAdmission
-  ) {
-    guard let existing = contacts.first(where: { $0.id == contact.id }) else { return }
-    contact.requestState = existing.requestState
-    contact.verifiedInPerson = existing.verifiedInPerson || admission.verifiedInPerson
-    contact.introductionSent = existing.introductionSent
-    contact.introductionReceived = existing.introductionReceived
-    contact.requestCreatedAt = existing.requestCreatedAt
-    contact.rootIdentity = existing.rootIdentity
-    contact.preferredRelayURL = existing.preferredRelayURL.flatMap { url in
-      contact.relayURLs.contains(url) ? url : nil
-    }
-  }
-
-  private func replaceOrAppendContact(_ contact: Contact) {
+    guard taken, let added else { return false }
+    let contact = merged(added, id: card.memberID, admission: admission)
     if let index = contacts.firstIndex(where: { $0.id == contact.id }) {
       contacts[index] = contact
     } else {
       contacts.append(contact)
     }
-  }
-}
-
-extension SessionManager {
-  func removeCorePairwiseContact(_ memberID: Data) {
-    executeContactCommand(
-      "remove-pairwise-contact", memberID, .removePairwiseContact(memberID: memberID))
-  }
-
-  /// The core then drops the member's KeyPackages, so they cannot reopen a chat.
-  func blockCorePairwiseContact(_ memberID: Data) {
-    executeContactCommand(
-      "block-pairwise-contact", memberID, .blockPairwiseContact(memberID: memberID))
+    activeConversationIDs.insert(contact.id)
+    blockedContacts.removeAll { $0.id == contact.id }
+    guard persist() else { return false }
+    if inPerson, contact.requestState == .incoming { acceptMessageRequest(from: contact) }
+    note(.contactAdded)
+    return true
   }
 
-  func unblockCorePairwiseContact(_ memberID: Data) {
-    executeContactCommand(
-      "unblock-pairwise-contact", memberID, .unblockPairwiseContact(memberID: memberID))
-  }
-
-  private func executeContactCommand(
-    _ prefix: String, _ memberID: Data, _ body: PigeonCoreCommand.Body
-  ) {
-    guard coreClient != nil else { return }
-    do {
-      try executeCore(
-        PigeonCoreCommand(
-          id: Self.coreCommandID(
-            prefix, "\(memberID.hexEncoded):\(UUID().uuidString.lowercased())"),
-          body: body))
-    } catch {
-      note(.persistenceFailed)
-    }
+  private func merged(
+    _ added: PigeonClientSDK.Contact, id: Data, admission: ContactAdmission
+  ) -> Contact {
+    var contact = contacts.first { $0.id == id } ?? Contact(added, id: id)
+    contact.follow(added)
+    contact.verifiedInPerson = contact.verifiedInPerson || admission.verifiedInPerson
+    return contact
   }
 }

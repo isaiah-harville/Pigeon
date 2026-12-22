@@ -95,27 +95,3 @@ extension CorePeerFixture {
     return replies
   }
 }
-
-extension SessionManager {
-  /// Adds `peer`'s card, then runs the KeyPackage to the peer's core and its
-  /// Welcome back, so the chat exists on both sides.
-  @discardableResult
-  func establishChat(
-    with peer: CorePeerFixture, admission: ContactAdmission = .verifiedInPerson
-  ) throws -> Contact {
-    XCTAssertTrue(addContact(peer.card, admission: admission))
-    let keyPackages = try XCTUnwrap(coreClient).stateSnapshot().pendingOutbound.filter {
-      $0.destination == peer.card.mailboxAddress
-    }
-    XCTAssertEqual(keyPackages.count, 1, "adding a contact sends one KeyPackage")
-    let welcome = try peer.receive(keyPackages, label: "key-package")
-    for item in keyPackages { XCTAssertTrue(acknowledgeCoreOutbound(item.id)) }
-    for (index, item) in welcome.enumerated() {
-      let requestID = "welcome-\(peer.memberID.prefix(4).hexEncoded)-\(index)"
-      XCTAssertEqual(consumePairwiseMessage(item.payload, requestID: requestID), .consumed)
-    }
-    let contact = try XCTUnwrap(contacts.first { $0.id == peer.memberID })
-    XCTAssertEqual(contact.rootIdentity, peer.identity.rootPublicKey)
-    return contact
-  }
-}

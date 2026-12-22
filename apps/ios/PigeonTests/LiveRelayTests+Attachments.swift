@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
@@ -8,10 +7,10 @@ import XCTest
 /// `/blob/ws`, the pointer in the message, and the fetch on the other side.
 extension LiveRelayTests {
   func testAFileSentOverTheRelayOpensOnTheOtherSide() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
     try await eventually("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
     try await pair(requester: b, accepter: a)
     let plaintext = Data((0..<(2 * 1024 * 1024 + 4321)).map { UInt8(truncatingIfNeeded: $0 &* 7) })
@@ -42,10 +41,10 @@ extension LiveRelayTests {
   }
 
   func testAPhotoSentToAGroupOpensForAnotherMember() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
     try await eventually("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
     try await pair(requester: b, accepter: a)
     try await a.createGroup(
@@ -102,7 +101,7 @@ extension LiveRelayTests {
     return try MediaPreparer.prepareFile(at: url)
   }
 
-  private func photoFile() throws -> URL {
+  func photoFile() throws -> URL {
     let context = try XCTUnwrap(
       CGContext(
         data: nil, width: 640, height: 480, bitsPerComponent: 8, bytesPerRow: 0,

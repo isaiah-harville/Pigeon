@@ -1,5 +1,5 @@
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 
 extension SessionManager {
   static var incomingRequestLifetime: TimeInterval { 7 * 24 * 3600 }
@@ -14,21 +14,13 @@ extension SessionManager {
       !contacts[index].introductionReceived,
       conversationStore.messages(for: contactID).isEmpty
     else { return false }
-    do {
-      try setCorePairwiseRelationship(.outgoingRequest, for: contactID)
-    } catch {
-      return false
-    }
+    guard command({ try $0.makeRequest(memberId: contactID.hexEncoded) }) else { return false }
     contacts[index].requestState = .outgoing
-    guard persist() else {
-      contacts[index].requestState = .none
-      return false
-    }
-    return true
+    return persist()
   }
 
   /// Up to 2.5 the app also kept senders who opened a chat and sent nothing.
-  /// The core forgets those by itself, so only the app's copy goes.
+  /// The engine forgets those by itself, so only the app's copy goes.
   @discardableResult
   func purgeExpiredIncomingRequests(now: Date) -> Bool {
     let known = contacts.count
@@ -43,15 +35,16 @@ extension SessionManager {
   }
 
   private func removeIncomingRequests(ids: [Data]) {
-    let idSet = Set(ids)
-    for id in ids {
-      removeCorePairwiseContact(id)
+    let forgotten = ids.filter { id in
+      engineForgets { try $0.declineRequest(memberId: id.hexEncoded) }
+    }
+    for id in forgotten {
       conversationStore.clear(contactID: id)
       activeConversationIDs.remove(id)
       ephemeralContactIDs.remove(id)
       localChatIDs.remove(id)
     }
-    contacts.removeAll { idSet.contains($0.id) }
+    contacts.removeAll { forgotten.contains($0.id) }
   }
 
   func shareRelay(_ url: URL, with contact: Contact) {
@@ -67,8 +60,6 @@ extension SessionManager {
     event.transientOutbox = isEphemeral(current)
     guard record(event, for: contact.id) else { return }
     armDeliveryDeadline(messageID: event.id, contactID: contact.id)
-    if canUseCorePairwise(with: contact) {
-      transmit(event, to: current)
-    }
+    transmit(event, to: current)
   }
 }

@@ -40,7 +40,7 @@ struct GroupSettingsView: View {
     .alert("Change Group Name", isPresented: $showRename) {
       TextField("Group name", text: $proposedName)
       Button("Cancel", role: .cancel) {}
-      Button("Save") { apply(.nameChanged, stringValue: proposedName) }
+      Button("Save") { apply(.rename(proposedName)) }
     }
     .alert("Recover Group Relay", isPresented: $showRecovery) {
       TextField("https://relay.example", text: $proposedRelayURL)
@@ -74,9 +74,9 @@ struct GroupSettingsView: View {
       titleVisibility: .visible
     ) {
       if confirmation == .dissolve {
-        Button("Dissolve Group", role: .destructive) { apply(.dissolved) }
+        Button("Dissolve Group", role: .destructive) { apply(.dissolve) }
       } else {
-        Button("Leave Group", role: .destructive) { apply(.memberLeft) }
+        Button("Leave Group", role: .destructive) { apply(.leave) }
       }
       Button("Cancel", role: .cancel) {}
     } message: {
@@ -278,13 +278,13 @@ extension GroupSettingsView {
     Menu {
       if canManage(identity, in: group) {
         if admin {
-          Button("Remove as Admin") { apply(.adminDemoted, subject: identity) }
+          Button("Remove as Admin") { apply(.demote(identity)) }
         } else {
-          Button("Make Admin") { apply(.adminPromoted, subject: identity) }
+          Button("Make Admin") { apply(.promote(identity)) }
         }
         if group.members.count > 3 {
           Button("Remove from Group", role: .destructive) {
-            apply(.memberRemoved, subject: identity)
+            apply(.remove(identity))
           }
         }
       }
@@ -351,16 +351,10 @@ extension GroupSettingsView {
     }
   }
 
-  private func apply(
-    _ kind: PigeonGroupPolicyChangeKind,
-    subject: Data? = nil,
-    stringValue: String = ""
-  ) {
+  private func apply(_ action: GroupAction) {
     guard let group else { return }
     do {
-      try session.changeGroupPolicy(
-        kind, in: group, subject: subject,
-        stringValue: stringValue)
+      try session.changeGroup(group, action)
       confirmation = nil
     } catch {
       errorMessage = "Could not save the change. Check your role and pending group changes."

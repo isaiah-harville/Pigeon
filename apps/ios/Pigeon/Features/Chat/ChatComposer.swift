@@ -29,13 +29,7 @@ struct ChatComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       ComposerAttachmentBar(attachments: attachments)
       inputRow
-      if let error = attachments.error {
-        Text(error)
-          .font(.caption)
-          .foregroundStyle(.red)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .onTapGesture { attachments.error = nil }
-      }
+      ComposerNotices(draft: draft, attachments: attachments)
       if !enabled, let disabledMessage {
         Text(disabledMessage)
           .font(.caption)
@@ -71,6 +65,7 @@ struct ChatComposer: View {
 
   private var canSend: Bool {
     enabled && !attachments.isBusy && (!trimmedDraft.isEmpty || !attachments.isEmpty)
+      && !MessageText.isTooLong(draft)
   }
 
   private var sendButton: some View {

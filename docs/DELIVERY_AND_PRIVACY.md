@@ -117,7 +117,7 @@ the phone is asleep in your pocket.
 ![Receiving while locked: the running app, a locked relaunch, and a push wake-up](diagrams/pigeon_05_locked_delivery.svg)
 
 *A running app saves normally after the screen locks. A cold background
-relaunch holds ciphertext without acknowledging it until the vault can open.*
+relaunch stores the ciphertext on the phone and opens it after you unlock.*
 
 Receiving while locked is always on. There is no setting for it
 ([ADR 0010](adr/0010-receiving-while-locked-is-always-on.md)).
@@ -127,12 +127,12 @@ Receiving while locked is always on. There is no setting for it
    protection class that can be written after the first unlock since boot
    ([Apple Platform Security][appsec]). Only then does it acknowledge the relay.
 2. If iOS launches Pigeon in the background while the phone is locked, the vault
-   key is unavailable, because it needs Face ID or your passcode. Pigeon holds
-   the locked box in memory and posts a **content-free** alert that says only
-   "New message", with no sender and no preview. It does not acknowledge the
-   relay, so the relay keeps its copy for redelivery.
-3. On unlock, the vault opens. Pigeon decrypts and saves the held box, then
-   acknowledges it.
+   key is unavailable, because it needs Face ID or your passcode. Pigeon copies
+   the locked box to storage on the phone, as it does for a push, and only then
+   tells the relay to delete its copy. It posts a **content-free** alert that says
+   only "New message", with no sender and no preview.
+3. On unlock, the vault opens. Pigeon decrypts the stored box, saves the message,
+   and deletes the box.
 
 Pigeon acknowledges a message it can never open as soon as it rejects it, so
 the relay deletes it. Such a message has a bad signature or malformed bytes, is

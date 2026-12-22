@@ -4,7 +4,7 @@ struct ChatStatusBanner: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
 
-  private var isSecure: Bool { session.canUseCorePairwise(with: contact) }
+  private var isSecure: Bool { session.engine != nil }
 
   var body: some View {
     VStack(spacing: 2) {

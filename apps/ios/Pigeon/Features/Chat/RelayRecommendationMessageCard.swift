@@ -56,28 +56,12 @@ private struct RelayRecommendationRow: View {
       Text("Not checked").foregroundStyle(.secondary)
     case .some(.measuring):
       Label("Checking PigeonWire…", systemImage: "hourglass")
-    case .some(.unreachable):
-      Label("Relay unavailable", systemImage: "exclamationmark.triangle")
+    case .some(.failed(let problem)):
+      Label(problem.advice ?? "Relay unavailable", systemImage: "exclamationmark.triangle")
         .foregroundStyle(.orange)
-    case .some(.available(let milliseconds, let info)):
-      let version = info.relayVersion.map { "Relay \($0)" } ?? "Relay version unavailable"
-      switch info.compatibility {
-      case .compatible:
-        Label(
-          "\(version) · PigeonWire compatible · \(milliseconds) ms",
-          systemImage: "checkmark.circle"
-        )
+    case .some(.available(let milliseconds, _)):
+      Label("PigeonWire compatible · \(milliseconds) ms", systemImage: "checkmark.circle")
         .foregroundStyle(.green)
-      case .updateRelay:
-        Label("\(version) · relay update required", systemImage: "arrow.down.circle")
-          .foregroundStyle(.orange)
-      case .updateApp:
-        Label("\(version) · update Pigeon", systemImage: "arrow.up.circle")
-          .foregroundStyle(.orange)
-      case .incompatible:
-        Label("\(version) · incompatible", systemImage: "xmark.shield")
-          .foregroundStyle(.red)
-      }
     }
   }
 
@@ -98,8 +82,7 @@ private struct RelayRecommendationRow: View {
   }
 
   private var isCompatible: Bool {
-    guard case .some(.available(_, let info)) = probe else { return false }
-    return info.compatibility == .compatible
+    if case .some(.available) = probe { true } else { false }
   }
 
   private func addRelay() {

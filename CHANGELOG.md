@@ -48,6 +48,12 @@
 
 ### Changed
 
+- **The Pigeon app runs on the SDK that other apps embed.** One engine now sends, receives, and keeps the state of your chats. The first time you unlock the updated app, it moves your identity, contacts, groups, messages, and settings over. That happens once and can take a moment. If it is interrupted, the next unlock finishes it. **There is no way back**: an older version can't open your chats after that. App 2.6.0.
+- The app needs a relay whose TLS offers `X25519MLKEM768`. Before, it also used relays with only classical TLS. Relay settings now say why a relay fails and what to do: its TLS is too old, its certificate was refused, or it needed a username and password in its URL. Pigeon removes those from saved relay URLs. App 2.6.0.
+- If iOS starts Pigeon in the background while the phone is locked, Pigeon stores the still-encrypted messages on the phone before the relay deletes them, as it does for a push. Before, it held them in memory and fetched them again. App 2.6.0.
+- A phone on app 2.6.0 can move only to a phone that also has 2.6.0 or newer. An older phone can still move to a new one on 2.6.0. App 2.6.0.
+- Relay settings no longer show a relay's software version. App 2.6.0.
+- If the phone is out of storage, the unlock screen says so. App 2.6.0.
 - **Breaking for apps that embed Pigeon**: `MessagingError` gains `Cancelled` and `Exported`, and updates gain `ConnectionsChanged`. In Rust, the push token is set on `Client` instead of `Hub`, and `WakeSettings::of` reads it there. `pigeon-client` 0.16.0, `PigeonClientSDK` 0.16.0, `pigeonwire` 0.16.0.
 - **Breaking for apps that embed Pigeon**: `Contact` and `ImportedContact` have new fields, `block` takes an optional name, and the id of a `Sent` event also names the copy that was sent. `pigeon-client` 0.15.0, `PigeonClientSDK` 0.15.0, `pigeonwire` 0.15.0.
 - The app keeps group history by member id instead of by root key, and rewrites what an earlier version saved the first time you unlock it. Advanced settings no longer has **Clear Pending Senders**: someone who opens a chat and sends nothing is no longer kept in the app. App 2.5.6.

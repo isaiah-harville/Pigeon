@@ -1,12 +1,12 @@
 import CryptoKit
 import Foundation
-import PigeonFFI
+import PigeonClientSDK
 import XCTest
 
 @testable import Pigeon
 
-/// Drives real `SessionManager`s with their real relay transports against a
-/// running pigeon-relay. Skipped unless `PIGEON_LIVE_RELAY_URL` names one;
+/// Drives real `SessionManager`s with their real engines against a running
+/// pigeon-relay. Skipped unless `PIGEON_LIVE_RELAY_URL` names one;
 /// `scripts/live-relay-test.sh` starts a relay behind TLS and sets it.
 @MainActor
 final class LiveRelayTests: XCTestCase {
@@ -37,17 +37,11 @@ final class LiveRelayTests: XCTestCase {
   override func tearDown() async throws {
     // Every session shares one address, and a relay admits 32 sockets from
     // one address, so a finished test's sessions must let theirs go.
-    for session in sessions {
-      session.relay?.setEnabled(false)
-      session.pairwiseRelay?.disconnect()
-      session.groupRelay.disconnect()
-      session.groupInviteRelay.disconnect()
-    }
+    sessions.forEach { $0.releaseEngine() }
     sessions = []
     stores.forEach(wipeStoreFamily)
     stores = []
     guard relayURL != nil else { return }
-    PushRegistrationStore.standard.save(PushRegistrations())
     UserDefaults.standard.set(savedRelayURLs, forKey: "pigeon.relay.urls")
     UserDefaults.standard.set(savedDisabledRelays, forKey: "pigeon.relay.disabled")
     UserDefaults.standard.set(savedDroppedRelays, forKey: "pigeon.relay.dropped")
@@ -57,30 +51,29 @@ final class LiveRelayTests: XCTestCase {
   /// Alice acknowledges his move, then stops.
   func testAMessageLeftOnADroppedRelayIsReadAfterTheMove() async throws {
     let secondRelay = try secondRelayURL()
-    let a = try launch("Alice")
-    let b = try launch("Bob")
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
     try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
     try await pair(requester: b, accepter: a)
-    let bobRelay = try XCTUnwrap(b.relay)
 
-    bobRelay.setEnabled(false)
+    await setOnline(false, b)
     a.send("left on the old relay", to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
     try await waitUntil("the old relay stores Alice's message") {
-      (try? a.coreClient?.stateSnapshot().pendingOutbound.isEmpty) == true
+      self.sent(a, to: b).last?.delivery == .sent
     }
     b.setRelayEntries([
       RelayEntry(url: secondRelay, enabled: true),
       RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
     ])
-    bobRelay.setEnabled(true)
 
     try await waitUntil("Bob reads the message on the relay he dropped") {
       self.texts(b, from: a).contains("left on the old relay")
     }
     try await waitUntil("Bob stops reading the dropped relay once Alice has his new card") {
-      bobRelay.connections[self.relayURL] == nil
+      b.refreshConnections()
+      return !b.relayStatuses.contains { $0.url == self.relayURL.absoluteString }
     }
     XCTAssertEqual(
       a.contacts.first { $0.id == b.myMemberID }?.relayURLs, [secondRelay],
@@ -91,16 +84,16 @@ final class LiveRelayTests: XCTestCase {
   /// her messages still reach him through the relay that is up.
   func testACardWhoseFirstRelayIsDownIsReachedThroughItsSecond() async throws {
     let down = try XCTUnwrap(URL(string: "wss://localhost:1/ws"))
-    let a = try launch("Alice")
+    let a = try await launch("Alice")
     RelaySettings.setEntries([
       RelayEntry(url: down, enabled: true),
       RelayEntry(url: relayURL, enabled: true),
       RelayEntry(url: RelaySettings.recommendedURL, enabled: false),
     ])
-    let b = try launch("Bob")
+    let b = try await launch("Bob")
     XCTAssertEqual(b.myCard?.relayURLs, [down, relayURL])
     try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
 
     try await pair(requester: a, accepter: b)
@@ -113,10 +106,10 @@ final class LiveRelayTests: XCTestCase {
   }
 
   func testPairChatAndGroupOverTheRelay() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
     try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
     try await pair(requester: b, accepter: a)
 
@@ -142,39 +135,21 @@ final class LiveRelayTests: XCTestCase {
       self.groupTexts(b, group.groupID).contains("probe")
     }
 
-    b.relay?.setEnabled(false)
+    await setOnline(false, b)
     a.send("while Bob is away", to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))
     try await Task.sleep(for: .seconds(2))
     XCTAssertFalse(texts(b, from: a).contains("while Bob is away"))
-    b.relay?.setEnabled(true)
+    await setOnline(true, b)
     try await waitUntil("Bob collects the message the relay held") {
       self.texts(b, from: a).contains("while Bob is away")
     }
   }
 
-  func testAPushOptOutMadeWhileTheRelayIsUnreachableReachesItOnReconnect() async throws {
-    let a = try launch("Alice")
-    let relay = try XCTUnwrap(a.relay)
-    try await waitUntil("the mailbox authenticates") { relay.linkState == .online }
-    relay.setPushToken(String(repeating: "a1", count: 32))
-
-    relay.setEnabled(false)
-    relay.setPushToken(nil)
-    XCTAssertEqual(
-      PushRegistrationStore.standard.load().removals(pendingAt: relayURL),
-      [String(repeating: "a1", count: 32)])
-
-    relay.setEnabled(true)
-    try await waitUntil("the relay confirms the removal") {
-      PushRegistrationStore.standard.load().pendingRemovals.isEmpty
-    }
-  }
-
   func testPublicInviteJoinOverTheRelay() async throws {
-    let a = try launch("Alice")
-    let c = try launch("Carol")
+    let a = try await launch("Alice")
+    let c = try await launch("Carol")
     try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && c.relay?.linkState == .online
+      a.relayLinkState == .online && c.relayLinkState == .online
     }
     let group = try await openGroup(on: a)
     let link = try publicInvite(for: group, on: a)
@@ -200,12 +175,12 @@ final class LiveRelayTests: XCTestCase {
   /// members are contacts: a relay admits only 12 invite deposits a minute
   /// from one address, and every session here shares one.
   func testAGroupWhoseWelcomeOutgrowsAMailboxEntryFormsOverTheRelay() async throws {
-    let a = try launch("Alice")
+    let a = try await launch("Alice")
     var members: [SessionManager] = []
     for index in 1...12 {
-      let member = try launch("Member \(index)")
+      let member = try await launch("Member \(index)")
       try await waitUntil("member \(index)'s mailbox authenticated") {
-        a.relay?.linkState == .online && member.relay?.linkState == .online
+        a.relayLinkState == .online && member.relayLinkState == .online
       }
       try await pair(requester: member, accepter: a)
       members.append(member)
@@ -237,11 +212,11 @@ final class LiveRelayTests: XCTestCase {
   /// receipt skips it, and that admin takes the first commit from the log
   /// instead of resubmitting.
   func testTwoAdminsCommittingAtOnceEndOnTheCommitOrderedFirst() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
-    let c = try launch("Carol")
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
+    let c = try await launch("Carol")
     try await waitUntil("every mailbox authenticated") {
-      [a, b, c].allSatisfy { $0.relay?.linkState == .online }
+      [a, b, c].allSatisfy { $0.relayLinkState == .online }
     }
     try await pair(requester: b, accepter: a)
     try await pair(requester: c, accepter: a)
@@ -251,19 +226,13 @@ final class LiveRelayTests: XCTestCase {
     try await waitUntil("Bob and Carol join the group") {
       [b, c].allSatisfy { $0.groups.first?.members.contains($0.myID) == true }
     }
-    try a.changeGroupPolicy(
-      .adminPromoted, in: try XCTUnwrap(a.groups.first), subject: b.myID,
-      stringValue: "")
+    try a.changeGroup(try XCTUnwrap(a.groups.first), .promote(b.myID))
     try await waitUntil("Bob sees his promotion") {
       b.groups.first?.admins.contains(b.myID) == true
     }
 
-    try a.changeGroupPolicy(
-      .nameChanged, in: try XCTUnwrap(a.groups.first), subject: nil,
-      stringValue: "Swifts")
-    try b.changeGroupPolicy(
-      .adminPromoted, in: try XCTUnwrap(b.groups.first), subject: c.myID,
-      stringValue: "")
+    try a.changeGroup(try XCTUnwrap(a.groups.first), .rename("Swifts"))
+    try b.changeGroup(try XCTUnwrap(b.groups.first), .promote(c.myID))
 
     try await waitUntil("both admins end on the commit ordered first") {
       guard let first = a.groups.first, let second = b.groups.first else { return false }
@@ -271,62 +240,17 @@ final class LiveRelayTests: XCTestCase {
       let promoted = first.admins.contains(c.myID)
       return renamed != promoted && first.name == second.name
         && first.admins == second.admins
-        && a.coreGroups.first?.coordinatorSequence == b.coreGroups.first?.coordinatorSequence
         && first.epoch == second.epoch
     }
   }
 
-  /// Typing goes as a live publish on Alice's own unauthenticated connection,
-  /// never her mailbox subscription on the relay they share. The first finds
-  /// none open, is dropped, and opens one; a later one goes out on it. Bob's
-  /// subscription gets it once, the relay keeps no copy to deliver again, and
-  /// Alice's core takes each as delivered.
-  func testDirectTypingReachesAnOpenMailboxAndIsNeverStored() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
+  /// The first signal may find no connection open and is then dropped, never
+  /// stored, so Alice keeps typing until Bob sees it.
+  func testTypingReachesAnOpenChatAndGroup() async throws {
+    let a = try await launch("Alice")
+    let b = try await launch("Bob")
     try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
-    }
-    try await pair(requester: b, accepter: a)
-    try await waitUntil("both outbound queues drain") {
-      self.pendingOutbound(a).isEmpty && self.pendingOutbound(b).isEmpty
-    }
-    try await Task.sleep(for: .seconds(1))
-    let bobRelay = try XCTUnwrap(b.relay)
-    let consume = bobRelay.onMessage
-    var arrivals = 0
-    bobRelay.onMessage = { packet in
-      arrivals += 1
-      return consume?(packet) ?? .retryAfterRestart
-    }
-
-    let bob = try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID })
-    try a.sendDirectCoreApplication(.typing(isTyping: true), id: UUID(), to: bob)
-    try await Task.sleep(for: .seconds(1))
-    XCTAssertEqual(arrivals, 0, "the first typing signal found no connection of Alice's open")
-    for _ in 0..<20 where arrivals == 0 {
-      try a.sendDirectCoreApplication(.typing(isTyping: true), id: UUID(), to: bob)
-      try await Task.sleep(for: .seconds(1))
-    }
-    XCTAssertEqual(arrivals, 1, "Bob's open mailbox gets the live publish")
-    let aliceOnBob = try XCTUnwrap(a.myMemberID)
-    try await waitUntil("Bob's core applies it and Bob sees Alice typing") {
-      b.typers(in: .direct(aliceOnBob)) == [aliceOnBob]
-    }
-    XCTAssertFalse(pendingOutbound(a).contains { $0.delivery == .live })
-
-    bobRelay.resubscribeOwnRelays()
-    try await Task.sleep(for: .seconds(3))
-    XCTAssertEqual(arrivals, 1, "the relay delivered the live publish again")
-  }
-
-  /// Group typing goes as a `signal` to the group's other open connections,
-  /// and Alice's core takes it as delivered.
-  func testGroupTypingReachesAnOpenMemberAsASignal() async throws {
-    let a = try launch("Alice")
-    let b = try launch("Bob")
-    try await waitUntil("both mailboxes authenticated") {
-      a.relay?.linkState == .online && b.relay?.linkState == .online
+      a.relayLinkState == .online && b.relayLinkState == .online
     }
     try await pair(requester: b, accepter: a)
     try await a.createGroup(
@@ -335,33 +259,31 @@ final class LiveRelayTests: XCTestCase {
       b.groups.first?.members.contains(b.myID) == true
     }
     let group = try XCTUnwrap(a.groups.first)
-    try a.sendGroupMessage("probe", in: group, replyToMessageID: nil, linkPreview: nil)
-    try await waitUntil("Bob receives a group message") {
-      self.groupTexts(b, group.groupID).contains("probe")
-    }
-    let consume = b.groupRelay.onMessage
-    var signals = 0
-    b.groupRelay.onMessage = { ciphertext, requestID in
-      if requestID.hasPrefix("relay-group-signal-") { signals += 1 }
-      return consume?(ciphertext, requestID) ?? .retry
-    }
 
-    try a.executeCore(
-      PigeonCoreCommand(
-        id: "typing:\(UUID().uuidString.lowercased())",
-        body: .sendGroupTyping(groupID: group.groupID, typing: true)))
-    try await waitUntil("Bob's open group connection gets the signal") { signals == 1 }
-    try await waitUntil("Bob's core applies it and Bob sees Alice typing") {
-      b.typers(in: .group(group.groupID)) == [a.myID]
+    try await typeUntilSeen(from: a, in: .direct(b.myID), by: b, as: .direct(a.myID))
+    try await typeUntilSeen(
+      from: a, in: .group(group.groupID), by: b, as: .group(group.groupID))
+  }
+
+  private func typeUntilSeen(
+    from sender: SessionManager, in conversation: ConversationID, by reader: SessionManager,
+    as shown: ConversationID
+  ) async throws {
+    sender.openConversation(conversation)
+    for _ in 0..<20 where reader.typers(in: shown) != [sender.myID] {
+      sender.draftChanged("he", in: conversation)
+      try await Task.sleep(for: .seconds(1))
+      sender.stopTyping(in: conversation)
     }
-    try await waitUntil("Alice's core takes the typing item as delivered") {
-      !self.pendingOutbound(a).contains { $0.delivery == .live }
-    }
+    sender.draftChanged("hello", in: conversation)
+    try await waitUntil("Bob sees Alice typing") { reader.typers(in: shown) == [sender.myID] }
+    sender.stopTyping(in: conversation)
+    try await waitUntil("Bob sees Alice stop") { reader.typers(in: shown).isEmpty }
   }
 }
 
 extension LiveRelayTests {
-  private func secondRelayURL() throws -> URL {
+  func secondRelayURL() throws -> URL {
     guard let value = ProcessInfo.processInfo.environment["PIGEON_LIVE_SECOND_RELAY_URL"],
       let url = URL(string: value)
     else {
@@ -398,19 +320,39 @@ extension LiveRelayTests {
     }
   }
 
-  func launch(_ name: String) throws -> SessionManager {
+  func launch(_ name: String) async throws -> SessionManager {
     let seed = randomSeed()
-    let identity = try IdentityManager(store: InMemoryKeyStore(seed: seed))
-    let manager = SessionManager(identity: identity)
-    manager.useSeededScopedKeys(seed)
+    let manager = liveSession(
+      identity: try IdentityManager(store: InMemoryKeyStore(seed: seed)), scopedKeySeed: seed)
     let store = EncryptedStore(
       key: SymmetricKey(size: .bits256), fileName: "live-\(name)-\(UUID().uuidString).store")
     stores.append(store)
-    sessions.append(manager)
-    try manager.attachStore(store)
+    try await manager.attachStore(store)
     manager.setMyName(name)
     manager.setAppActive(true)
     return manager
+  }
+
+  func liveSession(identity: IdentityManager, scopedKeySeed: Data) -> SessionManager {
+    let manager = SessionManager(identity: identity, background: nil) { session, store in
+      let provider = session.makeCoreIdentityProvider(session.identity)
+      session.coreIdentityProvider = provider
+      return try await EngineLauncher(
+        session: session, store: store, identity: provider
+      ).open()
+    }
+    manager.useSeededScopedKeys(scopedKeySeed)
+    sessions.append(manager)
+    return manager
+  }
+
+  /// Takes one session on or off its relays. The setting is shared by every
+  /// session in the test.
+  func setOnline(_ isOnline: Bool, _ manager: SessionManager) async {
+    manager.connections?.want(
+      EngineConnections.Wanted(
+        isOn: isOnline, relays: AppState.usable(manager.relayURLs)))
+    await manager.connections?.settle()
   }
 
   func pair(requester: SessionManager, accepter: SessionManager) async throws {
@@ -448,8 +390,11 @@ extension LiveRelayTests {
     }
   }
 
-  func pendingOutbound(_ manager: SessionManager) -> [PigeonCoreOutboundItem] {
-    (try? manager.coreClient?.stateSnapshot().pendingOutbound) ?? []
+  func sent(_ manager: SessionManager, to peer: SessionManager) -> [ChatMessage] {
+    guard let contact = manager.contacts.first(where: { $0.id == peer.myMemberID }) else {
+      return []
+    }
+    return manager.messages(with: contact).filter { $0.mine && !$0.system }
   }
 
   func texts(_ manager: SessionManager, from peer: SessionManager) -> [String] {

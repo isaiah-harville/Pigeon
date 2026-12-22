@@ -13,7 +13,7 @@ struct CreateGroupView: View {
   private var eligibleContacts: [Contact] {
     session.contacts
       .filter { contact in
-        contact.requestState == .none && contact.rootIdentity != nil
+        contact.requestState == .none && contact.hasOpenChat
           && (contact.preferredRelayURL != nil || !contact.relayURLs.isEmpty)
       }
       .sorted { first, second in
@@ -23,7 +23,7 @@ struct CreateGroupView: View {
   }
 
   private var groupRelays: [URL] {
-    session.relayURLs.filter { GroupRelayTransport.endpoint(for: $0) != nil }
+    session.relayURLs.filter { GroupRelayEndpoint.url(for: $0, path: "/group/ws") != nil }
   }
 
   var body: some View {

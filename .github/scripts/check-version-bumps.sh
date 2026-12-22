@@ -74,12 +74,14 @@ require_bump() {
   fi
 }
 
+sdk_paths=("crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml" "crates/pigeon-ffi/src/*")
+
 require_bump "iOS app" apps/ios/VERSION \
   "apps/ios/Pigeon/Core/*" "apps/ios/Pigeon/Features/*" "apps/ios/Pigeon/PigeonApp.swift" \
   "apps/ios/Pigeon/Info.plist" "apps/ios/Pigeon.xcodeproj/*" \
   "apps/ios/PigeonNotificationService/*" "apps/ios/PigeonShareExtension/*" "apps/ios/Shared/*" \
   "apps/ios/PigeonFFI/Sources/*" "apps/ios/PigeonFFI/Package.swift" \
-  "apps/ios/PigeonFFI/Package.resolved" "crates/pigeon-ffi/src/+([!/]).rs"
+  "apps/ios/PigeonFFI/Package.resolved" "sdks/swift/Sources/*" "${sdk_paths[@]}"
 
 require_bump "website" site/VERSION \
   "site/index.html" "site/privacy-policy/*" "site/support/*" "site/styles.css" \
@@ -100,8 +102,6 @@ require_bump "pigeon-client" crates/pigeon-client/Cargo.toml \
   "crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml"
 
 require_bump "pigeon-cli" crates/pigeon-cli/Cargo.toml "crates/pigeon-cli/src/*"
-
-sdk_paths=("crates/pigeon-client/src/*" "crates/pigeon-client/Cargo.toml" "crates/pigeon-ffi/src/*")
 
 require_bump "PigeonClientSDK" sdks/swift/VERSION \
   "sdks/swift/Sources/*" "sdks/swift/Package.swift" "${sdk_paths[@]}"

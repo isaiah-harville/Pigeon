@@ -67,7 +67,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Pigeon live relay t
   -keyout "$work/ca.key" -out "$work/ca.pem" 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj "/CN=localhost" \
   -keyout "$work/leaf.key" -out "$work/leaf.csr" 2>/dev/null
-printf 'subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1\nextendedKeyUsage=serverAuth\n' \
+printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' \
   >"$work/leaf.ext"
 openssl x509 -req -in "$work/leaf.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
   -CAcreateserial -days 1 -extfile "$work/leaf.ext" -out "$work/leaf.pem" 2>/dev/null
@@ -107,6 +107,7 @@ echo "==> running PigeonTests/LiveRelayTests"
 status=0
 TEST_RUNNER_PIGEON_LIVE_RELAY_URL="wss://localhost:$tls_port/ws" \
   TEST_RUNNER_PIGEON_LIVE_SECOND_RELAY_URL="wss://localhost:$second_tls_port/ws" \
+  TEST_RUNNER_PIGEON_LIVE_SECOND_PROXY_LOG="$work/second-proxy.log" \
   xcodebuild test -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
   -destination "id=$simulator" ARCHS=arm64 -parallel-testing-enabled NO \
   -only-testing:PigeonTests/LiveRelayTests || status=$?

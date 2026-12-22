@@ -67,41 +67,6 @@ extension SessionManager.GroupHistoryEvent {
 /// The core names people by root key.
 private func member(_ rootKey: Data) -> Data { MemberID.of(rootKey: rootKey) ?? rootKey }
 
-extension DirectChatEvent {
-  /// Nil for what no history records: a chat's transport and a contact's card.
-  init?(_ application: PigeonDirectApplication) {
-    switch application.body {
-    case .message(let value):
-      self = .message(IncomingDirectMessage(value, id: application.id))
-    case .acknowledgement(let messageID): self = .delivered(messageID: messageID)
-    case .reaction(let messageID, let emoji):
-      self = .reaction(messageID: messageID, emoji: emoji)
-    case .ephemeralState(let enabled): self = .ephemeralChanged(enabled)
-    case .screenshotNotice: self = .screenshotNotice(id: application.id)
-    case .contactAcceptance: self = .accepted(id: application.id)
-    case .relayRecommendation(let urls):
-      self = .relayRecommendation(id: application.id, urls: urls)
-    case .edit(let messageID, let text): self = .edited(messageID: messageID, text: text)
-    case .deletion(let messageID): self = .deleted(messageID: messageID)
-    case .readReceipt(let messageIDs): self = .read(messageIDs: messageIDs)
-    case .typing(let isTyping): self = .typing(isTyping)
-    case .transportState, .contactCardUpdate: return nil
-    }
-  }
-}
-
-extension IncomingDirectMessage {
-  init(_ message: PigeonDirectMessage, id: String) {
-    self.init(
-      id: id, text: message.text,
-      sentAt: Date(
-        timeIntervalSince1970: Double(message.senderTimestampMilliseconds) / 1_000),
-      replySnippet: message.replySnippet,
-      linkPreview: message.linkPreview.map(MessageLinkPreview.init),
-      attachments: message.attachments.map(MessageAttachment.init(received:)))
-  }
-}
-
 extension IncomingGroupMessage {
   init(_ event: PigeonGroupMessageReceivedEvent) {
     self.init(
@@ -151,27 +116,10 @@ extension GroupDeliverySummary {
   }
 }
 
-extension ChatGroup {
-  init(_ state: PigeonGroupState) {
-    self.init(
-      groupID: state.groupID, name: state.name, relayURL: state.relayURL,
-      owner: member(state.ownerIdentity), admins: state.adminIdentities.map(member),
-      members: state.memberIdentities.map(member),
-      pendingInvitees: state.pendingInviteeIdentities.map(member), epoch: state.epoch,
-      dissolved: state.dissolved, isLeaving: state.localLeavePending)
-  }
-}
-
 extension MessageLinkPreview {
   init(_ preview: PigeonLinkPreview) {
     self.init(
       url: preview.url, title: preview.title, siteName: preview.siteName,
       description: preview.description, imageAttachmentIndex: preview.imageAttachmentIndex)
-  }
-
-  var forCore: PigeonLinkPreview {
-    PigeonLinkPreview(
-      url: url, title: title, siteName: siteName, description: description,
-      imageAttachmentIndex: imageAttachmentIndex)
   }
 }

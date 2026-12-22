@@ -167,14 +167,8 @@ extension GroupChatView {
       ComposerLinkPreview(draft: linkPreview)
         .frame(maxWidth: .infinity, alignment: .leading)
       ComposerAttachmentBar(attachments: attachments)
-      if let error = attachments.error {
-        Text(error)
-          .font(.caption)
-          .foregroundStyle(.red)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .onTapGesture { attachments.error = nil }
-      }
       composerRow
+      ComposerNotices(draft: draft, attachments: attachments)
     }
     .padding(.horizontal)
     .padding(.vertical, 8)
@@ -274,7 +268,7 @@ extension GroupChatView {
   private var canSend: Bool {
     let hasText = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     return canCompose && !attachments.isBusy && (hasText || !attachments.isEmpty)
-      && draft.utf8.count <= SessionManager.maximumGroupMessageBytes
+      && !MessageText.isTooLong(draft)
   }
 
   private var errorBinding: Binding<Bool> {

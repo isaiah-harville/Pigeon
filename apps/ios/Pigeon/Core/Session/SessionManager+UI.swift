@@ -3,7 +3,6 @@ import PigeonClientSDK
 import PigeonFFI
 
 extension SessionManager {
-  /// This device's ML-DSA-65 root public key, which names it in groups.
   /// This device's member id. Empty, which names nobody, if the root key is
   /// not one.
   var myID: Data { myMemberID ?? Data() }
@@ -12,59 +11,23 @@ extension SessionManager {
 
   func setAppActive(_ active: Bool) {
     presenter.setAppActive(active)
-    if isIdentityMoveFrozen {
-      groupInviteRelay.disconnect()
-      return
-    }
-    if active {
-      if isUnlocked {
-        do {
-          try refreshGroupInvites()
-        } catch {
-          isPersistenceHealthy = false
-          note(.persistenceFailed)
-        }
-      }
-    }
-    if active {
-      readActiveConversation()
-      preloadGroupSigningKeys()
-      drainMailboxSpool()
-    }
-    if active, let snapshot = try? coreClient?.stateSnapshot() {
-      // Resume from durable inbox cursors after iOS may have suspended sockets.
-      groupInviteRelay.disconnect()
-      reconfigureRelays(snapshot: snapshot)
-    } else if !active {
-      groupInviteRelay.disconnect()
-    }
+    guard active, isUnlocked, !isIdentityMoveFrozen else { return }
+    // Keys a locked phone could not read are readable again.
+    command { try $0.keysAvailable() }
+    preloadGroupSigningKeys()
+    drainMailboxSpool()
+    readActiveConversation()
+    reconnectRelays()
   }
   func dismissBanner() { presenter.dismissBanner() }
 
   var blockedContactIDs: Set<Data> { Set(blockedContacts.map(\.id)) }
-
-  func setRelayEntries(_ entries: [RelayEntry]) {
-    let previous = RelaySettings.urls()
-    RelaySettings.setEntries(entries)
-    var dropped = RelaySettings.droppedRelays
-    dropped.change(from: previous, to: RelaySettings.urls(), now: Date())
-    RelaySettings.droppedRelays = dropped
-    advertiseRelays(excluding: relay?.incompatibleRelayURLs ?? [])
-    refreshRelay()
-  }
-
-  var relayLinkState: RelayTransport.LinkState { relay?.linkState ?? .disabled }
-
-  var relayHosts: [String] { relay?.onlineRelayHosts ?? [] }
-  var incompatibleRelayURLs: Set<URL> { relay?.incompatibleRelayURLs ?? [] }
 
   var connectivityEnabled: Bool { ConnectivitySettings.isEnabled }
 
   func setConnectivityEnabled(_ enabled: Bool) {
     ConnectivitySettings.setEnabled(enabled)
     applyConnectivity()
-    if enabled { flushOnConnectivity() }
-    publishSpoolConfiguration()
   }
 
   func prepareCleanSlate(
@@ -72,13 +35,11 @@ extension SessionManager {
     replaceVault: () throws -> Void
   ) async throws {
     guard isUnlocked else { throw CleanSlateError.wipeFailed }
-    await relay?.unregisterPushForCleanSlate()
-    relay?.setEnabled(false)
-    disconnectRelays()
     attachmentTransfers.cancelAll()
+    await endEngineForReset()
     do {
       try CleanSlateExecutor.run(
-        wipe: { persistence.wipeAll() },
+        wipe: { eraseEverything() },
         rotateIdentity: {
           CoreCheckpointStore.clearCheckpointEvidence()
           try CoreIdentityProvider.deleteStoredScopedKeys()
@@ -89,8 +50,8 @@ extension SessionManager {
       isPersistenceHealthy = false
     } catch CleanSlateError.wipeFailed {
       // A multi-file deletion can fail after removing only part of the store.
-      // Keep the live graph offline so stale in-memory ratchets cannot rewrite
-      // or communicate against that ambiguous state; a retry completes it.
+      // Keep the live graph offline so stale in-memory state cannot be written
+      // over or used against that ambiguous state; a retry completes it.
       isPersistenceHealthy = false
       throw CleanSlateError.wipeFailed
     } catch {
@@ -103,10 +64,12 @@ extension SessionManager {
 
   func refreshChats() async {
     note(.refreshingChats)
-    relay?.refreshConnections()
-    flushOnConnectivity()
+    recheckIncompatibleRelays()
+    reconnectRelays()
+    drainMailboxSpool()
+    expireStaleDeliveries(now: Date())
     try? await Task.sleep(for: .milliseconds(350))
-    flushOnConnectivity()
+    absorbEngineEvents()
   }
 
   var hasRelay: Bool { !relayURLs.isEmpty }
@@ -163,11 +126,6 @@ extension SessionManager {
     return id
   }
 
-  /// The relay mailbox chat envelopes for this device are addressed to.
-  var myMailboxAddress: Data? {
-    try? mailboxAddress(publicKey: identity.publicKey)
-  }
-
   func isVerifiedInPerson(_ contact: Contact) -> Bool {
     contacts.first { $0.id == contact.id }?.verifiedInPerson ?? contact.verifiedInPerson
   }
@@ -177,6 +135,7 @@ extension SessionManager {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     contacts[index].verifiedInPerson = true
     persist()
+    command { try $0.markVerified(memberId: contact.id.hexEncoded) }
   }
 
   func groupMemberName(_ member: Data) -> String {
@@ -186,21 +145,24 @@ extension SessionManager {
       ?? "Member \(member.prefix(3).hexEncoded)"
   }
 
-  /// Who a group invite request is from, by the root key it is signed with.
-  func joinRequester(_ rootKey: Data) -> (contact: Contact?, safetyNumber: String) {
-    let member = MemberID.of(rootKey: rootKey)
+  /// Who a group invite request is from.
+  func joinRequester(_ memberID: String) -> (contact: Contact?, safetyNumber: String) {
+    let member = Data(hexEncoded: memberID)
     return (contacts.first { $0.id == member }, safetyNumber(withMember: member))
   }
 
   func setMyName(_ name: String) {
     myName = DisplayName.sanitize(name)
     persist()
+    command { try $0.setName(name: myName) }
   }
 
   func renameContact(_ contact: Contact, to name: String) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
-    contacts[index].displayName = DisplayName.sanitize(name)
+    let name = DisplayName.sanitize(name)
+    contacts[index].displayName = name
     persist()
+    command { try $0.renameContact(memberId: contact.id.hexEncoded, name: name) }
   }
 
   func preferredRelay(for contact: Contact) -> URL? {
@@ -213,6 +175,10 @@ extension SessionManager {
 
   func setPreferredRelay(_ url: URL?, for contact: Contact) {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+    let taken = command { engine in
+      try engine.setPreferredRelay(memberId: contact.id.hexEncoded, relay: url?.absoluteString)
+    }
+    guard taken else { return }
     contacts[index].preferredRelayURL = url
     persist()
   }
@@ -235,22 +201,18 @@ extension SessionManager {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }),
       contacts[index].requestState == .incoming
     else { return }
-    do {
-      try setCorePairwiseRelationship(.contact, for: contact.id)
-    } catch {
-      return
-    }
+    var acceptance: String?
+    command { acceptance = try $0.acceptRequest(memberId: contact.id.hexEncoded) }
+    guard let acceptance else { return }
     contacts[index].requestState = .none
-    activeConversationIDs.insert(contact.id)
     var accepted = ChatMessage(
       mine: true, text: "Message request accepted", pending: true)
+    if let id = UUID(uuidString: acceptance) { accepted.id = id }
     accepted.system = true
     accepted.event = .contactAccepted
+    accepted.transport = outboundChannel(for: contact)
     guard record(accepted, for: contact.id) else { return }
     armDeliveryDeadline(messageID: accepted.id, contactID: contact.id)
-    if let current = contacts.first(where: { $0.id == contact.id }) {
-      transmit(accepted, to: current)
-    }
   }
 
   func acceptOutgoingRequest(from contactID: Data) {
@@ -266,7 +228,7 @@ extension SessionManager {
 
   func unblockContact(id: Data) {
     guard blockedContactIDs.contains(id) else { return }
-    unblockCorePairwiseContact(id)
+    guard command({ try $0.unblock(memberId: id.hexEncoded) }) else { return }
     blockedContacts.removeAll { $0.id == id }
     persist()
   }
@@ -298,13 +260,20 @@ extension SessionManager {
     if persist() { pruneMedia() }
   }
 
-  func removeContact(_ contact: Contact) {
-    removeCorePairwiseContact(contact.id)
+  /// Returns false when the engine or history could not forget them. Removing
+  /// them again finishes what a crash cut short.
+  @discardableResult
+  func removeContact(_ contact: Contact) -> Bool {
+    guard engineForgets({ try $0.removeContact(memberId: contact.id.hexEncoded) }) else {
+      return false
+    }
     conversationStore.clear(contactID: contact.id)
     activeConversationIDs.remove(contact.id)
     contacts.removeAll { $0.id == contact.id }
     conversationSettings.remove(.direct(contact.id))
-    if persist() { pruneMedia() }
+    guard persist() else { return false }
+    pruneMedia()
+    return true
   }
 
   func messages(with contact: Contact) -> [ChatMessage] {

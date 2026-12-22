@@ -100,7 +100,7 @@ import keeps relays that only hold attachments.
 ## Splitting A1
 
 Only one step changes which engine runs. Each PR leaves the app shippable.
-Steps 1 to 4 are done.
+Steps 1 to 7 are done.
 
 1. `fix(client)`: flush group receipts on a timer and report delivery counts, refresh
    invites, and skip former members in read receipts.
@@ -125,6 +125,8 @@ Steps 1 to 4 are done.
     open. Clean Slate and the phone move switch in the same PR, because both read
     the old checkpoint. It deletes most of `Core/Transport`, the core and delivery
     parts of `Core/Session`, `LockedInbox`, and the Swift drainer and spool.
+    Done in app 2.6.0, except that step 8 deletes the unused transports. An
+    envelope already in the app's spool moves to the SDK's after the import.
 8. `refactor`: delete `FfiClient`, the `PigeonFFI` facade, and `CoreCheckpointStore`,
    keeping what the importer reads for as many releases as people may skip.
 
@@ -158,7 +160,8 @@ and don't import on the main actor.
   `exportState`, and send its bytes in place of the checkpoint and contacts. The
   channel, the staging, the retirement receipt, and the Keychain seeds stay the
   app's. The new phone calls `importState` when it activates. The archive needs
-  a new format version, so both phones must run the new app.
+  a new format version, so the new phone must run the new app. It still takes the
+  format an older phone sends.
 - **Ephemeral chats.** Keep the messages in memory, and `ack` them as usual.
 
 ## Checks on a real iPhone

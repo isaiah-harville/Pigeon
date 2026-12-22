@@ -1,36 +1,36 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 extension SessionManager {
-  /// The notification extension acknowledges each envelope once it is spooled,
-  /// so a spooled envelope is the only copy. The spool is sealed and drained before
-  /// the checkpoint is exported; from then on the relay keeps new mail for the
-  /// new phone.
-  func prepareIdentityMoveArchive(transferID: UUID) throws -> IdentityMoveArchive {
-    guard isUnlocked, isPersistenceHealthy, !isIdentityMoveFrozen, let coreCheckpointStore
-    else { throw PlatformError.Unavailable }
+  /// The notification extension takes each envelope off the relay once it is
+  /// stored, so a stored envelope is the only copy. The extension stops and the
+  /// engine takes everything before its state is exported; from then on the
+  /// relay keeps mail for the other phone.
+  func prepareIdentityMoveArchive(transferID: UUID) async throws -> IdentityMoveArchive {
+    guard isUnlocked, isPersistenceHealthy, !isIdentityMoveFrozen, let engine
+    else { throw GroupMessagingError.unavailable }
     do {
-      try drainSpoolForMove()
+      try background?.disable(for: engine)
+      try recordEngineEvents()
       freezeForIdentityMove()
-      guard persist() else { throw SessionPersistenceError.unreadableStore }
-      guard let checkpoint = try coreCheckpointStore.load() else {
-        throw PlatformError.Unavailable
+      await connections?.settle()
+      // The relays had until now to hand over mail, and it must reach history
+      // here, since the other phone starts without it.
+      try recordEngineEvents()
+      guard isIdentityMoveFrozen, persist() else {
+        throw SessionPersistenceError.unreadableStore
       }
       return try IdentityMoveArchive(
         transferID: transferID,
         rootSeed: identity.rootSeed,
         scopedKeySeeds: CoreIdentityProvider.exportStoredScopedKeys(),
-        checkpoint: PersistedCoreCheckpoint(
-          generation: checkpoint.generation, bytes: checkpoint.bytes,
-          sha256: checkpoint.sha256),
+        engineState: try engine.exportState(),
         appState: persistence.exportIdentityMoveState(),
         relayURLs: RelaySettings.urls().map(\.absoluteString),
         disabledRelayURLs: RelaySettings.entries().filter { !$0.enabled }
-          .map(\.url.absoluteString),
-        droppedRelays: RelaySettings.droppedRelays)
+          .map(\.url.absoluteString))
     } catch {
-      thawAfterIdentityMove()
+      if isIdentityMoveFrozen { cancelIdentityMove() } else { updateBackground() }
       throw error
     }
   }
@@ -38,24 +38,20 @@ extension SessionManager {
   func freezeForIdentityMove() {
     isIdentityMoveFrozen = true
     applyConnectivity()
-    publishSpoolConfiguration()
   }
 
+  /// Gives this phone its identity back. The copy the other phone holds can
+  /// never run without this phone's signed retirement.
   func cancelIdentityMove() {
     guard isIdentityMoveFrozen else { return }
-    thawAfterIdentityMove()
-  }
-
-  private func thawAfterIdentityMove() {
     isIdentityMoveFrozen = false
+    guard let engine else {
+      Task {
+        do { try await restartEngine() } catch { note(.coreUnavailable) }
+      }
+      return
+    }
+    do { try engine.cancelExport() } catch { note(.coreUnavailable) }
     applyConnectivity()
-    resumeSpool()
-  }
-
-  private func drainSpoolForMove() throws {
-    guard let mailboxSpool else { return }
-    try mailboxSpool.seal()
-    drainMailboxSpool()
-    guard try mailboxSpool.isEmpty else { throw PlatformError.Unavailable }
   }
 }

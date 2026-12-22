@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import PigeonClientSDK
 import PigeonFFI
 
 enum SessionPersistenceError: Error {
@@ -89,7 +90,7 @@ final class SessionPersistence {
 
   private static func encodeContact(_ contact: Contact) -> PersistedContact {
     PersistedContact(
-      name: contact.displayName, contactCard: contact.card.encoded,
+      name: contact.displayName, memberID: contact.id, contactCard: contact.card?.encoded,
       relayURLs: contact.relayURLs.map(\.absoluteString),
       preferredRelayURL: contact.preferredRelayURL?.absoluteString,
       verifiedInPerson: contact.verifiedInPerson,
@@ -100,17 +101,20 @@ final class SessionPersistence {
       cardIssuedAt: contact.cardIssuedAt)
   }
 
-  /// A contact stored before post-quantum Pigeon has no card and is left out;
-  /// `Loaded.droppedLegacyContactCount` reports it. A card that no longer
-  /// decodes means the store is damaged, so the load fails.
+  /// A contact stored before post-quantum Pigeon has no member id or card and
+  /// is left out; `Loaded.droppedLegacyContactCount` reports it. A card that no
+  /// longer decodes means the store is damaged, so the load fails.
   private static func decodeContacts(_ persisted: [PersistedContact]) throws -> [Contact] {
     try persisted.compactMap { persisted in
-      guard let encoded = persisted.contactCard else { return nil }
-      guard let card = try? PigeonContactCard(decoding: encoded) else {
-        throw SessionPersistenceError.unreadableStore
+      let card = try persisted.contactCard.map { encoded in
+        guard let card = try? PigeonContactCard(decoding: encoded) else {
+          throw SessionPersistenceError.unreadableStore
+        }
+        return card
       }
+      guard let id = persisted.memberID ?? card?.memberID else { return nil }
       return Contact(
-        card: card, displayName: persisted.name,
+        id: id, card: card, displayName: persisted.name,
         relayURLs: persisted.relayURLs.compactMap { URL(string: $0) },
         preferredRelayURL: persisted.preferredRelayURL.flatMap { URL(string: $0) },
         verifiedInPerson: persisted.verifiedInPerson,
@@ -184,6 +188,9 @@ extension SessionPersistence {
       coreStore: coreStore)
   }
 
+  /// Whether a store is attached, so a save can land.
+  var isAttached: Bool { store != nil }
+
   @discardableResult
   func wipeAll() -> Bool {
     guard let store, let transactionStore else { return false }
@@ -209,7 +216,22 @@ extension SessionPersistence {
     let transactionWiped = transactionStore.wipe()
     let coreWiped = coreStore.wipe()
     let mediaWiped = store.mediaStore()?.wipe() ?? false
-    return bulkWiped && cryptoWiped && transactionWiped && coreWiped && mediaWiped
+    let movedWiped = store.companion(suffix: MovedEngineState.companionSuffix).wipe()
+    let engineWiped = wipeEngine(store.engineDirectory)
+    return bulkWiped && cryptoWiped && transactionWiped && coreWiped && mediaWiped && movedWiped
+      && engineWiped
+  }
+
+  static func wipeEngine(_ directory: URL?) -> Bool {
+    guard let directory else { return false }
+    guard FileManager.default.fileExists(atPath: directory.path) else { return true }
+    do {
+      try eraseMessagingStorage(storageDir: directory.path)
+      try FileManager.default.removeItem(at: directory)
+      return true
+    } catch {
+      return false
+    }
   }
 
   /// Writes one recoverable full generation. The journal becomes durable before

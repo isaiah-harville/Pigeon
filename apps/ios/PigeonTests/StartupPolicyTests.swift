@@ -114,29 +114,4 @@ final class StartupPolicyTests: XCTestCase {
       StartupPolicy.mode(protectedDataAvailable: false, identityReadable: false),
       .waitForUnlock)
   }
-
-  func testLockedEnvelopeIsUnacknowledgedAndDrainedAfterVaultUnlock() throws {
-    let identity = try IdentityManager(
-      store: InMemoryKeyStore(seed: randomSeed()))
-    let manager = SessionManager(identity: identity, relay: nil, pairwiseRelay: nil)
-    var notificationCount = 0
-    manager.onIncomingNotification = { notificationCount += 1 }
-    let envelope = SessionEnvelope.anonymous(
-      type: .pairwise, recipient: try XCTUnwrap(manager.myMailboxAddress),
-      payload: Data([1, 2, 3]))
-
-    XCTAssertEqual(
-      manager.handleInbound(envelope.encoded()),
-      .retryAfterRestart)
-    XCTAssertFalse(manager.lockedInbox.isEmpty)
-    XCTAssertEqual(notificationCount, 1)
-
-    let key = SymmetricKey(size: .bits256)
-    let store = EncryptedStore(key: key, fileName: "startup-locked-inbox.store")
-    wipeStoreFamily(store)
-    defer { wipeStoreFamily(store) }
-    try manager.attachStore(store)
-
-    XCTAssertTrue(manager.lockedInbox.isEmpty)
-  }
 }

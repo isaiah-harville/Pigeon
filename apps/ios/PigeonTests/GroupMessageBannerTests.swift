@@ -5,10 +5,10 @@ import XCTest
 
 @MainActor
 final class GroupMessageBannerTests: XCTestCase {
-  func testAGroupMessageWithOnlyAPhotoNamesThePhotoInTheBanner() throws {
+  func testAGroupMessageWithOnlyAPhotoNamesThePhotoInTheBanner() async throws {
     let key = SymmetricKey(size: .bits256)
     wipeStoreFamily(key, "group-banner.store")
-    let bob = try launchSession(
+    let bob = try await launchSession(
       seed: randomSeed(), key: key, file: "group-banner.store", bus: TestBus())
     let groupID = Data(repeating: 7, count: 32)
     let carol = Data(repeating: 3, count: 32)
