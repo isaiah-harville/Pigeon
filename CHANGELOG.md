@@ -31,6 +31,7 @@
 
 ### Changed
 
+- The repository has a new layout ([ADR 0021](docs/adr/0021-crates-apps-and-sdks-each-have-a-directory.md)): the Rust crates are in `crates/`, the iOS app is in `apps/ios/`, and the Swift SDK is in `sdks/swift/` beside `sdks/python/`. Package, module, and crate names are the same. An app that adds `PigeonClientSDK` from a checkout must point at `sdks/swift`.
 - `pigeon-core` 0.5.2 removes `EpochBuffer`, `DeliveryLedger`, `KeyPackagePool`, `select_canonical_candidate`, and `ClientCommand::apply_group_join_request`, which nothing used.
 - `pigeon-core` 0.5.0 replaces `Error::FutureEpochBufferFull` with `Error::ClientFull` and adds `Error::GroupBusy`, for a group whose last change is still waiting to be ordered. `Error::may_clear` says whether to keep an input and try it again. `Error::Mls` and `Error::GroupPolicy` now mean the input was refused for good; a signing key that is unavailable, as on a locked device, is `Error::Identity`.
 - **Breaking for apps that embed Pigeon** (`pigeon-client` 0.8.0, `PigeonClientSDK` 0.8.0, `pigeonwire` 0.8.0; none is published yet):
@@ -40,7 +41,7 @@
   - In Rust, `send_message`, `send_group_message`, `edit_text`, and `edit_group_text` take an optional id. `edit_text` accepts empty text, for a message with attachments. `create` checks relay URLs, and `mark_verified` and `rename` refuse an unknown contact, as Swift and Python already did.
   - `KeychainPassphrase.loadOrCreate` takes the storage directory, and throws `MissingForVault` instead of making a new passphrase beside a vault it cannot open.
 - The SDK keeps its vault and wake directories out of device backups. An old copy of a vault must never be opened, because its encryption state would run backwards.
-- The protobuf wire schemas live in `pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
+- The protobuf wire schemas live in `crates/pigeon-core/proto/`, inside the crate, so `pigeon-mesh`, `pigeon-core`, and `pigeon-client` each build as a crates.io package. CI packages all three; none is published yet. The wire format and the app's generated Swift types are unchanged. `pigeon-core` 0.4.1.
 
 ### Fixed
 
