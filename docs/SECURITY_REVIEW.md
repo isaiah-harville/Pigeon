@@ -190,7 +190,8 @@ states. The models leave out compromise, privacy, and group policy.
       take no bytes
     - a relay-wide inbound byte budget for authenticated group sockets
       (`PIGEON_RELAY_MAX_INBOUND_BYTES`)
-    - caps on registered push tokens, for each mailbox and in total
+    - caps on registered push tokens, for each mailbox and in total, and expiry
+      after 90 days without renewal
     - blob quotas for each mailbox or group and in total, with at most 4,096
       blobs per scope, and a full relay refuses rather than evicts
     - 20 live items per connection every 10 seconds

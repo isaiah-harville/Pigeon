@@ -165,6 +165,7 @@ pub fn is_valid_request_id(request_id: Option<&str>) -> bool {
 
 pub fn register_push(
     push_registry: &PushRegistry,
+    source: &Source,
     authed_mailbox: Option<&str>,
     invite_mailbox: bool,
     token: String,
@@ -181,7 +182,7 @@ pub fn register_push(
     if !push::is_valid_token(&token) {
         return error("invalid token", None);
     }
-    if !push_registry.register(mailbox, token) {
+    if !push_registry.register(source, mailbox, token, now()) {
         return error("push registry full", None);
     }
     ServerMsg::Ok {

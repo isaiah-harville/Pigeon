@@ -25,4 +25,5 @@ Earlier decisions live in
 | [0016](0016-one-to-one-messages-are-sealed-to-the-recipient.md) | 1:1 messages are sealed to the recipient | Accepted |
 | [0017](0017-sdk-hosts-receive-while-suspended-through-a-spool.md) | SDK hosts receive while suspended through a spool | Accepted |
 | [0018](0018-one-person-uses-several-devices-each-with-its-own-identity.md) | One person uses several devices, each with its own identity | Proposed |
+| [0019](0019-the-relay-keeps-push-registrations-on-disk.md) | The relay keeps push registrations on disk | Accepted |
 | [0020](0020-pigeon-delivers-only-over-relays.md) | Pigeon delivers only over relays | Accepted |

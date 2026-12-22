@@ -11,7 +11,9 @@ use tokio::sync::Semaphore;
 
 use crate::clock::now;
 use crate::config::RelayConfig;
-use crate::durable::{self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal};
+use crate::durable::{
+    self, CoordinatorJournal, DurableError, GroupJournal, MailboxJournal, PushJournal,
+};
 use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push::{ApnsGateway, PushRegistry};
 use crate::signing::{SigningKey, SEED_BYTES};
@@ -35,6 +37,7 @@ pub struct AppState {
 }
 
 pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
+    let configured = config.apns.is_some();
     let gateway = config.apns.and_then(ApnsGateway::new);
     match &gateway {
         Some(_) => eprintln!("pigeon-relay: push gateway enabled"),
@@ -54,6 +57,18 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         now(),
     )?;
 
+    let push = match gateway {
+        Some(gateway) => PushRegistry::open(gateway, &config.push, &config.state_dir, now())?,
+        None => {
+            // A gateway that is configured but broken may be fixed at the next
+            // start, so only an unconfigured one deletes registrations.
+            if !configured {
+                PushJournal::remove(&config.state_dir)?;
+            }
+            PushRegistry::disabled()
+        }
+    };
+
     Ok(AppState {
         mailbox,
         mailbox_idle: config.mailbox_idle,
@@ -68,7 +83,7 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
         )?,
         welcome: welcome::Service::open(&config.state_dir, config.welcome, now())?,
         blobs: blob::Service::open(&config.state_dir, config.blob, now())?,
-        push: Arc::new(PushRegistry::new(gateway, config.apns_min_interval)),
+        push: Arc::new(push),
         connection_ids: Arc::default(),
         sockets: SocketLimits {
             slots: Arc::new(Semaphore::new(config.max_connections)),
@@ -106,6 +121,7 @@ pub async fn expiry_loop(state: AppState) {
         state.coordinator.expire(current_time);
         state.welcome.expire(current_time);
         state.blobs.expire(current_time);
+        state.push.expire(current_time);
     }
 }
 
@@ -141,7 +157,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::config::RelayConfig;
+    use crate::config::{PushConfig, RelayConfig};
     use crate::proxy::TrustedProxies;
 
     fn test_config() -> RelayConfig {
@@ -205,7 +221,10 @@ mod tests {
                 max_total_bytes: 1024,
             },
             apns: None,
-            apns_min_interval: Duration::from_secs(30),
+            push: PushConfig {
+                min_interval: Duration::from_secs(30),
+                token_ttl_days: 90,
+            },
             coordinator_signing_seed: Some([7; 32]),
             state_dir: tempfile::tempdir().unwrap().keep(),
         }
@@ -222,6 +241,18 @@ mod tests {
         drop(first);
         assert!(slots.clone().try_acquire_owned().is_ok());
         drop(second);
+    }
+
+    #[test]
+    fn a_relay_without_a_push_gateway_keeps_no_registrations() {
+        let config = test_config();
+        let database = config.state_dir.join(crate::durable::PUSH_DATABASE);
+        durable::prepare_data_dir(&config.state_dir).unwrap();
+        drop(PushJournal::open(&config.state_dir).unwrap());
+        assert!(database.exists());
+        let state = build_state(config).unwrap();
+        assert!(!state.push.enabled());
+        assert!(!database.exists());
     }
 
     #[tokio::test]

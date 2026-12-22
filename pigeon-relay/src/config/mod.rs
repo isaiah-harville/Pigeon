@@ -21,8 +21,8 @@ mod apns;
 mod blob;
 mod parse;
 
-use self::apns::apns_config;
-pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey};
+use self::apns::{apns_config, push_config};
+pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey, PushConfig};
 use self::blob::blob_config;
 use self::parse::{at_most, parse_seed, parse_u64, parse_usize};
 
@@ -51,7 +51,7 @@ pub struct RelayConfig {
     pub welcome: WelcomeConfig,
     pub blob: BlobConfig,
     pub apns: Option<ApnsConfig>,
-    pub apns_min_interval: Duration,
+    pub push: PushConfig,
     pub coordinator_signing_seed: Option<[u8; SEED_BYTES]>,
     pub state_dir: PathBuf,
 }
@@ -74,7 +74,7 @@ impl fmt::Debug for RelayConfig {
             .field("welcome", &self.welcome)
             .field("blob", &self.blob)
             .field("apns_configured", &self.apns.is_some())
-            .field("apns_min_interval", &self.apns_min_interval)
+            .field("push", &self.push)
             .field("state_dir", &self.state_dir)
             .field(
                 "coordinator_signing_seed",
@@ -363,8 +363,7 @@ impl RelayConfig {
 
         let blob = blob_config(&mut lookup)?;
         let apns = apns_config(&mut lookup)?;
-        let apns_min_interval =
-            Duration::from_secs(parse_u64(&mut lookup, "PIGEON_APNS_MIN_INTERVAL_SECS", 30)?);
+        let push = push_config(&mut lookup)?;
         if lookup(ED25519_COORDINATOR_SEED_VARIABLE).is_some() {
             return Err(ConfigError::new(
                 ED25519_COORDINATOR_SEED_VARIABLE,
@@ -400,7 +399,7 @@ impl RelayConfig {
             welcome,
             blob,
             apns,
-            apns_min_interval,
+            push,
             coordinator_signing_seed,
             state_dir,
         })

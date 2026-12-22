@@ -1060,7 +1060,7 @@ until that relay answers it with `ok` (`push unregistered`). So an opt-out or
 token change made while a relay is unreachable reaches it on the next
 authenticated connection, even after a relaunch. A Clean Slate can't do this
 for the old mailbox, because its key is gone. A relay that was offline then
-keeps the old token until APNs reports it invalid.
+keeps the old token until APNs reports it invalid or it expires.
 
 The cost is metadata, not confidentiality. Push centralizes the wake signal.
 
@@ -1069,6 +1069,14 @@ The cost is metadata, not confidentiality. Push centralizes the wake signal.
   alone learns.
 - The gateway coalesces pushes for each mailbox to blunt timing leaks from
   deposits. Mail that arrives inside the interval gets one push at its end.
+- The official relay stores each registration on disk, so alerts keep working
+  after it restarts ([ADR 0019](adr/0019-the-relay-keeps-push-registrations-on-disk.md)):
+  the mailbox address, the device token, and the day it was last registered.
+  Whoever gets the relay's disk or a backup can link a push token to a mailbox,
+  but reads no message. The relay deletes a registration when the app
+  unregisters it, when APNs reports the token dead, or 90 days after it was
+  last registered, and overwrites what it deletes. A relay without a push
+  gateway stores none.
 - Group chats extend the same wake signal to group readers. The gateway learns
   `device token ↔ "this group has a new entry, coordinator receipt, or
   dissolution at time T"`. That also shows which registered tokens read the

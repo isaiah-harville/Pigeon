@@ -347,8 +347,10 @@ impl Session {
                         && state.push.enabled()
                         && push::is_valid_token(&token)
                         && state.push.register(
+                            source,
                             &push_scope(capability.coordination_id, capability.capability_id),
                             token,
+                            now(),
                         )
                 });
                 if result {

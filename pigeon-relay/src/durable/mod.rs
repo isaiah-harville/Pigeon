@@ -36,6 +36,7 @@ mod group;
 mod group_authorization;
 mod group_schema;
 mod mailbox;
+mod push;
 
 #[cfg(test)]
 pub use coordinator::COORDINATOR_DATABASE;
@@ -46,6 +47,9 @@ pub use group::GROUP_DATABASE;
 pub use group::{reclaim_empty_group, CapabilityRecord, GroupJournal, GroupRecord};
 pub use group_authorization::{GroupAuthorization, ReplacedAt};
 pub use mailbox::{MailboxEnvelopeRecord, MailboxJournal};
+#[cfg(test)]
+pub use push::PUSH_DATABASE;
+pub use push::{PushJournal, PushRecord};
 
 #[derive(Debug)]
 pub enum DurableError {

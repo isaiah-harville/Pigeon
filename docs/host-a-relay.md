@@ -100,7 +100,7 @@ refuses to start and names the variable.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PIGEON_RELAY_ADDR` | `0.0.0.0:8080` | Listen address inside the container. |
-| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases: `mailboxes.sqlite3`, `groups.sqlite3`, `coordinator.sqlite3`, `invites.sqlite3`, `welcome_drops.sqlite3`, and `blobs.sqlite3`. |
+| `PIGEON_RELAY_STATE_DIR` | `/var/lib/pigeon-relay` | Directory for the SQLite databases: `mailboxes.sqlite3`, `groups.sqlite3`, `coordinator.sqlite3`, `invites.sqlite3`, `welcome_drops.sqlite3`, `blobs.sqlite3`, and, with a push gateway, `push.sqlite3`. |
 | `PIGEON_RELAY_MAX_CONNECTIONS` | `1024` | Maximum concurrent WebSocket connections across `/ws`, `/group/ws`, and `/blob/ws`. |
 | `PIGEON_RELAY_MAX_INBOUND_BYTES` | `268435456` (256 MiB) | Relay-wide ceiling on partly received messages that authenticated `/group/ws` connections hold beyond each connection's own 521 KiB, and that `/blob/ws` connections hold beyond 16 KiB. At least one group frame (6007468 bytes). See Sizing under [Operating notes](#operating-notes). |
 | `PIGEON_RELAY_MAX_OUTBOUND_BYTES` | `134217728` (128 MiB) | Relay-wide ceiling on group pages, Welcomes, and blobs that clients have asked for and not read yet. One client IP may hold a quarter of it. At least one group frame (6007468 bytes). |
@@ -180,6 +180,7 @@ variables at startup.
 | `PIGEON_APNS_KEY_PATH` | unset | Path to the `.p8` auth key file. |
 | `PIGEON_APNS_HOST` | `api.push.apple.com` | APNs host. Use `api.sandbox.push.apple.com` for development builds. |
 | `PIGEON_APNS_MIN_INTERVAL_SECS` | `30` | Minimum gap between pushes to one mailbox, or to one reader of a group. Deposits inside the gap get one push when it ends, if anything still waits. |
+| `PIGEON_APNS_TOKEN_TTL_DAYS` | `90` | Days the relay keeps a push registration that no client renews. At most 365. A phone that is not opened for longer gets no alerts until it is. |
 | `PIGEON_APNS_ALERT_TITLE` | `New message` | Title of every push alert. At most 120 printable characters; empty means the default. It is the same for every message, so it must not name a sender or a chat. |
 | `PIGEON_APNS_ALERT_BODY` | `Open Pigeon to read your message.` | Body of every push alert, under the same rules. An app's notification service extension usually replaces both; iOS shows them when the extension does not finish in time. |
 
@@ -430,6 +431,20 @@ friends works the same as a large one.
   joiners who have not fetched their Welcome must be invited again. If you
   lose `blobs.sqlite3`, photos, videos, and files that have not been fetched
   yet show as no longer available. Their messages still arrive.
+- **Push registrations.** A relay with a push gateway keeps `push.sqlite3`,
+  readable by its owner only: mailbox addresses, device tokens, and the day each
+  was last registered. Whoever gets that disk or a backup of it can link a push
+  token to a mailbox, but reads no message. The relay deletes a registration
+  when the client unregisters it, when APNs reports the token dead, or after
+  `PIGEON_APNS_TOKEN_TTL_DAYS`. A backup keeps what it copied, so delete old
+  backups. Starting the relay without the APNs settings deletes the file. It
+  takes about 8 MiB for 50,000 mailboxes with one phone each, and at most about
+  110 MiB.
+  A relay older than 0.10.0 ignores the file. If you go back to one, delete
+  `push.sqlite3`, `push.sqlite3-wal`, and `push.sqlite3-shm`. Otherwise a phone
+  that turns push off in the meantime is registered again when you return to
+  0.10.0, for up to 90 days. After you delete them, phones register again as
+  they open the app.
 - **Updates.** Run `docker pull` on the `latest` tag and recreate the
   container. Each time the relay's version changes, a versioned tag such as
   `v0.8.0` is published for pinning. Relay 0.8.0 speaks relay mailbox

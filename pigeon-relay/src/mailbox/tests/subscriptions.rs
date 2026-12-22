@@ -6,14 +6,20 @@ use super::*;
 #[test]
 fn register_push_requires_authentication() {
     let st = state(3600, 100);
-    let reply = register_push(&st.push, None, false, "aabbccdd".into());
+    let reply = register_push(&st.push, &st.source, None, false, "aabbccdd".into());
     assert!(matches!(reply, ServerMsg::Error { .. }));
 }
 
 #[test]
 fn register_push_rejected_when_no_gateway() {
     let st = state(3600, 100);
-    match register_push(&st.push, Some(&addr(1)), false, "aabbccdd".into()) {
+    match register_push(
+        &st.push,
+        &st.source,
+        Some(&addr(1)),
+        false,
+        "aabbccdd".into(),
+    ) {
         ServerMsg::Error { message, .. } => assert_eq!(message, "push not supported"),
         other => panic!("expected an Error reply, got {other:?}"),
     }
@@ -22,7 +28,13 @@ fn register_push_rejected_when_no_gateway() {
 #[test]
 fn invite_mailbox_cannot_register_a_device_token() {
     let st = state(3600, 100);
-    match register_push(&st.push, Some(&addr(1)), true, "aabbccdd".into()) {
+    match register_push(
+        &st.push,
+        &st.source,
+        Some(&addr(1)),
+        true,
+        "aabbccdd".into(),
+    ) {
         ServerMsg::Error { message, .. } => assert_eq!(message, "invite push not supported"),
         other => panic!("expected an Error reply, got {other:?}"),
     }
