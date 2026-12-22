@@ -4,13 +4,14 @@ use super::contacts::{group_id, is_blocked};
 use super::outbound::drop_superseded_openings;
 use super::requests::admit_requester;
 use super::{
-    contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship, with_mls,
+    chat_of, contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship,
+    with_mls,
 };
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::persons::receive_person_header;
 use crate::identity::{ContactCard, IdentityPurpose, MemberId, is_relay_url, mailbox_address};
 use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
-use crate::storage::StateStore;
+use crate::storage::{MlsScope, StateStore, holds_group};
 use crate::wire::{
     MAX_DIRECT_RELAY_URLS, PAIRWISE_PAYLOAD_VERSION, PROTOCOL_VERSION, decode_bounded, proto,
     validate_direct_application,
@@ -129,8 +130,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             contact.relay_url = request.relay_urls.first().cloned().unwrap_or_default();
         }
         let crossing = contact.group_id.is_empty() && !contact.pending_key_package_ref.is_empty();
+        let scope = chat_of(contact).and_key_packages();
         if crossing && local > member {
-            return with_mls(candidate, |storage, candidate| {
+            return with_mls(candidate, scope, |storage, candidate| {
                 Ok(Some(vec![self.stage_key_package_again(
                     storage,
                     candidate,
@@ -139,7 +141,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )?]))
             });
         }
-        with_mls(candidate, |storage, candidate| {
+        with_mls(candidate, scope, |storage, candidate| {
             let contact = &mut candidate.pairwise_contacts[index];
             if !contact.group_id.is_empty() {
                 pairwise::delete(storage, group_id(&contact.group_id)?)?;
@@ -180,13 +182,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             })
             .ok_or(Error::InvalidSignature)?;
         let peer = MemberId::from_bytes(&candidate.pairwise_contacts[index].member_id)?;
-        with_mls(candidate, |storage, candidate| {
+        let scope = MlsScope::groups([]).and_key_packages();
+        with_mls(candidate, scope, |storage, candidate| {
             let joined = pairwise::join(&self.identity, storage, welcome, peer)?;
-            if candidate
-                .pairwise_contacts
-                .iter()
-                .any(|contact| contact.group_id.as_slice() == joined.group_id.as_bytes())
-            {
+            if holds_group(&candidate.mls_states, joined.group_id.as_bytes()) {
                 return Err(Error::InvalidSignature);
             }
             let contact = &mut candidate.pairwise_contacts[index];
@@ -214,12 +213,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<InboundPayload, Error> {
         let own_mailbox = mailbox_address(&self.identity.ensure_public_key(IdentityPurpose::Root)?);
-        if candidate
+        let unsealed: Vec<_> = candidate
             .pairwise_contacts
             .iter()
-            .any(|contact| !contact.group_id.is_empty() && contact.seal_key.is_empty())
-        {
-            with_mls(candidate, |storage, candidate| {
+            .filter(|contact| !contact.group_id.is_empty() && contact.seal_key.is_empty())
+            .map(|contact| contact.group_id.as_slice())
+            .collect();
+        if !unsealed.is_empty() {
+            let scope = MlsScope::groups(unsealed);
+            with_mls(candidate, scope, |storage, candidate| {
                 for contact in &mut candidate.pairwise_contacts {
                     if !contact.group_id.is_empty() && contact.seal_key.is_empty() {
                         contact.seal_key =
@@ -256,7 +258,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .position(|contact| !contact.group_id.is_empty() && contact.group_id == chat)
             .ok_or(Error::InvalidKey)?;
         let peer = MemberId::from_bytes(&candidate.pairwise_contacts[index].member_id)?;
-        let plaintext = with_mls(candidate, |storage, _| {
+        let scope = MlsScope::group(&chat);
+        let plaintext = with_mls(candidate, scope, |storage, _| {
             pairwise::decrypt(storage, group_id(&chat)?, message, peer)
         })?;
         let payload = proto::PairwisePayload::decode(plaintext.as_slice())

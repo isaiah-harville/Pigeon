@@ -1,4 +1,4 @@
-use super::{SealedCheckpoint, StateStore, StorageError};
+use super::{SealedCheckpoint, StorageError, WholeStateStore};
 
 /// Non-sealing state store for tests and non-secret fixtures only.
 #[derive(Default)]
@@ -16,7 +16,7 @@ impl MemoryStateStore {
     }
 }
 
-impl StateStore for MemoryStateStore {
+impl WholeStateStore for MemoryStateStore {
     fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
         Ok(self.checkpoint.clone())
     }

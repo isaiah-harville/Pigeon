@@ -8,7 +8,7 @@ use common::fixtures::*;
 use common::*;
 use pigeon_core::{
     ClientCommand, Error, GroupMessageOutcome, MAX_CLIENT_CHECKPOINT_BYTES,
-    MAX_PENDING_OUTBOUND_ENTRIES, StateStore, wire_proto,
+    MAX_PENDING_OUTBOUND_ENTRIES, wire_proto,
 };
 
 fn stored_contact(index: u32) -> wire_proto::StoredPairwiseContact {
@@ -41,8 +41,7 @@ fn launch(state: &wire_proto::ClientCheckpoint) -> TestClient<TestStore> {
 }
 
 fn relaunch(client: &TestClient<TestStore>) -> TestClient<TestStore> {
-    let saved = client.store().load().unwrap().unwrap();
-    TestClient::new(TestStore::from_checkpoint(saved), TestIdentity::new(1)).unwrap()
+    TestClient::new(client.store().clone(), TestIdentity::new(1)).unwrap()
 }
 
 fn add_bob(client: &mut TestClient<TestStore>) -> Result<pigeon_core::ClientOutput, Error> {

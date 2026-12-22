@@ -1,12 +1,12 @@
 use super::PigeonClient;
 use super::group_welcome::stage_send_group_welcomes;
-use super::limits::{Growth, open_checkpoint, seal_checkpoint};
+use super::limits::{Growth, check_next, open_checkpoint};
 use super::snapshot::{is_rejected_sequenced_input, pending_active_capability_id};
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
 use crate::group::{PigeonGroupPolicy, relay_capability_id};
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::{SealedCheckpoint, StateStore};
+use crate::storage::{NextCheckpoint, StateStore};
 use crate::wire::{CHECKPOINT_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -60,8 +60,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
             }
         };
-        self.store
-            .replace(self.state.generation, settled.checkpoint)?;
+        self.store.replace(
+            self.state.generation,
+            &NextCheckpoint::new(&self.state, &settled.state),
+        )?;
         self.state = settled.state;
         Ok(settled.output)
     }
@@ -393,7 +395,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         staged
     }
 
-    /// Queues `output` in `candidate` and seals the next generation.
+    /// Queues `output` in `candidate` and makes it the next generation.
     fn settle(
         &self,
         command: &ClientCommand,
@@ -415,21 +417,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate
             .applied_command_ids
             .push(command.inner.command_id.clone());
-        let checkpoint = seal_checkpoint(&self.state, &candidate, growth)?;
+        check_next(&self.state, &candidate, growth)?;
         Ok(Settled {
             state: candidate,
             output,
-            checkpoint,
         })
     }
 }
 
-/// A transaction ready to save: its next state, that state sealed for the
-/// store, and what the host gets once it is durable.
+/// A transaction ready to save: its next state, and what the host gets once it
+/// is durable.
 struct Settled {
     state: proto::ClientCheckpoint,
     output: ClientOutput,
-    checkpoint: SealedCheckpoint,
 }
 
 /// Command ids longer than this are hashed before the core derives effect ids

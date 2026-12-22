@@ -10,7 +10,8 @@ use common::chat::*;
 use common::directory::*;
 use common::{checkpoint, snapshot};
 use pigeon_core::{
-    ClientCommand, DirectoryError, Error, MemberId, Person, PigeonClient, StateStore, wire_proto,
+    ClientCommand, DirectoryError, Error, MemberId, Person, PigeonClient, WholeStateStore,
+    wire_proto,
 };
 
 const ME: u8 = 50;

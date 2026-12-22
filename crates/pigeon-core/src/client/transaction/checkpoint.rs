@@ -1,6 +1,7 @@
 use crate::Error;
 use crate::group::{CoordinatorChain, GroupEngine, GroupId};
 use crate::identity::SigningPublicKey;
+use crate::storage::{MlsScope, TransactionalOpenMlsStorage};
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
 
 pub(super) fn encode_message_id(bytes: &[u8; 16]) -> String {
@@ -32,6 +33,21 @@ fn hex_nibble(byte: u8) -> Result<u8, Error> {
         b'a'..=b'f' => Ok(byte - b'a' + 10),
         _ => Err(Error::MalformedBundle),
     }
+}
+
+/// Opens the MLS state in `scope` for a change that [`save_mls`] writes back.
+pub(super) fn open_mls(
+    candidate: &proto::ClientCheckpoint,
+    scope: MlsScope,
+) -> Result<TransactionalOpenMlsStorage, Error> {
+    TransactionalOpenMlsStorage::open(&candidate.mls_states, scope)
+}
+
+pub(super) fn save_mls(
+    candidate: &mut proto::ClientCheckpoint,
+    storage: &TransactionalOpenMlsStorage,
+) -> Result<(), Error> {
+    storage.save(&mut candidate.mls_states)
 }
 
 pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {

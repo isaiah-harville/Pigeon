@@ -19,8 +19,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, SealedCheckpoint, StateStore,
-    StorageError,
+    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, SealedCheckpoint,
+    StorageError, WholeStateStore,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -120,7 +120,7 @@ impl Client {
         dir: &Path,
         vault_key: &[u8; KEY_LEN],
         keys: HostKeys,
-        old: &mut dyn StateStore,
+        old: &mut dyn WholeStateStore,
         state: ImportedState,
     ) -> Result<Self, ImportError> {
         if Vault::exists(dir) {
@@ -307,7 +307,7 @@ fn member_id(hex_id: &str) -> Result<MemberId, ClientError> {
 /// Swaps the app's checkpoint for the retired one. A store can fail after the
 /// write landed, so a failure is settled by reading the store back.
 fn retire(
-    old: &mut dyn StateStore,
+    old: &mut dyn WholeStateStore,
     generation: u64,
     import_id: &[u8; IMPORT_ID_LEN],
 ) -> Result<(), ImportError> {

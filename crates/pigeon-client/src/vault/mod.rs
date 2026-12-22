@@ -15,6 +15,8 @@
 //! fsynced and then renamed over the target, so a crash leaves either the old
 //! or the new generation readable, never a torn one.
 
+#[cfg(test)]
+pub(crate) mod crash;
 mod error;
 mod key;
 #[cfg(test)]
@@ -51,6 +53,9 @@ const FIRST_LABELS: [&str; 4] = [
 ];
 const SEALED_MAGIC: &[u8; 4] = b"PGV2";
 const NONCE_LEN: usize = 24;
+/// Threads that write new files at once. Each fsync waits for the drive, so
+/// one message to several devices would otherwise wait once for each.
+const MAX_WRITERS: usize = 8;
 /// Domain separation for every sealed file's associated data.
 const AAD_PREFIX: &str = "pigeon-cli.vault.v2:";
 
@@ -243,8 +248,59 @@ impl Vault {
     pub fn store(&self, label: &str, plaintext: &[u8]) -> Result<(), VaultError> {
         #[cfg(test)]
         STORES.with(|count| count.set(count.get() + 1));
+        #[cfg(test)]
+        crash::step()?;
         let sealed = self.seal(label, plaintext)?;
         write_atomic(&self.path(label), &sealed)
+    }
+
+    /// Seals each plaintext under a label nothing uses yet, and returns once all
+    /// of them are durable. A crash can leave some of the files, or part of
+    /// one, so the caller names them in a file it stores afterwards.
+    pub(crate) fn store_new(
+        &self,
+        files: &[(String, Zeroizing<Vec<u8>>)],
+    ) -> Result<(), VaultError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        #[cfg(test)]
+        if let Some(whole) = files.iter().position(|_| crash::step().is_err()) {
+            for (index, (label, plaintext)) in files[..=whole].iter().enumerate() {
+                let sealed = self.seal(label, plaintext)?;
+                let length = if index == whole { 40 } else { sealed.len() };
+                write_synced(&self.path(label), &sealed[..length])?;
+            }
+            return Err(crash::error());
+        }
+        std::thread::scope(|scope| {
+            let writers: Vec<_> = files
+                .chunks(files.len().div_ceil(MAX_WRITERS))
+                .map(|files| {
+                    scope.spawn(move || {
+                        files.iter().try_for_each(|(label, plaintext)| {
+                            write_synced(&self.path(label), &self.seal(label, plaintext)?)?;
+                            Ok::<_, VaultError>(())
+                        })
+                    })
+                })
+                .collect();
+            writers
+                .into_iter()
+                .try_for_each(|writer| writer.join().expect("a vault writer does not panic"))
+        })?;
+        Ok(sync_dir(&self.dir)?)
+    }
+
+    /// Deletes `<label>.sealed` if it exists. A crash can bring it back.
+    pub(crate) fn remove(&self, label: &str) -> Result<(), VaultError> {
+        #[cfg(test)]
+        crash::step()?;
+        Ok(remove_if_there(&self.path(label))?)
+    }
+
+    pub(crate) fn labels(&self) -> Result<Vec<String>, VaultError> {
+        Ok(sealed_labels(&self.dir)?)
     }
 
     /// Reads and authenticates `<label>.sealed`; `None` if it does not exist.
@@ -383,20 +439,23 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), VaultError> {
 /// and fsyncs the directory. Returns only once all of it is on stable
 /// storage, so a crash leaves `target` whole or absent.
 pub(crate) fn write_durably(tmp: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    {
-        let mut options = OpenOptions::new();
-        options.create(true).truncate(true).write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(tmp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
+    write_synced(tmp, bytes)?;
     fs::rename(tmp, target)?;
     target.parent().map_or(Ok(()), sync_dir)
+}
+
+/// Writes `bytes` to `path` (owner-only) and fsyncs the file, not its directory.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// Makes renames and deletions in `dir` durable.

@@ -9,11 +9,11 @@
 use super::membership::{coordinator_submission, pending_group_mutation};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::find_stored_group;
+use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupCiphertext, GroupEngine, GroupMutationCandidate, PigeonGroupPolicy};
 use crate::identity::{IdentityPurpose, SecureIdentity};
-use crate::storage::{StateStore, TransactionalOpenMlsStorage};
+use crate::storage::{MlsScope, StateStore, TransactionalOpenMlsStorage};
 use crate::wire::proto;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -40,8 +40,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let stored = find_stored_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let (item, proposal) = self.leave_entry(
             &format!("{command_id}:leave"),
@@ -49,7 +48,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &mut mls_storage,
         )?;
         output.outbound.push(item);
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         candidate
             .pending_group_leaves
             .push(proto::PendingGroupLeave {
@@ -148,8 +147,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::GroupBusy("group mutation"));
         }
-        let mut mls_storage =
-            TransactionalOpenMlsStorage::from_checkpoint(&candidate.openmls_checkpoint)?;
+        let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let pending =
             engine.stage_leave_candidate(&self.identity, &mut mls_storage, entry.ciphertext())?;
@@ -158,7 +156,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             pending.commit().to_vec(),
         )?
         .encode();
-        candidate.openmls_checkpoint = mls_storage.export_checkpoint()?;
+        save_mls(candidate, &mls_storage)?;
         candidate
             .pending_group_mutations
             .push(pending_group_mutation(

@@ -173,7 +173,7 @@ and safety number (`identity/contact.rs`); `directory/` owns a host directory's
 signed device lists and the persons they describe (ADR 0018); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
-with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
+with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `crates/pigeon-core/tests/`.
@@ -183,7 +183,7 @@ under `crates/pigeon-core/tests/`.
 (UniFFI + protobuf bindings — gitignored build output).
 
 `crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
-the vault or the host's key store, and the core checkpoint store), `card.rs` (contact cards and share links),
+the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, contact changes that survive a crash between core and directory in
 `contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
@@ -346,6 +346,7 @@ swift test --package-path sdks/swift                        # the SDK from Swift
 scripts/e2e.sh --swift                                      # the SDK from Swift against a real relay
 uv run --directory sdks/python pytest                       # the SDK from Python (builds it; live test skipped)
 scripts/e2e.sh --python                                     # the Python wheel against a real relay
+scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
 scripts/measure-sdk-size.sh                                 # bytes each XCFramework adds to a linked iOS app
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)

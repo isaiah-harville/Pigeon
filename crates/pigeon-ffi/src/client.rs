@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use pigeon_core::{
     ClientCommand, GroupId, IdentityError, IdentityPurpose, PigeonClient, SealedCheckpoint,
-    SecureIdentity, Signature, SigningPublicKey, StateStore, StorageError, BLOB_LOCATOR_BYTES,
+    SecureIdentity, Signature, SigningPublicKey, StorageError, WholeStateStore, BLOB_LOCATOR_BYTES,
 };
 
 use crate::PigeonError;
@@ -124,7 +124,7 @@ pub(crate) struct ForeignStore {
     pub(crate) platform: Arc<dyn CheckpointStore>,
 }
 
-impl StateStore for ForeignStore {
+impl WholeStateStore for ForeignStore {
     fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
         self.platform
             .load()

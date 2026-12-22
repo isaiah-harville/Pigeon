@@ -426,6 +426,18 @@ The core deletes a chat's group and keys when the chat is replaced or the
 contact is removed. Pigeon's own secret handling covers only the root identity
 seed in the Keychain and the sealed core checkpoint in the vault.
 
+`pigeon-client` keeps each chat's state in a sealed file of its own, so a message
+rewrites one chat. A commit writes the changed files under new random names,
+then replaces the sealed index that names them all. That one rename decides which
+generation there is, so no crash leaves a chat behind or ahead of the rest. The
+files it replaced hold old message keys. They are deleted right after, or when
+the vault is next opened if a crash came first. A file's name is part of what
+its seal authenticates, and the index names each file once, so no old file can
+stand in for a new one. Someone who copies the directory without the key reads
+nothing in it. They can count the chats and see how large each one is and when
+it was last used, but not whose it is. A client before `pigeon-client` 0.12.0
+refuses a vault that this one has written.
+
 ### 5.7 First contact with a KeyPackage and a Welcome
 
 Alice scans Bob's card. The card can't carry a KeyPackage or the 1,952-byte

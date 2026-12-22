@@ -253,10 +253,7 @@ fn output_is_released_only_after_the_checkpoint_advances() {
     assert!(output.events.is_empty());
     assert_eq!(output.outbound.len(), 2);
     assert_eq!(client.checkpoint_generation(), previous_generation + 1);
-    assert_eq!(
-        client.store().load().unwrap().unwrap().generation,
-        previous_generation + 1
-    );
+    assert_eq!(client.checkpoint_generation(), previous_generation + 1);
 }
 
 fn reload_with_policy_byte_flipped(

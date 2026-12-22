@@ -88,6 +88,7 @@ pub(crate) fn outstanding_key_package(
     storage: &TransactionalOpenMlsStorage,
     reference: &[u8],
 ) -> Result<Option<Vec<u8>>, Error> {
+    storage.require_key_packages()?;
     let reference =
         KeyPackageRef::tls_deserialize_exact(reference).map_err(|_| Error::Serialization)?;
     let bundle: Option<KeyPackageBundle> = storage
@@ -113,6 +114,7 @@ pub(crate) fn delete_key_package(
     storage: &TransactionalOpenMlsStorage,
     reference: &[u8],
 ) -> Result<(), Error> {
+    storage.require_key_packages()?;
     storage
         .provider()
         .storage()
@@ -260,6 +262,7 @@ pub(crate) fn join<I: SecureIdentity>(
     welcome: PairwiseWelcome,
     peer: MemberId,
 ) -> Result<JoinedChat, Error> {
+    storage.require_key_packages()?;
     let local = MemberId::of(&identity.ensure_public_key(crate::IdentityPurpose::Root)?);
     let config = MlsGroupJoinConfig::builder()
         .use_ratchet_tree_extension(true)
@@ -398,4 +401,4 @@ fn load(storage: &TransactionalOpenMlsStorage, group_id: PigeonGroupId) -> Resul
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

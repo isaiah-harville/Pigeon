@@ -2,7 +2,7 @@
 //! that pass between them.
 
 use pigeon_core::{
-    ClientCommand, ClientOutput, Error, MemberId, MemoryStateStore, PigeonClient, StateStore,
+    ClientCommand, ClientOutput, Error, MemberId, MemoryStateStore, PigeonClient, WholeStateStore,
     wire_proto,
 };
 use prost::Message;

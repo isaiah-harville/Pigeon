@@ -127,8 +127,9 @@ Only one step changes which engine runs. Each PR leaves the app shippable.
 8. `refactor`: delete `FfiClient`, the `PigeonFFI` facade, and `CoreCheckpointStore`,
    keeping what the importer reads for as many releases as people may skip.
 
-D3's checkpoint work should land before step 7: with 200 chats a send takes 234 ms
-today, and the app calls from the main actor.
+The SDK keeps chats apart since `pigeon-client` 0.12.0, so a send takes about 13 ms
+with 50 chats or 200. An import takes over the app's checkpoint in one piece, and
+the first command after it takes it apart.
 
 ## Checks on a real iPhone
 

@@ -61,7 +61,8 @@ pub use message_change::{
     MessageChangeRefusal, OriginalMessage, check_message_change,
 };
 pub use storage::{
-    MemoryStateStore, SealedCheckpoint, StateStore, StorageError, TransactionalOpenMlsStorage,
+    MemoryStateStore, NextCheckpoint, NextPart, SealedCheckpoint, StateStore, StorageError,
+    StoredCheckpoint, StoredPart, TransactionalOpenMlsStorage, WholeStateStore,
 };
 pub use wire::proto as wire_proto;
 pub use wire::{

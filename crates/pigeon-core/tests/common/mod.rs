@@ -8,14 +8,15 @@ pub mod flock;
 pub mod invite;
 pub mod welcome;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use pigeon_core::{
     ClientCommand, ClientOutput, CoordinatorBinding, CoordinatorReceipt, GroupCreationConfig,
-    GroupEngine, GroupId, GroupJoinMaterial, IdentityError, IdentityPurpose, PendingMutation,
-    PigeonClient, PolicyEvent, SealedCheckpoint, SecureIdentity, Signature, SigningKeypair,
-    SigningPublicKey, StateStore, StorageError, TransactionalOpenMlsStorage,
-    coordinator_receipt_transcript, wire_proto,
+    GroupEngine, GroupId, GroupJoinMaterial, IdentityError, IdentityPurpose, NextCheckpoint,
+    PendingMutation, PigeonClient, PolicyEvent, SealedCheckpoint, SecureIdentity, Signature,
+    SigningKeypair, SigningPublicKey, StateStore, StorageError, StoredCheckpoint, StoredPart,
+    TransactionalOpenMlsStorage, coordinator_receipt_transcript, wire_proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -179,7 +180,9 @@ pub fn engine_group<const N: usize>(
     )
 }
 
-/// A state store that can be preloaded with a checkpoint and told to fail every write.
+/// A state store that keeps a checkpoint in parts, writes only the parts said
+/// to have changed, and can be told to fail every write. It starts from a
+/// checkpoint stored whole if it is given one.
 #[derive(Clone, Default)]
 pub struct TestStore {
     state: Arc<Mutex<StoreState>>,
@@ -187,46 +190,103 @@ pub struct TestStore {
 
 #[derive(Default)]
 struct StoreState {
-    checkpoint: Option<SealedCheckpoint>,
+    checkpoint: Option<StoredCheckpoint>,
     fail_replace: bool,
 }
 
 impl TestStore {
     pub fn from_checkpoint(checkpoint: SealedCheckpoint) -> Self {
         let store = Self::default();
-        store.state.lock().unwrap().checkpoint = Some(checkpoint);
+        store.state.lock().unwrap().checkpoint = Some(StoredCheckpoint::Whole(checkpoint));
         store
     }
 
     pub fn set_fail_replace(&self, fail: bool) {
         self.state.lock().unwrap().fail_replace = fail;
     }
+
+    pub fn generation(&self) -> u64 {
+        generation(self.state.lock().unwrap().checkpoint.as_ref())
+    }
+}
+
+fn generation(checkpoint: Option<&StoredCheckpoint>) -> u64 {
+    match checkpoint {
+        None => 0,
+        Some(StoredCheckpoint::Whole(whole)) => whole.generation,
+        Some(StoredCheckpoint::Parts { generation, .. }) => *generation,
+    }
 }
 
 impl StateStore for TestStore {
-    fn load(&self) -> Result<Option<SealedCheckpoint>, StorageError> {
+    fn load(&self) -> Result<Option<StoredCheckpoint>, StorageError> {
         Ok(self.state.lock().unwrap().checkpoint.clone())
     }
 
     fn replace(
         &mut self,
         expected_generation: u64,
-        next: SealedCheckpoint,
+        next: &NextCheckpoint,
     ) -> Result<(), StorageError> {
         let mut state = self.state.lock().unwrap();
         if state.fail_replace {
             return Err(StorageError::Unavailable);
         }
-        let current = state
-            .checkpoint
-            .as_ref()
-            .map_or(0, |checkpoint| checkpoint.generation);
-        if current != expected_generation || next.generation != expected_generation + 1 {
+        let current = generation(state.checkpoint.as_ref());
+        if current != expected_generation || next.generation() != expected_generation + 1 {
             return Err(StorageError::Conflict);
         }
-        state.checkpoint = Some(next);
+        let kept: HashMap<_, _> = match state.checkpoint.take() {
+            Some(StoredCheckpoint::Parts { parts, .. }) => parts
+                .into_iter()
+                .map(|part| (part.id, part.bytes))
+                .collect(),
+            _ => HashMap::new(),
+        };
+        let parts = next
+            .parts()
+            .iter()
+            .map(|part| {
+                let id = part.id();
+                let bytes = match kept.get(&id) {
+                    Some(kept) if !part.is_changed() => {
+                        assert!(*kept == part.encode(), "a changed part was not reported");
+                        kept.clone()
+                    }
+                    _ => part.encode(),
+                };
+                StoredPart { id, bytes }
+            })
+            .collect();
+        state.checkpoint = Some(StoredCheckpoint::Parts {
+            generation: next.generation(),
+            main: next.main(),
+            parts,
+        });
         Ok(())
     }
+}
+
+/// The state `stored` holds, with its MLS state in one piece as a checkpoint
+/// stored whole has it.
+fn whole(stored: StoredCheckpoint) -> wire_proto::ClientCheckpoint {
+    let sealed = match stored {
+        StoredCheckpoint::Whole(sealed) => sealed,
+        StoredCheckpoint::Parts { main, parts, .. } => {
+            let main = wire_proto::CheckpointMain::decode(main.as_slice()).unwrap();
+            let mut state = main.state.unwrap();
+            for part in &parts {
+                let part = wire_proto::CheckpointPart::decode(part.bytes.as_slice()).unwrap();
+                state.pairwise_contacts.extend(part.contact);
+                state.persons.extend(part.person);
+                state.mls_states.extend(part.mls);
+            }
+            NextCheckpoint::new(&Default::default(), &state)
+                .whole()
+                .unwrap()
+        }
+    };
+    wire_proto::ClientCheckpoint::decode(sealed.bytes.as_slice()).unwrap()
 }
 
 pub type TestClient<S = pigeon_core::MemoryStateStore> = PigeonClient<S, TestIdentity>;
@@ -236,8 +296,7 @@ pub fn snapshot<S: StateStore>(client: &TestClient<S>) -> wire_proto::ClientSnap
 }
 
 pub fn checkpoint<S: StateStore>(client: &TestClient<S>) -> wire_proto::ClientCheckpoint {
-    let sealed = client.store().load().unwrap().unwrap();
-    wire_proto::ClientCheckpoint::decode(sealed.bytes.as_slice()).unwrap()
+    whole(client.store().load().unwrap().unwrap())
 }
 
 /// `state` as a store would hand it to a launching client.

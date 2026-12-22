@@ -10,9 +10,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "proto/pigeon/wire/v1/group_membership.proto",
         "proto/pigeon/wire/v1/message_change.proto",
         "proto/pigeon/wire/v1/client.proto",
+        "proto/pigeon/wire/v1/checkpoint.proto",
     ];
     prost_build::Config::new()
         .protoc_executable(protoc)
+        .bytes([".pigeon.wire.v1.StoredMlsState.entries"])
         .compile_protos(&schemas, &["proto"])?;
 
     for schema in schemas {

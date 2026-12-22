@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+import "pigeon/wire/v1/client.proto";
+import "pigeon/wire/v1/group.proto";
+import "pigeon/wire/v1/group_membership.proto";
+import "pigeon/wire/v1/identity.proto";
+import "pigeon/wire/v1/pairwise.proto";
+import "pigeon/wire/v1/person.proto";
+
+// What the client keeps between runs, and nothing a peer ever sends.
+
+message ClientCheckpoint {
+  uint32 version = 1;
+  uint64 generation = 2;
+  repeated string applied_command_ids = 3;
+  repeated StoredGroup groups = 4;
+  bytes openmls_checkpoint = 5;
+  repeated PendingGroupCreation pending_group_creations = 6;
+  repeated bytes consumed_key_package_hashes = 7;
+  repeated ProcessedGroupMessage processed_group_messages = 8;
+  repeated StoredDeliveryLedger delivery_ledgers = 9;
+  repeated BufferedGroupMessage buffered_group_messages = 10;
+  repeated PendingGroupMutation pending_group_mutations = 11;
+  repeated PendingGroupAddition pending_group_additions = 12;
+  repeated OutboundItem pending_outbound = 13;
+  repeated AppEvent pending_events = 14;
+  reserved 15, 16, 18, 26;
+  reserved "pairwise_account_state", "pairwise_fallback_key", "pairwise_sessions", "retired_pairwise_session_ids";
+  repeated StoredPairwiseContact pairwise_contacts = 17;
+  repeated bytes consumed_pairwise_envelope_hashes = 19;
+  repeated DeferredAppEvent deferred_events = 20;
+  repeated PendingGroupRecovery pending_group_recoveries = 21;
+  repeated PendingGroupAcknowledgement pending_group_acknowledgements = 22;
+  repeated PendingGroupLeave pending_group_leaves = 23;
+  repeated StoredGroupInvite group_invites = 24;
+  repeated StoredGroupInviteJoin group_invite_joins = 25;
+  repeated PendingGroupInvitation pending_group_invitations = 27;
+  // Removed contacts' KeyPackage floors, oldest first.
+  repeated RetiredPairwisePeer retired_pairwise_peers = 28;
+  // Member ids of blocked contacts, oldest first.
+  repeated bytes blocked_pairwise_members = 29;
+  repeated PendingGroupWelcome pending_group_welcomes = 30;
+  // The account this device belongs to. Set once.
+  AccountName own_account = 31;
+  // Accounts whose device list this client holds.
+  repeated StoredPerson persons = 32;
+  // The state of openmls_checkpoint, one entry for each owner, sorted by
+  // owner. Only in memory: a checkpoint stored whole holds openmls_checkpoint,
+  // as every released client reads it, and one stored in parts holds each
+  // entry in a CheckpointPart.
+  repeated StoredMlsState mls_states = 33;
+}
+
+// The MLS state of one chat or group, one unused KeyPackage, or what belongs
+// to neither. entries has the format of openmls_checkpoint.
+message StoredMlsState {
+  bytes owner = 1;
+  bytes entries = 2;
+}
+
+// What a store that keeps chats apart writes for every generation.
+message CheckpointMain {
+  // Without its contacts, persons, and MLS state.
+  ClientCheckpoint state = 1;
+  // Every part of this generation, in the order the state lists them.
+  repeated bytes part_ids = 2;
+}
+
+// One piece of a checkpoint that is written only when it changes.
+message CheckpointPart {
+  // With mls, the contact and their chat.
+  StoredPairwiseContact contact = 1;
+  StoredPerson person = 2;
+  StoredMlsState mls = 3;
+}
+
+message StoredGroupInvite {
+  bytes ticket = 1;
+  bytes inbox_state = 2;
+  repeated StoredGroupInviteRequest requests = 3;
+}
+
+message StoredGroupInviteRequest {
+  bytes intent = 1;
+  GroupInviteProgress progress = 2;
+}
+
+message StoredGroupInviteJoin {
+  bytes ticket = 1;
+  bytes request_id = 2;
+  bytes reply_inbox_state = 3;
+  GroupInviteProgress progress = 4;
+  bytes reply_address = 5;
+}
+
+message PendingGroupLeave {
+  bytes group_id = 1;
+  // The self-remove proposal last sent. It is in this client's own MLS
+  // proposal store, where a commit that includes it finds it.
+  bytes proposal = 2;
+}
+
+message PendingGroupAcknowledgement {
+  bytes group_id = 1;
+  bytes original_sender_identity = 2;
+  bytes message_id = 3;
+}
+
+message PendingGroupRecovery {
+  bytes proposal = 1;
+  repeated bytes endorsements = 2;
+}
+
+// A host-visible event held until either a security-critical outbound effect
+// is acknowledged or a non-admin proves that the replacement relay generation
+// is active. active_capability_id keeps an admin on the generation authorized
+// to perform a pending replacement; release_capability_id identifies the new
+// generation a non-admin must authenticate.
+message DeferredAppEvent {
+  string outbound_item_id = 1;
+  bytes group_id = 2;
+  bytes active_capability_id = 3;
+  AppEvent event = 4;
+  bytes release_capability_id = 5;
+}
+
+message ProcessedGroupMessage {
+  bytes group_id = 1;
+  bytes message_id = 2;
+  bytes sender_identity = 3;
+  bytes ciphertext_hash = 4;
+}
+
+message StoredDeliveryLedger {
+  bytes group_id = 1;
+  bytes message_id = 2;
+  uint64 epoch = 3;
+  bytes original_sender_identity = 4;
+  repeated bytes intended_identities = 5;
+  repeated bytes acknowledged_identities = 6;
+  bool sent = 7;
+  GroupDeliveryState terminal_state = 8;
+}
+
+message BufferedGroupMessage {
+  bytes group_id = 1;
+  uint64 epoch = 2;
+  bytes message_id = 3;
+  bytes ciphertext = 4;
+}
+
+message PendingGroupMutation {
+  bytes group_id = 1;
+  uint64 base_epoch = 2;
+  bytes commit = 3;
+  bytes next_policy = 4;
+  GroupPolicyChangeKind event_kind = 5;
+  bytes actor_identity = 6;
+  // Sorted. Several only when the commit adds members.
+  repeated bytes subject_identities = 7;
+  // One Welcome for every member the commit adds.
+  bytes welcome = 8;
+  repeated bytes welcome_destinations = 9;
+  bytes coordinator_candidate = 10;
+}
