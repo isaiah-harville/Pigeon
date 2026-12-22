@@ -26,7 +26,9 @@ impl Client {
     ///
     /// `id`, a UUID, becomes the message id. A host that records it with the
     /// text before calling can call again with the same `id` after a crash:
-    /// the message is queued once, whatever text the second call carries.
+    /// the message is queued once, whatever text the second call carries. The
+    /// letter case of `id` makes no difference to that, and events name it as
+    /// the first call gave it.
     pub fn send_message(
         &mut self,
         contact: &Contact,
@@ -64,7 +66,7 @@ impl Client {
         let introduced = current.relationship == Relationship::OutgoingRequest
             && self.introduction_sent(&current)?;
         let sent = self.execute_proto(
-            id.clone(),
+            retry_key(&id),
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),
                 application: Some(proto::DirectApplication {
@@ -182,6 +184,13 @@ pub(super) fn message_id(chosen: Option<&str>) -> Result<String, ClientError> {
         Some(id) if is_uuid(id) => Ok(id.to_owned()),
         Some(id) => Err(ClientError::InvalidMessageId(id.to_owned())),
     }
+}
+
+/// What a send under `id` is recognized by when it is repeated. Hosts write
+/// UUIDs in either letter case, so the case does not count here; the message
+/// itself carries the id as the host first gave it.
+pub(super) fn retry_key(id: &str) -> String {
+    id.to_ascii_uppercase()
 }
 
 fn is_uuid(id: &str) -> bool {

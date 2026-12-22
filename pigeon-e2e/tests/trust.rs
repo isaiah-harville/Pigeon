@@ -193,3 +193,51 @@ fn two_people_who_vouch_for_each_other_at_once_can_chat() {
     });
     chat_both_ways(&mut alice, &mut bob);
 }
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn texts_sent_before_the_other_person_adds_the_sender_arrive_once_they_do() {
+    let world = World::start();
+    let mut alice = world.peer("Alice");
+    let mut bob = world.peer("Bob");
+    let mut directory = FakeDirectory::default();
+    directory.publish("alice", &alice);
+    directory.publish("bob", &bob);
+    alice.go_online();
+    bob.go_online();
+
+    directory.vouch(&alice, "bob");
+    let texts = ["are you there?", "it's Alice"];
+    for text in texts {
+        let id = alice.send("Bob", text);
+        alice.expect(
+            "the relay stores Alice's text",
+            |b| matches!(b, EventBody::Sent { message_id } if *message_id == id),
+        );
+    }
+    // Long enough for Bob's client to take both texts off the relay.
+    std::thread::sleep(Duration::from_secs(1));
+    let early = |bob: &mut Peer| {
+        let recorded = bob.recorded().iter();
+        recorded
+            .filter_map(|event| match &event.body {
+                EventBody::Message { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(early(&mut bob).is_empty(), "Bob has not added Alice yet");
+
+    directory.vouch(&bob, "alice");
+    bob.wait_until_recorded("Alice's early texts", |events| {
+        let texts = events
+            .iter()
+            .filter(|event| matches!(event.body, EventBody::Message { .. }));
+        texts.count() == 2
+    });
+    assert_eq!(early(&mut bob), texts);
+    for _ in texts {
+        alice.expect("Bob's receipt", |b| is_delivered(b, "Bob"));
+    }
+    chat_both_ways(&mut alice, &mut bob);
+}

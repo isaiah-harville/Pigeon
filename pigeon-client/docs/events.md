@@ -108,6 +108,10 @@ sent. The client queues it once, and ignores the text of the later call. This
 holds for recent sends (the core remembers its last 1,024 commands), so retry
 when your app starts, not days later.
 
+The letter case of the id does not matter for this, so a UUID that Swift wrote in
+uppercase and your database stored in lowercase is still one message. Events name
+the id as your first call wrote it. Compare UUIDs without regard to case.
+
 For a 1:1 message or an edit, the id you pass is the message or edit id. A
 group message gets its own id from the core. `send_group_message` returns it,
 also when you call again with your id, and its events name the core's id. So

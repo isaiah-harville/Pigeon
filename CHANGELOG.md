@@ -94,6 +94,7 @@
   - If the program stops while it creates an identity, creating again works. A finished identity is still never replaced.
   - The host no longer gets a `Delivered` event for a message it never sent, such as the card update after a relay change (0.8.0).
   - The terminal client saves history before it acknowledges a message, also when an earlier save failed.
+- Sending again under the same id sends nothing twice, also when the second call writes the id in the other letter case. Swift writes UUIDs in uppercase, and Python and most databases in lowercase. `pigeon-client` 0.8.3, `PigeonClientSDK` 0.8.3, `pigeonwire` 0.8.3.
 - The `PigeonClientSDK` XCFramework zip is 39 MB, down from 119 MB (#256). The `sdk` Cargo profile asked for fat LTO, which Cargo never ran for `pigeon-ffi`, but it still compiled every dependency with embedded LLVM bitcode, 105 MB of each 161 MB static lib. The profile drops LTO, and UniFFI's bindings generator moves behind a `bindgen` feature, so the static libs no longer carry it. What the SDK adds to an app is unchanged at 6.7 MB. Generate bindings with `cargo run --features bindgen --bin uniffi-bindgen`.
 
 ## [2.4.0] - 2026-12-07 (beta)
