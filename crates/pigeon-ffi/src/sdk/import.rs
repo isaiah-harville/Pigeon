@@ -55,6 +55,9 @@ pub struct ImportedContact {
     /// What this user calls them.
     pub name: String,
     pub relays: Vec<String>,
+    /// The one of `relays` the user chose to send to first.
+    #[uniffi(default = None)]
+    pub preferred_relay: Option<String>,
     /// Counts only for a contact the checkpoint does not hold.
     pub relationship: Relationship,
     pub verified_in_person: bool,
@@ -152,6 +155,7 @@ impl From<ImportedContact> for import::ImportedContact {
             card: contact.card,
             name: contact.name,
             relays: contact.relays,
+            preferred_relay: contact.preferred_relay,
             relationship: match contact.relationship {
                 Relationship::Contact => directory::Relationship::Contact,
                 Relationship::OutgoingRequest => directory::Relationship::OutgoingRequest,

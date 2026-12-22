@@ -21,6 +21,8 @@
 //!   item it names. A connection publishes each item once, and again only if
 //!   the relay refused it; a relay that stops confirming is reconnected, which
 //!   publishes what is still pending (the recipient's core deduplicates).
+//!   A contact's preferred relay goes first, and their other relays only when
+//!   it does not take an item ([`preferred`]).
 //!   A publisher watches the pending set, so an outage piles nothing up. A
 //!   quiet item is
 //!   published quietly to a protocol 6 relay and as an ordinary entry to an
@@ -51,6 +53,7 @@ mod drain;
 #[cfg(test)]
 mod drain_tests;
 mod mailbox;
+mod preferred;
 mod publish;
 mod push;
 mod socket;
@@ -95,6 +98,8 @@ pub struct Hub {
     publishers: Arc<Mutex<HashMap<String, Publisher>>>,
     /// The protocol of each publish connection that is open now.
     publishing: Arc<Mutex<HashMap<String, u32>>>,
+    /// Relays whose last publish connection failed.
+    failing: Arc<Mutex<HashSet<String>>>,
     online: Arc<Mutex<HashSet<String>>>,
     tls: Arc<ClientConfig>,
     groups: GroupRelays,
@@ -136,6 +141,7 @@ impl Hub {
             outbox_changed,
             publishers: Arc::default(),
             publishing: Arc::default(),
+            failing: Arc::default(),
             online: Arc::default(),
             groups,
             invites,

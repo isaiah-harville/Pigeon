@@ -61,6 +61,8 @@ pub struct ImportedContact {
     /// What this user calls them.
     pub name: String,
     pub relays: Vec<String>,
+    /// The one of `relays` the user chose to deliver to first.
+    pub preferred_relay: Option<String>,
     /// Used only for a contact the checkpoint does not hold; otherwise the
     /// core's own record decides.
     pub relationship: Relationship,
@@ -305,6 +307,10 @@ fn directory(state: &ImportedState, keys: &HostKeys) -> Result<Directory, Client
             } else {
                 TrustLevel::Unverified
             },
+            preferred_relay: imported
+                .preferred_relay
+                .clone()
+                .filter(|url| imported.relays.contains(url) && card::is_valid_relay_url(url)),
         });
     }
     Ok(directory)

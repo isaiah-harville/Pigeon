@@ -231,6 +231,7 @@ mod tests {
             relays: Vec::new(),
             relationship: Relationship::Contact,
             trust: TrustLevel::Unverified,
+            preferred_relay: None,
         }
     }
 

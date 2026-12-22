@@ -46,6 +46,14 @@ pub struct Contact {
     pub relays: Vec<String>,
     pub relationship: Relationship,
     pub trust: TrustLevel,
+    /// The one of `relays` that gets messages first, if the user chose one.
+    pub preferred_relay: Option<String>,
+    /// The chat has formed on this device. Until then, messages wait for the
+    /// contact's app to answer, which can take days.
+    pub chat_open: bool,
+    /// For an `OutgoingRequest`: the introduction went out, and nothing more
+    /// can be sent until the contact accepts.
+    pub introduction_sent: bool,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -155,14 +163,17 @@ impl From<directory::TrustLevel> for TrustLevel {
     }
 }
 
-impl From<directory::Contact> for Contact {
-    fn from(contact: directory::Contact) -> Self {
+impl Contact {
+    pub(super) fn of(contact: directory::Contact, chat: client::Chat) -> Self {
         Self {
             member_id: contact.member_id,
             name: contact.name,
             relays: contact.relays,
             relationship: contact.relationship.into(),
             trust: contact.trust.into(),
+            preferred_relay: contact.preferred_relay,
+            chat_open: chat.open,
+            introduction_sent: chat.introduction_sent,
         }
     }
 }

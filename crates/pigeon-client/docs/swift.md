@@ -199,14 +199,42 @@ fetching it would show that server the user's network address.
 [event contract](events.md#replies-reactions-and-notices) says what the other
 side gets.
 
-## What the Swift SDK does not have yet
+## Manage contacts
 
-The SDK sends and reports edits, deletes for everyone, read receipts, and
-typing, as the [event contract](events.md#edits-and-deletes) describes. Its
-1:1 methods take a member id where Rust takes a `Contact`. It does not yet
-have this part of `pigeon-client`:
+A `Contact` says where the chat stands. `chatOpen` is false until the contact's
+app has answered, and what the user sends waits until then. With
+`relationship == .outgoingRequest`, `introductionSent` means that nothing more
+can be sent until the contact accepts.
 
-- `isBlocked`. Look for the member id in `blocked()` instead.
+- `makeRequest(memberId:)` turns a contact whom the user scanned in person, and
+  who has not scanned them back, into a message request.
+- `removeContact(memberId:)` forgets a contact without telling them.
+  `block(memberId:name:)` also refuses whatever they send later, and takes the
+  member id of anyone, such as a member of a shared group.
+- `setPreferredRelay(memberId:relay:)` sends to one of the contact's relays
+  first. If it is down, or has not stored a message within 10 seconds, the
+  message goes to their other relays too. Without one, a message goes to all of
+  them at once.
+- `setName` changes the user's own name. Contacts who have an earlier card keep
+  the name they have.
+
+A relay can lose a message it took. If `Delivered` does not come, let the user
+send it again with `resend`, passing what you recorded: the message id, the
+time, and the content. The contact keeps one copy. A message that is still
+waiting for a relay, or for the chat to open, is not sent twice. `resend` causes
+another `Sent` event, with an id of its own.
+
+## Move a group to another relay
+
+`moveGroup(groupId:relayUrl:)` follows a relay to a new address. Only the owner
+can, and only to the same relay, which it recognizes by its coordinator key.
+
+`recoverGroup(groupId:relayUrl:)` moves the group to a different relay when the
+old one no longer orders its changes. Any admin can start it, and more than half
+of the admins other than the owner must agree, which their devices do without
+asking. If there are no such admins, the owner's own device is enough. The old
+relay must still pass on messages: if it is gone altogether, make a new group.
+Both end with a `.groupChanged` event on every member.
 
 ## Errors
 

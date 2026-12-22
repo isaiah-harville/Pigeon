@@ -50,6 +50,35 @@ impl MessagingClient {
         })
     }
 
+    /// Sends a message again, with what you recorded for it, when the relay may
+    /// have lost it. The contact keeps one copy and answers with another
+    /// `Delivered`. Does nothing while the first copy still waits for a relay or
+    /// for the chat to open.
+    #[uniffi::method(default(attachments = [], link_preview = None, reply_quote = None))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn resend(
+        &self,
+        member_id: String,
+        message_id: String,
+        sent_at_ms: i64,
+        text: String,
+        attachments: Vec<Attachment>,
+        link_preview: Option<LinkPreview>,
+        reply_quote: Option<String>,
+    ) -> Result<(), MessagingError> {
+        let draft = draft(text, &attachments, link_preview)?;
+        self.change(|client| {
+            let contact = find_contact(client, &member_id)?;
+            client.resend(
+                &contact,
+                &message_id,
+                &draft,
+                reply_quote.as_deref(),
+                sent_at_ms,
+            )
+        })
+    }
+
     /// Queues a text to the group and returns its message id. The core makes
     /// that id, so record what this returns; `id` only names the call.
     #[uniffi::method(default(id = None))]

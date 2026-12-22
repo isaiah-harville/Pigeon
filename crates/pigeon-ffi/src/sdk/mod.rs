@@ -73,7 +73,7 @@ pub struct MessagingClient {
     /// client, so `close` waits for it.
     client: RwLock<Option<Arc<Mutex<Client>>>>,
     member_id: String,
-    name: String,
+    name: Mutex<String>,
     tls: Arc<ClientConfig>,
     relay_ca_file: Option<String>,
     push_token: Mutex<Option<PushToken>>,
@@ -183,7 +183,18 @@ impl MessagingClient {
     }
 
     pub fn name(&self) -> String {
-        self.name.clone()
+        self.name.lock().expect("name lock").clone()
+    }
+
+    /// Changes this user's display name, which later cards carry. Contacts who
+    /// have an earlier card keep the name they have.
+    pub fn set_name(&self, name: String) -> Result<(), MessagingError> {
+        let name = self.change(|client| {
+            client.set_name(&name)?;
+            Ok(client.name().to_owned())
+        })?;
+        *self.name.lock().expect("name lock") = name;
+        Ok(())
     }
 
     pub fn relays(&self) -> Result<Vec<String>, MessagingError> {
@@ -221,7 +232,7 @@ impl MessagingClient {
     ) -> Arc<Self> {
         Arc::new(Self {
             member_id: hex::encode(client.member_id().as_bytes()),
-            name: client.name().to_owned(),
+            name: Mutex::new(client.name().to_owned()),
             client: RwLock::new(Some(Arc::new(Mutex::new(client)))),
             tls,
             relay_ca_file,

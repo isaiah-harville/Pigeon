@@ -98,15 +98,26 @@ impl Client {
                 }
                 Ok(())
             }
-            ContactChange::Decline { member_id } => {
+            ContactChange::Remove { member_id } => {
                 let member = member_of(member_id)?;
                 if self.core_relationship(&member)?.is_some() {
                     self.execute(ClientCommand::remove_pairwise_contact(
-                        format!("decline-request:{}", step.id),
+                        format!("remove-contact:{}", step.id),
                         member,
                     )?)?;
                 }
                 self.forget(&member)
+            }
+            ContactChange::Request { member_id } => {
+                self.execute(ClientCommand::set_pairwise_relationship(
+                    format!("make-request:{}", step.id),
+                    member_of(member_id)?,
+                    proto::PairwiseRelationship::OutgoingRequest,
+                )?)?;
+                if let Some(stored) = self.directory.find_mut(member_id) {
+                    stored.relationship = Relationship::OutgoingRequest;
+                }
+                Ok(())
             }
             ContactChange::Block { member_id, name } => {
                 let member = member_of(member_id)?;
@@ -193,9 +204,8 @@ fn relationship(state: &proto::PairwiseContactState) -> Option<Relationship> {
 }
 
 fn member_of(member_id: &str) -> Result<MemberId, ClientError> {
-    Ok(MemberId::from_bytes(
-        &hex::decode(member_id).unwrap_or_default(),
-    )?)
+    MemberId::from_bytes(&hex::decode(member_id).unwrap_or_default())
+        .map_err(|_| ClientError::UnknownContact(member_id.to_owned()))
 }
 
 /// Whether storage or an unreadable key stopped the change, so trying it again

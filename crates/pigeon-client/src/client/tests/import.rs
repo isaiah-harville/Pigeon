@@ -265,6 +265,7 @@ fn an_import_registers_and_blocks_whoever_the_core_missed_and_carries_relays() {
         card: carol.card().unwrap(),
         name: "Carol from work".into(),
         relays: vec!["wss://c.relay.example/ws".into(), "not a relay".into()],
+        preferred_relay: Some("wss://c.relay.example/ws".into()),
         relationship: Relationship::Contact,
         verified_in_person: false,
         card_issued_at_ms: 0,
@@ -292,6 +293,10 @@ fn an_import_registers_and_blocks_whoever_the_core_missed_and_carries_relays() {
 
     let carol_here = client.resolve("Carol").unwrap();
     assert_eq!(carol_here.relays, ["wss://c.relay.example/ws"]);
+    assert_eq!(
+        carol_here.preferred_relay,
+        Some(carol_here.relays[0].clone())
+    );
     let mailboxes: Vec<_> = client
         .pending_deposits()
         .unwrap()

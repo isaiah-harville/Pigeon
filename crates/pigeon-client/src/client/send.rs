@@ -38,22 +38,36 @@ impl Client {
         reply_quote: Option<&str>,
         id: Option<&str>,
     ) -> Result<String, ClientError> {
-        let text = message_body(
-            &draft.text,
-            pigeon_core::MAX_DIRECT_MESSAGE_BYTES,
-            !draft.attachments.is_empty(),
-        )?;
         let current = self
             .find_by_member(&contact.member()?)
             .cloned()
             .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
+        let id = message_id(id)?;
+        let command_id = retry_key(&id);
+        self.send_as(&current, draft, reply_quote, &id, command_id, now_ms())?;
+        Ok(id)
+    }
+
+    /// Sends `draft` as message `id` under the core command `command_id`.
+    pub(super) fn send_as(
+        &mut self,
+        current: &Contact,
+        draft: &Draft,
+        reply_quote: Option<&str>,
+        id: &str,
+        command_id: String,
+        sent_at_ms: i64,
+    ) -> Result<(), ClientError> {
         if current.relationship == Relationship::IncomingRequest {
             return Err(ClientError::NotAllowed(
                 "accept this message request before replying (`accept <name>`)",
             ));
         }
-        let id = message_id(id)?;
-        let now = now_ms();
+        let text = message_body(
+            &draft.text,
+            pigeon_core::MAX_DIRECT_MESSAGE_BYTES,
+            !draft.attachments.is_empty(),
+        )?;
         let recipient = current.member()?;
         let sender_contact_card = if current.relationship == Relationship::OutgoingRequest {
             if !draft.attachments.is_empty() {
@@ -66,18 +80,18 @@ impl Client {
             Vec::new()
         };
         let introduced = current.relationship == Relationship::OutgoingRequest
-            && self.introduction_sent(&current)?;
+            && self.introduction_sent(current)?;
         let sent = self.execute_proto(
-            retry_key(&id),
+            command_id,
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),
                 application: Some(proto::DirectApplication {
-                    application_id: id.clone(),
+                    application_id: id.to_owned(),
                     body: Some(proto::direct_application::Body::Message(
                         proto::DirectMessage {
                             text: text.to_owned(),
                             reply_snippet: reply_quote.and_then(quote).unwrap_or_default(),
-                            sender_timestamp_ms: now,
+                            sender_timestamp_ms: sent_at_ms,
                             attachments: pointers(&draft.attachments),
                             link_preview: draft.link_preview.as_ref().map(LinkPreview::to_wire),
                         },
@@ -94,9 +108,7 @@ impl Client {
                     "you sent an introduction; you can send more after they accept",
                 ))
             }
-            other => other
-                .map(|()| id)
-                .map_err(|error| explain_preview(error, draft)),
+            other => other.map_err(|error| explain_preview(error, draft)),
         }
     }
 
@@ -116,8 +128,9 @@ impl Client {
     /// deduplicates). An item with no relay stays pending.
     ///
     /// An item for a contact whose card lists several relays yields one
-    /// deposit per relay, as the app sends it, so one relay being down does
-    /// not hold the message. The first relay to store it retires the item.
+    /// deposit per relay, so one relay being down does not hold the message.
+    /// The first relay to store it retires the item. When this user prefers
+    /// one of them, its deposit comes first and the rest are fallbacks.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
         let snapshot = self.snapshot()?;
         let contacts: Vec<_> = snapshot
@@ -131,6 +144,15 @@ impl Client {
                     .and_then(|member| self.find_by_member(&member))
                     .map(|contact| contact.relays.clone())
                     .unwrap_or_default(),
+            })
+            .collect();
+        let preferred: HashMap<_, _> = snapshot
+            .pairwise_contacts
+            .iter()
+            .filter_map(|state| {
+                let member = MemberId::from_bytes(&state.member_id).ok()?;
+                let relay = self.find_by_member(&member)?.preferred_relay.clone()?;
+                Some((state.mailbox_address.clone(), relay))
             })
             .collect();
         let pending: Vec<_> = snapshot
@@ -156,14 +178,26 @@ impl Client {
                 let frame = B64.encode(packet.encode());
                 let item_id = delivery.item_id;
                 let carried = deliveries.get(&item_id).copied().unwrap_or_default();
-                delivery.relays.into_iter().map(move |relay_url| Deposit {
-                    item_id: item_id.clone(),
-                    request_id: request_id.clone(),
-                    relay_url,
-                    recipient,
-                    frame: frame.clone(),
-                    delivery: carried,
-                })
+                let mut relays = delivery.relays;
+                let preferred = preferred
+                    .get(recipient.as_slice())
+                    .and_then(|url| relays.iter().position(|relay| relay == url));
+                if let Some(index) = preferred {
+                    relays[..=index].rotate_right(1);
+                }
+                let has_preferred = preferred.is_some();
+                relays
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(place, relay_url)| Deposit {
+                        fallback: has_preferred && place > 0,
+                        item_id: item_id.clone(),
+                        request_id: request_id.clone(),
+                        relay_url,
+                        recipient,
+                        frame: frame.clone(),
+                        delivery: carried,
+                    })
             })
             .collect())
     }

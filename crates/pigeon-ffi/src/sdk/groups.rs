@@ -89,6 +89,30 @@ impl MessagingClient {
         self.change(|client| client.rename_group(&group_id, &name))
     }
 
+    /// Moves a group to `relay_url`, another address of the relay it is on.
+    /// Owner only. A different relay is refused: use `recover_group`.
+    pub async fn move_group(
+        &self,
+        group_id: String,
+        relay_url: String,
+    ) -> Result<(), MessagingError> {
+        let coordinator = coordinator_key(relay_url.clone(), self.tls.clone()).await?;
+        self.change(|client| client.move_group(&group_id, &relay_url, coordinator))
+    }
+
+    /// Moves a group to a different relay when the old one no longer orders
+    /// its changes. Any admin can start it. It lands once more than half of
+    /// the admins other than the owner agree, which their devices do on their
+    /// own. It waits while the old relay cannot be reached at all.
+    pub async fn recover_group(
+        &self,
+        group_id: String,
+        relay_url: String,
+    ) -> Result<(), MessagingError> {
+        let coordinator = coordinator_key(relay_url.clone(), self.tls.clone()).await?;
+        self.change(|client| client.recover_group(&group_id, &relay_url, coordinator))
+    }
+
     /// Asks the other admins, through the group, to remove this user.
     pub fn leave_group(&self, group_id: String) -> Result<(), MessagingError> {
         self.change(|client| client.leave_group(&group_id))

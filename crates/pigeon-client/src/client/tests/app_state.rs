@@ -108,6 +108,7 @@ impl Person {
                     card: bytes(&contact.contact_card),
                     name: contact.name.clone(),
                     relays: contact.relays.clone(),
+                    preferred_relay: None,
                     relationship: match contact.request_state.as_str() {
                         "incoming" => Relationship::IncomingRequest,
                         "outgoing" => Relationship::OutgoingRequest,

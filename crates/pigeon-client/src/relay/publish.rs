@@ -12,6 +12,7 @@ use futures_util::StreamExt;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, timeout};
 
+use super::preferred::{Links, Waiting};
 use super::wire::{self, ClientFrame, Delivery, ServerFrame};
 use super::{
     back_off, connect, heartbeat, host, ping, received, send, Hub, Socket, Update, HEALTHY,
@@ -58,23 +59,38 @@ struct Live {
 
 impl Hub {
     pub(super) async fn run_outbox(self) {
+        let mut waiting = Waiting::default();
         loop {
-            self.dispatch_pending();
+            let next = self.dispatch_pending(&mut waiting);
             // A group relay change, such as a Welcome deposit, can release an
             // invite envelope.
             self.invites.kick();
-            let _ = timeout(OUTBOX_SWEEP, self.outbox_changed.notified()).await;
+            let wait = next.map_or(OUTBOX_SWEEP, |due| {
+                due.saturating_duration_since(Instant::now())
+                    .min(OUTBOX_SWEEP)
+            });
+            let _ = timeout(wait, self.outbox_changed.notified()).await;
         }
     }
 
-    fn dispatch_pending(&self) {
+    /// Hands each publisher what it has to send, and returns when a deposit
+    /// that waits for a preferred relay is due elsewhere.
+    fn dispatch_pending(&self, waiting: &mut Waiting) -> Option<Instant> {
         let deposits = match self.client.lock().unwrap().pending_deposits() {
             Ok(deposits) => deposits,
             Err(error) => {
                 self.status(format!("outbox unavailable: {error}"));
-                return;
+                return None;
             }
         };
+        let (deposits, next) = waiting.release(
+            deposits,
+            &Links {
+                failing: &self.failing.lock().unwrap(),
+                open: &self.publishing.lock().unwrap(),
+            },
+            Instant::now(),
+        );
         let mut publishers = self.publishers.lock().unwrap();
         let mut pending: HashMap<String, Vec<Deposit>> = HashMap::new();
         let mut spent = Vec::new();
@@ -112,6 +128,7 @@ impl Hub {
             }
             self.updates.send(Update::EventsReady);
         }
+        next
     }
 
     fn publisher(&self, url: &str) -> Publisher {
@@ -138,6 +155,9 @@ impl Hub {
                 Ok(()) => return,
                 Err(error) => self.status(format!("cannot deliver via {}: {error}", host(&url))),
             }
+            if self.failing.lock().unwrap().insert(url.clone()) {
+                self.outbox_changed.notify_one();
+            }
             if started.elapsed() > HEALTHY {
                 backoff = INITIAL_BACKOFF;
             }
@@ -157,6 +177,7 @@ impl Hub {
             .lock()
             .unwrap()
             .insert(url.to_owned(), protocol);
+        self.failing.lock().unwrap().remove(url);
         let link = link(Some(protocol));
         let mut heartbeat = heartbeat();
         let mut last_seen = Instant::now();
@@ -324,6 +345,7 @@ mod tests {
             recipient: [1; 32],
             frame: String::new(),
             delivery: Default::default(),
+            fallback: false,
         }
     }
 

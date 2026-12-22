@@ -141,6 +141,17 @@ impl World {
         )
     }
 
+    /// The world's relay behind a second proxy, as after its operator gave it
+    /// a new host name.
+    pub fn another_address(&self) -> Address {
+        Address(TlsProxy::start(
+            &Paths::from_env(),
+            self.relay.port(),
+            &self.ca,
+            ProxyGroups::OpenSslDefault,
+        ))
+    }
+
     /// Another relay behind its own proxy, trusted through the run's CA, as
     /// an independent operator's relay would be. `name` keeps its state apart.
     pub fn another_relay(&self, name: &str) -> Site {
@@ -148,6 +159,15 @@ impl World {
         let relay = Relay::start(&paths, self.dir.path().join(name));
         let proxy = TlsProxy::start(&paths, relay.port(), &self.ca, ProxyGroups::OpenSslDefault);
         Site { relay, proxy }
+    }
+}
+
+/// Another address of the world's relay.
+pub struct Address(TlsProxy);
+
+impl Address {
+    pub fn url(&self) -> String {
+        format!("wss://localhost:{}/ws", self.0.port())
     }
 }
 

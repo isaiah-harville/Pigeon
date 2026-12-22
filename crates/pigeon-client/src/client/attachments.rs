@@ -21,7 +21,8 @@ pub(crate) struct GroupBlobRoute {
 }
 
 impl Client {
-    /// The contact's mailbox address and their card relays, in order.
+    /// The contact's mailbox address and their card relays, the preferred one
+    /// first.
     pub(crate) fn blob_route(
         &self,
         contact: &Contact,
@@ -37,7 +38,7 @@ impl Client {
             .find(|state| state.member_id == member.as_bytes())
             .and_then(|state| <[u8; 32]>::try_from(state.mailbox_address).ok())
             .ok_or(AttachmentError::NoRelay)?;
-        Ok((recipient, current.relays.clone()))
+        Ok((recipient, current.relays_in_order()))
     }
 
     pub(crate) fn group_blob_route(&self, group_id: &str) -> Result<GroupBlobRoute, ClientError> {

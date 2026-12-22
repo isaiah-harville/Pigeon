@@ -115,7 +115,5 @@ with `isinstance`, as the quickstart does. A message's sender is `_from`,
 because `from` is a Python keyword. Errors are subclasses of `MessagingError`,
 such as `MessagingError.Busy`; the [Swift guide](swift.md#errors) lists them.
 
-The Python package has the same API as the Swift SDK, with snake_case names,
-and lacks the same part of `pigeon-client`, `is_blocked`. See
-[what the Swift SDK does not have yet](swift.md#what-the-swift-sdk-does-not-have-yet).
+The Python package has the same API as the Swift SDK, with snake_case names.
 On a Mac, it also keeps the storage directory out of Time Machine backups.

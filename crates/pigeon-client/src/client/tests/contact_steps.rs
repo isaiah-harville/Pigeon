@@ -223,6 +223,7 @@ fn a_contact_whose_addition_a_crash_interrupted_still_delivers_messages() {
         relays: scanned.relay_urls,
         relationship: Relationship::Contact,
         trust: TrustLevel::VerifiedInPerson,
+        preferred_relay: None,
     };
     let change = ContactChange::Add {
         contact,

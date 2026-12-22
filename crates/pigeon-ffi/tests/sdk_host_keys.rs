@@ -194,6 +194,7 @@ fn importing_the_app_ends_its_own_client_for_good() {
                 card: bob.card().unwrap(),
                 name: "Bobby".into(),
                 relays: vec![RELAY.into()],
+                preferred_relay: None,
                 relationship: Relationship::Contact,
                 verified_in_person: true,
                 card_issued_at_ms: 0,
