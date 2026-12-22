@@ -41,9 +41,9 @@ final class RelayDrainTests: XCTestCase {
     move(manager)
 
     let relay = try XCTUnwrap(manager.relay)
-    XCTAssertEqual(relay.connections[newRelay]?.authenticate, true)
-    XCTAssertEqual(
-      relay.connections[oldRelay]?.authenticate, true, "the dropped relay is still read")
+    XCTAssertNotNil(relay.connections[newRelay])
+    XCTAssertNotNil(
+      relay.connections[oldRelay], "the dropped relay is still read")
     XCTAssertEqual(manager.relayURLs, [newRelay], "only the new relay is advertised")
   }
 
@@ -53,7 +53,7 @@ final class RelayDrainTests: XCTestCase {
 
     let relaunched = launch(identity)
 
-    XCTAssertEqual(relaunched.relay?.connections[oldRelay]?.authenticate, true)
+    XCTAssertNotNil(relaunched.relay?.connections[oldRelay])
   }
 
   func testTheNotificationExtensionStillDrainsADroppedRelay() throws {

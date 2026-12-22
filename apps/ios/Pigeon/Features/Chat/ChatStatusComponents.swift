@@ -18,7 +18,7 @@ struct ChatStatusBanner: View {
         }
       }
       .foregroundStyle(isSecure ? .green : .secondary)
-      ConnectionSummary(contact: contact)
+      DeliveryProblemNotice(contact: contact)
     }
     .font(.footnote)
     .padding(.horizontal)
@@ -28,42 +28,35 @@ struct ChatStatusBanner: View {
 
 }
 
-/// How a chat's messages travel, or what stops them.
-enum ChatLink: Equatable {
+/// What stops a chat's messages until someone changes a setting.
+enum ChatDeliveryProblem: Equatable {
   case connectivityOff
   case contactHasNoRelay
   case noRelayOfMine
-  case connecting
-  case relay(host: String)
 }
 
-struct ConnectionSummary: View {
+struct DeliveryProblemNotice: View {
   @Environment(SessionManager.self) private var session
   let contact: Contact
 
   var body: some View {
-    let reachable = session.isReachable(contact)
-    HStack(spacing: 6) {
-      Image(systemName: "globe")
-      Text(detail)
-      Spacer()
-      Circle()
-        .fill(reachable ? Color.green : Color.secondary)
-        .frame(width: 6, height: 6)
-        .accessibilityLabel(reachable ? "Connected" : "Not connected")
+    if let problem = session.deliveryProblem(with: contact) {
+      HStack(spacing: 6) {
+        Image(systemName: "globe")
+        Text(text(for: problem))
+        Spacer()
+      }
+      .font(.caption2)
+      .foregroundStyle(.secondary)
     }
-    .font(.caption2)
-    .foregroundStyle(.secondary)
   }
 
-  private var detail: String {
-    switch session.link(to: contact) {
+  private func text(for problem: ChatDeliveryProblem) -> String {
+    switch problem {
     case .connectivityOff: "Connectivity is off"
     case .contactHasNoRelay:
       "\(contact.displayName) has no relay. Messages wait until they share a new contact link."
     case .noRelayOfMine: "No relay is on, so replies cannot reach you."
-    case .connecting: "Relay · connecting…"
-    case .relay(let host): "Relay · \(host)"
     }
   }
 }

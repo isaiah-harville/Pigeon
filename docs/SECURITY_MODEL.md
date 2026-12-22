@@ -932,6 +932,17 @@ Pigeon keeps the trust cost low:
   card's mailbox address is only a claim. So a card doesn't choose a mailbox's
   relays if it claims a mailbox that an opened chat owns, or a mailbox that
   another unopened card also claims.
+- **The app connects to a contact's relay only to use it.** Any connection
+  shows that relay your IP address. Listing or opening a chat makes none.
+  - It connects to send that contact a 1:1 item, and disconnects once a relay
+    has stored it. Delivery and read receipts are items too, so receiving a
+    message or reading a new one connects. After a typing indicator, the
+    connection stays open for up to two minutes for the next one.
+  - It connects to upload an attachment, and when you check a relay that a
+    contact recommends.
+  - A group's members all stay connected to the group's relay, which may be a
+    relay a contact uses. If you and a contact use the same relay, you stay
+    connected to it to read your own mailbox.
 - **A dropped relay is read for a while.** After you remove a relay, your app
   or client keeps authenticating to it and reading your mailbox there. It stops
   when every contact has acknowledged your new card and the relay has nothing
@@ -1028,8 +1039,8 @@ Pigeon keeps the trust cost low:
   any publish, subscribe, authentication, acknowledgement, or push
   registration. Both select the highest version in both ranges. A missing,
   malformed, or non-overlapping range fails closed. An incompatible relay is
-  left out of delivery, reachability, and new contact cards, but stays visible
-  in settings for diagnosis. This version is independent of the app and relay
+  left out of delivery and new contact cards, but stays visible in settings for
+  diagnosis. This version is independent of the app and relay
   release versions. Relay 0.8.0 accepts mailbox protocols 5 and 6 and group
   relay protocols 9 and 10. A malicious relay can lie about its range, so negotiation
   prevents accidental incompatibility but adds no trust and doesn't weaken

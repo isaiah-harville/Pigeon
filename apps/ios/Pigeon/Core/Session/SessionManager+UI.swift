@@ -55,14 +55,6 @@ extension SessionManager {
   var relayHosts: [String] { relay?.onlineRelayHosts ?? [] }
   var incompatibleRelayURLs: Set<URL> { relay?.incompatibleRelayURLs ?? [] }
 
-  var relayEligibleContactIDs: [Data] {
-    contacts.filter { $0.requestState != .incoming }.map(\.id)
-  }
-
-  func relayEligibleContact(_ id: Data) -> Contact? {
-    contacts.first { $0.id == id && $0.requestState != .incoming }
-  }
-
   var connectivityEnabled: Bool { ConnectivitySettings.isEnabled }
 
   func setConnectivityEnabled(_ enabled: Bool) {
@@ -116,15 +108,11 @@ extension SessionManager {
 
   var hasRelay: Bool { !relayURLs.isEmpty }
 
-  func link(to contact: Contact) -> ChatLink {
+  func deliveryProblem(with contact: Contact) -> ChatDeliveryProblem? {
     if !connectivityEnabled { return .connectivityOff }
     if advertisedRelays(for: contact).isEmpty { return .contactHasNoRelay }
     if !hasRelay { return .noRelayOfMine }
-    return relayHosts.first.map { .relay(host: $0) } ?? .connecting
-  }
-
-  func isReachable(_ contact: Contact) -> Bool {
-    relay?.canReach(recipientRelays: advertisedRelays(for: contact)) ?? false
+    return nil
   }
 
   func relayHost(for contactID: Data) -> String? {
@@ -227,7 +215,6 @@ extension SessionManager {
     guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
     contacts[index].preferredRelayURL = url
     persist()
-    refreshRelay()
   }
 
   var incomingMessageRequests: [Contact] {
@@ -260,7 +247,6 @@ extension SessionManager {
     accepted.system = true
     accepted.event = .contactAccepted
     guard record(accepted, for: contact.id) else { return }
-    refreshRelay()
     armDeliveryDeadline(messageID: accepted.id, contactID: contact.id)
     if let current = contacts.first(where: { $0.id == contact.id }) {
       transmit(accepted, to: current)
@@ -319,7 +305,6 @@ extension SessionManager {
     contacts.removeAll { $0.id == contact.id }
     conversationSettings.remove(.direct(contact.id))
     if persist() { pruneMedia() }
-    refreshRelay()
   }
 
   func messages(with contact: Contact) -> [ChatMessage] {

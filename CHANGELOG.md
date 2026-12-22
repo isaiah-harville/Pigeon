@@ -26,6 +26,7 @@
 
 ### Removed
 
+- The dot at the top of a 1:1 chat is gone, with the line that named your relay. It looked like "this person is online", but it only meant that one of their relays answered. To draw it, the app stayed connected to every contact's relays while it was open, which showed those relays your IP address. Now the app connects to a contact's relay only to send them something, or when you check a relay they recommend. The chat still says when Connectivity is off, when your contact has no relay, and when none of your relays is on. App 2.5.3.
 - **Pigeon no longer delivers messages over Bluetooth or local Wi-Fi** ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)). Every message goes over a relay, so Pigeon needs a network. App 2.5.0.
   - A 1:1 chat you had set to **Local** moves to relays the first time you unlock the updated app. The chat says so, and messages that were waiting for someone nearby go to your contact's relays.
   - Your contact's app is told to use relays too. If they run 2.4 or older and set the chat to **Local** again, their messages do not reach you until they switch back or update. Messages an older app had queued for nearby delivery wait until it updates.

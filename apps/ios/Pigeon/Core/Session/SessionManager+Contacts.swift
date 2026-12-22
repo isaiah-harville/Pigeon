@@ -28,7 +28,6 @@ extension SessionManager {
     if admission == .verifiedInPerson, contact.requestState == .incoming {
       acceptMessageRequest(from: contact)
     }
-    refreshRelay()
     note(.contactAdded)
     return true
   }

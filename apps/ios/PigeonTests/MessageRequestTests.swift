@@ -248,27 +248,6 @@ final class MessageRequestTests: XCTestCase {
     XCTAssertFalse(relaunched.contacts.contains { $0.id == remote.memberID })
   }
 
-  func testIncomingRequestRelaysRemainInactiveUntilAcceptance() throws {
-    let bus = TestBus()
-    let local = try launchFresh(
-      seed: randomSeed(), key: SymmetricKey(size: .bits256),
-      file: "requests-relay-policy-local.store", bus: bus)
-    let remote = try launchFresh(
-      seed: randomSeed(), key: SymmetricKey(size: .bits256),
-      file: "requests-relay-policy-remote.store", bus: bus)
-    let card = try XCTUnwrap(remote.myCard)
-    local.contacts.append(
-      Contact(
-        card: card.card, displayName: "Requester",
-        relayURLs: [try XCTUnwrap(URL(string: "wss://relay.example"))],
-        verifiedInPerson: false,
-        requestState: .incoming, requestCreatedAt: Date()))
-
-    XCTAssertTrue(local.relayEligibleContactIDs.isEmpty)
-    local.contacts[0].requestState = .none
-    XCTAssertEqual(local.relayEligibleContactIDs, [remote.memberID])
-  }
-
   func testPreIntroductionStageIsShortLivedAndUserClearable() throws {
     let bus = TestBus()
     let local = try launchFresh(

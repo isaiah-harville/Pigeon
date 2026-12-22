@@ -89,11 +89,11 @@ extension SessionCoreIntegrationTests {
     let unreachable = try fixture.manager.establishChat(
       with: try makeCorePeer(seedByte: 74, relayURLs: []))
 
-    XCTAssertEqual(fixture.manager.link(to: reachable), .connecting)
-    XCTAssertEqual(fixture.manager.link(to: unreachable), .contactHasNoRelay)
+    XCTAssertEqual(fixture.manager.deliveryProblem(with: reachable), nil)
+    XCTAssertEqual(fixture.manager.deliveryProblem(with: unreachable), .contactHasNoRelay)
     fixture.manager.relayURLs = []
-    XCTAssertEqual(fixture.manager.link(to: reachable), .noRelayOfMine)
+    XCTAssertEqual(fixture.manager.deliveryProblem(with: reachable), .noRelayOfMine)
     ConnectivitySettings.setEnabled(false)
-    XCTAssertEqual(fixture.manager.link(to: reachable), .connectivityOff)
+    XCTAssertEqual(fixture.manager.deliveryProblem(with: reachable), .connectivityOff)
   }
 }

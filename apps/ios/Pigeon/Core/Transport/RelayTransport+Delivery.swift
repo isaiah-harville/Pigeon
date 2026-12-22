@@ -3,19 +3,15 @@ import Network
 
 extension RelayTransport {
 
-  func canReach(recipientRelays: [URL]) -> Bool {
-    !myRelays.isEmpty && recipientRelays.contains { readyRelayURLs.contains($0) }
-  }
-
   /// Called after unlock. An envelope received while locked was not acked, so
   /// the relay still holds it, and a live socket won't resend it. Resubscribing
   /// pulls the retained copy now that it can be durably consumed and acked.
   func resubscribeOwnRelays() {
     guard isEnabled else { return }
-    for (url, connection) in connections where connection.authenticate {
+    for (url, connection) in connections {
       connection.task?.cancel()
       connection.socket?.cancel(with: .goingAway, reason: nil)
-      let fresh = Connection(authenticate: true)
+      let fresh = Connection()
       connections[url] = fresh
       fresh.task = Task { [weak self] in await self?.supervise(url) }
     }
@@ -39,12 +35,11 @@ extension RelayTransport {
   }
 
   private func reconnectStalled() {
-    let stalled = connections.filter { !$0.value.ready }.map { ($0.key, $0.value.authenticate) }
-    guard !stalled.isEmpty else { return }
-    for (url, authenticate) in stalled {
-      connections[url]?.task?.cancel()
-      connections[url]?.socket?.cancel(with: .goingAway, reason: nil)
-      let fresh = Connection(authenticate: authenticate)
+    let stalled = connections.filter { !$0.value.ready }
+    for (url, connection) in stalled {
+      connection.task?.cancel()
+      connection.socket?.cancel(with: .goingAway, reason: nil)
+      let fresh = Connection()
       connections[url] = fresh
       fresh.task = Task { [weak self] in await self?.supervise(url) }
     }
@@ -78,7 +73,7 @@ extension RelayTransport {
     pushRegistrations = PushRegistrations()
     pushStore.save(pushRegistrations)
     guard let token else { return }
-    for connection in connections.values where connection.authenticate && connection.ready {
+    for connection in connections.values where connection.ready {
       guard let socket = connection.socket,
         let data = try? JSONSerialization.data(
           withJSONObject: MailboxProtocol.unregisterPushFrame(token: token)),
@@ -96,7 +91,7 @@ extension RelayTransport {
     guard old != token else { return }
     pushRegistrations.replace(current: token, relays: myRelays)
     pushStore.save(pushRegistrations)
-    for (url, connection) in connections where connection.authenticate && connection.ready {
+    for (url, connection) in connections where connection.ready {
       guard let socket = connection.socket else { continue }
       if let old { requestPushRemoval(of: old, over: connection, socket: socket) }
       if let token, myRelays.contains(url) {

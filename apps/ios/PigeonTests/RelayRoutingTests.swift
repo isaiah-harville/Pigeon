@@ -111,18 +111,6 @@ final class RelayRoutingTests: XCTestCase {
       [incompatible])
   }
 
-  func testWantedConnectionsUnionsAndDeduplicatesPreservingOrder() {
-    let mine = [url("wss://a.example/ws"), url("wss://b.example/ws")]
-    let contacts = [url("wss://b.example/ws"), url("wss://c.example/ws")]
-    XCTAssertEqual(
-      RelayTransport.wantedConnections(myRelays: mine, contactRelays: contacts),
-      [url("wss://a.example/ws"), url("wss://b.example/ws"), url("wss://c.example/ws")])
-  }
-
-  func testWantedConnectionsEmptyWhenNothingConfigured() {
-    XCTAssertTrue(RelayTransport.wantedConnections(myRelays: [], contactRelays: []).isEmpty)
-  }
-
   func testClassifyValidEnvelope() {
     let ciphertext = Data([1, 2, 3, 4])
     let frame = RelayTransport.classifyInbound([

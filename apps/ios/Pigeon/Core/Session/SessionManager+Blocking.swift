@@ -32,6 +32,5 @@ extension SessionManager {
     contacts.removeAll { $0.id == id }
     conversationSettings.remove(.direct(id))
     if persist() { pruneMedia() }
-    refreshRelay()
   }
 }

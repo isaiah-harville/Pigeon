@@ -116,12 +116,6 @@ extension RelayTransport {
     current.intersection(wanted)
   }
 
-  static func wantedConnections(myRelays: [URL], contactRelays: [URL]) -> [URL] {
-    var wanted: [URL] = []
-    for url in myRelays + contactRelays where !wanted.contains(url) { wanted.append(url) }
-    return wanted
-  }
-
   enum InboundFrame: Equatable {
     case envelope(Envelope)
     /// A live publish's ciphertext. The relay never stored it, so it has no id

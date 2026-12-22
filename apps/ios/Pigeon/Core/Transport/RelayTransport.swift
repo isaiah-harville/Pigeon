@@ -1,6 +1,5 @@
-//  Reads this device's mailboxes, and keeps unauthenticated connections to
-//  contacts' relays to show whether they are reachable. It publishes nothing:
-//  a publish on an authenticated socket would tie the recipient to our
+//  Reads this device's mailboxes, on its own relays and no others. It publishes
+//  nothing: a publish on an authenticated socket would tie the recipient to our
 //  mailbox, so 1:1 items go out on `PairwiseRelayTransport`'s connections.
 //  Receiving proves mailbox ownership with the ML-DSA-65 root key whose hash is
 //  the mailbox address, so a relay learns that public key, never content.
@@ -24,7 +23,6 @@ final class RelayTransport {
 
   private(set) var onlineRelayHosts: [String] = []
 
-  private(set) var readyRelayURLs: Set<URL> = []
   private(set) var incompatibleRelayURLs: Set<URL> = []
   var onCompatibilityChange: ((Set<URL>) -> Void)?
 
@@ -37,16 +35,14 @@ final class RelayTransport {
   /// The mailbox this device reads. `nil` when there is no ML-DSA-65 root, so
   /// own relays are never authenticated.
   private let mailbox: MailboxOwner?
-  var recipients: () -> [Data] = { [] }
-  var relaysForRecipient: (Data) -> [URL] = { _ in [] }
 
   /// A signal is never stored and only the unlocked app can use it, so one that
   /// arrives while locked is dropped rather than announced as a message.
   var acceptsSignals: () -> Bool = { true }
 
-  /// Sent only to our own authenticated relays, which already know our mailbox,
-  /// never to publish-only contact relays. Relays without a push gateway reply
-  /// to a registration with an error that is ignored.
+  /// Sent only to our own authenticated relays, which already know our mailbox.
+  /// Relays without a push gateway reply to a registration with an error that
+  /// is ignored.
   var pushToken: String? { pushRegistrations.current }
   var pushRegistrations: PushRegistrations
   private(set) var isEnabled: Bool
@@ -71,7 +67,6 @@ final class RelayTransport {
   @ObservationIgnored var networkAvailable = true
 
   final class Connection {
-    let authenticate: Bool
     var socket: URLSessionWebSocketTask?
     var task: Task<Void, Never>?
     var ready = false
@@ -84,7 +79,6 @@ final class RelayTransport {
     /// Tokens whose `unregister_push` this socket sent and the relay has not
     /// yet answered. The relay answers frames in order.
     var unansweredPushRemovals: [String] = []
-    init(authenticate: Bool) { self.authenticate = authenticate }
   }
 
   /// The transport never holds key material; `sign` stays with the
@@ -105,8 +99,7 @@ final class RelayTransport {
 
   deinit { pathMonitor.cancel() }
 
-  /// Reads `myRelays` and the dropped relays in `draining`, and keeps
-  /// publish-only connections to contacts' relays.
+  /// Reads `myRelays` and the dropped relays in `draining`.
   func reconfigure(_ myRelays: [URL], draining: [URL]) {
     self.myRelays = myRelays
     drainingRelays = draining.filter { !myRelays.contains($0) }
@@ -114,9 +107,7 @@ final class RelayTransport {
       refreshLinkState()
       return
     }
-    let reading = myRelays + drainingRelays
-    let contactRelays = myRelays.isEmpty ? [] : recipients().flatMap { relaysForRecipient($0) }
-    let wanted = Self.wantedConnections(myRelays: reading, contactRelays: contactRelays)
+    let wanted = myRelays + drainingRelays
     let previousIncompatible = incompatibleRelayURLs
     incompatibleRelayURLs = Self.retainedIncompatibleRelays(
       current: incompatibleRelayURLs, wanted: wanted)
@@ -127,15 +118,14 @@ final class RelayTransport {
       connections[url] = nil
     }
     for url in wanted {
-      let shouldAuth = reading.contains(url)
       let retryCompatibility = incompatibleRelayURLs.contains(url)
       if let existing = connections[url] {
-        if existing.authenticate == shouldAuth && !retryCompatibility { continue }
+        if !retryCompatibility { continue }
         existing.task?.cancel()
         existing.socket?.cancel(with: .goingAway, reason: nil)
         connections[url] = nil
       }
-      let connection = Connection(authenticate: shouldAuth)
+      let connection = Connection()
       connections[url] = connection
       connection.task = Task { [weak self] in await self?.supervise(url) }
     }
@@ -168,7 +158,6 @@ final class RelayTransport {
       }
       connections.removeAll()
       onlineRelayHosts = []
-      readyRelayURLs = []
       linkState = .disabled
     }
   }
@@ -211,10 +200,8 @@ extension RelayTransport {
     connection.quietAndLive = try await negotiateProtocol(with: socket) >= MailboxProtocol.version
     markCompatible(url)
 
-    if connection.authenticate {
-      try await authenticate(socket)
-      syncPushRegistration(over: connection, socket: socket, relay: url)
-    }
+    try await authenticate(socket)
+    syncPushRegistration(over: connection, socket: socket, relay: url)
 
     connection.ready = true
     refreshLinkState()
@@ -223,7 +210,7 @@ extension RelayTransport {
     let heartbeat = Task { [weak self] in await self?.keepAlive(socket) }
     defer { heartbeat.cancel() }
     let drainWatch = startDrainWatch(url, connection)
-    defer { drainWatch?.cancel() }
+    defer { drainWatch.cancel() }
 
     while !Task.isCancelled {
       let message = try await receive(socket)
@@ -321,12 +308,10 @@ extension RelayTransport {
   private func refreshLinkState() {
     guard isEnabled else {
       onlineRelayHosts = []
-      readyRelayURLs = []
       linkState = .disabled
       return
     }
     onlineRelayHosts = myRelays.compactMap { connections[$0]?.ready == true ? host($0) : nil }
-    readyRelayURLs = Set(connections.keys.filter(canDeposit))
     if myRelays.isEmpty {
       linkState = .disabled
     } else if !onlineRelayHosts.isEmpty {
@@ -336,11 +321,6 @@ extension RelayTransport {
     } else {
       linkState = .connecting
     }
-  }
-
-  func canDeposit(to url: URL) -> Bool {
-    guard let connection = connections[url] else { return false }
-    return connection.ready && connection.socket != nil
   }
 
   private func host(_ url: URL) -> String { url.host ?? url.absoluteString }
