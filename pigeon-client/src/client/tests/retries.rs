@@ -100,6 +100,42 @@ fn a_group_text_sent_again_after_a_crash_answers_with_the_same_message_id() {
 }
 
 #[test]
+fn a_retry_in_the_other_letter_case_sends_nothing_twice() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let to_bob = alice.resolve("bob").unwrap();
+    let (id, edit) = (ID.to_ascii_lowercase(), EDIT.to_ascii_lowercase());
+    for (id, edit) in [(id.as_str(), edit.as_str()), (ID, EDIT)] {
+        alice.send_message(&to_bob, "once", &[], Some(id)).unwrap();
+        alice.edit_text(&to_bob, id, "edited", Some(edit)).unwrap();
+    }
+    let bodies = settle(&mut alice, &mut bob);
+    assert_eq!(bodies.iter().filter_map(message).count(), 1);
+    assert_eq!(
+        bodies
+            .iter()
+            .filter(|body| matches!(body, EventBody::MessageEdited { .. }))
+            .count(),
+        1
+    );
+    for named in bodies.iter().filter_map(|body| match body {
+        EventBody::Message { message_id, .. } | EventBody::Delivered { message_id, .. } => {
+            Some(message_id)
+        }
+        _ => None,
+    }) {
+        assert_eq!(*named, id, "events name the id as the host first gave it");
+    }
+
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (group, _) = create_group(&mut alice, &mut [&mut bob], &key);
+    let group = hex::encode(group);
+    let lower = alice.send_group_message(&group, "once", &[], Some(&id));
+    let upper = alice.send_group_message(&group, "once", &[], Some(ID));
+    assert_eq!(lower.unwrap(), upper.unwrap());
+}
+
+#[test]
 fn an_id_that_is_not_a_uuid_is_refused_by_name() {
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (mut alice, _bob) = paired(a_dir.path(), b_dir.path());

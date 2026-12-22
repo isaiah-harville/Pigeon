@@ -8,7 +8,7 @@
 use pigeon_core::wire_proto as proto;
 use prost::Message;
 
-use super::send::message_id;
+use super::send::{message_id, retry_key};
 use super::{Client, ClientError};
 use crate::directory::GroupSend;
 
@@ -18,7 +18,7 @@ const MAX_SENDS: usize = 256;
 const COMMAND: &str = "send-group-text:";
 
 pub(super) fn group_send_command(id: &str) -> String {
-    format!("{COMMAND}{id}")
+    format!("{COMMAND}{}", retry_key(id))
 }
 
 impl Client {
@@ -26,7 +26,7 @@ impl Client {
     /// crash may have come before the directory noted it; the core still has
     /// it then.
     pub(super) fn group_send(&self, id: &str) -> Result<Option<String>, ClientError> {
-        message_id(Some(id))?;
+        let id = retry_key(&message_id(Some(id))?);
         let noted = self
             .directory
             .group_sends
@@ -49,7 +49,7 @@ impl Client {
         message_id: &str,
     ) -> Result<(), ClientError> {
         self.push_group_send(GroupSend {
-            id: id.to_owned(),
+            id: retry_key(id),
             message_id: message_id.to_owned(),
         });
         self.save()

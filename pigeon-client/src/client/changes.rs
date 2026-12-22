@@ -11,7 +11,7 @@ use pigeon_core::{wire_proto as proto, MemberId, MAX_GROUP_APPLICATION_BYTES};
 
 use super::events::Reading;
 use super::group::member_hex;
-use super::send::{message_body, message_id as chosen_id};
+use super::send::{message_body, message_id as chosen_id, retry_key};
 use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError, Relationship};
 use crate::card;
 use crate::change::MAX_READ_RECEIPT_IDS;
@@ -106,7 +106,7 @@ impl Client {
         }
         let id = chosen_id(id)?;
         self.execute_proto(
-            id.clone(),
+            retry_key(&id),
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: current.member()?.as_bytes().to_vec(),
                 application: Some(proto::DirectApplication {
@@ -134,7 +134,7 @@ impl Client {
         let id = chosen_id(id)?;
         let group = self.active_group(group_id)?.group_id;
         self.execute_proto(
-            format!("send-group-change:{id}"),
+            format!("send-group-change:{}", retry_key(&id)),
             proto::client_command::Body::SendGroupEdit(proto::SendGroupEdit {
                 group_id: group,
                 target_message_id: message_id.to_owned(),
