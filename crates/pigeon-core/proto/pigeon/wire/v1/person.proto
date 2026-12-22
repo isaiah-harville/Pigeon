@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+// One person uses several devices, each with its own root key (ADR 0018). A
+// host's directory states an account's devices in a signed list. A device
+// belongs to the person only if the list names it and it names the account
+// itself, in the PersonHeader of its 1:1 payloads.
+
+// An account as a host's directory names it.
+message AccountName {
+  // The directory's name, 1 to 64 bytes. It never changes, also when the
+  // directory moves to another signing key.
+  string directory = 1;
+  // The directory's stable id for the account, 1 to 256 bytes, compared
+  // exactly. Devices of the account send it to the people they write to.
+  string account = 2;
+}
+
+// The signature is ML-DSA-65 with an empty context over
+// "pigeon.device-list.v1" || body.
+message SignedDeviceList {
+  // An encoded DeviceList. It is verified before it is decoded, and its
+  // SHA-256 names the list, so a directory encodes each version once.
+  bytes body = 1;
+  // 3,309 bytes.
+  bytes signature = 2;
+}
+
+message DeviceList {
+  AccountName account = 1;
+  // At least 1. It rises with every change to the list.
+  uint64 version = 2;
+  // Unix milliseconds, directory's clock. Shown to people; decides nothing.
+  int64 issued_at_ms = 3;
+  // 0 to 8, in ascending order of member id.
+  repeated ListedDevice devices = 4;
+}
+
+message ListedDevice {
+  // A version 4 contact card: member id, mailbox address, name, and relays.
+  bytes contact_card = 1;
+  // The list version that first held this device, 1 to the list's version.
+  uint64 added_version = 2;
+}
+
+// Names one version of a device list.
+message ListStamp {
+  uint64 version = 1;
+  // SHA-256 of the SignedDeviceList body.
+  bytes digest = 2;
+}
+
+// Who a 1:1 payload is from and for, sent once this client knows its account.
+// MLS authenticates the sending device.
+message PersonHeader {
+  // The sending device's own account.
+  AccountName sender = 1;
+  // The account the receiving device named as its own. A device refuses a
+  // payload for another account.
+  AccountName recipient = 2;
+  // The newest lists the sender holds for the two accounts.
+  ListStamp sender_list = 3;
+  ListStamp recipient_list = 4;
+  // Set only on a copy to another device of the sender's own person.
+  string conversation_id = 5;
+}
+
+// States which of the pinned directory's accounts this device belongs to.
+message SetOwnAccount {
+  string account = 1;
+}
+
+message ApplyDeviceList {
+  // An encoded SignedDeviceList.
+  bytes signed_list = 1;
+  // The member the host vouched for under this account before it had a list,
+  // or empty. It counts as older than every other device.
+  bytes vouched_member_id = 2;
+}
+
+message StoredPerson {
+  // SHA-256 person id of the list's account.
+  bytes person_id = 1;
+  // The newest SignedDeviceList, as received.
+  bytes signed_list = 2;
+  repeated SeenDevice seen = 3;
+  repeated DeviceRejection rejections = 4;
+}
+
+message SeenDevice {
+  bytes member_id = 1;
+  // The list version this client first saw the device in, or 0 for the member
+  // the host vouched for before there was a list.
+  uint64 first_seen = 2;
+}
+
+message DeviceRejection {
+  bytes member_id = 1;
+  bytes rejected_by = 2;
+}

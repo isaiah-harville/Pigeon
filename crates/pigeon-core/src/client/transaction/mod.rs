@@ -10,6 +10,7 @@ mod group_recovery;
 mod group_welcome;
 mod limits;
 mod pairwise;
+mod persons;
 mod relay_signing;
 mod snapshot;
 mod verified_policies;
@@ -19,6 +20,7 @@ use snapshot::is_rejected_sequenced_input;
 use std::sync::Mutex;
 
 use crate::client::ClientSnapshot;
+use crate::directory::PinnedDirectory;
 use crate::group::PigeonGroupPolicy;
 use crate::wire::proto;
 
@@ -33,4 +35,7 @@ pub struct PigeonClient<S, I> {
     /// always to a new generation, so a snapshot taken at the current
     /// generation is still exact.
     snapshot: Mutex<Option<ClientSnapshot>>,
+    /// Set by the host each time it opens the client, never stored: the keys
+    /// ship in the host's app.
+    directory: Option<PinnedDirectory>,
 }

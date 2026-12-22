@@ -7,6 +7,7 @@ use super::{
     pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::persons::person_header;
 use crate::client::{ClientOutput, OutboundItem};
 use crate::identity::{ContactCard, MemberId, SigningPublicKey, is_relay_url};
 use crate::storage::{StateStore, TransactionalOpenMlsStorage};
@@ -178,6 +179,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Vec<proto::OutboundItem>, Error> {
         let delivery = payload_delivery(&payload);
+        let payload = proto::PairwisePayload {
+            person: person_header(candidate, index)?,
+            ..payload
+        };
         let contact = &mut candidate.pairwise_contacts[index];
         if contact.group_id.is_empty() {
             if delivery == proto::OutboundDelivery::Live {
@@ -447,6 +452,7 @@ pub(super) fn direct_application_payload(
         version: PAIRWISE_PAYLOAD_VERSION,
         sender_contact_card,
         accepts_sealed: true,
+        person: None,
         body: Some(proto::pairwise_payload::Body::DirectApplication(
             application,
         )),
@@ -467,6 +473,7 @@ fn group_control(kind: i32, payload: Vec<u8>) -> Result<proto::PairwisePayload, 
         version: PAIRWISE_PAYLOAD_VERSION,
         sender_contact_card: Vec::new(),
         accepts_sealed: true,
+        person: None,
         body: Some(proto::pairwise_payload::Body::GroupControl(
             proto::PairwiseGroupControl {
                 content_kind: kind.try_into().map_err(|_| Error::MalformedBundle)?,

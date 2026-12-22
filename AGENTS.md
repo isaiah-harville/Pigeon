@@ -45,7 +45,8 @@ the crates.io package; `crates/pigeon-ffi/build-xcframework.sh` generates the
 Swift types from the same files. The golden relay frames (mailbox protocols 5
 and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay, `pigeon-client`,
 and `PigeonTests` all test against them, so change a frame in all three at
-once. The old Swift `PigeonCrypto` package has been
+once. The golden device lists a host's directory server tests against live under
+`proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
 - `apps/ios/` contains the SwiftUI app and Xcode project (`apps/ios/Pigeon.xcodeproj`,
@@ -165,7 +166,8 @@ scan/paste flow, `IdentityQRView` = show my QR, `MessageRequestsView`,
 
 `crates/pigeon-core/src/`: `identity/` owns root identity, ML-DSA-65 keys
 (`identity/signing.rs`), MLS identity, invite inbox HPKE, and the contact card
-and safety number (`identity/contact.rs`); `group/` owns the MLS group engine,
+and safety number (`identity/contact.rs`); `directory/` owns a host directory's
+signed device lists and the persons they describe (ADR 0018); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
 with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries; `wire/`
@@ -180,7 +182,7 @@ under `crates/pigeon-core/tests/`.
 `crates/pigeon-client/src/`: `vault.rs` (sealed files), `identity.rs` (identity seed
 and core checkpoint store), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, contact changes that survive a crash between core and directory in
+directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, contact changes that survive a crash between core and directory in
 `contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, the groups API in `group.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, and invite links in `invite.rs`),
 `event.rs` (the events a host
@@ -217,7 +219,7 @@ notification service extension runs it). Scenarios live in
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
 coordinator receipts, and recovery, the identity move, attachments,
-message changes and receipts, and sealed sender, with `properties.tsv` (expected results) and `mutants.tsv`
+message changes and receipts, sealed sender, and device lists, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
@@ -372,7 +374,7 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, a suspended peer woken by a push whose mailbox drains into a spool and
+order, two devices of one account that a signed list names, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 It needs cargo and uv, not Xcode, and takes seconds once built.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift

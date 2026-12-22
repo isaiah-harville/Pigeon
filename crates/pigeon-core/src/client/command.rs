@@ -3,6 +3,7 @@ use prost::Message;
 use crate::Error;
 use crate::wire::{self, PROTOCOL_VERSION, proto};
 
+mod directory;
 mod group;
 mod pairwise;
 

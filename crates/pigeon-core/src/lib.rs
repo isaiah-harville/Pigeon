@@ -14,6 +14,7 @@
 
 mod attachment;
 mod client;
+mod directory;
 mod error;
 mod group;
 mod identity;
@@ -32,6 +33,10 @@ pub use attachment::{
 pub use client::{
     AppEvent, ClientCommand, ClientOutput, ClientSnapshot, GroupMessageOutcome, OutboundItem,
     PigeonClient,
+};
+pub use directory::{
+    AccountName, DeviceList, DirectoryError, HeldList, ListedDevice, Person, PersonId,
+    PinnedDirectory, SignedDeviceList, rewrites_display,
 };
 pub use error::Error;
 pub use group::{

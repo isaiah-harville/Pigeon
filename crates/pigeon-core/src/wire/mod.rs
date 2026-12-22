@@ -351,6 +351,21 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::InvalidKey);
             }
         }
+        proto::client_command::Body::SetOwnAccount(set) => check_bytes(
+            set.account.len(),
+            crate::directory::MAX_ACCOUNT_BYTES,
+            "account id",
+        )?,
+        proto::client_command::Body::ApplyDeviceList(apply) => {
+            check_bytes(
+                apply.signed_list.len(),
+                crate::directory::MAX_DEVICE_LIST_BYTES,
+                "device list bytes",
+            )?;
+            if !matches!(apply.vouched_member_id.len(), 0 | MEMBER_ID_BYTES) {
+                return Err(Error::InvalidKey);
+            }
+        }
         proto::client_command::Body::SendPairwiseControl(send) => {
             if send.recipient_identity.len() != IDENTITY_KEY_BYTES {
                 return Err(Error::InvalidKey);

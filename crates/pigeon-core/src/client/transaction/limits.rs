@@ -101,9 +101,10 @@ pub(super) fn open_checkpoint(
 type Count = fn(&proto::ClientCheckpoint) -> usize;
 
 /// Lists a transaction may grow to at most `MAX_PENDING_OUTBOUND_ENTRIES`.
-const COUNTED: [(&str, Count); 9] = [
+const COUNTED: [(&str, Count); 10] = [
     ("groups", |state| state.groups.len()),
     ("contacts", |state| state.pairwise_contacts.len()),
+    ("device lists", |state| state.persons.len()),
     ("groups being created", |state| {
         state.pending_group_creations.len()
     }),
@@ -332,6 +333,7 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
                     queued.item_id.is_empty() || queued.item_id.len() > MAX_STABLE_ID_BYTES
                 })
         })
+        || !super::persons::are_well_formed(state)
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32

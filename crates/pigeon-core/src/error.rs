@@ -1,5 +1,6 @@
 use core::fmt;
 
+use crate::directory::DirectoryError;
 use crate::group::PolicyError;
 use crate::identity::IdentityError;
 use crate::storage::StorageError;
@@ -43,6 +44,9 @@ pub enum Error {
     Identity(IdentityError),
     /// Authenticated group policy rejected a requested or received transition.
     GroupPolicy(PolicyError),
+    /// The host's directory, or what it stated about an account's devices, was
+    /// refused.
+    Directory(DirectoryError),
     /// OpenMLS rejected an operation. A failure of the platform signer under
     /// it is [`Error::Identity`].
     Mls(&'static str),
@@ -74,6 +78,7 @@ impl Error {
             | Error::UnsupportedVersion { .. }
             | Error::UnsupportedCiphersuite(_)
             | Error::GroupPolicy(_)
+            | Error::Directory(_)
             | Error::Mls(_)
             | Error::Decryption
             | Error::LegacyContactCard => false,
@@ -105,6 +110,7 @@ impl fmt::Display for Error {
             Error::Persistence(error) => write!(f, "checkpoint persistence failed: {error}"),
             Error::Identity(error) => write!(f, "secure identity failed: {error}"),
             Error::GroupPolicy(error) => write!(f, "{error}"),
+            Error::Directory(error) => write!(f, "{error}"),
             Error::Mls(operation) => write!(f, "MLS operation failed: {operation}"),
             Error::Decryption => write!(f, "ciphertext did not authenticate"),
             Error::LegacyContactCard => write!(
@@ -121,6 +127,7 @@ impl std::error::Error for Error {
             Error::Persistence(error) => Some(error),
             Error::Identity(error) => Some(error),
             Error::GroupPolicy(error) => Some(error),
+            Error::Directory(error) => Some(error),
             _ => None,
         }
     }
@@ -135,6 +142,12 @@ impl From<StorageError> for Error {
 impl From<IdentityError> for Error {
     fn from(error: IdentityError) -> Self {
         Self::Identity(error)
+    }
+}
+
+impl From<DirectoryError> for Error {
+    fn from(error: DirectoryError) -> Self {
+        Self::Directory(error)
     }
 }
 
