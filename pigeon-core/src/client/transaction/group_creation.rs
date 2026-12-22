@@ -107,11 +107,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         command_id: &str,
         sender: &proto::StoredPairwiseContact,
-        inbound: &proto::ApplyInbound,
+        request: &[u8],
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        let request = GroupJoinRequest::decode(&inbound.payload)?;
+        let request = GroupJoinRequest::decode(request)?;
         if request.requester_identity().as_slice() != sender.identity {
             return Err(Error::InvalidSignature);
         }
@@ -158,12 +158,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(super) fn stage_apply_group_join_material(
         &self,
         command_id: &str,
-        inbound: &proto::ApplyInbound,
+        material: &[u8],
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let owner = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        let material = GroupJoinMaterial::decode(&inbound.payload)?;
+        let material = GroupJoinMaterial::decode(material)?;
         let canonical_material = material.encode();
         if candidate
             .consumed_key_package_hashes
@@ -177,9 +177,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
-        if self.stage_apply_group_addition_material(
-            command_id, inbound, &material, candidate, output,
-        )? {
+        if self.stage_apply_group_addition_material(command_id, &material, candidate, output)? {
             return Ok(());
         }
         let draft_index = candidate

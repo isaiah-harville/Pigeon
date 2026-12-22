@@ -2,7 +2,7 @@ use std::sync::PoisonError;
 
 use sha2::{Digest, Sha256};
 
-use super::pairwise::{AppliedPairwise, DirectArrival, remember_pairwise_digest};
+use super::pairwise::{Admission, AppliedPairwise, hold_payload, remember_pairwise_digest};
 use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
@@ -199,53 +199,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     }
                     AppliedPairwise::Blocked => return Ok(()),
                 };
-                let contact = candidate.pairwise_contacts[applied.contact].clone();
-                let sender_contact_card = applied.payload.sender_contact_card;
-                match applied.payload.body.ok_or(Error::MalformedBundle)? {
-                    proto::pairwise_payload::Body::DirectApplication(application) => {
-                        self.stage_receive_application(
-                            DirectArrival {
-                                contact: applied.contact,
-                                application,
-                                sender_contact_card,
-                                suppressed: applied.suppress_direct_event,
-                                envelope_hash: &envelope_hash,
-                            },
-                            candidate,
-                            output,
-                        )?;
-                    }
-                    proto::pairwise_payload::Body::GroupControl(control) => {
-                        let inner = proto::ApplyInbound {
-                            kind: i32::try_from(control.content_kind)
-                                .map_err(|_| Error::MalformedBundle)?,
-                            payload: control.payload,
-                            request_id: inbound.request_id.clone(),
-                            now_ms: inbound.now_ms,
-                        };
-                        match proto::OutboundKind::try_from(inner.kind)
-                            .map_err(|_| Error::MalformedBundle)?
-                        {
-                            proto::OutboundKind::GroupJoinRequest => self
-                                .stage_apply_group_join_request(
-                                    command_id, &contact, &inner, candidate, output,
-                                ),
-                            proto::OutboundKind::GroupJoinMaterial => self
-                                .stage_apply_group_join_material(
-                                    command_id, &inner, candidate, output,
-                                ),
-                            proto::OutboundKind::GroupWelcome => {
-                                super::group_welcome::stage_fetch_welcome(
-                                    command_id,
-                                    &inner.payload,
-                                    None,
-                                    candidate,
-                                    output,
-                                )
-                            }
-                            _ => Err(Error::MalformedBundle),
-                        }?;
-                    }
+                match applied.admission {
+                    Admission::Deliver => self.stage_receive_payload(
+                        command_id,
+                        applied.contact,
+                        applied.payload,
+                        &envelope_hash,
+                        candidate,
+                        output,
+                    )?,
+                    Admission::Hold => hold_payload(candidate, applied.contact, &applied.payload)?,
+                    Admission::Drop => {}
                 }
                 remember_pairwise_digest(candidate, envelope_hash);
                 Ok(())

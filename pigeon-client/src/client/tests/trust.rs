@@ -220,3 +220,51 @@ fn a_contact_sealed_before_trust_levels_keeps_its_verification() {
         serde_json::from_slice(&serde_json::to_vec(&contact).unwrap()).unwrap();
     assert_eq!(round_trip, contact);
 }
+
+/// What Alice sends once she has added Bob and before he has added her, over a
+/// restart of his client. `add` is how Bob then adds her.
+fn writes_before_being_added(add: fn(&mut Client, &Client)) {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = client(b_dir.path(), "Bob", "wss://b.relay.example/ws");
+    let bob_contact = vouch(&mut alice, &bob, "bob").unwrap();
+    alice.send_text(&bob_contact, "one").unwrap();
+    assert_eq!(settle(&mut alice, &mut bob), Vec::new());
+    drop(bob);
+    let mut bob = reopen(b_dir.path());
+    alice.send_text(&bob_contact, "two").unwrap();
+    let before = settle(&mut alice, &mut bob);
+    assert_eq!(
+        before,
+        Vec::new(),
+        "Bob sees nothing, and Alice gets no receipt"
+    );
+    assert_eq!(bob.requests().count(), 0);
+
+    add(&mut bob, &alice);
+
+    let received: Vec<_> = drain(&mut bob);
+    let texts: Vec<_> = received.iter().filter_map(message).collect();
+    assert_eq!(texts, [("Alice", "one", false), ("Alice", "two", false)]);
+    let receipts = settle(&mut bob, &mut alice);
+    let delivered = receipts
+        .iter()
+        .filter(|body| matches!(body, EventBody::Delivered { .. }))
+        .count();
+    assert_eq!(delivered, 2);
+}
+
+#[test]
+fn messages_from_before_a_directory_vouched_for_the_sender_arrive() {
+    writes_before_being_added(|bob, alice| {
+        vouch(bob, alice, "alice").unwrap();
+    });
+}
+
+#[test]
+fn messages_from_before_the_senders_card_was_scanned_arrive() {
+    writes_before_being_added(|bob, alice| {
+        bob.add_contact(&card::qr_payload(&alice.card().unwrap()), true)
+            .unwrap();
+    });
+}

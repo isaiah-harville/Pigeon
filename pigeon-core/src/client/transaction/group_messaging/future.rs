@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
 //! Group messages for an epoch this client has not reached yet.
 
 use prost::Message;

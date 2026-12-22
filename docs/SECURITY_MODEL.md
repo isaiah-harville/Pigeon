@@ -430,7 +430,13 @@ root key, so opening the chat takes one round trip:
 3. If Alice isn't Bob's contact, she becomes an incoming message request. Bob's
    device holds at most 50 requests, and it still answers with the Welcome.
    Alice's first message must carry her card inside the encryption. Bob's core
-   checks that the card names the authenticated sender.
+   checks that the card names the authenticated sender. Bob sees that one
+   message. Anything else she sends before Bob makes her a contact, such as
+   messages without a card because she already counts Bob as a contact, or a
+   group invitation, is decrypted and held unseen in his checkpoint. It is
+   raised in order when he adds or accepts her, and only then does she get
+   delivery receipts. The core holds 64 items or 512 KiB from one person and
+   4 MiB in all, and leaves the rest on the relay.
 4. Alice accepts the Welcome only if all of these hold:
    - It answers her outstanding KeyPackage.
    - Bob's leaf root key hashes to the member id she scanned.
@@ -500,7 +506,8 @@ sides refuse an update whose card names any member id but the sender's. The
 sender's core refuses to send one, and the receiver's core refuses to apply
 one. The receiver takes only the relay URLs. It keeps the contact's name,
 verification, and relationship, and it ignores an update no newer than the
-last one it applied. A message request doesn't apply a card update. The
+last one it applied. A message request holds a card update until
+the sender is a contact. The
 [first-contact model](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
 proves that an accepted update names the chat's peer. It doesn't cover the
 relay URLs an update installs.

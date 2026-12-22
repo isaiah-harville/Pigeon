@@ -1,43 +1,107 @@
-//! What an authenticated 1:1 application does: one event for the host, or
-//! nothing when the host has had it already.
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+//! What an authenticated 1:1 payload does. An application is one event for the
+//! host, or nothing when the host has had it already.
 
 use sha2::{Digest, Sha256};
 
 use super::derived_item_id;
 use super::outbound::{direct_application_payload, holds_pending_share};
 use crate::client::transaction::PigeonClient;
+use crate::client::transaction::group_welcome::stage_fetch_welcome;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::storage::StateStore;
-use crate::wire::{PROTOCOL_VERSION, proto, validate_direct_application};
+use crate::wire::{PROTOCOL_VERSION, proto};
 use crate::{Error, SecureIdentity};
 
 /// An application that arrived in a contact's chat.
-pub(in crate::client::transaction) struct DirectArrival<'a> {
-    pub(in crate::client::transaction) contact: usize,
-    pub(in crate::client::transaction) application: proto::DirectApplication,
-    pub(in crate::client::transaction) sender_contact_card: Vec<u8>,
-    pub(in crate::client::transaction) suppressed: bool,
-    pub(in crate::client::transaction) envelope_hash: &'a [u8],
+struct DirectArrival<'a> {
+    contact: usize,
+    application: proto::DirectApplication,
+    sender_contact_card: Vec<u8>,
+    arrival_hash: &'a [u8],
 }
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    /// Applies an authenticated payload the relationship with its sender lets
+    /// through. `arrival_hash` tells this arrival from a resend.
+    pub(in crate::client::transaction) fn stage_receive_payload(
+        &self,
+        command_id: &str,
+        contact: usize,
+        payload: proto::PairwisePayload,
+        arrival_hash: &[u8],
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        match payload.body.ok_or(Error::MalformedBundle)? {
+            proto::pairwise_payload::Body::DirectApplication(application) => self
+                .stage_receive_application(
+                    DirectArrival {
+                        contact,
+                        application,
+                        sender_contact_card: payload.sender_contact_card,
+                        arrival_hash,
+                    },
+                    candidate,
+                    output,
+                ),
+            proto::pairwise_payload::Body::GroupControl(control) => {
+                self.stage_receive_group_control(command_id, contact, control, candidate, output)
+            }
+        }
+    }
+
+    fn stage_receive_group_control(
+        &self,
+        command_id: &str,
+        contact: usize,
+        control: proto::PairwiseGroupControl,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        let kind = i32::try_from(control.content_kind)
+            .ok()
+            .and_then(|kind| proto::OutboundKind::try_from(kind).ok())
+            .ok_or(Error::MalformedBundle)?;
+        match kind {
+            proto::OutboundKind::GroupJoinRequest => {
+                let sender = candidate.pairwise_contacts[contact].clone();
+                self.stage_apply_group_join_request(
+                    command_id,
+                    &sender,
+                    &control.payload,
+                    candidate,
+                    output,
+                )
+            }
+            proto::OutboundKind::GroupJoinMaterial => self.stage_apply_group_join_material(
+                command_id,
+                &control.payload,
+                candidate,
+                output,
+            ),
+            proto::OutboundKind::GroupWelcome => {
+                stage_fetch_welcome(command_id, &control.payload, None, candidate, output)
+            }
+            _ => Err(Error::MalformedBundle),
+        }
+    }
+
     /// Raises one event for each application id a sender uses. The sender picks
     /// the id and the event id derives from it, so an id the core remembers
     /// raises nothing: a resend after a lost receipt gets another receipt, and
     /// a reused id cannot bring back an event the host has acknowledged. An id
     /// that has aged out raises its event again, with the same event id, which
     /// hosts deduplicate by.
-    pub(in crate::client::transaction) fn stage_receive_application(
+    fn stage_receive_application(
         &self,
         arrival: DirectArrival,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let application = arrival.application;
-        validate_direct_application(&application)?;
-        if arrival.suppressed {
-            return Ok(());
-        }
         let contact = &candidate.pairwise_contacts[arrival.contact];
         let digest = application_digest(&contact.member_id, &application.application_id);
         let event_id = format!("direct-application:{digest:x}");
@@ -56,7 +120,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return self.stage_repeat_receipt(
                 arrival.contact,
                 &application,
-                arrival.envelope_hash,
+                arrival.arrival_hash,
                 candidate,
                 output,
             );
@@ -92,7 +156,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         contact: usize,
         repeated: &proto::DirectApplication,
-        envelope_hash: &[u8],
+        arrival_hash: &[u8],
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
@@ -110,7 +174,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Ok(());
         }
-        let receipt_id = derived_item_id("repeat-receipt", envelope_hash);
+        let receipt_id = derived_item_id("repeat-receipt", arrival_hash);
         let receipt = proto::DirectApplication {
             application_id: receipt_id.clone(),
             body: Some(Body::Acknowledgement(proto::DirectAcknowledgement {

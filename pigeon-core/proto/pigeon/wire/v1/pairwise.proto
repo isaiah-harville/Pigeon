@@ -197,6 +197,10 @@ message StoredPairwiseContact {
   // An authenticated payload in this chat set accepts_sealed, so this client
   // seals what it sends here. Cleared when the chat is replaced.
   bool peer_accepts_sealed = 15;
+  // Encoded PairwisePayloads that arrived before this user made the sender a
+  // contact, authenticated and in order. They are raised once the relationship
+  // is CONTACT, and deleted with the contact.
+  repeated bytes held_payloads = 16;
 }
 
 message QueuedPairwisePayload {
