@@ -73,6 +73,10 @@ fun content_tbs(bitstring, bitstring): bitstring [data].
 (* A DirectContactCardUpdate, abstracted to the member id its card names.
    The relay URLs it carries are unauthenticated delivery hints. *)
 fun card_update(bitstring): bitstring [data].
+(* A PairwisePayload with a PersonHeader, abstracted to the account the sender
+   names as its own, and the body (ADR 0018). device_list.pv models what the
+   receiver does with it. *)
+fun person_payload(bitstring, bitstring): bitstring [data].
 
 event HonestRoot(sigkey).
 event IssuedKeyPackage(bitstring, bitstring, bitstring).
@@ -84,6 +88,8 @@ event SentReply(bitstring, bitstring, bitstring, bitstring).
 event ReceivedFromCreator(bitstring, bitstring, bitstring, bitstring).
 event ReceivedFromJoiner(bitstring, bitstring, bitstring, bitstring).
 event AppliedCardUpdate(bitstring, bitstring, bitstring).
+event NamedAccount(bitstring, bitstring).
+event RecordedAccount(bitstring, bitstring, bitstring).
 
 (* The issue-time rule: crates/pigeon-core/src/client/transaction/pairwise/inbound.rs
    stage_receive_key_package refuses a KeyPackage whose issued_at_ms is not
@@ -105,7 +111,12 @@ restriction owner: bitstring, peer: bitstring, t: nat, s1: stamp, s2: stamp;
    Card updates: inbound.rs admit_payload refuses a ContactCardUpdate whose
    card names anyone but the chat's peer. Honest members send only their own
    card (outbound.rs refuses any other), which the attacker can build too, so
-   the model leaves honest card updates out. *)
+   the model leaves honest card updates out.
+
+   Each member's messages name its own account: client/transaction/persons.rs
+   person_header writes it inside the MLS plaintext, and receive_person_header
+   records it for the chat's peer. The attacker picks the account, so the
+   property holds for any. *)
 let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   let root_pub = spk(root) in
   let leaf_pub = spk(leaf_key) in
@@ -132,7 +143,10 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   if member_id(creator_root) = peer then
   if named = local then
   event JoinedChat(local, peer, chat, joiner_secret);
-  new first_message: bitstring;
+  in(net, own_account: bitstring);
+  new first_text: bitstring;
+  let first_message = person_payload(own_account, first_text) in
+  event NamedAccount(local, own_account);
   event SentFirstMessage(local, peer, chat, first_message);
   out(net, aead(sender_key(joiner_secret, joiner_sender),
     (first_message, sign(leaf_key, content_tbs(chat, first_message)))));
@@ -140,12 +154,17 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   let (reply: bitstring, reply_signature: bitstring) =
     aead_open(sender_key(joiner_secret, creator_sender), sealed) in
   if checksign(reply_signature, creator_leaf_pub, content_tbs(chat, reply)) then
-  let card_update(named: bitstring) = reply in (
-    if named = peer then
-    event AppliedCardUpdate(local, peer, named);
-    event ReceivedFromCreator(local, peer, chat, reply)
-  ) else
-    event ReceivedFromCreator(local, peer, chat, reply).
+  (
+    let person_payload(creator_account: bitstring, reply_text: bitstring) = reply in
+    event RecordedAccount(local, peer, creator_account)
+  ) | (
+    let card_update(named: bitstring) = reply in (
+      if named = peer then
+      event AppliedCardUpdate(local, peer, named);
+      event ReceivedFromCreator(local, peer, chat, reply)
+    ) else
+      event ReceivedFromCreator(local, peer, chat, reply)
+  ).
 
 (* The card owner. inbound.rs stage_receive_key_package, which calls
    PeerKeyPackage::parse and pairwise::create (crates/pigeon-core/src/pairwise/mod.rs). *)
@@ -177,7 +196,10 @@ let CardOwner(root: sigkey, leaf_key: sigkey) =
   out(net, (key_package_ref(key_package), kem_ct(peer_init, encapsulation_randomness),
     aead(welcome_key(joiner_secret), info)));
   (
-    new reply: bitstring;
+    in(net, own_account: bitstring);
+    new reply_text: bitstring;
+    let reply = person_payload(own_account, reply_text) in
+    event NamedAccount(local, own_account);
     event SentReply(local, member, chat, reply);
     out(net, aead(sender_key(joiner_secret, creator_sender),
       (reply, sign(leaf_key, content_tbs(chat, reply)))))
@@ -186,12 +208,17 @@ let CardOwner(root: sigkey, leaf_key: sigkey) =
     let (message: bitstring, message_signature: bitstring) =
       aead_open(sender_key(joiner_secret, joiner_sender), sealed) in
     if checksign(message_signature, peer_leaf_pub, content_tbs(chat, message)) then
-    let card_update(named: bitstring) = message in (
-      if named = member then
-      event AppliedCardUpdate(local, member, named);
-      event ReceivedFromJoiner(local, member, chat, message)
-    ) else
-      event ReceivedFromJoiner(local, member, chat, message)
+    (
+      let person_payload(joiner_account: bitstring, message_text: bitstring) = message in
+      event RecordedAccount(local, member, joiner_account)
+    ) | (
+      let card_update(named: bitstring) = message in (
+        if named = member then
+        event AppliedCardUpdate(local, member, named);
+        event ReceivedFromJoiner(local, member, chat, message)
+      ) else
+        event ReceivedFromJoiner(local, member, chat, message)
+    )
   ).
 
 (* Any relay may send any nonce; the member signs the challenge transcript. *)
@@ -237,6 +264,12 @@ query owner: bitstring, adder_root: sigkey, chat: bitstring, message: bitstring;
 query local: bitstring, peer: bitstring, named: bitstring;
   event(AppliedCardUpdate(local, peer, named)) ==> named = peer.
 
+(* Accounts: the account recorded for an honest peer is one that peer named.
+   Nobody on the way can put a device under another account. *)
+query local: bitstring, peer_root: sigkey, account: bitstring;
+  event(RecordedAccount(local, member_id(spk(peer_root)), account)) && event(HonestRoot(peer_root)) ==>
+    event(NamedAccount(member_id(spk(peer_root)), account)).
+
 (* Sanity: an honest run completes, so the properties above are not vacuous.
    ProVerif reports each of these as false, with the trace that reaches it. *)
 query adder: bitstring, owner: bitstring, chat: bitstring, message: bitstring;
@@ -245,6 +278,8 @@ query owner: bitstring, adder: bitstring, chat: bitstring, message: bitstring;
   event(ReceivedFromJoiner(owner, adder, chat, message)).
 query local: bitstring, peer: bitstring, named: bitstring;
   event(AppliedCardUpdate(local, peer, named)).
+query local: bitstring, peer: bitstring, account: bitstring;
+  event(RecordedAccount(local, peer, account)).
 
 process
   ! new root: sigkey;

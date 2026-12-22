@@ -59,5 +59,44 @@ Show this event prominently. A reinstall on the other user's phone looks like
 this. So does a server that swaps in its own key. If your app wants a stricter
 rule, block the new member when the event arrives.
 
+## When an account has several devices
+
+This is available in Rust. The Swift and Python packages don't have it yet.
+
+Your directory can sign a list of each account's devices
+([ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)).
+The client checks the list and tells you which devices a person has. It does not
+act on the list yet: each device is still a contact of its own, and a message goes
+to the one contact you send it to. Applying a list adds no contact and changes no
+trust level.
+
+1. Generate an ML-DSA-65 key on your server and keep it in a secret store. Put its
+   public key in your app.
+2. Each time you open the client, pin your directory with
+   `client.pin_directory(PinnedDirectory::new(name, keys)?)`. `PinnedDirectory`
+   and the other types here are in `pigeon_core`. The name must never change. It
+   is the directory name you pass to `Attestation`.
+3. After the user signs in, call `client.set_account(account)`. Everyone this
+   device writes to learns the account id, so use a stable id and not an email
+   address. An identity keeps its account for good. For another account, create
+   another identity.
+4. Get the list for an account from your server and call
+   `client.apply_device_list(&bytes)`. It returns the `Person`.
+
+`Person::effective_devices` names the devices that count, oldest first.
+`Person::speaks_through` says whether a device has also named the account itself.
+Don't treat a message as the person's until it has.
+
+A list that is refused changes nothing. `DirectoryError::Older` means that your
+server sent an old copy. `DirectoryError::Conflict` means that it signed two
+different lists with one version. Treat that as a fault or an attack.
+
+On the server, raise the version with every change, sort the devices by member id,
+and store the bytes you signed. The
+[golden lists](https://github.com/isaiah-harville/Pigeon/tree/main/proto/directory/device-list-v1)
+show the format, and a server in any language can test against them.
+
+## Blocked members
+
 A directory cannot vouch for a member that the user blocked.
 `add_vouched_contact` refuses it until the user unblocks that member.

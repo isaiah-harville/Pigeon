@@ -55,6 +55,7 @@ checkpoint before it releases ciphertext or events to the host.
 | `pairwise/` | Opening and joining the two-member MLS groups of 1:1 chats. |
 | `group/` | The MLS group engine, policy, coordinator, and recovery. |
 | `client/` | Transactional commands, events, and outbound work. |
+| `directory/` | A host directory's signed device lists, and the persons they describe (ADR 0018). |
 | `storage/` | Atomic app checkpoints and copy-on-write OpenMLS storage. |
 | `wire/` | Bounded protobuf encoding and decoding for `pigeon.wire.v1`. |
 | `error.rs` | `Error`. |

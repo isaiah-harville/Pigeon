@@ -19,14 +19,14 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [dependencies]
-pigeon-core = { version = "=0.6.1", path = "../pigeon-core" }
+pigeon-core = { version = "=0.7.1", path = "../pigeon-core" }
 # The framing of relay items, surfaced to Swift through this same bridge so the
 # app links one XCFramework. pigeon-mesh stays binding-free itself.
 pigeon-mesh = { version = "=0.4.0", path = "../pigeon-mesh" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules the app shares with the
 # terminal client and the SDK.
-pigeon-client = { version = "=0.10.0", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.11.0", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }

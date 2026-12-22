@@ -8,13 +8,13 @@
 //! numbers, and a directory that later maps the account to another key adds
 //! a separate contact and a `DirectoryKeyChanged` event instead of swapping.
 
+use pigeon_core::AccountName;
+
 use super::{new_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
 use crate::card::{self, VerifiedCard};
 use crate::directory::{AccountBinding, KeyChange};
 use crate::event::ContactRef;
 
-const MAX_DIRECTORY_BYTES: usize = 64;
-const MAX_ACCOUNT_BYTES: usize = 256;
 /// Prefix of the ids of `DirectoryKeyChanged` events.
 const KEY_CHANGE_EVENT: &str = "key-changed:";
 
@@ -22,8 +22,7 @@ const KEY_CHANGE_EVENT: &str = "key-changed:";
 #[derive(Clone, Debug)]
 pub struct Attestation {
     card: VerifiedCard,
-    directory: String,
-    account: String,
+    account: AccountName,
 }
 
 impl Attestation {
@@ -34,28 +33,15 @@ impl Attestation {
     pub fn new(card: &[u8], directory: &str, account: &str) -> Result<Self, ClientError> {
         Ok(Self {
             card: card::verify(card)?,
-            directory: checked(directory, "directory name", MAX_DIRECTORY_BYTES)?,
-            account: checked(account, "account id", MAX_ACCOUNT_BYTES)?,
+            account: AccountName::new(directory, account).map_err(pigeon_core::Error::from)?,
         })
     }
 
     fn level(&self) -> TrustLevel {
         TrustLevel::DirectoryVouched {
-            directory: self.directory.clone(),
-            account: self.account.clone(),
+            directory: self.account.directory().to_owned(),
+            account: self.account.account().to_owned(),
         }
-    }
-}
-
-fn checked(value: &str, field: &'static str, max_bytes: usize) -> Result<String, ClientError> {
-    let valid = !value.is_empty()
-        && value.len() <= max_bytes
-        && value.trim() == value
-        && !value.chars().any(card::rewrites_display);
-    if valid {
-        Ok(value.to_owned())
-    } else {
-        Err(ClientError::InvalidAttestation { field, max_bytes })
     }
 }
 
@@ -95,7 +81,7 @@ impl Client {
         if let Some(stored) = self.directory.find_mut(&contact.member_id) {
             stored.trust = contact.trust.clone();
         }
-        self.bind(attestation, &contact);
+        self.bind(&attestation.account, &contact);
         self.save()?;
         Ok(contact)
     }
@@ -121,13 +107,13 @@ impl Client {
 
     /// Records which member the directory vouched for under the account, and
     /// queues a key change when that is not the member it named before.
-    fn bind(&mut self, attestation: &Attestation, contact: &Contact) {
+    fn bind(&mut self, account: &AccountName, contact: &Contact) {
         let member = ContactRef {
             member_id: contact.member_id.clone(),
             name: contact.name.clone(),
         };
         let binding = self.directory.accounts.iter_mut().find(|binding| {
-            binding.directory == attestation.directory && binding.account == attestation.account
+            binding.directory == account.directory() && binding.account == account.account()
         });
         match binding {
             Some(binding) if binding.member.member_id == member.member_id => {
@@ -137,15 +123,15 @@ impl Client {
                 let previous = std::mem::replace(&mut binding.member, member.clone());
                 self.directory.key_changes.push(KeyChange {
                     event_id: format!("{KEY_CHANGE_EVENT}{}", new_uuid()),
-                    directory: attestation.directory.clone(),
-                    account: attestation.account.clone(),
+                    directory: account.directory().to_owned(),
+                    account: account.account().to_owned(),
                     previous,
                     current: member,
                 });
             }
             None => self.directory.accounts.push(AccountBinding {
-                directory: attestation.directory.clone(),
-                account: attestation.account.clone(),
+                directory: account.directory().to_owned(),
+                account: account.account().to_owned(),
                 member,
             }),
         }

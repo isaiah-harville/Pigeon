@@ -2361,7 +2361,7 @@ dependencies = [
 
 [[package]]
 name = "pigeon-client"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2386,10 +2386,11 @@ dependencies = [
 
 [[package]]
 name = "pigeon-core"
-version = "0.6.1"
+version = "0.7.1"
 dependencies = [
  "aes-gcm",
  "getrandom 0.2.17",
+ "hex",
  "ml-dsa",
  "openmls",
  "openmls_basic_credential",

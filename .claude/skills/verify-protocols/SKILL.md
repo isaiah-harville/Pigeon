@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, or sealed sender code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, or device list code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -91,6 +91,8 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-core/src/identity/group/request.rs \
   crates/pigeon-core/src/identity/group/welcome.rs \
   crates/pigeon-core/src/client/transaction/group_invite/ \
+  crates/pigeon-core/src/directory/ \
+  crates/pigeon-core/src/client/transaction/persons.rs \
   formal/ scripts/verify-protocols.sh
 ```
 
@@ -111,7 +113,9 @@ outside the sender's chat, or a caller of `check_message_change` that passes
 something other than the authenticated sender; and a new caller of
 `CoordinatorChain::accept`, a new place that endorses or verifies a
 `RecoveryProposal`, or a relay path that inserts a group (`register_at`) or
-skips the admission challenge. If nothing
+skips the admission challenge; and a new way to get a `HeldList` other than
+`PinnedDirectory::verify`, a new writer of `claimed_account` or `own_account`,
+or code that acts for a person without `speaks_through`. If nothing
 covered changed, run the check once (step 2) and stop.
 
 ## Coverage record
@@ -150,6 +154,11 @@ covered changed, run the check once (step 2) and stop.
 | `relay-admits-a-new-group-only-for-work-on-it` | `group_coordination.pv` `Solver` and `RelayRegistration` | `group/protocol.rs`: `verify_admission_solution`; the `registration_challenge` handling in the `Register` arm of `group/connection/session.rs`; `crates/pigeon-client/src/group_relay/admission.rs`: `transcript`, `solve`; `apps/ios/Pigeon/Core/Transport/GroupRegistrationAdmission.swift` |
 | `member-accepts-only-the-coordinators-order`, `accepted-receipt-extends-the-members-chain` | `group_coordination.pv` `Coordinator` and `Member` | `crates/pigeon-core/src/group/coordinator.rs`: `CoordinatorReceipt::verify`, `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`; `crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs`: `stage_apply_group_coordinator`; `crates/pigeon-relay/src/coordinator/store.rs`: `submit`; `crates/pigeon-client/src/group_relay/coordinator.rs`: `coordinator_key` (where the bound key comes from) |
 | `recovery-needs-an-honest-admins-endorsement` | `group_coordination.pv` `Endorser` and `Verifier` | `crates/pigeon-core/src/group/recovery.rs`: `RecoveryProposal::new`, `verify_context`, `RecoveryEndorsement::sign`, `verify`, `RecoveryCertificate::new`, `verify`, `capability_set_hash`; `crates/pigeon-core/src/client/transaction/group_recovery.rs`: `stage_begin_group_recovery`, `stage_apply_group_recovery_proposal`, `try_finalize_group_recovery`, `stage_recover_group`; `crates/pigeon-core/src/group/policy/state.rs`: `can_endorse_recovery`, `roster_hash`; `crates/pigeon-core/src/group/policy/transitions.rs`: `validate_invariants`; `crates/pigeon-core/src/identity/group/material.rs`: `GroupMemberKeys::issue`, `verify`, `member_keys_transcript` |
+| `recorded-account-is-one-the-peer-named` | `first_contact.pv` `Adder` and `CardOwner` payloads | `client/transaction/persons.rs`: `person_header`, `receive_person_header`; `pairwise/outbound.rs`: `stage_pairwise_payload`; `pairwise/inbound.rs`: `stage_receive_message` |
+| `client-accepts-only-lists-its-directory-signed`, `honest-directory-adds-only-the-owners-devices` | `device_list.pv` `Directory`, `Owner`, and `Client` | `crates/pigeon-core/src/directory/list.rs`: `transcript`, `PinnedDirectory::verify`, `HeldList::from_stored`; `client/transaction/persons.rs`: `stage_apply_device_list` |
+| `list-never-gives-way-to-an-older-one` | `device_list.pv` `Client` | `crates/pigeon-core/src/directory/person.rs`: `ListedPerson::replace` |
+| `device-joins-only-an-account-it-named`, `device-joins-only-an-account-that-lists-it` | `device_list.pv` `Device` and `Client` | `directory/person.rs`: `Person::speaks_through`; `client/transaction/persons.rs`: `claimed`, `person_header`, `receive_person_header`, `stage_set_own_account` |
+| `device-shows-only-payloads-for-its-account` | `device_list.pv` `DeviceReads` | `client/transaction/persons.rs`: `receive_person_header` |
 
 ## 2. Run the check
 

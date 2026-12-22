@@ -10,9 +10,11 @@ first_contact	owner-reply-stays-secret	property	not (event(SentReply(
 first_contact	adder-accepts-only-the-owners-messages	property	event(ReceivedFromCreator(
 first_contact	owner-accepts-only-the-adders-messages	property	event(ReceivedFromJoiner(
 first_contact	card-update-names-its-sender	property	event(AppliedCardUpdate(
+first_contact	recorded-account-is-one-the-peer-named	property	event(RecordedAccount(
 first_contact	sanity-adder-receives-a-reply	sanity	not event(ReceivedFromCreator(
 first_contact	sanity-owner-receives-a-message	sanity	not event(ReceivedFromJoiner(
 first_contact	sanity-card-update-applies	sanity	not event(AppliedCardUpdate(
+first_contact	sanity-account-is-recorded	sanity	not event(RecordedAccount(
 mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	property	inj-event(Granted(
 mailbox_ownership	challenge-answer-names-the-relay	gap	event(Granted(
 mailbox_ownership	sanity-owner-opens-its-mailbox	sanity	not event(Granted(
@@ -83,3 +85,13 @@ sealed_sender	user-seals-only-to-a-peer-that-accepts	property	event(SealedTo(
 sealed_sender	first-contact-reveals-the-chat	gap	not (event(ChatOpened(
 sealed_sender	sanity-a-sealed-message-is-received	sanity	not (event(Received(
 sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	property	Observational equivalence
+device_list	client-accepts-only-lists-its-directory-signed	property	event(Accepted(
+device_list	list-never-gives-way-to-an-older-one	property	event(Replaced(
+device_list	device-joins-only-an-account-it-named	property	event(Joined(member_id(
+device_list	device-joins-only-an-account-that-lists-it	property	event(Joined(device,
+device_list	device-shows-only-payloads-for-its-account	property	event(Shown(
+device_list	honest-directory-adds-only-the-owners-devices	property	event(JoinedOwned(
+device_list	any-directory-adds-only-the-owners-devices	gap	event(JoinedAnyDirectory(
+device_list	sanity-newer-list-replaces-an-older-one	sanity	not event(Replaced(
+device_list	sanity-device-joins	sanity	not event(Joined(
+device_list	sanity-device-shows-a-payload	sanity	not event(Shown(

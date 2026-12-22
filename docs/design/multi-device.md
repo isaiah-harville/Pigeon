@@ -2,7 +2,16 @@
 
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
-Nothing here is built yet. The design is for any app that embeds the SDK.
+D2 is built: signed lists, persons, and the header. The rest is not. The design
+is for any app that embeds the SDK.
+
+**What works today.** A client checks and keeps lists, and tells the host which
+devices a person has and which ones speak for them. It does not act on a list.
+Every device is still a contact of its own. A message goes to the one device it
+was sent to, and an edit counts only from the device that sent the original. A
+person who has several devices before D3 lands gets each message on one of them.
+Nothing is sent to a listed device, no trust level changes, and no block is
+lifted.
 
 ## Words
 
@@ -86,27 +95,33 @@ We found none that is end-to-end encrypted.
 
 ## Data shapes
 
+The schema is `crates/pigeon-core/proto/pigeon/wire/v1/person.proto`, and
+`proto/directory/device-list-v1/` holds golden lists for a server to test against.
+
 ```proto
 // Signed bytes are "pigeon.device-list.v1" || body, with an empty ML-DSA context.
 message SignedDeviceList {
   bytes body = 1;       // an encoded DeviceList, verified before it is decoded
   bytes signature = 2;  // ML-DSA-65, 3,309 bytes
 }
+message AccountName {
+  string directory = 1; // at most 64 bytes, never changes
+  string account = 2;   // at most 256 bytes
+}
 message DeviceList {
-  bytes directory_key_hash = 1;  // SHA-256 of the signing key
-  string account = 2;            // at most 256 bytes
-  uint64 version = 3;            // only rises
-  int64 issued_at_ms = 4;
-  repeated ListedDevice devices = 5;  // 0 to 8, sorted by member id
+  AccountName account = 1;
+  uint64 version = 2;            // from 1, only rises
+  int64 issued_at_ms = 3;
+  repeated ListedDevice devices = 4;  // 0 to 8, sorted by member id
 }
 message ListedDevice {
   bytes contact_card = 1;   // version 4 card: member id, mailbox, relays
   uint64 added_version = 2; // the list version that first held it
 }
-// New fields of PairwisePayload, inside MLS.
+// A new field of PairwisePayload, inside MLS.
 message PersonHeader {
-  string sender_account = 1;
-  string recipient_account = 2;
+  AccountName sender = 1;
+  AccountName recipient = 2;
   ListStamp sender_list = 3;     // version and SHA-256 of the body
   ListStamp recipient_list = 4;
   string conversation_id = 5;    // set only on a copy to an own device
@@ -115,28 +130,50 @@ message PersonHeader {
 
 ```rust
 enum PersonId {
-    /// SHA-256("pigeon.person.v1", directory key hash, account).
+    /// SHA-256("pigeon.person.v1", length of directory name, directory name, account).
     Account([u8; 32]),
     /// A contact with no directory: one device.
     Device(MemberId),
 }
-struct Person {
-    id: PersonId,
-    list: Option<HeldList>,            // the newest verified list
-    first_seen: BTreeMap<MemberId, u64>,
-    rejected: BTreeMap<MemberId, MemberId>, // rejected device -> who rejected it
-}
-/// The one place that decides who receives. 1:1 chats and groups both call it.
-fn effective_devices(person: &Person) -> Vec<MemberId>;
+/// Oldest first. The one place that decides who receives. 1:1 chats and groups
+/// both call it.
+fn Person::effective_devices(&self) -> Vec<MemberId>;
+/// Whether what `device` sends counts as this person's.
+fn Person::speaks_through(&self, device: &MemberId) -> bool;
 ```
 
-`effective_devices` is the listed devices, minus each one rejected by an older
-device that is still listed.
+A person holds the newest verified list, the list version in which this client
+first saw each device, and who rejected each device.
 
-A device counts as part of an account only if the list names it **and** it
-names that account in its own `PersonHeader`. Otherwise someone could list
-another person's device under their own account. A device refuses a payload
-whose `recipient_account` is not its own.
+**No signing key is part of a list or of a person id.** A directory has a name
+that never changes. When it moves to its next key, it signs the same body again.
+The version, the digest, and every person id stay the same, so a peer that pins
+the old key and one that pins the new key agree. The first version of this
+design put a hash of the key in both. A key change would then have renamed every
+person, and two peers would have seen a conflict. An `AccountBinding` from ADR
+0008 also has the directory's name and no key, so its person id is known before
+the first list.
+
+**Two questions have two answers.**
+
+- *Who receives?* `effective_devices` is the listed devices, minus each one that
+  an older effective device rejected. It uses only facts that group members can
+  share. Each member hears from different devices, so "has this device named the
+  account?" cannot be part of it.
+- *Who speaks for the person?* A device joins the person only if the list names
+  it **and** it names that account in its own `PersonHeader`. `speaks_through`
+  answers this. Otherwise someone could list another person's device under their
+  own account and have its messages count as theirs.
+
+A device refuses a payload whose recipient is an account other than its own. So
+if someone lists Bob's phone under their account, the phone shows nothing that is
+sent to them. A device that was never told its account shows every payload, as
+released clients do.
+
+**A device learns its account from its own host, never from a list.** The host
+calls `Client::set_account`. A device that took the account of any list with its
+card on it would confirm exactly the lie that the rule above catches. The
+account is set once. Another account needs another identity.
 
 ## Adding and removing devices
 
@@ -146,11 +183,17 @@ standard library's `crypto/mldsa`, which the prototype checked against
 `pigeon-core`. The signing key belongs in a secret store. An app can pin two
 keys, so a host can move from one to the next.
 
+The server encodes each version once and stores the bytes. Two encodings of one
+version have two digests and look like a conflict. A version that is too high
+cannot be taken back, so whoever steals the signing key can also stop later
+lists. A host that recovers from a theft pins a new key and gives the directory
+a new name, which makes every account a new person.
+
 **Every client** runs the same steps when it gets a list. It gets one from the
 host, inside a chat from the person's device, or in a group commit.
 
-1. Check the signature against the pinned key. Refuse a version that is not
-   higher than the one held.
+1. Check the signature against the pinned keys, then the directory's name and
+   the format. Refuse an older version. The list already held changes nothing.
 2. Store the list.
 3. Compare `effective_devices` with the chats and leaves held. Open what is
    missing and drop what is extra.
@@ -162,10 +205,10 @@ same result. Two devices that run it at once in a 1:1 chat share nothing. ADR
 
 | Case | Result |
 | --- | --- |
-| A KeyPackage arrives before the list | The first payload carries the sender's signed list. The core raises the waiting request to a contact. |
+| A KeyPackage arrives before the list | The core holds the sender's payloads until they are a contact. D3 adds the sender's signed list to the first payload, and the core reads it before it decides to hold. A pinned key must have signed it, and the header must name the same account. |
 | A client is offline during a change | It applies the newest list when it returns. Lists are whole, so it can skip versions. |
 | A peer quotes a newer list | The client asks the host for it, and uses the copy in the chat if there is one. |
-| Two lists share a version but not a digest | The client keeps the first, and emits `DirectoryConflict`. |
+| Two lists share a version but not a digest | The client keeps the first and refuses the second with `DirectoryError::Conflict`. D3 emits `DirectoryConflict`, also when a peer quotes such a list. |
 | The list is empty, or shares no device with the old one | The chat stays. The notice says every device was replaced. |
 | A listed device sends nothing | Its mailbox entries expire on the relay after 30 days. A host should drop devices it has not seen for 60 days. |
 
@@ -190,13 +233,21 @@ The user taps **Not mine** on a device notice or an approval prompt. That
 device sends `RejectDevice { member_id }` to its own devices and to its 1:1
 peers, and commits it in the person's groups.
 
-- A rejection counts only from a device that joined before the rejected one, as
-  the receiver saw it. A ghost is newer than the real devices, so it cannot
-  reject them.
-- A rejection ends when its sender leaves the list. A stolen old phone could
-  otherwise block the user's new one for good.
+- A rejection counts only from a device that joined the person before the
+  rejected one, as the receiver saw it. A ghost is newer than the real devices,
+  so it cannot reject them. Two devices of the same age cannot reject each other.
+- A rejection counts only while its sender is on the list. A stolen old phone
+  could otherwise block the user's new one for good. If the sender comes back, the
+  rejection counts again. A directory therefore cannot remove one by dropping
+  its sender for one version, and a client that skipped that version agrees.
+- A device that an older one rejected cannot reject others.
 - A receiver that meets the person for the first time has only the directory's
-  `added_version` to go by.
+  `added_version` to go by. The member that the host vouched for before there was
+  a list is older than every listed device.
+- A new device whose `added_version` is not above the list already held was
+  missing from that list. It counts as the newest, whatever the directory says.
+- A device that leaves and returns is as old as it was. A client remembers 32
+  devices of a person and forgets the newest ones that left first.
 
 The directory can answer by listing a new key, which starts a new notice, or by
 dropping the real devices, which every chat shows. The app should also offer
@@ -209,7 +260,7 @@ Policy version 5 replaces the flat member list in the group context.
 ```proto
 message GroupPerson {
   bytes person_id = 1;
-  bytes directory_key_hash = 2;     // empty for a person with no directory
+  AccountName account = 2;          // empty for a person with no directory
   uint64 list_version = 3;
   repeated bytes device_ids = 4;    // in the order they joined
   repeated Rejection rejected = 5;  // rejected id, and who rejected it
@@ -234,7 +285,11 @@ message GroupPerson {
 collide, the coordinator orders one. The other sees the leaves already match
 and stops. A member can add a device only after it has a 1:1 chat with it,
 which is how join requests travel today. The person's own devices
-always have one. This relies on the core fix for an admin who cannot add someone.
+always have one.
+
+A removed member rejoins a group it knows only when someone who was an admin at
+its removal adds it back (`readmits` in `group_join.rs`). `SyncDevices` can come from any
+member, so D6 needs its own rule for a device that is listed again.
 
 **Limits.** 128 leaves, counting devices. That is 128 people with one device, 64
 with two, or 42 with three. `create_group` counts every device and refuses a
@@ -309,9 +364,13 @@ capability per device.
 
 ```rust
 // pigeon-client
-Client::with_directory_keys(keys: Vec<SigningPublicKey>)
+PinnedDirectory::new(name: &str, keys: Vec<SigningPublicKey>) -> Result<PinnedDirectory, DirectoryError>
+Client::pin_directory(&mut self, directory: PinnedDirectory) // each time it opens
+Client::set_account(&mut self, account: &str) -> Result<(), ClientError> // once
+Client::account(&self) -> Result<Option<AccountName>, ClientError>
 Client::apply_device_list(&mut self, list: &[u8]) -> Result<Person, ClientError>
-Client::person(&self, id: &PersonId) -> Option<&Person>
+Client::person(&self, id: &PersonId) -> Result<Option<Person>, ClientError>
+// later units
 Client::send_text(&mut self, to: &PersonId, text: &str) -> Result<String, ClientError>
 Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
 Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
@@ -325,7 +384,7 @@ trait HistoryStore { fn put(&self, e: SealedEntry); fn remove(&self, name: Entry
 // PigeonClientSDK
 let client = try MessagingClient.open(
   directory: url, passphrase: key,
-  directoryKeys: [DirectoryKey(pinned)],
+  keyDirectory: PinnedDirectory(name: "Example", keys: [pinned]),
   history: .iCloud(container: "iCloud.com.example.app.messages"))
 
 try await client.apply(deviceList: signedBytes)
@@ -358,16 +417,16 @@ covers it.
 
 ## Compatibility
 
-- **App 2.4.0 and SDK 0.5.2.** They ignore the new payload fields. They see each
+- **App 2.5.0 and SDK 0.9.0, and older.** They ignore the new payload fields. They see each
   device as its own contact and their edits work only from the sending device.
 - **Groups.** Join material gains the policy versions a client can read. A group
   starts at version 5 only if every member can. Version 4 groups stay as they
   are: an admin adds each device as a plain member, and the owner's device cannot
-  be removed. A 2.4.0 client cannot join a version 5 group.
-- **Stored state.** New checkpoint and directory fields are additions. An
-  `AccountBinding` becomes a person with one device. Its conversation id changes
-  from the member id to the person id, and `ConversationRenamed` tells the host
-  once.
+  be removed. A 2.5.0 client cannot join a version 5 group.
+- **Stored state.** New checkpoint fields are additions. An `AccountBinding`
+  reads as a person with one device, and nothing is rewritten. When D3 changes
+  its conversation id from the member id to the person id, `ConversationRenamed`
+  tells the host once.
 - **`add_vouched_contact`** stays for hosts with one device per account.
 
 ## Prototype
@@ -401,16 +460,19 @@ jobs shared the machine, so a quiet run may be faster.
 The core holds at most 1,024 contacts, and each device counts as one, so 341
 people with three devices each fill it. At 34 KB for each chat, that is about
 35 MB of the 64 MiB checkpoint. All chats also share one budget of 1,024 outbound
-items and 16 MiB. Limit fixes are already under way in the core.
+items and 16 MiB, and one contact may use a quarter of it (#326). A client that
+is over a limit still opens and can shrink. The core also holds at most 1,024
+device lists. One takes 3.5 KB with one device and up to about 9 KB with eight
+large cards.
 
 A message to four devices costs four commands and four of those items today. D3
 sends to all of them in one command and sizes the limits by device. It opens a
 chat when it is first used and stores each chat apart.
 
-**A bug on `main`.** If a contact's KeyPackage arrives before the host vouches
-for them, the core files them as a message request. `add_vouched_contact` does
-not raise it, and every send fails with `InvalidSignature`. New devices will hit
-this order often. D2 starts with the fix.
+**A bug, since fixed.** If a contact's KeyPackage arrived before the host vouched
+for them, the core filed them as a message request, `add_vouched_contact` did not
+raise it, and every send failed. #325 fixed that. #329 then made the core hold
+what such a contact sends until the user adds them.
 
 ### Not proven
 
@@ -418,16 +480,16 @@ this order often. D2 starts with the fix.
 - iCloud Keychain and CloudKit on real devices, and on a Mac.
 - Send time on a phone.
 - How well delays hide the link between sender and recipient.
-- The approval gap above, and the new ProVerif models.
+- The approval gap above, and the ProVerif models of later units.
 
 ## Formal models
 
 | Model | Change |
 | --- | --- |
-| `device_list.pv` (new) | A client accepts only a list the directory signed, never an older one. A device joins a person only if both the list and the device say so. A documented gap: a dishonest directory adds a device. |
+| `device_list.pv` (D2, done) | A client accepts only a list the directory signed, never an older one. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. A documented gap: a dishonest directory adds a device. |
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv` (new) | The store learns no entry and cannot forge one. A device without the key learns nothing. A documented gap: a removed device that keeps the synced key. |
-| `first_contact.pv` | The person header, and a list on the first payload |
+| `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3) |
 | `message_changes.pv` | An edit or delete needs a device of the same person |
 | `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
 | `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |
@@ -464,8 +526,8 @@ repository.
 
 | Id | PR | Depends on |
 | --- | --- | --- |
-| D2 | `feat(core): signed device lists and persons`, after its own `fix(client): vouch for a contact whose KeyPackage came first`. `device_list.pv`, golden lists under `proto/`. | R2 |
-| D3 | `feat(client): send 1:1 messages to every device`. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
+| D2 | `feat(core): signed device lists and persons`. `device_list.pv`, golden lists under `proto/`. The vouching fix landed in #325. | R2 |
+| D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
 | D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. | D2 |
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test, a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |

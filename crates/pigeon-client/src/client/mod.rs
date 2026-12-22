@@ -25,6 +25,7 @@ mod interrupted;
 mod invite;
 mod known_relays;
 mod model;
+mod persons;
 mod quiet;
 mod receive;
 mod relays;

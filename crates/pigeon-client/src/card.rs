@@ -12,6 +12,7 @@
 
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+pub use pigeon_core::rewrites_display;
 use pigeon_core::{ContactCard, Error as CoreError, MemberId};
 
 const SHARE_PREFIX: &str = "https://pigeonwire.app/contact";
@@ -133,13 +134,6 @@ pub fn sanitize_name(name: &str) -> String {
     } else {
         trimmed.to_owned()
     }
-}
-
-/// Control characters and bidi overrides or marks, which can rewrite a
-/// terminal or make one name look like another.
-pub fn rewrites_display(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
 }
 
 /// Message text is untrusted: keep newlines and tabs, drop every other control

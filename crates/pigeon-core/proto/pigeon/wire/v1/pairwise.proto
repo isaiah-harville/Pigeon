@@ -4,6 +4,7 @@ package pigeon.wire.v1;
 
 import "pigeon/wire/v1/attachment.proto";
 import "pigeon/wire/v1/link_preview.proto";
+import "pigeon/wire/v1/person.proto";
 
 // A 1:1 chat is a two-member MLS group on suite 0x0051 (ADR 0004). The
 // envelope carries one of the three MLS objects a chat uses. Nothing in it
@@ -47,6 +48,8 @@ message PairwisePayload {
   bytes sender_contact_card = 6;
   // The sender opens `sealed` envelopes, so replies may be sealed (ADR 0016).
   bool accepts_sealed = 7;
+  // Absent from a client that has not been told its account (ADR 0018).
+  PersonHeader person = 8;
   oneof body {
     PairwiseGroupControl group_control = 10;
     DirectApplication direct_application = 11;
@@ -164,6 +167,38 @@ enum PairwiseRelationship {
   PAIRWISE_RELATIONSHIP_INCOMING_REQUEST = 3;
 }
 
+// Adds or refreshes a contact from their card. Until the chat exists, the core
+// sends a KeyPackage to the card's mailbox and queues what is sent to them.
+// relay_url overrides the card's first relay when set.
+message RegisterPairwiseContact {
+  bytes contact_card = 1;
+  string relay_url = 2;
+  PairwiseRelationship relationship = 3;
+  // The relays this client reads its own mailbox on. The KeyPackage carries
+  // them as routing hints, so a contact who has never seen this client's card
+  // can answer. When empty, the KeyPackage names relay_url instead.
+  repeated string own_relay_urls = 4;
+}
+
+// Contacts are named by member id (48 bytes): it is known from the card,
+// before the contact's root key arrives.
+message SetPairwiseRelationship {
+  bytes member_id = 1;
+  PairwiseRelationship relationship = 2;
+}
+
+// Forgets a contact. With block set, the member id is also remembered so the
+// core drops their KeyPackages and never opens a chat with them again, until
+// UnblockPairwiseContact or a deliberate RegisterPairwiseContact.
+message RemovePairwiseContact {
+  bytes member_id = 1;
+  bool block = 2;
+}
+
+message UnblockPairwiseContact {
+  bytes member_id = 1;
+}
+
 message StoredPairwiseContact {
   // The contact's ML-DSA-65 root key, empty until their KeyPackage or Welcome
   // arrives and hashes to member_id.
@@ -203,6 +238,8 @@ message StoredPairwiseContact {
   // contact, authenticated and in order. They are raised once the relationship
   // is CONTACT, and deleted with the contact.
   repeated bytes held_payloads = 16;
+  // The account this contact last named as its own in a PersonHeader.
+  AccountName claimed_account = 17;
 }
 
 message QueuedPairwisePayload {

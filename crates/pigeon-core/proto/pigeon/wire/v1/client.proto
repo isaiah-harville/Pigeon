@@ -9,6 +9,7 @@ import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/link_preview.proto";
 import "pigeon/wire/v1/message_change.proto";
 import "pigeon/wire/v1/pairwise.proto";
+import "pigeon/wire/v1/person.proto";
 
 message ClientCommand {
   uint32 version = 1;
@@ -43,39 +44,9 @@ message ClientCommand {
     SendGroupReadReceipts send_group_read_receipts = 36;
     SendGroupTyping send_group_typing = 37;
     SendGroupReaction send_group_reaction = 38;
+    SetOwnAccount set_own_account = 39;
+    ApplyDeviceList apply_device_list = 40;
   }
-}
-
-// Adds or refreshes a contact from their card. Until the chat exists, the core
-// sends a KeyPackage to the card's mailbox and queues what is sent to them.
-// relay_url overrides the card's first relay when set.
-message RegisterPairwiseContact {
-  bytes contact_card = 1;
-  string relay_url = 2;
-  PairwiseRelationship relationship = 3;
-  // The relays this client reads its own mailbox on. The KeyPackage carries
-  // them as routing hints, so a contact who has never seen this client's card
-  // can answer. When empty, the KeyPackage names relay_url instead.
-  repeated string own_relay_urls = 4;
-}
-
-// Contacts are named by member id (48 bytes): it is known from the card,
-// before the contact's root key arrives.
-message SetPairwiseRelationship {
-  bytes member_id = 1;
-  PairwiseRelationship relationship = 2;
-}
-
-// Forgets a contact. With block set, the member id is also remembered so the
-// core drops their KeyPackages and never opens a chat with them again, until
-// UnblockPairwiseContact or a deliberate RegisterPairwiseContact.
-message RemovePairwiseContact {
-  bytes member_id = 1;
-  bool block = 2;
-}
-
-message UnblockPairwiseContact {
-  bytes member_id = 1;
 }
 
 // A group control for a contact whose chat exists, named by root key.
@@ -407,6 +378,10 @@ message ClientCheckpoint {
   // Member ids of blocked contacts, oldest first.
   repeated bytes blocked_pairwise_members = 29;
   repeated PendingGroupWelcome pending_group_welcomes = 30;
+  // The account this device belongs to. Set once.
+  AccountName own_account = 31;
+  // Accounts whose device list this client holds.
+  repeated StoredPerson persons = 32;
 }
 
 message StoredGroupInvite {

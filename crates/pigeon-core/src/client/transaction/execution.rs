@@ -24,6 +24,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             state,
             verified_policies: Default::default(),
             snapshot: Default::default(),
+            directory: None,
         })
     }
 
@@ -327,6 +328,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .into_iter()
                         .map(|inner| crate::client::OutboundItem { inner }),
                 );
+            }
+            proto::client_command::Body::SetOwnAccount(set) => {
+                if !self.stage_set_own_account(set, &mut candidate)? {
+                    return Ok(None);
+                }
+            }
+            proto::client_command::Body::ApplyDeviceList(apply) => {
+                if !self.stage_apply_device_list(apply, &mut candidate)? {
+                    return Ok(None);
+                }
             }
             proto::client_command::Body::SendPairwiseControl(send) => {
                 self.stage_send_pairwise_control(&effect_base, send, &mut candidate, &mut output)?;

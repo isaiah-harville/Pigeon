@@ -1,0 +1,212 @@
+(* Device lists: a host's directory signs the list of an account's devices,
+   and each client works out who a person is from the list and from what the
+   devices say about themselves (ADR 0018, docs/design/multi-device.md).
+
+   The attacker is the network and any number of members and accounts of its
+   own. It can upload anyone's contact card under its own account, because a
+   card is public. It also runs every directory it likes: a client may pin a
+   directory whose signing key the attacker holds. Properties that need an
+   honest directory say so.
+
+   A 1:1 payload is authenticated by the MLS chat it arrives in, which
+   first_contact.pv proves. Here that is a signature by the device's root key
+   over the chat's two ends and the payload. *)
+
+free net: channel.
+(* The owner of an account, signed in to the host. *)
+free signed_in: channel [private].
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+fun member_id(verkey): bitstring.  (* crates/pigeon-core/src/identity/mls_leaf.rs MemberId::of *)
+
+(* crates/pigeon-core/src/directory/list.rs: the body of a DeviceList with two
+   devices, and `transcript`, "pigeon.device-list.v1" || body. A list with one
+   device repeats it. The bounds, order, and added versions are not modeled. *)
+fun device_list(bitstring, nat, bitstring, bitstring): bitstring [data].
+fun device_list_transcript(bitstring): bitstring [data].
+(* Anything else a host signs with the same key. *)
+fun host_statement(bitstring): bitstring [data].
+
+(* A PairwisePayload in the chat from one member to another: PersonHeader.sender,
+   PersonHeader.recipient, and the body. *)
+fun chat_payload(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring [data].
+
+(* Account ids are public. An honest user's is a fresh name; anyone else's has
+   this shape, so the two never meet. *)
+fun other_account(bitstring): bitstring [data].
+
+event HonestDirectory(verkey).
+event HonestDevice(sigkey).
+event OwnerAdded(bitstring, bitstring).
+event Published(verkey, bitstring, nat, bitstring, bitstring).
+event Listed(verkey, bitstring, bitstring).
+event NamedAccount(bitstring, bitstring).
+event Accepted(bitstring, verkey, bitstring, nat, bitstring, bitstring).
+event Replaced(bitstring, bitstring, nat, nat).
+event Joined(bitstring, bitstring, verkey, bitstring).
+(* A Joined for an honest user's account, for the last two queries. *)
+event JoinedOwned(bitstring, verkey, bitstring).
+event JoinedAnyDirectory(bitstring, bitstring).
+event Shown(bitstring, bitstring, bitstring, bitstring).
+
+(* The host's directory server. For an honest user's account it lists the
+   devices that user added while signed in. For any other account it lists
+   whatever the account's holder uploads, anyone's card included. *)
+let Directory(directory: sigkey) =
+  (
+    in(signed_in, (account: bitstring, first: bitstring, second: bitstring));
+    in(net, version: nat);
+    let body = device_list(account, version, first, second) in
+    event Published(spk(directory), account, version, first, second);
+    event Listed(spk(directory), account, first);
+    event Listed(spk(directory), account, second);
+    out(net, (body, sign(directory, device_list_transcript(body))))
+  ) | (
+    in(net, (holder: bitstring, first: bitstring, second: bitstring, version: nat));
+    let account = other_account(holder) in
+    let body = device_list(account, version, first, second) in
+    event Published(spk(directory), account, version, first, second);
+    event Listed(spk(directory), account, first);
+    event Listed(spk(directory), account, second);
+    out(net, (body, sign(directory, device_list_transcript(body))))
+  ) | (
+    in(net, statement: bitstring);
+    out(net, sign(directory, host_statement(statement)))
+  ).
+
+(* The user, who adds two of their own devices. *)
+let Owner(account: bitstring, first: bitstring, second: bitstring) =
+  event OwnerAdded(account, first);
+  event OwnerAdded(account, second);
+  out(signed_in, (account, first, second)).
+
+(* A device of `account` writes to any member, for any account the recipient
+   is thought to have. client/transaction/persons.rs person_header puts the
+   device's own account in every payload; Client::set_account sets it once. *)
+let Device(root: sigkey, account: bitstring) =
+  let local = member_id(spk(root)) in
+  in(net, (to: bitstring, recipient: bitstring));
+  new text: bitstring;
+  event NamedAccount(local, account);
+  let payload = chat_payload(local, to, account, recipient, text) in
+  out(net, (payload, sign(root, payload))).
+
+(* The same device reading. persons.rs receive_person_header refuses a payload
+   for an account that is not this device's. *)
+let DeviceReads(root: sigkey, account: bitstring) =
+  let local = member_id(spk(root)) in
+  in(net, (payload: bitstring, signature: bitstring, sender: verkey));
+  if checksign(signature, sender, payload) then
+  let chat_payload(from: bitstring, =local, claimed: bitstring, recipient: bitstring, text: bitstring) = payload in
+  if from = member_id(sender) then
+  if recipient = account then
+  event Shown(local, account, recipient, text).
+
+(* Any client that pinned `directory`. PinnedDirectory::verify checks the
+   signature. persons.rs stage_apply_device_list and person.rs
+   ListedPerson::replace keep the list with the highest version. The client
+   applies one list and then another, which stands for every step of its life:
+   each application compares with the one list held. A device joins the person,
+   Person::speaks_through, when the list held names it and it named the account
+   in its own chat. *)
+let Client(local: bitstring, directory: verkey) =
+  in(net, (held: bitstring, held_signature: bitstring));
+  if checksign(held_signature, directory, device_list_transcript(held)) then
+  let device_list(account: bitstring, held_version: nat, held_first: bitstring, held_second: bitstring) = held in
+  event Accepted(local, directory, account, held_version, held_first, held_second);
+  (
+    in(net, (next: bitstring, next_signature: bitstring));
+    if checksign(next_signature, directory, device_list_transcript(next)) then
+    let device_list(=account, next_version: nat, next_first: bitstring, next_second: bitstring) = next in
+    if next_version > held_version then
+    event Accepted(local, directory, account, next_version, next_first, next_second);
+    event Replaced(local, account, held_version, next_version)
+  ) | (
+    in(net, (payload: bitstring, signature: bitstring, sender: verkey));
+    if checksign(signature, sender, payload) then
+    let chat_payload(from: bitstring, =local, claimed: bitstring, recipient: bitstring, text: bitstring) = payload in
+    if from = member_id(sender) then
+    if claimed = account then
+    if from = held_first || from = held_second then
+    event Joined(from, local, directory, account);
+    let other_account(holder: bitstring) = account in 0 else
+    event JoinedOwned(from, directory, account);
+    event JoinedAnyDirectory(from, account)
+  ).
+
+(* Every list a client accepts is one its directory published, whole. *)
+query client: bitstring, directory: verkey, account: bitstring, version: nat, first: bitstring, second: bitstring;
+  event(Accepted(client, directory, account, version, first, second)) && event(HonestDirectory(directory)) ==>
+    event(Published(directory, account, version, first, second)).
+
+(* A list never gives way to an older one, or to another with its version,
+   whoever signs. *)
+query client: bitstring, account: bitstring, held: nat, next: nat;
+  event(Replaced(client, account, held, next)) ==> held < next.
+
+(* A device joins an account only if it named that account itself, even when
+   the directory is dishonest: nobody can list Bob's phone as theirs and have
+   its messages count as their own. *)
+query client: bitstring, directory: verkey, account: bitstring, device: sigkey;
+  event(Joined(member_id(spk(device)), client, directory, account)) && event(HonestDevice(device)) ==>
+    event(NamedAccount(member_id(spk(device)), account)).
+
+(* A device joins an account only if the directory lists it there, even when
+   the device is dishonest. *)
+query client: bitstring, directory: verkey, account: bitstring, device: bitstring;
+  event(Joined(device, client, directory, account)) && event(HonestDirectory(directory)) ==>
+    event(Listed(directory, account, device)).
+
+(* A device shows only payloads for its own account. *)
+query device: bitstring, account: bitstring, recipient: bitstring, text: bitstring;
+  event(Shown(device, account, recipient, text)) ==> recipient = account.
+
+(* With an honest directory, a device joins a user's account only if that user
+   added it while signed in. *)
+query directory: verkey, account: bitstring, device: bitstring;
+  event(JoinedOwned(device, directory, account)) && event(HonestDirectory(directory)) ==>
+    event(OwnerAdded(account, device)).
+
+(* The documented gap: without that condition it fails. Whoever holds a
+   directory's key adds a device its owner never added. *)
+query account: bitstring, device: bitstring;
+  event(JoinedAnyDirectory(device, account)) ==> event(OwnerAdded(account, device)).
+
+(* Sanity: each of these is reached. *)
+query client: bitstring, account: bitstring, held: nat, next: nat;
+  event(Replaced(client, account, held, next)).
+query client: bitstring, directory: verkey, account: bitstring, device: bitstring;
+  event(Joined(device, client, directory, account)).
+query device: bitstring, account: bitstring, recipient: bitstring, text: bitstring;
+  event(Shown(device, account, recipient, text)).
+
+process
+  new honest_directory: sigkey;
+  event HonestDirectory(spk(honest_directory));
+  new hostile_directory: sigkey;
+  out(net, (spk(honest_directory), hostile_directory));
+  (
+    (! Directory(honest_directory))
+  | (! new account: bitstring;
+       new phone: sigkey;
+       new tablet: sigkey;
+       event HonestDevice(phone);
+       event HonestDevice(tablet);
+       out(net, (account, spk(phone), spk(tablet)));
+       (
+         (! Owner(account, member_id(spk(phone)), member_id(spk(tablet))))
+       | (! Device(phone, account)) | (! Device(tablet, account))
+       | (! DeviceReads(phone, account)) | (! DeviceReads(tablet, account))
+       | (! Client(member_id(spk(phone)), spk(honest_directory)))
+       | (! Client(member_id(spk(phone)), spk(hostile_directory)))
+       ))
+  )

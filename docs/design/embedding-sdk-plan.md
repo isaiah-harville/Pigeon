@@ -29,9 +29,8 @@ Rust crates. Tracks issue #263.
 - **State per chat.** Each 1:1 chat adds about 34 KB to the client checkpoint,
   and every command rewrites all of it. With 200 chats a send takes 234 ms on
   an M5 Pro. Fan-out multiplies the chats, so D3 fixes this first.
-- **Vouching after first contact fails.** If a contact's KeyPackage arrives
-  before the host vouches for them, every send to them fails. D2 starts with
-  the fix.
+- **Vouching after first contact failed.** If a contact's KeyPackage arrived
+  before the host vouched for them, every send to them failed. #325 fixed it.
 - **WebAssembly.** `pigeon-core`, `pigeon-mesh`, and `pigeon-client` without
   `runtime` compile for `wasm32-unknown-unknown` once OpenMLS `js` and
   getrandom `wasm_js` are on. They compile but have not been run. The
@@ -95,7 +94,7 @@ depends on it.
 | R1 | `docs(adr): repository layout for the SDKs` and pure moves | S1, S2, S3, S4, M1 | every path; no content edits |
 | R2 | `build: point CI, scripts, Xcode, and docs at the new layout` | R1 | workflows, scripts, `.xcodeproj`, docs, AGENTS.md |
 | D1 | `docs(adr): several devices per person` | none | ADR, design doc, throwaway prototype |
-| D2 | `feat(core): signed device lists and persons`, after the vouching fix | D1, R2 | `pigeon-core`, `pigeon-client`, `formal/`, `proto/` |
+| D2 | `feat(core): signed device lists and persons` | D1, R2 | `pigeon-core`, `pigeon-client`, `formal/`, `proto/` |
 | D3 | `feat(client): send 1:1 messages to every device` | D2 | `pigeon-client`, checkpoint storage |
 | D4 | `feat(client): sealed history entries` | D2 | `pigeon-client`, `formal/` |
 | D5 | `feat(sdk): sealed iCloud history` | D4 | Swift SDK, `scripts/check.sh` |
