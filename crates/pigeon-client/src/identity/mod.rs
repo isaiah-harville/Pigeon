@@ -34,6 +34,8 @@ use crate::vault::VaultError;
 pub(crate) const IDENTITY_LABEL: &str = "identity.mldsa65";
 pub(crate) const MLS_IDENTITY_LABEL: &str = "identity.mls.mldsa65";
 pub(crate) const HOST_IDENTITY_LABEL: &str = "identity.host";
+/// What every sealed seed's label starts with.
+pub(crate) const SEED_LABELS: &str = "identity.";
 
 #[derive(Clone, Debug)]
 pub enum ClientIdentity {

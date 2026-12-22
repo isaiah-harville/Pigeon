@@ -20,7 +20,7 @@ const TOKEN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a
 fn bob_suspended(world: &World, apns: &FakeApns) -> (Peer, Peer) {
     let mut alice = world.peer("Alice");
     let mut bob = world.peer("Bob");
-    bob.set_push_token(TOKEN);
+    bob.set_push_token(Some(TOKEN));
     pair(&mut alice, &mut bob);
     bob.go_offline();
     // The relay pushes a mailbox at most once a second.

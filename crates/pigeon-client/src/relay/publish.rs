@@ -15,8 +15,8 @@ use tokio::time::{interval, timeout};
 use super::preferred::{Links, Waiting};
 use super::wire::{self, ClientFrame, Delivery, ServerFrame};
 use super::{
-    back_off, connect, heartbeat, host, ping, received, send, Hub, Socket, Update, HEALTHY,
-    INITIAL_BACKOFF, OUTBOX_SWEEP,
+    back_off, connect, heartbeat, host, ping, received, send, Hub, LinkError, Socket, Update,
+    HEALTHY, INITIAL_BACKOFF, OUTBOX_SWEEP,
 };
 use crate::client::Deposit;
 use crate::route::{self, RelayDelivery, RelayLink};
@@ -170,7 +170,7 @@ impl Hub {
         url: &str,
         pending: &mut watch::Receiver<Vec<Deposit>>,
         live: &mut mpsc::Receiver<Live>,
-    ) -> Result<(), String> {
+    ) -> Result<(), LinkError> {
         let (mut socket, protocol) = connect(url, &self.tls).await?;
         let opened = Instant::now();
         self.publishing
@@ -190,7 +190,9 @@ impl Hub {
                 publish(&mut socket, &deposit, carried).await?;
             }
             if published.stalled(Instant::now()) {
-                return Err("the relay did not confirm a message".into());
+                return Err(LinkError::Failed(
+                    "the relay did not confirm a message".into(),
+                ));
             }
             tokio::select! {
                 _ = heartbeat.tick() => ping(&mut socket, last_seen).await?,

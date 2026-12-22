@@ -140,7 +140,11 @@ async def send_a_photo(
     path.write_bytes(bytes(range(250)) * 1_200)
     # --8<-- [start:attachment]
     metadata = pigeon.AttachmentMetadata(media_type="image/jpeg", file_name="beach.jpg")
-    photo = await client.upload_attachment(member_id, str(path), metadata)
+    transfer = pigeon.AttachmentTransfer()
+    upload = asyncio.create_task(client.upload_attachment(member_id, str(path), metadata, transfer))
+    async for done in pigeon.progress(transfer):
+        log.info("%d of %d bytes", done.done, done.total)
+    photo = await upload
     photo_id = client.send_message(member_id, "the beach", [photo])
     # --8<-- [end:attachment]
     await wait_until(

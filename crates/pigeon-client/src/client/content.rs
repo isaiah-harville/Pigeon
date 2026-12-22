@@ -5,6 +5,8 @@
 //! reactions, screenshot notices, ephemeral chats, and shared relays. Each
 //! has the encoding the Pigeon app gives it.
 
+use std::collections::HashSet;
+
 use pigeon_core::{
     wire_proto as proto, ClientCommand, Error as CoreError, GroupId, MAX_DIRECT_RELAY_URLS,
     MAX_STABLE_ID_BYTES,
@@ -178,8 +180,8 @@ pub(super) fn received_content(
         }
         Body::RelayRecommendation(recommendation) => {
             let mut relay_urls = recommendation.relay_urls;
-            relay_urls.retain(|url| is_shareable(url));
-            relay_urls.dedup();
+            let mut seen = HashSet::new();
+            relay_urls.retain(|url| is_shareable(url) && seen.insert(url.clone()));
             if relay_urls.is_empty() {
                 return None;
             }
@@ -256,6 +258,33 @@ mod tests {
         assert_eq!(quote(&"a".repeat(200)).unwrap().len(), MAX_QUOTE_CHARS);
         let doves = quote(&"🕊".repeat(200)).unwrap();
         assert_eq!(doves.len(), MAX_STABLE_ID_BYTES);
+    }
+
+    #[test]
+    fn a_recommendation_names_each_relay_once_in_order() {
+        let from = ContactRef {
+            member_id: "ab".into(),
+            name: "Ada".into(),
+        };
+        let [a, b, plain] = [
+            "wss://a.example/ws",
+            "wss://b.example/ws",
+            "ws://c.example/ws",
+        ];
+        let body = proto::direct_application::Body::RelayRecommendation(
+            proto::DirectRelayRecommendation {
+                relay_urls: [a, plain, b, a].map(str::to_owned).into(),
+            },
+        );
+        let event = received_content(from.clone(), Relationship::Contact, "id", body);
+        assert_eq!(
+            event,
+            Some(EventBody::RelayRecommendation {
+                from,
+                message_id: "id".into(),
+                relay_urls: vec![a.into(), b.into()],
+            })
+        );
     }
 
     #[test]

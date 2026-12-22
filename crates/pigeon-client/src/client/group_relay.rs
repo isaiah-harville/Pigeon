@@ -123,7 +123,8 @@ impl Client {
             )),
         };
         let applied = ClientCommand::decode(&command.encode_to_vec())
-            .and_then(|command| self.core.execute(command));
+            .map_err(ClientError::from)
+            .and_then(|command| self.run(command));
         match applied {
             Ok(_) => Disposition::Consumed,
             Err(_) => Disposition::Retry,

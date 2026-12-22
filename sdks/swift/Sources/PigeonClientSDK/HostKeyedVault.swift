@@ -50,6 +50,15 @@ public struct HostKeyedVault {
         config: config, identity: identity, checkpoints: checkpoints, state: state))
   }
 
+  /// Makes the client another device exported with `exportState`. Install the
+  /// identity keys that device moved first. If it throws, or the app crashes,
+  /// and `exists` is still false, call it again.
+  public func importState(_ state: Data) throws -> MessagingClient {
+    try prepareStorage()
+    return ready(
+      try .importStateWithHostKeys(config: config, identity: identity, state: state))
+  }
+
   /// A running client writes while the screen is locked, so its files must
   /// stay writable then. They are sealed under the vault key either way.
   private func prepareStorage() throws {

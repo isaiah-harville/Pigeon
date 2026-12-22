@@ -25,6 +25,8 @@ pub enum ClientError {
     /// waiting requests is reached.
     RequestsFull,
     NotAllowed(&'static str),
+    /// The state was exported to another device, so nothing here may change it.
+    Exported,
     Group(GroupError),
     Invite(InviteError),
     /// A host named an empty, oversized, or unprintable directory or account.
@@ -80,6 +82,9 @@ impl std::fmt::Display for ClientError {
                  accept, decline, or block some to make room",
             ),
             Self::NotAllowed(why) => f.write_str(why),
+            Self::Exported => f.write_str(
+                "this client's state was exported to another device; cancel the export to go on here",
+            ),
             Self::Group(error) => write!(f, "{error}"),
             Self::Invite(error) => write!(f, "{error}"),
             Self::InvalidAttestation { field, max_bytes } => write!(

@@ -52,7 +52,7 @@ with `sdk/`.
 | Reaction target, and sending one | `SM+GroupReactions.swift:9` | Sent from Rust only; target dropped (`client/group.rs:323`) | Done in 0.13.0 |
 | Move a group to another relay | `SM+GroupRecovery.swift:50` | Received only (`client/group.rs:373`) | Done in 0.15.0: `moveGroup` |
 | Recover a group on another relay | `SM+GroupRecovery.swift:15` | No call | Done in 0.15.0: `recoverGroup`. In the app it never finished: the core signed the new relay's challenge as if it came from the old one (fixed in `pigeon-core` 0.8.1) |
-| "Relay full" and "Registering" | `SM+GroupRelayCapacity.swift:5` | A status line (`group_relay/session.rs:338`) | Add a typed state per group |
+| "Relay full" and "Registering" | `SM+GroupRelayCapacity.swift:5` | A status line (`group_relay/session.rs:338`) | Done in 0.16.0: `groupRelayStates` |
 | Expire invites and joins | `SM+GroupInvites.swift:65` | Never refreshed (`client/invite.rs:284`) | Done in 0.12.0, at open and while connected |
 | Read receipts for a former member's message | `SM+ReadReceipts.swift:53` | One fails the whole batch (`client/changes.rs:176`) | Done in 0.12.0: left out, because a former member cannot read it |
 | Members named by root key in history | `Core/Session/GroupConversation.swift:55` | Member ids | Migrate the app's history |
@@ -61,11 +61,11 @@ with `sdk/`.
 
 | Behavior | App | SDK today | A1 |
 | --- | --- | --- | --- |
-| Unregister push, kept across relaunch | `Core/Transport/PushRegistrations.swift:9` | No frame (`relay/wire.rs:35`); token in memory only | Add, stored in the directory. Relays keep registrations since ADR 0019 |
-| Link state per relay | `Core/Transport/RelayTransport.swift:15` | English status lines (`sdk/types.rs:120`) | Add a typed state |
-| Leave an incompatible relay off the card | `SM+RelayMove.swift:9` | Keeps advertising it | Report it in that state; the app keeps the policy |
-| Relay version check and ping | `Core/Transport/RelayPinger.swift:51` | Private (`relay/socket.rs:57`) | Add `probeRelay(url)` |
-| Reconnect when the network returns | `Core/Transport/RelayTransport+Delivery.swift:27` | Backoff up to 30 s | Add `reconnect()` |
+| Unregister push, kept across relaunch | `Core/Transport/PushRegistrations.swift:9` | No frame (`relay/wire.rs:35`); token in memory only | Done in 0.16.0: the client keeps the token, and tells each relay to forget the old one. `unregisterPush` waits for that, for Clean Slate |
+| Link state per relay | `Core/Transport/RelayTransport.swift:15` | English status lines (`sdk/types.rs:120`) | Done in 0.16.0: `relayStates` and `.connectionsChanged` |
+| Leave an incompatible relay off the card | `SM+RelayMove.swift:9` | Keeps advertising it | Done in 0.16.0: `.incompatible`. The app keeps its own list and passes `setRelays` the relays that work |
+| Relay version check and ping | `Core/Transport/RelayPinger.swift:51` | Private (`relay/socket.rs:57`) | Done in 0.16.0: `probeRelay`. It reports the protocol, not the relay's version |
+| Reconnect when the network returns | `Core/Transport/RelayTransport+Delivery.swift:27` | Backoff up to 30 s | Done in 0.16.0: `reconnect` |
 | Connectivity off | `SM+Relays.swift:36` | `stop()`, but transfers and `createGroup` still connect | Keep in the app: gate those calls and the extension |
 | A contact's relay reachable (green dot) | `Core/Transport/RelayTransport.swift:117` | None | Dropped, and gone from the app since 2.5.3. It showed contacts' relays the user's address |
 | Classical relay TLS | `URLSession` accepts it | `X25519MLKEM768` only (`tls.rs:52`) | Take the SDK's rule and announce it |
@@ -74,9 +74,9 @@ with `sdk/`.
 
 | Behavior | App | SDK today | A1 |
 | --- | --- | --- | --- |
-| Transfer progress | `Core/Media/AttachmentTransfers.swift:9` | None (`sdk/attachments.rs:103`) | Add a callback |
-| Cancel a transfer | `Core/Media/AttachmentTransfers.swift:36` | Only `close` ends it | Add to the SDK |
-| Phone-to-phone move | `SM+IdentityMove.swift:9` | No export | Add an export of checkpoint and directory. The app keeps the channel and journal |
+| Transfer progress | `Core/Media/AttachmentTransfers.swift:9` | None (`sdk/attachments.rs:103`) | Done in 0.16.0: `AttachmentTransfer.progress`, a stream as for updates |
+| Cancel a transfer | `Core/Media/AttachmentTransfers.swift:36` | Only `close` ends it | Done in 0.16.0: `AttachmentTransfer.cancel` |
+| Phone-to-phone move | `SM+IdentityMove.swift:9` | No export | Done in 0.16.0: `exportState` freezes the old client, also across a relaunch, and `importState` makes the new one. The app keeps the channel and moves the Keychain items |
 | Locked cold launch | Buffers in memory (`Core/Session/LockedInbox.swift`) | `drain()` into the spool | Drop `LockedInbox`; alert once if anything was spooled |
 | Local chats from 2.4 | `SM+LocalChats.swift:14` | None | Run once before the import, then drop |
 
@@ -99,6 +99,7 @@ import keeps relays that only hold attachments.
 ## Splitting A1
 
 Only one step changes which engine runs. Each PR leaves the app shippable.
+Steps 1 to 4 are done.
 
 1. `fix(client)`: flush group receipts on a timer and report delivery counts, refresh
    invites, and skip former members in read receipts.
@@ -132,6 +133,33 @@ with 50 chats or 200. An import reads the app's checkpoint in one piece and take
 it apart before it retires the app's copy. With 200 chats that took 0.7 s on an M5
 Pro, once. An iPhone will take longer, and that is unmeasured, so show progress
 and don't import on the main actor.
+
+## What the app must do differently
+
+- **History.** Record each event before `ack`, keyed by its id. Handle a second
+  `Sent` for a message sent again. Record the user's own reactions, group
+  texts, and system lines when sending: no event echoes them.
+- **Ids.** Send with an id the app stored first, so a crash between the two sends
+  nothing twice. Compare UUIDs without regard to case. A group text's id is the
+  one the call returns.
+- **Requests.** Do not offer attachments on a first request. Use
+  `introductionSent` to disable the composer, and keep the 7-day expiry with
+  `declineRequest`.
+- **Relays.** Keep the user's own relay list. Pass `setRelays` the ones that are
+  on and compatible, and call it again when `relayStates` changes. Call
+  `reconnect` when the network returns.
+- **Connectivity off.** Call `stop`, and also hold back uploads, fetches,
+  `createGroup`, `moveGroup`, `recoverGroup`, and `probeRelay`, which connect on
+  their own. Turn off background delivery.
+- **Push.** After the import, pass `setPushToken` any token still waiting to be
+  taken back, and then the current one. For Clean Slate, call `unregisterPush`
+  first, then `eraseMessagingStorage`.
+- **Phone move.** Call `disable(applyingTo:)` on background delivery, then
+  `exportState`, and send its bytes in place of the checkpoint and contacts. The
+  channel, the staging, the retirement receipt, and the Keychain seeds stay the
+  app's. The new phone calls `importState` when it activates. The archive needs
+  a new format version, so both phones must run the new app.
+- **Ephemeral chats.** Keep the messages in memory, and `ack` them as usual.
 
 ## Checks on a real iPhone
 

@@ -23,7 +23,7 @@ const HOST_KEY_INFO: &[u8] = b"pigeon-client.vault.host-key.v1";
 
 /// What opens a vault.
 #[derive(Clone, Copy)]
-pub(super) enum Secret<'a> {
+pub enum Secret<'a> {
     Passphrase(&'a str),
     HostKey(&'a [u8; KEY_LEN]),
 }

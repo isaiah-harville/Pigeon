@@ -28,6 +28,7 @@ mod link_previews;
 mod moves;
 mod partial_vaults;
 mod persons;
+mod push;
 mod quiet;
 mod relays;
 mod repeats;
@@ -36,6 +37,7 @@ mod resend;
 mod retries;
 mod send_cost;
 mod spool;
+mod state_export;
 mod trust;
 mod welcome;
 

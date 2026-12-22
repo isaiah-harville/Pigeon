@@ -8,10 +8,12 @@
 use std::fs::File;
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use pigeon_client::attachment::{self, AttachmentError, Attachments};
 
-use super::{find_contact, MessagingClient, MessagingError};
+use super::transfer::EndsWith;
+use super::{find_contact, AttachmentTransfer, MessagingClient, MessagingError};
 
 /// A photo, video, or file on a relay. The name, type, dimensions, and
 /// thumbnail are the sender's claims. Never use the name as a path.
@@ -100,14 +102,18 @@ impl From<AttachmentMetadata> for attachment::AttachmentMetadata {
 impl MessagingClient {
     /// Encrypts the file at `path` and stores it for the contact, on the
     /// first of their relays that takes it. Send it with `send_message`.
+    /// `transfer` shows the progress and can cancel it.
+    #[uniffi::method(default(transfer = None))]
     pub async fn upload_attachment(
         &self,
         member_id: String,
         path: String,
         metadata: AttachmentMetadata,
+        transfer: Option<Arc<AttachmentTransfer>>,
     ) -> Result<Attachment, MessagingError> {
+        let _ended = transfer.clone().map(EndsWith);
         let contact = self.read(|client| find_contact(client, &member_id))?;
-        self.transfer(|attachments| async move {
+        self.transfer(transfer, |attachments| async move {
             let mut file = File::open(path)?;
             let stored = attachments
                 .upload_to_contact(&contact, &mut file, &metadata.into())
@@ -119,13 +125,16 @@ impl MessagingClient {
 
     /// Encrypts the file at `path` and stores it on the group's relay for
     /// every other member. Send it with `send_group_message`.
+    #[uniffi::method(default(transfer = None))]
     pub async fn upload_group_attachment(
         &self,
         group_id: String,
         path: String,
         metadata: AttachmentMetadata,
+        transfer: Option<Arc<AttachmentTransfer>>,
     ) -> Result<Attachment, MessagingError> {
-        self.transfer(|attachments| async move {
+        let _ended = transfer.clone().map(EndsWith);
+        self.transfer(transfer, |attachments| async move {
             let mut file = File::open(path)?;
             let stored = attachments
                 .upload_to_group(&group_id, &mut file, &metadata.into())
@@ -139,13 +148,16 @@ impl MessagingClient {
     /// replacing a file there. `path` is complete or untouched. Each fetch
     /// uses one of the relay's three reads. Only this user's relays and their
     /// groups' are contacted.
+    #[uniffi::method(default(transfer = None))]
     pub async fn fetch_attachment(
         &self,
         attachment: Attachment,
         path: String,
+        transfer: Option<Arc<AttachmentTransfer>>,
     ) -> Result<(), MessagingError> {
+        let _ended = transfer.clone().map(EndsWith);
         let pointer = attachment.pointer()?;
-        self.transfer(|attachments| async move {
+        self.transfer(transfer, |attachments| async move {
             attachments
                 .fetch_to_file(&pointer, &PathBuf::from(path))
                 .await
@@ -157,16 +169,43 @@ impl MessagingClient {
 impl MessagingClient {
     /// Runs one transfer on the client's own runtime, so the host's executor
     /// does no network or file work, and `close` can end it.
-    async fn transfer<T, F>(&self, work: impl FnOnce(Attachments) -> F) -> Result<T, MessagingError>
+    async fn transfer<T, F>(
+        &self,
+        handle: Option<Arc<AttachmentTransfer>>,
+        work: impl FnOnce(Attachments) -> F,
+    ) -> Result<T, MessagingError>
     where
         T: Send + 'static,
         F: Future<Output = Result<T, AttachmentError>> + Send + 'static,
     {
+        let mut attachments =
+            self.with(|client| Ok(Attachments::new(client.clone(), self.tls.clone())))?;
+        if let Some(handle) = handle.clone() {
+            attachments = attachments.reporting(move |done, total| handle.report(done, total));
+        }
+        let work = work(attachments);
+        self.on_runtime(async move {
+            let Some(handle) = handle else {
+                return work.await.map_err(MessagingError::from);
+            };
+            tokio::select! {
+                biased;
+                () = handle.cancelled() => Err(MessagingError::Cancelled),
+                done = work => done.map_err(MessagingError::from),
+            }
+        })
+        .await?
+    }
+
+    /// Runs `work` on the client's own runtime, until it is done or `close`.
+    pub(super) async fn on_runtime<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> Result<T, MessagingError> {
         let (answer, answered) = tokio::sync::oneshot::channel();
         {
             let mut relays = self.relays.lock().expect("relays lock");
-            self.with(|client| {
-                let work = work(Attachments::new(client.clone(), self.tls.clone()));
+            self.with(|_| {
                 let _entered = relays.runtime()?.enter();
                 self.transfers.spawn(async move {
                     let _ = answer.send(work.await);
@@ -174,6 +213,6 @@ impl MessagingClient {
                 Ok(())
             })?;
         }
-        Ok(answered.await.map_err(|_| MessagingError::Closed)??)
+        answered.await.map_err(|_| MessagingError::Closed)
     }
 }

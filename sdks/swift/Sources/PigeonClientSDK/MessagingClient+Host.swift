@@ -26,6 +26,14 @@ extension MessagingClient {
   }
 }
 
+extension AttachmentTransfer {
+  /// How much is done, until the transfer ends. A slow reader gets the newest
+  /// count only. Read it from one task.
+  public var progress: AsyncStream<TransferProgress> {
+    AsyncStream { await self.nextProgress() }
+  }
+}
+
 /// A host's account system that maps its account ids to Pigeon contact
 /// cards. Contacts it vouches for message directly and show as vouched by
 /// `name` until the user compares safety numbers (ADR 0008).

@@ -35,7 +35,7 @@
 //! Every socket runs a heartbeat and an idle deadline, so a half-open
 //! connection is detected and replaced instead of silently swallowing traffic.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -47,6 +47,7 @@ use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
 use crate::tasks::Tasks;
 
+mod connections;
 #[cfg(test)]
 mod delivery_tests;
 mod drain;
@@ -54,9 +55,12 @@ mod drain;
 mod drain_tests;
 mod mailbox;
 mod preferred;
+mod probe;
 mod publish;
 mod push;
 mod socket;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod test_relay;
 mod updates;
@@ -66,13 +70,16 @@ mod wire_corpus_live_tests;
 #[cfg(test)]
 mod wire_corpus_tests;
 
+pub(crate) use connections::Connections;
+pub use connections::{GroupRelayState, RelayState};
 pub use drain::{drain_to_spool, DrainReport};
+pub use probe::{probe, Probe};
 use publish::Publisher;
 pub use push::PushToken;
-pub use socket::host;
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
 };
+pub use socket::{host, LinkError};
 pub use updates::{Listener, Update, Updates};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -100,17 +107,17 @@ pub struct Hub {
     publishing: Arc<Mutex<HashMap<String, u32>>>,
     /// Relays whose last publish connection failed.
     failing: Arc<Mutex<HashSet<String>>>,
-    online: Arc<Mutex<HashSet<String>>>,
+    connections: Connections,
     tls: Arc<ClientConfig>,
     groups: GroupRelays,
     invites: InviteRelays,
-    push_token: Arc<Mutex<Option<PushToken>>>,
 }
 
 impl Hub {
     /// `tls` comes from [`tls::client_config`].
     pub fn new(client: Arc<Mutex<Client>>, updates: Updates, tls: Arc<ClientConfig>) -> Self {
         let tasks = Tasks::default();
+        let connections = Connections::new(updates.clone());
         let outbox_changed = Arc::new(Notify::new());
         let groups = GroupRelays::new(
             client.clone(),
@@ -118,6 +125,7 @@ impl Hub {
             tls.clone(),
             outbox_changed.clone(),
             tasks.clone(),
+            connections.clone(),
         );
         let core_changed = {
             let (outbox, groups) = (outbox_changed.clone(), groups.clone());
@@ -142,10 +150,9 @@ impl Hub {
             publishers: Arc::default(),
             publishing: Arc::default(),
             failing: Arc::default(),
-            online: Arc::default(),
+            connections,
             groups,
             invites,
-            push_token: Arc::default(),
         }
     }
 
@@ -170,7 +177,7 @@ impl Hub {
     /// client. What was queued stays pending in the core for the next hub.
     pub async fn stop(&self) {
         self.tasks.stop().await;
-        self.online.lock().unwrap().clear();
+        self.connections.clear();
     }
 
     /// Wakes the outbox, the group relay connections, and the invite inboxes
@@ -182,9 +189,21 @@ impl Hub {
     }
 
     pub fn online_relays(&self) -> Vec<String> {
-        let mut relays: Vec<_> = self.online.lock().unwrap().iter().cloned().collect();
-        relays.sort();
-        relays
+        self.relay_states()
+            .into_iter()
+            .filter(|(_, state)| *state == RelayState::Online)
+            .map(|(url, _)| url)
+            .collect()
+    }
+
+    /// The state of each relay this hub reads, by URL. Empty once stopped.
+    pub fn relay_states(&self) -> BTreeMap<String, RelayState> {
+        self.connections.relays()
+    }
+
+    /// The state of each group's relay connection, by group id in hex.
+    pub fn group_relay_states(&self) -> HashMap<String, GroupRelayState> {
+        self.connections.groups()
     }
 
     pub fn pending_count(&self) -> usize {

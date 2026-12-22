@@ -18,6 +18,43 @@ use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL
 use super::{Socket, HANDSHAKE_TIMEOUT, IDLE_LIMIT, MAX_BACKOFF, PING_EVERY};
 use crate::tls;
 
+/// Why a relay connection could not be used.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkError {
+    /// The relay speaks these mailbox protocols, and none this client does.
+    Incompatible {
+        min_protocol: u32,
+        max_protocol: u32,
+    },
+    Failed(String),
+}
+
+impl std::fmt::Display for LinkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Incompatible { min_protocol, max_protocol } => write!(
+                f,
+                "relay speaks protocol {min_protocol}–{max_protocol}, this client {MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}; one of them needs updating"
+            ),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for LinkError {}
+
+impl From<String> for LinkError {
+    fn from(why: String) -> Self {
+        Self::Failed(why)
+    }
+}
+
+impl From<LinkError> for String {
+    fn from(error: LinkError) -> Self {
+        error.to_string()
+    }
+}
+
 pub(crate) async fn back_off(delay: &mut Duration) {
     sleep(*delay).await;
     *delay = (*delay * 2).min(MAX_BACKOFF);
@@ -54,7 +91,10 @@ pub(crate) fn received(
 /// Opens a socket that refuses frames larger than any the relay sends, and
 /// negotiates the mailbox protocol. Returns the socket and the protocol the
 /// relay chose.
-pub(crate) async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<(Socket, u32), String> {
+pub(crate) async fn connect(
+    url: &str,
+    tls: &Arc<ClientConfig>,
+) -> Result<(Socket, u32), LinkError> {
     let mut socket = open(url, tls, wire::MAX_FRAME_BYTES).await?;
     send(&mut socket, &ClientFrame::hello()).await?;
     match next_frame(&mut socket).await? {
@@ -65,14 +105,16 @@ pub(crate) async fn connect(url: &str, tls: &Arc<ClientConfig>) -> Result<(Socke
         }
         ServerFrame::Compatible { protocol_version } => Err(format!(
             "relay chose protocol {protocol_version}, which this client ({MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}) did not offer"
-        )),
+        )
+        .into()),
         ServerFrame::Incompatible {
             min_protocol_version,
             max_protocol_version,
-        } => Err(format!(
-            "relay speaks protocol {min_protocol_version}–{max_protocol_version}, this client {MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}; one of them needs updating"
-        )),
-        other => Err(unexpected("compatible", other)),
+        } => Err(LinkError::Incompatible {
+            min_protocol: min_protocol_version,
+            max_protocol: max_protocol_version,
+        }),
+        other => Err(unexpected("compatible", other).into()),
     }
 }
 

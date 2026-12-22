@@ -128,7 +128,9 @@ pub struct InviteJoin {
 pub enum ClientUpdate {
     /// Events may be waiting: drain `next_event` and acknowledge each.
     EventsReady,
-    /// A line about relay connectivity, for people.
+    /// Read `relay_states` and `group_relay_states` again.
+    ConnectionsChanged,
+    /// A line about relay connectivity, for people and logs.
     Status { message: String },
 }
 
@@ -136,6 +138,7 @@ impl From<relay::Update> for ClientUpdate {
     fn from(update: relay::Update) -> Self {
         match update {
             relay::Update::EventsReady => Self::EventsReady,
+            relay::Update::ConnectionsChanged => Self::ConnectionsChanged,
             relay::Update::Status(message) => Self::Status { message },
         }
     }

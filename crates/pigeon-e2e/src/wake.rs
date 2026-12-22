@@ -78,7 +78,7 @@ pub fn drain_as_extension(peer: &Peer, spool: &Spool, tls: Arc<ClientConfig>) ->
         let client = peer.client();
         (
             client.root_seed().expect("the root seed"),
-            WakeSettings::of(&client, None, None),
+            WakeSettings::of(&client, None),
         )
     };
     let runtime = tokio::runtime::Builder::new_current_thread()

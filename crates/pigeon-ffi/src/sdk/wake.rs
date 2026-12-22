@@ -36,8 +36,10 @@ pub struct SpoolDrain {
 #[uniffi::export]
 impl MessagingClient {
     /// Sets the APNs device token (hex) that this user's own relays wake, or
-    /// clears it. A started client reconnects so each relay gets it. Write
-    /// the wake settings again afterwards.
+    /// clears it. The client keeps it across launches, and tells each relay to
+    /// forget the one before, also one it cannot reach until later. A started
+    /// client reconnects so each relay gets it. Write the wake settings again
+    /// afterwards.
     pub fn set_push_token(&self, token: Option<String>) -> Result<(), MessagingError> {
         let token = token
             .map(|hex| PushToken::parse(&hex))
@@ -45,7 +47,7 @@ impl MessagingClient {
             .map_err(|error| MessagingError::Invalid {
                 message: error.to_string(),
             })?;
-        *self.push_token.lock().expect("push token lock") = token;
+        self.change(|client| client.set_push_token(token))?;
         self.restart()
     }
 
@@ -54,14 +56,8 @@ impl MessagingClient {
     /// again after `set_relays` or `set_push_token`. It also keeps `dir` out
     /// of device backups.
     pub fn write_wake_settings(&self, dir: String) -> Result<(), MessagingError> {
-        let push_token = self.push_token.lock().expect("push token lock").clone();
-        let settings = self.read(|client| {
-            Ok(WakeSettings::of(
-                client,
-                push_token,
-                self.relay_ca_file.clone(),
-            ))
-        })?;
+        let settings =
+            self.read(|client| Ok(WakeSettings::of(client, self.relay_ca_file.clone())))?;
         let dir = PathBuf::from(dir);
         WakeDir::new(dir.clone()).save(&settings).map_err(storage)?;
         exclude_from_backup(&dir)

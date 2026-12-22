@@ -57,7 +57,7 @@ async fn serve_inbox(inbox: &Inbox, shared: &Shared) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     send(&mut socket, &ClientFrame::auth(&inbox.key, &signature)).await?;
     match next_frame(&mut socket).await? {
-        ServerFrame::Ok {} => {}
+        ServerFrame::Ok { .. } => {}
         other => return Err(unexpected("ok", other)),
     }
     shared.status(format!(

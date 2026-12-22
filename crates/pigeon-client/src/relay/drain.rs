@@ -101,7 +101,7 @@ impl Relay<'_> {
         let signature = self.key.sign_mailbox_challenge(&nonce);
         send(&mut socket, &ClientFrame::auth(&public, &signature)).await?;
         match next_reply(&mut socket).await? {
-            ServerFrame::Ok {} => {}
+            ServerFrame::Ok { .. } => {}
             other => return Err(unexpected("ok", other)),
         }
         *reached = true;

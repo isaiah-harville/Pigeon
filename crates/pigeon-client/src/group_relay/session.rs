@@ -22,8 +22,22 @@ use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL
 use super::{Reconciled, Shared};
 use crate::client::Disposition;
 use crate::relay::{
-    back_off, heartbeat, host, open, ping, Socket, HANDSHAKE_TIMEOUT, INITIAL_BACKOFF,
+    back_off, heartbeat, host, open, ping, GroupRelayState, Socket, HANDSHAKE_TIMEOUT,
+    INITIAL_BACKOFF,
 };
+
+/// Why a session failed.
+enum Failure {
+    /// The relay has no room for the group.
+    Full(String),
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
 
 /// Why a session ended without failing.
 enum End {
@@ -40,6 +54,13 @@ pub(super) async fn supervise(
     shared: Shared,
 ) {
     let mut backoff = INITIAL_BACKOFF;
+    let show = |connection: &Connection, state| {
+        let target = &connection.target;
+        shared
+            .states
+            .set_group(target.coordination_id, target.group_id, state);
+    };
+    show(&connection, GroupRelayState::Connecting);
     loop {
         while let Ok(reconciled) = reconciles.try_recv() {
             connection.sync(reconciled.target, reconciled.effects);
@@ -58,11 +79,21 @@ pub(super) async fn supervise(
         match ended {
             Ok(End::Closed) => return,
             Ok(End::Handshake) => continue,
-            Err(error) => {
-                shared.status(format!(
-                    "group relay {} offline: {error}",
-                    host(&connection.target.relay_url)
-                ));
+            Err(failure) => {
+                let relay = host(&connection.target.relay_url);
+                let state = match failure {
+                    Failure::Full(why) => {
+                        shared.status(format!(
+                            "group relay {relay} is at capacity; it will be tried again: {why}"
+                        ));
+                        GroupRelayState::Full
+                    }
+                    Failure::Other(reason) => {
+                        shared.status(format!("group relay {relay} offline: {reason}"));
+                        GroupRelayState::Offline { reason }
+                    }
+                };
+                show(&connection, state);
                 if authenticated {
                     backoff = INITIAL_BACKOFF;
                 }
@@ -77,7 +108,7 @@ async fn serve(
     reconciles: &mut UnboundedReceiver<Reconciled>,
     shared: &Shared,
     authenticated: &mut bool,
-) -> Result<End, String> {
+) -> Result<End, Failure> {
     let mut socket = open(
         &connection.target.endpoint,
         &shared.tls,
@@ -87,12 +118,17 @@ async fn serve(
     let protocol = hello(&mut socket).await?;
     connection.negotiated(protocol);
     let registration = connection.take_registration();
+    let target = &connection.target;
+    let (coordination_id, group_id) = (target.coordination_id, target.group_id);
+    let show = |state| shared.states.set_group(coordination_id, group_id, state);
     if let Some(effect) = &registration {
-        register(&mut socket, connection, effect, shared).await?;
+        show(GroupRelayState::Registering);
+        register(&mut socket, effect).await?;
     }
     let access = authenticate(&mut socket, connection, shared).await?;
     connection.connected(access);
     *authenticated = true;
+    show(GroupRelayState::Online);
     if let Some(effect) = registration {
         delivered(shared, &effect)?;
         connection.registered();
@@ -120,7 +156,9 @@ async fn serve(
                 }
             }
             frame = socket.next() => {
-                let frame = frame.ok_or("connection closed")?.map_err(|e| e.to_string())?;
+                let frame = frame
+                    .ok_or_else(|| "connection closed".to_owned())?
+                    .map_err(|e| e.to_string())?;
                 last_seen = Instant::now();
                 if let Some(frame) = wire::parse(&frame)? {
                     handle(connection, frame, shared)?;
@@ -246,12 +284,7 @@ pub(super) fn delivered(shared: &Shared, effect: &Effect) -> Result<(), String> 
     Ok(())
 }
 
-async fn register(
-    socket: &mut Socket,
-    connection: &Connection,
-    effect: &Effect,
-    shared: &Shared,
-) -> Result<(), String> {
+async fn register(socket: &mut Socket, effect: &Effect) -> Result<(), Failure> {
     let EffectAction::Register(registration) = &effect.action else {
         unreachable!("take_registration returns registrations only");
     };
@@ -263,10 +296,10 @@ async fn register(
             send(socket, &ClientFrame::register(registration, Some(solution))).await?;
             match handshake_frame(socket).await? {
                 ServerFrame::Registered => Ok(()),
-                other => Err(refused("registered", &other, connection, shared)),
+                other => Err(refused("registered", &other)),
             }
         }
-        other => Err(refused("registered", &other, connection, shared)),
+        other => Err(refused("registered", &other)),
     }
 }
 
@@ -297,7 +330,7 @@ async fn authenticate(
     socket: &mut Socket,
     connection: &mut Connection,
     shared: &Shared,
-) -> Result<Access, String> {
+) -> Result<Access, Failure> {
     let target = &connection.target;
     send(
         socket,
@@ -306,7 +339,7 @@ async fn authenticate(
     .await?;
     let nonce = match handshake_frame(socket).await? {
         ServerFrame::Challenge { nonce } => nonce,
-        other => return Err(refused("challenge", &other, connection, shared)),
+        other => return Err(refused("challenge", &other)),
     };
     let signature = shared
         .client
@@ -321,7 +354,7 @@ async fn authenticate(
             Ok(Access::Full)
         }
         ServerFrame::Replaced => Ok(Access::CatchUp),
-        other => Err(unexpected("ok", &other)),
+        other => Err(refused("ok", &other)),
     }
 }
 
@@ -347,15 +380,13 @@ pub(super) fn confirm_authorization(
     Ok(())
 }
 
-/// Describes a refused handshake step, and reports a full relay.
-fn refused(wanted: &str, frame: &ServerFrame, connection: &Connection, shared: &Shared) -> String {
-    if matches!(frame, ServerFrame::Error { message } if message == "capacity") {
-        shared.status(format!(
-            "group relay {} is at capacity; it will be tried again",
-            host(&connection.target.relay_url)
-        ));
+/// Describes a refused handshake step.
+fn refused(wanted: &str, frame: &ServerFrame) -> Failure {
+    let why = unexpected(wanted, frame);
+    match frame {
+        ServerFrame::Error { message } if message == "capacity" => Failure::Full(why),
+        _ => Failure::Other(why),
     }
-    unexpected(wanted, frame)
 }
 
 pub(super) fn unexpected(wanted: &str, frame: &ServerFrame) -> String {

@@ -36,8 +36,8 @@ use crate::identity::{HOST_IDENTITY_LABEL, IDENTITY_LABEL, MLS_IDENTITY_LABEL};
 pub use error::VaultError;
 pub(crate) use files::write_durably;
 use files::{in_parallel, remove_if_there, sync_dir, write_atomic, write_synced};
-use key::{Header, Secret};
-pub use key::{KdfCost, KEY_LEN};
+use key::Header;
+pub use key::{KdfCost, Secret, KEY_LEN};
 
 const HEADER_FILE: &str = "vault.json";
 const LOCK_FILE: &str = "vault.lock";
@@ -149,7 +149,7 @@ impl Vault {
     /// until [`Vault::finish_import`].
     pub(crate) fn stage_import(
         dir: &Path,
-        key: &[u8; KEY_LEN],
+        secret: Secret,
         import_id: &[u8],
     ) -> Result<Self, VaultError> {
         create_private_dir(dir)?;
@@ -164,7 +164,7 @@ impl Vault {
                 remove_if_there(&sealed_path(dir, &label))?;
             }
         }
-        let vault = Self::initialize(dir, lock, Secret::HostKey(key), KdfCost::default())?;
+        let vault = Self::initialize(dir, lock, secret, KdfCost::default())?;
         vault.store(IMPORT_LABEL, import_id)?;
         Ok(vault)
     }

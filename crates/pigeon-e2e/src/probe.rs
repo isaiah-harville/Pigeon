@@ -79,7 +79,7 @@ async fn take(peer: &Peer, relay_url: &str, tls: Arc<ClientConfig>) -> Vec<u8> {
     };
     socket.send(auth).await.unwrap();
     expect_frame(&mut socket, |frame| match frame {
-        ServerFrame::Ok {} => Some(()),
+        ServerFrame::Ok { .. } => Some(()),
         _ => None,
     })
     .await;

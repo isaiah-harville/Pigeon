@@ -46,6 +46,12 @@ fn client_frames() -> Vec<(&'static str, ClientFrame<'static>)> {
             },
         ),
         (
+            "client-unregister_push",
+            ClientFrame::UnregisterPush {
+                token: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            },
+        ),
+        (
             "client-publish",
             ClientFrame::Publish {
                 recipient: hex::encode([0xcd; 32]),
@@ -101,7 +107,12 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
                 request_id: Some(REQUEST_ID.into()),
             },
         ),
-        ("server-ok", ServerFrame::Ok {}),
+        (
+            "server-ok",
+            ServerFrame::Ok {
+                detail: Some("subscribed".into()),
+            },
+        ),
         (
             "server-error",
             ServerFrame::Error {
@@ -113,15 +124,12 @@ fn server_frames() -> Vec<(&'static str, ServerFrame)> {
 }
 
 #[test]
-fn the_client_covers_every_mailbox_frame_but_unregister_push_and_the_v5_hello() {
+fn the_client_covers_every_mailbox_frame_but_the_v5_hello() {
     let covered = client_frames()
         .into_iter()
         .map(|(name, _)| name)
         .chain(server_frames().into_iter().map(|(name, _)| name));
-    assert_eq!(
-        uncovered(MAILBOX, covered),
-        ["client-hello", "client-unregister_push"]
-    );
+    assert_eq!(uncovered(MAILBOX, covered), ["client-hello"]);
 }
 
 #[test]
