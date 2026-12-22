@@ -12,6 +12,9 @@
 
 ### Added
 
+- An app that embeds `PigeonClientSDK` can hold its own keys ([ADR 0022](docs/adr/0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md)). `KeychainVaultKey` puts the vault behind Face ID or the passcode, and `KeychainIdentity` keeps the identity keys in the Keychain and signs with them, so the SDK never gets one. `HostKeyedVault` opens a client with both. Passphrase vaults work as before. See [Hold the keys yourself](crates/pigeon-client/docs/swift.md#hold-the-keys-yourself). `pigeon-client` 0.11.0, `PigeonClientSDK` 0.11.0, `pigeonwire` 0.11.0.
+- `MessagingClient.importApp` moves an app that ran the messaging core itself onto the SDK, with its identity, chats, groups, contacts, and relays. It completes or changes nothing, and the app's old state can never run again. `pigeon-core` 0.7.1 adds `PigeonClient::verify_identity`.
+- `eraseMessagingStorage` deletes a client's vault for a user who starts over.
 - Alerts keep working after the relay restarts ([ADR 0019](docs/adr/0019-the-relay-keeps-push-registrations-on-disk.md)). The relay saves each push registration and deletes it when the app unregisters, when Apple reports the token dead, or 90 days after it was last registered. Before, a restart silenced every phone until its owner opened Pigeon. Abandoned registrations can no longer block new phones. Relay 0.10.0.
 - An app that embeds Pigeon and has its own accounts can learn which devices a person uses ([ADR 0018](docs/adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)). The app's server signs a list of each account's devices with ML-DSA-65, and the client checks it: `Client::pin_directory`, `set_account`, `apply_device_list`, and `person`. A device counts only if the list names it and it names the account itself. Older and conflicting lists are refused. A list sends nothing and changes no contact, trust level, or block. Messages still go to one device at a time; sending to every device comes later. Golden lists for the server are in `proto/directory/`. Rust only for now. `pigeon-core` 0.7.0, `pigeon-client` 0.10.0.
 - A client that knows its account names it, and the lists it holds, inside each 1:1 message. Released clients ignore this, and a client that was not told its account sends what it sent before. A device refuses a 1:1 message that names another account as its recipient. `pigeon-core` 0.7.0, `PigeonClientSDK` 0.10.0, `pigeonwire` 0.10.0, app 2.5.1. The app and the two packages do not set an account yet, so nothing changes for them.
@@ -37,6 +40,7 @@
 - `pigeon-core` 0.7.0 adds `Error::Directory`. Code that matches every `Error` needs a new arm.
 - `pigeon-core` 0.5.2 removes `EpochBuffer`, `DeliveryLedger`, `KeyPackagePool`, `select_canonical_candidate`, and `ClientCommand::apply_group_join_request`, which nothing used.
 - `pigeon-core` 0.5.0 replaces `Error::FutureEpochBufferFull` with `Error::ClientFull` and adds `Error::GroupBusy`, for a group whose last change is still waiting to be ordered. `Error::may_clear` says whether to keep an input and try it again. `Error::Mls` and `Error::GroupPolicy` now mean the input was refused for good; a signing key that is unavailable, as on a locked device, is `Error::Identity`.
+- **Breaking for apps that embed Pigeon**: `MessagingError` gains `KeysUnavailable`. In Rust, `Client::sign_relay_challenge` returns a `Result`, `drain_to_spool` takes `WakeSettings`, and `CliIdentity` is now `SealedIdentity`. `pigeon-client` 0.11.0.
 - **Breaking for apps that embed Pigeon** (`pigeon-client` 0.8.0, `PigeonClientSDK` 0.8.0, `pigeonwire` 0.8.0; none is published yet):
   - `nextUpdate` moves from `MessagingClient` to the `UpdateListener` that `listen()` returns, so two listeners no longer take updates from each other. `updates` works as before in Swift and Python, and now starts with `EventsReady`. In Rust, `Hub::new` takes `Updates` instead of a channel sender.
   - `contacts`, `requests`, `blocked`, and `relays` throw, because a closed client has none to give. `MessagingError` gains `Closed`.
@@ -48,6 +52,8 @@
 
 ### Fixed
 
+- A user of `pigeon-client` with more than four relays has a working contact card again. The card names the first four, as in the app. Before, setting a fifth relay failed after it was saved, and the vault could not be opened again. `pigeon-client` 0.11.0.
+- An app that embeds `PigeonClientSDK` also drains relays the user dropped while iOS suspends it. Contacts who had not seen the new card yet still send there. `PigeonClientSDK` 0.11.0.
 - An admin who joined a group, rather than creating it, can add members. Their Welcome left out the ratchet tree, so the person showed up in the roster but could never open the group. Groups you already joined are corrected too. `pigeon-core` 0.5.2.
 - Someone who was removed from a group, or left it, can be added again or rejoin by link. A Welcome from before the removal still reopens nothing. Someone who became an admin after the removal can't add them back. `pigeon-core` 0.5.2.
 - An invitation nobody answers no longer blocks every later invitation to that group. Invite the same person again to resend it. To cancel it, remove them from the group or remove the contact. `pigeon-core` 0.5.2.

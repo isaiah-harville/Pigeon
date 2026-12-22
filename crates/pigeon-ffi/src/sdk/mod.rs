@@ -18,6 +18,8 @@ mod contacts;
 mod error;
 mod event;
 mod groups;
+mod host_keys;
+mod import;
 mod link_preview;
 mod messages;
 mod types;
@@ -42,6 +44,10 @@ pub use changes::GroupReadMessage;
 use contacts::find_contact;
 pub use error::MessagingError;
 pub use event::{Event, EventBody, GroupChange};
+pub use host_keys::{erase_messaging_storage, HostKeysConfig};
+pub use import::{
+    AppState, ImportedBlock, ImportedContact, ImportedDroppedRelay, ImportedFormerRelay,
+};
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
 pub use types::{

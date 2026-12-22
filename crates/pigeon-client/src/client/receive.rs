@@ -37,7 +37,10 @@ impl Client {
         );
         match applied {
             Ok(()) => Received::Applied,
-            Err(error) => Received::Refused(error),
+            Err(error) => {
+                self.refused_for_keys |= error.needs_keys();
+                Received::Refused(error)
+            }
         }
     }
 

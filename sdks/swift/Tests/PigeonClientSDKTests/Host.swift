@@ -19,15 +19,21 @@ final class Host: @unchecked Sendable {
   private var statuses: [String] = []
   private var listener: Task<Void, Never>?
 
-  init(name: String, home: URL, relays: [String], relayCA: String? = nil) throws {
+  init(name: String, client: MessagingClient) {
     self.name = name
-    client = try MessagingClient.create(
-      config: MessagingConfig(
-        storageDir: home.appendingPathComponent(name).path,
-        passphrase: "pigeon SDK test passphrase",
-        relayCaFile: relayCA),
+    self.client = client
+  }
+
+  convenience init(name: String, home: URL, relays: [String], relayCA: String? = nil) throws {
+    self.init(
       name: name,
-      relays: relays)
+      client: try MessagingClient.create(
+        config: MessagingConfig(
+          storageDir: home.appendingPathComponent(name).path,
+          passphrase: "pigeon SDK test passphrase",
+          relayCaFile: relayCA),
+        name: name,
+        relays: relays))
   }
 
   deinit {

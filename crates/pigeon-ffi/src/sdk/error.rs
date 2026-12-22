@@ -2,13 +2,15 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use pigeon_client::attachment::AttachmentError;
+use pigeon_client::client::import::ImportError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
 use pigeon_client::vault::VaultError;
 
 /// Everything the SDK can fail with. Each carries a message a host can show.
 #[derive(Debug, uniffi::Error)]
 pub enum MessagingError {
-    /// The passphrase does not open this vault, or a sealed file was altered.
+    /// The passphrase or vault key does not open this vault, or a sealed file
+    /// was altered.
     WrongPassphrase,
     /// `create` found an identity already in the storage directory.
     AlreadyExists,
@@ -18,6 +20,9 @@ pub enum MessagingError {
     Busy,
     /// `close` ended this client. Open the storage directory again.
     Closed,
+    /// The host's key store could not be read, as on a locked device. Nothing
+    /// was used up: call again once the device is unlocked.
+    KeysUnavailable,
     /// Reading or writing the vault, or a file, failed. A change may still
     /// have happened: read the state back, or call again with the same `id`.
     Storage { message: String },
@@ -38,7 +43,9 @@ pub enum MessagingError {
 impl std::fmt::Display for MessagingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::WrongPassphrase => f.write_str("wrong passphrase or tampered vault"),
+            Self::WrongPassphrase => {
+                f.write_str("wrong passphrase or vault key, or tampered vault")
+            }
             Self::AlreadyExists => f.write_str(
                 "a Pigeon identity already exists in this storage directory; open it instead",
             ),
@@ -49,6 +56,9 @@ impl std::fmt::Display for MessagingError {
                 f.write_str("another Pigeon client is using this storage directory; close it first")
             }
             Self::Closed => f.write_str("this Pigeon client was closed; open it again"),
+            Self::KeysUnavailable => f.write_str(
+                "the host's key store cannot be read now; unlock the device and try again",
+            ),
             Self::Storage { message }
             | Self::Unknown { message }
             | Self::Invalid { message }
@@ -68,6 +78,14 @@ impl From<VaultError> for MessagingError {
             VaultError::AlreadyExists => Self::AlreadyExists,
             VaultError::NotInitialized => Self::NotInitialized,
             VaultError::Busy => Self::Busy,
+            VaultError::KeysUnavailable => Self::KeysUnavailable,
+            VaultError::WrongKeySource
+            | VaultError::ImportUnfinished
+            | VaultError::NeedsHostIdentity
+            | VaultError::HoldsIdentity
+            | VaultError::IdentityMismatch => Self::Refused {
+                message: error.to_string(),
+            },
             other => Self::Storage {
                 message: other.to_string(),
             },
@@ -77,6 +95,9 @@ impl From<VaultError> for MessagingError {
 
 impl From<ClientError> for MessagingError {
     fn from(error: ClientError) -> Self {
+        if error.needs_keys() {
+            return Self::KeysUnavailable;
+        }
         let message = error.to_string();
         match error {
             ClientError::Vault(error) => error.into(),
@@ -99,6 +120,19 @@ impl From<ClientError> for MessagingError {
             | ClientError::Group(_)
             | ClientError::Invite(_) => Self::Refused { message },
             ClientError::Core(_) => Self::Core { message },
+        }
+    }
+}
+
+impl From<ImportError> for MessagingError {
+    fn from(error: ImportError) -> Self {
+        let message = error.to_string();
+        match error {
+            ImportError::Client(error) => error.into(),
+            ImportError::Store(_) => Self::Storage { message },
+            ImportError::NothingToImport | ImportError::AlreadyImported => {
+                Self::Refused { message }
+            }
         }
     }
 }

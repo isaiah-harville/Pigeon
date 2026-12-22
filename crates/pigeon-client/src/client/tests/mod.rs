@@ -10,11 +10,14 @@ use crate::event::EventBody;
 use crate::vault::{STORES, TEST_COST};
 
 mod acks;
+mod app_state;
 mod attachments;
 mod changes;
 mod contact_steps;
 pub(crate) mod coordinator;
 mod groups;
+mod host_keys;
+mod import;
 mod invites;
 mod link_previews;
 mod moves;

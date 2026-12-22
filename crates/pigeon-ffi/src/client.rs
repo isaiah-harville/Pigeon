@@ -94,8 +94,8 @@ pub trait CheckpointStore: Send + Sync + Debug {
 }
 
 #[derive(Clone, Debug)]
-struct ForeignIdentity {
-    platform: Arc<dyn PlatformIdentity>,
+pub(crate) struct ForeignIdentity {
+    pub(crate) platform: Arc<dyn PlatformIdentity>,
 }
 
 impl SecureIdentity for ForeignIdentity {
@@ -120,8 +120,8 @@ impl SecureIdentity for ForeignIdentity {
 }
 
 #[derive(Clone, Debug)]
-struct ForeignStore {
-    platform: Arc<dyn CheckpointStore>,
+pub(crate) struct ForeignStore {
+    pub(crate) platform: Arc<dyn CheckpointStore>,
 }
 
 impl StateStore for ForeignStore {

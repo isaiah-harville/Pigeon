@@ -20,6 +20,8 @@ mod group_members;
 mod group_reaction;
 mod group_relay;
 mod group_sends;
+pub mod import;
+mod interrupted;
 mod invite;
 mod known_relays;
 mod model;
@@ -52,13 +54,15 @@ pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
 use crate::directory::{Contact, ContactChange, Directory, Relationship, TrustLevel};
-use crate::identity::{CliIdentity, SealedCheckpointStore};
-use crate::vault::{Vault, VaultError};
+use crate::identity::{
+    ClientIdentity, HostIdentity, HostKeys, SealedCheckpointStore, SealedIdentity,
+};
+use crate::vault::{Contents, Vault, VaultError};
 
 pub struct Client {
     vault: Arc<Vault>,
-    identity: CliIdentity,
-    core: PigeonClient<SealedCheckpointStore, CliIdentity>,
+    identity: ClientIdentity,
+    core: PigeonClient<SealedCheckpointStore, ClientIdentity>,
     directory: Directory,
     /// Outbound items a relay has stored, oldest first, each waiting for
     /// the host to acknowledge its `Sent` event before the core forgets it.
@@ -66,6 +70,8 @@ pub struct Client {
     /// Event ids acknowledged in this session. A peer can make the core raise
     /// one again, and `next_event` settles it without handing it over twice.
     acked: HashSet<String>,
+    /// Whether an envelope was left on its relay because a key was unreadable.
+    refused_for_keys: bool,
 }
 
 impl Client {
@@ -74,39 +80,84 @@ impl Client {
     /// identity is written last, so a crash before that leaves a vault that
     /// [`Vault::create`] replaces.
     pub fn create(vault: Arc<Vault>, name: &str, relays: Vec<String>) -> Result<Self, ClientError> {
+        Self::create_new(vault, name, relays, |vault| {
+            SealedIdentity::create(vault).map(ClientIdentity::Sealed)
+        })
+    }
+
+    /// Creates a client whose identity keys stay in the host's key store. The
+    /// host has made its root key already, and `keys` makes the others on
+    /// first use. The vault opens only with the same keys from then on.
+    pub fn create_with_host_keys(
+        vault: Arc<Vault>,
+        keys: HostKeys,
+        name: &str,
+        relays: Vec<String>,
+    ) -> Result<Self, ClientError> {
+        Self::create_new(vault, name, relays, |vault| {
+            let identity = HostIdentity::read(keys)?;
+            identity.bind(vault)?;
+            Ok(ClientIdentity::Host(Arc::new(identity)))
+        })
+    }
+
+    fn create_new(
+        vault: Arc<Vault>,
+        name: &str,
+        relays: Vec<String>,
+        make_identity: impl FnOnce(&Arc<Vault>) -> Result<ClientIdentity, VaultError>,
+    ) -> Result<Self, ClientError> {
         validate_relays(&relays)?;
         let directory = Directory {
             name: card::sanitize_name(name),
             relays,
             ..Directory::default()
         };
-        if CliIdentity::exists(&vault)? {
-            return Err(VaultError::AlreadyExists.into());
+        match vault.contents()? {
+            Contents::Unused => {}
+            Contents::Importing => return Err(VaultError::ImportUnfinished.into()),
+            Contents::InUse => return Err(VaultError::AlreadyExists.into()),
         }
         directory.save(&vault)?;
-        let identity = CliIdentity::create(&vault)?;
+        let identity = make_identity(&vault)?;
         Self::assemble(vault, identity, directory)
     }
 
     /// Opens an existing identity. Events the host had not acknowledged
     /// before the last run ended are returned by `next_event` again.
     pub fn open(vault: Arc<Vault>) -> Result<Self, ClientError> {
-        if vault.is_unfinished()? {
+        if vault.contents()? == Contents::Unused {
             return Err(VaultError::NotInitialized.into());
         }
-        let identity = CliIdentity::load(&vault)?;
+        let identity = ClientIdentity::Sealed(SealedIdentity::load(&vault)?);
+        Self::resume(vault, identity)
+    }
+
+    /// Opens a client made by [`Client::create_with_host_keys`] or an import.
+    /// Fails if `keys` holds another identity. The root key must be readable;
+    /// a key that is not readable yet delays only what needs it (see
+    /// [`Client::keys_available`]).
+    pub fn open_with_host_keys(vault: Arc<Vault>, keys: HostKeys) -> Result<Self, ClientError> {
+        if vault.contents()? == Contents::Unused {
+            return Err(VaultError::NotInitialized.into());
+        }
+        let identity = ClientIdentity::Host(Arc::new(HostIdentity::load(&vault, keys)?));
+        Self::resume(vault, identity)
+    }
+
+    fn resume(vault: Arc<Vault>, identity: ClientIdentity) -> Result<Self, ClientError> {
         let directory = Directory::load(&vault)?;
         let mut client = Self::assemble(vault, identity, directory)?;
         client.reconcile_contacts()?;
         client.note_relays()?;
         client.note_group_sends()?;
-        client.announce_move()?;
+        client.keys_available()?;
         Ok(client)
     }
 
     fn assemble(
         vault: Arc<Vault>,
-        identity: CliIdentity,
+        identity: ClientIdentity,
         directory: Directory,
     ) -> Result<Self, ClientError> {
         let core = PigeonClient::new(SealedCheckpointStore::new(vault.clone()), identity.clone())?;
@@ -117,6 +168,7 @@ impl Client {
             directory,
             stored: Vec::new(),
             acked: HashSet::new(),
+            refused_for_keys: false,
         })
     }
 
@@ -135,16 +187,21 @@ impl Client {
     }
 
     /// Answers a relay mailbox challenge with the root identity key.
-    pub fn sign_relay_challenge(&self, nonce: &[u8; 32]) -> Signature {
-        self.identity.sign_mailbox_challenge(nonce)
+    pub fn sign_relay_challenge(&self, nonce: &[u8; 32]) -> Result<Signature, ClientError> {
+        self.identity
+            .sign_mailbox_challenge(nonce)
+            .map_err(|error| ClientError::Core(error.into()))
     }
 
     /// The 32-byte ML-DSA-65 root seed, for a platform key store that lets a
     /// process without the vault drain the mailbox
     /// ([`relay::drain_to_spool`](crate::relay::drain_to_spool)). Whoever
-    /// holds it can empty the mailbox and sign as this identity.
+    /// holds it can empty the mailbox and sign as this identity. Refused when
+    /// the host's own key store holds the root key.
     pub fn root_seed(&self) -> Result<Zeroizing<[u8; 32]>, ClientError> {
-        Ok(self.identity.root_seed()?)
+        self.identity.root_seed()?.ok_or(ClientError::NotAllowed(
+            "the root key is in the host's own key store; read it there",
+        ))
     }
 
     pub fn name(&self) -> &str {
@@ -162,7 +219,14 @@ impl Client {
     pub fn card(&self) -> Result<Vec<u8>, ClientError> {
         Ok(self
             .core
-            .contact_card(self.directory.name.as_str(), self.directory.relays.clone())?)
+            .contact_card(self.directory.name.as_str(), self.advertised_relays())?)
+    }
+
+    /// The relays contacts are told about: the first ones a card has room for.
+    /// The rest are still read.
+    fn advertised_relays(&self) -> Vec<String> {
+        let relays = self.directory.relays.iter();
+        relays.take(card::MAX_ADVERTISED_RELAYS).cloned().collect()
     }
 
     pub fn safety_number(&self, contact: &Contact) -> Result<String, ClientError> {
@@ -273,7 +337,7 @@ impl Client {
                     Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
                     Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
                 } as i32,
-                own_relay_urls: self.directory.relays.clone(),
+                own_relay_urls: self.advertised_relays(),
             }),
         )
     }

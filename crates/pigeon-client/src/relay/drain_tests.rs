@@ -23,6 +23,7 @@ use crate::client::Client;
 use crate::spool::Spool;
 use crate::tls::{self, TlsRoots};
 use crate::vault::{Vault, TEST_COST};
+use crate::wake::WakeSettings;
 
 const SEED: [u8; 32] = [5; 32];
 const TOKEN: &str = "a1b2c3d4";
@@ -127,8 +128,17 @@ fn holds(dir: &Path, envelope: &[u8]) -> bool {
 async fn drain(relay: &ScriptedRelay, token: Option<&PushToken>, spool: &Spool) -> DrainReport {
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    let relays = vec![relay.url.clone()];
-    drain_to_spool(&SEED, &relays, token, spool, tls, deadline).await
+    let settings = settings(&[&relay.url], token);
+    drain_to_spool(&SEED, &settings, spool, tls, deadline).await
+}
+
+fn settings(relays: &[&String], token: Option<&PushToken>) -> WakeSettings {
+    WakeSettings {
+        relays: relays.iter().map(|url| url.to_string()).collect(),
+        draining: vec![],
+        push_token: token.cloned(),
+        relay_ca_file: None,
+    }
 }
 
 #[tokio::test]
@@ -235,13 +245,39 @@ async fn a_relay_that_never_authenticates_is_reported_and_the_others_still_drain
     let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
     let started = Instant::now();
     let deadline = started + Duration::from_secs(3);
-    let relays = [silent.url.clone(), answering.url.clone()];
+    let settings = settings(&[&silent.url, &answering.url], None);
 
-    let report = drain_to_spool(&SEED, &relays, None, &spool, tls, deadline).await;
+    let report = drain_to_spool(&SEED, &settings, &spool, tls, deadline).await;
 
     assert_eq!(report.spooled, 1);
     assert_eq!(report.unreachable, vec![silent.url.clone()]);
     assert!(started.elapsed() < Duration::from_secs(4));
+}
+
+#[tokio::test]
+async fn the_drainer_also_reads_a_dropped_relay_and_gives_it_no_push_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let late = vec![Script::Envelope("1", b"sent to the old relay".to_vec())];
+    let dropped = ScriptedRelay::start(late, Some(dir.path().into()), true).await;
+    let advertised = ScriptedRelay::start(vec![], None, true).await;
+    let vault_dir = tempfile::tempdir().unwrap();
+    let vault = Vault::create(vault_dir.path(), "pw", TEST_COST).unwrap();
+    let mut client = Client::create(Arc::new(vault), "Bob", vec![dropped.url.clone()]).unwrap();
+    client.set_relays(vec![advertised.url.clone()]).unwrap();
+    let token = PushToken::parse(TOKEN).unwrap();
+    let settings = WakeSettings::of(&client, Some(token), None);
+    let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let spool = Spool::new(dir.path().into());
+
+    let report = drain_to_spool(&SEED, &settings, &spool, tls, deadline).await;
+
+    assert_eq!(report.spooled, 1);
+    assert_eq!(dropped.types(), ["hello", "subscribe", "auth", "ack"]);
+    assert_eq!(
+        advertised.types(),
+        ["hello", "subscribe", "auth", "register_push"]
+    );
 }
 
 #[tokio::test]

@@ -18,6 +18,8 @@ use pigeon_core::{ContactCard, Error as CoreError, MemberId};
 const SHARE_PREFIX: &str = "https://pigeonwire.app/contact";
 const MAX_RELAY_URL_LEN: usize = 2048;
 const MAX_NAME_BYTES: usize = 64;
+/// How many relays the core lets one card name.
+pub const MAX_ADVERTISED_RELAYS: usize = 4;
 
 /// A card the core parsed, with its name sanitized and only the relay URLs
 /// this client can connect to.

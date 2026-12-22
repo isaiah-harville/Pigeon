@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (C) 2026 Pigeon contributors.
+
+use super::{Client, ClientError};
+
+impl Client {
+    /// Finishes what stopped part way because the host's key store could not
+    /// be read: a change to a contact, or telling contacts about new relays.
+    /// A host with its own key store calls it when the keys are readable
+    /// again, such as after an unlock. While they are not, it leaves both for
+    /// the next call and succeeds. Returns whether a relay was refused an
+    /// envelope meanwhile, so connecting again gets it at once instead of at
+    /// the relay's next retry.
+    pub fn keys_available(&mut self) -> Result<bool, ClientError> {
+        for finish in [Self::finish_contact_step, Self::announce_move] {
+            match finish(self) {
+                Err(error) if error.needs_keys() => return Ok(false),
+                finished => finished?,
+            }
+        }
+        Ok(std::mem::take(&mut self.refused_for_keys))
+    }
+}

@@ -87,10 +87,10 @@ impl Hub {
         };
         let auth = {
             let client = self.client.lock().unwrap();
-            ClientFrame::auth(
-                &client.public_identity(),
-                &client.sign_relay_challenge(&nonce),
-            )
+            let signature = client
+                .sign_relay_challenge(&nonce)
+                .map_err(|error| error.to_string())?;
+            ClientFrame::auth(&client.public_identity(), &signature)
         };
         send(&mut socket, &auth).await?;
         match next_reply(&mut socket).await? {

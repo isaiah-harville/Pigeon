@@ -118,8 +118,7 @@ pub fn drain_mailbox_to_spool(
         })?;
     let report = runtime.block_on(async {
         let deadline = tokio::time::Instant::now() + Duration::from_millis(budget_ms.into());
-        let token = settings.push_token.as_ref();
-        drain_to_spool(&seed, &settings.relays, token, &wake.spool(), tls, deadline).await
+        drain_to_spool(&seed, &settings, &wake.spool(), tls, deadline).await
     });
     Ok(Some(WakeDrain {
         spooled: report.spooled,

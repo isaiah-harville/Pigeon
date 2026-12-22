@@ -33,13 +33,14 @@ impl Client {
     }
 
     /// Finishes the change a crash or a failed write interrupted, if any. A
-    /// change the core refuses is dropped; one that storage stopped stays.
+    /// change the core refuses is dropped. One that storage or a locked key
+    /// store stopped stays, since part of it may be done.
     pub(super) fn finish_contact_step(&mut self) -> Result<(), ClientError> {
         let Some(step) = self.directory.contact_step.clone() else {
             return Ok(());
         };
         let applied = self.apply_contact_step(&step);
-        if matches!(&applied, Err(error) if storage_failed(error)) {
+        if matches!(&applied, Err(error) if stopped_here(error)) {
             return applied;
         }
         self.directory.contact_step = None;
@@ -52,7 +53,7 @@ impl Client {
     /// becomes the core's, which decides what may be sent.
     pub(super) fn reconcile_contacts(&mut self) -> Result<(), ClientError> {
         match self.finish_contact_step() {
-            Err(error) if storage_failed(&error) => return Err(error),
+            Err(error) if stopped_here(&error) && !error.needs_keys() => return Err(error),
             _ => {}
         }
         let mut changed = false;
@@ -197,10 +198,12 @@ fn member_of(member_id: &str) -> Result<MemberId, ClientError> {
     )?)
 }
 
-/// Whether storage stopped the change, so trying it again can finish it.
-fn storage_failed(error: &ClientError) -> bool {
-    matches!(
-        error,
-        ClientError::Vault(_) | ClientError::Core(CoreError::Persistence(_))
-    )
+/// Whether storage or an unreadable key stopped the change, so trying it again
+/// can finish it.
+fn stopped_here(error: &ClientError) -> bool {
+    error.needs_keys()
+        || matches!(
+            error,
+            ClientError::Vault(_) | ClientError::Core(CoreError::Persistence(_))
+        )
 }
