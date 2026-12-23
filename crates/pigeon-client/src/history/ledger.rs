@@ -12,8 +12,9 @@ use rusqlite::{Connection, params};
 use zeroize::Zeroizing;
 
 use super::fact::{ContactFact, Conversation, FactId, HistoryFact, MessageRef};
+use super::join::recorded_at;
 use super::key::{EntryKeys, HistoryKey, random_id};
-use super::merge::{Merge, recorded_at};
+use super::merge::Merge;
 use super::people::{People, is_ephemeral};
 use super::rows::{Rows, message_of, open_database};
 use super::state::State;

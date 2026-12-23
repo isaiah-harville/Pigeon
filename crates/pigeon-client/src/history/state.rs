@@ -35,6 +35,8 @@ pub(super) struct State {
     /// [`HistoryStore::owner`](super::HistoryStore::owner) of the store that
     /// was last used.
     pub(super) owner: Option<Vec<u8>>,
+    /// Whether to read the store from the start once it was read to the end.
+    pub(super) read_again: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -61,6 +63,8 @@ struct WireState {
     owner: Option<Vec<u8>>,
     #[prost(bytes = "vec", repeated, tag = "11")]
     lost_keys: Vec<Vec<u8>>,
+    #[prost(bool, tag = "12")]
+    read_again: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -101,6 +105,7 @@ impl State {
             ephemeral: self.ephemeral.iter().map(|chat| chat.to_bytes()).collect(),
             store_used: self.store_used,
             owner: self.owner.clone(),
+            read_again: self.read_again,
         }
         .encode_to_vec()
     }
@@ -132,6 +137,7 @@ impl State {
                 .collect::<Option<_>>()?,
             store_used: wire.store_used,
             owner: wire.owner,
+            read_again: wire.read_again,
         })
     }
 }

@@ -169,6 +169,56 @@ fn only_so_many_changes_of_one_device_wait_for_one_message() {
 }
 
 #[test]
+fn changes_that_wait_for_messages_nobody_has_are_bounded() {
+    let mut tablet = new_device(START);
+    let change = |n: u32, by: Author| {
+        let (conversation, message_id) = (alice(), n.to_string());
+        let edit = Observed::Edit {
+            conversation,
+            by,
+            edit_id: "e".into(),
+            message_id: message_id.clone(),
+            text: "spam".into(),
+        };
+        let deletion = Observed::Deletion {
+            conversation,
+            by,
+            message_id,
+        };
+        [edit, deletion]
+    };
+    let [hers, mine] = [member(ALICE), tablet.me()].map(|device| tablet.author(device));
+    let observe = |tablet: &mut Device, by, numbers: std::ops::Range<u32>| {
+        let all = numbers.flat_map(|n| change(n, by)).collect();
+        tablet.history.record(all, None, START).unwrap();
+        waiting(tablet)
+    };
+    assert_eq!(observe(&mut tablet, hers, 0..10_050), 1_000 + 10_000);
+    let more = observe(&mut tablet, mine, 0..1) - 11_000;
+    assert_eq!(more, 2, "the user's own always find room");
+}
+
+#[test]
+fn a_waiting_edit_goes_with_the_message_that_another_device_of_hers_sent() {
+    let id = MessageRef::direct(member(HER_TABLET), "1");
+    for is_only_for_me in [true, false] {
+        let mut tablet = new_device(START);
+        edit(&mut tablet, alice());
+        tablet.gets_content(chat_with(BOB), member(BOB), "1", text_content("Bob's"));
+        let bobs = MessageRef::direct(member(BOB), "1");
+        tablet.history.delete_for_me(&bobs).unwrap();
+        assert_eq!(waiting(&tablet), 1, "Bob's is another message");
+        tablet.gets_content(alice(), member(HER_TABLET), "1", text_content("old"));
+        if is_only_for_me {
+            tablet.history.delete_for_me(&id).unwrap();
+        } else {
+            delete(&mut tablet, alice(), HER_TABLET, "1");
+        }
+        assert_eq!(waiting(&tablet), 0);
+    }
+}
+
+#[test]
 fn a_change_refused_for_one_message_still_waits_for_the_other() {
     let mut tablet = new_device(START);
     lie(

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use pigeon_core::{MemberId, PersonId};
 
 use super::fact::{ContactFact, Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
+use super::late::is_too_late;
 use super::people::People;
 use super::rows::{DAY_MS, Held, Rows, better_sourced, message_of};
 use super::takeover::known_people;
@@ -398,6 +399,9 @@ fn show(
     let mut reactions = Vec::new();
     for change in rows.changes_to(message.reference.fact_id())? {
         let id = change.fact.id();
+        if is_too_late(&change.fact, &message) {
+            continue;
+        }
         match change.fact {
             HistoryFact::Edit(edit) => edits.push((edit.recorded_at_ms, id, edit.text)),
             HistoryFact::Reaction(reaction) => reactions.push((

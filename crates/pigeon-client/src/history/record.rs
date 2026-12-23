@@ -161,7 +161,7 @@ pub(super) fn verdict(
 /// people with accounts, and in a group of persons, that is one any device of
 /// theirs sent; elsewhere the others cannot tell that two devices are one
 /// person's.
-fn original<'a>(
+pub(super) fn original<'a>(
     messages: &'a [MessageFact],
     conversation: &Conversation,
     by: &Author,

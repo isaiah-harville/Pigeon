@@ -13,16 +13,21 @@ use pigeon_core::{MemberId, MessageChange};
 use prost::Message;
 use rusqlite::params;
 
-use super::fact::{Conversation, FactId, HistoryFact, MessageFact};
-use super::merge::{Merge, recorded_at};
+use super::fact::{Conversation, FactId, HistoryFact, MessageFact, MessageRef};
+use super::join::recorded_at;
+use super::merge::Merge;
 use super::people::is_same_chat;
-use super::record::{Author, verdict};
+use super::record::{Author, original, verdict};
 use super::rows::{Held, Rows};
 use super::{HistoryError, HistoryOrigin};
 
 /// The most edits and reactions of one device that wait for one message. A
-/// deletion always finds room.
+/// deletion finds room past that.
 const MAX_WAITING: usize = 100;
+/// The most edits and reactions of one device that wait for any message.
+const MAX_WAITING_OF_DEVICE: i64 = 1_000;
+/// The most deletions. One takes far less room and matters more.
+const MAX_DELETIONS_OF_DEVICE: i64 = 10_000;
 
 pub(super) struct Pending {
     pub(super) change: HistoryFact,
@@ -93,14 +98,33 @@ impl Pending {
         })
     }
 
-    /// Whether the change may be made to `message`, by its date.
-    fn may_change(&self, rows: &Rows<'_>, message: &MessageFact) -> Result<bool, HistoryError> {
-        if !is_same_chat(rows, &message.conversation, &self.conversation)? {
-            return Ok(false);
-        }
-        let message = MessageFact {
+    /// `message` as filed in the chat of the change, if it is of that chat.
+    fn in_chat(
+        &self,
+        rows: &Rows<'_>,
+        message: &MessageFact,
+    ) -> Result<Option<MessageFact>, HistoryError> {
+        let is_same = is_same_chat(rows, &message.conversation, &self.conversation)?;
+        Ok(is_same.then(|| MessageFact {
             conversation: self.conversation,
             ..message.clone()
+        }))
+    }
+
+    fn is_by_sender_of(
+        &self,
+        rows: &Rows<'_>,
+        message: &MessageFact,
+    ) -> Result<bool, HistoryError> {
+        let message = self.in_chat(rows, message)?;
+        Ok(message
+            .is_some_and(|message| original(&[message], &self.conversation, &self.by).is_some()))
+    }
+
+    /// Whether the change may be made to `message`, by its date.
+    fn may_change(&self, rows: &Rows<'_>, message: &MessageFact) -> Result<bool, HistoryError> {
+        let Some(message) = self.in_chat(rows, message)? else {
+            return Ok(false);
         };
         let change = match &self.change {
             HistoryFact::Edit(edit) => MessageChange::Edit {
@@ -137,15 +161,48 @@ impl Rows<'_> {
 
     /// Keeps a change, or puts it in place of the same one.
     fn put_pending(&self, message: FactId, pending: &Pending) -> Result<(), HistoryError> {
+        let called = pending.change.target().map(|target| self.called(target));
         let sealed = self.keys.seal_local("pending", &pending.encode())?;
         let name = self.pending_name(pending.change.id());
         self.db
             .prepare_cached(
-                "INSERT INTO pending (name, about, bytes) VALUES (?1, ?2, ?3)
+                "INSERT INTO pending (name, about, bytes, maker, called)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (name) DO UPDATE SET bytes = excluded.bytes",
             )?
-            .execute(params![name, self.pending_tag(message), sealed])?;
+            .execute(params![
+                name,
+                self.pending_tag(message),
+                sealed,
+                self.maker_tag(pending),
+                called,
+            ])?;
         Ok(())
+    }
+
+    fn called(&self, message: &MessageRef) -> [u8; 16] {
+        self.message_tag(message.group.as_ref(), &message.id)
+    }
+
+    /// When the sender's own deletion of `message` came that still waits for it.
+    pub(super) fn waiting_deletion(
+        &self,
+        message: &MessageRef,
+    ) -> Result<Option<i64>, HistoryError> {
+        let waiting = self.pending(message.fact_id())?.into_iter();
+        let deletions = waiting.filter(|pending| {
+            matches!(pending.change, HistoryFact::Deletion(_))
+                && pending.by.device == message.sender
+        });
+        Ok(deletions.map(|pending| recorded_at(&pending.change)).min())
+    }
+
+    /// Edits are counted apart from deletions, so they take no room from them.
+    fn maker_tag(&self, pending: &Pending) -> [u8; 16] {
+        let is_deletion = matches!(pending.change, HistoryFact::Deletion(_));
+        let kind = [u8::from(is_deletion)];
+        self.keys
+            .tag("pending maker", &[pending.by.device.as_bytes(), &kind])
     }
 
     fn pending_name(&self, change: FactId) -> [u8; 16] {
@@ -160,7 +217,20 @@ impl Rows<'_> {
         if same.exists([self.pending_name(pending.change.id())])? {
             return Ok(true);
         }
-        if matches!(pending.change, HistoryFact::Deletion(_)) {
+        let is_deletion = matches!(pending.change, HistoryFact::Deletion(_));
+        let of_device: i64 = self
+            .db
+            .prepare_cached("SELECT count(*) FROM pending WHERE maker = ?1")?
+            .query_row([self.maker_tag(pending)], |row| row.get(0))?;
+        let most = if is_deletion {
+            MAX_DELETIONS_OF_DEVICE
+        } else {
+            MAX_WAITING_OF_DEVICE
+        };
+        if of_device >= most && !pending.by.is_me {
+            return Ok(true);
+        }
+        if is_deletion {
             return Ok(false);
         }
         let waiting = self.pending(message)?.into_iter();
@@ -175,6 +245,27 @@ impl Rows<'_> {
             pending
                 .twin
                 .map_or(Ok(()), |twin| self.forget_change(twin))?;
+        }
+        Ok(())
+    }
+
+    /// Forgets edits and reactions with the id of `message` from those who may
+    /// change it, also where they wait for another message of theirs.
+    pub(super) fn forget_waiting_changes(&self, message: &MessageFact) -> Result<(), HistoryError> {
+        let mut statement = self
+            .db
+            .prepare_cached("SELECT bytes FROM pending WHERE called = ?1")?;
+        let rows = statement.query_map([self.called(&message.reference)], |row| row.get(0))?;
+        let sealed = rows.collect::<Result<Vec<Vec<u8>>, _>>()?;
+        for sealed in sealed {
+            let bytes = self.keys.open_local("pending", &sealed);
+            let Some(pending) = bytes.and_then(|bytes| Pending::decode(&bytes)) else {
+                continue;
+            };
+            let is_deletion = matches!(pending.change, HistoryFact::Deletion(_));
+            if !is_deletion && pending.is_by_sender_of(self, message)? {
+                self.forget_change(pending.change.id())?;
+            }
         }
         Ok(())
     }
@@ -229,6 +320,9 @@ impl Merge<'_> {
     /// Makes the change to the told copy of `message`.
     fn show_pending(&mut self, message: FactId, pending: Pending) -> Result<(), HistoryError> {
         if matches!(pending.change, HistoryFact::Deletion(_)) {
+            if let Some(told) = self.rows.message(message)? {
+                self.rows.forget_waiting_changes(&told)?;
+            }
             self.rows.forget_pending(message)?;
             self.rows.put_pending(message, &pending)?;
             return self.forget_told(message);
@@ -265,15 +359,20 @@ impl Merge<'_> {
         Ok(())
     }
 
-    /// Makes the changes that waited for `message`, now that a better source
+    /// Makes the changes that waited for message `id`, now that a better source
     /// has it. One that is refused may still be about its other message.
-    pub(super) fn settle_pending(&mut self, message: &MessageFact) -> Result<(), HistoryError> {
-        let id = message.reference.fact_id();
+    pub(super) fn settle_pending(&mut self, id: FactId) -> Result<(), HistoryError> {
         let waiting = self.rows.pending(id)?;
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let Some(message) = self.rows.message(id)? else {
+            return Ok(());
+        };
         let twins: Vec<_> = waiting.iter().filter_map(|pending| pending.twin).collect();
         for pending in waiting {
             self.rows.forget_change(pending.change.id())?;
-            if pending.may_change(&self.rows, message)? {
+            if pending.may_change(&self.rows, &message)? {
                 pending
                     .twin
                     .map_or(Ok(()), |twin| self.rows.forget_change(twin))?;

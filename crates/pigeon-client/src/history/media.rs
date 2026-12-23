@@ -14,7 +14,9 @@ use pigeon_core::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::fact::{Content, FactId, HistoryFact, MediaFact, MessageRef};
+use sha2::{Digest, Sha256};
+
+use super::fact::{Content, FactId, HistoryFact, MediaFact, MessageFact, MessageRef};
 use super::store::MediaId;
 use super::{History, HistoryError, HistoryOrigin};
 use crate::attachment::{Attachment, PartialFile};
@@ -33,7 +35,8 @@ impl History {
         index: usize,
         source: &mut impl Read,
     ) -> Result<(), HistoryError> {
-        let Some(original) = self.attachment_of(message, index)? else {
+        let held = self.rows().message(message.fact_id())?;
+        let Some(original) = held.and_then(|held| attachment(&held, index).cloned()) else {
             return Err(HistoryError::NotHeld);
         };
         let index = index as u32;
@@ -69,6 +72,7 @@ impl History {
                     target: message.clone(),
                     index,
                     copy: Attachment::of(copy),
+                    original: Some(digest(&original)),
                 }),
                 HistoryOrigin::ThisDevice,
             )
@@ -140,33 +144,19 @@ impl History {
         put_chunk(&self.db, id, sealed, false)
     }
 
-    fn attachment_of(
-        &self,
-        message: &MessageRef,
-        index: usize,
-    ) -> Result<Option<Attachment>, HistoryError> {
-        let held = self.rows().get(message.fact_id())?;
-        Ok(held.and_then(|held| match held.fact {
-            HistoryFact::Message(message) => match message.content {
-                Content::Text { attachments, .. } => attachments.into_iter().nth(index),
-                _ => None,
-            },
-            _ => None,
-        }))
-    }
-
     fn copy_of(
         &self,
         message: &MessageRef,
         index: u32,
     ) -> Result<Option<Attachment>, HistoryError> {
-        let held = self
-            .rows()
-            .get(FactId::media_of(message.fact_id(), index))?;
-        Ok(held.and_then(|held| match held.fact {
-            HistoryFact::Media(media) => Some(media.copy),
-            _ => None,
-        }))
+        let rows = self.rows();
+        let held = rows.get(FactId::media_of(message.fact_id(), index))?;
+        let Some(HistoryFact::Media(media)) = held.map(|held| held.fact) else {
+            return Ok(None);
+        };
+        let message = rows.message(message.fact_id())?;
+        let is_of_message = message.is_none_or(|message| is_copy_of(&media, &message));
+        Ok(is_of_message.then_some(media.copy))
     }
 
     fn chunk(&self, id: &MediaId) -> Result<Option<Vec<u8>>, HistoryError> {
@@ -192,6 +182,34 @@ impl History {
             .execute([id])?;
         Ok(())
     }
+}
+
+fn attachment(message: &MessageFact, index: usize) -> Option<&Attachment> {
+    match &message.content {
+        Content::Text { attachments, .. } => attachments.get(index),
+        _ => None,
+    }
+}
+
+fn digest(attachment: &Attachment) -> [u8; 32] {
+    Sha256::digest(attachment.to_bytes()).into()
+}
+
+/// Whether two kept copies share their chunks.
+pub(super) fn is_same_copy(a: &HistoryFact, b: &HistoryFact) -> bool {
+    match (a, b) {
+        (HistoryFact::Media(a), HistoryFact::Media(b)) => a.copy == b.copy,
+        _ => true,
+    }
+}
+
+/// Whether `media` can be a copy of an attachment of `message`. One that does not
+/// say what it was made of can.
+pub(super) fn is_copy_of(media: &MediaFact, message: &MessageFact) -> bool {
+    media.original.is_none_or(|original| {
+        let attachment = attachment(message, media.index as usize);
+        attachment.is_some_and(|attachment| digest(attachment) == original)
+    })
 }
 
 fn put_chunk(

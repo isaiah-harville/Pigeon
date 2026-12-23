@@ -10,11 +10,16 @@
 //! device puts its copy in the store only when that beats the copy there, so
 //! devices stop writing once they agree.
 
-use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use super::fact::{DeletionFact, FactId, HistoryFact, Place, REMOVED_PER_FACT, may_change};
-use super::rows::{Held, Removal, Rows, message_of};
+use super::fact::{
+    DeletionFact, FactId, HistoryFact, MediaFact, MessageRef, Place, REMOVED_PER_FACT, may_change,
+};
+use super::join::{beats, earliest, join, recorded_at};
+use super::late::is_too_late;
+use super::media::{is_copy_of, is_same_copy};
+use super::removals::Removal;
+use super::rows::{Held, Rows, message_of};
 use super::state::State;
 use super::{HistoryError, HistoryOrigin};
 
@@ -26,6 +31,9 @@ pub(super) enum Applied {
     Dead,
     /// It claims to change a message its writer did not send.
     Refused,
+    /// A contact made it after the time limit, by the date of this device's
+    /// copy of the message.
+    TooLate,
 }
 
 pub(super) struct Merge<'a> {
@@ -40,9 +48,11 @@ impl Merge<'_> {
         origin: HistoryOrigin,
     ) -> Result<Applied, HistoryError> {
         let id = fact.id();
+        let message = fact.target().map_or(id, MessageRef::fact_id);
         let applied = self.apply_new(fact, origin)?;
         if applied == Applied::Dead && origin == HistoryOrigin::Store {
-            self.queue(Removal::Fact(id))?;
+            self.queue(Removal::Fact(id), message)?;
+            self.rows.send_again(FactId::deletion_of(message))?;
         }
         Ok(applied)
     }
@@ -59,15 +69,19 @@ impl Merge<'_> {
                     return Ok(Applied::Dead);
                 }
                 if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
-                    if !origin.is_word() {
-                        self.place_deletion(deletion, fact.place())?;
+                    if origin != HistoryOrigin::Store || !is_too_late(&deletion.fact, message) {
+                        if !origin.is_word() {
+                            self.place_deletion(deletion, fact.place())?;
+                        }
+                        return Ok(Applied::Dead);
                     }
-                    return Ok(Applied::Dead);
+                    self.undo_deletion(&deletion.fact, id)?;
                 }
                 if !origin.is_word() {
-                    let message = message.clone();
-                    self.store(fact, origin)?;
-                    self.settle_pending(&message)?;
+                    if !self.file_apart(message, origin)? {
+                        self.store(fact, origin)?;
+                    }
+                    self.settle_pending(id)?;
                     return Ok(Applied::Kept);
                 }
                 if self.is_told_deleted(id)? {
@@ -82,6 +96,11 @@ impl Merge<'_> {
             }
             HistoryFact::Edit(edit) if !may_change(&edit.from, edit.target.sender()) => {
                 return Ok(Applied::Refused);
+            }
+            HistoryFact::Edit(edit)
+                if !origin.is_word() && self.file_edit_apart(edit, origin)? =>
+            {
+                return Ok(Applied::Kept);
             }
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) | HistoryFact::Media(_) => {
                 let target = fact.target().map(|target| target.fact_id());
@@ -128,7 +147,20 @@ impl Merge<'_> {
     /// changes no copy, and is not joined with one.
     fn store(&mut self, incoming: HistoryFact, origin: HistoryOrigin) -> Result<(), HistoryError> {
         let from_store = origin == HistoryOrigin::Store;
-        let held = match self.rows.get(incoming.id())? {
+        let mut held = self.rows.get(incoming.id())?;
+        if let HistoryFact::Media(media) = &incoming {
+            let message = self.rows.message(media.target.fact_id())?;
+            let is_of_message =
+                |media: &MediaFact| message.as_ref().is_none_or(|of| is_copy_of(media, of));
+            if !is_of_message(media) {
+                return Ok(());
+            }
+            held = held.filter(|held| match &held.fact {
+                HistoryFact::Media(held) => is_of_message(held),
+                _ => true,
+            });
+        }
+        let held = match held {
             Some(_) if origin.is_word() => return Ok(()),
             Some(held) if held.origin.is_word() => {
                 self.drop_told_changes(incoming.id())?;
@@ -157,10 +189,11 @@ impl Merge<'_> {
         } else {
             held.outbox || joined.fact != held.fact
         };
-        if joined.fact != held.fact {
-            self.drop_media(&held.fact)?;
-        } else if joined.fact != incoming {
-            self.drop_media(&incoming)?;
+        let outbox = outbox || held.outbox && matches!(held.fact, HistoryFact::Deletion(_));
+        for copy in [&held.fact, &incoming] {
+            if !is_same_copy(copy, &joined.fact) {
+                self.drop_media(copy)?;
+            }
         }
         if joined.fact == held.fact && joined.origin == held.origin && outbox == held.outbox {
             return Ok(());
@@ -182,24 +215,31 @@ impl Merge<'_> {
         if self.rows.is_removed(target)? {
             return Ok(Applied::Dead);
         }
-        let place = self
-            .rows
-            .get(target)?
-            .filter(|held| !held.origin.is_word())
-            .and_then(|held| held.fact.place());
-        self.purge(target, false)?;
+        let came_at = deletion.recorded_at_ms;
+        if let Some(waiting) = self.rows.waiting_deletion(&deletion.target)? {
+            deletion.recorded_at_ms = came_at.min(waiting);
+        }
+        let held = self.rows.get(target)?;
+        let place = match held.filter(|held| !held.origin.is_word()) {
+            Some(Held {
+                fact: HistoryFact::Message(message),
+                ..
+            }) if is_too_late(&HistoryFact::Deletion(deletion.clone()), &message) => {
+                if origin == HistoryOrigin::Store {
+                    self.give_back(target)?;
+                }
+                return Ok(Applied::TooLate);
+            }
+            held => held.and_then(|held| held.fact.place()),
+        };
+        let is_erased = self.purge(target, false)?;
         let told = deletion.place;
         deletion.place = earliest(told, place);
-        let learned = deletion.place != told;
+        let is_news = is_erased || deletion.place != told || deletion.recorded_at_ms != came_at;
         let id = HistoryFact::Deletion(deletion.clone()).id();
         self.store(HistoryFact::Deletion(deletion), origin)?;
-        if learned && origin == HistoryOrigin::Store {
-            if let Some(held) = self.rows.get(id)? {
-                self.rows.put(&Held {
-                    outbox: true,
-                    ..held
-                })?;
-            }
+        if is_news && origin == HistoryOrigin::Store {
+            self.rows.send_again(id)?;
         }
         Ok(Applied::Kept)
     }
@@ -275,7 +315,7 @@ impl Merge<'_> {
         }
         for register in registers {
             self.rows.delete(&register)?;
-            self.queue(Removal::Fact(register.id()))?;
+            self.queue(Removal::Fact(register.id()), register.id())?;
         }
         self.store(fact, origin)?;
         self.remove_messages(messages)?;
@@ -321,8 +361,7 @@ impl Merge<'_> {
         &mut self,
         messages: impl IntoIterator<Item = FactId>,
     ) -> Result<(), HistoryError> {
-        let mut messages: Vec<FactId> = messages.into_iter().collect();
-        messages.sort_unstable();
+        let messages: Vec<FactId> = self.wherever_filed(messages)?.into_iter().collect();
         for part in messages.chunks(REMOVED_PER_FACT) {
             self.apply(
                 HistoryFact::Removed(part.to_vec()),
@@ -333,39 +372,44 @@ impl Merge<'_> {
     }
 
     /// Deletes a message and all that changes it, here and from the store.
+    /// Returns whether there was anything.
     pub(super) fn purge(
         &mut self,
         message: FactId,
         and_deletion: bool,
-    ) -> Result<(), HistoryError> {
+    ) -> Result<bool, HistoryError> {
+        if let Some(message) = self.rows.message(message)? {
+            self.rows.forget_waiting_changes(&message)?;
+        }
         self.rows.forget_pending(message)?;
         let mut dead = self.rows.changes_to(message)?;
         dead.retain(|held| and_deletion || !matches!(held.fact, HistoryFact::Deletion(_)));
         dead.extend(self.rows.get(message)?);
-        for held in dead {
+        for held in &dead {
             self.rows.delete(&held.fact)?;
-            self.queue(Removal::Fact(held.fact.id()))?;
+            self.queue(Removal::Fact(held.fact.id()), message)?;
             self.drop_media(&held.fact)?;
         }
-        Ok(())
+        Ok(!dead.is_empty())
     }
 
-    fn drop_media(&mut self, fact: &HistoryFact) -> Result<(), HistoryError> {
+    pub(super) fn drop_media(&mut self, fact: &HistoryFact) -> Result<(), HistoryError> {
         if let HistoryFact::Media(media) = fact {
             for locator in media.copy.pointer().chunk_locators() {
                 self.rows
                     .db
                     .prepare_cached("DELETE FROM media WHERE locator = ?1")?
                     .execute([locator])?;
-                self.queue(Removal::Media(*locator))?;
+                self.queue(Removal::Media(*locator), media.target.fact_id())?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn queue(&mut self, removal: Removal) -> Result<(), HistoryError> {
+    /// Has the store drop something that goes with `message`.
+    pub(super) fn queue(&mut self, removal: Removal, message: FactId) -> Result<(), HistoryError> {
         if self.state.store_used {
-            self.rows.queue_removal(&removal)?;
+            self.rows.queue_removal(&removal, Some(message))?;
         }
         Ok(())
     }
@@ -382,88 +426,4 @@ fn got_by(held: &Held, origin: HistoryOrigin, at_ms: i64) -> bool {
             | HistoryFact::Deletion(_)
     );
     dated && held.origin == origin && recorded_at(&held.fact) <= at_ms
-}
-
-/// What two copies of one fact make together.
-fn join(held: &Held, incoming: &HistoryFact, origin: &HistoryOrigin) -> HistoryFact {
-    use HistoryFact::{Deletion, Edit, Message, Reaction};
-    let here = |origin: &HistoryOrigin| *origin == HistoryOrigin::ThisDevice;
-    let (first, second) = (&held.fact, incoming);
-    let better = if beats(second, first) { second } else { first };
-    match (first, second) {
-        (Deletion(a), Deletion(b)) => {
-            let Deletion(better) = better else {
-                return better.clone();
-            };
-            Deletion(DeletionFact {
-                place: earliest(a.place, b.place),
-                ..better.clone()
-            })
-        }
-        (Message(_) | Edit(_) | Reaction(_), _) if here(&held.origin) != here(origin) => {
-            let (own, other) = if here(origin) {
-                (second, first)
-            } else {
-                (first, second)
-            };
-            recorded_by(own, recorded_at(own).min(recorded_at(other)))
-        }
-        _ => better.clone(),
-    }
-}
-
-/// Whether the store should hold `ours` instead of `theirs`. A total order,
-/// so two devices never both answer yes.
-fn beats(ours: &HistoryFact, theirs: &HistoryFact) -> bool {
-    let by_bytes = || ours.encode().cmp(&theirs.encode());
-    let (ours_at, theirs_at) = (recorded_at(ours), recorded_at(theirs));
-    let order = match ours {
-        HistoryFact::ReadUpTo { .. } | HistoryFact::Contact(_) | HistoryFact::GroupName { .. } => {
-            theirs_at.cmp(&ours_at)
-        }
-        HistoryFact::Deletion(ours) => {
-            let place = |fact: &HistoryFact| fact.place().map(|place| (place.at_ms, place));
-            let theirs_place = place(theirs);
-            let ours_place = ours.place.map(|place| (place.at_ms, place));
-            ours_at
-                .cmp(&theirs_at)
-                .then_with(|| match (ours_place, theirs_place) {
-                    (Some(ours), Some(theirs)) => ours.cmp(&theirs),
-                    (ours, theirs) => theirs.is_some().cmp(&ours.is_some()),
-                })
-        }
-        _ => ours_at.cmp(&theirs_at),
-    };
-    order.then_with(by_bytes) == Ordering::Less
-}
-
-fn earliest(a: Option<Place>, b: Option<Place>) -> Option<Place> {
-    match (a, b) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
-}
-
-pub(super) fn recorded_at(fact: &HistoryFact) -> i64 {
-    match fact {
-        HistoryFact::Message(message) => message.recorded_at_ms,
-        HistoryFact::Edit(edit) => edit.recorded_at_ms,
-        HistoryFact::Reaction(reaction) => reaction.recorded_at_ms,
-        HistoryFact::Deletion(deletion) => deletion.recorded_at_ms,
-        HistoryFact::ReadUpTo { at_ms, .. } | HistoryFact::HistoryDeleted { at_ms, .. } => *at_ms,
-        HistoryFact::Contact(contact) => contact.updated_at_ms,
-        HistoryFact::GroupName { updated_at_ms, .. } => *updated_at_ms,
-        HistoryFact::Media(_) | HistoryFact::Removed(_) => 0,
-    }
-}
-
-fn recorded_by(fact: &HistoryFact, at_ms: i64) -> HistoryFact {
-    let mut fact = fact.clone();
-    match &mut fact {
-        HistoryFact::Message(message) => message.recorded_at_ms = at_ms,
-        HistoryFact::Edit(edit) => edit.recorded_at_ms = at_ms,
-        HistoryFact::Reaction(reaction) => reaction.recorded_at_ms = at_ms,
-        _ => {}
-    }
-    fact
 }

@@ -21,9 +21,12 @@ mod hostile_store;
 mod joining;
 mod kept_attachments;
 mod keys;
+mod late;
+mod late_schedules;
 mod people;
 mod plaintext;
 mod reading;
+mod reused_ids;
 mod scale;
 mod schedules;
 mod sealing;
@@ -76,6 +79,8 @@ pub(crate) struct MemoryStore {
     pub(crate) erased: Arc<Mutex<bool>>,
     /// Runs once, in the middle of the next `put`.
     pub(crate) during_put: Arc<Mutex<Option<Meanwhile>>>,
+    /// Runs once, before the next `remove`.
+    pub(crate) before_remove: Arc<Mutex<Option<Meanwhile>>>,
 }
 
 pub(crate) type Meanwhile = Box<dyn FnOnce() + Send>;
@@ -84,6 +89,11 @@ impl MemoryStore {
     pub(crate) fn entries(&self) -> Vec<SealedEntry> {
         let shelf = self.shelf.lock().unwrap();
         shelf.entries.values().cloned().collect()
+    }
+
+    /// How many entries were ever written.
+    pub(super) fn writes(&self) -> u64 {
+        self.shelf.lock().unwrap().next
     }
 
     pub(super) fn media_ids(&self) -> Vec<MediaId> {
@@ -151,6 +161,10 @@ impl HistoryStore for MemoryStore {
     }
 
     fn remove(&self, names: &[EntryName]) -> Result<(), HistoryStoreError> {
+        let meanwhile = self.before_remove.lock().unwrap().take();
+        if let Some(meanwhile) = meanwhile {
+            meanwhile();
+        }
         self.call()?;
         let names: BTreeSet<_> = names.iter().collect();
         let mut shelf = self.shelf.lock().unwrap();
@@ -428,6 +442,17 @@ pub(crate) fn fill(
         let at = start + 60_000 * n as i64;
         history.record(vec![message], None, at).unwrap();
     }
+}
+
+/// Moves the time a message was recorded back by `by_ms`.
+pub(crate) fn record_earlier(history: &mut History, message: &MessageRef, by_ms: i64) {
+    let id = message.fact_id();
+    let mut held = history.rows().get(id).unwrap().expect("a message");
+    let fact::HistoryFact::Message(message) = &mut held.fact else {
+        panic!("not a message");
+    };
+    message.recorded_at_ms -= by_ms;
+    history.rows().put(&held).unwrap();
 }
 
 /// Syncs every device until no sync changes anything.

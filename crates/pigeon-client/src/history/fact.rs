@@ -142,7 +142,8 @@ impl MessageRef {
         &self.sender
     }
 
-    /// The message id that events name.
+    /// The message id that events name. If a contact used one id for two
+    /// messages, the later has an id of its own here.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -248,6 +249,9 @@ pub(crate) struct MediaFact {
     pub(crate) index: u32,
     /// Names the copy's chunks and holds its key.
     pub(crate) copy: Attachment,
+    /// A hash of the attachment it was made of. A copy from a client before
+    /// 0.24.1 has none.
+    pub(crate) original: Option<[u8; 32]>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
