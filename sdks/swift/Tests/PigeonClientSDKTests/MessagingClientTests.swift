@@ -75,7 +75,9 @@ final class MessagingClientTests: XCTestCase {
     XCTAssertFalse(try ada.sendText(memberId: bob.memberId(), text: "hello").isEmpty)
 
     try ada.block(memberId: bob.memberId())
-    XCTAssertEqual(try ada.blocked(), [BlockedMember(memberId: bob.memberId(), name: "Bob")])
+    XCTAssertEqual(
+      try ada.blocked(),
+      [BlockedMember(memberId: bob.memberId(), name: "Bob", conversationId: bob.memberId())])
     XCTAssertTrue(try ada.contacts().isEmpty)
     try ada.unblock(memberId: bob.memberId())
     XCTAssertTrue(try ada.blocked().isEmpty)
