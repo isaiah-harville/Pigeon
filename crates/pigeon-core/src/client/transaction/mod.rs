@@ -16,6 +16,7 @@ mod relay_signing;
 mod snapshot;
 mod verified_policies;
 
+pub use persons::ItemCopy;
 use snapshot::is_rejected_sequenced_input;
 
 use std::sync::Mutex;

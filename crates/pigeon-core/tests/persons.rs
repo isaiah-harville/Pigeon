@@ -9,6 +9,7 @@ mod common;
 use common::chat::*;
 use common::directory::*;
 use common::{checkpoint, snapshot};
+use pigeon_core::wire_proto::app_event::Body;
 use pigeon_core::{
     ClientCommand, DirectoryError, Error, MemberId, Person, PigeonClient, WholeStateStore,
     wire_proto,
@@ -27,7 +28,7 @@ fn apply_with_vouched(
     vouched: Option<MemberId>,
 ) -> Result<(), Error> {
     client
-        .execute(ClientCommand::apply_device_list(id, signed.to_vec(), vouched).unwrap())
+        .execute(ClientCommand::apply_device_list(id, signed.to_vec(), vouched, 1).unwrap())
         .map(drop)
 }
 
@@ -125,24 +126,36 @@ fn an_older_list_never_brings_a_removed_device_back() {
 }
 
 #[test]
-fn a_second_list_with_the_same_version_is_a_conflict_and_the_first_stays() {
+fn a_second_list_with_the_same_version_is_reported_and_the_first_stays() {
     let mut client = pinning(ME);
     apply_list(&mut client, "first", &signed("ada", 2, &[(1, 1)])).unwrap();
-    assert_eq!(
-        refused(&mut client, "second", &signed("ada", 2, &[(1, 1), (2, 2)])),
-        DirectoryError::Conflict { version: 2 }
-    );
+    let other = signed("ada", 2, &[(1, 1), (2, 2)]);
+    for id in ["second", "again"] {
+        apply_list(&mut client, id, &other).unwrap();
+    }
+    let events = common::snapshot(&client).pending_events;
+    let conflicts: Vec<_> = events
+        .into_iter()
+        .filter_map(|event| match event.body? {
+            Body::DirectoryConflict(conflict) => Some(conflict.version),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(conflicts, [2], "it is reported once");
     assert_eq!(devices(&client), members(&[1]));
 }
 
 #[test]
-fn the_list_already_held_changes_nothing_and_writes_nothing() {
+fn the_list_already_held_changes_only_when_it_was_last_fetched() {
     let mut client = pinning(ME);
     let list = signed("ada", 2, &[(1, 1)]);
     apply_list(&mut client, "first", &list).unwrap();
-    let generation = client.checkpoint_generation();
-    apply_list(&mut client, "again", &list).unwrap();
-    assert_eq!(client.checkpoint_generation(), generation);
+    let held = ada(&client);
+    let again = ClientCommand::apply_device_list("again", list, None, 9).unwrap();
+    let output = client.execute(again).unwrap();
+    assert!(output.events.is_empty());
+    assert_eq!(ada(&client), held);
+    assert_eq!(client.list_refreshed_at_ms(&account("ada")), Some(9));
 }
 
 #[test]
@@ -171,7 +184,7 @@ fn a_list_adds_no_contact_lifts_no_block_and_sends_nothing() {
         .unwrap();
     let output = client
         .execute(
-            ClientCommand::apply_device_list("v1", signed("ada", 1, &[(1, 1), (2, 1)]), None)
+            ClientCommand::apply_device_list("v1", signed("ada", 1, &[(1, 1), (2, 1)]), None, 1)
                 .unwrap(),
         )
         .unwrap();

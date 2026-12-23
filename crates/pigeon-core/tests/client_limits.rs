@@ -93,6 +93,7 @@ fn a_checkpoint_past_the_size_limit_is_refused_before_it_is_saved_and_can_shrink
     large.queued = vec![wire_proto::QueuedPairwisePayload {
         item_id: "queued".into(),
         payload: vec![0; MAX_CLIENT_CHECKPOINT_BYTES - 2000],
+        ..Default::default()
     }];
     let mut client = launch(&state_with(vec![large]));
 

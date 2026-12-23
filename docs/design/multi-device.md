@@ -4,8 +4,8 @@ Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D4: sealed history
 entries. So is D5: the Swift package keeps them in the user's iCloud, which has
-not run on real devices yet. Of D3, each chat is stored apart. The rest is not
-built. The design is for any app that embeds the SDK.
+not run on real devices yet. Of D3, each chat is stored apart, and the core sends
+to every device. The client does not use that yet. The rest is not built. The design is for any app that embeds the SDK.
 
 **What works today.** A client checks and keeps lists, and tells the host which
 devices a person has and which ones speak for them. It does not act on a list.
@@ -187,9 +187,14 @@ keys, so a host can move from one to the next.
 
 The server encodes each version once and stores the bytes. Two encodings of one
 version have two digests and look like a conflict. A version that is too high
-cannot be taken back, so whoever steals the signing key can also stop later
-lists. A host that recovers from a theft pins a new key and gives the directory
-a new name, which makes every account a new person.
+cannot be taken back under the same key, so whoever steals the signing key can
+also stop later lists. A host that recovers from a theft pins a new key and
+unpins the stolen one. A client then takes the next list under the new key,
+whatever its version. Versions start over, and the devices it knew stay older
+than every other one. This follows
+[TUF §5.3.11](https://theupdateframework.github.io/specification/latest/), where
+a client that rotates keys deletes the metadata the old keys signed. While both
+keys are pinned, versions only rise.
 
 **Every client** runs the same steps when it gets a list. It gets one from the
 host, inside a chat from the person's device, or in a group commit.
@@ -216,6 +221,43 @@ same result. Two devices that run it at once in a 1:1 chat share nothing. ADR
 
 A client refreshes a person's list before it sends if its copy is older than 24
 hours. If the host cannot be reached, it sends to the list it holds.
+
+### When a device takes nothing
+
+A relay keeps an entry for 30 days, so a device that is switched off costs the
+sender nothing while its relay works. Messages wait at the sender only when a
+device's relay is unreachable or full, or when a listed device has never come
+online and has no chat yet. The rule is that one such device never stops messages
+to the person's other devices, and that no message goes missing in silence.
+
+- The sender stores the content once. Each device's queue holds a name of about
+  80 bytes for it. The content goes when the last queue that names it has sent it.
+- At most 32 encrypted copies, or 1 MiB, wait for one device's relay. The rest of
+  its queue is not encrypted yet, so a dead relay does not use up the budget that
+  all chats share.
+- All these copies together take at most half of that budget. A device with none on
+  its way may have one item past that, up to three quarters. So a device that
+  answers still gets its messages, one at a time, when many others do not.
+- A device that has not answered its KeyPackage for a week is sent it again when the
+  host gives the client the person's list. So is one whose card names another relay.
+- A device's queue holds 2,048 messages or 4 MiB. All queues hold 16 MiB of
+  content together. That is 68 messages a day for the relay's 30 days.
+- When a queue is full, the device's oldest messages make room. The sender's host
+  gets `DeviceMissedMessages`, once. The device is told how many are missing before
+  anything else reaches it, and its host gets `MessagesMissed`, so the chat can
+  show the gap. History can fill it on the user's own devices.
+- When every device of the person would lose something, nothing is sent and the
+  sender gets an error, as with one contact today. The user's own devices never
+  stop a send.
+
+| System | A device that is away for long |
+| --- | --- |
+| [Signal](https://support.signal.org/hc/articles/360007320551) | Unlinks a linked device after 45 days. Its [server](https://github.com/signalapp/Signal-Server/blob/6bfe101c7d9548995cde436e4c689a349d477f7b/service/src/main/java/org/whispersystems/textsecuregcm/storage/foundationdb/FoundationDbMessageStore.java) drops the oldest messages of a queue that is too large. |
+| WhatsApp | Keeps an undelivered message [up to 30 days](https://www.whatsapp.com/legal/privacy-policy) and [logs out](https://faq.whatsapp.com/378279804439436) a linked device after 30 days of no use. |
+| [Matrix](https://spec.matrix.org/latest/client-server-api/) | Marks a gap in a room with `limited`, and tells a device which keys it was not given with `m.room_key.withheld`. |
+
+Dropping the oldest follows Signal, and telling the device follows Matrix. We
+found no system that tells the device how many messages it missed.
 
 ### What a removed device can still read
 
@@ -496,9 +538,9 @@ is over a limit still opens and can shrink. The core also holds at most 1,024
 device lists. One takes 3.5 KB with one device and up to about 9 KB with eight
 large cards.
 
-A message to four devices costs four commands and four of those items today. D3
-sends to all of them in one command and sizes the limits by device. It opens a
-chat when it is first used.
+The core sends to all of a person's devices in one command and opens a chat when it
+is first used. [What waits](#when-a-device-takes-nothing) for a device is stored
+apart from the chats, once for all devices.
 
 **A bug, since fixed.** If a contact's KeyPackage arrived before the host vouched
 for them, the core filed them as a message request, `add_vouched_contact` did not
@@ -517,10 +559,10 @@ what such a contact sends until the user adds them.
 
 | Model | Change |
 | --- | --- |
-| `device_list.pv` (D2, done) | A client accepts only a list the directory signed, never an older one. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. A documented gap: a dishonest directory adds a device. |
+| `device_list.pv` (D2 and D3, done) | A client accepts only a list the directory signed, never an older one, and only the directory's list after a key is dropped. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. Only an older device rejects another. A copy comes from a device the user added. A documented gap: a dishonest directory adds a device. |
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
-| `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3) |
+| `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
 | `message_changes.pv` | An edit or delete needs a device of the same person |
 | `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
 | `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |

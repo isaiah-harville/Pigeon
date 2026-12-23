@@ -43,6 +43,9 @@ impl Growth {
             | Body::ConfirmGroupRelayAuthorization(_)
             | Body::RemovePairwiseContact(_)
             | Body::UnblockPairwiseContact(_)
+            | Body::RemovePerson(_)
+            | Body::UnblockPerson(_)
+            | Body::RejectDevice(_)
             | Body::SetPairwiseRelationship(_)
             | Body::RevokeGroupInvite(_)
             | Body::RefreshGroupInvites(_) => true,
@@ -315,7 +318,7 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
                 || contact.mailbox_address.len() != MAILBOX_ADDRESS_BYTES
                 || !(contact.identity.is_empty() || contact.identity.len() == IDENTITY_KEY_BYTES)
                 || !(contact.group_id.is_empty() || contact.group_id.len() == 32)
-                || contact.queued.len() > 256
+                || contact.queued.len() > super::persons::MAX_WAITING
                 || contact.queued.iter().any(|queued| {
                     queued.item_id.is_empty() || queued.item_id.len() > MAX_STABLE_ID_BYTES
                 })

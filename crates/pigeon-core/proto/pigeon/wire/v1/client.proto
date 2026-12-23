@@ -46,6 +46,12 @@ message ClientCommand {
     SendGroupReaction send_group_reaction = 38;
     SetOwnAccount set_own_account = 39;
     ApplyDeviceList apply_device_list = 40;
+    SendToPerson send_to_person = 41;
+    AddPerson add_person = 42;
+    RemovePerson remove_person = 43;
+    UnblockPerson unblock_person = 44;
+    RejectDevice reject_device = 45;
+    TellOwnDevices tell_own_devices = 46;
   }
 }
 
@@ -65,6 +71,23 @@ message SendDirectApplication {
   bytes sender_contact_card = 4;
 }
 
+// Sends one application, under one id, to every device of a person and a copy
+// to this user's other devices. Chats that do not exist yet are opened.
+message SendToPerson {
+  oneof to {
+    // A contact. If it is a device of a person, the person gets it.
+    bytes member_id = 1;
+    bytes person_id = 2;
+  }
+  DirectApplication application = 3;
+  // As in RegisterPairwiseContact, for the chats this opens.
+  repeated string own_relay_urls = 4;
+  // This user's card. For a person it goes with a message to each device that
+  // has not written back, which may see it as a message request. For a contact
+  // with no account, as in SendDirectApplication.
+  bytes sender_contact_card = 5;
+}
+
 message DirectApplicationReceived {
   // The sender's ML-DSA-65 root key.
   bytes sender_identity = 1;
@@ -73,6 +96,11 @@ message DirectApplicationReceived {
   // member id has been checked against the authenticated sender.
   bytes sender_contact_card = 3;
   bytes sender_member_id = 4;
+  // The person the sender proved to be a device of, or empty.
+  bytes sender_person_id = 5;
+  // On what another device of this user's own sent: the conversation it is in,
+  // the hex person id or member id of the other side. Empty otherwise.
+  string conversation_id = 6;
 }
 
 message CreateGroup {
@@ -199,6 +227,13 @@ message AppEvent {
     GroupMessageDeleted group_message_deleted = 29;
     GroupMessagesRead group_messages_read = 30;
     GroupTypingChanged group_typing_changed = 31;
+    PersonDevicesChanged person_devices_changed = 32;
+    DeviceJoinedPerson device_joined_person = 33;
+    DirectoryConflict directory_conflict = 34;
+    DeviceListWanted device_list_wanted = 35;
+    DeviceMissedMessages device_missed_messages = 36;
+    DeviceNoteReceived device_note_received = 37;
+    MessagesMissed messages_missed = 38;
   }
 }
 
@@ -317,6 +352,13 @@ message PairwiseContactState {
   // Where chat objects for this contact are delivered: the card's mailbox
   // address until the root key is known, then the one derived from it.
   bytes mailbox_address = 7;
+  // The person this is a device of: it proved to be, or it was opened because
+  // the person's list names it. Empty otherwise.
+  bytes person_id = 8;
+  // Payloads that wait for this device's turn, not encrypted yet.
+  uint32 waiting = 9;
+  // Messages this device will never get, because its queue was full.
+  uint64 missed_messages = 10;
 }
 
 message GroupState {

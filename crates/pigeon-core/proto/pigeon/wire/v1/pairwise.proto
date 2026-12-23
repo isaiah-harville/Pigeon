@@ -44,15 +44,20 @@ message PairwisePayload {
   reserved 2, 3, 4, 5;
   reserved "sender_identity", "recipient_identity";
   // The sender's own contact card, only on the first message of a message
-  // request. Its member id must be the authenticated sender's.
+  // request, or on messages to a device of a person that has not written back.
+  // Its member id must be the authenticated sender's.
   bytes sender_contact_card = 6;
   // The sender opens `sealed` envelopes, so replies may be sealed (ADR 0016).
   bool accepts_sealed = 7;
   // Absent from a client that has not been told its account (ADR 0018).
   PersonHeader person = 8;
+  // The SignedDeviceList of the sender's own account, on the first payload in
+  // a chat after it changes.
+  bytes sender_device_list = 9;
   oneof body {
     PairwiseGroupControl group_control = 10;
     DirectApplication direct_application = 11;
+    DeviceNote device_note = 12;
   }
 }
 
@@ -240,13 +245,39 @@ message StoredPairwiseContact {
   repeated bytes held_payloads = 16;
   // The account this contact last named as its own in a PersonHeader.
   AccountName claimed_account = 17;
+  // The person this contact was opened for because their list names it, or
+  // empty for one the user or the device itself brought.
+  bytes opened_for = 18;
+  // The device proved to be its person's, and the host was told.
+  bool joined = 19;
+  // SHA-256 of the own device list last sent in this chat.
+  bytes told_own_list = 20;
+  // The devices this client said here are not its person's.
+  repeated bytes told_rejections = 21;
+  // A verified list of the account the contact names, kept until the contact is
+  // one the user has a conversation with.
+  bytes offered_list = 22;
+  // Messages dropped from this device's queue because it was full. The device
+  // is told the number before anything else reaches it.
+  uint64 missed_messages = 23;
+  // When the KeyPackage that a listed device has not answered was last sent, by
+  // the host's clock, or 0 when the host has not given a list since.
+  int64 asked_at_ms = 24;
 }
 
 message QueuedPairwisePayload {
   string item_id = 1;
+  // The encoded PairwisePayload, or empty with waiting_id.
   bytes payload = 2;
   reserved 3;
   reserved "local_only";
+  // The WaitingPayload this device waits for. Its header is written when it is
+  // encrypted.
+  bytes waiting_id = 4;
+  // As in PersonHeader, on a copy to one of the user's own devices.
+  string conversation_id = 5;
+  // The person a copy with a waiting_id is for.
+  bytes person_id = 6;
 }
 
 // A removed contact's KeyPackage floor, so a replayed KeyPackage cannot reopen

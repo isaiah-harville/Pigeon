@@ -7,4 +7,4 @@ pub use event::{
     AppEvent, ClientOutput, ClientSnapshot, GroupInviteEnvelopeOutcome, GroupMessageOutcome,
     OutboundItem,
 };
-pub use transaction::PigeonClient;
+pub use transaction::{ItemCopy, PigeonClient};

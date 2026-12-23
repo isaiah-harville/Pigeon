@@ -8,13 +8,13 @@ use super::{
     with_mls,
 };
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::persons::receive_person_header;
+use crate::client::transaction::persons::{Notices, ReceivedHeader, blocked_person_of};
 use crate::identity::{ContactCard, IdentityPurpose, MemberId, is_relay_url, mailbox_address};
 use crate::pairwise::{PairwiseWelcome, PeerKeyPackage};
 use crate::storage::{MlsScope, StateStore, holds_group};
 use crate::wire::{
     MAX_DIRECT_RELAY_URLS, PAIRWISE_PAYLOAD_VERSION, PROTOCOL_VERSION, decode_bounded, proto,
-    validate_direct_application,
+    validate_device_note, validate_direct_application,
 };
 use crate::{Error, SecureIdentity, pairwise};
 
@@ -52,6 +52,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         inbound: &proto::ApplyInbound,
         candidate: &mut proto::ClientCheckpoint,
         outbound: &mut Vec<proto::OutboundItem>,
+        notices: &mut Notices,
     ) -> Result<AppliedPairwise, Error> {
         let envelope: proto::PairwiseEnvelope = decode_bounded(
             &inbound.payload,
@@ -79,12 +80,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 outbound.extend(self.stage_receive_welcome(&welcome, candidate)?);
                 Ok(AppliedPairwise::ChatState)
             }
-            proto::pairwise_envelope::Body::Message(message) => self
-                .stage_receive_message(&message, candidate)
-                .map(|payload| AppliedPairwise::Payload(Box::new(payload))),
-            proto::pairwise_envelope::Body::Sealed(sealed) => self
-                .stage_receive_sealed(&sealed, candidate)
-                .map(|payload| AppliedPairwise::Payload(Box::new(payload))),
+            proto::pairwise_envelope::Body::Message(message) => {
+                self.stage_receive_message(&message, candidate, notices)
+            }
+            proto::pairwise_envelope::Body::Sealed(sealed) => {
+                self.stage_receive_sealed(&sealed, candidate, notices)
+            }
         }
     }
 
@@ -109,7 +110,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::MalformedBundle);
         }
         let member = peer.member_id();
-        if is_blocked(candidate, member) {
+        if is_blocked(candidate, member) || blocked_person_of(candidate, member).is_some() {
             return Ok(None);
         }
         let index = match contact_index(candidate, &member) {
@@ -142,7 +143,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             });
         }
         with_mls(candidate, scope, |storage, candidate| {
-            let contact = &mut candidate.pairwise_contacts[index];
+            let contact = &candidate.pairwise_contacts[index];
             if !contact.group_id.is_empty() {
                 pairwise::delete(storage, group_id(&contact.group_id)?)?;
             }
@@ -150,15 +151,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 pairwise::delete_key_package(storage, &contact.pending_key_package_ref)?;
             }
             let (chat, welcome) = pairwise::create(&self.identity, storage, &peer)?;
-            drop_superseded_openings(&mut candidate.pending_outbound, &contact.mailbox_address);
+            drop_superseded_openings(candidate, index);
+            let contact = &mut candidate.pairwise_contacts[index];
             contact.group_id = chat.as_bytes().to_vec();
             contact.pending_key_package_ref.clear();
             reset_seal(storage, contact)?;
-            let mut items = vec![envelope_item(
+            let welcome = envelope_item(
                 derived_item_id("pairwise-welcome", chat.as_bytes()),
                 contact,
                 proto::pairwise_envelope::Body::Welcome(welcome),
-            )];
+            );
+            let mut items = vec![self.quiet_for_own_device(candidate, index, welcome)?];
             items.extend(self.flush_queued(storage, candidate, index)?);
             Ok(Some(items))
         })
@@ -211,7 +214,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         &self,
         sealed: &[u8],
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<InboundPayload, Error> {
+        notices: &mut Notices,
+    ) -> Result<AppliedPairwise, Error> {
         let own_mailbox = mailbox_address(&self.identity.ensure_public_key(IdentityPurpose::Root)?);
         let unsealed: Vec<_> = candidate
             .pairwise_contacts
@@ -243,14 +247,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if pairwise::message_group_id(&message)? != chat {
             return Err(Error::InvalidSignature);
         }
-        self.stage_receive_message(&message, candidate)
+        self.stage_receive_message(&message, candidate, notices)
     }
 
     fn stage_receive_message(
         &self,
         message: &[u8],
         candidate: &mut proto::ClientCheckpoint,
-    ) -> Result<InboundPayload, Error> {
+        notices: &mut Notices,
+    ) -> Result<AppliedPairwise, Error> {
         let chat = pairwise::message_group_id(message)?;
         let index = candidate
             .pairwise_contacts
@@ -270,15 +275,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 version: payload.version,
             });
         }
-        receive_person_header(candidate, index, payload.person.as_ref())?;
+        if self.stage_receive_header(&peer, &payload, candidate, notices)?
+            == ReceivedHeader::Blocked
+        {
+            return Ok(AppliedPairwise::ChatState);
+        }
+        let index = contact_index(candidate, &peer).ok_or(Error::InvalidSignature)?;
         let contact = &mut candidate.pairwise_contacts[index];
         let admission = admit_payload(contact, &payload, peer)?;
         contact.peer_accepts_sealed |= payload.accepts_sealed;
-        Ok(InboundPayload {
+        Ok(AppliedPairwise::Payload(Box::new(InboundPayload {
             payload,
             contact: index,
             admission,
-        })
+        })))
     }
 }
 
@@ -290,6 +300,9 @@ fn reset_seal(
 ) -> Result<(), Error> {
     contact.seal_key = pairwise::seal_key(storage, group_id(&contact.group_id)?)?.to_vec();
     contact.peer_accepts_sealed = false;
+    // The peer may have lost what the last chat told it.
+    contact.told_own_list.clear();
+    contact.told_rejections.clear();
     Ok(())
 }
 
@@ -309,7 +322,11 @@ fn admit_payload(
     use proto::direct_application::Body;
     let relationship = pairwise_relationship(contact)?;
     let application = match payload.body.as_ref().ok_or(Error::MalformedBundle)? {
-        proto::pairwise_payload::Body::GroupControl(_) => {
+        body @ (proto::pairwise_payload::Body::GroupControl(_)
+        | proto::pairwise_payload::Body::DeviceNote(_)) => {
+            if let proto::pairwise_payload::Body::DeviceNote(note) = body {
+                validate_device_note(note)?;
+            }
             if !payload.sender_contact_card.is_empty() {
                 return Err(Error::InvalidSignature);
             }
@@ -403,9 +420,7 @@ mod tests {
     fn card_update(card: Vec<u8>) -> proto::PairwisePayload {
         proto::PairwisePayload {
             version: PAIRWISE_PAYLOAD_VERSION,
-            sender_contact_card: Vec::new(),
             accepts_sealed: true,
-            person: None,
             body: Some(proto::pairwise_payload::Body::DirectApplication(
                 proto::DirectApplication {
                     application_id: "move".into(),
@@ -417,6 +432,7 @@ mod tests {
                     )),
                 },
             )),
+            ..Default::default()
         }
     }
 

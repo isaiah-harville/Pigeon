@@ -2,6 +2,7 @@
 
 pub mod attachment;
 pub mod chat;
+pub mod devices;
 pub mod directory;
 pub mod fixtures;
 pub mod flock;

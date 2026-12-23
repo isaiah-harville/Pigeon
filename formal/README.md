@@ -72,6 +72,7 @@ Alice scans Bob's card, sends a KeyPackage, and joins the chat Bob creates
 | `owner-accepts-only-the-adders-messages` | Every message Bob accepts in the chat was sent by Alice in that chat. | Someone else speaks as Alice. |
 | `card-update-names-its-sender` | A card update either side accepts in a chat names the chat's peer, even when that peer is dishonest. | A contact sends a card with someone else's member id and moves where Alice delivers to that person. |
 | `recorded-account-is-one-the-peer-named` | The account a client records for an honest contact is one that contact named in the chat. | A relay changes which account a device says it belongs to. |
+| `offered-list-is-one-the-peer-attached` | A device list a client keeps for an honest contact is one that contact attached in the chat. | A relay swaps the list that comes with a first message. |
 
 Code: `crates/pigeon-core/src/pairwise/mod.rs` (`issue_key_package`,
 `PeerKeyPackage::parse`, `create`, `PairwiseWelcome::is_for`, `join`,
@@ -889,17 +890,28 @@ also holds the signing key of a second directory, which clients may pin.
 | `device-joins-only-an-account-that-lists-it` | A device speaks for an account only if the honest directory lists it there, even if the device is dishonest. | Mallory's phone says "I am Bob" and is believed. |
 | `device-shows-only-payloads-for-its-account` | A device shows a payload only if it names no other account as its recipient. | Bob's phone shows messages that were meant for Mallory. |
 | `honest-directory-adds-only-the-owners-devices` | Under an honest directory, a device speaks for a user's account only if that user added it while signed in. | Someone who is not signed in joins the account. |
+| `only-an-older-device-rejects` | A client counts a rejection only from the older of two devices, whoever signed the list. | A device that a dishonest directory adds rejects the real ones. |
+| `rejection-is-the-users-own` | A rejection counted from an honest device is one that device sent, and the device named the account. | The network, or another contact, removes someone's new phone from their chats. |
+| `list-under-the-next-key-is-the-directorys` | After a client stops trusting a key, the list that takes the place of the one held is still one the honest directory published, whole. | Recovery from a stolen key opens the way for anyone's list. |
+| `copy-comes-from-a-device-the-owner-added` | Under an honest directory, a message shown as sent by this device's own user came from a device that user added while signed in. | A contact writes a message that shows as the user's own. |
+| `copy-is-what-an-own-device-sent` | A copy from an honest own device is shown in the conversation, and with the text, that the device sent. | A copy moves to another conversation. |
 | `any-directory-adds-only-the-owners-devices` (known gap) | Expected to fail. It is the property above without the honest directory. | See the finding below. |
 
 Code: `crates/pigeon-core/src/directory/list.rs` (`PinnedDirectory::verify`,
 `transcript`), `crates/pigeon-core/src/directory/person.rs`
 (`ListedPerson::replace`, `Person::speaks_through`), and
-`crates/pigeon-core/src/client/transaction/persons.rs`
-(`stage_set_own_account`, `stage_apply_device_list`, `person_header`,
-`receive_person_header`).
+`crates/pigeon-core/src/client/transaction/persons/`
+(`stage_set_own_account`, `stage_apply_device_list`, `stage_take_list`,
+`stage_peer_rejection`, `person_header`, `stage_receive_header`), and
+`crates/pigeon-core/src/client/transaction/pairwise/applications.rs`
+(`stage_receive_application`).
 
 A client in the model applies one list and then another. That stands for every
 step of its life, because each application compares only with the one list held.
+A third step takes a list held under a key that is no longer pinned, and one
+signed by the pinned key. `list-never-gives-way-to-an-older-one` covers the first
+two steps. Under a dropped key the held version means nothing, so the new list
+takes over whatever its version is.
 
 #### Findings
 
@@ -919,12 +931,14 @@ someone else's honest one, which `device-joins-only-an-account-it-named` shows.
 
 #### Not covered
 
-- Rejecting a device, and which device is older. `crates/pigeon-core/tests/persons.rs`
-  tests these rules.
+- How a client works out which device is older, and what a rejection does when
+  its sender leaves the list. `crates/pigeon-core/tests/persons.rs` tests these
+  rules. The model takes the order from the list.
 - Two lists with one version, the bounds on a list, and a second pinned key.
   `persons.rs` and `device_lists.rs` test them.
 - A directory that withholds a list, or shows two clients different ones. A
-  payload names the lists its sender holds, and no client compares them yet.
+  payload names the lists its sender holds, and the receiver raises
+  `DirectoryConflict` or asks for the newer list. `person_changes.rs` tests it.
 - A device that was never told its account. It shows a payload for any.
 
 ### Sealed history (`sealed_history.pv`, `sealed_history_names.pv`)
@@ -1068,13 +1082,18 @@ nothing, so CI runs these on every change too.
 | `header-names-the-sender` | the session envelope keeps the sender's mailbox | unlinkability |
 | `seal-key-names-the-chat` | `seal_key` derives the key from the group id | unlinkability |
 | `message-left-unsealed` | `encrypted_item` sends the plain MLS message to a peer that accepts sealing | unlinkability |
-| `account-read-outside-the-chat` | `receive_person_header` reads the account from the envelope and not from the MLS plaintext | recorded accounts |
+| `list-taken-from-outside-the-chat` | `stage_offered_list` takes a list from the envelope and not from the MLS plaintext | the kept list |
+| `newer-device-rejects-an-older-one` | `Person::reject` skips the age comparison | which device rejects |
+| `rejection-from-outside-the-chat` | `stage_peer_rejection` takes a rejection that MLS did not authenticate | rejections |
+| `no-list-check-after-a-key-is-dropped` | `ListedPerson::replace` takes an unverified list once the old key is gone | the list under the next key |
+| `copy-from-any-sender` | `stage_receive_application` takes a copy from a device that is not the user's | copies |
+| `account-read-outside-the-chat` | `stage_receive_header` reads the account from the envelope and not from the MLS plaintext | recorded accounts |
 | `no-list-signature-check` | `PinnedDirectory::verify` accepts any signature on the first list | signed lists, listed devices, the owner's devices |
 | `no-newer-list-signature-check` | `PinnedDirectory::verify` accepts any signature on a later list | signed lists |
 | `no-list-version-check` | `ListedPerson::replace` takes an older list | list order |
 | `device-joins-on-the-lists-word` | `Person::speaks_through` stops asking whether the device named the account | accounts a device named |
 | `device-joins-on-its-own-word` | `Person::speaks_through` stops asking whether the list names the device | listed devices, the owner's devices |
-| `no-recipient-account-check` | `receive_person_header` takes a payload for another account | payloads for the device's account |
+| `no-recipient-account-check` | `stage_receive_header` takes a payload for another account | payloads for the device's account |
 | `history-ad-drops-the-name` | `associated_data` leaves out the entry's name | entry names |
 | `history-seal-key-from-the-key-id` | `EntryKeys::derive` makes the sealing key from the public key id | history secrecy, the new key, entry names, imported messages |
 | `history-records-a-claimed-sender` | `observed` takes a message's sender from its content and not from MLS | imported messages |

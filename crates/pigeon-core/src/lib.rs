@@ -31,8 +31,8 @@ pub use attachment::{
     blob_put_transcript,
 };
 pub use client::{
-    AppEvent, ClientCommand, ClientOutput, ClientSnapshot, GroupMessageOutcome, OutboundItem,
-    PigeonClient,
+    AppEvent, ClientCommand, ClientOutput, ClientSnapshot, GroupMessageOutcome, ItemCopy,
+    OutboundItem, PigeonClient,
 };
 pub use directory::{
     AccountName, DeviceList, DirectoryError, HeldList, ListedDevice, Person, PersonId,

@@ -31,7 +31,10 @@ extension PigeonCoreEvent {
       body = .groupMessagesRead(PigeonGroupMessagesReadEvent(proto: event))
     case .groupTypingChanged(let event):
       body = .groupTypingChanged(PigeonGroupTypingChangedEvent(proto: event))
-    case .directApplicationReceived: return nil
+    case .directApplicationReceived, .personDevicesChanged, .deviceJoinedPerson,
+      .directoryConflict, .deviceListWanted, .deviceMissedMessages, .deviceNoteReceived,
+      .messagesMissed:
+      return nil
     case nil:
       throw PigeonCoreWireError.missingEventBody
     }
