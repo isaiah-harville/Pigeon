@@ -38,7 +38,16 @@ impl Client {
     pub(crate) fn group_relay_work(&mut self) -> Result<(View, Vec<Fetch>), ClientError> {
         let snapshot = self.snapshot()?;
         self.note_relays_of(&snapshot.groups)?;
-        let mut pending = Vec::new();
+        let mut groups = snapshot.groups;
+        let waiting = self.waiting_groups(&groups).clone();
+        groups.retain(|group| !waiting.contains(&group.coordination_id));
+        let now = now_ms();
+        for group in &mut groups {
+            group
+                .former_mailboxes
+                .retain(|former| former.until_ms > now);
+        }
+        let mut pending: Vec<Pending> = Vec::new();
         let mut fetches = Vec::new();
         for item in snapshot.pending_outbound {
             if self.is_stored(&item.item_id) {
@@ -54,10 +63,8 @@ impl Client {
                 pending.push(group_item);
             }
         }
-        let view = View {
-            groups: snapshot.groups,
-            pending,
-        };
+        pending.retain(|item| !waiting.contains(item.coordination_id.as_slice()));
+        let view = View { groups, pending };
         Ok((view, fetches))
     }
 
@@ -84,6 +91,7 @@ impl Client {
                 payload: welcome,
                 request_id,
                 now_ms: now_ms(),
+                former_mailbox: Vec::new(),
             }),
         );
         match applied {
@@ -96,17 +104,19 @@ impl Client {
         }
     }
 
-    /// Applies one group log entry. An entry the core accepted or rejected
+    /// Applies one group log entry. `is_former` says that the connection read it
+    /// from a mailbox the group left, also when the core has forgotten that one. An entry the core accepted or rejected
     /// is consumed; any core failure keeps the relay cursor where it is, so
     /// the entry is fetched again, as the app does.
     pub(crate) fn apply_group_entry(
         &mut self,
         coordination_id: &[u8; 32],
+        is_former: bool,
         sequence: u64,
         ciphertext: Vec<u8>,
     ) -> Disposition {
         let request_id = format!("relay-group-{}-{sequence}", hex::encode(coordination_id));
-        self.apply_group_message(request_id, ciphertext)
+        self.apply_group_message(coordination_id, is_former, request_id, ciphertext)
     }
 
     /// Applies a group `signal`. It has no sequence, so its request id is its
@@ -114,12 +124,25 @@ impl Client {
     pub(crate) fn apply_group_signal(
         &mut self,
         coordination_id: &[u8; 32],
+        is_former: bool,
         ciphertext: Vec<u8>,
     ) -> Disposition {
-        self.apply_group_message(signal_request_id(coordination_id, &ciphertext), ciphertext)
+        let request_id = signal_request_id(coordination_id, &ciphertext);
+        self.apply_group_message(coordination_id, is_former, request_id, ciphertext)
     }
 
-    fn apply_group_message(&mut self, request_id: String, ciphertext: Vec<u8>) -> Disposition {
+    fn apply_group_message(
+        &mut self,
+        coordination_id: &[u8; 32],
+        is_former: bool,
+        request_id: String,
+        ciphertext: Vec<u8>,
+    ) -> Disposition {
+        let former_mailbox = match self.has_left_mailbox(coordination_id) {
+            Ok(left) if left || is_former => coordination_id.to_vec(),
+            Ok(_) => Vec::new(),
+            Err(_) => return Disposition::Retry,
+        };
         let command = proto::ClientCommand {
             version: pigeon_core::PROTOCOL_VERSION,
             command_id: command_id("group-message", &request_id),
@@ -129,6 +152,7 @@ impl Client {
                     payload: ciphertext,
                     request_id,
                     now_ms: now_ms(),
+                    former_mailbox,
                 },
             )),
         };
@@ -136,7 +160,10 @@ impl Client {
             .map_err(ClientError::from)
             .and_then(|command| self.run(command));
         match applied {
-            Ok(_) => Disposition::Consumed,
+            Ok(_) => {
+                self.hasten_group_syncs();
+                Disposition::Consumed
+            }
             Err(_) => Disposition::Retry,
         }
     }
@@ -174,8 +201,10 @@ impl Client {
                 payload: payload.encode_to_vec(),
                 request_id: command_id,
                 now_ms: now_ms(),
+                former_mailbox: Vec::new(),
             }),
         );
+        self.refuse_held(&receipt.coordination_id)?;
         if self.misses_changes(&receipt.coordination_id)? {
             return Err(ClientError::NotAllowed(
                 "the relay has no group change that follows the one this device joined at; ask \
@@ -215,6 +244,29 @@ impl Client {
             .find(|group| group.coordination_id == receipt.coordination_id)
             .map(|group| group.coordinator_sequence)
             .filter(|at| *at < place))
+    }
+
+    /// Whether a group this device is in moved away from that mailbox.
+    pub(crate) fn has_left_mailbox(&self, coordination_id: &[u8; 32]) -> Result<bool, ClientError> {
+        let snapshot = self.snapshot()?;
+        let mut former = snapshot
+            .groups
+            .iter()
+            .flat_map(|group| &group.former_mailboxes);
+        Ok(former.any(|former| former.coordination_id == coordination_id))
+    }
+
+    /// The relay gives this device nothing more of a mailbox the group left.
+    pub(crate) fn close_former_mailbox(
+        &mut self,
+        group_id: [u8; 32],
+        coordination_id: [u8; 32],
+    ) -> Result<(), ClientError> {
+        self.execute(ClientCommand::close_former_group_mailbox(
+            command_id("close-mailbox", &hex::encode(coordination_id)),
+            GroupId::from_bytes(group_id),
+            coordination_id,
+        )?)
     }
 
     fn misses_changes(&self, coordination_id: &[u8; 32]) -> Result<bool, ClientError> {

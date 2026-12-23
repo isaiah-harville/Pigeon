@@ -33,7 +33,7 @@ extension PigeonCoreEvent {
       body = .groupTypingChanged(PigeonGroupTypingChangedEvent(proto: event))
     case .directApplicationReceived, .personDevicesChanged, .deviceJoinedPerson,
       .directoryConflict, .deviceListWanted, .deviceMissedMessages, .deviceNoteReceived,
-      .messagesMissed:
+      .messagesMissed, .groupCommitHeld, .groupDeviceNotAdded:
       return nil
     case nil:
       throw PigeonCoreWireError.missingEventBody
@@ -138,7 +138,8 @@ extension PigeonGroupInviteeNotAddedEvent {
 extension PigeonGroupPolicyChangeKind {
   init(proto: Pigeon_Wire_V1_GroupPolicyChangeKind) {
     switch proto {
-    case .unspecified, .meshChanged: self = .unspecified
+    case .unspecified, .meshChanged, .devicesChanged, .deviceRejected:
+      self = .unspecified
     case .memberAdded: self = .memberAdded
     case .memberRemoved: self = .memberRemoved
     case .memberLeft: self = .memberLeft

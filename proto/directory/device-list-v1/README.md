@@ -29,18 +29,17 @@ Clients name a list by the SHA-256 of its body, so two encodings of one version
 look like two lists. To move to the next key, sign the same body with it. The
 version, digest, and person ids stay the same.
 
-With Go's standard library:
-
-```go
-key, _ := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed)
-message := append([]byte("pigeon.device-list.v1"), body...)
-signature, _ := key.Sign(nil, message, &mldsa.Options{})
-```
+`../go/` is a sample in Go, and `sdks/python/tests/directory_server.py` is the same in
+Python. [Give each account several devices](../../../crates/pigeon-client/docs/directory.md)
+explains them.
 
 ## Who checks what
 
 `crates/pigeon-core/tests/device_list_corpus.rs` checks that the core signs and
 accepts every accepted list, refuses every refused one, and names every file.
+The Go sample's tests (`scripts/check-directory-go.sh`) and
+`sdks/python/tests/test_directory_server.py` make the same bytes for every accepted list.
+
 To change a case, edit it there and run:
 
 ```sh

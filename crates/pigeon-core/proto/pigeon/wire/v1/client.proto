@@ -5,6 +5,7 @@ package pigeon.wire.v1;
 import "pigeon/wire/v1/attachment.proto";
 import "pigeon/wire/v1/group.proto";
 import "pigeon/wire/v1/group_membership.proto";
+import "pigeon/wire/v1/group_persons.proto";
 import "pigeon/wire/v1/identity.proto";
 import "pigeon/wire/v1/link_preview.proto";
 import "pigeon/wire/v1/message_change.proto";
@@ -52,6 +53,9 @@ message ClientCommand {
     UnblockPerson unblock_person = 44;
     RejectDevice reject_device = 45;
     TellOwnDevices tell_own_devices = 46;
+    SyncGroupDevices sync_group_devices = 47;
+    RefuseGroupCommit refuse_group_commit = 48;
+    CloseFormerGroupMailbox close_former_group_mailbox = 49;
   }
 }
 
@@ -169,6 +173,8 @@ message ApplyInbound {
   // Host wall clock for expiry checks when a coordinator receipt releases
   // public invite requests queued behind another group mutation.
   int64 now_ms = 4;
+  // The relay mailbox a group message came from, if the group left it.
+  bytes former_mailbox = 5;
 }
 
 message ChangeGroupPolicy {
@@ -185,6 +191,33 @@ message ChangeGroupPolicy {
 // the core also flushes a group on its own once a full batch is queued.
 message FlushGroupAcknowledgements {
   bytes group_id = 1;
+}
+
+// Makes a person's devices in a group follow the newest device list held. An
+// admin's device commits the change; any other member's asks the admins. Safe to
+// repeat: it does nothing when nothing is left to do. A host runs it for each
+// person in GroupState.persons with needs_sync, their own person first.
+message SyncGroupDevices {
+  bytes group_id = 1;
+  bytes person_id = 2;
+  int64 now_ms = 3;
+  // Where the devices whose chat this opens answer.
+  repeated string own_relay_urls = 4;
+}
+
+// Gives up waiting for the key a held commit's list is signed with. The host
+// knows its directory's keys, so it can tell a made-up one. If the commit was
+// good, the other members go on without this client until they add it again.
+message RefuseGroupCommit {
+  bytes group_id = 1;
+  // As in the HeldGroupCommit.
+  bytes signer_id = 2;
+}
+
+// The relay lets this device read no more of a mailbox its group left.
+message CloseFormerGroupMailbox {
+  bytes group_id = 1;
+  bytes coordination_id = 2;
 }
 
 message AcknowledgeEffects {
@@ -234,6 +267,8 @@ message AppEvent {
     DeviceMissedMessages device_missed_messages = 36;
     DeviceNoteReceived device_note_received = 37;
     MessagesMissed messages_missed = 38;
+    GroupCommitHeld group_commit_held = 39;
+    GroupDeviceNotAdded group_device_not_added = 40;
   }
 }
 
@@ -273,6 +308,9 @@ message OutboundItem {
   reserved 6;
   reserved "local_only";
   OutboundDelivery delivery = 7;
+  // For OUTBOUND_KIND_GROUP_WELCOME_FETCH, the member id of the contact who sent
+  // the notice.
+  bytes notified_by = 8;
 }
 
 message ClientOutput {
@@ -390,4 +428,30 @@ message GroupState {
   // True while this client has read no change since it joined and the relay
   // offers one that does not follow the change it joined at.
   bool changes_missing = 20;
+  // Who is in the group, if its members are persons. Empty otherwise.
+  repeated GroupPersonState persons = 18;
+  // Set while the group waits for a directory key (see GroupCommitHeld).
+  HeldGroupCommit held_commit = 19;
+  // Where the host still fetches messages, and nothing else.
+  repeated FormerGroupMailbox former_mailboxes = 22;
+}
+
+message GroupPersonState {
+  bytes person_id = 1;
+  // Unset for a device with no account.
+  AccountName account = 2;
+  repeated bytes device_identities = 3;
+  bool is_owner = 4;
+  bool is_admin = 5;
+  // Whether a device list this client holds names every one of their devices
+  // here. Until then, show them as unconfirmed.
+  bool is_confirmed = 6;
+  // Devices of theirs that are not in the group yet, by member id.
+  repeated bytes missing_member_ids = 7;
+  // SyncGroupDevices has something to do for them. It may do nothing more until a
+  // day after its last request, so hosts wait between calls.
+  bool needs_sync = 8;
+  // Leaves of theirs that should go, by member id: their list names them no more,
+  // or this device says that they are not the user's.
+  repeated bytes leaving_member_ids = 9;
 }

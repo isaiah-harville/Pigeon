@@ -1,7 +1,9 @@
 use prost::Message;
+use sha2::{Digest, Sha256};
 
 use super::{PigeonGroupPolicy, PolicyEvent, relay_capability_id};
 use crate::Error;
+use crate::directory::GroupList;
 use crate::identity::{
     IdentityPurpose, SIGNING_PUBLIC_KEY_BYTES, SecureIdentity, Signature, SigningPublicKey,
 };
@@ -13,6 +15,7 @@ const REGISTRATION_VERSION: u32 = 2;
 const CONTROL_VERSION: u32 = 2;
 const REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v2";
 const CHALLENGE_DOMAIN: &[u8] = b"pigeon.relay.group.challenge.v2";
+const UNHELD_CONTROLLER_DOMAIN: &[u8] = b"pigeon.group.unheld-controller.v1";
 
 pub(crate) fn challenge_transcript(
     coordination_id: [u8; 32],
@@ -78,17 +81,34 @@ impl GroupRelayControl {
     pub fn for_transition(
         prior: &PigeonGroupPolicy,
         next: &PigeonGroupPolicy,
-        _prior_epoch: u64,
+        prior_epoch: u64,
         next_epoch: u64,
         event: &PolicyEvent,
     ) -> Result<Option<Self>, super::PolicyError> {
-        prior.validate_event(next, event)?;
-        let kind = if next.dissolved() {
+        Self::for_transition_with_lists(prior, next, prior_epoch, next_epoch, event, &[])
+    }
+
+    /// Like [`Self::for_transition`], with the device lists the change's commit
+    /// carried.
+    pub(crate) fn for_transition_with_lists(
+        prior: &PigeonGroupPolicy,
+        next: &PigeonGroupPolicy,
+        _prior_epoch: u64,
+        next_epoch: u64,
+        event: &PolicyEvent,
+        lists: &[GroupList],
+    ) -> Result<Option<Self>, super::PolicyError> {
+        prior.validate_event(next, event, lists)?;
+        if prior.coordination_id() != next.coordination_id() {
+            return Err(super::PolicyError::UnexpectedTransition);
+        }
+        let revokes = next.dissolved() && next.persons().is_none();
+        let kind = if revokes {
             GroupRelayControlKind::RevokeAll
         } else {
             GroupRelayControlKind::ReplaceAll
         };
-        let capabilities = if next.dissolved() {
+        let capabilities = if revokes {
             Vec::new()
         } else {
             capabilities_for_policy(next, next_epoch)?
@@ -99,9 +119,7 @@ impl GroupRelayControl {
             capabilities,
             expected_generation: prior.revision(),
             new_generation: next.revision(),
-            permanent_controller_public_key: next
-                .member_capability_key(next.owner())
-                .ok_or(super::PolicyError::InvalidRoster)?,
+            permanent_controller_public_key: permanent_controller(next)?,
         }))
     }
 
@@ -208,18 +226,18 @@ impl GroupRelayRegistration {
         let signer = identity.ensure_public_key(IdentityPurpose::GroupCapability(
             *policy.group_id().as_bytes(),
         ))?;
+        let controls = |member: &&SigningPublicKey| policy.commits_requests(**member);
         if !policy
-            .admins()
+            .members()
             .iter()
-            .filter_map(|admin| policy.member_capability_key(*admin))
+            .filter(controls)
+            .filter_map(|member| policy.member_capability_key(*member))
             .any(|key| key == signer)
         {
             return Err(Error::InvalidSignature);
         }
         let capabilities = capabilities_for_policy(policy, epoch)?;
-        let permanent_controller_public_key = policy
-            .member_capability_key(policy.owner())
-            .ok_or(Error::InvalidKey)?;
+        let permanent_controller_public_key = permanent_controller(policy)?;
         let signature = identity.sign(
             IdentityPurpose::GroupCapability(*policy.group_id().as_bytes()),
             &registration_transcript(
@@ -329,11 +347,57 @@ impl GroupRelayRegistration {
     }
 }
 
+/// The key the relay never lets out of a group's capability set.
+fn permanent_controller(
+    policy: &PigeonGroupPolicy,
+) -> Result<SigningPublicKey, super::PolicyError> {
+    match policy.persons() {
+        Some(_) => Ok(unheld_controller(&policy.coordination_id())),
+        None => policy
+            .member_capability_key(policy.founder())
+            .ok_or(super::PolicyError::InvalidRoster),
+    }
+}
+
+/// A public key with no private key, so that no device of a version 5 group is
+/// one the group can never remove. It is MGF1-SHA-256 (RFC 8017, appendix B.2.1)
+/// over the domain and the coordination id: every member can compute it and see
+/// that nobody chose it, as with BIP 341's internal key that nobody can spend.
+pub(crate) fn unheld_controller(coordination_id: &[u8; 32]) -> SigningPublicKey {
+    let mut key = Vec::with_capacity(SIGNING_PUBLIC_KEY_BYTES + 32);
+    for counter in 0_u32.. {
+        if key.len() >= SIGNING_PUBLIC_KEY_BYTES {
+            break;
+        }
+        let mut hash = Sha256::new();
+        hash.update(UNHELD_CONTROLLER_DOMAIN);
+        hash.update(coordination_id);
+        hash.update(counter.to_be_bytes());
+        key.extend_from_slice(&hash.finalize());
+    }
+    key.truncate(SIGNING_PUBLIC_KEY_BYTES);
+    SigningPublicKey::from_bytes(&key).expect("the key was cut to its length")
+}
+
 fn capabilities_for_policy(
     policy: &PigeonGroupPolicy,
     epoch: u64,
 ) -> Result<Vec<GroupRelayCapability>, super::PolicyError> {
     let roster_hash = policy.roster_hash();
+    let capability = |public_key, can_control| GroupRelayCapability {
+        capability_id: relay_capability_id(
+            *policy.group_id().as_bytes(),
+            policy.coordination_id(),
+            epoch,
+            policy.revision(),
+            roster_hash,
+            public_key,
+        ),
+        public_key,
+        can_append: true,
+        can_read: true,
+        can_control,
+    };
     let mut capabilities = policy
         .members()
         .iter()
@@ -341,22 +405,12 @@ fn capabilities_for_policy(
             let public_key = policy
                 .member_capability_key(*member)
                 .ok_or(super::PolicyError::InvalidRoster)?;
-            Ok(GroupRelayCapability {
-                capability_id: relay_capability_id(
-                    *policy.group_id().as_bytes(),
-                    policy.coordination_id(),
-                    epoch,
-                    policy.revision(),
-                    roster_hash,
-                    public_key,
-                ),
-                public_key,
-                can_append: true,
-                can_read: true,
-                can_control: policy.is_admin(*member),
-            })
+            Ok(capability(public_key, policy.commits_requests(*member)))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    if policy.persons().is_some() {
+        capabilities.push(capability(permanent_controller(policy)?, true));
+    }
     capabilities.sort_unstable_by_key(|capability| capability.capability_id);
     Ok(capabilities)
 }

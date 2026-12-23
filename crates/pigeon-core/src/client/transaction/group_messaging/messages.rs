@@ -1,15 +1,15 @@
 use sha2::{Digest, Sha256};
 
-use super::record_processed;
+use super::{record_processed, security_warning};
 use crate::Error;
-use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
     apply_delivery_acknowledgement, decode_message_id, encode_message_id,
 };
-use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
+use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
+use crate::client::transaction::{GROUP_SECURITY_REMOVED_DEVICE_CODE, PigeonClient};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
 use crate::storage::{MlsScope, StateStore};
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, PROTOCOL_VERSION, proto};
 
@@ -38,6 +38,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 payload: buffered.ciphertext.clone(),
                 request_id: String::new(),
                 now_ms: 0,
+                former_mailbox: Vec::new(),
             };
             if let Err(error) = self.stage_apply_group_message(
                 &format!("{command_id}:buffered:{replayed}"),
@@ -130,12 +131,27 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             save_mls(candidate, &mls_storage)?;
             return Ok(());
         }
+        let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         record_processed(
             candidate,
             &ciphertext,
             &received.sender_identity().to_vec(),
             &ciphertext_hash,
         );
+        if !inbound.former_mailbox.is_empty()
+            && !policy.members().contains(&received.sender_identity())
+        {
+            save_mls(candidate, &mls_storage)?;
+            output.events.push(security_warning(
+                format!("{command_id}:removed-device"),
+                &stored,
+                GROUP_SECURITY_REMOVED_DEVICE_CODE,
+                &ciphertext_hash,
+            ));
+            return Ok(());
+        }
+        let sender_person = policy.person_of(received.sender_identity());
+        let sender_person_id = self.shown_person(candidate, &stored, received.sender_identity())?;
         match received.application() {
             GroupApplication::Text {
                 body,
@@ -160,10 +176,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                                 epoch: received.epoch(),
                                 attachments: attachments.iter().map(|a| a.to_proto()).collect(),
                                 link_preview: link_preview.clone(),
+                                sender_person_id,
                             },
                         )),
                     },
                 });
+                if policy.persons().is_some() && sender_person == policy.person_of(local_identity) {
+                    save_mls(candidate, &mls_storage)?;
+                    return Ok(());
+                }
                 if candidate.pending_group_acknowledgements.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
                     candidate.pending_group_acknowledgements.remove(0);
                 }
@@ -189,12 +210,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             target_message_id: encode_message_id(target.as_bytes()),
                             reaction: reaction.clone(),
                             epoch: received.epoch(),
+                            sender_person_id,
                         },
                     )),
                 },
             }),
             GroupApplication::Acknowledgement { messages } => {
-                let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+                let acknowledger = match (policy.persons(), sender_person) {
+                    (Some(_), Some(person)) => person.to_bytes(),
+                    _ => received.sender_identity().to_vec(),
+                };
                 for (index, acknowledged) in messages.iter().enumerate() {
                     if acknowledged.original_sender != local_identity {
                         continue;
@@ -202,7 +227,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     let Ok(Some((state, delivered, intended))) = apply_delivery_acknowledgement(
                         candidate,
                         received.group_id(),
-                        received.sender_identity(),
+                        &acknowledger,
                         acknowledged.original_sender,
                         acknowledged.message_id,
                     ) else {
@@ -231,15 +256,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             GroupApplication::Edit { .. }
             | GroupApplication::Deletion { .. }
             | GroupApplication::ReadReceipt { .. }
-            | GroupApplication::Typing { .. } => output
-                .events
-                .extend(self.group_change_event(command_id, &received)?),
+            | GroupApplication::Typing { .. } => output.events.extend(self.group_change_event(
+                command_id,
+                &received,
+                &policy,
+                sender_person_id,
+            )?),
             GroupApplication::RecoveryControl {
                 kind,
                 recipient,
                 payload,
             } => {
-                let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 save_mls(candidate, &mls_storage)?;
                 if recipient
                     .as_deref()
@@ -252,6 +279,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     payload: payload.clone(),
                     request_id: inbound.request_id.clone(),
                     now_ms: inbound.now_ms,
+                    former_mailbox: Vec::new(),
                 };
                 match kind {
                     RecoveryControlKind::Proposal => {
@@ -291,6 +319,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 }
                 return Ok(());
             }
+            GroupApplication::DeviceRequest(request) => self.stage_apply_device_request(
+                command_id,
+                &policy,
+                received.sender_identity(),
+                request,
+                candidate,
+                output,
+            )?,
+            GroupApplication::DeviceWelcome(welcome) => self.stage_pass_on_welcome(
+                command_id,
+                &policy,
+                received.sender_identity(),
+                welcome,
+                candidate,
+                output,
+            )?,
         }
         save_mls(candidate, &mls_storage)?;
         Ok(())
@@ -308,7 +352,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .as_slice()
             .try_into()
             .map_err(|_| Error::MalformedBundle)?;
-        let stored = find_stored_group(candidate, &send.group_id)?;
+        let stored = find_open_group(candidate, &send.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
@@ -330,13 +374,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             },
         )?;
         save_mls(candidate, &mls_storage)?;
-        let intended_identities = engine
-            .policy()
-            .members()
-            .iter()
-            .filter(|identity| **identity != sender)
-            .map(|identity| identity.to_vec())
-            .collect::<Vec<_>>();
+        let intended_identities = recipients(engine.policy(), sender);
+        let sender_person_id = self.shown_person(candidate, &stored, sender)?;
         if candidate.delivery_ledgers.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
             let expired = candidate.delivery_ledgers.remove(0);
             output.events.push(AppEvent {
@@ -393,6 +432,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         epoch: ciphertext.epoch(),
                         attachments: send.attachments.clone(),
                         link_preview: send.link_preview.clone(),
+                        sender_person_id,
                     },
                 )),
             },
@@ -426,4 +466,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         });
         Ok(())
     }
+}
+
+/// Who a message from `sender` is for, as its delivery is counted: the other
+/// persons of the group or, in a group of devices, the other members.
+fn recipients(policy: &PigeonGroupPolicy, sender: SigningPublicKey) -> Vec<Vec<u8>> {
+    let Some(persons) = policy.persons() else {
+        let others = policy.members().iter();
+        return others
+            .filter(|member| **member != sender)
+            .map(|member| member.to_vec())
+            .collect();
+    };
+    let own = policy.person_of(sender);
+    persons
+        .iter()
+        .filter(|(id, person)| Some(**id) != own && !person.devices().is_empty())
+        .map(|(id, _)| id.to_bytes())
+        .collect()
 }

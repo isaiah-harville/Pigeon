@@ -26,6 +26,12 @@ pub struct Target {
     /// The last coordinator receipt the core applied; coordinator fetches
     /// read after it.
     pub coordinator_sequence: u64,
+    /// The core waits at a change it cannot check. It gets that change again
+    /// before anything else.
+    pub is_held: bool,
+    /// The group moved to another mailbox. This one is read for the messages
+    /// that others sent before they knew.
+    pub is_former: bool,
 }
 
 impl Target {
@@ -43,7 +49,32 @@ impl Target {
             relay_url: group.relay_url.clone(),
             capability_public_key: group.capability_public_key.clone(),
             coordinator_sequence: group.coordinator_sequence,
+            is_held: group.held_commit.is_some(),
+            is_former: false,
         })
+    }
+
+    /// The targets for the mailboxes the group left, on the relay it was on.
+    fn former(group: &proto::GroupState) -> Vec<Self> {
+        let Some(current) = Self::of(group) else {
+            return Vec::new();
+        };
+        group
+            .former_mailboxes
+            .iter()
+            .filter_map(|former| {
+                Some(Self {
+                    coordination_id: former.coordination_id.as_slice().try_into().ok()?,
+                    capability_id: former.capability_id.as_slice().try_into().ok()?,
+                    endpoint: endpoint(&former.relay_url)?,
+                    relay_url: former.relay_url.clone(),
+                    coordinator_sequence: 0,
+                    is_held: false,
+                    is_former: true,
+                    ..current.clone()
+                })
+            })
+            .collect()
     }
 
     /// Whether a connection opened for `self` can keep serving `other`. The
@@ -323,7 +354,9 @@ pub struct Plan {
 /// open now, keyed by coordination id.
 pub fn plan(view: &View, open: &HashMap<[u8; 32], Target>) -> Plan {
     let mut result = Plan::default();
-    let active: Vec<Target> = view.groups.iter().filter_map(Target::of).collect();
+    let current = view.groups.iter().filter_map(Target::of);
+    let former = view.groups.iter().flat_map(Target::former);
+    let active: Vec<Target> = current.chain(former).collect();
     let wanted: BTreeSet<[u8; 32]> = active
         .iter()
         .map(|target| target.coordination_id)
@@ -346,8 +379,8 @@ pub fn plan(view: &View, open: &HashMap<[u8; 32], Target>) -> Plan {
                 }
                 after.insert(target.coordination_id);
                 result.open.push(Opening {
+                    confirms_authorization: !target.is_former,
                     target,
-                    confirms_authorization: true,
                 });
             }
         }
@@ -405,6 +438,8 @@ fn replacement(item: &Pending, groups: &[proto::GroupState]) -> Option<Target> {
         capability_public_key: source.capability_public_key.clone(),
         capability_id: capability.capability_id.as_slice().try_into().ok()?,
         coordinator_sequence: 0,
+        is_held: false,
+        is_former: false,
     })
 }
 

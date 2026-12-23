@@ -7,10 +7,11 @@
 //! before offering an edit or a delete, and before applying a received one.
 //! History the client keeps ([`crate::history`]) is checked here.
 
-use pigeon_core::{MAX_GROUP_APPLICATION_BYTES, MemberId, MessageChange, wire_proto as proto};
+use pigeon_core::{MAX_GROUP_APPLICATION_BYTES, MessageChange, wire_proto as proto};
 
 use super::events::Reading;
 use super::group::member_hex;
+use super::group_devices::Members;
 use super::send::{message_body, message_id as chosen_id, retry_key};
 use super::{Client, ClientError, Recipient, Relationship, new_uuid, now_ms};
 use crate::card;
@@ -261,32 +262,30 @@ pub(super) fn direct_change(
 /// The host event for a received group edit, deletion, read receipt, or
 /// typing, or `None` for another kind, this device's own, or a sender key
 /// that does not parse. `from` is the member MLS authenticated.
-pub(super) fn group_change(body: &proto::app_event::Body, me: &MemberId) -> Option<EventBody> {
+pub(super) fn group_change(body: &proto::app_event::Body, members: &Members) -> Option<EventBody> {
     use proto::app_event::Body;
-    let other =
-        |identity: &[u8]| member_hex(identity).filter(|id| *id != hex::encode(me.as_bytes()));
     Some(match body {
         Body::GroupMessageEdited(edited) => EventBody::GroupMessageEdited {
             group_id: hex::encode(&edited.group_id),
-            from: other(&edited.sender_identity)?,
+            from: members.other(&edited.sender_identity, &edited.sender_person_id)?,
             edit_id: edited.message_id.clone(),
             message_id: edited.target_message_id.clone(),
             text: card::sanitize_message(&String::from_utf8_lossy(&edited.body)),
         },
         Body::GroupMessageDeleted(deleted) => EventBody::GroupMessageDeleted {
             group_id: hex::encode(&deleted.group_id),
-            from: other(&deleted.sender_identity)?,
+            from: members.other(&deleted.sender_identity, &deleted.sender_person_id)?,
             deletion_id: deleted.message_id.clone(),
             message_id: deleted.target_message_id.clone(),
         },
         Body::GroupMessagesRead(read) => EventBody::GroupRead {
             group_id: hex::encode(&read.group_id),
-            by: other(&read.reader_identity)?,
+            by: members.other(&read.reader_identity, &read.reader_person_id)?,
             message_ids: read.message_ids.clone(),
         },
         Body::GroupTypingChanged(typing) => EventBody::GroupTyping {
             group_id: hex::encode(&typing.group_id),
-            from: other(&typing.sender_identity)?,
+            from: members.other(&typing.sender_identity, &typing.sender_person_id)?,
             typing: typing.typing,
         },
         _ => return None,

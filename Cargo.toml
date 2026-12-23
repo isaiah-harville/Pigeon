@@ -8,6 +8,7 @@ members = [
   "crates/pigeon-client",
   "crates/pigeon-e2e",
 ]
+exclude = ["crates/pigeon-e2e/released"]
 resolver = "2"
 
 [workspace.package]
@@ -30,8 +31,12 @@ zeroize = { version = "1", features = ["zeroize_derive"] }
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev.package.pigeon-core]
 opt-level = 1

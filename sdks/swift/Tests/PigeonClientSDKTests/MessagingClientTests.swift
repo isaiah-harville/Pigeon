@@ -40,7 +40,8 @@ final class MessagingClientTests: XCTestCase {
       added,
       Contact(
         memberId: bob.memberId(), name: "Bob", relays: [relay], relationship: .contact,
-        trust: .verifiedInPerson, preferredRelay: nil, chatOpen: false, introductionSent: false))
+        trust: .verifiedInPerson, preferredRelay: nil, chatOpen: false, introductionSent: false,
+        conversationId: bob.memberId()))
     XCTAssertEqual(try ada.contacts(), [added])
     XCTAssertEqual(
       try ada.safetyNumber(memberId: bob.memberId()),
@@ -57,7 +58,8 @@ final class MessagingClientTests: XCTestCase {
 
     let vouched = try await ada.addContact(account: "bob-42", from: directory)
 
-    XCTAssertEqual(vouched.trust, .directoryVouched(directory: "Inner Swings", account: "bob-42"))
+    XCTAssertEqual(
+      vouched.trust, .directoryVouched(directory: "Example Accounts", account: "bob-42"))
     XCTAssertEqual(vouched.relationship, .contact)
     try ada.markVerified(memberId: bob.memberId())
     XCTAssertEqual(try ada.contacts().first?.trust, .verifiedInPerson)
@@ -73,7 +75,9 @@ final class MessagingClientTests: XCTestCase {
     XCTAssertFalse(try ada.sendText(memberId: bob.memberId(), text: "hello").isEmpty)
 
     try ada.block(memberId: bob.memberId())
-    XCTAssertEqual(try ada.blocked(), [BlockedMember(memberId: bob.memberId(), name: "Bob")])
+    XCTAssertEqual(
+      try ada.blocked(),
+      [BlockedMember(memberId: bob.memberId(), name: "Bob", conversationId: bob.memberId())])
     XCTAssertTrue(try ada.contacts().isEmpty)
     try ada.unblock(memberId: bob.memberId())
     XCTAssertTrue(try ada.blocked().isEmpty)
@@ -141,7 +145,7 @@ final class MessagingClientTests: XCTestCase {
 }
 
 private struct AccountDirectory: KeyDirectory {
-  let name = "Inner Swings"
+  let name = "Example Accounts"
   let cards: [String: Data]
 
   func card(forAccount account: String) async throws -> Data {

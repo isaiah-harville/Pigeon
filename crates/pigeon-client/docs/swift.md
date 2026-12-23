@@ -157,7 +157,8 @@ with the same `messageId`. When Bob's app records the message, Ada's app
 records a `.delivered` event.
 
 If your app has user accounts, add contacts from your own key directory
-instead. See [trust levels](trust.md).
+instead. See [trust levels](trust.md). If a user can have several devices, see [Give
+each account several devices](directory.md).
 
 To send a message once even if the app crashes, pass your own `id`:
 `sendText(memberId:text:id:)`. See
@@ -307,6 +308,8 @@ Every throwing call throws `MessagingError`:
 | `.KeysUnavailable` | Your key store cannot be read now, for example because the phone is locked. Nothing was used up. Call again after the unlock. |
 | `.Storage(message)` | Reading or writing the vault or a file failed. The change may still have happened. Read the state back, or send again with the same `id`. |
 | `.Unknown(message)` | No such contact, group, invite, or request, or an attachment that is no longer available. |
+| `.Untrusted(message)` | No pinned key signed this [device list](directory.md#keep-lists-current). |
+| `.Outdated(message)` | The client already holds a newer device list for the account. |
 | `.Invalid(message)` | A malformed card, link, URL, name, attestation, message id, or attachment. |
 | `.Refused(message)` | Not allowed now, because of a group role, a change still in progress, or a full request inbox. Also a vault opened with another identity's keys, or app state that was already imported. |
 | `.Relay(message)` | A relay setting or connection problem. |

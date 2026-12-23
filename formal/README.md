@@ -19,6 +19,8 @@ of those steps:
 - Sealing a 1:1 message so a relay sees only its recipient
   (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 - A host directory's signed lists of an account's devices (`device_list.pv`).
+- Changing which devices of a person are in a group (`group_devices.pv`).
+- Taking a group over from admins who lost every device (`lost_admins.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
 
@@ -534,6 +536,7 @@ reuse any id it saw.
 | `group-delivery-receipt-counts-only-intended-members` | A group delivery receipt counts a member only when the message was sent to that member. | A member who joined later fills the count, and the message shows "Delivered" while an intended member never got it. |
 | `direct-change-needs-the-original-sender` | A 1:1 edit or delete changes a message only when the message's author sent that change to this user, in the app and in the terminal client. | A contact rewrites or deletes your own message on your phone, or edits a message from another chat. |
 | `person-change-needs-a-device-of-the-author` | In a chat between people with several devices, an edit or delete changes a message only when a device of the author's own person sent it to this device. A copy from an own device changes only what the user sent. | A contact, or a device of someone else, rewrites or deletes a message that another person sent. |
+| `person-group-change-needs-a-device-of-the-author` | In a group whose members are persons, an edit or delete changes a message only when a device of the author's own person sent it in that group. | A member rewrites or deletes what someone else sent, from any device. |
 | `direct-read-receipt-comes-from-the-chat` | A 1:1 message shows "read" only when the contact of that chat sent a read receipt that names it. | Another contact marks your message to Bob as read. |
 | `direct-delivery-receipt-comes-from-the-recipient` | The core stops resending a 1:1 message only when its recipient acknowledged it. | Another contact acknowledges your message to Bob, and the core stops resending a message that Bob never got. |
 
@@ -549,8 +552,8 @@ match and the acknowledgement loop) and `changes.rs` (`change_event`),
 `crates/pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
 call). People with several devices: `pairwise/applications.rs`
 (`stage_receive_payload`), `crates/pigeon-client/src/client/observed.rs`
-(`observed`), and `crates/pigeon-client/src/history/record.rs` (`original`,
-`verdict`, `target`). App: `apps/ios/Pigeon/Core/Session/SessionManager+GroupHistory.swift`
+(`observed`), `crates/pigeon-client/src/client/history.rs` (`me_in`), and
+`crates/pigeon-client/src/history/record.rs` (`original`, `verdict`, `target`). App: `apps/ios/Pigeon/Core/Session/SessionManager+GroupHistory.swift`
 (`reduce`), `GroupEventReducer.swift` (`reduceMessage`),
 `GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
 `recordRead`), and `SessionManager+MessageChanges.swift` (`recordEdit`,
@@ -564,7 +567,9 @@ terminal client, over the same history.
 
 A person has any number of honest devices, and each keeps the client's own history.
 Which person a device belongs to is taken as given here. `device_list.pv` proves
-what that takes, and what a dishonest directory can do to it.
+what that takes, and what a dishonest directory can do to it. In a group of persons,
+`group_devices.pv` proves which devices are in it. A device whose person a member
+cannot confirm is treated as a member of its own, which `GroupMember` covers.
 
 Edits and deletes share one path in the model, `change(target, what)`. In the
 code they share `check_message_change` and differ only in their time window.
@@ -692,6 +697,8 @@ recovery part it holds one of three non-owner admins and one plain member.
 | `member-skips-no-change` | With any coordinator, each change a member takes is the first, the one after a change they took, or the one after the place they started at. | A relay leaves out a change that has expired or that it hides, and the member goes on without it. |
 | `member-starts-where-its-adder-says` | A member starts at a later place only if whoever made their Welcome named that place in it. | The relay, or another contact, picks where a new member starts, and so which changes they never hear of. |
 | `recovery-needs-an-honest-admins-endorsement` | A member applies a recovery only if an honest eligible admin endorsed that exact replacement for the member's own view of the group: epoch, policy, roster, and receipt head. | A non-admin, a removed admin, one malicious admin, or a stale view moves the group to a coordinator of the attacker's choice. |
+| `recovery-of-persons-needs-an-honest-admins-endorsement` | The same in a version 5 group, where the devices of one admin are one endorsement. | One malicious admin with two devices moves the group alone. |
+| `nobody-registers-as-the-unheld-controller` | No registration is signed by a version 5 group's permanent controller. | Someone can do what only the permanent controller may, which is to close the group. |
 
 Code: `crates/pigeon-relay/src/group/protocol.rs` (`verify_registration`,
 `registration_transcript`, `verify_admission_solution`), the `Register` arm
@@ -963,6 +970,69 @@ someone else's honest one, which `device-joins-only-an-account-it-named` shows.
   `DirectoryConflict` or asks for the newer list. `person_changes.rs` tests it.
 - A device that was never told its account. It shows a payload for any.
 
+### Groups of persons (`group_devices.pv`)
+
+In a version 5 group each member checks every change of a person's devices
+itself, whoever commits it. The attacker is an admin of the group, so it commits
+whatever it likes. It also holds the signing key of a second directory, which
+members may pin.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `device-enters-a-group-only-as-its-directory-lists-it` | A member lets a device in as part of a person only if the honest directory that member pinned lists it there. | An admin adds a phone of their own as one of Bob's. |
+| `device-enters-only-a-group-it-agreed-to-join` | An honest device enters only a group it signed join material for, and only as the account it named, even under a dishonest directory. | Bob's phone turns up in a group as one of Mallory's. |
+| `person-gains-only-devices-their-owner-added` | Under an honest directory, a user's person gains only devices that user added while signed in. | Someone who is not signed in reads the user's groups. |
+| `device-leaves-only-by-a-list-that-drops-it` | A device leaves with a list only if the honest directory published that list, whole, and it does not name the device. | An admin drops Bob's phone and says his list did. |
+| `group-never-goes-back-to-an-older-list` | While a person is in the group, a list that a commit carries is never older than the one the group follows. | A removed device returns on a replayed list. |
+| `only-an-older-device-rejects-in-a-group` | A device leaves as rejected only on the word of an older device of the same person. | A device that a dishonest directory adds puts the real ones out. |
+| `group-rejection-is-the-users-own` | A rejection from an honest device is one it signed, for that device and that group. | An admin invents a rejection, or reuses one from another group. |
+
+Code: `crates/pigeon-core/src/group/evidence.rs`,
+`crates/pigeon-core/src/group/policy/persons.rs` (`add`, `follow`, `check_trust`),
+`crates/pigeon-core/src/group/policy/context.rs` (`require_claimed_accounts`),
+`crates/pigeon-core/src/client/transaction/group_devices/`, and
+`crates/pigeon-core/src/client/transaction/group_policy/held.rs`.
+
+The model takes from MLS that all members see the same commit and that a leaf
+belongs to its root key. A list under a key that takes the place of another may
+start its versions over, as in `device_list.pv`; this model follows one key. It
+also follows a person who stays in the group: once removed, their list version is
+forgotten, so adding them again may use an older list. It does not check that a
+held group ends its wait, that a version 4 group ignores the evidence, that
+requests are bounded, or who may add a device back after a removal. Tests in
+`crates/pigeon-core/tests/group_held.rs`, `group_persons.rs`,
+`group_devices.rs`, and `group_person_rejoin.rs` cover all but the first.
+
+### Lost admins (`lost_admins.pv`)
+
+When the admins of a version 5 group have no device left, any member may commit the
+removal of their devices, and the group moves to another mailbox. The attacker is
+the relay, any member, and whoever holds a lost device. It also holds the signing key
+of a second directory.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `admins-leave-without-one-only-by-lists-that-drop-them` | Admin devices leave this way only if the honest directory published a list for each admin person, and none of the lists names any of the devices. | A member removes an admin who still has a phone. |
+| `admins-leave-without-one-only-by-newer-lists` | Each of those lists is newer than the one the group follows. | A replayed list from before a device was added removes it. |
+| `a-lost-device-does-not-commit-the-takeover` | None of the removed devices commits it. | A lost phone moves the group itself. |
+| `nothing-is-followed-in-the-mailbox-a-group-left` | After the move, a member follows no order of the old mailbox and no commit by a removed device. | A lost phone goes on changing the group. |
+| `a-member-adds-a-device-back-only-after-its-admins-are-gone` | A returning device takes a Welcome from a member who is no admin only if the honest directory took the admin device it knew off the account since the group last followed a list: a newer list lacks the device, or says it was added later. | A member who is no admin puts a returning device in a group of their own. |
+
+Code: `crates/pigeon-core/src/group/policy/without_admins.rs`,
+`crates/pigeon-core/src/client/transaction/group_devices/moving.rs`, and
+`group_join.rs` (`readmits_without_admins`).
+
+The model has two admins with one device each. It takes from MLS that all members see the
+same commit, and who made it. It does not check the relay's
+registration, which `group_coordination.pv` covers, that a crash leaves the group
+whole, or that two members who race end up in one mailbox. Its returning device knew one
+admin device and takes that device's gone or listed-again state from one list. The model
+leaves out how it knows the member who adds it, and that a Welcome it can't check yet
+is kept and tried again. Tests in `group_lost_admins.rs` and
+`group_lost_admins_after.rs` in `crates/pigeon-core`, and `group_lost_admins.rs` in
+`crates/pigeon-e2e`, cover those. It does not limit the member who can shut others out at the relay while no admin device is
+in ([Security model](../docs/SECURITY_MODEL.md)).
+
 ### Sealed history (`sealed_history.pv`, `sealed_history_names.pv`)
 
 A person's devices write each message and edit as a sealed entry and take in what
@@ -1071,6 +1141,9 @@ nothing, so CI runs these on every change too.
 | `app-change-any-chat` | `changeableDirectMessage` looks the target up in any 1:1 chat | 1:1 changes |
 | `terminal-changes-own-messages` | `received_mut` stops skipping this user's own messages | 1:1 changes |
 | `terminal-change-any-chat` | `received_mut` looks the target up in any 1:1 chat | 1:1 changes |
+| `person-group-change-by-anyone` | `original` stops comparing the persons | group changes by persons |
+| `person-group-change-any-group` | the target is looked up in any group | group changes by persons |
+| `person-group-no-member-id-binding` | `decode_content` stops checking that the credential is the sender's | group changes by persons |
 | `read-receipt-for-any-sender` | `change_event` reports read ids whose original sender is someone else | group read receipts |
 | `direct-read-receipt-any-chat` | `recordRead` and `mark_read` look the id up in any 1:1 chat | 1:1 read receipts |
 | `ack-from-anyone` | `apply_delivery_acknowledgement` stops checking the ledger's intended members | group delivery receipt count |
@@ -1088,6 +1161,15 @@ nothing, so CI runs these on every change too.
 | `ineligible-endorser-counts` | `RecoveryCertificate::verify` stops checking `eligible.contains` and `can_endorse_recovery` | recovery |
 | `no-member-keys-check` | `validate_invariants` stops calling `GroupMemberKeys::verify` | recovery |
 | `no-endorsement-signature-check` | `RecoveryEndorsement::verify` stops checking the recovery key's signature | recovery |
+| `two-devices-of-one-admin-count-twice` | `RecoveryCertificate::verify` counts endorsers by device in a version 5 group | recovery of persons |
+| `commit-lists-an-unpinned-signer` | `GroupPersons::check_trust` takes a list whatever key signed it | listed devices, the owner's devices, list removals |
+| `no-list-signature-check-in-a-commit` | `read_list` skips the signature | listed devices, the owner's devices, list removals |
+| `added-leaf-not-on-the-list` | `GroupPersons::follow` skips the subset check on added leaves | listed devices, the owner's devices |
+| `leaf-account-not-checked` | `require_claimed_accounts` is not called | groups a device agreed to join |
+| `listed-device-removed` | `GroupPersons::follow` lets the committer choose who leaves | list removals |
+| `commit-takes-an-older-list` | `GroupAccount::take` skips the version comparison | list order in a group |
+| `newer-device-rejects-in-a-group` | `GroupPersons::reject` compares ages the wrong way round | which device rejects in a group |
+| `no-rejection-signature-check` | `DeviceRejection::verify` skips the signature | rejections in a group |
 | `invite-ticket-without-bearer-secret` | the ticket stops carrying a bearer secret, so its digest is public | link holders |
 | `no-intent-signature-check` | `GroupInviteIntent::verify` stops checking the requester's root signature | requests in another member's name |
 | `invite-request-id-not-consumed` | `open_request` stops refusing a consumed request id | requests in another member's name (replay) |

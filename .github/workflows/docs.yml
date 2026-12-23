@@ -28,6 +28,7 @@ on:
       - "crates/pigeon-client/examples/**"
       - "sdks/swift/Tests/**"
       - "sdks/python/tests/**"
+      - "proto/directory/go/**"
       - "CONTRIBUTING.md"
       - "README.md"
       - "zensical.toml"

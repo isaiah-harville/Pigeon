@@ -104,7 +104,7 @@ pub fn send(peer: &Peer, group: &str, text: &str) -> String {
 
 /// Whether `body` is the group text `text` from the member `from` (hex).
 pub fn is_text(body: &EventBody, from: &str, text: &str) -> bool {
-    matches!(body, EventBody::GroupMessage { from: sender, text: said, .. } if sender == from && said == text)
+    matches!(body, EventBody::GroupMessage { from: sender, text: said, .. } if sender.member_id == from && said == text)
 }
 
 /// How many copies of the group text `text` from `from` the host recorded.

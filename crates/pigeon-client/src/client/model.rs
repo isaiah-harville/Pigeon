@@ -59,7 +59,7 @@ impl ClientError {
         match self {
             Self::Core(error) => route::failure_disposition(error),
             Self::RequestsFull => Disposition::Consumed,
-            Self::Group(GroupError::Busy) => Disposition::Retry,
+            Self::Group(GroupError::Busy | GroupError::Held) => Disposition::Retry,
             Self::Group(_) => Disposition::Consumed,
             _ => Disposition::Retry,
         }
@@ -137,6 +137,7 @@ impl From<CoreError> for ClientError {
             }
             CoreError::GroupPolicy(PolicyError::Terminal) => Self::Group(GroupError::Inactive),
             CoreError::GroupBusy(_) => Self::Group(GroupError::Busy),
+            CoreError::GroupHeld => Self::Group(GroupError::Held),
             CoreError::Directory(DirectoryError::InvalidName { field, max_bytes }) => {
                 Self::InvalidAttestation { field, max_bytes }
             }
@@ -179,6 +180,9 @@ pub enum GroupError {
     /// Another change this device made to the group waits for the relay
     /// coordinator to order it.
     Busy,
+    /// The group waits at a change this device cannot check. See
+    /// [`Group::held`](super::Group::held).
+    Held,
     /// Leaving needs another admin to commit the departure.
     NoOtherAdmin,
 }
@@ -224,6 +228,10 @@ impl std::fmt::Display for GroupError {
             Self::Busy => f.write_str(
                 "your previous change to this group is still being ordered; try again after its \
                  GroupChanged event",
+            ),
+            Self::Held => f.write_str(
+                "this group waits at a change signed with a directory key this app has not pinned; \
+                 pin the key or refuse the change",
             ),
             Self::NoOtherAdmin => f.write_str(
                 "leaving needs another admin to commit it; promote a member to admin first, or \

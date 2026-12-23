@@ -62,11 +62,12 @@ final class Host: @unchecked Sendable {
   /// Waits for an event the host has not seen before, recording and
   /// acknowledging every event on the way, and returns how long it took.
   @discardableResult
-  func expect(_ what: String, _ matches: @escaping @Sendable (EventBody) -> Bool) async throws
-    -> Duration
-  {
+  func expect(
+    _ what: String, within deadline: Duration = Host.deadline,
+    _ matches: @escaping @Sendable (EventBody) -> Bool
+  ) async throws -> Duration {
     let started = ContinuousClock.now
-    try await waitUntil(what) {
+    try await waitUntil(what, within: deadline) {
       try self.drain()
       return self.locked {
         guard let index = self.unclaimed.firstIndex(where: matches) else { return false }
@@ -83,12 +84,15 @@ final class Host: @unchecked Sendable {
     return locked { recorded.filter { matches($0.body) }.count }
   }
 
-  func waitUntil(_ what: String, _ condition: @escaping @Sendable () throws -> Bool) async throws {
+  func waitUntil(
+    _ what: String, within deadline: Duration = Host.deadline,
+    _ condition: @escaping @Sendable () throws -> Bool
+  ) async throws {
     let started = ContinuousClock.now
     while try !condition() {
-      if started.duration(to: .now) > Self.deadline {
+      if started.duration(to: .now) > deadline {
         let statuses = locked { self.statuses }
-        XCTFail("\(name): \(what) did not happen within \(Self.deadline); statuses: \(statuses)")
+        XCTFail("\(name): \(what) did not happen within \(deadline); statuses: \(statuses)")
         throw CancellationError()
       }
       try await Task.sleep(for: .milliseconds(20))

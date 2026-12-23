@@ -46,7 +46,7 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
-use crate::relay::{Connections, OUTBOX_SWEEP, Update, Updates};
+use crate::relay::{Connections, GroupRelayState, OUTBOX_SWEEP, Update, Updates};
 use crate::tasks::Tasks;
 use connection::Connection;
 pub use coordinator::coordinator_key;
@@ -89,6 +89,15 @@ impl Shared {
         self.changed.notify_one();
         self.outbox.notify_one();
         self.updates.send(Update::EventsReady);
+    }
+
+    /// Tells the host how the group's connection does. One to a mailbox the group
+    /// left says nothing about the group.
+    fn show(&self, target: &Target, state: GroupRelayState) {
+        if !target.is_former {
+            self.states
+                .set_group(target.coordination_id, target.group_id, state);
+        }
     }
 
     fn status(&self, message: String) {
@@ -134,7 +143,7 @@ impl GroupRelays {
         let relays = self.clone();
         self.shared.tasks.spawn(async move {
             loop {
-                let wait = relays.send_receipts();
+                let wait = relays.send_receipts().min(relays.sync_devices());
                 relays.reconcile();
                 let _ = timeout(wait, relays.shared.changed.notified()).await;
             }
@@ -157,6 +166,38 @@ impl GroupRelays {
             due.saturating_duration_since(Instant::now())
                 .min(OUTBOX_SWEEP)
         })
+    }
+
+    /// Keeps each person's devices in step with their list, and returns how long
+    /// the loop may wait before the next step.
+    fn sync_devices(&self) -> Duration {
+        let synced = self
+            .shared
+            .client
+            .lock()
+            .unwrap()
+            .sync_group_devices(Instant::now());
+        match synced {
+            Ok(synced) => {
+                if let Some(error) = synced.failed {
+                    self.shared
+                        .status(format!("a person's devices in a group wait: {error}"));
+                }
+                if synced.took_step {
+                    self.shared.outbox.notify_one();
+                    self.shared.updates.send(Update::EventsReady);
+                }
+                synced.next.map_or(OUTBOX_SWEEP, |next| {
+                    next.saturating_duration_since(Instant::now())
+                        .min(OUTBOX_SWEEP)
+                })
+            }
+            Err(error) => {
+                self.shared
+                    .status(format!("a person's devices in a group wait: {error}"));
+                OUTBOX_SWEEP
+            }
+        }
     }
 
     fn reconcile(&self) {
@@ -206,9 +247,11 @@ impl GroupRelays {
                 },
             );
         }
-        self.shared
-            .states
-            .retain_groups(|id| connections.contains_key(id));
+        self.shared.states.retain_groups(|id| {
+            connections
+                .get(id)
+                .is_some_and(|open| !open.target.is_former)
+        });
         for (id, effects) in plan.effects {
             if let Some(handle) = connections.get(&id) {
                 let _ = handle.syncs.send(Reconciled {

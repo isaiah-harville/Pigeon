@@ -33,10 +33,14 @@ impl Client {
                 payload: inbound.payload,
                 request_id,
                 now_ms: now_ms(),
+                former_mailbox: Vec::new(),
             }),
         );
         match applied {
-            Ok(()) => Received::Applied,
+            Ok(()) => {
+                self.hasten_group_syncs();
+                Received::Applied
+            }
             Err(error) => {
                 self.refused_for_keys |= error.needs_keys();
                 Received::Refused(error)

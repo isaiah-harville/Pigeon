@@ -4,6 +4,7 @@
 use sha2::{Digest, Sha256};
 
 use super::DirectoryError;
+use crate::Error;
 use crate::identity::MemberId;
 use crate::wire::proto;
 
@@ -71,6 +72,23 @@ impl AccountName {
 pub enum PersonId {
     Account([u8; 32]),
     Device(MemberId),
+}
+
+impl PersonId {
+    /// 32 bytes for an account, and the 48 of its member id for a device.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        match self {
+            Self::Account(digest) => digest.to_vec(),
+            Self::Device(member) => member.as_bytes().to_vec(),
+        }
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
+        match <[u8; 32]>::try_from(bytes) {
+            Ok(digest) => Ok(Self::Account(digest)),
+            Err(_) => MemberId::from_bytes(bytes).map(Self::Device),
+        }
+    }
 }
 
 fn plain_text(

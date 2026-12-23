@@ -52,6 +52,37 @@ pub enum PersonEvent {
         conversation_id: String,
         action: OwnAction,
     },
+    /// A device of `person_id`, who can be this user, came to the group or left
+    /// it, and the person is still a member. Show it in the group.
+    GroupDeviceChanged {
+        group_id: String,
+        person_id: String,
+        device: String,
+        change: GroupDeviceChange,
+        by: String,
+    },
+    /// The group waits at a change whose device list was signed with a directory
+    /// key you did not pin. `signer` names the key.
+    GroupHeld {
+        group_id: String,
+        account: DirectoryAccount,
+        signer: String,
+    },
+    /// The group is full, so this device of the person's stays out.
+    GroupDeviceNotAdded {
+        group_id: String,
+        person_id: String,
+        device: String,
+    },
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupDeviceChange {
+    Joined,
+    /// The person's device list names it no more.
+    Removed,
+    /// An older device of the person called it not theirs.
+    Rejected,
 }
 
 #[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
@@ -153,6 +184,41 @@ impl From<event::PersonEvent> for PersonEvent {
                 device,
                 conversation_id,
                 action: action.into(),
+            },
+            P::GroupDeviceChanged {
+                group_id,
+                person_id,
+                device,
+                change,
+                by,
+            } => Self::GroupDeviceChanged {
+                group_id,
+                person_id,
+                device,
+                change: match change {
+                    event::GroupDeviceChange::Joined => GroupDeviceChange::Joined,
+                    event::GroupDeviceChange::Removed => GroupDeviceChange::Removed,
+                    event::GroupDeviceChange::Rejected => GroupDeviceChange::Rejected,
+                },
+                by,
+            },
+            P::GroupHeld {
+                group_id,
+                account,
+                signer,
+            } => Self::GroupHeld {
+                group_id,
+                account: account.into(),
+                signer,
+            },
+            P::GroupDeviceNotAdded {
+                group_id,
+                person_id,
+                device,
+            } => Self::GroupDeviceNotAdded {
+                group_id,
+                person_id,
+                device,
             },
         }
     }

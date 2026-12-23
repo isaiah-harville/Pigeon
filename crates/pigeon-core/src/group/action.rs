@@ -1,3 +1,4 @@
+use crate::directory::{GroupList, PersonId};
 use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
 pub type Actor = SigningPublicKey;
@@ -10,9 +11,46 @@ pub enum GroupAction {
         actor: Actor,
         member_keys: Vec<GroupMemberKeys>,
     },
+    /// Adds persons to a version 5 group. `lists` holds the signed device list
+    /// of each one with an account, and names each device in `member_keys` that
+    /// is theirs.
+    AddPersons {
+        actor: Actor,
+        member_keys: Vec<GroupMemberKeys>,
+        lists: Vec<GroupList>,
+    },
+    /// Removes a member. In a version 5 group, every device of theirs.
     Remove {
         actor: Actor,
         subject: SigningPublicKey,
+    },
+    /// Removes a person of a version 5 group, also one with no device in it.
+    RemovePerson {
+        actor: Actor,
+        person: PersonId,
+    },
+    /// Makes a person's leaves follow their signed device list: removes the
+    /// devices it does not count any more, and adds `member_keys`, which it
+    /// must name. Devices it names may still be missing.
+    SyncDevices {
+        actor: Actor,
+        list: GroupList,
+        member_keys: Vec<GroupMemberKeys>,
+    },
+    /// Removes every admin device, when `lists` name none of them any more, and
+    /// moves the group to the relay mailbox `coordination_id`, which those devices
+    /// have no part in. Any member may commit it.
+    DropLostAdmins {
+        actor: Actor,
+        lists: Vec<GroupList>,
+        coordination_id: [u8; 32],
+    },
+    /// Removes a device that `actor`, an older one of the same person, says is
+    /// not theirs.
+    RejectDevice {
+        actor: Actor,
+        committer: Actor,
+        device: Box<SigningPublicKey>,
     },
     Leave {
         actor: Actor,
@@ -46,6 +84,28 @@ pub enum GroupAction {
     },
 }
 
+impl GroupAction {
+    /// The member who commits the change: the actor, unless they proposed it for
+    /// an admin to commit.
+    pub(crate) fn committer(&self) -> Actor {
+        match self {
+            Self::Leave { committer, .. } | Self::RejectDevice { committer, .. } => *committer,
+            Self::Add { actor, .. }
+            | Self::AddPersons { actor, .. }
+            | Self::Remove { actor, .. }
+            | Self::RemovePerson { actor, .. }
+            | Self::SyncDevices { actor, .. }
+            | Self::DropLostAdmins { actor, .. }
+            | Self::Promote { actor, .. }
+            | Self::Demote { actor, .. }
+            | Self::Rename { actor, .. }
+            | Self::SetMesh { actor, .. }
+            | Self::SetRelay { actor, .. }
+            | Self::Dissolve { actor } => *actor,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyEventKind {
     MemberAdded,
@@ -57,6 +117,8 @@ pub enum PolicyEventKind {
     MeshChanged,
     RelayChanged,
     Dissolved,
+    DevicesChanged,
+    DeviceRejected,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,5 +128,10 @@ pub struct PolicyEvent {
     /// The members a membership or admin change names, sorted. Several only
     /// for `MemberAdded`.
     pub subjects: Vec<SigningPublicKey>,
+    /// The devices that `DevicesChanged` takes out of the group, sorted. Its
+    /// `subjects` are those it adds.
+    pub removed: Vec<SigningPublicKey>,
+    /// In a version 5 group, whom a change to one person is about.
+    pub person: Option<PersonId>,
     pub revision: u64,
 }

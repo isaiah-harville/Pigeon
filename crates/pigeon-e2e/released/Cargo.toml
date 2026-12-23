@@ -1,0 +1,12 @@
+[workspace]
+
+[package]
+name = "released-peer"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+pigeon-client = { git = "https://github.com/isaiah-harville/Pigeon", rev = "98992d2a208d63ef5baf73b7a53fac6b4c09cecb" }
+pigeon-e2e = { git = "https://github.com/isaiah-harville/Pigeon", rev = "98992d2a208d63ef5baf73b7a53fac6b4c09cecb" }

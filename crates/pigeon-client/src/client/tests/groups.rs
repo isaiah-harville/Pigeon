@@ -7,6 +7,7 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{Coordinator, create_group, order, pending_item, trio};
+use super::group_world::{device, member_ref};
 use super::*;
 use crate::client::group::group_event;
 use crate::event::GroupChange;
@@ -119,7 +120,7 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
         epoch: 3,
     });
     assert_eq!(
-        group_event(dropped, &me),
+        group_event(dropped, &device(me)),
         Some(EventBody::GroupInviteeNotAdded {
             group_id: hex::encode(&group_id),
             member: hex_of(&them),
@@ -129,6 +130,7 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
 
     let text = |sender: &SigningPublicKey| {
         Body::GroupMessageReceived(proto::GroupMessageReceived {
+            sender_person_id: Vec::new(),
             group_id: group_id.clone(),
             message_id: "0".repeat(32),
             sender_identity: sender.to_vec(),
@@ -139,10 +141,10 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
             link_preview: None,
         })
     };
-    assert_eq!(group_event(text(&me), &me), None);
+    assert_eq!(group_event(text(&me), &device(me)), None);
     assert!(matches!(
-        group_event(text(&them), &me),
-        Some(EventBody::GroupMessage { from, text, .. }) if from == hex_of(&them) && text == "hello"
+        group_event(text(&them), &device(me)),
+        Some(EventBody::GroupMessage { from, text, .. }) if from == member_ref(hex_of(&them)) && text == "hello"
     ));
 
     let changed = |kind: proto::GroupPolicyChangeKind| {
@@ -197,18 +199,19 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
         (Kind::Dissolved, GroupChange::Dissolved),
     ] {
         assert_eq!(
-            group_event(changed(kind), &me),
+            group_event(changed(kind), &device(me)),
             Some(EventBody::GroupChanged {
                 group_id: hex::encode(&group_id),
                 by: hex_of(&me),
+                person_id: None,
                 change,
             }),
             "{kind:?}"
         );
     }
-    assert_eq!(group_event(changed(Kind::Unspecified), &me), None);
+    assert_eq!(group_event(changed(Kind::Unspecified), &device(me)), None);
     let progress = Body::GroupDeliveryChanged(proto::GroupDeliveryChanged::default());
-    assert_eq!(group_event(progress, &me), None);
+    assert_eq!(group_event(progress, &device(me)), None);
 }
 
 #[test]
@@ -303,7 +306,7 @@ fn a_group_reaction_reaches_the_other_members_and_so_does_removing_it() {
             matches!(
                 events.as_slice(),
                 [EventBody::GroupReaction { group_id: id, from, message_id, reaction }]
-                    if *id == group_id && *from == alice_id && *message_id == target
+                    if *id == group_id && *from == member_ref(alice_id.clone()) && *message_id == target
                         && reaction.as_deref() == emoji
             ),
             "{events:?}"

@@ -4,17 +4,21 @@ use openmls_traits::storage::StorageProvider as _;
 use tls_codec::{Deserialize, Serialize};
 
 use super::GroupEngine;
+use super::removal::{
+    departing_member, queue_self_remove, restore_own_leave, take_own_leave,
+    validate_membership_proposals,
+};
 use super::roster::{
-    credential_member, indexed_member, insert_leaf, leaf_bindings, policy_extensions,
-    policy_from_context, require_own_leaf, verify_group_policy,
+    credential_member, insert_leaf, leaf_bindings, policy_extensions, policy_from_context,
+    require_own_leaf, verify_group_policy,
 };
 use crate::Error;
 use crate::group::message::GROUP_MESSAGE_ID_BYTES;
 use crate::group::{
-    GroupAction, GroupCiphertext, GroupId, GroupMessageId, GroupMutationCandidate, PendingMutation,
-    PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
+    ChangeEvidence, GroupAction, GroupCiphertext, GroupId, GroupMessageId, GroupMutationCandidate,
+    PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
-use crate::identity::{MemberId, PlatformMlsSigner, SecureIdentity, SigningPublicKey};
+use crate::identity::{PlatformMlsSigner, SecureIdentity};
 use crate::pairwise::sender_ratchet;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
@@ -38,6 +42,7 @@ impl GroupEngine {
         let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
+        let own_leave = take_own_leave(&mut group, provider)?;
         let bundle = group
             .commit_builder()
             .propose_group_context_extensions(policy_extensions(&candidate)?)
@@ -48,6 +53,7 @@ impl GroupEngine {
             .map_err(|_| signer.refused("build recovery commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage recovery commit"))?;
+        restore_own_leave(&mut group, provider, own_leave)?;
         let pending = PendingMutation {
             commit: bundle
                 .commit()
@@ -100,15 +106,19 @@ impl GroupEngine {
         delete_group(provider, load_group(provider, self.group_id)?)
     }
 
-    /// Empties the MLS proposal store, whose proposals every commit includes.
+    /// Empties the MLS proposal store, whose proposals every commit includes, but
+    /// for this member's own leave.
     pub(crate) fn discard_proposals(
         &mut self,
         storage: &TransactionalOpenMlsStorage,
     ) -> Result<(), Error> {
         let provider = storage.provider();
-        load_group(provider, self.group_id)?
+        let mut group = load_group(provider, self.group_id)?;
+        let own_leave = take_own_leave(&mut group, provider)?;
+        group
             .clear_pending_proposals(provider.storage())
-            .map_err(|_| Error::Mls("discard proposals"))
+            .map_err(|_| Error::Mls("discard proposals"))?;
+        restore_own_leave(&mut group, provider, own_leave)
     }
 
     /// The member's self-remove proposal wrapped as a group relay entry, so
@@ -129,8 +139,8 @@ impl GroupEngine {
         ))
     }
 
-    /// Stages the commit for a member's self-remove proposal. The departing
-    /// member is the proposal's authenticated sender.
+    /// Stages the commit for a member's self-remove proposal. In a version 5
+    /// group the member's other devices go with it.
     pub fn stage_leave_candidate<I: SecureIdentity>(
         &mut self,
         identity: &I,
@@ -144,39 +154,18 @@ impl GroupEngine {
             return Err(Error::ResourceLimit("MLS proposal bytes"));
         }
         let committer = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
-        let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        if group.has_pending_proposals() {
+        let own = Sender::Member(group.own_leaf_index());
+        if group
+            .pending_proposals()
+            .any(|queued| *queued.sender() != own)
+        {
             return Err(Error::Mls("unrelated proposal already pending"));
         }
-        let departing = queue_self_remove(&mut group, provider, proposal, &self.policy)?;
-        let action = GroupAction::Leave {
-            actor: departing,
-            committer,
-        };
-        let (candidate, event) = self.policy.apply(&action)?;
-        let bundle = group
-            .commit_builder()
-            .propose_group_context_extensions(policy_extensions(&candidate)?)
-            .map_err(|_| Error::Mls("propose leave policy extension"))?
-            .load_psks(provider.storage())
-            .map_err(|_| Error::Mls("load pre-shared keys"))?
-            .build(provider.rand(), provider.crypto(), &signer, |_| true)
-            .map_err(|_| Error::Mls("build leave commit"))?
-            .stage_commit(provider)
-            .map_err(|_| Error::Mls("stage leave commit"))?;
-        let pending = PendingMutation {
-            commit: bundle
-                .commit()
-                .tls_serialize_detached()
-                .map_err(|_| Error::Serialization)?,
-            policy: candidate,
-            event,
-            welcome: None,
-        };
-        self.pending = Some(pending.clone());
-        Ok(pending)
+        let actor = queue_self_remove(&mut group, provider, proposal, &self.policy)?;
+        let action = GroupAction::Leave { actor, committer };
+        self.stage_commit(identity, storage, action, Vec::new(), Some(actor), None)
     }
 
     pub fn merge_canonical(
@@ -192,14 +181,34 @@ impl GroupEngine {
     /// the proposals already in this member's MLS proposal store: its own
     /// pending self-remove, or the one its losing commit queued. A member
     /// cannot process those messages a second time, so a candidate carrying
-    /// exactly them is merged against the store as it is.
+    /// only them is merged against the store as it is.
     pub fn merge_canonical_candidate(
         &mut self,
         storage: &mut TransactionalOpenMlsStorage,
         candidate: &GroupMutationCandidate,
         held_proposals: &[Vec<u8>],
     ) -> Result<PolicyEvent, Error> {
-        self.merge_candidate(storage, candidate, None, held_proposals)
+        self.merge_canonical_with(
+            storage,
+            candidate,
+            &ChangeEvidence::default(),
+            held_proposals,
+        )
+    }
+
+    /// Like [`Self::merge_canonical_candidate`], for a version 5 group.
+    ///
+    /// `evidence` is what the candidate carries. When everything else holds but
+    /// this client cannot check one of its lists, nothing is merged and the
+    /// error is [`DirectoryError::Untrusted`].
+    pub(crate) fn merge_canonical_with(
+        &mut self,
+        storage: &mut TransactionalOpenMlsStorage,
+        candidate: &GroupMutationCandidate,
+        evidence: &ChangeEvidence,
+        held_proposals: &[Vec<u8>],
+    ) -> Result<PolicyEvent, Error> {
+        self.merge_candidate(storage, candidate, None, evidence, held_proposals)
     }
 
     pub fn merge_recovery_candidate(
@@ -214,6 +223,7 @@ impl GroupEngine {
             storage,
             candidate,
             Some((certificate, receipt_head)),
+            &ChangeEvidence::default(),
             held_proposals,
         )
     }
@@ -223,6 +233,7 @@ impl GroupEngine {
         storage: &mut TransactionalOpenMlsStorage,
         candidate: &GroupMutationCandidate,
         recovery: Option<(&RecoveryCertificate, [u8; 32])>,
+        evidence: &ChangeEvidence,
         held_proposals: &[Vec<u8>],
     ) -> Result<PolicyEvent, Error> {
         match (candidate.recovery_certificate(), recovery) {
@@ -253,7 +264,8 @@ impl GroupEngine {
                 .map_err(|_| Error::Mls("discard non-canonical local commit"))?;
         }
 
-        if candidate.proposals().is_empty() || candidate.proposals() != held_proposals {
+        let is_held = |proposal| held_proposals.contains(proposal);
+        if candidate.proposals().is_empty() || !candidate.proposals().iter().all(is_held) {
             group
                 .clear_pending_proposals(provider.storage())
                 .map_err(|_| Error::Mls("clear non-canonical proposals"))?;
@@ -281,20 +293,30 @@ impl GroupEngine {
         let candidate = policy_from_context(staged.group_context().extensions(), &bindings)?;
         let event = if let Some((certificate, _)) = recovery {
             self.policy.recover(&candidate, actor, certificate)?
-        } else if let Some(departing) =
-            authenticated_self_remove(&group, &self.policy, &staged, actor)?
-        {
-            self.policy.authenticate_action(
-                &candidate,
-                &GroupAction::Leave {
-                    actor: departing,
-                    committer: actor,
-                },
-            )?
+        } else if let Some(departing) = departing_member(&group, &self.policy, &staged, actor)? {
+            let action = GroupAction::Leave {
+                actor: departing,
+                committer: actor,
+            };
+            self.policy.authenticate_action(&candidate, &action)?
+        } else if let Some(rejection) = &evidence.rejection {
+            let (rejected_by, device) = rejection.verify(&self.policy)?;
+            let action = GroupAction::RejectDevice {
+                actor: rejected_by,
+                committer: actor,
+                device: Box::new(device),
+            };
+            self.policy.authenticate_action(&candidate, &action)?
         } else {
-            self.policy.authenticate_candidate(&candidate, actor)?
+            self.policy
+                .authenticate_candidate(&candidate, actor, &evidence.lists)?
         };
-        validate_membership_proposals(&group, &self.policy, &staged, &event)?;
+        validate_membership_proposals(&group, &self.policy, &candidate, &staged)?;
+        if let Some(persons) = self.policy.persons() {
+            for list in &evidence.lists {
+                persons.check_trust(list)?;
+            }
+        }
         group
             .merge_staged_commit(provider, *staged)
             .map_err(|_| Error::Mls("merge remote canonical commit"))?;
@@ -315,103 +337,6 @@ impl GroupEngine {
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
-}
-
-fn authenticated_self_remove(
-    group: &MlsGroup,
-    policy: &PigeonGroupPolicy,
-    staged: &StagedCommit,
-    committer: SigningPublicKey,
-) -> Result<Option<SigningPublicKey>, Error> {
-    let mut removals = staged.remove_proposals();
-    let Some(removal) = removals.next() else {
-        return Ok(None);
-    };
-    if removals.next().is_some() {
-        return Err(Error::InvalidSignature);
-    }
-    let removed = indexed_member(group, policy, removal.remove_proposal().removed())?;
-    let Sender::Member(sender_index) = removal.sender() else {
-        return Ok(None);
-    };
-    let proposer = indexed_member(group, policy, *sender_index)?;
-    Ok((proposer == removed && proposer != committer).then_some(removed))
-}
-
-fn validate_membership_proposals(
-    group: &MlsGroup,
-    policy: &PigeonGroupPolicy,
-    staged: &StagedCommit,
-    event: &PolicyEvent,
-) -> Result<(), Error> {
-    let adds: Vec<_> = staged.add_proposals().collect();
-    let removals: Vec<_> = staged.remove_proposals().collect();
-    match event.kind {
-        crate::group::PolicyEventKind::MemberAdded => {
-            let mut added = adds
-                .iter()
-                .map(|add| {
-                    MemberId::from_credential(
-                        add.add_proposal().key_package().leaf_node().credential(),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            added.sort_unstable();
-            let mut expected: Vec<_> = event.subjects.iter().map(MemberId::of).collect();
-            expected.sort_unstable();
-            if !removals.is_empty() || added != expected {
-                return Err(Error::InvalidSignature);
-            }
-        }
-        crate::group::PolicyEventKind::MemberRemoved
-        | crate::group::PolicyEventKind::MemberLeft => {
-            let [subject] = event.subjects.as_slice() else {
-                return Err(Error::InvalidSignature);
-            };
-            if !adds.is_empty()
-                || removals.len() != 1
-                || indexed_member(group, policy, removals[0].remove_proposal().removed())?
-                    != *subject
-            {
-                return Err(Error::InvalidSignature);
-            }
-        }
-        _ if !adds.is_empty() || !removals.is_empty() => return Err(Error::InvalidSignature),
-        _ => {}
-    }
-    Ok(())
-}
-
-fn queue_self_remove(
-    group: &mut MlsGroup,
-    provider: &impl OpenMlsProvider,
-    proposal: &[u8],
-    policy: &PigeonGroupPolicy,
-) -> Result<SigningPublicKey, Error> {
-    let message =
-        MlsMessageIn::tls_deserialize_exact(proposal).map_err(|_| Error::Serialization)?;
-    let protocol_message = message
-        .try_into_protocol_message()
-        .map_err(|_| Error::Serialization)?;
-    let processed = group
-        .process_message(provider, protocol_message)
-        .map_err(|_| Error::Mls("authenticate self-remove proposal"))?;
-    let proposer = credential_member(policy, processed.credential())?;
-    let ProcessedMessageContent::ProposalMessage(queued) = processed.into_content() else {
-        return Err(Error::Mls("leave input was not a proposal"));
-    };
-    let Proposal::Remove(remove) = queued.proposal() else {
-        return Err(Error::Mls("leave input was not a remove proposal"));
-    };
-    if remove.removed() != super::roster::member_index(group, proposer)?
-        || !matches!(queued.sender(), Sender::Member(index) if *index == remove.removed())
-    {
-        return Err(Error::InvalidSignature);
-    }
-    group
-        .store_pending_proposal(provider.storage(), *queued)
-        .map_err(|_| Error::Mls("store self-remove proposal"))?;
-    Ok(proposer)
 }
 
 /// Whether a group relay entry carries an MLS proposal rather than an
@@ -468,18 +393,4 @@ pub(super) fn group_config() -> MlsGroupJoinConfig {
         .max_past_epochs(MAX_PAST_EPOCHS)
         .sender_ratchet_configuration(sender_ratchet())
         .build()
-}
-
-pub(super) fn action_actor(action: &GroupAction) -> SigningPublicKey {
-    match action {
-        GroupAction::Add { actor, .. }
-        | GroupAction::Remove { actor, .. }
-        | GroupAction::Leave { actor, .. }
-        | GroupAction::Promote { actor, .. }
-        | GroupAction::Demote { actor, .. }
-        | GroupAction::Rename { actor, .. }
-        | GroupAction::SetMesh { actor, .. }
-        | GroupAction::SetRelay { actor, .. }
-        | GroupAction::Dissolve { actor } => *actor,
-    }
 }

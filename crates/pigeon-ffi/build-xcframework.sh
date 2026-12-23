@@ -89,16 +89,7 @@ mkdir -p "$APP_GENERATED_DIR"
 protoc \
   --proto_path="$PROTO_DIR" \
   --swift_out="$APP_GENERATED_DIR" \
-  "$PROTO_DIR/pigeon/wire/v1/attachment.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/identity.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/link_preview.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/person.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/pairwise.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/group.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/group_membership.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/message_change.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/client.proto" \
-  "$PROTO_DIR/pigeon/wire/v1/checkpoint.proto"
+  "$PROTO_DIR"/pigeon/wire/v1/*.proto
 
 echo "==> Writing $PRODUCT.sha256"
 MANIFEST="$PACKAGE_DIR/$PRODUCT.sha256"

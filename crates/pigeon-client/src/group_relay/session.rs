@@ -26,6 +26,8 @@ use crate::relay::{
     ping,
 };
 
+const CAPACITY: &str = "capacity";
+
 /// Why a session failed.
 enum Failure {
     /// The relay has no room for the group.
@@ -54,12 +56,7 @@ pub(super) async fn supervise(
     shared: Shared,
 ) {
     let mut backoff = INITIAL_BACKOFF;
-    let show = |connection: &Connection, state| {
-        let target = &connection.target;
-        shared
-            .states
-            .set_group(target.coordination_id, target.group_id, state);
-    };
+    let show = |connection: &Connection, state| shared.show(&connection.target, state);
     show(&connection, GroupRelayState::Connecting);
     loop {
         while let Ok(reconciled) = reconciles.try_recv() {
@@ -119,16 +116,17 @@ async fn serve(
     connection.negotiated(protocol);
     let registration = connection.take_registration();
     let target = &connection.target;
-    let (coordination_id, group_id) = (target.coordination_id, target.group_id);
-    let show = |state| shared.states.set_group(coordination_id, group_id, state);
     if let Some(effect) = &registration {
-        show(GroupRelayState::Registering);
+        shared.show(target, GroupRelayState::Registering);
         register(&mut socket, effect).await?;
     }
     let access = authenticate(&mut socket, connection, shared).await?;
     connection.connected(access);
     *authenticated = true;
-    show(GroupRelayState::Online);
+    if connection.is_shut_out() {
+        close_former_mailbox(connection, shared)?;
+    }
+    shared.show(&connection.target, GroupRelayState::Online);
     if let Some(effect) = registration {
         delivered(shared, &effect)?;
         connection.registered();
@@ -209,9 +207,11 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
         Step::Apply(entries) => {
             let last = entries.last().map(|entry| entry.sequence);
             let coordination_id = connection.target.coordination_id;
+            let is_former = connection.target.is_former;
             for entry in entries {
                 let disposition = shared.client.lock().unwrap().apply_group_entry(
                     &coordination_id,
+                    is_former,
                     entry.sequence,
                     entry.ciphertext,
                 );
@@ -264,11 +264,11 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
 fn apply_signals(connection: &Connection, shared: &Shared, signals: Vec<Vec<u8>>) {
     let coordination_id = connection.target.coordination_id;
     for ciphertext in signals {
-        shared
-            .client
-            .lock()
-            .unwrap()
-            .apply_group_signal(&coordination_id, ciphertext);
+        shared.client.lock().unwrap().apply_group_signal(
+            &coordination_id,
+            connection.target.is_former,
+            ciphertext,
+        );
         shared.core_changed();
     }
 }
@@ -340,6 +340,9 @@ async fn authenticate(
     .await?;
     let nonce = match handshake_frame(socket).await? {
         ServerFrame::Challenge { nonce } => nonce,
+        ServerFrame::Error { message } if target.is_former && message != CAPACITY => {
+            return Ok(Access::CatchUp);
+        }
         other => return Err(refused("challenge", &other)),
     };
     let signature = shared
@@ -357,6 +360,20 @@ async fn authenticate(
         ServerFrame::Replaced => Ok(Access::CatchUp),
         other => Err(refused("ok", &other)),
     }
+}
+
+/// Gives up a mailbox the group left once the relay gives this device no more of
+/// its messages, because a device lost with it replaced its capabilities.
+fn close_former_mailbox(connection: &Connection, shared: &Shared) -> Result<(), String> {
+    let target = &connection.target;
+    shared
+        .client
+        .lock()
+        .unwrap()
+        .close_former_mailbox(target.group_id, target.coordination_id)
+        .map_err(|error| format!("cannot give up the group's old mailbox: {error}"))?;
+    shared.core_changed();
+    Ok(())
 }
 
 /// Tells the core, once per session that needs it, that the relay accepted
@@ -385,7 +402,7 @@ pub(super) fn confirm_authorization(
 fn refused(wanted: &str, frame: &ServerFrame) -> Failure {
     let why = unexpected(wanted, frame);
     match frame {
-        ServerFrame::Error { message } if message == "capacity" => Failure::Full(why),
+        ServerFrame::Error { message } if message == CAPACITY => Failure::Full(why),
         _ => Failure::Other(why),
     }
 }

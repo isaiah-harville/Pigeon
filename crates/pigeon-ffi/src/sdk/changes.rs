@@ -3,9 +3,10 @@
 
 //! Edits, deletes for everyone, read receipts, and typing (ADR 0014). The
 //! host checks an edit or delete with `check_message_change` before offering
-//! it, passing member ids as bytes.
+//! it, passing the ids of the two people as bytes. In a 1:1 chat, `member_id`
+//! is a contact's member id or a person id.
 
-use super::{MessagingClient, MessagingError, find_contact};
+use super::{MessagingClient, MessagingError, recipient};
 
 /// One group message a read receipt names: its sender's member id, hex, and
 /// its message id.
@@ -29,8 +30,8 @@ impl MessagingClient {
         id: Option<String>,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.edit_text(&contact, &message_id, &text, id.as_deref())
+            let to = recipient(&member_id)?;
+            client.edit_text(&to, &message_id, &text, id.as_deref())
         })
     }
 
@@ -40,8 +41,8 @@ impl MessagingClient {
         message_id: String,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.delete_for_everyone(&contact, &message_id)
+            let to = recipient(&member_id)?;
+            client.delete_for_everyone(&to, &message_id)
         })
     }
 
@@ -51,15 +52,15 @@ impl MessagingClient {
         message_ids: Vec<String>,
     ) -> Result<(), MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.mark_read(&contact, &message_ids)
+            let to = recipient(&member_id)?;
+            client.mark_read(&to, &message_ids)
         })
     }
 
     pub fn set_typing(&self, member_id: String, typing: bool) -> Result<(), MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.set_typing(&contact, typing)
+            let to = recipient(&member_id)?;
+            client.set_typing(&to, typing)
         })
     }
 

@@ -256,7 +256,7 @@ fn group_messages_edits_and_deletes_are_one_fact_on_every_device() {
         for item in alice.snapshot().unwrap().pending_outbound {
             if item.kind == proto::OutboundKind::GroupMessage as i32 {
                 sequence += 1;
-                bob.apply_group_entry(&coordination, sequence, item.payload);
+                bob.apply_group_entry(&coordination, false, sequence, item.payload);
                 alice.group_item_delivered(&item.item_id).unwrap();
             }
         }

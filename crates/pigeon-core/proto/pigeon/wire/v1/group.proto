@@ -3,7 +3,9 @@ syntax = "proto3";
 package pigeon.wire.v1;
 
 import "pigeon/wire/v1/attachment.proto";
+import "pigeon/wire/v1/group_persons.proto";
 import "pigeon/wire/v1/link_preview.proto";
+import "pigeon/wire/v1/person.proto";
 
 // The full policy a client stores. Each member's keys are a GroupMemberKeys
 // whose group id is group_id and whose intended creator is owner_identity, so
@@ -26,6 +28,9 @@ message PigeonGroupPolicy {
   bool dissolved = 12;
   bytes coordinator_public_key = 13;
   repeated PolicyMember members = 15;
+  // Policy version 5 only. The admins are then the devices of its admins, and
+  // owner_identity is the device that made the group, which may have left.
+  GroupPersons persons = 16;
 }
 
 message PolicyMember {
@@ -52,6 +57,12 @@ message GroupPolicyContext {
   uint64 revision = 11;
   bool dissolved = 12;
   bytes coordinator_public_key = 13;
+  // Policy version 5, which rides in extension 0xf003 instead. It leaves
+  // owner_member_id, admin_member_ids, and member_ids empty.
+  GroupPersons persons = 14;
+  // The root key of the device that made the group. Every leaf's member keys
+  // are signed for it, so they stay valid when that device leaves.
+  bytes founder_identity = 15;
 }
 
 enum GroupPolicyChangeKind {
@@ -65,6 +76,10 @@ enum GroupPolicyChangeKind {
   GROUP_POLICY_CHANGE_KIND_MESH_CHANGED = 7;
   GROUP_POLICY_CHANGE_KIND_RELAY_CHANGED = 8;
   GROUP_POLICY_CHANGE_KIND_DISSOLVED = 9;
+  // A person's devices follow a newer device list.
+  GROUP_POLICY_CHANGE_KIND_DEVICES_CHANGED = 10;
+  // An older device of the same person says this one is not theirs.
+  GROUP_POLICY_CHANGE_KIND_DEVICE_REJECTED = 11;
 }
 
 message GroupCreated {
@@ -76,6 +91,8 @@ message GroupCreated {
   reserved "mesh_enabled";
   uint64 epoch = 6;
   uint64 policy_revision = 7;
+  // Whether its members are persons, who may use several devices.
+  bool of_persons = 8;
 }
 
 message GroupMessageReceived {
@@ -87,6 +104,9 @@ message GroupMessageReceived {
   uint64 epoch = 6;
   repeated AttachmentPointer attachments = 7;
   LinkPreview link_preview = 8;
+  // The person the sender is a device of, once this client checked it against
+  // their device list. Empty otherwise. The same in the events below.
+  bytes sender_person_id = 9;
 }
 
 // A member's reaction to a group message. An empty reaction removes that
@@ -98,6 +118,7 @@ message GroupReactionReceived {
   string target_message_id = 4;
   string reaction = 5;
   uint64 epoch = 6;
+  bytes sender_person_id = 7;
 }
 
 // Another member's edit of a message. The host applies it only after
@@ -109,6 +130,7 @@ message GroupMessageEdited {
   string target_message_id = 4;
   bytes body = 5;
   uint64 epoch = 6;
+  bytes sender_person_id = 7;
 }
 
 // Another member's delete-for-everyone. The host applies it only after
@@ -119,14 +141,17 @@ message GroupMessageDeleted {
   bytes sender_identity = 3;
   string target_message_id = 4;
   uint64 epoch = 5;
+  bytes sender_person_id = 6;
 }
 
-// A member displayed these messages, all sent by this device.
+// A member displayed these messages. All were sent from one of the user's
+// devices, unless the reader is one of those devices itself.
 message GroupMessagesRead {
   bytes group_id = 1;
   bytes reader_identity = 2;
   repeated string message_ids = 3;
   uint64 epoch = 4;
+  bytes reader_person_id = 5;
 }
 
 // A member started or stopped typing. Never history and never a notification.
@@ -134,6 +159,7 @@ message GroupTypingChanged {
   bytes group_id = 1;
   bytes sender_identity = 2;
   bool typing = 3;
+  bytes sender_person_id = 4;
 }
 
 message GroupPolicyChanged {
@@ -147,6 +173,11 @@ message GroupPolicyChanged {
   reserved 8;
   reserved "mesh_enabled";
   string relay_url = 9;
+  // For DEVICES_CHANGED, DEVICE_REJECTED, and a change to a person's role or
+  // membership in a group of persons: the person.
+  bytes person_id = 10;
+  // For DEVICES_CHANGED: the subject left the group instead of joining it.
+  bool subject_removed = 11;
 }
 
 enum GroupDeliveryState {
@@ -197,6 +228,20 @@ message StoredGroup {
   uint64 policy_revision = 8;
   bytes policy = 9;
   bytes coordinator_chain = 10;
+  // Set while the next commit waits for the host to pin the directory key that
+  // signed its device list.
+  HeldGroupCommit held_commit = 11;
+  // Oldest first.
+  repeated FormerGroupMailbox former_mailboxes = 12;
+}
+
+// A relay mailbox the group left with its lost admin devices. Members read what
+// was sent there before the others knew.
+message FormerGroupMailbox {
+  bytes coordination_id = 1;
+  string relay_url = 2;
+  bytes capability_id = 3;
+  int64 until_ms = 4;
 }
 
 message GroupApplicationCiphertext {
@@ -307,6 +352,11 @@ message GroupMutationCandidate {
   repeated bytes proposals = 2;
   bytes commit = 3;
   bytes recovery_certificate = 4;
+  // Policy version 5 only: a signed list for each account the commit adds or
+  // changes. Every member checks them itself.
+  repeated GroupListEvidence device_lists = 5;
+  // Policy version 5 only: why the commit removes one device of a person.
+  GroupDeviceRejection device_rejection = 6;
 }
 
 message CoordinatorChainEntry {
@@ -343,6 +393,8 @@ message GroupApplicationContent {
     GroupDeletion deletion = 15;
     GroupReadReceipt read_receipt = 16;
     GroupTyping typing = 17;
+    GroupDeviceRequest device_request = 18;
+    GroupDeviceWelcome device_welcome = 19;
   }
 }
 

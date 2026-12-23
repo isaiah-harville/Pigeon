@@ -93,6 +93,7 @@ TEST_RUNNER_PIGEON_LIVE_RELAY_URL="wss://localhost:$tls_port/ws" \
   TEST_RUNNER_PIGEON_LIVE_SECOND_RELAY_URL="wss://localhost:$second_tls_port/ws" \
   TEST_RUNNER_PIGEON_LIVE_SECOND_PROXY_LOG="$work/second-proxy.log" \
   xcodebuild test -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
+  -derivedDataPath target/xcode \
   -destination "id=$simulator" ARCHS=arm64 -parallel-testing-enabled NO \
   -only-testing:PigeonTests/LiveRelayTests || status=$?
 

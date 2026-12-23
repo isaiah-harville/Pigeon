@@ -1,6 +1,7 @@
 required-version = "0.2.0"
 line-endings = "lf"
 safety-comments = true
+provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
 exclude = [
   "/proto/",
   "/apps/ios/Pigeon.xcodeproj/",
@@ -123,10 +124,13 @@ rule = "comment"
 paths = [
   "/crates/pigeon-client/examples/history.rs",
   "/crates/pigeon-client/examples/quickstart.rs",
+  "/sdks/python/tests/directory_server.py",
+  "/sdks/python/tests/test_live_persons.py",
   "/sdks/python/tests/test_quickstart.py",
   "/sdks/swift/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift",
   "/sdks/swift/Tests/PigeonClientSDKTests/HostKeyedVaultTests.swift",
   "/sdks/swift/Tests/PigeonClientSDKTests/LiveContentTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LivePersonTests.swift",
   "/sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift",
   "/sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift",
   "/sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift",

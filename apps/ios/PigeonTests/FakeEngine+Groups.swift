@@ -2,12 +2,13 @@ import Foundation
 import PigeonClientSDK
 
 nonisolated extension FakeEngine {
-  private func sendToGroup(_ groupID: String, _ body: (String) -> EventBody) throws {
+  private func sendToGroup(_ groupID: String, _ body: (MemberRef) -> EventBody) throws {
     try edit { state in
       guard let group = state.groups.first(where: { $0.groupId == groupID }), !group.dissolved
       else { throw refused("no such group") }
+      let sender = MemberRef(memberId: state.memberID, personId: nil, isMe: false)
       for member in group.members where member != state.memberID {
-        state.send(.groupEvent(body(state.memberID)), to: member)
+        state.send(.groupEvent(body(sender)), to: member)
       }
     }
   }
@@ -22,7 +23,8 @@ nonisolated extension FakeEngine {
       let before = state.groups[index].members
       apply(&state.groups[index])
       let group = state.groups[index]
-      let event = EventBody.groupChanged(groupId: groupID, by: state.memberID, change: change)
+      let event = EventBody.groupChanged(
+        groupId: groupID, by: state.memberID, personId: nil, change: change)
       state.emit(event)
       for member in Set(before + group.members) where member != state.memberID {
         state.send(.group(group), to: member)

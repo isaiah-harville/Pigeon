@@ -313,27 +313,23 @@ impl RecoveryCertificate {
         receipt_head: [u8; 32],
     ) -> Result<(), RecoveryError> {
         self.proposal.verify_context(policy, epoch, receipt_head)?;
-        let non_owner_admins = policy
-            .admins()
-            .iter()
-            .copied()
-            .filter(|admin| *admin != policy.owner())
-            .collect::<BTreeSet<_>>();
-        let eligible = if non_owner_admins.is_empty() {
-            BTreeSet::from([policy.owner()])
-        } else {
-            non_owner_admins
+        let eligible = policy.recovery_endorsers();
+        let people = |signers: &[SigningPublicKey]| -> BTreeSet<_> {
+            signers
+                .iter()
+                .map(|signer| policy.person_of(*signer))
+                .collect()
         };
-        let required = eligible.len() / 2 + 1;
-        let mut valid = 0;
+        let mut endorsers = Vec::with_capacity(self.endorsements.len());
         for endorsement in &self.endorsements {
             if !eligible.contains(&endorsement.signer_identity) {
                 return Err(RecoveryError::UnauthorizedSigner);
             }
             endorsement.verify(&self.proposal, policy)?;
-            valid += 1;
+            endorsers.push(endorsement.signer_identity);
         }
-        (valid >= required)
+        let required = people(&eligible).len() / 2 + 1;
+        (people(&endorsers).len() >= required)
             .then_some(())
             .ok_or(RecoveryError::InsufficientQuorum)
     }

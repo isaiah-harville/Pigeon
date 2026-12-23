@@ -108,7 +108,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Stores `list` if it is newer than the one held, and follows it.
-    pub(super) fn stage_take_list(
+    pub(in crate::client::transaction) fn stage_take_list(
         &self,
         list: HeldList,
         vouched: Option<MemberId>,
@@ -360,7 +360,7 @@ pub(super) fn blocked_person(
 
 /// Raises an event the first time two lists with `version` are seen for
 /// `account`.
-pub(super) fn report_conflict(
+pub(in crate::client::transaction) fn report_conflict(
     candidate: &mut proto::ClientCheckpoint,
     account: &AccountName,
     version: u64,

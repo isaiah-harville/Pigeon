@@ -33,6 +33,10 @@ pub enum Error {
     /// Another change to this group, made on this device, is still waiting for
     /// its coordinator receipt. The same input can succeed once it settles.
     GroupBusy(&'static str),
+    /// The group waits for a directory key the host has not pinned, so nothing
+    /// is sent to it: whoever is in it may have changed. Its state names the
+    /// key (`GroupState.held_commit`).
+    GroupHeld,
     /// A versioned cross-language object is not supported by this core.
     UnsupportedVersion { kind: &'static str, version: u32 },
     /// An MLS KeyPackage, Welcome, or group is on a ciphersuite other than
@@ -69,6 +73,7 @@ impl Error {
             | Error::Serialization
             | Error::ClientFull(_)
             | Error::GroupBusy(_)
+            | Error::GroupHeld
             | Error::Persistence(_)
             | Error::Identity(_) => true,
             Error::InvalidKey
@@ -100,6 +105,9 @@ impl fmt::Display for Error {
                 "this client holds too many {name}; acknowledge delivered effects, or remove contacts or groups, to make room"
             ),
             Error::GroupBusy(change) => write!(f, "{change} already pending"),
+            Error::GroupHeld => f.write_str(
+                "this group waits for a directory key that is not pinned; pin the directory's current keys and reopen the client",
+            ),
             Error::UnsupportedVersion { kind, version } => {
                 write!(f, "unsupported {kind} version {version}")
             }

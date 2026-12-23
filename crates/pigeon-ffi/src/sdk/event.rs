@@ -6,7 +6,7 @@
 
 use pigeon_client::event;
 
-use super::{Attachment, ContactRef, LinkPreview, PersonEvent};
+use super::{Attachment, ContactRef, LinkPreview, MemberRef, PersonEvent};
 
 /// An event for the host. Delivery is at least once: record it durably,
 /// keyed by `id`, then call `ack(id)`.
@@ -70,14 +70,15 @@ pub enum EventBody {
     },
     GroupMessage {
         group_id: String,
-        from: String,
+        from: MemberRef,
         message_id: String,
         text: String,
         reply_to: Option<String>,
         link_preview: Option<LinkPreview>,
         attachments: Vec<Attachment>,
     },
-    /// `delivered` of the `intended` other members have your message.
+    /// `delivered` of the `intended` other members have your message. A person
+    /// with several devices counts once.
     GroupDelivered {
         group_id: String,
         message_id: String,
@@ -86,36 +87,39 @@ pub enum EventBody {
     },
     GroupMessageEdited {
         group_id: String,
-        from: String,
+        from: MemberRef,
         edit_id: String,
         message_id: String,
         text: String,
     },
     GroupMessageDeleted {
         group_id: String,
-        from: String,
+        from: MemberRef,
         deletion_id: String,
         message_id: String,
     },
     GroupRead {
         group_id: String,
-        by: String,
+        by: MemberRef,
         message_ids: Vec<String>,
     },
     GroupTyping {
         group_id: String,
-        from: String,
+        from: MemberRef,
         typing: bool,
     },
     GroupReaction {
         group_id: String,
-        from: String,
+        from: MemberRef,
         message_id: String,
         reaction: Option<String>,
     },
     GroupChanged {
         group_id: String,
         by: String,
+        /// The person whose membership or role changed, where the group's
+        /// members are persons.
+        person_id: Option<String>,
         change: GroupChange,
     },
     GroupInviteeNotAdded {
@@ -123,6 +127,16 @@ pub enum EventBody {
         member: String,
         reason: String,
     },
+    /// The group's order of changes has a problem. Show it prominently. The
+    /// codes are:
+    /// 1. The relay's coordinator signed two orders.
+    /// 2. A change was refused.
+    /// 3. This device cannot follow the group until the owner removes the user
+    ///    and adds them again.
+    /// 4. A removed device sent a message, not shown, to a mailbox the group
+    ///    left.
+    /// 5. A removed device closed the mailbox the group left. Some messages in
+    ///    it may never have been read.
     GroupSecurityWarning {
         group_id: String,
         code: u32,
@@ -267,7 +281,7 @@ impl From<event::EventBody> for EventBody {
                 text,
             } => Self::GroupMessageEdited {
                 group_id,
-                from,
+                from: from.into(),
                 edit_id,
                 message_id,
                 text,
@@ -279,7 +293,7 @@ impl From<event::EventBody> for EventBody {
                 message_id,
             } => Self::GroupMessageDeleted {
                 group_id,
-                from,
+                from: from.into(),
                 deletion_id,
                 message_id,
             },
@@ -289,7 +303,7 @@ impl From<event::EventBody> for EventBody {
                 message_ids,
             } => Self::GroupRead {
                 group_id,
-                by,
+                by: by.into(),
                 message_ids,
             },
             B::GroupTyping {
@@ -298,7 +312,7 @@ impl From<event::EventBody> for EventBody {
                 typing,
             } => Self::GroupTyping {
                 group_id,
-                from,
+                from: from.into(),
                 typing,
             },
             B::Accepted { by, acceptance_id } => Self::Accepted {
@@ -324,7 +338,7 @@ impl From<event::EventBody> for EventBody {
                 attachments,
             } => Self::GroupMessage {
                 group_id,
-                from,
+                from: from.into(),
                 message_id,
                 text,
                 reply_to,
@@ -338,17 +352,19 @@ impl From<event::EventBody> for EventBody {
                 reaction,
             } => Self::GroupReaction {
                 group_id,
-                from,
+                from: from.into(),
                 message_id,
                 reaction,
             },
             B::GroupChanged {
                 group_id,
                 by,
+                person_id,
                 change,
             } => Self::GroupChanged {
                 group_id,
                 by,
+                person_id,
                 change: change.into(),
             },
             B::GroupInviteeNotAdded {

@@ -194,6 +194,8 @@ pub(crate) struct MessageFact {
     /// Whether one of this person's own devices sent it, so a later device
     /// can tell without knowing the earlier ones.
     pub(crate) mine: bool,
+    /// Whose device the core said it is, in a group of persons.
+    pub(crate) group_person: Option<PersonId>,
     pub(crate) conversation: Conversation,
     /// When the first of this person's devices got or sent it.
     pub(crate) recorded_at_ms: i64,

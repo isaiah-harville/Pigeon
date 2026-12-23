@@ -75,6 +75,8 @@ pub(super) fn stored_group_at(
         policy_revision: policy.revision(),
         policy: policy.encode(),
         coordinator_chain: chain.encode(),
+        held_commit: None,
+        former_mailboxes: Vec::new(),
     }
 }
 
@@ -118,10 +120,23 @@ pub(super) fn find_stored_group(
         .ok_or(Error::InvalidKey)
 }
 
+/// Like [`find_stored_group`], for sending to the group or changing it.
+pub(super) fn find_open_group(
+    candidate: &proto::ClientCheckpoint,
+    group_id: &[u8],
+) -> Result<proto::StoredGroup, Error> {
+    let stored = find_stored_group(candidate, group_id)?;
+    if stored.held_commit.is_some() {
+        return Err(Error::GroupHeld);
+    }
+    Ok(stored)
+}
+
+/// `acknowledger` is a member's root key or, in a group of persons, a person id.
 pub(super) fn apply_delivery_acknowledgement(
     candidate: &mut proto::ClientCheckpoint,
     group_id: GroupId,
-    authenticated_sender: SigningPublicKey,
+    acknowledger: &[u8],
     original_sender: SigningPublicKey,
     message_id: crate::GroupMessageId,
 ) -> Result<Option<(proto::GroupDeliveryState, u32, u32)>, Error> {
@@ -137,7 +152,7 @@ pub(super) fn apply_delivery_acknowledgement(
         || !ledger
             .intended_identities
             .iter()
-            .any(|identity| identity.as_slice() == authenticated_sender)
+            .any(|identity| identity.as_slice() == acknowledger)
         || ledger.terminal_state != proto::GroupDeliveryState::Unspecified as i32
     {
         return Err(Error::InvalidSignature);
@@ -145,13 +160,11 @@ pub(super) fn apply_delivery_acknowledgement(
     if ledger
         .acknowledged_identities
         .iter()
-        .any(|identity| identity.as_slice() == authenticated_sender)
+        .any(|identity| identity.as_slice() == acknowledger)
     {
         return Ok(None);
     }
-    ledger
-        .acknowledged_identities
-        .push(authenticated_sender.to_vec());
+    ledger.acknowledged_identities.push(acknowledger.to_vec());
     let delivered =
         u32::try_from(ledger.acknowledged_identities.len()).map_err(|_| Error::Serialization)?;
     let intended =

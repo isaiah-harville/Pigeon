@@ -9,7 +9,7 @@
 use super::membership::{coordinator_submission, pending_group_mutation};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
+use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupCiphertext, GroupEngine, GroupMutationCandidate, PigeonGroupPolicy};
 use crate::identity::{IdentityPurpose, SecureIdentity};
@@ -38,7 +38,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::GroupBusy("group mutation"));
         }
-        let stored = find_stored_group(candidate, &change.group_id)?;
+        let stored = find_open_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
@@ -90,12 +90,58 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate.pending_group_leaves[index].proposal = proposal;
                 Ok(())
             }
+            Err(Error::GroupPolicy(_))
+                if self.awaits_admin_device(candidate, engine.policy())? =>
+            {
+                candidate.pending_group_leaves[index].proposal.clear();
+                Ok(())
+            }
             Err(Error::GroupPolicy(_)) => {
                 candidate.pending_group_leaves.remove(index);
                 Ok(())
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// Ends each leave that waited for an admin's device once none is to come.
+    pub(in crate::client::transaction) fn stage_end_hopeless_leaves(
+        &self,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<(), Error> {
+        for leave in candidate.pending_group_leaves.clone() {
+            if !leave.proposal.is_empty() {
+                continue;
+            }
+            let stored = find_open_group(candidate, &leave.group_id)?;
+            let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+            if !self.awaits_admin_device(candidate, &policy)? {
+                candidate.pending_group_leaves.retain(|kept| *kept != leave);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an admin's device is still to join, by the lists this client holds.
+    /// Until then a leave that nobody can commit waits.
+    fn awaits_admin_device(
+        &self,
+        state: &proto::ClientCheckpoint,
+        policy: &PigeonGroupPolicy,
+    ) -> Result<bool, Error> {
+        let Some(persons) = policy.persons().filter(|_| policy.lacks_admins()) else {
+            return Ok(false);
+        };
+        for (id, person) in persons.iter().filter(|(id, _)| persons.is_admin(id)) {
+            let awaits = match self.person_in(state, id)? {
+                Some(known) => !known.effective_devices().is_empty(),
+                None => !person.missing().is_empty(),
+            };
+            if awaits {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// This member's self-remove proposal at the engine's epoch, as a group
@@ -122,6 +168,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
     /// An admin commits a member's self-remove proposal read from the group
     /// relay. Other members, and an admin that is itself leaving, ignore it.
+    /// While no admin device is in the group, everyone commits it, or members who
+    /// all leave would wait for each other.
     pub(in crate::client::transaction) fn stage_apply_group_leave(
         &self,
         command_id: &str,
@@ -132,11 +180,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<bool, Error> {
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let committer = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        if !policy.is_admin(committer)
-            || candidate
-                .pending_group_leaves
-                .iter()
-                .any(|pending| pending.group_id == stored.group_id)
+        if !policy.commits_requests(committer)
+            || !policy.lacks_admins()
+                && candidate
+                    .pending_group_leaves
+                    .iter()
+                    .any(|pending| pending.group_id == stored.group_id)
         {
             return Ok(false);
         }

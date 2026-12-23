@@ -7,7 +7,8 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
-use super::devices::Devices;
+use super::devices::{Devices, person};
+use super::group_world::device;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
 use crate::client::group::group_event;
@@ -116,6 +117,47 @@ fn a_contacts_blobs_go_to_their_mailbox_on_their_card_relays() {
 }
 
 #[test]
+fn a_person_who_has_not_written_yet_has_a_blob_route_from_their_list() {
+    let mut devices = Devices::of(&["alice", "bob", "bob"]);
+    let (phone, tablet) = (
+        devices.at(1).mailbox_address(),
+        devices.at(2).mailbox_address(),
+    );
+    let bob = person("bob");
+    let alice = devices.at(0);
+    assert!(
+        matches!(alice.blob_route(&bob), Err(AttachmentError::Client(_))),
+        "the user has not added this person"
+    );
+
+    alice.add_person(&bob).unwrap();
+    assert!(alice.contacts().is_empty());
+
+    let (recipient, relays) = alice.blob_route(&bob).unwrap();
+    assert!([phone, tablet].contains(&recipient));
+    assert_eq!(relays, vec!["wss://relay.example/ws".to_string()]);
+}
+
+#[test]
+fn a_contact_whose_only_phone_was_replaced_has_a_blob_route_to_the_next_one() {
+    let mut devices = Devices::of(&["alice", "bob"]);
+    devices.at(0).add_person(&person("bob")).unwrap();
+    devices.at(1).add_person(&person("alice")).unwrap();
+    devices.at(0).send_text(&person("bob"), "hello").unwrap();
+    devices.settle();
+    let old_phone = devices.at(0).contacts()[0].clone();
+
+    let next = devices.join("bob");
+    let list = devices.list_of("bob", 2, |_| 2, |index| index == next);
+    devices.publish(&list);
+
+    let mailbox = devices.at(next).mailbox_address();
+    let alice = devices.at(0);
+    alice.send_text(&old_phone, "to the next phone").unwrap();
+    assert_eq!(alice.blob_route(&old_phone).unwrap().0, mailbox);
+}
+
+#[test]
 fn a_contact_whose_chat_never_opened_has_no_blob_route() {
     let dir = tempfile::tempdir().unwrap();
     let alice = client(dir.path(), "Alice", "wss://a.relay.example/ws");
@@ -178,6 +220,7 @@ fn another_members_group_photo_reaches_the_host_with_its_pointer() {
     let them: SigningPublicKey = SigningKeypair::from_seed(&[2; 32]).public_key();
     let photo = photo("wss://groups.relay.example/ws");
     let received = proto::app_event::Body::GroupMessageReceived(proto::GroupMessageReceived {
+        sender_person_id: Vec::new(),
         group_id: vec![7; 32],
         message_id: "0".repeat(32),
         sender_identity: them.to_vec(),
@@ -188,7 +231,7 @@ fn another_members_group_photo_reaches_the_host_with_its_pointer() {
         link_preview: None,
     });
     assert!(matches!(
-        group_event(received, &me),
+        group_event(received, &device(me)),
         Some(EventBody::GroupMessage { text, attachments, .. })
             if text.is_empty() && attachments == vec![photo]
     ));

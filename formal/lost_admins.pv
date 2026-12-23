@@ -1,0 +1,147 @@
+(* A group of persons whose admins lost every device (docs/design/multi-device.md,
+   "When no admin has a device left"). Any member may commit the removal of all
+   their devices, by newer lists that name none of them, and that commit moves the
+   group to another relay mailbox.
+
+   The attacker is the network, the relay, any member, and whoever holds a lost
+   device: it commits with that device's keys, so the commit is attacker input
+   and only what each member checks counts. It also holds the signing key of a
+   directory of its own.
+
+   What MLS proves is assumed: every member sees the same commit and policy, and
+   knows which leaf committed it. A device list and its signature are as in
+   device_list.pv. *)
+
+free net: channel.
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+(* A list with one device, or with none: `nobody`. The last field is the version
+   that first held the device since it was last off the list. *)
+fun device_list(bitstring, nat, bitstring, nat): bitstring [data].
+fun device_list_transcript(bitstring): bitstring [data].
+const nobody: bitstring [data].
+
+(* A group with two admin persons, each with one device in it, under the list
+   versions the group follows. *)
+fun policy(bitstring, nat, bitstring, bitstring, nat, bitstring): bitstring [data].
+
+event HonestDirectory(verkey).
+event Published(verkey, bitstring, nat, bitstring, nat).
+event TookOver(verkey, bitstring, bitstring, nat, bitstring, nat).
+event TookNewerList(bitstring, nat, nat).
+event Committed(bitstring, bitstring, bitstring).
+event Followed(bitstring, bitstring, bitstring, bitstring, bitstring).
+event JoinedByMember(verkey, bitstring, bitstring, nat).
+event Held(bitstring).
+
+(* The directory lists whichever device it is told to, in any order of versions,
+   and an account that closed has none. *)
+let Directory(directory: sigkey) =
+  in(net, (account: bitstring, version: nat, device: bitstring, added: nat));
+  let body = device_list(account, version, device, added) in
+  event Published(spk(directory), account, version, device, added);
+  out(net, (body, sign(directory, device_list_transcript(body)))).
+
+(* A member that pinned `directory`, reading the commit of `actor`.
+   group/policy/without_admins.rs `loses_admins_to` and `drop_lost_admins`, with
+   group/policy/persons.rs `check_trust` for the signer. The group goes on in the
+   mailbox `next`; transaction/group_devices/moving.rs `follow_move` starts its
+   order again, and group/policy.rs refuses a commit by who is not in it. *)
+let Member(directory: verkey) =
+  in(net, (first: bitstring, first_version: nat, first_device: bitstring));
+  in(net, (second: bitstring, second_version: nat, second_device: bitstring));
+  in(net, (actor: bitstring, mailbox: bitstring, next: bitstring));
+  in(net, (signer: verkey, version1: nat, listed1: bitstring, added1: nat, signature1: bitstring));
+  in(net, (version2: nat, listed2: bitstring, added2: nat, signature2: bitstring));
+  if checksign(signature1, signer, device_list_transcript(device_list(first, version1, listed1, added1))) then
+  if checksign(signature2, signer, device_list_transcript(device_list(second, version2, listed2, added2))) then
+  if signer = directory then (
+    if version1 > first_version then
+    if version2 > second_version then
+    if listed1 <> first_device && listed1 <> second_device then
+    if listed2 <> first_device && listed2 <> second_device then
+    if actor <> first_device && actor <> second_device then
+    if next <> mailbox then
+    event TookNewerList(first, first_version, version1);
+    event TookNewerList(second, second_version, version2);
+    event Committed(actor, first_device, second_device);
+    event TookOver(directory, policy(first, first_version, first_device, second, second_version, second_device), first, version1, listed1, version2);
+    event TookOver(directory, policy(first, first_version, first_device, second, second_version, second_device), second, version2, listed2, version1);
+    in(net, (order: bitstring, by: bitstring));
+    if order = next then
+    if by <> first_device && by <> second_device then
+    event Followed(mailbox, order, by, first_device, second_device)
+  ) else
+    event Held(first).
+
+(* A device that was in the group before, added again by a member who is no
+   admin: group_join.rs `readmits_without_admins`. `first_device` is an admin's
+   device that it saw there, under the list version `followed`; it checks each
+   one. The admin's device may be on the list again, and may be this one. *)
+let Returning(directory: verkey) =
+  in(net, (account: bitstring, admin_device: bitstring, followed: nat));
+  in(net, (version: nat, listed: bitstring, added: nat, signature: bitstring));
+  if checksign(signature, directory, device_list_transcript(device_list(account, version, listed, added))) then
+  if version > followed then
+  if listed <> admin_device then
+    event JoinedByMember(directory, account, admin_device, followed)
+  else if added > followed then
+    event JoinedByMember(directory, account, admin_device, followed).
+
+(* Admin devices leave without an admin only by lists their directory published,
+   and no list among them names one of those devices. *)
+query directory: verkey, held1: nat, held2: nat, a1: bitstring, a2: bitstring, d1: bitstring, d2: bitstring, account: bitstring, version: nat, listed: bitstring, added: nat, other: nat;
+  event(TookOver(directory, policy(a1, held1, d1, a2, held2, d2), account, version, listed, other)) && event(HonestDirectory(directory)) ==>
+    event(Published(directory, account, version, listed, added)) && listed <> d1 && listed <> d2.
+
+(* A list the group follows already, or an older one, never does it. *)
+query account: bitstring, held: nat, version: nat;
+  event(TookNewerList(account, held, version)) ==> held < version.
+
+(* None of the devices it removes commits it. *)
+query actor: bitstring, d1: bitstring, d2: bitstring;
+  event(Committed(actor, d1, d2)) ==> actor <> d1 && actor <> d2.
+
+(* Once the group moved, a member follows nothing in the old mailbox, and
+   nothing a lost device commits. *)
+query mailbox: bitstring, order: bitstring, by: bitstring, d1: bitstring, d2: bitstring;
+  event(Followed(mailbox, order, by, d1, d2)) ==> order <> mailbox && by <> d1 && by <> d2.
+
+(* A device goes back into a group it knew on the word of a member who is no
+   admin only if the directory took the admin's device off the account after the
+   version the group followed: a later list lacks it, or added it later. *)
+query directory: verkey, account: bitstring, device: bitstring, followed: nat, version: nat, listed: bitstring, added: nat;
+  event(JoinedByMember(directory, account, device, followed)) && event(HonestDirectory(directory)) ==>
+    (event(Published(directory, account, version, listed, added)) && version > followed && listed <> device)
+    || (event(Published(directory, account, version, device, added)) && version > followed && added > followed).
+
+(* Sanity: each of these is reached. *)
+query dir: verkey, p: bitstring, account: bitstring, version: nat, other: nat;
+  event(TookOver(dir, p, account, version, nobody, other)).
+query mailbox: bitstring, order: bitstring, by: bitstring, d1: bitstring, d2: bitstring;
+  event(Followed(mailbox, order, by, d1, d2)).
+query directory: verkey, account: bitstring, device: bitstring, followed: nat;
+  event(JoinedByMember(directory, account, device, followed)).
+query account: bitstring;
+  event(Held(account)).
+
+process
+  new honest_directory: sigkey;
+  event HonestDirectory(spk(honest_directory));
+  new hostile_directory: sigkey;
+  out(net, (spk(honest_directory), hostile_directory));
+  (
+    (! Directory(honest_directory))
+  | (! Member(spk(honest_directory)))
+  | (! Member(spk(hostile_directory)))
+  | (! Returning(spk(honest_directory)))
+  )

@@ -18,6 +18,7 @@ mod content;
 mod decisions;
 mod events;
 mod group;
+mod group_devices;
 mod group_members;
 mod group_move;
 mod group_receipts;
@@ -52,7 +53,7 @@ mod state_export;
 pub(crate) mod tests;
 mod trust;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -67,6 +68,7 @@ pub use crate::route::Disposition;
 pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
+pub use group_devices::{GroupPerson, HeldChange};
 pub(crate) use group_relay::NextCandidate;
 #[cfg(feature = "history")]
 pub use history::{
@@ -104,6 +106,12 @@ pub struct Client {
     receipts_due: BTreeMap<Vec<u8>, Instant>,
     /// Whether a locked key kept receipts from being sent.
     receipts_need_keys: bool,
+    /// The persons whose devices in a group differ from their list, by group
+    /// and person id.
+    group_syncs: BTreeMap<(Vec<u8>, Vec<u8>), group_devices::Sync>,
+    /// Groups found waiting at a change that cannot be checked, by coordination
+    /// id. Their entries are not read again until the host decides.
+    held_groups: BTreeSet<Vec<u8>>,
     #[cfg(feature = "history")]
     history: Option<history::Kept>,
 }
@@ -214,6 +222,8 @@ impl Client {
             refused_for_keys: false,
             receipts_due: BTreeMap::new(),
             receipts_need_keys: false,
+            group_syncs: BTreeMap::new(),
+            held_groups: BTreeSet::new(),
             #[cfg(feature = "history")]
             history: None,
         };

@@ -140,7 +140,7 @@ routing, padding, and cover traffic, on top of sealed sender.
   [ADR 0004](adr/0004-one-to-one-chats-are-two-member-mls-groups.md).
 - **A contact can use up join KeyPackages and group slots.** The core answers
   any contact's group join request, and joins any group a contact adds it to. It
-  keeps the newest 128 unused join KeyPackages, so a contact who floods it with
+  keeps the newest 256 unused join KeyPackages, so a contact who floods it with
   requests can cancel other people's group invitations that are still on the
   way. The checkpoint doesn't record who asked, so a limit for each contact
   needs a new stored field.

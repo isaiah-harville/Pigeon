@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attachment::Attachment;
 use crate::directory::Contact;
-pub use person::{DeviceChange, OwnAction, PersonEvent};
+pub use person::{DeviceChange, GroupDeviceChange, OwnAction, PersonEvent};
 
 /// The contact an event is about, as the directory knew it when the event was
 /// read.
@@ -139,11 +139,12 @@ pub enum EventBody {
         name: String,
         owner: String,
     },
-    /// Another member's text in a group. A text this device sent is not
-    /// reported back; `send_group_text` returned its id.
+    /// A text in a group, from another member or from this user on another
+    /// device ([`MemberRef::is_me`]). A text this device sent is not reported
+    /// back; `send_group_text` returned its id.
     GroupMessage {
         group_id: String,
-        from: String,
+        from: MemberRef,
         message_id: String,
         text: String,
         /// The id of the group message this one answers.
@@ -152,7 +153,8 @@ pub enum EventBody {
         attachments: Vec<Attachment>,
     },
     /// `delivered` of the `intended` other members have received this device's
-    /// text `message_id`. Each event counts everyone so far.
+    /// text `message_id`. Each event counts everyone so far, and a person with
+    /// several devices once.
     GroupDelivered {
         group_id: String,
         message_id: String,
@@ -161,10 +163,11 @@ pub enum EventBody {
     },
     /// Another member edited their group message `message_id`. `from` is
     /// the member MLS authenticated; a host checks it as for
-    /// [`EventBody::MessageEdited`].
+    /// [`EventBody::MessageEdited`], with [`MemberRef::author`] as the changer
+    /// and as the sender it kept with the message.
     GroupMessageEdited {
         group_id: String,
-        from: String,
+        from: MemberRef,
         edit_id: String,
         message_id: String,
         text: String,
@@ -172,36 +175,41 @@ pub enum EventBody {
     /// Another member deleted their group message `message_id` for everyone.
     GroupMessageDeleted {
         group_id: String,
-        from: String,
+        from: MemberRef,
         deletion_id: String,
         message_id: String,
     },
-    /// Member `by` displayed these group messages, all sent by this device.
-    /// A host counts distinct readers for "Read by N".
+    /// Member `by` displayed these group messages, which this user sent from any
+    /// device. When `by` is this user on another device, they are any messages,
+    /// and no longer unread here. A host counts distinct
+    /// [authors](MemberRef::author) for "Read by N".
     GroupRead {
         group_id: String,
-        by: String,
+        by: MemberRef,
         message_ids: Vec<String>,
     },
     /// Another member started or stopped typing in the group.
     GroupTyping {
         group_id: String,
-        from: String,
+        from: MemberRef,
         typing: bool,
     },
     /// Another member's reaction to the group message `message_id` is now
     /// `reaction`, or gone when that is `None`.
     GroupReaction {
         group_id: String,
-        from: String,
+        from: MemberRef,
         message_id: String,
         reaction: Option<String>,
     },
     /// The coordinator ordered a change to the group, made by the member
     /// `by`. A change this device made arrives here too, once it landed.
+    /// `person_id` is the person whose membership or role changed, where the
+    /// group's members are persons.
     GroupChanged {
         group_id: String,
         by: String,
+        person_id: Option<String>,
         change: GroupChange,
     },
     /// The core could not add `member`, an invitee left over from creating a
@@ -214,8 +222,13 @@ pub enum EventBody {
     /// The group's order of changes has a problem. A host shows it prominently.
     /// `code` 1 is a coordinator fork, 2 a rejected coordinator entry, and 3 a
     /// relay that no longer has the change that comes next after this device
-    /// joined, until the group's owner, on a current client, removes the user
-    /// and adds them again. `evidence` is the receipt hash, hex.
+    /// joined, or a Welcome back into the group that this device had no room to
+    /// keep, until the group's owner, on a current client, removes the user and
+    /// adds them again. `code` 4 is a message, not shown, that a removed
+    /// device sent to a mailbox the group left. `code` 5 is a mailbox the group
+    /// left that a removed device closed to the others, so some messages in it
+    /// may never have been read. `evidence` is the hash of the receipt or the
+    /// message, or the closed mailbox's id, hex.
     GroupSecurityWarning {
         group_id: String,
         code: u32,
@@ -263,6 +276,27 @@ pub enum EventBody {
     /// Someone with an account did something, or this user on another device.
     /// None comes to a client that was told no account and holds no list.
     Person(PersonEvent),
+}
+
+/// Who did something in a group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberRef {
+    /// The device that did it, which MLS authenticated.
+    pub member_id: String,
+    /// The person the device belongs to, by conversation id. `None` in a group
+    /// whose members are devices, and until the device list held for the person
+    /// names all of their devices in the group.
+    pub person_id: Option<String>,
+    /// This user did it, on another of their devices.
+    pub is_me: bool,
+}
+
+impl MemberRef {
+    /// Whom to show it as and count it for: the person if known, or else the
+    /// device.
+    pub fn author(&self) -> &str {
+        self.person_id.as_ref().unwrap_or(&self.member_id)
+    }
 }
 
 /// A preview of a link in a message's text, built by the sender's app and

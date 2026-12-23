@@ -1,18 +1,22 @@
 use prost::Message;
 
 use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
+use super::events::event_kind;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    consume_key_packages, find_stored_group, open_mls, save_mls, stored_chain,
+    consume_key_packages, find_open_group, find_stored_group, open_mls, save_mls, stored_chain,
 };
-use crate::client::transaction::group_invitation::remove_pending_invitee;
+use crate::client::transaction::group_invitation::{
+    invitee_not_added_event, remove_pending_invitee,
+};
 use crate::client::transaction::group_invite::end_joined_requests;
 use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::directory::{DirectoryError, PersonId};
 use crate::group::{
-    CoordinatorReceipt, GroupAction, GroupEngine, GroupMutationCandidate, PendingMutation,
-    PigeonGroupPolicy, PolicyEvent, PolicyEventKind,
+    AdmittedMaterial, ChangeEvidence, CoordinatorReceipt, GroupAction, GroupEngine,
+    GroupMutationCandidate, PendingMutation, PigeonGroupPolicy,
 };
 use crate::identity::{
     GroupJoinMaterial, GroupJoinRequest, IdentityPurpose, SecureIdentity, SigningPublicKey,
@@ -44,7 +48,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         material.verify_for_requester(
             actor,
-            policy.owner(),
+            policy.founder(),
             policy.group_id(),
             policy.coordination_id(),
         )?;
@@ -52,6 +56,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::InvalidSignature);
         }
         candidate.pending_group_additions.remove(addition_index);
+        if let Some(person) = person_here(&policy, material)? {
+            if !self.keep_material(&policy, &person, actor, material, candidate)? {
+                output.events.push(invitee_not_added_event(
+                    format!("{command_id}:invitee-not-added"),
+                    &stored,
+                    addition.member_identity,
+                    &DirectoryError::NoList.into(),
+                ));
+            }
+            return Ok(true);
+        }
         if candidate
             .pending_group_mutations
             .iter()
@@ -76,19 +91,52 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         materials: Vec<GroupJoinMaterial>,
     ) -> Result<StagedAddition, Error> {
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
+        let is_of_persons = policy.persons().is_some();
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
         let read = stored_chain(stored, engine.policy())?.place();
-        let pending =
-            engine.stage_add_members(&self.identity, &mut mls_storage, materials.clone(), read)?;
+        let destinations = materials
+            .iter()
+            .map(|material| material.member_identity().to_vec())
+            .collect();
+        let package_hashes = materials
+            .iter()
+            .map(GroupJoinMaterial::package_hash)
+            .collect();
+        let (pending, evidence) = if is_of_persons {
+            let evidence = self.evidence_for(candidate, &materials)?;
+            let requester = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+            let admitted = materials
+                .into_iter()
+                .map(|material| AdmittedMaterial {
+                    requester,
+                    material,
+                })
+                .collect();
+            let lists = evidence.lists.clone();
+            let pending = engine.stage_add_persons(
+                &self.identity,
+                &mut mls_storage,
+                admitted,
+                lists,
+                read,
+            )?;
+            (pending, evidence)
+        } else {
+            let pending =
+                engine.stage_add_members(&self.identity, &mut mls_storage, materials, read)?;
+            (pending, ChangeEvidence::default())
+        };
         Ok(StagedAddition {
             mls_storage,
             pending,
-            materials,
+            destinations,
+            package_hashes,
+            evidence,
         })
     }
 
-    /// Records a built addition and submits its commit to the coordinator.
-    /// The Welcome is kept until the commit is canonical.
+    /// Records a built change of who is in the group and submits its commit to
+    /// the coordinator. A Welcome is kept until the commit is canonical.
     pub(in crate::client::transaction) fn stage_group_addition(
         &self,
         command_id: &str,
@@ -100,32 +148,37 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let StagedAddition {
             mls_storage,
             pending,
-            materials,
+            destinations,
+            package_hashes,
+            evidence,
         } = staged;
+        let welcome = match pending.welcome() {
+            Some(welcome) => welcome.to_vec(),
+            None if destinations.is_empty() => Vec::new(),
+            None => return Err(Error::Serialization),
+        };
         save_mls(candidate, &mls_storage)?;
-        consume_key_packages(
-            candidate,
-            materials.iter().map(|material| material.package_hash()),
-        );
+        consume_key_packages(candidate, package_hashes);
         let coordinator_candidate =
-            GroupMutationCandidate::new(Vec::new(), pending.commit().to_vec())?.encode();
+            GroupMutationCandidate::with_evidence(pending.commit().to_vec(), &evidence)?.encode();
         candidate
             .pending_group_mutations
             .push(pending_group_mutation(
                 stored.group_id.clone(),
                 stored.epoch,
                 &pending,
-                pending.welcome().ok_or(Error::Serialization)?.to_vec(),
-                materials
-                    .iter()
-                    .map(|material| material.member_identity().to_vec())
-                    .collect(),
+                welcome,
+                destinations,
                 coordinator_candidate.clone(),
             ));
+        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+        if self.stage_register_move(command_id, &policy, &pending, stored, candidate, output)? {
+            return Ok(());
+        }
         output.outbound.push(coordinator_submission(
             command_id,
             stored,
-            pending.next_policy().coordination_id(),
+            policy.coordination_id(),
             coordinator_candidate,
         ));
         Ok(())
@@ -145,7 +198,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::GroupBusy("group mutation"));
         }
-        let stored = find_stored_group(candidate, &change.group_id)?;
+        let stored = find_open_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let actor = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let subject = SigningPublicKey::from_bytes(&change.subject_identity)?;
@@ -155,11 +208,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         let request = GroupJoinRequest::create_for_owner(
             &self.identity,
-            policy.owner(),
+            policy.founder(),
             policy.group_id(),
             policy.coordination_id(),
             policy.relay_url(),
-        )?;
+        )?
+        .in_directory(self.directory_of(&policy));
         end_joined_requests(candidate, policy.group_id(), subject)?;
         let request_id = format!("{command_id}:join");
         await_addition(
@@ -308,10 +362,21 @@ pub(super) fn pending_group_mutation(
         welcome,
         welcome_destinations,
         coordinator_candidate,
+        removed_identities: pending
+            .event()
+            .removed
+            .iter()
+            .map(|removed| removed.to_vec())
+            .collect(),
+        person_id: pending
+            .event()
+            .person
+            .map_or_else(Vec::new, |person| person.to_bytes()),
+        registration_item_id: String::new(),
     }
 }
 
-pub(super) fn coordinator_submission(
+pub(in crate::client::transaction) fn coordinator_submission(
     command_id: &str,
     stored: &proto::StoredGroup,
     coordination_id: [u8; 32],
@@ -367,57 +432,24 @@ pub(super) fn action_from_change(
     }
 }
 
-pub(super) fn event_kind(kind: PolicyEventKind) -> proto::GroupPolicyChangeKind {
-    match kind {
-        PolicyEventKind::MemberAdded => proto::GroupPolicyChangeKind::MemberAdded,
-        PolicyEventKind::MemberRemoved => proto::GroupPolicyChangeKind::MemberRemoved,
-        PolicyEventKind::MemberLeft => proto::GroupPolicyChangeKind::MemberLeft,
-        PolicyEventKind::AdminPromoted => proto::GroupPolicyChangeKind::AdminPromoted,
-        PolicyEventKind::AdminDemoted => proto::GroupPolicyChangeKind::AdminDemoted,
-        PolicyEventKind::NameChanged => proto::GroupPolicyChangeKind::NameChanged,
-        PolicyEventKind::MeshChanged => proto::GroupPolicyChangeKind::MeshChanged,
-        PolicyEventKind::RelayChanged => proto::GroupPolicyChangeKind::RelayChanged,
-        PolicyEventKind::Dissolved => proto::GroupPolicyChangeKind::Dissolved,
-    }
-}
-
-pub(super) fn decode_event(
-    pending: &proto::PendingGroupMutation,
-    revision: u64,
-) -> Result<PolicyEvent, Error> {
-    let kind = match proto::GroupPolicyChangeKind::try_from(pending.event_kind)
-        .map_err(|_| Error::Serialization)?
-    {
-        proto::GroupPolicyChangeKind::MemberAdded => PolicyEventKind::MemberAdded,
-        proto::GroupPolicyChangeKind::MemberRemoved => PolicyEventKind::MemberRemoved,
-        proto::GroupPolicyChangeKind::MemberLeft => PolicyEventKind::MemberLeft,
-        proto::GroupPolicyChangeKind::AdminPromoted => PolicyEventKind::AdminPromoted,
-        proto::GroupPolicyChangeKind::AdminDemoted => PolicyEventKind::AdminDemoted,
-        proto::GroupPolicyChangeKind::NameChanged => PolicyEventKind::NameChanged,
-        proto::GroupPolicyChangeKind::MeshChanged => PolicyEventKind::MeshChanged,
-        proto::GroupPolicyChangeKind::RelayChanged => PolicyEventKind::RelayChanged,
-        proto::GroupPolicyChangeKind::Dissolved => PolicyEventKind::Dissolved,
-        proto::GroupPolicyChangeKind::Unspecified => return Err(Error::Serialization),
+/// The person in the group whose device `material` joins, if there is one.
+pub(in crate::client::transaction) fn person_here(
+    policy: &PigeonGroupPolicy,
+    material: &GroupJoinMaterial,
+) -> Result<Option<PersonId>, Error> {
+    let Some(persons) = policy.persons() else {
+        return Ok(None);
     };
-    Ok(PolicyEvent {
-        kind,
-        actor: pending
-            .actor_identity
-            .as_slice()
-            .try_into()
-            .map_err(|_| Error::InvalidKey)?,
-        subjects: pending
-            .subject_identities
-            .iter()
-            .map(|subject| subject.as_slice().try_into().map_err(|_| Error::InvalidKey))
-            .collect::<Result<_, _>>()?,
-        revision,
-    })
+    let claimed = material.support()?.person().map(PersonId::Account);
+    Ok(claimed.filter(|id| persons.get(id).is_some()))
 }
 
-/// A commit that adds members, built but not yet recorded in the checkpoint.
+/// A commit that adds or removes members, built but not yet recorded in the checkpoint.
 pub(in crate::client::transaction) struct StagedAddition {
-    mls_storage: TransactionalOpenMlsStorage,
+    pub(in crate::client::transaction) mls_storage: TransactionalOpenMlsStorage,
     pub(in crate::client::transaction) pending: PendingMutation,
-    materials: Vec<GroupJoinMaterial>,
+    /// The members its Welcome is for.
+    pub(in crate::client::transaction) destinations: Vec<Vec<u8>>,
+    pub(in crate::client::transaction) package_hashes: Vec<[u8; 32]>,
+    pub(in crate::client::transaction) evidence: ChangeEvidence,
 }

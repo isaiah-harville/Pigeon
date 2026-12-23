@@ -52,6 +52,7 @@ message_changes	group-delivery-receipt-names-its-sender	property	event(AckCounte
 message_changes	group-delivery-receipt-counts-only-intended-members	property	event(AckCounted(counter,
 message_changes	direct-change-needs-the-original-sender	property	event(DirectChangeApplied(
 message_changes	person-change-needs-a-device-of-the-author	property	event(PersonChangeApplied(
+message_changes	person-group-change-needs-a-device-of-the-author	property	event(PersonGroupChangeApplied(
 message_changes	direct-read-receipt-comes-from-the-chat	property	event(DirectReadShown(
 message_changes	direct-delivery-receipt-comes-from-the-recipient	property	event(StoppedResending(
 message_changes	sanity-group-change-applies	sanity	not event(GroupChangeApplied(
@@ -61,6 +62,7 @@ message_changes	sanity-app-applies-a-direct-change	sanity	not event(DirectChange
 message_changes	sanity-terminal-applies-a-direct-change	sanity	not event(DirectChangeApplied(cli_host,
 message_changes	sanity-contact-changes-from-another-device	sanity	not event(ChangedAcrossDevices(false
 message_changes	sanity-own-other-device-changes	sanity	not event(ChangedAcrossDevices(true
+message_changes	sanity-group-changes-from-another-device	sanity	not event(GroupChangedAcrossDevices
 message_changes	sanity-direct-read-receipt-shows	sanity	not event(DirectReadShown(
 message_changes	sanity-direct-delivery-receipt-stops-resending	sanity	not event(StoppedResending(
 group_coordination	relay-registers-only-what-its-signer-signed	property	event(HonestKey(
@@ -71,7 +73,11 @@ group_coordination	accepted-receipt-extends-the-members-chain	property	event(Acc
 group_coordination	member-skips-no-change	property	event(Took(
 group_coordination	member-starts-where-its-adder-says	property	event(StartedAt(
 group_coordination	recovery-needs-an-honest-admins-endorsement	property	event(Recovered(
-group_coordination	sanity-admin-registers-its-group	sanity	not (event(Registered(
+group_coordination	sanity-admin-registers-its-group	sanity	not (event(Registered(registered_id,
+group_coordination	sanity-admin-registers-a-group-of-persons	sanity	not (event(Registered(persons_id,
+group_coordination	recovery-of-persons-needs-an-honest-admins-endorsement	property	event(RecoveredByPersons(
+group_coordination	nobody-registers-as-the-unheld-controller	property	not (event(UnheldController(
+group_coordination	sanity-recovery-by-persons-completes	sanity	not event(RecoveredByPersons(
 group_coordination	sanity-member-accepts-a-second-receipt	sanity	not event(Accepted(
 group_coordination	sanity-member-starts-at-a-later-place	sanity	not (event(StartedAt(
 group_coordination	sanity-recovery-completes	sanity	not event(Recovered(
@@ -111,6 +117,18 @@ device_list	sanity-device-shows-a-payload	sanity	not event(Shown(
 device_list	sanity-rejection-counts	sanity	not event(RejectionCounted(
 device_list	sanity-list-replaces-one-under-a-dropped-key	sanity	not event(ReplacedAfterKeyChange(
 device_list	sanity-copy-shows	sanity	not event(CopyShown(
+group_devices	device-enters-a-group-only-as-its-directory-lists-it	property	event(DeviceAdded(member
+group_devices	device-enters-only-a-group-it-agreed-to-join	property	event(DeviceAdded(witness
+group_devices	person-gains-only-devices-their-owner-added	property	event(OwnedDeviceAdded(
+group_devices	device-leaves-only-by-a-list-that-drops-it	property	event(DeviceRemoved(
+group_devices	group-never-goes-back-to-an-older-list	property	event(ListFollowed(
+group_devices	only-an-older-device-rejects-in-a-group	property	event(DeviceRejected(member
+group_devices	group-rejection-is-the-users-own	property	event(DeviceRejected(rejecting
+group_devices	sanity-device-added	sanity	not event(DeviceAdded(
+group_devices	sanity-owned-device-added	sanity	not event(OwnedDeviceAdded(
+group_devices	sanity-device-removed	sanity	not event(DeviceRemoved(
+group_devices	sanity-device-rejected	sanity	not event(DeviceRejected(
+group_devices	sanity-group-held	sanity	not event(Held(
 sealed_history	store-learns-no-text	property	not (event(Secret(
 sealed_history	removed-device-reads-nothing-under-the-new-key	property	not (event(SecretAfterRemoval(
 sealed_history	removed-device-still-in-the-keychain-reads-on	gap	not (event(SecretWhileStillSynced(
@@ -121,3 +139,12 @@ sealed_history	imported-edit-is-the-senders-own	property	event(AppliedEdit(
 sealed_history	sanity-message-imported	sanity	not event(ImportedMessage(
 sealed_history	sanity-edit-applied	sanity	not event(AppliedEdit(
 sealed_history_names	store-cannot-tell-which-message-an-entry-is	property	Observational equivalence
+lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	property	event(TookOver(directory
+lost_admins	admins-leave-without-one-only-by-newer-lists	property	event(TookNewerList(
+lost_admins	a-lost-device-does-not-commit-the-takeover	property	event(Committed(
+lost_admins	nothing-is-followed-in-the-mailbox-a-group-left	property	event(Followed(
+lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	property	event(JoinedByMember(
+lost_admins	sanity-members-take-over	sanity	not event(TookOver(
+lost_admins	sanity-group-goes-on	sanity	not event(Followed(
+lost_admins	sanity-device-goes-back	sanity	not event(JoinedByMember(
+lost_admins	sanity-lost-admins-held	sanity	not event(Held(

@@ -40,6 +40,9 @@ person-change-any-conversation	message_changes	person-change-needs-a-device-of-t
 person-changes-the-users-own	message_changes	person-change-needs-a-device-of-the-author	        if their_mine = false then	        if true then
 own-copy-from-anyone	message_changes	person-change-needs-a-device-of-the-author	      if person = self then	      if true then
 own-copy-changes-what-others-sent	message_changes	person-change-needs-a-device-of-the-author	        if copy_mine = true then	        if true then
+person-group-change-by-anyone	message_changes	person-group-change-needs-a-device-of-the-author	      if author_person = person then	      if true then
+person-group-change-any-group	message_changes	person-group-change-needs-a-device-of-the-author	 suchthat their_group = g in	 in
+person-group-no-member-id-binding	message_changes	person-group-change-needs-a-device-of-the-author	    if member_id(sender) = changer then	    if true then
 read-receipt-for-any-sender	message_changes	group-read-receipt-names-reader-and-message	      if read_original = own then	      if true then
 direct-read-receipt-any-chat	message_changes	direct-read-receipt-comes-from-the-chat	 suchthat read_chat = peer in	 in
 ack-from-anyone	message_changes	group-delivery-receipt-counts-only-intended-members	      get intended(=own, =content_group, =x, =sender) in
@@ -96,3 +99,26 @@ history-records-a-claimed-sender	sealed_history	imported-message-is-one-its-send
 no-imported-edit-sender-check	sealed_history	imported-edit-is-the-senders-own	      if from = sender then	      if true then
 history-key-not-replaced	sealed_history	removed-device-reads-nothing-under-the-new-key	let writes_with = k in	let writes_with = old in
 history-name-without-a-key	sealed_history_names	store-cannot-tell-which-message-an-entry-is	= hmac(name_key(k), fact_id).	= sha256(fact_id).
+commit-lists-an-unpinned-signer	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added,device-leaves-only-by-a-list-that-drops-it	    if signer = directory then (	    if true then (
+no-list-signature-check-in-a-commit	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added,device-leaves-only-by-a-list-that-drops-it	    if checksign(signature, signer, device_list_transcript(list)) then	    if true then
+added-leaf-not-on-the-list	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added	        if member_id(added) = first || member_id(added) = second then	        if true then
+leaf-account-not-checked	group_devices	device-enters-only-a-group-it-agreed-to-join	        if checksign(material, added, join_material(account, group)) then	        in(net, named: bitstring);        if checksign(material, added, join_material(named, group)) then
+listed-device-removed	group_devices	device-leaves-only-by-a-list-that-drops-it	        if leaving <> first && leaving <> second then	        if true then
+commit-takes-an-older-list	group_devices	group-never-goes-back-to-an-older-list	      if version >= held then	      if true then
+newer-device-rejects-in-a-group	group_devices	only-an-older-device-rejects-in-a-group	    if member_id(by) = held_first && device = held_second then	    if member_id(by) = held_second && device = held_first then
+no-rejection-signature-check	group_devices	group-rejection-is-the-users-own	    if checksign(signature, by, rejection_transcript(group, member_id(by), device)) then	    if true then
+two-devices-of-one-admin-count-twice	group_coordination	recovery-of-persons-needs-an-honest-admins-endorsement	  if by1 <> by2 && not(by1 = a3 && by2 = a4) && not(by1 = a4 && by2 = a3) then	  if by1 <> by2 then
+takeover-lists-an-unpinned-signer	lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	  if signer = directory then (	  if true then (
+no-signature-check-on-the-first-takeover-list	lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	  if checksign(signature1, signer, device_list_transcript(device_list(first, version1, listed1, added1))) then	  if true then
+no-signature-check-on-the-second-takeover-list	lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	  if checksign(signature2, signer, device_list_transcript(device_list(second, version2, listed2, added2))) then	  if true then
+first-list-still-names-an-admin-device	lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	    if listed1 <> first_device && listed1 <> second_device then	    if true then
+second-list-still-names-an-admin-device	lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	    if listed2 <> first_device && listed2 <> second_device then	    if true then
+takeover-by-a-list-the-group-follows	lost_admins	admins-leave-without-one-only-by-newer-lists	    if version1 > first_version then	    if version1 >= first_version then
+group-goes-on-in-the-mailbox-it-left	lost_admins	nothing-is-followed-in-the-mailbox-a-group-left	    if next <> mailbox then	    if true then
+old-order-still-followed	lost_admins	nothing-is-followed-in-the-mailbox-a-group-left	    if order = next then	    if true then
+lost-device-still-followed	lost_admins	nothing-is-followed-in-the-mailbox-a-group-left	    if by <> first_device && by <> second_device then	    if true then
+returning-device-trusts-an-unsigned-list	lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	  if checksign(signature, directory, device_list_transcript(device_list(account, version, listed, added))) then	  if true then
+returning-device-ignores-a-listed-admin	lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	  else if added > followed then	  else if true then
+returning-device-takes-a-list-the-group-follows	lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	  if version > followed then	  if true then
+second-list-is-one-the-group-follows	lost_admins	admins-leave-without-one-only-by-newer-lists	    if version2 > second_version then	    if version2 >= second_version then
+lost-device-commits-the-takeover	lost_admins	a-lost-device-does-not-commit-the-takeover	    if actor <> first_device && actor <> second_device then	    if true then

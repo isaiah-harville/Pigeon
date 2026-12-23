@@ -50,9 +50,10 @@ in [docs/design/multi-device.md](../design/multi-device.md).
    1:1 chat ever commits, and ADR 0016's seal key is unchanged.
 4. **A group holds persons, and each person holds device leaves.** Group policy
    version 5 records each person's devices and gives the owner and admin roles
-   to persons. Any member may commit a change that makes a person's leaves
-   match a newer signed list. The coordinator orders those commits as it does
-   today.
+   to persons. Any member may ask for a change that makes a person's leaves
+   match a newer signed list, and an admin's device commits it. The relay takes
+   a new capability set only from an admin. Every member checks the list itself.
+   The coordinator orders those commits as it does today.
 5. **In-person trust stays with the device that earned it.** A person counts as
    verified in person only while every one of their devices is. A device the
    directory adds starts as vouched, so the person drops to vouched, with a

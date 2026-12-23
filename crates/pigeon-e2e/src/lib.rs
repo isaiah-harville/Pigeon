@@ -12,10 +12,13 @@ pub mod attachment;
 mod ca;
 pub mod group;
 mod peer;
+pub mod people;
+pub mod person;
 mod probe;
 mod process;
 mod proxy;
 mod relay;
+mod released;
 pub mod scenario;
 mod wake;
 
@@ -32,6 +35,7 @@ pub use probe::{envelope_within, take_envelope_without_ack};
 pub use process::own_cpu_time;
 pub use proxy::{ProxyGroups, TlsProxy, require_post_quantum_openssl};
 pub use relay::{Admission, Relay};
+pub use released::ReleasedPeer;
 pub use wake::{FakeApns, drain_as_extension};
 
 /// How long any one condition may take before a scenario fails.
@@ -42,6 +46,7 @@ pub const DEADLINE: Duration = Duration::from_secs(30);
 pub struct Paths {
     pub repo: PathBuf,
     pub relay_bin: PathBuf,
+    pub released_peer_bin: PathBuf,
 }
 
 impl Paths {
@@ -56,7 +61,12 @@ impl Paths {
         let relay_bin = std::env::var_os("PIGEON_E2E_RELAY_BIN")
             .map(PathBuf::from)
             .unwrap_or_else(|| repo.join("target/debug/pigeon-relay"));
-        Self { repo, relay_bin }
+        let released_peer_bin = repo.join("target/released-peer/debug/released-peer");
+        Self {
+            repo,
+            relay_bin,
+            released_peer_bin,
+        }
     }
 }
 
@@ -148,6 +158,11 @@ impl World {
             relays.to_vec(),
             self.tls.clone(),
         )
+    }
+
+    /// A new online peer on an earlier release of the client.
+    pub fn released_peer(&self, name: &str) -> ReleasedPeer {
+        ReleasedPeer::start(self, &self.dir.path().join(name), name)
     }
 
     /// The world's relay behind a second proxy, as after its operator gave it

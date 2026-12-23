@@ -6,7 +6,9 @@ pub mod devices;
 pub mod directory;
 pub mod fixtures;
 pub mod flock;
+pub mod groups;
 pub mod invite;
+pub mod lost_admins;
 pub mod order;
 pub mod welcome;
 

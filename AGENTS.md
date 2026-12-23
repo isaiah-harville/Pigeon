@@ -47,7 +47,9 @@ and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay and 
 both test against them, so change a frame in both at
 once. The golden chat content that apps write lives in `proto/content/app.json`;
 `pigeon-client` checks it. The golden device lists a host's directory server tests against live under
-`proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them. The old Swift `PigeonCrypto` package has been
+`proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them, and the two
+sample servers sign the same bytes: `proto/directory/go/` in Go and
+`sdks/python/tests/directory_server.py` in Python. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
 - `apps/ios/` contains the SwiftUI app and Xcode project (`apps/ios/Pigeon.xcodeproj`,
@@ -88,7 +90,7 @@ deleted; do not reintroduce it.
   The embedding guide (`crates/pigeon-client/docs/`, published as "Embed Pigeon")
   states the host contract and the background steps. Its code samples come
   from `crates/pigeon-client/examples/quickstart.rs` and the SDK's
-  `QuickstartTests.swift`, `LiveRelayTests.swift`, and
+  `QuickstartTests.swift`, `LiveRelayTests.swift`, `LivePersonTests.swift`, and
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
@@ -123,8 +125,9 @@ deleted; do not reintroduce it.
   `pigeon`): maturin builds a wheel from `pigeon-ffi` with the `sdk` feature
   and profile, and UniFFI generates `pigeon.ffi`, which is gitignored. The
   hand-written `pigeon/__init__.py` re-exports it and adds `updates` and
-  `drain_events`. The Python quickstart in the embedding guide comes from its
-  `tests/test_quickstart.py`.
+  `drain_events`. The Python samples in the embedding guide come from its
+  `tests/test_quickstart.py`, `tests/test_live_persons.py`, and
+  `tests/directory_server.py`.
 - `crates/pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, output, and its
   message history, sealed in the same vault under its own label.
@@ -193,7 +196,7 @@ and safety number (`identity/contact.rs`); `directory/` owns a host directory's
 signed device lists and the persons they describe (ADR 0018); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
-with the 1:1 chat transactions in `client/transaction/pairwise/` and those that act for a whole person in `client/transaction/persons/` (`lists.rs` follows a device list, `header.rs` reads who a payload is from, `sending.rs` sends to every device, `waiting.rs` holds what waits for a device); `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
+with the 1:1 chat transactions in `client/transaction/pairwise/` and those that act for a whole person in `client/transaction/persons/` (`lists.rs` follows a device list, `header.rs` reads who a payload is from, `sending.rs` sends to every device, `waiting.rs` holds what waits for a device); `client/transaction/group_devices/` keeps each person's devices in a version 5 group in step with their list (`group/policy/persons.rs` is who is in one, `group/evidence.rs` what a commit carries to prove a change), and `group_devices/moving.rs` takes out admins who lost every device and moves the group to a new mailbox; `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `crates/pigeon-core/tests/`.
@@ -207,7 +210,7 @@ that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
@@ -235,7 +238,7 @@ directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
 (groups through the client's groups API, and a large group's owner and
-members), `wake.rs` (a loopback stand-in for APNs, and a drain as the
+members), `person.rs` (people with several devices, and a host's directory), `people.rs` (such people in one group), `released.rs` (a peer in `released/`, a workspace of its own that runs the client of Pigeon 2.6.1), `wake.rs` (a loopback stand-in for APNs, and a drain as the
 notification service extension runs it). Scenarios live in
 `crates/pigeon-e2e/tests/`.
 
@@ -245,13 +248,13 @@ notification service extension runs it). Scenarios live in
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
 coordinator receipts, and recovery, the identity move, attachments,
-message changes and receipts, sealed sender, device lists, and sealed history, with `properties.tsv` (expected results) and `mutants.tsv`
+message changes and receipts, sealed sender, device lists, groups of persons, and sealed history, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
 Tests live in `crates/pigeon-core/tests/`, `crates/pigeon-mesh/src/` and `crates/pigeon-client/src/`
-(per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
-needs `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
+(per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs` and
+`tests/sdk_persons.rs` need `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
 `sdks/swift/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
 test runs under `scripts/e2e.sh --python`),
@@ -353,14 +356,20 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # xfmt, clippy -D warnings, workspace tests, Swift format, crypto and iCloud bans
+scripts/check.sh         # xfmt, clippy -D warnings, workspace tests, the Go directory sample, Swift format, crypto and iCloud bans
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
-`scripts/check.sh` needs xfmt (`cargo install xfmt --locked`) and cargo-deny
-(`cargo install --locked cargo-deny`). `xfmt .` formats every file except Swift,
-which `scripts/check-swift-format.sh --fix` formats. `xfmt.toml` holds the
-repository's own checks and the exceptions, each with its reason.
+`scripts/clean.sh` deletes the build output of every worktree, and
+`--dry-run` lists it first. `scripts/check.sh` stops when the disk is low, and
+deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
+`-derivedDataPath target/xcode`, so its output goes when the worktree does.
+
+`scripts/check.sh` needs xfmt (`cargo install xfmt --locked`), cargo-deny
+(`cargo install --locked cargo-deny`), and Go 1.27 or newer, whose standard library
+signs with ML-DSA-65. `xfmt .` formats every file except Swift, which
+`scripts/check-swift-format.sh --fix` formats. `xfmt.toml` holds the repository's
+own checks and the exceptions, each with its reason.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
@@ -377,7 +386,8 @@ uv run --directory sdks/python pytest                       # the SDK from Pytho
 scripts/e2e.sh --python                                     # the Python wheel against a real relay
 scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
 scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
-xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -derivedDataPath target/xcode -destination 'generic/platform=iOS'
+sh scripts/check-directory-go.sh                            # the Go directory server sample
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
 cargo test --manifest-path crates/pigeon-client/Cargo.toml --features history  # headless client: vault, client, relay hub, sealed history (Rust)
 cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
@@ -408,17 +418,18 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a suspended peer woken by a push whose mailbox drains into a spool and
+order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a group that holds every device of two people and a file they all fetch, a group whose devices are added, removed, and rejected, an admin who loses one phone and acts from the other, a group whose only admin replaces their only phone, also through crashes, a relay restart, and members who act at once, a group held at a change by an unknown directory key that goes on once the key is pinned, a group with a peer on the client of Pigeon 2.6.1 and a group of persons that refuses it, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 Its relays ask for little admission work before they register a group, except
 in `tests/admission.rs`, which runs one at the relay's default.
-It needs cargo and uv, not Xcode, and takes seconds once built.
+It needs cargo and uv, not Xcode. Most scenarios take seconds once built. The ones with several devices of a person take minutes, because their copies are delayed.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link,
-and a stopped client receives through the spool exactly once.
+a stopped client receives through the spool exactly once, and a person with two devices
+chats 1:1 and in a group while a device is added and one is dropped.
 `scripts/e2e.sh --python` builds the Python wheel (or takes
-`$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart included, against
+`$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart and the same person with two devices included, against
 that relay.
 The Rust suite is a
 release gate, not a PR check. `.github/workflows/e2e.yml` runs it before the

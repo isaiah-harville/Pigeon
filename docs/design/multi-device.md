@@ -3,15 +3,15 @@
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D3: 1:1 messages reach
-every device. So is D4: sealed history entries. So is D5: the Swift package keeps
-them in the user's iCloud, which has not run on real devices yet. The rest is not
-built. The design is for any app that embeds the SDK.
+every device. So is D4: sealed history entries. So are D6 and D7: groups of persons. So is D5: the Swift package keeps
+them in the user's iCloud, which has not run on real devices yet. So is D8: device
+lists in Swift and Python. The rest is not built. The design is for any app that embeds the SDK.
 
-**What works today.** A Rust host gives the client its directory's signed lists. A
+**What works today.** A host in Rust, Swift, or Python gives the client its directory's signed lists. A
 1:1 message then goes to every device of the person and to the user's own other
-devices. So do edits, deletes, reactions, and read receipts. Groups still hold
-single devices (D6), and the Swift and Python packages cannot pin a directory yet
-(D8). A contact with no directory, such as one in the Pigeon app, works as before.
+devices. So do edits, deletes, reactions, and read receipts. A group made while everyone's
+app uses one directory holds every device of each person (D6, D7).
+[Give each account several devices](../pigeon-client/directory.md) is the guide. A contact with no directory, such as one in the Pigeon app, works as before.
 
 ## Words
 
@@ -36,7 +36,7 @@ Each source was read for this design. "Differs" says where Pigeon departs.
 | Peers compare lists inside messages | WhatsApp's "In Chat Device Consistency" puts both list times in every message. | Pigeon sends the version and a digest, so two lists with one version are caught. |
 | 1:1 fan-out over pairwise chats | Sesame, WhatsApp "client-fanout", and iMessage encrypt once per device. | The pairwise session is a two-member MLS group instead of Double Ratchet (ADR 0004). |
 | One leaf per device in groups | RFC 9750, Wire, and [XMTP](https://docs.xmtp.org/llms-full.txt) | No difference. |
-| Any member may commit a listed device change | RFC 9750 §6.4 leaves membership rules to the application. [RFC 9420 §12.1.8](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.1.8) lets a signer the group already trusts propose adds and removes. | The directory signs one list instead of one proposal per group and epoch, so it never learns which groups exist. |
+| Any member may ask for a listed device change, and an admin's device commits it | RFC 9750 §6.4 leaves membership rules to the application. [RFC 9420 §12.1.8](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.1.8) lets a signer the group already trusts propose adds and removes. | The directory signs one list instead of one proposal per group and epoch, so it never learns which groups exist. |
 | Trust falls when an unverified device appears | Wire "degrades" a verified conversation when a participant adds a client that is not verified. | No difference. |
 | Notices | [RFC 9750 §8.4.3.1](https://www.rfc-editor.org/rfc/rfc9750.html) says to show membership changes. Wire tells existing clients about a new one. [Apple](https://support.apple.com/118247) warns in the conversation. | No difference. |
 | Sealed iCloud history | [Messages in iCloud](https://support.apple.com/102651) keeps messages in iCloud under a key on the user's trusted devices. | The SDK seals entries itself, because CloudKit's keys are not exclusive to the user by default. It never copies the key into iCloud Backup, which Messages does by default. |
@@ -45,11 +45,14 @@ Each source was read for this design. "Differs" says where Pigeon departs.
 | Recovery key | [Signal](https://signal.org/blog/introducing-secure-backups/) shows a 64-character key. WhatsApp offers a [64-digit key](https://engineering.fb.com/2021/09/10/security/whatsapp-e2ee-backups/). | Pigeon adds check characters, as [Labyrinth](https://engineering.fb.com/wp-content/uploads/2023/12/theLabyrintHencryptedMessagestorageProtocol_12-6-2023.pdf) does. |
 | New backup key when a device leaves | Labyrinth specifies a new epoch when a device is revoked. | Pigeon wraps each key to the recovery key's ML-KEM key. [Matrix](https://spec.matrix.org/latest/client-server-api/#server-side-key-backups) also encrypts backups to a public key. |
 
-Four choices have no shipped precedent that we found:
+Six choices have no shipped precedent that we found:
 
 - The server, not a device, signs the whole list.
 - One signed list authorizes commits in every group.
 - An earlier device can reject a later one.
+- A member who cannot check a commit's list waits at that commit.
+- A relay's permanent controller is an ML-DSA-65 public key that nobody holds. The
+  idea is common for elliptic curves. We found no use of it with ML-DSA.
 - A device joins chats without approval but needs approval for old messages.
   iMessage does the first half and Signal the second. We found no system that
   does both this way.
@@ -317,50 +320,241 @@ the host's own "sign out everywhere".
 
 ## Groups
 
-Policy version 5 replaces the flat member list in the group context.
-
-```proto
-message GroupPerson {
-  bytes person_id = 1;
-  AccountName account = 2;          // empty for a person with no directory
-  uint64 list_version = 3;
-  repeated bytes device_ids = 4;    // in the order they joined
-  repeated Rejection rejected = 5;  // rejected id, and who rejected it
-}
-```
+Policy version 5 replaces the flat member list in the group context. The schema is `crates/pigeon-core/proto/pigeon/wire/v1/group_persons.proto`. Each
+person has an id, the leaves they have, and, with an account, what the group last
+learned from its list: the version, digest, and signer, the listed devices, and in
+which order it saw them. Every member works that out from the lists that commits
+carry, so all of them hold the same.
 
 - `owner_person_id` and `admin_person_ids` replace the member ids. Every device
   of an admin is an admin. Recovery endorsements count persons, not devices.
-- The member-keys signature binds to the owner's person id instead of the
-  owner's root key, so it stays valid when the owner replaces a device.
-- **`SyncDevices { person_id, list }`** is a new action that any member may
-  commit. The commit's candidate carries the signed list, and every member
-  checks it. The new leaves must equal `effective_devices`. One commit can add
-  and remove.
-- **`RejectDevice { member_id }`** may be committed by an earlier device of the
-  same person. It removes the leaf.
+- **An admin's device commits every change.** `SyncDevices { person_id, list }`
+  and `RejectDevice { member_id }` come from any member, as a request inside the
+  group. The commit carries the signed list, or the older device's signed
+  rejection. Every member checks it, so an admin cannot add or drop a device on
+  their own word. One commit can add and remove.
+- **A person never has a leaf beyond `effective_devices`, and may lack one for a
+  while.** A device can be added only after it has answered with a KeyPackage. A
+  removal does not wait for that. `missing_member_ids` in the group's state names
+  each device that is not in yet, and the next sync goes on with it.
 - Any device of a person may leave for the whole person. An admin removes a
-  person, never one device.
+  person, never one device. A person stays while they have no leaf at all, for
+  example between losing a phone and getting the next one.
+- Each leaf names its account, signed by the device. A list alone cannot put
+  someone's device into a group as another person's.
 
-**Who commits.** The person's own online device goes first. Other members wait
-60 seconds times their place in the roster, up to 10 minutes. If two still
-collide, the coordinator orders one. The other sees the leaves already match
-and stops. A member can add a device only after it has a 1:1 chat with it,
-which is how join requests travel today. The person's own devices
-always have one.
+**Where this differs from the first design, and why.**
 
-A removed member rejoins a group it knows only when someone who was an admin at
-its removal adds it back (`readmits` in `group_join.rs`). `SyncDevices` can come from any
-member, so D6 needs its own rule for a device that is listed again.
+| First design | Built | Why |
+| --- | --- | --- |
+| Any member commits `SyncDevices` | Members ask, and an admin's device commits | The relay takes a new capability set only from an admin. A commit it does not follow with one leaves the removed device able to read, and the added one unable to. |
+| New leaves equal `effective_devices` | Never more, sometimes fewer | One device that is switched off would hold up the removal of a stolen one. |
+| Member keys are signed for the owner's person id | For the root key that founded the group, which never changes | Join material exists before the group has persons, and the constant key stays valid when the owner replaces that device. |
+| A rejection is an MLS proposal | A signed statement in the commit | An older device's proposal is lost when another commit moves the epoch first. The statement stays valid until it is used. |
 
-**Limits.** 128 leaves, counting devices. That is 128 people with one device, 64
-with two, or 42 with three. `create_group` counts every device and refuses a
-group that does not fit. If a full group cannot take a new device, the client
-emits `DeviceNotAdded`. The person keeps the group on their other devices.
+**Who commits.** An admin's device that has something to do commits it. While no
+admin device is in the group, any member's does. If two
+collide, the relay's coordinator orders one. The other sees that the leaves
+already match and stops. A device that the list no longer names never commits its
+own removal: it leaves that to another. Each device asks another device at most once
+a day, and asks the admins about one person at most once a day. A repeated request
+changes nothing and sends nothing.
+
+**Which device gets the Welcome's notice, from whom.** The new device answers the
+member who asked it. The admin sends the notice to that member in the group, and
+they pass it on in their chat with the device. The admin needs no chat with it. The
+person's other devices in the group pass it on too, so a member who asks and then
+goes silent cannot keep the device out. If the asker was the only one who could reach
+the device, it has a leaf and no Welcome. The directory then drops and lists it again.
+
+**The relay's permanent controller is nobody's key.** The relay lets no commit
+remove a group's first controller. In a version 4 group that is the owner's
+device. In a version 5 group it is a public key computed from the group's
+coordination id with MGF1 ([RFC 8017](https://www.rfc-editor.org/rfc/rfc8017.html#appendix-B.2.1)),
+like the internal key that nobody can spend in
+[BIP 341](https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki). No private key
+is made, so none is stored, logged, or wiped. An admin's device does everything a group
+needs from a controller:
+
+| Relay action | Who may | In a version 5 group |
+| --- | --- | --- |
+| Register the group | Any controller in the set it signs | The admin who made it |
+| Replace the capability set | Any controller | An admin's device, after each commit |
+| Register again after the relay forgot the group | Any controller | An admin's device |
+| Revoke the group | The permanent controller only | Not used. Dissolving replaces the set, every client refuses to send, and the relay deletes the group after 30 days without use. |
+| Recovery | A new coordination id, so a new registration | An admin's device |
+
+**A commit whose list this client cannot check.** If a list is signed by a
+directory key that the host has not pinned, the client cannot tell whether an admin
+made it up. It holds the group at that commit.
+
+- The host gets `GroupCommitHeld`, once, with the account and the key's id. The
+  group's state shows `held_commit` until it ends.
+- Nothing is sent to a held group, and later commits wait. The user's other chats
+  and groups go on.
+- The hold is in the stored state, so a restart keeps it. It ends when the host pins
+  the key and the entry is read again.
+- **A host that knows no such key refuses the commit** (`RefuseGroupCommit`). The entry
+  is then treated like any commit that breaks the rules: the client drops it with a
+  security warning and goes on, and only the admin who made it is left behind. If the
+  commit was good after all, this client is the one left behind until someone adds
+  it again.
+- The relay keeps a group's order of commits for 30 days, or 16 changes. After that
+  the member must be added again.
+- Holding keeps no removed device in the group. The relay stopped taking and giving
+  it messages when the commit was ordered, and the members who hold send nothing
+  under the old keys.
+- An admin who is not the owner can cause a hold with a key they made up. The members
+  can't tell that apart from a key their app does not know yet, but the host can.
+- A list by a pinned key that is too old is refused at once. No pin would change that.
+- While a directory changes its key, a host keeps both keys pinned until every
+  admin's app has the next one. Otherwise its groups are held at the old key.
+
+**Coming back.** A device that left a group may be added again with the rules of a
+version 4 group, plus these. The group must have the same founder and owner, not be
+dissolved, and be past the last epoch the device saw. Then one of these must hold:
+
+- The adding device was an admin when this device last looked.
+- This user asked to join by link.
+- The adding device is on this device's own copy of the list of a person who was an
+  admin then.
+- One of the user's own devices, in the group as the same person, passed the notice
+  on.
+
+So a phone that was listed again gets back in, also when every admin device it knew
+has been replaced, and an old Welcome opens nothing.
+
+**Which groups are version 5.** A group is made as version 5 only if its creator
+pinned a directory, every member's join material says that their app reads version 5
+and uses the same directory, and the creator holds the list of each account
+named. Otherwise it is version 4, as before.
+
+- A version 4 group stays one for good. Nothing upgrades it, so no member is cut
+  off. MLS lets a group require an extension only when every member supports it
+  ([RFC 9420 §7.2](https://www.rfc-editor.org/rfc/rfc9420.html#section-7.2) and
+  [§11.1](https://www.rfc-editor.org/rfc/rfc9420.html#section-11.1)), and the usual way
+  to change that is a new group.
+- An app that pins no directory, such as the Pigeon app, makes and joins version 4
+  groups only. In one of them each device is a member of its own.
+- A version 5 group cannot take someone whose app reads only version 4. The admin
+  gets `GroupInviteeNotAdded` with the reason.
+
+**What the client does (D7).**
+
+- It looks at each person whose leaves differ from their list. The person's own
+  devices act at once, because the new device always has a chat with them. Admins'
+  devices follow 10 seconds apart, and other members' a minute apart, at most ten
+  minutes. If no admin's device stays, members follow 10 seconds apart. A step that waits for an answer is tried again after 5 seconds, and
+  then at twice the last wait, up to ten minutes. Anything that arrives brings it
+  forward. On a test relay a new device was in the group after 50 to 115 seconds. Most of
+  that is the delay on messages between a person's own devices.
+- An event names the member's device, their person if the held list confirms it, and
+  whether it was this user (`MemberRef`). Group receipts count a person once.
+- A held group's connection stays closed (`GroupHeld`, `Group::held`). The client
+  reads the entry again after `pin_directory`. `refuse_group_change` drops it.
+- A file sent to a group may be fetched by each device there and by each listed
+  device that is still missing. The client sends that count, and the relay takes up to 128.
+- The client's history lets any device of a person change what another of theirs
+  sent, as in 1:1 chats. It compares the persons at the time each message was recorded.
+
+**Limits.** 127 leaves, counting devices, because the relay takes 128 capabilities
+and one belongs to the permanent controller. That is 127 people with one device, 63
+with two, or 42 with three. If a full group cannot take a new device, the client
+raises `GroupDeviceNotAdded`, once for each device. The person keeps the group on
+their other devices.
+
+**Two limits of what the group remembers.**
+
+- The devices added together with a person count as their oldest. If a newer device
+  joined the group first, an older one that joined later cannot reject it there. The
+  directory can drop it, and the person can leave with all devices.
+- The group forgets a person who is removed, with their list version. An admin who
+  adds them again can use an older list and bring back a device that a later one dropped.
+  A member who has the later list does not show that person as confirmed, and the next
+  sync removes the device.
 
 **What a dishonest directory can do in a group.** It can add a ghost to the
 owner, and the ghost can then use the owner's role. It cannot do that without a
 notice in the group.
+
+### When no admin has a device left
+
+A group's creator is often its only admin and has one phone. When they replace it,
+no admin's device is left to commit anything. Then any member may take the lost
+devices out, in two commits.
+
+1. **`DropLostAdmins`** removes every admin device and moves the group to a new
+   mailbox on the same relay.
+2. **`SyncDevices`** adds the admin's next device, as any other.
+
+**Each member checks the first commit alone.** It carries the signed list of every
+person who has an admin device in the group. Each list must be by a pinned key, with a
+higher version than the one the group follows, and none may name any of those devices.
+So one admin with a working phone is enough to refuse it, and two admins who both lost
+everything can be replaced together. An old or repeated list does nothing, and neither
+does the word of the relay. If the list is by a key that is not pinned, the group is
+held as above. A member's own older copy of the list does not matter, because the
+commit brings the newer one.
+
+**Who is an admin then.** The role stays with the person. Their next device has it as
+soon as it is in. If the list names no device, because the account was closed, nobody
+becomes an admin. Messages, device changes, rejections, and leaving go on, and any
+member commits them. Adding or removing people, renaming, roles, moving, and
+dissolving wait for an admin. `Group::admins` is empty, so an app can say so and offer
+a new group.
+
+**Why the group moves.** The relay goes on trusting the lost device's key, and only
+that key could take it off. The member registers the new mailbox first. The commit goes
+to the old one only when the relay has confirmed that, and both steps are stored, so a
+crash or a relay restart at any point ends in the group moved or not moved. The relay's
+address and its coordinator's key can't change in this commit. While no admin device is in, each
+member's key can replace the relay's set of keys, so no step depends on the member who
+registered it. The commit that brings an admin's device back ends that.
+
+**Races.** The old mailbox's coordinator orders everything up to the first commit.
+If two members commit, one is ordered and the other's registration is unused and
+expires. If the lost device commits first, that change stands, and the members try
+again on top of it. After the first commit nobody reads the old order any more.
+
+**What the lost device can do before the list drops it** is all that an admin can:
+remove people, make admins, dissolve the group, or shut others out at the relay. Drop a
+lost device from the list at once.
+
+**Members who are leaving.** A leave needs someone else's commit. While no admin
+device is in, everyone commits it, also those who are leaving themselves, or they would
+wait for each other. They can also take the lost devices out.
+
+**Members who were away.** The old mailbox stays readable for 30 days, and each member
+fetches the messages in it that they have not read. What a member wrote before they
+knew goes to the new mailbox, or is read from the old one. The lost device can still
+close the old mailbox to the others. What a member had not read there is then lost, and
+the client raises `GroupSecurityWarning` with code 5. A message that a removed device
+sent to the old mailbox is not shown, with code 4. A member who has not read the change
+yet still shows such a message, as after any removal. After 30 days the relay has dropped
+the old mailbox. Someone who was away that long gets nothing until they are added again,
+as in any group.
+
+**Coming back without an admin.** A device that was in the group before accepts the
+Welcome of a member who is no admin only if it sees for itself that every admin device
+it knew there was taken off the list of its person: a newer list lacks the device, or
+says it was added later than the list the group followed. The second case lets a lost
+phone that was found come back. A directory must give a device that it lists again the
+version that lists it again. The member who adds it must be one it knew there, or be on
+its own copy of the list of a person it knew there. The relay gives a Welcome out only
+three times, so a device that can't tell yet keeps it, asks the app for the lists, and
+tries again when it has them. It does not take the word of someone who joined the group
+while it was away.
+
+**What stays possible.** While no admin device is in, a member with a modified
+client can replace the relay's set of keys and shut the others out of the mailbox. They
+can't read more, choose members, or become an admin. An admin's next device can't end
+it, because nobody can add that device without the mailbox. Unless that member lets the
+others back in, they need a new group.
+
+The new device must have someone in the group as a contact, because it answers only
+contacts. We found no shipped system in which members take over from lost admins by a directory's
+word. The parts have precedents: the coordinator's order, MLS commits by any member
+([RFC 9420 §12.4](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.4)), and signed device lists.
 
 ## What reaches a person's other devices
 
@@ -384,7 +578,7 @@ because each leaf decrypts every message.
 - Copies to own devices are `QUIET` (ADR 0014). The relay stores them without a
   push, so sending from a phone does not alert the user's tablet.
 - "Read by N" counts persons. The core reports a group read receipt for
-  messages that any own device sent.
+  messages that any own device sent, and one from an own device for all it names.
 - A block names a person and covers devices listed later.
 - "Verified" does not sync. A ghost own device could otherwise mark anyone as
   verified.
@@ -444,11 +638,19 @@ Client::lists_to_refresh(&self, to: &impl Recipient) -> Result<Vec<AccountName>,
 Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
 // A `Recipient` is a `Contact` or a `PersonId`. Every 1:1 send takes one.
 Client::send_text(&mut self, to: &impl Recipient, text: &str) -> Result<String, ClientError>
+Client::refuse_group_change(&mut self, group: &GroupId, signer: &str) -> Result<(), ClientError>
+Group { persons: Vec<GroupPerson>, held: Option<HeldChange>, .. }
 // later units
 Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
 Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
 
 ```
+
+Swift and Python have the same calls on `MessagingClient`, with
+these differences. A `PersonId` is text, and every 1:1 call that sends takes one in `member_id`.
+`is_verified` and the list held are fields of `Person`. Text ids and keys come from
+`DirectoryAccount.person_id()` and `directory_key_id(key)`. A list that no pinned key
+signed throws `Untrusted`, and an older one throws `Outdated`.
 
 D4 added these. [Keep message history](../pigeon-client/history.md) shows how a
 host uses them.
@@ -468,12 +670,11 @@ trait HistoryStore { owner, restore, put, remove, changes, put_media, media, rem
 
 ```swift
 // PigeonClientSDK
-let client = try MessagingClient.open(
-  directory: url, passphrase: key,
-  keyDirectory: PinnedDirectory(name: "Example", keys: [pinned]))
+let client = try MessagingClient.open(config: config)
+try client.pinDirectory(directory: PinnedDirectory(name: "Example", keys: [pinned]))
 try client.useHistory(keys: keys, store: store) // built
 
-try await client.apply(deviceList: signedBytes)
+let person = try client.applyDeviceList(signedList: signedBytes)
 let messages = try client.historyMessages(conversation: conversation, before: nil) // built
 ```
 
@@ -483,9 +684,10 @@ takes a store. The default keeps nothing, so no host syncs by accident.
 
 New events come as one, `EventBody::Person`, with a `PersonEvent` inside:
 `ConversationRenamed`, `DevicesChanged`, `DirectoryConflict`, `DeviceListWanted`,
-`DeviceMissedMessages`, `MessagesMissed`, and `OwnDevice`. `DevicesChanged` lists
+`DeviceMissedMessages`, `MessagesMissed`, `OwnDevice`, `GroupDeviceChanged`,
+`GroupHeld`, and `GroupDeviceNotAdded`. `DevicesChanged` lists
 the devices added, removed, and rejected, and says when all were replaced or this
-device was removed. Later units add `DeviceNotAdded` and `HistoryApprovalWanted`.
+device was removed. A later unit adds `HistoryApprovalWanted`.
 What a sync imported, and that the store is full, are in the result of
 `sync_history` instead of an event. With SDK history on, the client records each message before it hands the event over, so a host stores no
 messages. Delivery and read marks still reach it only as events.
@@ -508,10 +710,11 @@ covers it.
 
 - **App 2.5.0 and SDK 0.9.0, and older.** They ignore the new payload fields. They see each
   device as its own contact and their edits work only from the sending device.
-- **Groups.** Join material gains the policy versions a client can read. A group
-  starts at version 5 only if every member can. Version 4 groups stay as they
-  are: an admin adds each device as a plain member, and the owner's device cannot
-  be removed. A 2.5.0 client cannot join a version 5 group.
+- **Groups.** A KeyPackage says that a client can read version 5, as an MLS
+  extension it supports. A group starts at version 5 only if every member can. Version
+  4 groups stay as they are: an admin adds each device as a plain member, and the
+  owner's device cannot be removed. The Pigeon app and SDK 0.22.0 and older cannot join a
+  version 5 group.
 - **Stored state.** New checkpoint fields are additions. An `AccountBinding`
   reads as a person with one device, and nothing is rewritten. When such a
   contact proves its account, the conversation id changes from the member id to the
@@ -582,7 +785,6 @@ what such a contact sends until the user adds them.
 
 ### Not proven
 
-- A version 5 policy commit that adds and removes leaves in one step.
 - iCloud Keychain and CloudKit on real devices, and on a Mac.
 - Send time on a phone.
 - How well delays hide the link between sender and recipient.
@@ -596,8 +798,11 @@ what such a contact sends until the user adds them.
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
-| `message_changes.pv` (D3, done) | An edit or delete needs a device of the same person |
-| `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
+| `message_changes.pv` (D3 and D7, done) | An edit or delete needs a device of the same person, in 1:1 chats and in groups |
+| `group_devices.pv` (D6, done) | A device enters a group only as a person whose list names it, and only if it agreed to. It leaves only by a list that drops it, or on the signed word of an older device. |
+| `lost_admins.pv` (done) | Admin devices leave without an admin only by newer lists that name none of them. Nothing in the old mailbox, or by a lost device, is followed after. |
+| `group_coordination.pv` (D6, done) | Recovery counts persons. Nobody acts as the permanent controller of a version 5 group. |
+| `welcome_drop.pv` (D6, done) | A member may pass on a Welcome's notice. |
 | `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |
 
 ## Security model wording to add
@@ -636,9 +841,10 @@ repository.
 | D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. Done: 19 ms to a person with two devices and the user's own second one. | D2 |
 | D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. Done. | D2 |
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test. Done, apart from a run on two real devices and a Mac. | D4 |
-| D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |
-| D7 | `feat(client): keep group devices in step` | D3, D6 |
-| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples | D3, D7 |
+| D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. Done. | D2 |
+| D7 | `feat(client): keep group devices in step`. Sync, notices, held groups, `MemberRef` in group events, group history by person. Done. | D3, D6 |
+| D7b | `feat(client): keep a group whose only admin lost their phone`. Two commits, a new mailbox, `lost_admins.pv`. Done. Release it with D6 and D7. | D7 |
+| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. Done. | D3, D7 |
 | D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup` | D4 |
 | D11 | `feat(sdk): link devices without a directory` | D8, D9 |

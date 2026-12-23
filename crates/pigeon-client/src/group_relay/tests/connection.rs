@@ -5,7 +5,7 @@ use super::super::connection::{Access, Connection, Operation, Resync, Step};
 use super::super::wire::{Candidate, Entry, Receipt, ServerFrame};
 use super::*;
 
-fn connection() -> Connection {
+pub(super) fn connection() -> Connection {
     Connection::new(target(1, 11, 1, 1), true)
 }
 
@@ -16,7 +16,7 @@ fn connected(effects: Vec<Effect>) -> Connection {
     connection
 }
 
-fn entries(sequences: &[u64]) -> ServerFrame {
+pub(super) fn entries(sequences: &[u64]) -> ServerFrame {
     ServerFrame::Entries {
         entries: sequences
             .iter()
@@ -40,7 +40,7 @@ fn receipt(sequence: u64) -> Receipt {
     }
 }
 
-fn candidates(sequences: &[u64]) -> ServerFrame {
+pub(super) fn candidates(sequences: &[u64]) -> ServerFrame {
     ServerFrame::CoordinatorCandidates {
         candidates: sequences
             .iter()
@@ -455,4 +455,24 @@ fn a_replaced_capability_reads_only_the_coordinator_log_and_holds_queued_effects
         Some(Operation::Effect(append("a"))),
         "the current capability's session sends what the catch-up held"
     );
+}
+
+#[test]
+fn a_held_group_reads_its_order_again_before_anything_else_and_sends_nothing() {
+    let mut connection = connection();
+    let mut held = connection.target.clone();
+    held.is_held = true;
+    connection.sync(Some(held.clone()), vec![append("a")]);
+    connection.connected(Access::Full);
+    let from = held.coordinator_sequence;
+    assert_eq!(connection.next(), Some(Operation::FetchCoordinator(from)));
+    connection.on_frame(candidates(&[from + 1])).unwrap();
+    connection.candidates_applied(Some(from + 1));
+    connection.next();
+    connection.on_frame(candidates(&[])).unwrap();
+    assert_eq!(connection.next(), None, "no message fetch and no append");
+
+    held.is_held = false;
+    connection.sync(Some(held), Vec::new());
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
 }

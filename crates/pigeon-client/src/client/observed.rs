@@ -8,6 +8,7 @@ use pigeon_core::{Error as CoreError, MemberId, PersonId, wire_proto as proto};
 use super::content::{quote, shareable_relays, shown_reaction};
 use super::events::attachments;
 use super::group::member_hex;
+use super::group_devices::Members;
 use super::now_ms;
 use super::person_events::person_named;
 use crate::card;
@@ -48,7 +49,7 @@ impl Observed {
     }
 }
 
-pub(super) fn observed(body: &proto::app_event::Body, me: &MemberId) -> Option<Observed> {
+pub(super) fn observed(body: &proto::app_event::Body, me: &Members) -> Option<Observed> {
     use proto::app_event::Body;
     match body {
         Body::DirectApplicationReceived(received) => {
@@ -58,6 +59,7 @@ pub(super) fn observed(body: &proto::app_event::Body, me: &MemberId) -> Option<O
                 let by = Author {
                     device,
                     is_me: true,
+                    group_person: None,
                 };
                 return direct(with, by, application);
             }
@@ -68,12 +70,13 @@ pub(super) fn observed(body: &proto::app_event::Body, me: &MemberId) -> Option<O
             let by = Author {
                 device,
                 is_me: false,
+                group_person: None,
             };
             direct(with, by, application)
         }
         Body::GroupMessageReceived(message) => Some(Observed::Message {
             conversation: group(&message.group_id)?,
-            by: member(&message.sender_identity, me)?,
+            by: member(&message.sender_identity, &message.sender_person_id, me)?,
             id: message.message_id.clone(),
             sent_at_ms: 0,
             content: Content::Text {
@@ -89,19 +92,19 @@ pub(super) fn observed(body: &proto::app_event::Body, me: &MemberId) -> Option<O
         }),
         Body::GroupMessageEdited(edit) => Some(Observed::Edit {
             conversation: group(&edit.group_id)?,
-            by: member(&edit.sender_identity, me)?,
+            by: member(&edit.sender_identity, &edit.sender_person_id, me)?,
             edit_id: edit.message_id.clone(),
             message_id: edit.target_message_id.clone(),
             text: text(&edit.body),
         }),
         Body::GroupMessageDeleted(deletion) => Some(Observed::Deletion {
             conversation: group(&deletion.group_id)?,
-            by: member(&deletion.sender_identity, me)?,
+            by: member(&deletion.sender_identity, &deletion.sender_person_id, me)?,
             message_id: deletion.target_message_id.clone(),
         }),
         Body::GroupReactionReceived(reaction) => Some(Observed::Reaction {
             conversation: group(&reaction.group_id)?,
-            by: member(&reaction.sender_identity, me)?,
+            by: member(&reaction.sender_identity, &reaction.sender_person_id, me)?,
             reaction_id: reaction.message_id.clone(),
             message_id: reaction.target_message_id.clone(),
             emoji: shown_reaction(&reaction.reaction),
@@ -203,11 +206,12 @@ pub(super) fn text(body: &[u8]) -> String {
     card::sanitize_message(&String::from_utf8_lossy(body))
 }
 
-/// The member a group event names by root key.
-fn member(identity: &[u8], me: &MemberId) -> Option<Author> {
+/// The member a group event names by root key, and the person it says they are.
+fn member(identity: &[u8], person: &[u8], me: &Members) -> Option<Author> {
     let device = MemberId::from_bytes(&hex::decode(member_hex(identity)?).ok()?).ok()?;
     Some(Author {
         device,
-        is_me: device == *me,
+        is_me: me.is_me(identity, person),
+        group_person: PersonId::from_bytes(person).ok(),
     })
 }

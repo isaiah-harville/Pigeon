@@ -53,8 +53,9 @@ pub enum PigeonError {
     /// This client holds as much as it may. Acknowledging effects always works
     /// and makes room, so a refused frame is retried.
     ClientFull,
-    /// Another change to the group, made on this device, is still waiting to
-    /// be ordered, so the frame is retried.
+    /// The group waits for something: another change made on this device is not
+    /// ordered yet, or a commit names a directory key the app has not pinned.
+    /// The frame is retried.
     GroupBusy,
     UnsupportedVersion,
     Persistence,
@@ -77,7 +78,7 @@ impl std::fmt::Display for PigeonError {
             PigeonError::Serialization => "state serialization failed",
             PigeonError::ResourceLimit => "resource limit exceeded",
             PigeonError::ClientFull => "this client holds too much; acknowledge delivered effects",
-            PigeonError::GroupBusy => "another change to this group is already pending",
+            PigeonError::GroupBusy => "this group is waiting for an earlier change",
             PigeonError::UnsupportedVersion => "unsupported protocol version",
             PigeonError::Persistence => "checkpoint persistence failed",
             PigeonError::Identity => "secure identity operation failed",
@@ -105,7 +106,7 @@ impl From<pigeon_core::Error> for PigeonError {
             CoreError::Serialization => PigeonError::Serialization,
             CoreError::ResourceLimit(_) => PigeonError::ResourceLimit,
             CoreError::ClientFull(_) => PigeonError::ClientFull,
-            CoreError::GroupBusy(_) => PigeonError::GroupBusy,
+            CoreError::GroupBusy(_) | CoreError::GroupHeld => PigeonError::GroupBusy,
             CoreError::UnsupportedVersion { .. } | CoreError::UnsupportedCiphersuite(_) => {
                 PigeonError::UnsupportedVersion
             }

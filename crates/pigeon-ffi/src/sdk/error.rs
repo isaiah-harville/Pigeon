@@ -6,6 +6,7 @@ use pigeon_client::client::import::ImportError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
 use pigeon_client::history::{HistoryError, HistoryStoreError};
 use pigeon_client::vault::VaultError;
+use pigeon_core::DirectoryError;
 
 /// Everything the SDK can fail with. Each carries a message a host can show.
 #[derive(Debug, uniffi::Error)]
@@ -35,6 +36,13 @@ pub enum MessagingError {
     /// No contact, group, invite, or request has this id, or the relay no
     /// longer has this attachment.
     Unknown { message: String },
+    /// No pinned directory key signed this device list. The client changed
+    /// nothing. An app that was not updated since the directory changed keys
+    /// sees this too.
+    Untrusted { message: String },
+    /// The client already holds a newer device list for the account, so there
+    /// is nothing to do.
+    Outdated { message: String },
     /// The input was refused: a malformed card, link, URL, name, or attestation.
     Invalid { message: String },
     /// The request is not allowed now: a group role, a busy change, a full
@@ -71,6 +79,8 @@ impl std::fmt::Display for MessagingError {
             ),
             Self::Storage { message }
             | Self::Unknown { message }
+            | Self::Untrusted { message }
+            | Self::Outdated { message }
             | Self::Invalid { message }
             | Self::Refused { message }
             | Self::Relay { message }
@@ -144,6 +154,22 @@ impl From<ClientError> for MessagingError {
                     | HistoryStoreError::Erased,
                 ) => Self::Refused { message },
                 _ => Self::Storage { message },
+            },
+            ClientError::Core(pigeon_core::Error::Directory(error)) => match error {
+                DirectoryError::Untrusted => Self::Untrusted { message },
+                DirectoryError::Older { .. } => Self::Outdated { message },
+                DirectoryError::KeyCount
+                | DirectoryError::InvalidName { .. }
+                | DirectoryError::OtherDirectory
+                | DirectoryError::InvalidList(_)
+                | DirectoryError::Conflict { .. } => Self::Invalid { message },
+                DirectoryError::NotPinned
+                | DirectoryError::AccountAlreadySet
+                | DirectoryError::RejectionRefused
+                | DirectoryError::NoList
+                | DirectoryError::NotAContact
+                | DirectoryError::Blocked
+                | DirectoryError::NoDevices => Self::Refused { message },
             },
             ClientError::Core(_) => Self::Core { message },
         }

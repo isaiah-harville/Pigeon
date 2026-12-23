@@ -28,6 +28,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        if stored.held_commit.is_some() {
+            return Err(Error::GroupHeld);
+        }
         let gap = ciphertext
             .epoch()
             .checked_sub(stored.epoch)
