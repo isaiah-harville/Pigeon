@@ -28,8 +28,7 @@ use pigeon_core::{wire_proto as proto, AttachmentPointer, GroupId};
 use prost::Message as _;
 use rustls::ClientConfig;
 
-use crate::client::{new_uuid, Client, ClientError};
-use crate::directory::Contact;
+use crate::client::{new_uuid, Client, ClientError, Recipient};
 
 mod link;
 mod transfer;
@@ -231,16 +230,16 @@ impl Attachments {
         }
     }
 
-    /// Seals `source` and stores it for `contact`, on the first of their
-    /// card relays that stores every chunk. `source` is read from its start,
-    /// once per relay tried, a chunk at a time.
+    /// Seals `source` and stores it for a contact, or for every device of a
+    /// person, on the first of their card relays that stores every chunk.
+    /// `source` is read from its start, once per relay tried, a chunk at a time.
     pub async fn upload_to_contact(
         &self,
-        contact: &Contact,
+        to: &impl Recipient,
         source: &mut (impl Read + Seek + Send),
         metadata: &AttachmentMetadata,
     ) -> Result<Attachment, AttachmentError> {
-        let (recipient, relays) = self.client.lock().unwrap().blob_route(contact)?;
+        let (recipient, relays) = self.client.lock().unwrap().blob_route(to)?;
         let scope = Scope::Mailbox { recipient };
         transfer::upload(
             &*self.relays,

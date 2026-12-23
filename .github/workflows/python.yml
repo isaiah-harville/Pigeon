@@ -15,6 +15,7 @@ on:
       - "crates/pigeon-core/**"
       - "crates/pigeon-mesh/**"
       - "crates/pigeon-e2e/**"
+      - "proto/directory/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"

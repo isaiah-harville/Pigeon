@@ -27,6 +27,7 @@ mod import;
 mod link_preview;
 mod messages;
 mod person_event;
+mod persons;
 mod state_export;
 mod transfer;
 mod types;
@@ -59,10 +60,13 @@ pub use import::{
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
 pub use person_event::{DirectoryAccount, GroupDeviceChange, OwnAction, PersonEvent};
+use persons::recipient;
+pub use persons::{directory_key_id, DeviceListInfo, Person, PersonDevice, PinnedDirectory};
 pub use transfer::{AttachmentTransfer, TransferProgress};
 pub use types::{
-    BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
-    InviteProgress, JoinRequest, MemberRef, MessagingConfig, Relationship, TrustLevel,
+    BlockedMember, ClientUpdate, Contact, ContactRef, Group, GroupPerson, HeldChange, Invite,
+    InviteJoin, InviteMode, InviteProgress, JoinRequest, MemberRef, MessagingConfig, Relationship,
+    TrustLevel,
 };
 pub use updates::UpdateListener;
 pub use wake::{drain_mailbox_to_spool, SpoolDrain, WakeDrain};

@@ -194,6 +194,15 @@ pub struct Blocked {
 }
 
 impl Blocked {
+    /// The key of the conversation with whom the block covers. No two blocks
+    /// have the same one.
+    pub fn conversation_id(&self) -> String {
+        self.account
+            .as_ref()
+            .and_then(|account| account.person_id().ok())
+            .map_or_else(|| self.member_id.clone(), |id| conversation_id(&id))
+    }
+
     /// Whether the block covers the device with this hex member id.
     pub fn covers(&self, member_id: &str) -> bool {
         match self.account {

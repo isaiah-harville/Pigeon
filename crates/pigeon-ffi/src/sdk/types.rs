@@ -7,6 +7,8 @@
 use pigeon_client::client;
 use pigeon_client::{directory, event, relay};
 
+use super::DirectoryAccount;
+
 /// Where the client keeps its sealed vault and how it reaches relays.
 #[derive(uniffi::Record)]
 pub struct MessagingConfig {
@@ -55,12 +57,28 @@ pub struct Contact {
     /// For an `OutgoingRequest`: the introduction went out, and nothing more
     /// can be sent until the contact accepts.
     pub introduction_sent: bool,
+    /// The account this contact proved to be a device of. Contacts with the
+    /// same account are one person.
+    #[uniffi(default = None)]
+    pub account: Option<DirectoryAccount>,
+    /// The key to file the conversation under, the same for every device of a
+    /// person.
+    #[uniffi(default = "")]
+    pub conversation_id: String,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct BlockedMember {
+    /// Empty for a person none of whose devices were known.
     pub member_id: String,
     pub name: String,
+    /// Set when the block covers every device the account has or will have.
+    #[uniffi(default = None)]
+    pub account: Option<DirectoryAccount>,
+    /// The person id, or `member_id` for a block of one device. It is different
+    /// for every block.
+    #[uniffi(default = "")]
+    pub conversation_id: String,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -100,6 +118,46 @@ pub struct Group {
     pub change_pending: bool,
     pub epoch: u64,
     pub revision: u64,
+    /// Who the members are, when the group's members are persons: then
+    /// `members`, `admins`, and `owner` name devices. Empty in a group of
+    /// devices.
+    #[uniffi(default = [])]
+    pub persons: Vec<GroupPerson>,
+    /// The change the group waits at. While it does, nothing is read or sent
+    /// here.
+    #[uniffi(default = None)]
+    pub held: Option<HeldChange>,
+}
+
+/// One person in a group whose members are persons.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct GroupPerson {
+    /// Their conversation id, the same for all of their devices.
+    pub person_id: String,
+    /// Absent for someone with no account, who is one device.
+    pub account: Option<DirectoryAccount>,
+    /// The devices of theirs in the group, by member id. Empty for a while
+    /// when their only device was replaced.
+    pub devices: Vec<String>,
+    /// Devices on their list that are not in the group yet. The client adds
+    /// them when they answer.
+    pub missing: Vec<String>,
+    pub is_owner: bool,
+    /// Every device of an admin is one.
+    pub is_admin: bool,
+    /// The device list held for them names every device they have here. Until
+    /// then only an admin says that these devices are theirs, and events name
+    /// no person for them.
+    pub is_confirmed: bool,
+}
+
+/// The change a group waits at, because no pinned key signed its device list.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct HeldChange {
+    pub account: DirectoryAccount,
+    /// Names the directory key. `directory_key_id` gives the same for a key you
+    /// know, and `refuse_group_change` takes it.
+    pub signer: String,
 }
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +245,8 @@ impl From<directory::TrustLevel> for TrustLevel {
 impl Contact {
     pub(super) fn of(contact: directory::Contact, chat: client::Chat) -> Self {
         Self {
+            conversation_id: contact.conversation_id(),
+            account: contact.account.map(Into::into),
             member_id: contact.member_id,
             name: contact.name,
             relays: contact.relays,
@@ -202,8 +262,10 @@ impl Contact {
 impl From<directory::Blocked> for BlockedMember {
     fn from(blocked: directory::Blocked) -> Self {
         Self {
+            conversation_id: blocked.conversation_id(),
             member_id: blocked.member_id,
             name: blocked.name,
+            account: blocked.account.map(Into::into),
         }
     }
 }
@@ -214,6 +276,16 @@ impl From<event::ContactRef> for ContactRef {
             member_id: contact.member_id,
             name: contact.name,
             conversation_id: contact.conversation_id,
+        }
+    }
+}
+
+impl From<MemberRef> for event::MemberRef {
+    fn from(member: MemberRef) -> Self {
+        Self {
+            member_id: member.member_id,
+            person_id: member.person_id,
+            is_me: member.is_me,
         }
     }
 }
@@ -243,6 +315,25 @@ impl From<client::Group> for Group {
             change_pending: group.change_pending,
             epoch: group.epoch,
             revision: group.revision,
+            persons: group.persons.into_iter().map(Into::into).collect(),
+            held: group.held.map(|held| HeldChange {
+                account: held.account.into(),
+                signer: held.signer,
+            }),
+        }
+    }
+}
+
+impl From<client::GroupPerson> for GroupPerson {
+    fn from(person: client::GroupPerson) -> Self {
+        Self {
+            person_id: person.person_id,
+            account: person.account.map(Into::into),
+            devices: person.devices,
+            missing: person.missing,
+            is_owner: person.is_owner,
+            is_admin: person.is_admin,
+            is_confirmed: person.is_confirmed,
         }
     }
 }

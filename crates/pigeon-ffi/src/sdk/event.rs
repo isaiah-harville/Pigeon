@@ -127,6 +127,16 @@ pub enum EventBody {
         member: String,
         reason: String,
     },
+    /// The group's order of changes has a problem. Show it prominently. The
+    /// codes are:
+    /// 1. The relay's coordinator signed two orders.
+    /// 2. A change was refused.
+    /// 3. This device cannot follow the group until the owner removes the user
+    ///    and adds them again.
+    /// 4. A removed device sent a message, not shown, to a mailbox the group
+    ///    left.
+    /// 5. A removed device closed the mailbox the group left. Some messages in
+    ///    it may never have been read.
     GroupSecurityWarning {
         group_id: String,
         code: u32,

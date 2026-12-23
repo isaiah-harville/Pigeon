@@ -4,14 +4,14 @@ Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D3: 1:1 messages reach
 every device. So is D4: sealed history entries. So are D6 and D7: groups of persons. So is D5: the Swift package keeps
-them in the user's iCloud, which has not run on real devices yet. The rest is not
-built. The design is for any app that embeds the SDK.
+them in the user's iCloud, which has not run on real devices yet. So is D8: device
+lists in Swift and Python. The rest is not built. The design is for any app that embeds the SDK.
 
-**What works today.** A Rust host gives the client its directory's signed lists. A
+**What works today.** A host in Rust, Swift, or Python gives the client its directory's signed lists. A
 1:1 message then goes to every device of the person and to the user's own other
 devices. So do edits, deletes, reactions, and read receipts. A group made while everyone's
-app uses one directory holds every device of each person (D6, D7). The Swift and Python
-packages cannot pin a directory yet (D8), so their groups hold devices. A contact with no directory, such as one in the Pigeon app, works as before.
+app uses one directory holds every device of each person (D6, D7).
+[Give each account several devices](../pigeon-client/directory.md) is the guide. A contact with no directory, such as one in the Pigeon app, works as before.
 
 ## Words
 
@@ -638,11 +638,19 @@ Client::lists_to_refresh(&self, to: &impl Recipient) -> Result<Vec<AccountName>,
 Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
 // A `Recipient` is a `Contact` or a `PersonId`. Every 1:1 send takes one.
 Client::send_text(&mut self, to: &impl Recipient, text: &str) -> Result<String, ClientError>
+Client::refuse_group_change(&mut self, group: &GroupId, signer: &str) -> Result<(), ClientError>
+Group { persons: Vec<GroupPerson>, held: Option<HeldChange>, .. }
 // later units
 Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
 Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
 
 ```
+
+Swift and Python have the same calls on `MessagingClient`, with
+these differences. A `PersonId` is text, and every 1:1 call that sends takes one in `member_id`.
+`is_verified` and the list held are fields of `Person`. Text ids and keys come from
+`DirectoryAccount.person_id()` and `directory_key_id(key)`. A list that no pinned key
+signed throws `Untrusted`, and an older one throws `Outdated`.
 
 D4 added these. [Keep message history](../pigeon-client/history.md) shows how a
 host uses them.
@@ -662,12 +670,11 @@ trait HistoryStore { owner, restore, put, remove, changes, put_media, media, rem
 
 ```swift
 // PigeonClientSDK
-let client = try MessagingClient.open(
-  directory: url, passphrase: key,
-  keyDirectory: PinnedDirectory(name: "Example", keys: [pinned]))
+let client = try MessagingClient.open(config: config)
+try client.pinDirectory(directory: PinnedDirectory(name: "Example", keys: [pinned]))
 try client.useHistory(keys: keys, store: store) // built
 
-try await client.apply(deviceList: signedBytes)
+let person = try client.applyDeviceList(signedList: signedBytes)
 let messages = try client.historyMessages(conversation: conversation, before: nil) // built
 ```
 
@@ -837,7 +844,7 @@ repository.
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. Done. | D2 |
 | D7 | `feat(client): keep group devices in step`. Sync, notices, held groups, `MemberRef` in group events, group history by person. Done. | D3, D6 |
 | D7b | `feat(client): keep a group whose only admin lost their phone`. Two commits, a new mailbox, `lost_admins.pv`. Done. Release it with D6 and D7. | D7 |
-| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. | D3, D7 |
+| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. Done. | D3, D7 |
 | D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup` | D4 |
 | D11 | `feat(sdk): link devices without a directory` | D8, D9 |

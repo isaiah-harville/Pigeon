@@ -12,6 +12,7 @@ watch = [
   "crates/pigeon-client/examples",
   "sdks/swift/Tests",
   "sdks/python/tests",
+  "proto/directory/go",
   "crates/pigeon-core/docs",
   "crates/pigeon-mesh/docs",
   "crates/pigeon-relay/docs",
@@ -42,6 +43,7 @@ nav = [
     { "Keep message history" = "pigeon-client/history.md" },
     { "Keep history in iCloud" = "pigeon-client/icloud-history.md" },
     { "Trust levels" = "pigeon-client/trust.md" },
+    { "Several devices per account" = "pigeon-client/directory.md" },
   ] },
   { "pigeon-core" = [
     { "Overview" = "pigeon-core/index.md" },

@@ -64,12 +64,16 @@ fn a_directory_vouched_contact_names_its_directory_until_verified() {
     let bob = create(&home, "Bob");
 
     let vouched = ada
-        .add_vouched_contact(bob.card().unwrap(), "Inner Swings".into(), "bob-42".into())
+        .add_vouched_contact(
+            bob.card().unwrap(),
+            "Example Accounts".into(),
+            "bob-42".into(),
+        )
         .unwrap();
     assert_eq!(
         vouched.trust,
         TrustLevel::DirectoryVouched {
-            directory: "Inner Swings".into(),
+            directory: "Example Accounts".into(),
             account: "bob-42".into()
         }
     );

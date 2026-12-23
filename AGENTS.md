@@ -47,7 +47,9 @@ and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay and 
 both test against them, so change a frame in both at
 once. The golden chat content that apps write lives in `proto/content/app.json`;
 `pigeon-client` checks it. The golden device lists a host's directory server tests against live under
-`proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them. The old Swift `PigeonCrypto` package has been
+`proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them, and the two
+sample servers sign the same bytes: `proto/directory/go/` in Go and
+`sdks/python/tests/directory_server.py` in Python. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
 - `apps/ios/` contains the SwiftUI app and Xcode project (`apps/ios/Pigeon.xcodeproj`,
@@ -88,7 +90,7 @@ deleted; do not reintroduce it.
   The embedding guide (`crates/pigeon-client/docs/`, published as "Embed Pigeon")
   states the host contract and the background steps. Its code samples come
   from `crates/pigeon-client/examples/quickstart.rs` and the SDK's
-  `QuickstartTests.swift`, `LiveRelayTests.swift`, and
+  `QuickstartTests.swift`, `LiveRelayTests.swift`, `LivePersonTests.swift`, and
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
@@ -123,8 +125,9 @@ deleted; do not reintroduce it.
   `pigeon`): maturin builds a wheel from `pigeon-ffi` with the `sdk` feature
   and profile, and UniFFI generates `pigeon.ffi`, which is gitignored. The
   hand-written `pigeon/__init__.py` re-exports it and adds `updates` and
-  `drain_events`. The Python quickstart in the embedding guide comes from its
-  `tests/test_quickstart.py`.
+  `drain_events`. The Python samples in the embedding guide come from its
+  `tests/test_quickstart.py`, `tests/test_live_persons.py`, and
+  `tests/directory_server.py`.
 - `crates/pigeon-cli/` (`AGPL-3.0-only`) is the terminal client (`pigeon` binary) built
   on `pigeon-client`: argument parsing, the interactive chat, output, and its
   message history, sealed in the same vault under its own label.
@@ -250,8 +253,8 @@ message changes and receipts, sealed sender, device lists, groups of persons, an
 property and what it does not cover.
 
 Tests live in `crates/pigeon-core/tests/`, `crates/pigeon-mesh/src/` and `crates/pigeon-client/src/`
-(per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
-needs `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
+(per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs` and
+`tests/sdk_persons.rs` need `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
 `sdks/swift/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
 test runs under `scripts/e2e.sh --python`),
@@ -351,7 +354,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto and iCloud bans
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, the Go directory sample, file length, Swift format, crypto and iCloud bans
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
@@ -360,7 +363,8 @@ scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS
 deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
 `-derivedDataPath target/xcode`, so its output goes when the worktree does.
 
-`scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
+`scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`) and Go 1.27
+or newer, whose standard library signs with ML-DSA-65.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
@@ -378,6 +382,7 @@ scripts/e2e.sh --python                                     # the Python wheel a
 scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
 scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -derivedDataPath target/xcode -destination 'generic/platform=iOS'
+sh scripts/check-directory-go.sh                            # the Go directory server sample
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
 cargo test --manifest-path crates/pigeon-client/Cargo.toml --features history  # headless client: vault, client, relay hub, sealed history (Rust)
 cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
@@ -416,9 +421,10 @@ It needs cargo and uv, not Xcode. Most scenarios take seconds once built. The on
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link,
-and a stopped client receives through the spool exactly once.
+a stopped client receives through the spool exactly once, and a person with two devices
+chats 1:1 and in a group while a device is added and one is dropped.
 `scripts/e2e.sh --python` builds the Python wheel (or takes
-`$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart included, against
+`$PIGEON_PYTHON_WHEEL`) and runs its tests, the quickstart and the same person with two devices included, against
 that relay.
 The Rust suite is a
 release gate, not a PR check. `.github/workflows/e2e.yml` runs it before the

@@ -7,7 +7,7 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
-use super::devices::Devices;
+use super::devices::{person, Devices};
 use super::group_world::device;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
@@ -114,6 +114,47 @@ fn a_contacts_blobs_go_to_their_mailbox_on_their_card_relays() {
     let (recipient, relays) = alice.blob_route(&to_bob).unwrap();
     assert_eq!(recipient, bob.mailbox_address());
     assert_eq!(relays, vec!["wss://b.relay.example/ws".to_string()]);
+}
+
+#[test]
+fn a_person_who_has_not_written_yet_has_a_blob_route_from_their_list() {
+    let mut devices = Devices::of(&["alice", "bob", "bob"]);
+    let (phone, tablet) = (
+        devices.at(1).mailbox_address(),
+        devices.at(2).mailbox_address(),
+    );
+    let bob = person("bob");
+    let alice = devices.at(0);
+    assert!(
+        matches!(alice.blob_route(&bob), Err(AttachmentError::Client(_))),
+        "the user has not added this person"
+    );
+
+    alice.add_person(&bob).unwrap();
+    assert!(alice.contacts().is_empty());
+
+    let (recipient, relays) = alice.blob_route(&bob).unwrap();
+    assert!([phone, tablet].contains(&recipient));
+    assert_eq!(relays, vec!["wss://relay.example/ws".to_string()]);
+}
+
+#[test]
+fn a_contact_whose_only_phone_was_replaced_has_a_blob_route_to_the_next_one() {
+    let mut devices = Devices::of(&["alice", "bob"]);
+    devices.at(0).add_person(&person("bob")).unwrap();
+    devices.at(1).add_person(&person("alice")).unwrap();
+    devices.at(0).send_text(&person("bob"), "hello").unwrap();
+    devices.settle();
+    let old_phone = devices.at(0).contacts()[0].clone();
+
+    let next = devices.join("bob");
+    let list = devices.list_of("bob", 2, |_| 2, |index| index == next);
+    devices.publish(&list);
+
+    let mailbox = devices.at(next).mailbox_address();
+    let alice = devices.at(0);
+    alice.send_text(&old_phone, "to the next phone").unwrap();
+    assert_eq!(alice.blob_route(&old_phone).unwrap().0, mailbox);
 }
 
 #[test]

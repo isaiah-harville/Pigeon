@@ -22,7 +22,7 @@ required-features = ["bindgen"]
 pigeon-core = { version = "=0.11.0", path = "../pigeon-core" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules.
-pigeon-client = { version = "=0.23.0", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.23.1", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
@@ -62,6 +62,10 @@ required-features = ["sdk"]
 [[test]]
 name = "sdk_history"
 required-features = ["history"]
+
+[[test]]
+name = "sdk_persons"
+required-features = ["sdk"]
 
 [[test]]
 name = "sdk_system_trust"

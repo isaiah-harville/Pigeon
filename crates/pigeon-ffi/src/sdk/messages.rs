@@ -4,10 +4,13 @@
 //! Sending messages. Each call takes an optional `id`, a UUID
 //! the host records before it calls. After a crash, calling again with the
 //! same `id` sends nothing twice and returns the same message id.
+//!
+//! In a 1:1 chat, `member_id` is a contact's member id or a person id. Both
+//! reach every device the person has.
 
 use pigeon_client::client::Draft;
 
-use super::{find_contact, Attachment, LinkPreview, MessagingClient, MessagingError};
+use super::{recipient, Attachment, LinkPreview, MessagingClient, MessagingError};
 
 /// A fresh id for a message or an edit.
 #[uniffi::export]
@@ -45,8 +48,8 @@ impl MessagingClient {
     ) -> Result<String, MessagingError> {
         let draft = draft(text, &attachments, link_preview)?;
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.send_message(&contact, &draft, reply_quote.as_deref(), id.as_deref())
+            let to = recipient(&member_id)?;
+            client.send_message(&to, &draft, reply_quote.as_deref(), id.as_deref())
         })
     }
 
@@ -68,14 +71,8 @@ impl MessagingClient {
     ) -> Result<(), MessagingError> {
         let draft = draft(text, &attachments, link_preview)?;
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.resend(
-                &contact,
-                &message_id,
-                &draft,
-                reply_quote.as_deref(),
-                sent_at_ms,
-            )
+            let to = recipient(&member_id)?;
+            client.resend(&to, &message_id, &draft, reply_quote.as_deref(), sent_at_ms)
         })
     }
 
