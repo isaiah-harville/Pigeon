@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemoryStateStore, WholeStateStore};
+use pigeon_core::{ClientCommand, MemoryStateStore, WholeStateStore, wire_proto as proto};
 use prost::Message as _;
 use sha2::{Digest, Sha256};
 
-use super::app_state::{bob_mailbox, fixture, text_of, AppCore, Fixture, Person, VAULT_KEY};
+use super::app_state::{AppCore, Fixture, Person, VAULT_KEY, bob_mailbox, fixture, text_of};
 use super::crashes::copy;
 use super::*;
 use crate::vault::crash;

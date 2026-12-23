@@ -20,6 +20,7 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 use super::checkpoint::{open_mls, save_mls};
+use super::persons::contact_position;
 use crate::Error;
 use crate::identity::{IdentityPurpose, MemberId, SecureIdentity};
 use crate::storage::{MlsScope, TransactionalOpenMlsStorage};
@@ -50,13 +51,6 @@ fn with_mls<T>(
 /// The contact's chat, if it exists.
 fn chat_of(contact: &proto::StoredPairwiseContact) -> MlsScope {
     MlsScope::groups((!contact.group_id.is_empty()).then_some(contact.group_id.as_slice()))
-}
-
-fn contact_index(candidate: &proto::ClientCheckpoint, member: &MemberId) -> Option<usize> {
-    candidate
-        .pairwise_contacts
-        .iter()
-        .position(|contact| contact.member_id.as_slice() == member.as_bytes())
 }
 
 fn envelope_item(

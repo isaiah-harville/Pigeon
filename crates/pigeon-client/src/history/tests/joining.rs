@@ -23,13 +23,17 @@ fn a_new_device_gets_old_messages_and_knows_where_from() {
         [false, true],
         "also from a device this one never knew"
     );
-    assert!(messages
-        .iter()
-        .all(|message| message.origin == HistoryOrigin::Store));
-    assert!(phone
-        .chat(ALICE)
-        .iter()
-        .all(|message| message.origin == HistoryOrigin::ThisDevice));
+    assert!(
+        messages
+            .iter()
+            .all(|message| message.origin == HistoryOrigin::Store)
+    );
+    assert!(
+        phone
+            .chat(ALICE)
+            .iter()
+            .all(|message| message.origin == HistoryOrigin::ThisDevice)
+    );
 }
 
 #[test]

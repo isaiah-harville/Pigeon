@@ -9,8 +9,8 @@ use prost::Message;
 use zeroize::Zeroizing;
 
 use super::fact::{
-    person_bytes, person_from, ContactFact, Content, Conversation, DeletionFact, EditFact, FactId,
-    HistoryFact, MediaFact, MessageFact, MessageRef, Place, ReactionFact, Reply,
+    ContactFact, Content, Conversation, DeletionFact, EditFact, FactId, HistoryFact, MediaFact,
+    MessageFact, MessageRef, Place, ReactionFact, Reply, person_bytes, person_from,
 };
 use super::key::HistoryKeyId;
 use crate::attachment::Attachment;

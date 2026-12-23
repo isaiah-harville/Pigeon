@@ -8,7 +8,7 @@ trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/.github/scripts" "$fixture/pigeon-relay/src" "$fixture/bin"
 cp "$repo_root/.github/scripts/"{image-version.sh,check-version-bumps.sh,repository-layout.sed} "$fixture/.github/scripts/"
 
-cat > "$fixture/bin/docker" <<'DOCKER'
+cat >"$fixture/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 if [[ -n "${REGISTRY_ERROR:-}" ]]; then
   echo "ERROR: $REGISTRY_ERROR" >&2
@@ -38,7 +38,7 @@ resolve() {
 expect_output() {
   local name="$1" expected="$2" output
   output="$(resolve)" || { echo "error: $name failed: $output" >&2; exit 1; }
-  grep -qx "$expected" <<< "$output" || { echo "error: $name printed: $output" >&2; exit 1; }
+  grep -qx "$expected" <<<"$output" || { echo "error: $name printed: $output" >&2; exit 1; }
 }
 
 expect_failure() {
@@ -47,20 +47,20 @@ expect_failure() {
     echo "error: $name passed: $output" >&2
     exit 1
   fi
-  grep -qF "$expected" <<< "$output" || { echo "error: $name printed: $output" >&2; exit 1; }
+  grep -qF "$expected" <<<"$output" || { echo "error: $name printed: $output" >&2; exit 1; }
 }
 
 relay=pigeon-relay
 git -C "$fixture" init -q
-printf '[package]\nversion = "0.2.0"\n' > "$fixture/$relay/Cargo.toml"
-printf 'first\n' > "$fixture/$relay/src/main.rs"
+printf '[package]\nversion = "0.2.0"\n' >"$fixture/$relay/Cargo.toml"
+printf 'first\n' >"$fixture/$relay/src/main.rs"
 commit "first pull request bumps to 0.2.0"
 first="$(git -C "$fixture" rev-parse HEAD)"
 
 expect_output "a version the registry lacks" "publish_version=true"
 PUBLISHED_REVISION="$first" expect_output "an unchanged relay" "publish_version=false"
 
-printf 'notes\n' > "$fixture/README.md"
+printf 'notes\n' >"$fixture/README.md"
 commit "docs only"
 PUBLISHED_REVISION="$first" expect_output "a docs-only change" "publish_version=false"
 
@@ -70,7 +70,7 @@ relay=crates/pigeon-relay
 commit "move the relay"
 PUBLISHED_REVISION="$first" expect_output "a relay that only moved" "publish_version=false"
 
-printf 'second\n' > "$fixture/$relay/src/main.rs"
+printf 'second\n' >"$fixture/$relay/src/main.rs"
 commit "second pull request also bumps to 0.2.0"
 PUBLISHED_REVISION="$first" expect_failure "a second change under a published version" \
   "Bump the version in crates/pigeon-relay/Cargo.toml"

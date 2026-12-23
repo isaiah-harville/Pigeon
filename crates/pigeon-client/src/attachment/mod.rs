@@ -24,11 +24,11 @@ use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pigeon_core::{wire_proto as proto, AttachmentPointer, GroupId};
+use pigeon_core::{AttachmentPointer, GroupId, wire_proto as proto};
 use prost::Message as _;
 use rustls::ClientConfig;
 
-use crate::client::{new_uuid, Client, ClientError, Recipient};
+use crate::client::{Client, ClientError, Recipient, new_uuid};
 
 mod link;
 mod transfer;
@@ -169,9 +169,9 @@ impl std::fmt::Display for AttachmentError {
                  the name has no path separators, and the thumbnail is at most 16 KiB",
             ),
             Self::TooLarge => f.write_str("attachments are limited to 100 MiB"),
-            Self::NoRelay => f.write_str(
-                "this contact has no relay to upload to yet; send them a message first",
-            ),
+            Self::NoRelay => {
+                f.write_str("this contact has no relay to upload to yet; send them a message first")
+            }
             Self::Client(error) => write!(f, "{error}"),
             Self::UnknownRelay(host) => write!(
                 f,

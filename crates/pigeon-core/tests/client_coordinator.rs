@@ -245,7 +245,6 @@ fn a_recoverys_new_relay_is_answered_with_the_capability_it_registered() {
         .verify(&transcript, &signature)
         .unwrap();
 
-    // Anywhere else, the group's own relay is the one being answered.
     for elsewhere in [anchored.coordination_id, [78; 32]] {
         assert_eq!(
             anchored

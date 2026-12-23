@@ -5,10 +5,10 @@
 //! The store writes keys once, when a registration or a replacement brings
 //! them, and reads one back when a client answers a challenge with it.
 
-use rusqlite::{params, OptionalExtension, Transaction};
+use rusqlite::{OptionalExtension, Transaction, params};
 
 use super::group::{CapabilityRecord, GroupJournal};
-use super::{public_key, to_sql, DurableError};
+use super::{DurableError, public_key, to_sql};
 use crate::signing::PublicKey;
 
 pub struct GroupAuthorization {

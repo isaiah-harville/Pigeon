@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 
 use sha2::{Digest, Sha256};
 
-use crate::durable::{fail_stop, CandidateWrite, CoordinatorJournal, DurableError, LogRecord};
+use crate::durable::{CandidateWrite, CoordinatorJournal, DurableError, LogRecord, fail_stop};
 use crate::quota::{Budget, Demand};
 use crate::signing::{PublicKey, Signature, SigningKey};
 
@@ -246,8 +246,6 @@ impl Store {
             signature: self.signer.sign(&transcript),
         };
         log.receipt_head = receipt.receipt_hash();
-        // The receipt is signed but not yet visible to anyone: persist it
-        // before it can be returned or fetched.
         let write = CandidateWrite {
             sequence,
             prior_receipt_hash: receipt.prior_receipt_hash,

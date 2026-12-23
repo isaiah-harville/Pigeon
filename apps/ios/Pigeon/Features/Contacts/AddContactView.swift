@@ -175,7 +175,6 @@ struct AddContactView: View {
 
   private var manualEntryFields: some View {
     RemoteContactExchangeView(code: $pasted, myShareURL: session.myCard?.shareURL) {
-      // A shared code was not compared face to face, so the contact stays unverified.
       handle(pasted, verifiedInPerson: false)
     }
     .padding(.top, 4)

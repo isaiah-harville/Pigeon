@@ -11,12 +11,12 @@
 //! - `send <group> <text>`
 //! - `expect <text>`: waits for a message in any chat
 
-use std::io::{stdin, BufRead};
+use std::io::{BufRead, stdin};
 use std::path::PathBuf;
 
 use pigeon_client::event::EventBody;
-use pigeon_client::tls::{client_config, TlsRoots};
-use pigeon_e2e::{group, Peer};
+use pigeon_client::tls::{TlsRoots, client_config};
+use pigeon_e2e::{Peer, group};
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();

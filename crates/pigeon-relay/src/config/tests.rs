@@ -139,9 +139,11 @@ fn ed25519_coordinator_seed_variable_stops_startup_by_name() {
     })
     .unwrap_err();
     assert_eq!(error.variable(), "PIGEON_COORDINATOR_SIGNING_SEED_HEX");
-    assert!(error
-        .to_string()
-        .contains("PIGEON_COORDINATOR_MLDSA65_SEED_HEX"));
+    assert!(
+        error
+            .to_string()
+            .contains("PIGEON_COORDINATOR_MLDSA65_SEED_HEX")
+    );
 }
 
 #[test]

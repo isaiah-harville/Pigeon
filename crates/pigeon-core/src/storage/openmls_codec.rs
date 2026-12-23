@@ -96,13 +96,13 @@ fn packed_bytes(items: &[Value]) -> Option<Vec<u8>> {
         .collect()
 }
 
-fn write_length(output: &mut Vec<u8>, length: usize) -> Result<(), Error> {
+pub(super) fn write_length(output: &mut Vec<u8>, length: usize) -> Result<(), Error> {
     let length = u32::try_from(length).map_err(|_| Error::Serialization)?;
     output.extend_from_slice(&length.to_be_bytes());
     Ok(())
 }
 
-fn write_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
+pub(super) fn write_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
     write_length(output, bytes.len())?;
     output.extend_from_slice(bytes);
     Ok(())

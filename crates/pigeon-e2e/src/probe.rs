@@ -4,14 +4,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::{SinkExt, StreamExt};
 use pigeon_client::relay::wire::{self, ClientFrame, ServerFrame};
 use pigeon_client::tls::ClientConfig;
 use tokio_tungstenite::Connector;
 
-use crate::{Peer, DEADLINE};
+use crate::{DEADLINE, Peer};
 
 /// Subscribes to `peer`'s mailbox as `peer`, takes the first envelope the
 /// relay hands over, and hangs up without acking it: a client that died

@@ -6,9 +6,9 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use super::fact::FactId;
-use super::key::{mac, EntryKeys, HistoryKeyId};
 use super::HistoryError;
+use super::fact::FactId;
+use super::key::{EntryKeys, HistoryKeyId, mac};
 
 const ENTRY_DOMAIN: &[u8] = b"pigeon.history-entry.v1";
 const LOCAL_DOMAIN: &[u8] = b"pigeon.history-local.v1";

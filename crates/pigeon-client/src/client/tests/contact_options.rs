@@ -34,10 +34,12 @@ fn a_removed_contact_is_gone_and_can_ask_again() {
         .unwrap();
     bob.send_text(&to_alice, "it is me").unwrap();
     let bodies = settle(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Bob", "it is me", true)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Bob", "it is me", true))
+    );
 }
 
 #[test]
@@ -58,10 +60,12 @@ fn a_scanned_contact_can_be_asked_first_and_stays_verified() {
     alice.send_text(&asked, "we met at the pond").unwrap();
     assert!(chat(&alice, "Bob").introduction_sent);
     let bodies = settle(&mut alice, &mut bob);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "we met at the pond", true)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "we met at the pond", true))
+    );
     bob.accept_request(&bob.resolve("Alice").unwrap()).unwrap();
     settle(&mut bob, &mut alice);
     assert_eq!(
@@ -125,9 +129,11 @@ fn a_preferred_relay_goes_first_until_the_contact_leaves_it() {
         .unwrap();
     settle(&mut alice, &mut bob);
 
-    assert!(alice
-        .set_preferred_relay(&to_bob, Some("wss://other.example/ws"))
-        .is_err());
+    assert!(
+        alice
+            .set_preferred_relay(&to_bob, Some("wss://other.example/ws"))
+            .is_err()
+    );
     alice.set_preferred_relay(&to_bob, Some(TWO)).unwrap();
     drop(alice);
     let mut alice = reopen(a_dir.path());

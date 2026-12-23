@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 
-use super::delivery::{capacity_error, generic_error};
 use super::ConnectionState;
+use super::delivery::{capacity_error, generic_error};
 use crate::clock::now;
 use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;

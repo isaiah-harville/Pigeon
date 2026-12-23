@@ -11,7 +11,7 @@ use pigeon_client::client::Group;
 use pigeon_client::event::EventBody;
 
 use crate::scenario::{is_delivered, is_message};
-use crate::{Peer, Site, World, DEADLINE};
+use crate::{DEADLINE, Peer, Site, World};
 
 /// The group's id, hex.
 pub type GroupId = String;

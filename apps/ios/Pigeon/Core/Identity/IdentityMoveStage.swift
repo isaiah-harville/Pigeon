@@ -210,8 +210,6 @@ struct IdentityMoveStage {
 
 extension IdentityMoveStage {
   private func promotePayload(_ payload: Payload, key: SymmetricKey) throws {
-    // Write the moved state and metadata under the target DEK, then promote keys.
-    // The marker blocks normal startup across every partial write.
     let appStore = EncryptedStore(key: key)
     let coreStore = appStore.companion(suffix: CoreCheckpointStore.companionSuffix)
     let movedStore = appStore.companion(suffix: MovedEngineState.companionSuffix)

@@ -71,7 +71,6 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
     self.content = content
   }
 
-  // Missing fields decode to defaults so history stored by earlier versions still loads.
   private enum CodingKeys: String, CodingKey {
     case id, mine, content, date, delivery, reactions, linkPreview, edits, readers, attachments
     case sender = "senderIdentity"

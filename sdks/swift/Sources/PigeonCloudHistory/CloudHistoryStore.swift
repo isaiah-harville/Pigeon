@@ -158,7 +158,6 @@ extension CloudHistoryStore {
     do {
       try await call { try await $0.delete(self.zone) }
     } catch CloudFailure.noZone, CloudFailure.erased, CloudFailure.reset {
-      // It is gone already.
     } catch {
       throw CloudFailure(error).storeError
     }
@@ -190,7 +189,6 @@ extension CloudHistoryStore {
       let records = ids.map { CKRecord(recordType: CloudRecord.entryType, recordID: $0) }
       try await modify(CloudLimits.batches(of: records), deleting: true)
     } catch CloudFailure.noZone {
-      // Nothing is left to delete.
     } catch {
       throw CloudFailure(error).storeError
     }

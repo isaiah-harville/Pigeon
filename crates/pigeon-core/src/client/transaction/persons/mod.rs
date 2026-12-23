@@ -313,7 +313,10 @@ pub(super) fn chat_identity(state: &proto::ClientCheckpoint, member: &MemberId) 
     (!contact.group_id.is_empty() && !contact.identity.is_empty()).then(|| contact.identity.clone())
 }
 
-fn contact_position(state: &proto::ClientCheckpoint, member: &MemberId) -> Option<usize> {
+pub(super) fn contact_position(
+    state: &proto::ClientCheckpoint,
+    member: &MemberId,
+) -> Option<usize> {
     state
         .pairwise_contacts
         .iter()

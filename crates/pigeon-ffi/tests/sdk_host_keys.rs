@@ -7,10 +7,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pigeon_core::{wire_proto, ClientCommand, SigningKeypair};
+use pigeon_core::{ClientCommand, SigningKeypair, wire_proto};
 use pigeon_ffi::sdk::{
-    erase_messaging_storage, messaging_identity_exists, AppState, HostKeysConfig, ImportedContact,
-    MessagingClient, MessagingError, Relationship, TrustLevel,
+    AppState, HostKeysConfig, ImportedContact, MessagingClient, MessagingError, Relationship,
+    TrustLevel, erase_messaging_storage, messaging_identity_exists,
 };
 use pigeon_ffi::{
     Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
@@ -38,7 +38,7 @@ impl Device {
     fn key(&self, kind: IdentityPurposeKind) -> Result<SigningKeypair, PlatformError> {
         let offset = match kind {
             IdentityPurposeKind::Root | IdentityPurposeKind::Relay => {
-                return Ok(SigningKeypair::from_seed(&[self.seed; 32]))
+                return Ok(SigningKeypair::from_seed(&[self.seed; 32]));
             }
             IdentityPurposeKind::Mls => 1,
             IdentityPurposeKind::GroupCapability => 2,

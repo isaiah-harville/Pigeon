@@ -153,9 +153,7 @@ class Scene:
         element["boundElements"].append({"id": label_el["id"], "type": "text"})
         return element
 
-    def line(
-        self, x1: float, y1: float, x2: float, y2: float, dashed: bool = False
-    ) -> dict:
+    def line(self, x1: float, y1: float, x2: float, y2: float, dashed: bool = False) -> dict:
         element = self._base("line", x1, y1, x2 - x1, y2 - y1)
         element.update(
             strokeColor=MUTED,
@@ -189,9 +187,7 @@ class Scene:
             strokeStyle="dashed" if dashed else "solid",
             points=rel,
             lastCommittedPoint=None,
-            startBinding={"elementId": start["id"], "focus": 0, "gap": 6}
-            if start
-            else None,
+            startBinding={"elementId": start["id"], "focus": 0, "gap": 6} if start else None,
             endBinding={"elementId": end["id"], "focus": 0, "gap": 6} if end else None,
             startArrowhead="arrow" if both else None,
             endArrowhead="arrow",

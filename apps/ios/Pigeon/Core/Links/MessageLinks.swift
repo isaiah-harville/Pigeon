@@ -110,8 +110,6 @@ enum LinkHost {
       url.user == nil, url.password == nil,
       let host = url.host()?.lowercased(), host.contains(".")
     else { return false }
-    // A URL parser reads a host as an IPv4 address when its last label is a
-    // decimal, octal, or hex number, whatever the others are.
     guard let last = host.split(separator: ".", omittingEmptySubsequences: false).last,
       !last.isEmpty
     else { return false }

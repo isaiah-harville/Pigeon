@@ -41,8 +41,6 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
             .expect("invitations do not wait for each other");
     }
     alice.kick();
-    // Either may answer first. The core adds the other once Alice's host has
-    // acknowledged the first addition.
     for member in [carol.member_id(), dave.member_id()] {
         alice.expect("both additions", |b| {
             matches!(b, EventBody::GroupChanged { change: GroupChange::MemberAdded { member: added }, .. }

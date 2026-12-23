@@ -3,10 +3,10 @@
 
 //! What a relay that is out of room does with mail, over the wire.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::mailbox::address_of;
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app;
 use crate::signing::SigningKey;
 

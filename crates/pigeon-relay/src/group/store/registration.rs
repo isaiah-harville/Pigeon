@@ -5,11 +5,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::maintenance::validate_record;
 use super::{
-    CapabilityRegistration, CapabilityState, Config, GroupRegistration, RegisteredGroup, Store,
-    StoreError, StoredGroup, GROUP_ID_BYTES,
+    CapabilityRegistration, CapabilityState, Config, GROUP_ID_BYTES, GroupRegistration,
+    RegisteredGroup, Store, StoreError, StoredGroup,
 };
 use crate::durable::{
-    fail_stop, CapabilityRecord, DurableError, GroupAuthorization, GroupJournal, ReplacedAt,
+    CapabilityRecord, DurableError, GroupAuthorization, GroupJournal, ReplacedAt, fail_stop,
 };
 
 use crate::quota::{Budget, Demand};

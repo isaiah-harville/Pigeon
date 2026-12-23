@@ -7,9 +7,9 @@
 
 use std::sync::Arc;
 
+use super::HistoryStoreError;
 use super::key::{HistoryKey, HistoryKeyId};
 use super::seal::{EntryName, SealedEntry};
-use super::HistoryStoreError;
 
 /// Whether the client keeps message history, and where.
 #[derive(Clone, Default)]

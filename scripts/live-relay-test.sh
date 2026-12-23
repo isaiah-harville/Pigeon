@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# Runs the app's live relay test (PigeonTests/LiveRelayTests) against a real
-# pigeon-relay on this Mac. The app talks to relays only over TLS, so the
-# script puts a TLS proxy in front of the relay with a certificate from a
-# throwaway CA. The CA, its key, and the relay state are generated into a
-# temporary directory and deleted on exit. The CA is trusted only by a
-# simulator the script creates for this run and deletes afterwards.
-#
-# Needs macOS with Xcode, cargo, openssl, and uv. Build the XCFramework first:
-#   bash crates/pigeon-ffi/build-xcframework.sh
-#
-# Usage: scripts/live-relay-test.sh
-# Environment:
-#   PIGEON_LIVE_DEVICE_TYPE  simulator device type (default iPhone 17 Pro)
-#   PIGEON_LIVE_RELAY_PORT   relay port on 127.0.0.1 (default 28080)
-#   PIGEON_LIVE_TLS_PORT     TLS proxy port on localhost (default 28443)
-#   The second relay, for moves between relays, listens one port above each.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

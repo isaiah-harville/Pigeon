@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::PathBuf;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde::de::DeserializeOwned;
+use base64::engine::general_purpose::STANDARD as B64;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::signing::{PUBLIC_KEY_BYTES, SIGNATURE_BYTES};

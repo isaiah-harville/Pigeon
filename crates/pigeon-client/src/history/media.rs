@@ -9,10 +9,10 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use pigeon_core::{
-    blob_locator, wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer,
-    CHUNK_BYTES,
+    AttachmentOpener, AttachmentPointer, AttachmentSealer, CHUNK_BYTES, blob_locator,
+    wire_proto as proto,
 };
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::fact::{Content, FactId, HistoryFact, MediaFact, MessageRef};
 use super::store::MediaId;

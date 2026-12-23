@@ -18,7 +18,6 @@ pub(super) fn policy_changed_events(
     event: &PolicyEvent,
 ) -> Vec<proto::AppEvent> {
     let policy = engine.policy();
-    // One batch can add several persons, so each subject names its own.
     let person_of = |subject: &SigningPublicKey| {
         let added = policy.persons().and_then(|_| policy.person_of(*subject));
         event.person.or(added)

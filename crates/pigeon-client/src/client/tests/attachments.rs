@@ -7,7 +7,7 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
-use super::devices::{person, Devices};
+use super::devices::{Devices, person};
 use super::group_world::device;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
@@ -198,14 +198,16 @@ fn a_group_blob_is_signed_for_every_other_member_on_the_group_relay() {
     assert_eq!(authorization.coordination_id, coordination_id);
 
     let photo = photo(&route.relay_url);
-    assert!(alice
-        .send_group_message(
-            &group,
-            &Draft::from("").attaching(vec![photo.clone()]),
-            None,
-            None
-        )
-        .is_ok());
+    assert!(
+        alice
+            .send_group_message(
+                &group,
+                &Draft::from("").attaching(vec![photo.clone()]),
+                None,
+                None
+            )
+            .is_ok()
+    );
     assert!(matches!(
         alice.send_group_message(&group, &"".into(), None, None),
         Err(ClientError::NotAllowed(_))

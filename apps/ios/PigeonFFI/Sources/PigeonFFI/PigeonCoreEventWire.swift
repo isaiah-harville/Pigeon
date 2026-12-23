@@ -138,7 +138,6 @@ extension PigeonGroupInviteeNotAddedEvent {
 extension PigeonGroupPolicyChangeKind {
   init(proto: Pigeon_Wire_V1_GroupPolicyChangeKind) {
     switch proto {
-    // An old group setting that no longer does anything.
     case .unspecified, .meshChanged, .devicesChanged, .deviceRejected:
       self = .unspecified
     case .memberAdded: self = .memberAdded

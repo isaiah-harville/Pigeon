@@ -14,8 +14,8 @@ use pigeon_core::{
     AccountName, ClientCommand, DirectoryError, MemberId, Person, PersonId, PinnedDirectory,
 };
 
-use super::{card, new_uuid, now_ms, Client, ClientError, Recipient, TrustLevel};
-use crate::directory::{conversation_id, Account, ContactChange};
+use super::{Client, ClientError, Recipient, TrustLevel, card, new_uuid, now_ms};
+use crate::directory::{Account, ContactChange, conversation_id};
 use crate::event::{Event, EventBody, PersonEvent};
 
 /// A device list older than this is fetched again before a message, so a new
@@ -77,7 +77,6 @@ impl Client {
         let person = self
             .person(&list.person_id())?
             .ok_or(pigeon_core::Error::Serialization)?;
-        // The core reports two lists with one version as an event as well.
         if person
             .list()
             .is_some_and(|held| held.digest() != list.digest())

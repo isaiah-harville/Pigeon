@@ -3,19 +3,19 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use tempfile::tempdir;
 
-use super::{run, CutoverReport};
+use super::{CutoverReport, run};
 use crate::durable::coordinator::COORDINATOR_SCHEMA;
 use crate::durable::group_schema::post_quantum_schema;
 use crate::durable::mailbox::MAILBOX_SCHEMA;
 use crate::durable::{
-    CoordinatorJournal, DurableError, GroupJournal, MailboxJournal, COORDINATOR_DATABASE,
-    GROUP_DATABASE,
+    COORDINATOR_DATABASE, CoordinatorJournal, DurableError, GROUP_DATABASE, GroupJournal,
+    MailboxJournal,
 };
 use crate::invite::{INVITE_DATABASE, SCHEMA as INVITE_SCHEMA};
-use crate::signing::{SigningKey, PUBLIC_KEY_BYTES};
+use crate::signing::{PUBLIC_KEY_BYTES, SigningKey};
 
 fn create(dir: &Path, name: &str, schema: &str, version: i64) -> Connection {
     let connection = Connection::open(dir.join(name)).unwrap();
@@ -139,21 +139,27 @@ fn cut_over_state_opens_under_a_new_coordinator_key_and_is_not_purged_again() {
     run(directory.path()).unwrap();
     let key = SigningKey::from_seed(&[9; 32]).public_key();
 
-    assert!(GroupJournal::open(directory.path())
-        .unwrap()
-        .active_groups(0)
-        .unwrap()
-        .is_empty());
-    assert!(CoordinatorJournal::open(directory.path(), &key)
-        .unwrap()
-        .load(0)
-        .unwrap()
-        .is_empty());
-    assert!(MailboxJournal::open(directory.path())
-        .unwrap()
-        .load(0)
-        .unwrap()
-        .is_empty());
+    assert!(
+        GroupJournal::open(directory.path())
+            .unwrap()
+            .active_groups(0)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        CoordinatorJournal::open(directory.path(), &key)
+            .unwrap()
+            .load(0)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        MailboxJournal::open(directory.path())
+            .unwrap()
+            .load(0)
+            .unwrap()
+            .is_empty()
+    );
 
     let groups = Connection::open(directory.path().join(GROUP_DATABASE)).unwrap();
     insert_group(&groups, 9, &[9; PUBLIC_KEY_BYTES], &[9; PUBLIC_KEY_BYTES]);

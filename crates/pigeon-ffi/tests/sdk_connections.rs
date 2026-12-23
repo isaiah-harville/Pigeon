@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pigeon_ffi::sdk::{
-    erase_messaging_storage, messaging_identity_exists, probe_relay, AttachmentMetadata,
-    AttachmentTransfer, MessagingClient, MessagingConfig, MessagingError, RelayState,
+    AttachmentMetadata, AttachmentTransfer, MessagingClient, MessagingConfig, MessagingError,
+    RelayState, erase_messaging_storage, messaging_identity_exists, probe_relay,
 };
 use tempfile::TempDir;
 

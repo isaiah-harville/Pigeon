@@ -14,7 +14,7 @@ pub(super) fn exclude_from_backup(dir: &Path) -> Result<(), MessagingError> {
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
     use core_foundation::url::{
-        kCFURLIsExcludedFromBackupKey, CFURLSetResourcePropertyForKey, CFURL,
+        CFURL, CFURLSetResourcePropertyForKey, kCFURLIsExcludedFromBackupKey,
     };
 
     let refused = || MessagingError::Storage {
@@ -31,11 +31,7 @@ pub(super) fn exclude_from_backup(dir: &Path) -> Result<(), MessagingError> {
             std::ptr::null_mut(),
         )
     };
-    if set != 0 {
-        Ok(())
-    } else {
-        Err(refused())
-    }
+    if set != 0 { Ok(()) } else { Err(refused()) }
 }
 
 #[cfg(not(target_vendor = "apple"))]

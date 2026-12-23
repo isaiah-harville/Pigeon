@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_client::change::{MessageChange, EDIT_WINDOW_MS};
+use pigeon_client::change::{EDIT_WINDOW_MS, MessageChange};
 use pigeon_client::event::{ContactRef, EventBody};
 
 use super::super::{Delivery, History, HistoryEntry};

@@ -37,7 +37,7 @@ impl DeviceKeys {
     fn key(&self, purpose: &IdentityPurpose) -> Result<SigningKeypair, IdentityError> {
         let label = match purpose {
             IdentityPurpose::Root | IdentityPurpose::Relay => {
-                return Ok(SigningKeypair::from_seed(&[self.seed; 32]))
+                return Ok(SigningKeypair::from_seed(&[self.seed; 32]));
             }
             scoped => format!("{scoped:?}"),
         };
@@ -251,9 +251,11 @@ fn a_contact_change_a_lock_stopped_is_finished_once_the_keys_are_back() {
     ada.keys_available().unwrap();
 
     assert_eq!(ada.contacts()[0].relationship, Relationship::Contact);
-    assert!(deliver(&mut ada, &mut bob)
-        .iter()
-        .any(|event| matches!(event, EventBody::Accepted { .. })));
+    assert!(
+        deliver(&mut ada, &mut bob)
+            .iter()
+            .any(|event| matches!(event, EventBody::Accepted { .. }))
+    );
 }
 
 #[test]

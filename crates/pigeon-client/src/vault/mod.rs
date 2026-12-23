@@ -37,7 +37,7 @@ pub use error::VaultError;
 pub(crate) use files::write_durably;
 use files::{in_parallel, remove_if_there, sync_dir, write_atomic, write_synced};
 use key::Header;
-pub use key::{KdfCost, Secret, KEY_LEN};
+pub use key::{KEY_LEN, KdfCost, Secret};
 
 const HEADER_FILE: &str = "vault.json";
 const LOCK_FILE: &str = "vault.lock";
@@ -162,8 +162,6 @@ impl Vault {
         if contents(dir)? == Contents::InUse {
             return Err(VaultError::AlreadyExists);
         }
-        // The marker goes last and comes back first, so a crash never leaves
-        // a half-staged vault that looks like one in use.
         for label in sealed_labels(dir)? {
             if label != IMPORT_LABEL {
                 remove_if_there(&sealed_path(dir, &label))?;
@@ -220,8 +218,6 @@ impl Vault {
             }
             Ok(paths)
         };
-        // History goes before the sealed files: a directory without those can
-        // be used for a new vault, which could not open the old history.
         for matches in [
             (|name| name.starts_with(HISTORY_DATABASE)) as fn(&str) -> bool,
             |name| name.ends_with(SEALED_SUFFIX) || name.ends_with(TEMPORARY_SUFFIX),

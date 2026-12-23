@@ -1,0 +1,231 @@
+required-version = "0.2.0"
+line-endings = "lf"
+safety-comments = true
+provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
+exclude = [
+  "/proto/",
+  "/apps/ios/Pigeon.xcodeproj/",
+  "/apps/ios/PigeonTests/Fixtures/",
+  "*.xcassets/",
+  "*.plist",
+  "*.entitlements",
+  "/crates/pigeon-client/src/client/tests/app_state.json",
+  "/crates/pigeon-core/tests/data/",
+  "/docs/diagrams/",
+]
+
+[[check]]
+name = "keychain-stays-on-device"
+message = "Use the `ThisDeviceOnly` class. Keys must not reach a backup or iCloud (AGENTS.md, Security Invariants)."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+  "!/sdks/swift/Sources/PigeonCloudHistory/CloudHistoryKeys.swift",
+]
+forbid = [
+  "kSecAttrAccessibleWhenUnlocked",
+  "kSecAttrAccessibleAfterFirstUnlock",
+  "kSecAttrAccessibleAlways",
+]
+bad = [
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAlways",
+]
+good = [
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly",
+]
+
+[[check]]
+name = "files-open-while-locked"
+message = "Use `completeFileProtectionUntilFirstUserAuthentication`. A write to a `complete` file fails while the device is locked, and messages are lost."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+  "!/apps/ios/Shared/SharedLinkInbox.swift",
+]
+forbid = [".completeFileProtection", "FileProtectionType.complete"]
+bad = [
+  "try data.write(to: url, options: [.atomic, .completeFileProtection])",
+  "attributes[.protectionKey] = FileProtectionType.complete",
+]
+good = [
+  "try data.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])",
+  "attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication",
+]
+
+[[check]]
+name = "apps-log-nothing"
+message = "Remove the log line. Logs must never hold keys, message text, or Keychain values, so the app and the Swift SDK write none."
+paths = [
+  "/apps/ios/Pigeon/**/*.swift",
+  "/apps/ios/PigeonFFI/Sources/**/*.swift",
+  "/apps/ios/PigeonNotificationService/**/*.swift",
+  "/apps/ios/PigeonShareExtension/**/*.swift",
+  "/apps/ios/Shared/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+]
+forbid = ["print(...)", "debugPrint(...)", "dump(...)", "NSLog(...)", "os_log(...)", "Logger(...)"]
+bad = [
+  "print(message.body)",
+  "debugPrint(message)",
+  "dump(contact)",
+  'NSLog("%@", body)',
+  'os_log("%@", body)',
+  'let log = Logger(subsystem: "pigeon", category: "chat")',
+]
+good = "diagnostics.record(.relayRefused)"
+
+[[check]]
+name = "libraries-print-nothing"
+message = "Return the text, or an event, to the host. These crates never print, so nothing secret can reach a log."
+paths = [
+  "/crates/pigeon-client/src/**/*.rs",
+  "/crates/pigeon-core/src/**/*.rs",
+  "/crates/pigeon-ffi/src/**/*.rs",
+  "/crates/pigeon-mesh/src/**/*.rs",
+  "!/crates/*/src/**/tests/",
+]
+forbid = ["println!(...)", "eprintln!(...)", "print!(...)", "eprint!(...)"]
+bad = [
+  'println!("{text}")',
+  'eprintln!("{error}")',
+  'print!("{text}")',
+  'eprint!("{error}")',
+]
+good = 'let line = format!("{state}");'
+
+[[check]]
+name = "only-pigeon-ffi-links-uniffi"
+message = "Export it from crates/pigeon-ffi. The other crates stay free of bindings."
+paths = [
+  "/crates/pigeon-client/**/*.rs",
+  "/crates/pigeon-core/**/*.rs",
+  "/crates/pigeon-mesh/**/*.rs",
+]
+forbid = "uniffi::"
+bad = ["#[uniffi::export]", "use uniffi::Object;"]
+good = "pub struct Uniffied;"
+
+[[check]]
+name = "yaml-length"
+message = "Split the workflow by responsibility."
+paths = ["*.yml", "*.yaml"]
+run = "scripts/check-yaml-length.sh"
+
+[[allow]]
+rule = "comment"
+paths = ["/crates/pigeon-core/proto/**/*.proto"]
+reason = "prost and swift-protobuf copy these comments into the generated Rust and Swift types."
+
+[[allow]]
+rule = "comment"
+paths = [
+  "/crates/pigeon-client/examples/history.rs",
+  "/crates/pigeon-client/examples/quickstart.rs",
+  "/sdks/python/tests/directory_server.py",
+  "/sdks/python/tests/test_live_persons.py",
+  "/sdks/python/tests/test_quickstart.py",
+  "/sdks/swift/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/HostKeyedVaultTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LiveContentTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LivePersonTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift",
+  "/sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift",
+]
+reason = "The embedding guide includes the sections between the `--8<--` markers in these files."
+
+[[allow]]
+rule = "suppression"
+paths = [
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveArchive.swift",
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveStage.swift",
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveTransport.swift",
+  "/apps/ios/Pigeon/Core/Session/ChatEvent+Core.swift",
+  "/apps/ios/PigeonTests/MessageRequestTests*.swift",
+]
+reason = "SwiftLint reads these, for optional collections that MultipeerConnectivity or the stored format needs, lossy decoding of a member's text, and long test cases."
+
+[[allow]]
+rule = "suppression"
+paths = ["/scripts/check-swift-format.sh"]
+reason = "ShellCheck reads it. Both variables hold several words, such as the Docker command in CI."
+
+[[allow]]
+rule = "suppression"
+paths = ["/sdks/python/tests/test_client.py"]
+reason = "ty reads it. The variant classes that UniFFI generates don't subclass their enum."
+
+[[allow]]
+rule = "star-import"
+paths = ["/sdks/python/src/pigeon/__init__.py"]
+reason = "The package re-exports every generated binding, and a list would drift from them."
+
+[[allow]]
+rule = "scattered-environment"
+paths = ["/crates/pigeon-client/examples/"]
+reason = "An example is one file that readers copy, so it reads its passphrase in `main`."
+
+[[allow]]
+rule = "unpinned-version"
+paths = ["/site/deploy/k8s/deployment.yaml"]
+reason = "Every merge to main publishes the website as `latest`, and the cluster pulls it on each rollout."
+
+[[allow]]
+rule = "function-length"
+paths = [
+  "/crates/pigeon-core/src/client/transaction/execution.rs",
+  "/crates/pigeon-core/src/client/transaction/group_messaging/messages.rs",
+  "/crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs",
+  "/crates/pigeon-relay/src/group/connection/session.rs",
+]
+reason = "Each stages one change to MLS or relay state in an order that matters. Splitting it needs a security review of its own."
+
+[[allow]]
+rule = "function-length"
+paths = [
+  "/crates/pigeon-cli/src/chat.rs",
+  "/crates/pigeon-core/src/wire/mod.rs",
+  "/crates/pigeon-ffi/src/sdk/event.rs",
+]
+reason = "One `match` with a short arm for each command or event."
+
+[[allow]]
+rule = "parameter-count"
+paths = ["/crates/pigeon-core/src/identity/group/invite/ticket.rs"]
+reason = "A public constructor that takes every field of an invite ticket, so none can be left out."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/crates/pigeon-core/src/identity/group/welcome.rs"]
+reason = "Each kind of sealed message builds its own associated data, so a change to one can't alter the other."
+
+[[allow]]
+rule = "copied-code"
+paths = [
+  "/crates/pigeon-relay/src/blob/protocol.rs",
+  "/crates/pigeon-relay/src/coordinator/store.rs",
+  "/crates/pigeon-relay/src/mailbox/mod.rs",
+]
+reason = "The relay doesn't link the client's crates. Both sides test against the same golden frames in `proto/relay`."
+
+[[allow]]
+rule = "copied-code"
+paths = [
+  "/crates/pigeon-client/src/relay/socket.rs",
+  "/crates/pigeon-relay/src/group/tests/mod.rs",
+  "/crates/pigeon-relay/src/mailbox/tests/mod.rs",
+]
+reason = "The same words for different types: another protocol's frames, another store, another test state."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/crates/pigeon-e2e/tests/trust.rs"]
+reason = "A three-line test helper that another crate's private tests also have."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/sdks/swift/Tests/PigeonCloudHistoryTests/TestDevice.swift"]
+reason = "The copy is a sample that the embedding guide prints, which must stay complete."

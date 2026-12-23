@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::durable::{fail_stop, DurableError, PushJournal, PushRecord};
+use crate::durable::{DurableError, PushJournal, PushRecord, fail_stop};
 use crate::quota::{Budget, Demand};
 use crate::source::Source;
 

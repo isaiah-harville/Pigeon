@@ -33,10 +33,10 @@ pub use ca::ThrowawayCa;
 pub use peer::Peer;
 pub use probe::{envelope_within, take_envelope_without_ack};
 pub use process::own_cpu_time;
-pub use proxy::{require_post_quantum_openssl, ProxyGroups, TlsProxy};
+pub use proxy::{ProxyGroups, TlsProxy, require_post_quantum_openssl};
 pub use relay::{Admission, Relay};
 pub use released::ReleasedPeer;
-pub use wake::{drain_as_extension, FakeApns};
+pub use wake::{FakeApns, drain_as_extension};
 
 /// How long any one condition may take before a scenario fails.
 pub const DEADLINE: Duration = Duration::from_secs(30);

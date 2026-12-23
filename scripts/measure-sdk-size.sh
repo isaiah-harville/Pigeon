@@ -1,32 +1,4 @@
 #!/usr/bin/env bash
-#
-# Measures how much the core bridge alone (pigeon-ffi without its `sdk` feature)
-# and the embeddable SDK (PigeonClientSDKBindings) add to a linked iOS app, as an App Store
-# device install would see it.
-#
-# For each product it builds the aarch64-apple-ios static lib the way
-# build-xcframework.sh does (the core bridge with the `release` profile, the
-# SDK with the `sdk` profile), links it into an empty
-# arm64 iOS executable with dead stripping, keeps every exported UniFFI
-# function of that product's surface alive (an integrator that calls the
-# whole API), strips the result as an Xcode release archive does, and
-# subtracts the same executable linked without the library. It also compiles
-# the product's Swift layer (the generated UniFFI bindings, plus the SDK's own
-# Swift sources) with -O and whole-module optimization and reports its object
-# size, an upper bound on what the Swift layer adds.
-#
-# Pigeon is arm64-only, so app thinning leaves one slice and the device
-# install size of the code is the stripped arm64 executable.
-#
-# The SDK surface is the UniFFI functions the `sdk` feature adds. The SDK lib
-# also carries the core bridge's functions; an SDK host does not call them,
-# so dead stripping removes them.
-#
-# Usage: scripts/measure-sdk-size.sh
-# Experiments: PIGEON_SDK_PROFILE=release builds the SDK like the core bridge.
-# To try other settings, set CARGO_PROFILE_<NAME>_* (for example
-# CARGO_PROFILE_RELEASE_LTO=fat) with PIGEON_SIZE_TARGET_SUFFIX=-lto so the
-# objects land in their own target directory.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -55,14 +27,10 @@ APP_LIB="$APP_DIR/aarch64-apple-ios/release/libpigeon_ffi.a"
 SDK_LIB="$SDK_DIR/aarch64-apple-ios/$SDK_PROFILE/libpigeon_ffi.a"
 
 defined_globals() {
-  # Xcode's nm cannot read the bitcode Rust embeds in its objects, so it
-  # reads only the machine code and exits non-zero for the bitcode it skips.
   { nm -gU --no-llvm-bc "$1" 2>/dev/null || true; } | awk '{print $3}' | LC_ALL=C sort -u
 }
 defined_globals "$APP_LIB" | grep -E '^_(uniffi|ffi)_pigeon_ffi_' >"$WORK/app.syms"
 defined_globals "$SDK_LIB" | grep -E '^_(uniffi|ffi)_pigeon_ffi_' >"$WORK/sdk-all.syms"
-# The runtime half (RustBuffer, futures, checksums) plus the functions only
-# the sdk feature adds.
 grep -E '^_ffi_pigeon_ffi_' "$WORK/sdk-all.syms" >"$WORK/sdk.syms"
 LC_ALL=C comm -13 "$WORK/app.syms" "$WORK/sdk-all.syms" | grep -E '^_uniffi_' >>"$WORK/sdk.syms"
 

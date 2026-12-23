@@ -9,21 +9,15 @@ repository = "https://github.com/isaiah-harville/Pigeon"
 publish = false
 
 [dependencies]
-pigeon-client = { version = "=0.23.1", path = "../pigeon-client", features = ["history"] }
-# The coordinator key type a group is created with.
-pigeon-core = { version = "=0.11.0", path = "../pigeon-core" }
+pigeon-client = { version = "=0.23.2", path = "../pigeon-client", features = ["history"] }
+pigeon-core = { version = "=0.11.1", path = "../pigeon-core" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 futures-util.workspace = true
 base64.workspace = true
 getrandom.workspace = true
 tempfile.workspace = true
-# The throwaway CA and the proxy's leaf certificate, made fresh for every run
-# so no key is ever committed. aws-lc-rs is already the rustls provider; ring
-# is banned outside rustls (deny.toml).
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-# Reads the relay's Welcome drop store, so a scenario can show how many drops
-# a group made and how large they are. The relay already builds this version.
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 [lints]

@@ -9,10 +9,10 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use pigeon_core::{blob_locator, BlobPutAuthorization, Signature, CHUNK_BYTES, SIGNATURE_BYTES};
+use pigeon_core::{BlobPutAuthorization, CHUNK_BYTES, SIGNATURE_BYTES, Signature, blob_locator};
 
 use super::link::{Answer, Connector, Link, Request};
-use super::transfer::{fetch, upload, Progress, Scope};
+use super::transfer::{Progress, Scope, fetch, upload};
 use super::wire::{Locator, Refusal};
 use super::{Attachment, AttachmentError, AttachmentMetadata};
 
@@ -235,8 +235,6 @@ async fn a_dropped_upload_is_stored_whole_on_the_next_relay() {
         .unwrap_err();
     assert!(matches!(error, AttachmentError::Offline(_)), "{error:?}");
 
-    // The host retries once A is back: the chunk A already holds is stored
-    // again under its locator and charged once.
     connector.relay(A, |relay| relay.drops_after = None);
     let attachment = upload_bytes(&connector, &[A, B], &mailbox(), &plaintext)
         .await

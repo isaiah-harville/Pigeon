@@ -6,10 +6,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::test_relay::{eventually, TestRelay};
+use super::test_relay::{TestRelay, eventually};
 use super::*;
 use crate::tls::{self, TlsRoots};
-use crate::vault::{Vault, TEST_COST};
+use crate::vault::{TEST_COST, Vault};
 
 fn client(dir: &std::path::Path, relays: Vec<String>) -> Arc<Mutex<Client>> {
     let vault = Vault::create(dir, "pw", TEST_COST).unwrap();

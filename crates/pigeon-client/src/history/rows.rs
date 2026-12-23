@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use pigeon_core::MemberId;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use zeroize::Zeroizing;
 
 use super::fact::{Conversation, FactId, HistoryFact, MessageRef};
@@ -99,8 +99,6 @@ pub(super) struct Rows<'a> {
 }
 
 impl Rows<'_> {
-    // MARK: - Entries
-
     pub(super) fn get(&self, id: FactId) -> Result<Option<Held>, HistoryError> {
         let row = self
             .db
@@ -267,8 +265,6 @@ impl Rows<'_> {
         Ok(())
     }
 
-    // MARK: - Tags
-
     pub(super) fn day_tag(&self, conversation: &Conversation, day: i32) -> [u8; 16] {
         self.keys
             .tag("day", &[&conversation.to_bytes(), &day.to_be_bytes()])
@@ -296,8 +292,6 @@ impl Rows<'_> {
                 .map(|target| self.change_tag(target.fact_id())),
         }
     }
-
-    // MARK: - Deletions
 
     pub(super) fn is_removed(&self, message: FactId) -> Result<bool, HistoryError> {
         Ok(self
@@ -358,8 +352,6 @@ impl Rows<'_> {
             .execute([id])?;
         Ok(())
     }
-
-    // MARK: - State
 
     pub(super) fn state(&self) -> Result<State, HistoryError> {
         let sealed: Option<Vec<u8>> = self

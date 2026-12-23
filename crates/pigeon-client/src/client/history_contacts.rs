@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use pigeon_core::{AccountName, Error as CoreError, MemberId, PersonId};
 
 use super::decisions::encoded_card;
-use super::{now_ms, Client, ClientError, TrustLevel};
+use super::{Client, ClientError, TrustLevel, now_ms};
 use crate::directory::Account;
 use crate::history::ContactFact;
 

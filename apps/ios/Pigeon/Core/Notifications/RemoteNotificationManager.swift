@@ -1,7 +1,3 @@
-//  Registers for APNs and hands the device token to the relay so it can wake a
-//  suspended or terminated app. The push is content-free: the app fetches and
-//  decrypts messages itself, so no message content reaches Apple.
-
 #if os(iOS)
   import UIKit
   import UserNotifications

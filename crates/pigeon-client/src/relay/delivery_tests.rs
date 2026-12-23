@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 
-use super::test_relay::{eventually, TestRelay};
+use super::test_relay::{TestRelay, eventually};
 use super::{Hub, Updates};
-use crate::client::tests::{drain, paired};
 use crate::client::Client;
+use crate::client::tests::{drain, paired};
 use crate::event::EventBody;
 use crate::tls::{self, TlsRoots};
 use crate::vault::Vault;
@@ -62,8 +62,6 @@ async fn a_message_the_vault_could_not_take_is_asked_for_again() {
         let relay = TestRelay::start().await;
         bob.set_relays(vec![relay.url.clone()]).unwrap();
         if dropped {
-            // No contact owes a receipt for the move, so only the waiting
-            // message keeps the relay being read.
             bob.set_relays(Vec::new()).unwrap();
             for deposit in bob.pending_deposits().unwrap() {
                 bob.deposit_confirmed(&deposit.item_id);

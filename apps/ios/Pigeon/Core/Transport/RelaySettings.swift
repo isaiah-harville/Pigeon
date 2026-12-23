@@ -1,6 +1,3 @@
-//  A relay URL is a connection endpoint, not a secret, so it lives in
-//  UserDefaults rather than the encrypted store.
-
 import Foundation
 
 struct RelayEntry: Equatable, Hashable {

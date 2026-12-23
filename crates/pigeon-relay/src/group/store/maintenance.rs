@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use super::{Store, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES};
-use crate::durable::{fail_stop, DurableError, GroupRecord};
+use super::{CAPABILITY_ID_BYTES, GROUP_ID_BYTES, Store, StoredGroup};
+use crate::durable::{DurableError, GroupRecord, fail_stop};
 
 impl Store {
     pub fn reader_keys(

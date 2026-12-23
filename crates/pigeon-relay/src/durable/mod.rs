@@ -44,7 +44,7 @@ pub use coordinator::{CandidateWrite, CoordinatorJournal, LogRecord};
 pub use cutover::run as post_quantum_cutover;
 #[cfg(test)]
 pub use group::GROUP_DATABASE;
-pub use group::{reclaim_empty_group, CapabilityRecord, GroupJournal, GroupRecord};
+pub use group::{CapabilityRecord, GroupJournal, GroupRecord, reclaim_empty_group};
 pub use group_authorization::{GroupAuthorization, ReplacedAt};
 pub use mailbox::{MailboxEnvelopeRecord, MailboxJournal};
 #[cfg(test)]
@@ -95,7 +95,6 @@ impl From<std::io::Error> for DurableError {
 /// Stops the relay after a failed durable write. Called while the store lock is
 /// held, so the unpersisted in-memory change is never served to any client.
 pub fn fail_stop(error: DurableError) -> ! {
-    // Durable errors carry no addresses, keys, or content.
     eprintln!(
         "pigeon-relay: durable state write failed ({error}); stopping so no unpersisted \
          state is served"
@@ -115,9 +114,6 @@ pub fn prepare_data_dir(dir: &Path) -> Result<(), DurableError> {
 
 pub(crate) fn open(path: &Path) -> Result<Connection, DurableError> {
     let connection = Connection::open(path)?;
-    // WAL with FULL synchronization: a commit is on stable storage before the
-    // relay replies, so an acknowledged append or signed receipt survives power
-    // loss as well as a process restart.
     connection.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
     connection.pragma_update(None, "synchronous", "FULL")?;
     connection.pragma_update(None, "foreign_keys", "ON")?;

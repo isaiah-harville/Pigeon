@@ -4,25 +4,25 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use sha2::{Digest, Sha256};
 
 use super::protocol::{
-    gate_protocol_message, select_protocol, ClientMsg, ProtocolGate, ServerMsg,
-    PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION,
+    ClientMsg, PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION, ProtocolGate, ServerMsg,
+    gate_protocol_message, select_protocol,
 };
-use crate::mailbox::store::{parse_address, Config, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
+use crate::mailbox::store::{ADDRESS_BYTES, Config, MAX_CIPHERTEXT_LEN, parse_address};
 use crate::mailbox::{
-    challenge_transcript, mailbox_address, register_push, unregister_push, verify_ownership,
-    Publication, Service, PUSH_UNREGISTERED,
+    PUSH_UNREGISTERED, Publication, Service, challenge_transcript, mailbox_address, register_push,
+    unregister_push, verify_ownership,
 };
 use crate::push::PushRegistry;
-use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
-use crate::socket::outbound::tests::{socket, TestSocket};
-use crate::source::tests::source;
+use crate::signing::tests::encode_signature;
+use crate::socket::outbound::tests::{TestSocket, socket};
 use crate::source::Source;
+use crate::source::tests::source;
 
 mod corpus;
 mod delivery;

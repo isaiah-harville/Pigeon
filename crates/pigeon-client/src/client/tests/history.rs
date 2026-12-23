@@ -7,7 +7,7 @@
 use pigeon_core::PersonId;
 
 use super::coordinator::{create_group, trio};
-use super::host_keys::{paired_with_host, DeviceKeys};
+use super::host_keys::{DeviceKeys, paired_with_host};
 use super::*;
 use crate::directory::TrustLevel;
 use crate::history::tests::{MemoryKeys, MemoryStore};
@@ -238,7 +238,6 @@ fn group_messages_edits_and_deletes_are_one_fact_on_every_device() {
     let (group, coordination) = create_group(&mut alice, &mut [&mut bob, &mut carol], &key);
     let id = hex::encode(group);
     let (keys, store) = (MemoryKeys::default(), MemoryStore::default());
-    // One person, for this test: both sides write to one store.
     alice
         .use_history(HistoryOption::Store {
             keys: std::sync::Arc::new(keys.clone()),

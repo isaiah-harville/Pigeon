@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use rustls::ClientConfig;
 
-use super::{connect, LinkError};
+use super::{LinkError, connect};
 
 /// What an anonymous connection to a relay found.
 #[derive(Clone, Debug, PartialEq, Eq)]

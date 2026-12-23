@@ -1,5 +1,5 @@
 use super::outbound::holds_opening;
-use super::{chat_of, contact_index, local_member, pairwise_relationship, with_mls};
+use super::{chat_of, contact_position, local_member, pairwise_relationship, with_mls};
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::group_policy::cancel_invitations;
 use crate::identity::{ContactCard, MemberId, is_relay_url};
@@ -31,7 +31,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         } else {
             return Err(Error::MalformedBundle);
         };
-        let index = match contact_index(candidate, &card.member_id()) {
+        let index = match contact_position(candidate, &card.member_id()) {
             Some(index) => {
                 let contact = &mut candidate.pairwise_contacts[index];
                 if register.relationship == proto::PairwiseRelationship::Contact as i32
@@ -100,7 +100,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<(), Error> {
         let member = MemberId::from_bytes(&set.member_id)?;
-        let index = contact_index(candidate, &member).ok_or(Error::InvalidKey)?;
+        let index = contact_position(candidate, &member).ok_or(Error::InvalidKey)?;
         let contact = &mut candidate.pairwise_contacts[index];
         let current = pairwise_relationship(contact)?;
         let next = proto::PairwiseRelationship::try_from(set.relationship)
@@ -142,7 +142,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .blocked_pairwise_members
                 .push(member.as_bytes().to_vec());
         }
-        let Some(index) = contact_index(candidate, &member) else {
+        let Some(index) = contact_position(candidate, &member) else {
             return if remove.block {
                 Ok(())
             } else {

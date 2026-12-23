@@ -8,7 +8,7 @@ use openmls_traits::storage::StorageProvider;
 use zeroize::Zeroize;
 
 use super::mls_state::{by_owner, owner_of};
-use super::openmls_codec::{decode_json, encode_json};
+use super::openmls_codec::{decode_json, encode_json, write_bytes, write_length};
 use crate::Error;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
 
@@ -223,7 +223,7 @@ pub(super) fn write_entries<K: AsRef<[u8]>, V: AsRef<[u8]>>(
     }
     entries.sort_unstable_by(|left, right| left.0.as_ref().cmp(right.0.as_ref()));
     let mut output = vec![CHECKPOINT_FORMAT];
-    write_u32(&mut output, entries.len())?;
+    write_length(&mut output, entries.len())?;
     for (key, compact) in entries {
         write_bytes(&mut output, key.as_ref())?;
         write_bytes(&mut output, compact.as_ref())?;
@@ -232,18 +232,6 @@ pub(super) fn write_entries<K: AsRef<[u8]>, V: AsRef<[u8]>>(
         }
     }
     Ok(output)
-}
-
-fn write_u32(output: &mut Vec<u8>, value: usize) -> Result<(), Error> {
-    let value = u32::try_from(value).map_err(|_| Error::Serialization)?;
-    output.extend_from_slice(&value.to_be_bytes());
-    Ok(())
-}
-
-fn write_bytes(output: &mut Vec<u8>, bytes: &[u8]) -> Result<(), Error> {
-    write_u32(output, bytes.len())?;
-    output.extend_from_slice(bytes);
-    Ok(())
 }
 
 pub(super) struct Cursor<'a> {

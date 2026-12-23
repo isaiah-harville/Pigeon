@@ -18,16 +18,16 @@ mkdir -p \
   "$fixture/sdks/python"
 cp "$repo_root/.github/scripts/"{check-version-bumps.sh,repository-layout.sed} "$fixture/.github/scripts/"
 
-printf '1.2.0\n' > "$fixture/apps/ios/VERSION"
-printf '0.1.0\n' > "$fixture/site/VERSION"
-printf '[package]\nversion = "0.1.0"\n' > "$fixture/crates/pigeon-core/Cargo.toml"
-printf '[package]\nversion = "0.1.0"\n' > "$fixture/crates/pigeon-mesh/Cargo.toml"
-printf '[package]\nversion = "0.1.0"\n' > "$fixture/crates/pigeon-relay/Cargo.toml"
-printf '[package]\nversion = "0.1.0"\n' > "$fixture/crates/pigeon-client/Cargo.toml"
-printf '[package]\nversion = "0.1.0"\n' > "$fixture/crates/pigeon-cli/Cargo.toml"
-printf '0.1.0\n' > "$fixture/sdks/swift/VERSION"
-printf '[project]\nversion = "0.1.0"\n' > "$fixture/sdks/python/pyproject.toml"
-printf 'baseline\n' > "$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
+printf '1.2.0\n' >"$fixture/apps/ios/VERSION"
+printf '0.1.0\n' >"$fixture/site/VERSION"
+printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-core/Cargo.toml"
+printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-mesh/Cargo.toml"
+printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-relay/Cargo.toml"
+printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-client/Cargo.toml"
+printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-cli/Cargo.toml"
+printf '0.1.0\n' >"$fixture/sdks/swift/VERSION"
+printf '[project]\nversion = "0.1.0"\n' >"$fixture/sdks/python/pyproject.toml"
+printf 'baseline\n' >"$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
 
 git -C "$fixture" init -q
 git -C "$fixture" config user.email release-test@pigeon.invalid
@@ -35,18 +35,17 @@ git -C "$fixture" config user.name "Pigeon release test"
 git -C "$fixture" add .
 git -C "$fixture" commit -qm baseline
 
-printf 'changed\n' > "$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
+printf 'changed\n' >"$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
 if bash "$fixture/.github/scripts/check-version-bumps.sh" HEAD >/dev/null 2>&1; then
   echo "error: nested iOS source change passed without a version bump" >&2
   exit 1
 fi
 git -C "$fixture" checkout -q -- apps/ios
 
-# Changes one file and compares the components the check then asks to bump.
 expect_bumps() {
   local path="$1" expected="$2" actual
   mkdir -p "$(dirname "$fixture/$path")"
-  printf 'changed\n' >> "$fixture/$path"
+  printf 'changed\n' >>"$fixture/$path"
   git -C "$fixture" add .
   actual="$({ bash "$fixture/.github/scripts/check-version-bumps.sh" HEAD 2>&1 || true; } |
     sed -nE 's/^error: (.*) changed without.*/\1/p' | paste -sd, -)"
@@ -71,7 +70,6 @@ expect_bumps sdks/python/pyproject.toml "pigeonwire"
 expect_bumps crates/pigeon-ffi/Cargo.toml ""
 expect_bumps crates/pigeon-client/README.md ""
 
-# The rest starts from the layout before the crates/, apps/ios/, and sdks/ move.
 old="$fixture/old"
 git init -q "$old"
 mkdir -p "$old/.github"
@@ -81,7 +79,7 @@ git -C "$old" config user.name "Pigeon release test"
 
 write_old() {
   mkdir -p "$(dirname "$old/$1")"
-  printf "$2" > "$old/$1"
+  printf "$2" >"$old/$1"
 }
 for crate in core mesh relay client cli; do
   write_old "pigeon-$crate/Cargo.toml" '[package]\nversion = "0.1.0"\n'
@@ -119,24 +117,24 @@ expect_bumps_since_move() {
 expect_bumps_since_move "a pure move" "none"
 
 for crate in core mesh relay client cli; do
-  printf "//! See \`crates/pigeon-core/proto/\`.\n// $crate\n" > "$old/crates/pigeon-$crate/src/lib.rs"
+  printf "//! See \`crates/pigeon-core/proto/\`.\n// $crate\n" >"$old/crates/pigeon-$crate/src/lib.rs"
 done
-printf 'join("../../proto/relay")\n' > "$old/crates/pigeon-relay/src/corpus.rs"
+printf 'join("../../proto/relay")\n' >"$old/crates/pigeon-relay/src/corpus.rs"
 printf 'source=crates/pigeon-relay,target=/src/crates/pigeon-relay,readonly\n' \
-  > "$old/crates/pigeon-relay/Dockerfile"
+  >"$old/crates/pigeon-relay/Dockerfile"
 expect_bumps_since_move "a move that updates paths" "none"
 
-printf 'EXPOSE 1\n' >> "$old/crates/pigeon-relay/Dockerfile"
+printf 'EXPOSE 1\n' >>"$old/crates/pigeon-relay/Dockerfile"
 expect_bumps_since_move "a change made after the move" "pigeon-relay"
-printf 'let host = 2\n' > "$old/sdks/swift/Sources/PigeonClientSDK/Host.swift"
+printf 'let host = 2\n' >"$old/sdks/swift/Sources/PigeonClientSDK/Host.swift"
 rm "$old/apps/ios/Pigeon/Core/Example.swift"
-printf 'pub fn added() {}\n' > "$old/crates/pigeon-mesh/src/added.rs"
+printf 'pub fn added() {}\n' >"$old/crates/pigeon-mesh/src/added.rs"
 expect_bumps_since_move "changed, deleted, and added files" \
   "iOS app,pigeon-mesh,pigeon-relay,PigeonClientSDK"
 
 for crate in mesh relay; do
-  printf '[package]\nversion = "0.2.0"\n' > "$old/crates/pigeon-$crate/Cargo.toml"
+  printf '[package]\nversion = "0.2.0"\n' >"$old/crates/pigeon-$crate/Cargo.toml"
 done
-printf '1.3.0\n' > "$old/apps/ios/VERSION"
-printf '0.2.0\n' > "$old/sdks/swift/VERSION"
+printf '1.3.0\n' >"$old/apps/ios/VERSION"
+printf '0.2.0\n' >"$old/sdks/swift/VERSION"
 expect_bumps_since_move "bumps after the move" "none"

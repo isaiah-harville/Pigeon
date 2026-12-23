@@ -13,7 +13,7 @@ use std::sync::Arc;
 use pigeon_client::attachment::{self, AttachmentError, Attachments};
 
 use super::transfer::EndsWith;
-use super::{recipient, AttachmentTransfer, MessagingClient, MessagingError};
+use super::{AttachmentTransfer, MessagingClient, MessagingError, recipient};
 
 /// A photo, video, or file on a relay. The name, type, dimensions, and
 /// thumbnail are the sender's claims. Never use the name as a path.

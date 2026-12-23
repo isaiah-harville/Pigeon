@@ -4,8 +4,8 @@
 //! The group relay payload checks.
 
 use pigeon_core::{
-    wire_proto as proto, MAX_GROUP_MEMBERS, PROTOCOL_VERSION, SIGNATURE_BYTES,
-    SIGNING_PUBLIC_KEY_BYTES,
+    MAX_GROUP_MEMBERS, PROTOCOL_VERSION, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES,
+    wire_proto as proto,
 };
 use prost::Message;
 

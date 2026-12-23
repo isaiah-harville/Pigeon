@@ -7,7 +7,7 @@
 
 use std::sync::Mutex;
 
-use tokio::time::{sleep_until, Duration, Instant};
+use tokio::time::{Duration, Instant, sleep_until};
 
 pub(super) struct Activity {
     pub(super) read: Moment,

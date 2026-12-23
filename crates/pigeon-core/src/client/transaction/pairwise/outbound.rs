@@ -6,7 +6,7 @@ use super::payload::{
     direct_application_payload, group_control, is_receipt, is_written_by_user, payload_delivery,
 };
 use super::{
-    MAX_QUEUED_PAYLOADS, chat_of, contact_index, derived_item_id, envelope_item, local_member,
+    MAX_QUEUED_PAYLOADS, chat_of, contact_position, derived_item_id, envelope_item, local_member,
     pairwise_relationship, with_mls,
 };
 use crate::client::transaction::PigeonClient;
@@ -53,7 +53,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<Vec<proto::OutboundItem>, Error> {
         let recipient = MemberId::from_bytes(&send.recipient_member_id)?;
         let application = send.application.clone().ok_or(Error::MalformedBundle)?;
-        let index = contact_index(candidate, &recipient).ok_or(Error::InvalidKey)?;
+        let index = contact_position(candidate, &recipient).ok_or(Error::InvalidKey)?;
         let contact = &candidate.pairwise_contacts[index];
         let relationship = pairwise_relationship(contact)?;
         let is_message = matches!(

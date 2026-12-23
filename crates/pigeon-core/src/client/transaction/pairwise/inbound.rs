@@ -4,7 +4,7 @@ use super::contacts::{group_id, is_blocked};
 use super::outbound::drop_superseded_openings;
 use super::requests::admit_requester;
 use super::{
-    chat_of, contact_index, derived_item_id, envelope_item, local_member, pairwise_relationship,
+    chat_of, contact_position, derived_item_id, envelope_item, local_member, pairwise_relationship,
     with_mls,
 };
 use crate::client::transaction::PigeonClient;
@@ -113,7 +113,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if is_blocked(candidate, member) || blocked_person_of(candidate, member).is_some() {
             return Ok(None);
         }
-        let index = match contact_index(candidate, &member) {
+        let index = match contact_position(candidate, &member) {
             Some(index) => index,
             None => admit_requester(peer.member_id(), request, candidate)?,
         };
@@ -280,7 +280,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Ok(AppliedPairwise::ChatState);
         }
-        let index = contact_index(candidate, &peer).ok_or(Error::InvalidSignature)?;
+        let index = contact_position(candidate, &peer).ok_or(Error::InvalidSignature)?;
         let contact = &mut candidate.pairwise_contacts[index];
         let admission = admit_payload(contact, &payload, peer)?;
         contact.peer_accepts_sealed |= payload.accepts_sealed;
@@ -300,7 +300,6 @@ fn reset_seal(
 ) -> Result<(), Error> {
     contact.seal_key = pairwise::seal_key(storage, group_id(&contact.group_id)?)?.to_vec();
     contact.peer_accepts_sealed = false;
-    // The peer may have lost what the last chat told it.
     contact.told_own_list.clear();
     contact.told_rejections.clear();
     Ok(())
@@ -363,8 +362,6 @@ fn admit_payload(
             | proto::PairwiseRelationship::OutgoingRequest,
             Some(Body::Acknowledgement(_) | Body::ReadReceipt(_) | Body::Typing(_)),
         ) => Ok(Admission::Drop),
-        // A message from the peer is acceptance: both sides chose to message
-        // each other, so neither waits on an explicit acceptance.
         (
             proto::PairwiseRelationship::OutgoingRequest,
             Some(Body::ContactAcceptance(_) | Body::Message(_)),

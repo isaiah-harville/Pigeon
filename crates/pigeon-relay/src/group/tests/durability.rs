@@ -64,9 +64,11 @@ fn removed_capability_cannot_reactivate_inactive_group() {
         .replace_capabilities(&group.capability(0), 0, 1, test_key(1), replacements, 0)
         .unwrap();
     store.expire_at(7);
-    assert!(store
-        .resolve_capability(*group.id(), removed.capability_id, 0)
-        .is_none());
+    assert!(
+        store
+            .resolve_capability(*group.id(), removed.capability_id, 0)
+            .is_none()
+    );
     assert_eq!(store.activate(&removed, 7), Err(StoreError::Unauthorized));
     store.activate(&retained, 7).unwrap();
     assert_eq!(
@@ -148,9 +150,11 @@ fn coordinator_activity_keeps_group_authorization_across_restart() {
     drop(store);
 
     let restored = open_store(&directory, config(), 62);
-    assert!(restored
-        .resolve_capability(*group.id(), group.capability(0).capability_id, 0)
-        .is_some());
+    assert!(
+        restored
+            .resolve_capability(*group.id(), group.capability(0).capability_id, 0)
+            .is_some()
+    );
 }
 
 #[test]
@@ -259,9 +263,11 @@ fn durable_group_state_survives_restart_with_rotation_cursors_and_tombstone() {
     restored.expire_at(64);
     drop(restored);
     let mut expired = open_store(&directory, config(), 64);
-    assert!(expired
-        .resolve_capability(*group.id(), [112; 32], 0)
-        .is_none());
+    assert!(
+        expired
+            .resolve_capability(*group.id(), [112; 32], 0)
+            .is_none()
+    );
     assert_eq!(
         expired.register_at(registration(3), 0),
         Err(StoreError::AlreadyRegistered)
@@ -317,9 +323,11 @@ fn a_restart_with_lower_limits_keeps_every_group_and_refuses_only_new_entries() 
     let mut restored = open_store(&directory, lower.clone(), 2);
     for group in &groups {
         assert_eq!(restored.fetch(&group.capability(1), 0).unwrap().len(), 3);
-        assert!(restored
-            .append(&group.capability(0), b"new".to_vec(), 2)
-            .is_err());
+        assert!(
+            restored
+                .append(&group.capability(0), b"new".to_vec(), 2)
+                .is_err()
+        );
     }
     restored.expire_at(20);
     restored.activate(&groups[0].capability(1), 20).unwrap();

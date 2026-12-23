@@ -6,16 +6,16 @@
 //! one within its bounds is answered `replaced` and may then only read the
 //! coordinator log.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 
-use super::delivery::{capacity_error, generic_error, remove_subscriber};
 use super::ConnectionState;
+use super::delivery::{capacity_error, generic_error, remove_subscriber};
 use crate::clock::now;
-use crate::group::protocol::{decode_group_capability, verify_challenge, GroupServerMsg};
-use crate::group::store::{GroupCapability, StoreError};
 use crate::group::Subscriber;
+use crate::group::protocol::{GroupServerMsg, decode_group_capability, verify_challenge};
+use crate::group::store::{GroupCapability, StoreError};
 use crate::socket::outbound::Outbox;
 
 /// A challenge sent and not yet answered.

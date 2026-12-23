@@ -394,9 +394,11 @@ mod tests {
     #[test]
     fn an_empty_or_missing_directory_has_no_entries() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(Spool::new(dir.path().join("absent"))
-            .entries()
-            .unwrap()
-            .is_empty());
+        assert!(
+            Spool::new(dir.path().join("absent"))
+                .entries()
+                .unwrap()
+                .is_empty()
+        );
     }
 }

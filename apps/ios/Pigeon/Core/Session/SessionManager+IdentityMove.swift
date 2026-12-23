@@ -14,8 +14,6 @@ extension SessionManager {
       try recordEngineEvents()
       freezeForIdentityMove()
       await connections?.settle()
-      // The relays had until now to hand over mail, and it must reach history
-      // here, since the other phone starts without it.
       try recordEngineEvents()
       guard isIdentityMoveFrozen, persist() else {
         throw SessionPersistenceError.unreadableStore

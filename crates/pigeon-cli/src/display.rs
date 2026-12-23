@@ -175,8 +175,6 @@ pub fn print_event(body: &EventBody, history: &History) {
             println!("  · {} deleted a message for everyone", from.name)
         }
         EventBody::Read { by, .. } => println!("  · read by {}", by.name),
-        // The terminal client has no group chats. The chat shows typing. The
-        // others are notices.
         EventBody::Sent { .. }
         | EventBody::Reaction { .. }
         | EventBody::ScreenshotNotice { .. }

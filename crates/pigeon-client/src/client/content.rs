@@ -8,11 +8,11 @@
 use std::collections::HashSet;
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, Error as CoreError, GroupId, MAX_DIRECT_RELAY_URLS,
-    MAX_STABLE_ID_BYTES,
+    ClientCommand, Error as CoreError, GroupId, MAX_DIRECT_RELAY_URLS, MAX_STABLE_ID_BYTES,
+    wire_proto as proto,
 };
 
-use super::{new_uuid, Client, ClientError, GroupError, Recipient, Relationship};
+use super::{Client, ClientError, GroupError, Recipient, Relationship, new_uuid};
 use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, EventBody, LinkPreview};

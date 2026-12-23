@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use pigeon_client::client::{self, Client};
 use pigeon_client::identity::HostKeys;
-use pigeon_client::vault::{Vault, KEY_LEN};
+use pigeon_client::vault::{KEY_LEN, Vault};
 use zeroize::Zeroizing;
 
-use super::{exclude_from_backup, relay_tls, MessagingClient, MessagingError};
-use crate::client::ForeignIdentity;
+use super::{MessagingClient, MessagingError, exclude_from_backup, relay_tls};
 use crate::PlatformIdentity;
+use crate::client::ForeignIdentity;
 
 /// Where the client keeps its vault, and the key that seals it.
 #[derive(uniffi::Record)]

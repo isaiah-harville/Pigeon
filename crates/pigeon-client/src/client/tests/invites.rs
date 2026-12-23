@@ -8,7 +8,7 @@
 use crate::group_relay::wire::Receipt;
 use pigeon_core::SigningKeypair;
 
-use super::coordinator::{group, pending_item, submission, Coordinator, GROUP_RELAY};
+use super::coordinator::{Coordinator, GROUP_RELAY, group, pending_item, submission};
 use super::*;
 use crate::client::invite::parse_link;
 use crate::client::{InviteError, InviteMode, InviteProgress};
@@ -96,9 +96,11 @@ fn a_link_round_trips_and_text_that_is_not_one_is_refused_by_name() {
         .create_invite(&group_id, InviteMode::Public, now_ms() + DAY_MS)
         .unwrap();
     assert_eq!(invite.group_id, group_id);
-    assert!(invite
-        .link
-        .starts_with("https://pigeonwire.app/group#ticket="));
+    assert!(
+        invite
+            .link
+            .starts_with("https://pigeonwire.app/group#ticket=")
+    );
     assert!(parse_link(&format!("  {}\n", invite.link)).is_ok());
 
     let truncated = &invite.link[..invite.link.len() - 4];

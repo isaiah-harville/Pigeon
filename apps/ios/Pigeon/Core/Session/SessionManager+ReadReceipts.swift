@@ -99,8 +99,6 @@ extension SessionManager {
         !messages.isEmpty, let group = groups.first(where: { $0.groupID == id }),
         group.isActive(for: myID)
       else { break }
-      // Someone who left the group no longer reads receipts, and the engine
-      // does not take one for them.
       let readable = messages.filter { group.members.contains($0.sender) }.map { message in
         GroupReadMessage(sender: message.sender.hexEncoded, messageId: message.messageID)
       }

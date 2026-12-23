@@ -3,11 +3,12 @@
 
 use std::sync::atomic::Ordering;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 use sha2::{Digest, Sha256};
 
+use super::ConnectionState;
 use super::authentication;
 use super::delivery::{
     batch_candidates, batch_entries, capacity_error, generic_error, malformed_error, ok_or_error,
@@ -15,16 +16,15 @@ use super::delivery::{
 };
 use super::live::{self, protocol_10_required};
 use super::welcome_drop::{self, WelcomeFetches};
-use super::ConnectionState;
 use crate::clock::now;
 use crate::coordinator::protocol::CandidateWire;
+use crate::group::RegistrationAttempts;
 use crate::group::protocol::{
-    decode_capability, decode_public_key, gate_group_message, registration_transcript,
-    verify_admission_solution, verify_registration, GroupClientMsg, GroupEntryWire,
-    GroupProtocolGate, GroupServerMsg, GROUP_SIGNAL_PROTOCOL_VERSION,
+    GROUP_SIGNAL_PROTOCOL_VERSION, GroupClientMsg, GroupEntryWire, GroupProtocolGate,
+    GroupServerMsg, decode_capability, decode_public_key, gate_group_message,
+    registration_transcript, verify_admission_solution, verify_registration,
 };
 use crate::group::store::{GroupCapability, StoreError};
-use crate::group::RegistrationAttempts;
 use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push;
 use crate::signal::SignalBudget;

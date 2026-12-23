@@ -4,13 +4,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::json;
 use tokio::sync::Semaphore;
 
 use super::group::{keys, register};
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app;
 use crate::limits::{MAX_GROUP_FRAME_BYTES, MAX_GROUP_ITEM_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
 

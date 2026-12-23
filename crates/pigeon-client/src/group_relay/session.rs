@@ -5,8 +5,8 @@
 //! registration is queued, authenticate, then serve [`Connection`] requests
 //! until the socket fails, and reconnect with backoff.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use futures_util::{SinkExt, StreamExt};
@@ -18,12 +18,12 @@ use super::admission;
 use super::connection::{Access, Connection, Resync, Step};
 use super::coordinator;
 use super::plan::{Effect, EffectAction};
-use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
+use super::wire::{self, ClientFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, ServerFrame};
 use super::{Reconciled, Shared};
 use crate::client::Disposition;
 use crate::relay::{
-    back_off, heartbeat, host, open, ping, GroupRelayState, Socket, HANDSHAKE_TIMEOUT,
-    INITIAL_BACKOFF,
+    GroupRelayState, HANDSHAKE_TIMEOUT, INITIAL_BACKOFF, Socket, back_off, heartbeat, host, open,
+    ping,
 };
 
 const CAPACITY: &str = "capacity";
@@ -147,8 +147,6 @@ async fn serve(
                 if connection.sync(reconciled.target, reconciled.effects) == Resync::Handshake {
                     return Ok(End::Handshake);
                 }
-                // A recovery's connection becomes the group's own only once
-                // the core moved the group, after it authenticated.
                 if !connection.catching_up() {
                     confirm_authorization(connection, shared)?;
                 }
@@ -342,9 +340,8 @@ async fn authenticate(
     .await?;
     let nonce = match handshake_frame(socket).await? {
         ServerFrame::Challenge { nonce } => nonce,
-        // The relay has forgotten this capability of a mailbox the group left.
         ServerFrame::Error { message } if target.is_former && message != CAPACITY => {
-            return Ok(Access::CatchUp)
+            return Ok(Access::CatchUp);
         }
         other => return Err(refused("challenge", &other)),
     };

@@ -7,7 +7,7 @@
 
 use pigeon_client::card::sanitize_name;
 use pigeon_client::client::{Client, ClientError};
-use pigeon_client::directory::{conversation_id, Account};
+use pigeon_client::directory::{Account, conversation_id};
 use pigeon_core::{MemberId, PersonId, SigningPublicKey};
 
 use super::{DirectoryAccount, MemberRef, MessagingClient, MessagingError};

@@ -5,11 +5,11 @@
 //! long chat are found without opening the rest.
 
 use prost::Message;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 
-use super::fact::{Conversation, Place};
-use super::rows::{day_of, Rows};
 use super::HistoryError;
+use super::fact::{Conversation, Place};
+use super::rows::{Rows, day_of};
 
 #[derive(Clone, PartialEq, Message)]
 struct ChatDays {

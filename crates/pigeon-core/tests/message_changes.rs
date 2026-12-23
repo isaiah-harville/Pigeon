@@ -8,7 +8,9 @@ mod common;
 
 use common::chat::{self, Client, apply, chatting, envelopes, member, register};
 use common::fixtures::{ThreeMemberGroup, group_text, three_member_group};
-use common::{TestClient, TestIdentity, TestStore, checkpoint, decode_outbound, event};
+use common::{
+    TestClient, TestIdentity, TestStore, apply_group_entry, checkpoint, decode_outbound, event,
+};
 use pigeon_core::{
     ClientCommand, ClientOutput, DELETE_WINDOW_MS, EDIT_WINDOW_MS, Error, GroupId,
     MAX_DIRECT_MESSAGE_BYTES, MAX_GROUP_APPLICATION_BYTES, MAX_READ_RECEIPT_IDS, MemberId,
@@ -56,12 +58,6 @@ fn sent_change(
     item
 }
 
-fn receive(client: &mut TestClient<TestStore>, id: &str, ciphertext: Vec<u8>) -> ClientOutput {
-    client
-        .execute(ClientCommand::apply_group_message(id, ciphertext).unwrap())
-        .unwrap()
-}
-
 fn only_event(output: &ClientOutput) -> Event {
     assert_eq!(output.events.len(), 1);
     event(output, 0).body.unwrap()
@@ -84,7 +80,7 @@ fn a_group_edit_and_deletion_arrive_naming_the_authenticated_sender() {
         ..
     } = three_member_group();
     let (original, ciphertext) = text(&mut owner, "original", group_id);
-    receive(&mut bob, "bob-original", ciphertext);
+    apply_group_entry(&mut bob, "bob-original", ciphertext);
     assert!(!flush_is_empty(&mut bob, "bob-ack-original"));
 
     let edit = sent_change(
@@ -93,7 +89,7 @@ fn a_group_edit_and_deletion_arrive_naming_the_authenticated_sender() {
     );
     assert_eq!(edit.delivery, OutboundDelivery::Quiet as i32);
     let Event::GroupMessageEdited(edited) =
-        only_event(&receive(&mut bob, "bob-edit", edit.payload))
+        only_event(&apply_group_entry(&mut bob, "bob-edit", edit.payload))
     else {
         panic!("expected GroupMessageEdited");
     };
@@ -109,7 +105,7 @@ fn a_group_edit_and_deletion_arrive_naming_the_authenticated_sender() {
     );
     assert_eq!(deletion.delivery, OutboundDelivery::Quiet as i32);
     let Event::GroupMessageDeleted(deleted) =
-        only_event(&receive(&mut bob, "bob-delete", deletion.payload))
+        only_event(&apply_group_entry(&mut bob, "bob-delete", deletion.payload))
     else {
         panic!("expected GroupMessageDeleted");
     };
@@ -131,17 +127,19 @@ fn a_forged_edit_names_its_real_sender_so_the_check_refuses_it() {
         ..
     } = three_member_group();
     let (original, ciphertext) = text(&mut owner, "original", group_id);
-    receive(&mut carol, "carol-original", ciphertext.clone());
-    receive(&mut bob, "bob-original", ciphertext);
+    apply_group_entry(&mut carol, "carol-original", ciphertext.clone());
+    apply_group_entry(&mut bob, "bob-original", ciphertext);
 
     let forged = sent_change(
         &mut bob,
         ClientCommand::send_group_edit("forged", group_id, &original, b"owned".to_vec(), 2)
             .unwrap(),
     );
-    let Event::GroupMessageEdited(edited) =
-        only_event(&receive(&mut carol, "carol-forged", forged.payload))
-    else {
+    let Event::GroupMessageEdited(edited) = only_event(&apply_group_entry(
+        &mut carol,
+        "carol-forged",
+        forged.payload,
+    )) else {
         panic!("expected GroupMessageEdited");
     };
     assert_eq!(edited.sender_identity, identity(BOB));
@@ -173,8 +171,8 @@ fn read_receipts_reach_only_the_original_senders_device() {
     } = three_member_group();
     let (owners, from_owner) = text(&mut owner, "owner-text", group_id);
     let (carols, from_carol) = text(&mut carol, "carol-text", group_id);
-    receive(&mut bob, "bob-owner", from_owner);
-    receive(&mut bob, "bob-carol", from_carol);
+    apply_group_entry(&mut bob, "bob-owner", from_owner);
+    apply_group_entry(&mut bob, "bob-carol", from_carol);
     let owner_key = TestIdentity::new(OWNER).root_public();
     let carol_key = TestIdentity::new(CAROL).root_public();
 
@@ -192,7 +190,7 @@ fn read_receipts_reach_only_the_original_senders_device() {
         (&mut owner, "owner", &owners),
         (&mut carol, "carol", &carols),
     ] {
-        let Event::GroupMessagesRead(read) = only_event(&receive(
+        let Event::GroupMessagesRead(read) = only_event(&apply_group_entry(
             client,
             &format!("{label}-read"),
             both.payload.clone(),
@@ -209,7 +207,7 @@ fn read_receipts_reach_only_the_original_senders_device() {
         ClientCommand::send_group_read_receipts("read-owner", group_id, vec![(owner_key, owners)])
             .unwrap(),
     );
-    let ignored = receive(&mut carol, "carol-not-hers", owners_only.payload);
+    let ignored = apply_group_entry(&mut carol, "carol-not-hers", owners_only.payload);
     assert!(ignored.events.is_empty() && ignored.outbound.is_empty());
 }
 
@@ -233,9 +231,11 @@ fn typing_is_live_while_changes_are_quiet_and_texts_unchanged() {
             ClientCommand::send_group_typing(id, group_id, typing).unwrap(),
         );
         assert_eq!(item.delivery, OutboundDelivery::Live as i32);
-        let Event::GroupTypingChanged(changed) =
-            only_event(&receive(&mut bob, &format!("bob-{id}"), item.payload))
-        else {
+        let Event::GroupTypingChanged(changed) = only_event(&apply_group_entry(
+            &mut bob,
+            &format!("bob-{id}"),
+            item.payload,
+        )) else {
             panic!("expected GroupTypingChanged");
         };
         assert_eq!(changed.sender_identity, identity(OWNER));

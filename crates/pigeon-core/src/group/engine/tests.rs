@@ -192,7 +192,6 @@ fn text_that_is_not_utf8_is_refused_and_later_messages_still_open() {
         Err(Error::MalformedBundle)
     ));
 
-    // A client keeps the state from before a refused entry.
     let mut kept = TransactionalOpenMlsStorage::from_checkpoint(&before).unwrap();
     for storage in [&mut kept, &mut bob.storage] {
         let opened = bob.group.decrypt_application(storage, &valid).unwrap();

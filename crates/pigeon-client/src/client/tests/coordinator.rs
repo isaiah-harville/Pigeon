@@ -4,7 +4,7 @@
 //! Coordinator receipts through the client into the core, with this test as
 //! the relay coordinator: it signs each submission in the order it chooses.
 
-use pigeon_core::{coordinator_receipt_transcript, SigningKeypair};
+use pigeon_core::{SigningKeypair, coordinator_receipt_transcript};
 
 use super::*;
 use crate::group_relay::wire::Receipt;
@@ -322,9 +322,11 @@ fn a_member_whose_relay_lost_the_changes_since_they_joined_hears_why_and_stays_p
         .apply_next_coordinator_candidate(1, &receipt, renamed.candidate.clone(), "stale")
         .unwrap();
     assert_eq!(stale, NextCandidate::OrderRestarted { at: 0 });
-    assert!(drain(&mut bob)
-        .iter()
-        .all(|event| !matches!(event, EventBody::GroupSecurityWarning { .. })));
+    assert!(
+        drain(&mut bob)
+            .iter()
+            .all(|event| !matches!(event, EventBody::GroupSecurityWarning { .. }))
+    );
 
     for attempt in 0..2 {
         let refused = bob

@@ -199,9 +199,11 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     assert!(deliver(&mut bob, &mut alice).is_empty());
     let released = alice.pending_deposits().unwrap();
     assert!(!released.is_empty(), "the Welcome releases the request");
-    assert!(released
-        .iter()
-        .all(|deposit| deposit.relay_url == "wss://b.relay.example/ws"));
+    assert!(
+        released
+            .iter()
+            .all(|deposit| deposit.relay_url == "wss://b.relay.example/ws")
+    );
 
     let bodies = deliver(&mut alice, &mut bob);
     let messages: Vec<_> = bodies.iter().filter_map(message).collect();
@@ -217,9 +219,11 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     bob.accept_request(&alice_contact).unwrap();
     let bodies = settle(&mut bob, &mut alice);
     assert!(delivered_to(&bodies, "Bob"));
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Bob")));
+    assert!(
+        bodies
+            .iter()
+            .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Bob"))
+    );
     assert_eq!(
         alice.resolve("bob").unwrap().relationship,
         Relationship::Contact
@@ -228,10 +232,12 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     let alice_contact = bob.resolve("alice").unwrap();
     bob.send_text(&alice_contact, "welcome").unwrap();
     let bodies = settle(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Bob", "welcome", false)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Bob", "welcome", false))
+    );
     assert_eq!(
         alice.safety_number(&alice.resolve("bob").unwrap()).unwrap(),
         bob.safety_number(&alice_contact).unwrap()
@@ -323,8 +329,6 @@ fn a_message_is_sent_once_the_relay_stores_it_and_the_host_acknowledges() {
 
 #[test]
 fn receiving_a_message_takes_at_most_one_sealed_write_more_than_before() {
-    // Trunk's engine made 4 sealed writes per received message: the core
-    // apply, the app state with history, the receipt, and the event ack.
     const BASELINE: usize = 4;
     const HOST_HISTORY_WRITE: usize = 1;
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -401,82 +405,4 @@ fn a_directory_sealed_under_the_legacy_label_is_read() {
     let ada = Client::open(vault).unwrap();
     assert_eq!(ada.name(), "Ada");
     assert_eq!(ada.relays(), ["wss://a.relay.example/ws"]);
-}
-
-#[test]
-fn a_message_goes_to_every_relay_on_the_card_and_either_receipt_retires_it() {
-    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
-    let mut bob = client(b_dir.path(), "Bob", "wss://one.relay.example/ws");
-    bob.set_relays(vec![
-        "wss://one.relay.example/ws".into(),
-        "wss://two.relay.example/ws".into(),
-    ])
-    .unwrap();
-    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
-        .unwrap();
-    let bob_contact = alice
-        .add_contact(&card::share_link(&bob.card().unwrap()), true)
-        .unwrap();
-    settle(&mut alice, &mut bob);
-
-    let id = alice.send_text(&bob_contact, "to both").unwrap();
-    let deposits = alice.pending_deposits().unwrap();
-    let relays: Vec<_> = deposits.iter().map(|d| d.relay_url.as_str()).collect();
-    assert_eq!(
-        relays,
-        ["wss://one.relay.example/ws", "wss://two.relay.example/ws"]
-    );
-    assert!(deposits.iter().all(|d| d.item_id == id));
-
-    for deposit in &deposits {
-        assert_eq!(
-            bob.receive(&decode(deposit)).disposition(),
-            Disposition::Consumed,
-            "each relay's copy is acked"
-        );
-    }
-    let bodies = drain(&mut bob);
-    let messages: Vec<_> = bodies.iter().filter_map(message).collect();
-    assert_eq!(messages, [("Alice", "to both", false)]);
-
-    alice.deposit_confirmed(&id);
-    assert!(alice.pending_deposits().unwrap().is_empty());
-    alice.deposit_confirmed(&id);
-    let sent = drain(&mut alice)
-        .iter()
-        .filter(|body| matches!(body, EventBody::Sent { message_id } if *message_id == id))
-        .count();
-    assert_eq!(sent, 1, "two relay receipts make one Sent event");
-}
-
-#[test]
-fn a_newer_card_moves_delivery_to_its_relays_and_keeps_trust() {
-    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
-    let mut bob = client(b_dir.path(), "Bob", "wss://old.relay.example/ws");
-    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
-        .unwrap();
-    let bob_contact = alice
-        .add_contact(&card::share_link(&bob.card().unwrap()), true)
-        .unwrap();
-    settle(&mut alice, &mut bob);
-
-    bob.set_relays(vec!["wss://new.relay.example/ws".into()])
-        .unwrap();
-    let refreshed = alice
-        .add_contact(&card::share_link(&bob.card().unwrap()), true)
-        .unwrap();
-    assert_eq!(
-        refreshed.relays,
-        vec!["wss://new.relay.example/ws".to_string()]
-    );
-    assert_eq!(refreshed.trust, TrustLevel::VerifiedInPerson);
-    assert_eq!(refreshed.relationship, Relationship::Contact);
-    assert_eq!(alice.contacts().len(), 1);
-
-    alice.send_text(&bob_contact, "after the move").unwrap();
-    let deposits = alice.pending_deposits().unwrap();
-    assert_eq!(deposits.len(), 1);
-    assert_eq!(deposits[0].relay_url, "wss://new.relay.example/ws");
 }

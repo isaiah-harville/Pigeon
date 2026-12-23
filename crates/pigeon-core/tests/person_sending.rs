@@ -250,7 +250,6 @@ fn a_copy_that_claims_a_conversation_counts_only_from_an_own_device() {
     devices.send(BOB, "alice", "m1", "hello").unwrap();
     devices.settle();
     devices.events(PHONE);
-    // What a changed client could send: Bob's own text, as Alice's copy.
     let mut state = checkpoint(devices.client(BOB));
     let payload = proto::PairwisePayload {
         version: 3,

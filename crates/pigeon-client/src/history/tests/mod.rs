@@ -274,8 +274,6 @@ impl Device {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history.sqlite3");
         let history = History::open_at(&path, &[id; 32]).unwrap();
-        // No test here cuts the power, and flushing the disk takes most of the
-        // time a schedule runs.
         history
             .db
             .execute_batch("PRAGMA synchronous = OFF")

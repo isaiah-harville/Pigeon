@@ -7,8 +7,8 @@
 //! an edit or a delete for its own messages.
 
 pub use pigeon_core::{
-    MessageChange, MessageChangeRefusal, DELETE_WINDOW_MS, EDIT_WINDOW_MS, MAX_KEPT_EDIT_VERSIONS,
-    MAX_READ_RECEIPT_IDS,
+    DELETE_WINDOW_MS, EDIT_WINDOW_MS, MAX_KEPT_EDIT_VERSIONS, MAX_READ_RECEIPT_IDS, MessageChange,
+    MessageChangeRefusal,
 };
 
 /// How long a host shows "typing" after the last typing event, by its own

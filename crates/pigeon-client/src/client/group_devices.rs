@@ -7,12 +7,12 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use pigeon_core::{wire_proto as proto, ClientCommand, GroupId, PersonId, SigningPublicKey};
+use pigeon_core::{ClientCommand, GroupId, PersonId, SigningPublicKey, wire_proto as proto};
 
 use super::group::member_hex;
 use super::person_events::named;
-use super::{new_uuid, now_ms, Client, ClientError, Contact, GroupError};
-use crate::directory::{conversation_id, Account};
+use super::{Client, ClientError, Contact, GroupError, new_uuid, now_ms};
+use crate::directory::{Account, conversation_id};
 use crate::event::{EventBody, GroupDeviceChange, MemberRef, PersonEvent};
 
 /// The leaves of a group of persons. The relay keeps one place of its 128.
@@ -142,8 +142,8 @@ pub(super) fn shown_person(person_id: &[u8]) -> Option<String> {
 
 /// Reads an event about the devices of a group's persons.
 pub(super) fn device_event(body: &proto::app_event::Body) -> Option<EventBody> {
-    use proto::app_event::Body;
     use proto::GroupPolicyChangeKind as Kind;
+    use proto::app_event::Body;
     Some(EventBody::Person(match body {
         Body::GroupPolicyChanged(changed) => PersonEvent::GroupDeviceChanged {
             group_id: hex::encode(&changed.group_id),

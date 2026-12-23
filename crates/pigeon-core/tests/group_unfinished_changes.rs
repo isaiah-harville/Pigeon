@@ -72,7 +72,6 @@ fn an_unanswered_invitation_does_not_block_another() {
     };
     let to_erin = invite(&mut group.owner, "invite-erin", group.group_id, 5);
 
-    // Dave answers after all, while Erin's addition waits to be ordered.
     let erin_answer = receive_pairwise_control(&mut erin, "erin", &to_erin.outbound[0]);
     let staged = receive_pairwise_control(&mut group.owner, "erin-in", &erin_answer.outbound[0]);
     let dave_answer = receive_pairwise_control(&mut dave, "dave", &to_dave.outbound[0]);

@@ -78,7 +78,6 @@ fn a_deletion_removes_entries_written_under_every_key() {
     phone.sync();
     phone.rotate().unwrap();
     tablet.keys.arrive();
-    // The tablet never read the store, so it writes its own copy.
     tablet.now -= MINUTE;
     tablet.gets(ALICE, member(ALICE), "1", "secret");
     tablet.sync();

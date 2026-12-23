@@ -40,7 +40,7 @@ let received = SessionEnvelope::decode(&MeshPacket::decode(&bytes)?.payload)?;
 ## Checks
 
 ```sh
-cargo fmt --check --manifest-path crates/pigeon-mesh/Cargo.toml
+xfmt --check .
 cargo clippy --manifest-path crates/pigeon-mesh/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/pigeon-mesh/Cargo.toml
 ```

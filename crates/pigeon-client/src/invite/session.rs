@@ -7,8 +7,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::StreamExt;
 use tokio::sync::watch;
 use tokio::time::sleep_until;
@@ -17,8 +17,8 @@ use super::{Inbox, Publish, Shared};
 use crate::client::Disposition;
 use crate::relay::wire::{ClientFrame, ServerFrame};
 use crate::relay::{
-    back_off, connect, heartbeat, host, next_frame, ping, received, send, unexpected, Socket,
-    Update, INITIAL_BACKOFF,
+    INITIAL_BACKOFF, Socket, Update, back_off, connect, heartbeat, host, next_frame, ping,
+    received, send, unexpected,
 };
 
 /// How long the relay has to confirm a publish, as the app waits.
@@ -119,8 +119,6 @@ pub(super) async fn publish(
 ) {
     let relay = host(&endpoint).to_owned();
     let mut backoff = INITIAL_BACKOFF;
-    // Items the relay stored and the core forgot, which a queue sent before
-    // the core forgot them may still list.
     let mut stored = HashSet::new();
     loop {
         let started = Instant::now();

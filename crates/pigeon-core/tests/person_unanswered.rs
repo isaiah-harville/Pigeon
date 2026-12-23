@@ -27,14 +27,6 @@ fn alice_and_bob() -> Devices {
     devices
 }
 
-fn send(devices: &mut Devices, range: std::ops::Range<usize>) {
-    for n in range {
-        let id = format!("m{n}");
-        devices.send(ALICE, "bob", &id, &id).unwrap();
-        devices.settle();
-    }
-}
-
 fn announce_card(devices: &mut Devices, id: &str) {
     let card = device(ALICE, 1).card.encode();
     devices
@@ -72,9 +64,9 @@ fn give_list(devices: &mut Devices, list: Vec<u8>, now_ms: i64) -> usize {
 #[test]
 fn a_card_update_between_waiting_messages_holds_up_none_of_them() {
     let mut devices = alice_and_bob();
-    send(&mut devices, 0..2);
+    send_numbered(&mut devices, ALICE, 0..2);
     announce_card(&mut devices, "moved");
-    send(&mut devices, 2..4);
+    send_numbered(&mut devices, ALICE, 2..4);
 
     devices.unreachable.clear();
     devices.settle();
@@ -90,7 +82,7 @@ fn a_card_update_between_waiting_messages_holds_up_none_of_them() {
 #[test]
 fn many_waiting_messages_leave_room_to_announce_a_card() {
     let mut devices = alice_and_bob();
-    send(&mut devices, 0..300);
+    send_numbered(&mut devices, ALICE, 0..300);
     announce_card(&mut devices, "moved");
     assert_eq!(devices.state_of(ALICE, TABLET).waiting, 301);
 }
@@ -99,7 +91,7 @@ fn many_waiting_messages_leave_room_to_announce_a_card() {
 fn a_device_that_lost_the_key_package_is_asked_again_after_a_week() {
     let mut devices = alice_and_bob();
     let list = || signed("bob", 1, &[(BOB, 1), (TABLET, 1)]);
-    send(&mut devices, 0..1);
+    send_numbered(&mut devices, ALICE, 0..1);
     assert_eq!(give_list(&mut devices, list(), DAY_MS), 0);
     lose_what_is_on_its_way(&mut devices);
     assert_eq!(give_list(&mut devices, list(), 7 * DAY_MS), 0);
@@ -114,7 +106,7 @@ fn a_device_that_lost_the_key_package_is_asked_again_after_a_week() {
 #[test]
 fn a_device_that_changed_relays_before_it_answered_is_asked_there() {
     let mut devices = alice_and_bob();
-    send(&mut devices, 0..1);
+    send_numbered(&mut devices, ALICE, 0..1);
     lose_what_is_on_its_way(&mut devices);
     let mut body = body_of(&signed("bob", 2, &[(BOB, 1), (TABLET, 1)]));
     for listed in &mut body.devices {

@@ -7,7 +7,7 @@ use super::*;
 
 /// `from` adds `to`'s card without meeting them and sends `text` as a
 /// message request; every resulting frame is carried both ways.
-fn request(from: &mut Client, to: &mut Client, text: &str) -> Vec<EventBody> {
+pub(super) fn request(from: &mut Client, to: &mut Client, text: &str) -> Vec<EventBody> {
     let contact = from
         .add_contact(&card::qr_payload(&to.card().unwrap()), false)
         .unwrap();

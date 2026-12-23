@@ -231,7 +231,6 @@ pub(in crate::client::transaction) fn follow_move(
             item.destination = destination.to_vec();
         }
     }
-    // Join material names the mailbox it was asked for.
     for pending in &mut candidate.pending_group_devices {
         if pending.group_id == stored.group_id {
             pending.materials.clear();

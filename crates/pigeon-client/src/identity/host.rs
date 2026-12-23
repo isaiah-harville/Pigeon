@@ -6,12 +6,12 @@
 //! with and no others: running a chat's MLS state under another identity
 //! would break the chat for good.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pigeon_core::{
-    IdentityError, IdentityPurpose, SecureIdentity, Signature, SigningPublicKey,
-    SIGNING_PUBLIC_KEY_BYTES,
+    IdentityError, IdentityPurpose, SIGNING_PUBLIC_KEY_BYTES, SecureIdentity, Signature,
+    SigningPublicKey,
 };
 
 use super::{HOST_IDENTITY_LABEL, IDENTITY_LABEL};

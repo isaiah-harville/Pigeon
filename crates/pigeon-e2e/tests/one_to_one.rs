@@ -5,14 +5,14 @@
 
 use std::time::{Duration, Instant};
 
-use pigeon_client::change::{self, MessageChange, MessageChangeRefusal, Original, EDIT_WINDOW_MS};
-use pigeon_client::client::{now_ms, Disposition};
+use pigeon_client::change::{self, EDIT_WINDOW_MS, MessageChange, MessageChangeRefusal, Original};
+use pigeon_client::client::{Disposition, now_ms};
 use pigeon_client::directory::{Relationship, TrustLevel};
 use pigeon_client::event::EventBody;
 use pigeon_e2e::scenario::{
-    copies, delivery, is_delivered, is_message, pair, wait_until_delivered, Delivery,
+    Delivery, copies, delivery, is_delivered, is_message, pair, wait_until_delivered,
 };
-use pigeon_e2e::{take_envelope_without_ack, Peer, World, DEADLINE};
+use pigeon_e2e::{DEADLINE, Peer, World, take_envelope_without_ack};
 
 fn paired(world: &World) -> (Peer, Peer) {
     let mut alice = world.peer("Alice");
@@ -101,8 +101,6 @@ fn a_frame_that_fails_to_apply_stays_on_the_relay_and_arrives_after_a_crash() {
         |b| matches!(b, EventBody::Sent { message_id } if *message_id == id),
     );
 
-    // A directory where the vault writes its next checkpoint makes every
-    // save fail, the way a full disk would, even for root.
     bob.reopen();
     let blocker = bob.home().join("checkpoint.tmp");
     std::fs::create_dir(&blocker).unwrap();
@@ -201,7 +199,6 @@ fn an_edit_a_delete_a_read_receipt_and_typing_cross_the_relay() {
             if by.name == "Bob" && *message_ids == vec![id.clone()])
     });
 
-    // The first signal only opens the connection, so a host repeats it.
     let started = Instant::now();
     while !alice.recorded().iter().any(|event| {
         matches!(&event.body, EventBody::Typing { from, typing: true } if from.name == "Bob")

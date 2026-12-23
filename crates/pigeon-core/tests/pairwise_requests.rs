@@ -64,7 +64,6 @@ fn a_stranger_who_keeps_asking_holds_one_welcome() {
 fn a_contact_whose_key_packages_cross_holds_one_answer() {
     let mut alice = client(3);
     let mut bob = client(2);
-    // The higher member id answers a crossing KeyPackage with its own again.
     if member(3) < member(2) {
         std::mem::swap(&mut alice, &mut bob);
     }

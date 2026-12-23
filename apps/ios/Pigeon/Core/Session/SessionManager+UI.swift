@@ -12,7 +12,6 @@ extension SessionManager {
   func setAppActive(_ active: Bool) {
     presenter.setAppActive(active)
     guard active, isUnlocked, !isIdentityMoveFrozen else { return }
-    // Keys a locked phone could not read are readable again.
     command { try $0.keysAvailable() }
     preloadGroupSigningKeys()
     drainMailboxSpool()
@@ -49,14 +48,9 @@ extension SessionManager {
       RelaySettings.forgetDroppedRelays()
       isPersistenceHealthy = false
     } catch CleanSlateError.wipeFailed {
-      // A multi-file deletion can fail after removing only part of the store.
-      // Keep the live graph offline so stale in-memory state cannot be written
-      // over or used against that ambiguous state; a retry completes it.
       isPersistenceHealthy = false
       throw CleanSlateError.wipeFailed
     } catch {
-      // The data is gone but the identity replacement failed atomically. Keep
-      // the old manager offline; the app rebuilds an empty service graph.
       isPersistenceHealthy = false
       throw error
     }

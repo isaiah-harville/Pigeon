@@ -8,8 +8,8 @@ use std::time::Duration;
 use super::devices::*;
 use super::group_world::GroupWorld;
 use super::*;
-use crate::change::{check, Original};
-use crate::client::group_devices::{has_room, MAX_GROUP_DEVICES};
+use crate::change::{Original, check};
+use crate::client::group_devices::{MAX_GROUP_DEVICES, has_room};
 use crate::event::{GroupChange, GroupDeviceChange, MemberRef, PersonEvent};
 
 const PHONE: usize = 0;
@@ -86,10 +86,12 @@ fn a_member_who_is_added_is_named_as_a_person_and_a_role_covers_both_devices() {
         changes[0],
         (conversation("carol"), GroupChange::MemberAdded { member })
     );
-    assert!(changes[1..]
-        .iter()
-        .all(|(person, change)| *person == conversation("carol")
-            && matches!(change, GroupChange::AdminPromoted { .. })));
+    assert!(
+        changes[1..]
+            .iter()
+            .all(|(person, change)| *person == conversation("carol")
+                && matches!(change, GroupChange::AdminPromoted { .. }))
+    );
     assert!(changes.len() > 1);
     assert_eq!(world.group(1).unwrap().admins.len(), 3);
 }
@@ -110,11 +112,13 @@ fn what_one_device_does_in_a_group_is_this_users_own_on_the_others() {
     );
     assert!(world.devices.events(LAPTOP).iter().any(message(own)));
     for device in [BOB, TABLET] {
-        assert!(world
-            .devices
-            .events(device)
-            .iter()
-            .any(message(others.clone())));
+        assert!(
+            world
+                .devices
+                .events(device)
+                .iter()
+                .any(message(others.clone()))
+        );
     }
 
     let laptop = world.devices.at(LAPTOP);
@@ -289,7 +293,6 @@ fn a_host_that_refuses_the_unknown_key_goes_on_without_the_change() {
     assert!(world.group(BOB).unwrap().held.is_some());
     world.devices.forget_events();
 
-    // Two admin devices may both have sent the change, and each is a change.
     for _ in 0..2 {
         if world.group(BOB).unwrap().held.is_some() {
             let bob = world.devices.at(BOB);
@@ -300,9 +303,11 @@ fn a_host_that_refuses_the_unknown_key_goes_on_without_the_change() {
     let state = world.group(BOB).unwrap();
     assert_eq!((state.held, state.members.len()), (None, 4));
     let events = world.devices.events(BOB);
-    assert!(events
-        .iter()
-        .any(|event| matches!(event, EventBody::GroupSecurityWarning { .. })));
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, EventBody::GroupSecurityWarning { .. }))
+    );
     world.devices.at(BOB).send_group_text(&group, "hi").unwrap();
 }
 
@@ -324,9 +329,11 @@ fn a_new_device_is_first_left_to_the_users_own_devices() {
     assert!(waits(BOB).0 && waits(TABLET).0);
     let admins = [waits(PHONE), waits(LAPTOP)];
     assert_eq!(admins.iter().filter(|(took, _)| *took).count(), 1);
-    assert!(admins
-        .iter()
-        .any(|(_, wait)| *wait == Some(Duration::from_secs(10))));
+    assert!(
+        admins
+            .iter()
+            .any(|(_, wait)| *wait == Some(Duration::from_secs(10)))
+    );
     assert_eq!(waits(new), (false, None), "it is not in the group");
 }
 
@@ -381,12 +388,14 @@ fn a_removal_does_not_wait_for_a_device_that_never_answers() {
     for device in [PHONE, LAPTOP] {
         world.devices.at(device).apply_device_list(&list).unwrap();
     }
-    assert!(world
-        .group(PHONE)
-        .unwrap()
-        .persons
-        .iter()
-        .any(|person| !person.missing.is_empty()));
+    assert!(
+        world
+            .group(PHONE)
+            .unwrap()
+            .persons
+            .iter()
+            .any(|person| !person.missing.is_empty())
+    );
     let took = [PHONE, LAPTOP].map(|device| {
         let now = world.now;
         world

@@ -1,6 +1,3 @@
-// SFSafariViewController runs out of process and shares nothing with the app, so the
-// app never handles web content itself.
-
 import SafariServices
 import SwiftUI
 

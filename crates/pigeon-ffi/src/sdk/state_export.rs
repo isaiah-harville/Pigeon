@@ -12,8 +12,8 @@ use pigeon_client::vault::Secret;
 
 use super::host_keys::{host_keys, vault_key};
 use super::{
-    exclude_from_backup, relay_tls, HostKeysConfig, MessagingClient, MessagingConfig,
-    MessagingError,
+    HostKeysConfig, MessagingClient, MessagingConfig, MessagingError, exclude_from_backup,
+    relay_tls,
 };
 use crate::PlatformIdentity;
 

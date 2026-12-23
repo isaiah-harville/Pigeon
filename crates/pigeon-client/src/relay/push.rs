@@ -11,8 +11,8 @@ use tokio::time::timeout;
 
 use crate::client::ClientError;
 
-use super::wire::{ClientFrame, ServerFrame, PUSH_UNREGISTERED};
-use super::{next_frame, send, Hub, Socket, Update};
+use super::wire::{ClientFrame, PUSH_UNREGISTERED, ServerFrame};
+use super::{Hub, Socket, Update, next_frame, send};
 
 /// How long a drained relay has to forget the push token before it is left.
 const FORGET_WAIT: Duration = Duration::from_secs(5);

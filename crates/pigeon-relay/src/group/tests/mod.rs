@@ -4,19 +4,19 @@
 use tempfile::tempdir;
 
 use super::protocol::{
-    challenge_transcript, gate_group_message, registration_transcript, verify_admission_solution,
-    verify_challenge, verify_registration, CapabilityWire, GroupClientMsg, GroupProtocolGate,
-    GroupServerMsg,
+    CapabilityWire, GroupClientMsg, GroupProtocolGate, GroupServerMsg, challenge_transcript,
+    gate_group_message, registration_transcript, verify_admission_solution, verify_challenge,
+    verify_registration,
 };
 use super::store::{
     CapabilityRegistration, Config, GroupCapability, GroupRegistration, Store, StoreError,
 };
 use super::{RegistrationAdmission, RegistrationAttempts};
 use crate::durable::{
-    reclaim_empty_group, CoordinatorJournal, DurableError, GroupJournal, GROUP_DATABASE,
+    CoordinatorJournal, DurableError, GROUP_DATABASE, GroupJournal, reclaim_empty_group,
 };
-use crate::signing::tests::{encode_signature, test_key};
 use crate::signing::SigningKey;
+use crate::signing::tests::{encode_signature, test_key};
 
 mod corpus;
 mod delivery;

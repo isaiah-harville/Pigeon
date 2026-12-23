@@ -10,7 +10,7 @@
 
 use pigeon_core::AccountName;
 
-use super::{new_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::{Client, ClientError, Contact, Relationship, TrustLevel, new_uuid};
 use crate::card::{self, VerifiedCard};
 use crate::directory::{AccountBinding, KeyChange};
 use crate::event::ContactRef;

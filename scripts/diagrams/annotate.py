@@ -25,9 +25,7 @@ def annotate() -> int:
         path = OUT / f"{name}.svg"
         scene = json.loads((OUT / f"{name}.excalidraw").read_text())
         title = next(
-            e["text"]
-            for e in scene["elements"]
-            if e["type"] == "text" and e["fontSize"] == 32
+            e["text"] for e in scene["elements"] if e["type"] == "text" and e["fontSize"] == 32
         )
         svg = path.read_text()
         start = svg.index("<svg ")

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Prints the image version and whether its immutable tag still needs
-# publishing, as GitHub Actions step outputs. The tag is published when the
-# registry does not have it yet, so a run that was cancelled or failed before
-# pushing is caught up by the next run on main, and an existing tag is never
-# replaced. Fails when the tag exists but the component changed after the
-# commit that published it, because that change would reach only `latest`.
-# The version file is a Cargo.toml (its first `version = "..."` line) or a
-# plain VERSION file. The component is a name in check-version-bumps.sh. Needs
-# full Git history, jq, and `docker buildx` logged in to the registry.
-#
-# Usage: image-version.sh <component> <version-file> <image>
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -20,8 +9,8 @@ version_file="${2:?$usage}"
 image="${3:?$usage}"
 
 case "$version_file" in
-  *Cargo.toml) version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$version_file" | head -n 1)" ;;
-  *) version="$(tr -d '[:space:]' < "$version_file")" ;;
+*Cargo.toml) version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$version_file" | head -n 1)" ;;
+*) version="$(tr -d '[:space:]' < "$version_file")" ;;
 esac
 [[ -n "$version" ]] || {
   echo "error: no version found in $version_file" >&2

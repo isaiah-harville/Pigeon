@@ -16,20 +16,20 @@ pub use client::{
 
 /// The attachment limits a host sizes its content with.
 mod attachment;
-pub use attachment::{attachment_limits, AttachmentLimits};
+pub use attachment::{AttachmentLimits, attachment_limits};
 
 /// Contact cards, member ids, mailbox addresses, and safety numbers.
 mod contact;
 pub use contact::{
-    encode_contact_card, mailbox_address, member_id, parse_contact_card, safety_number,
-    ContactCardView,
+    ContactCardView, encode_contact_card, mailbox_address, member_id, parse_contact_card,
+    safety_number,
 };
 
 /// Who may edit or delete a message, and until when.
 mod message_change;
 pub use message_change::{
-    check_message_change, message_change_limits, MessageChangeKind, MessageChangeLimits,
-    MessageChangeVerdict, OriginalMessageView,
+    MessageChangeKind, MessageChangeLimits, MessageChangeVerdict, OriginalMessageView,
+    check_message_change, message_change_limits,
 };
 
 /// Whether a frame or a command the core refused is worth another try.

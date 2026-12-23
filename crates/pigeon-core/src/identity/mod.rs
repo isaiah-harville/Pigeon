@@ -17,8 +17,7 @@ pub use contact::{
 pub(crate) use contact::{is_relay_url, is_tls_relay_url};
 pub use group::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReply, GroupInviteReplyInbox,
-    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest,
-    GroupMemberKeys,
+    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, GroupJoinRequest, GroupMemberKeys,
 };
 pub(crate) use mls::{
     CIPHERSUITE, LeafSupport, ORDER_START_EXTENSION_TYPE_ID, PERSONS_POLICY_EXTENSION_TYPE_ID,

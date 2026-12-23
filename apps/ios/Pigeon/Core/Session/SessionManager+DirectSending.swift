@@ -41,7 +41,6 @@ extension SessionManager {
     case .relayRecommendation:
       _ = try engine.recommendRelays(
         memberId: member, relayUrls: message.relayRecommendationURLs, id: id)
-    // Accepting the request sent this one.
     case .contactAccepted: return
     case nil:
       _ = try engine.sendMessage(

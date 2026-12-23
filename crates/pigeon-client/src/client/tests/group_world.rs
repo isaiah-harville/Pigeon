@@ -14,7 +14,7 @@ use super::*;
 use crate::client::group_devices::Members;
 use crate::event::MemberRef;
 use crate::group_relay::wire::Receipt;
-use crate::route::{route, Action};
+use crate::route::{Action, route};
 
 /// A device in a group of devices.
 pub(super) fn member_ref(member_id: String) -> MemberRef {
@@ -122,7 +122,6 @@ impl GroupWorld {
         for _ in 0..60 {
             self.now += Duration::from_secs(11 * 60);
             quiet = if self.step() { 0 } else { quiet + 1 };
-            // A step taken in one round shows in the next.
             if quiet == 3 {
                 return;
             }
@@ -157,7 +156,6 @@ impl GroupWorld {
             let (welcome, entries) = dropped.unzip();
             let client = self.devices.at(index);
             client.settle_welcome_fetch(&fetch.item_id, welcome);
-            // A device reads from where it joined.
             let group = client.snapshot().unwrap().groups.pop();
             let commits = group.map_or(0, |group| group.coordinator_sequence);
             self.read[index] = (commits as usize, entries.unwrap_or_default());

@@ -20,8 +20,8 @@ mod tests;
 use std::sync::Arc;
 
 use pigeon_core::{
-    mailbox_challenge_transcript, IdentityError, IdentityPurpose, SecureIdentity, Signature,
-    SigningPublicKey,
+    IdentityError, IdentityPurpose, SecureIdentity, Signature, SigningPublicKey,
+    mailbox_challenge_transcript,
 };
 use zeroize::Zeroizing;
 

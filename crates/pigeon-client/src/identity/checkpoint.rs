@@ -228,8 +228,6 @@ impl StateStore for SealedCheckpointStore {
             .map_err(|_| StorageError::Corrupt)?;
         self.store(CHECKPOINT_LABEL, &plain)?;
 
-        // The commit is durable, so a file that will not go is not a failure.
-        // The next load tries again.
         for replaced in before.files.values() {
             let _ = self.vault.remove(replaced);
         }
