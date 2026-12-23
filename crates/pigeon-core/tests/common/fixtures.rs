@@ -216,6 +216,8 @@ pub struct GroupWithDave {
     pub group_id: GroupId,
     pub coordination_id: [u8; 32],
     pub receipt_head: [u8; 32],
+    /// Every change the coordinator has ordered, from the first.
+    pub order: Vec<Vec<u8>>,
 }
 
 /// The anchored group after peer 4 (Dave) was added and has joined.
@@ -263,7 +265,7 @@ pub fn create_group_with_dave() -> GroupWithDave {
     apply_candidate(
         &mut dave,
         "helper-anchor-initial",
-        anchored.initial_candidate,
+        anchored.initial_candidate.clone(),
     );
     apply_candidate(&mut dave, "helper-anchor-add", canonical.clone());
     GroupWithDave {
@@ -272,6 +274,7 @@ pub fn create_group_with_dave() -> GroupWithDave {
         group_id,
         coordination_id,
         receipt_head: receipt_hash(&canonical),
+        order: vec![anchored.initial_candidate, canonical],
     }
 }
 
