@@ -20,6 +20,10 @@ pub(crate) mod coordinator;
 mod crashes;
 mod group_receipts;
 mod groups;
+#[cfg(feature = "history")]
+mod history;
+#[cfg(feature = "history")]
+mod history_sends;
 mod host_keys;
 mod import;
 mod import_crashes;

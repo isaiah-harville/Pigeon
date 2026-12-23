@@ -3,11 +3,11 @@
 
 //! Edits, deletes for everyone, read receipts, and typing, in 1:1 chats and
 //! groups (ADR 0014). Each is an MLS application message from its sender.
-//! The client checks nothing against history, which it does not keep: a
-//! host checks with [`crate::change::check`] before offering an edit or a
-//! delete, and before applying a received one.
+//! A host that keeps its own history checks with [`crate::change::check`]
+//! before offering an edit or a delete, and before applying a received one.
+//! History the client keeps ([`crate::history`]) is checked here.
 
-use pigeon_core::{wire_proto as proto, MemberId, MAX_GROUP_APPLICATION_BYTES};
+use pigeon_core::{wire_proto as proto, MemberId, MessageChange, MAX_GROUP_APPLICATION_BYTES};
 
 use super::events::Reading;
 use super::group::member_hex;
@@ -31,6 +31,10 @@ impl Client {
         id: Option<&str>,
     ) -> Result<String, ClientError> {
         let text = message_body(text, pigeon_core::MAX_DIRECT_MESSAGE_BYTES, true)?;
+        let change = MessageChange::Edit {
+            empty_text: text.is_empty(),
+        };
+        self.check_own_direct_change(contact.member()?, message_id, change)?;
         self.send_application(
             contact,
             id,
@@ -48,6 +52,7 @@ impl Client {
         contact: &Contact,
         message_id: &str,
     ) -> Result<String, ClientError> {
+        self.check_own_direct_change(contact.member()?, message_id, MessageChange::Delete)?;
         self.send_application(
             contact,
             None,
@@ -75,7 +80,7 @@ impl Client {
                 }),
             )?;
         }
-        Ok(())
+        self.note_direct_read(contact.member()?, message_ids)
     }
 
     /// Tells `contact` this user started or stopped typing. It travels only
@@ -106,7 +111,7 @@ impl Client {
             ));
         }
         let id = chosen_id(id)?;
-        self.execute_proto(
+        self.execute_recorded(
             retry_key(&id),
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: current.member()?.as_bytes().to_vec(),
@@ -133,7 +138,11 @@ impl Client {
         let text = message_body(text, MAX_GROUP_APPLICATION_BYTES, true)?;
         let id = chosen_id(id)?;
         let group = self.active_group(group_id)?.group_id;
-        self.execute_proto(
+        let change = MessageChange::Edit {
+            empty_text: text.is_empty(),
+        };
+        self.check_own_group_change(&group, message_id, change)?;
+        self.execute_recorded(
             format!("send-group-change:{}", retry_key(&id)),
             proto::client_command::Body::SendGroupEdit(proto::SendGroupEdit {
                 group_id: group,
@@ -151,6 +160,7 @@ impl Client {
         message_id: &str,
     ) -> Result<(), ClientError> {
         let group = self.active_group(group_id)?.group_id;
+        self.check_own_group_change(&group, message_id, MessageChange::Delete)?;
         self.send_group_change(proto::client_command::Body::SendGroupDeletion(
             proto::SendGroupDeletion {
                 group_id: group,
@@ -194,7 +204,7 @@ impl Client {
                 },
             ))?;
         }
-        Ok(())
+        self.note_group_read(&state.group_id, messages)
     }
 
     /// Tells the group's open connections this user started or stopped
@@ -210,7 +220,7 @@ impl Client {
     }
 
     fn send_group_change(&mut self, body: proto::client_command::Body) -> Result<(), ClientError> {
-        self.execute_proto(format!("send-group-change:{}", new_uuid()), body)
+        self.execute_recorded(format!("send-group-change:{}", new_uuid()), body)
     }
 }
 

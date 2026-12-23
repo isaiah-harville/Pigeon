@@ -7,7 +7,8 @@ once. Your app can see the same event more than once, and it never misses one.
 
 1. Call `next_event` (Swift: `nextEvent()`). It returns the oldest event that
    your app has not acknowledged, or nothing.
-2. Store the event durably in your own store, keyed by its `id`. If the store
+2. Store the event durably in your own store (skip this for messages if the
+   [client keeps history](history.md)), keyed by its `id`. If the store
    already has that `id`, skip the write.
 3. Call `ack` with the event's `id`.
 
@@ -127,7 +128,7 @@ with the same id.
 
 ## Edits and deletes
 
-The client keeps no history, so it cannot tell whether an edit or a delete is
+The client keeps no history unless you [turn it on](history.md), so it cannot tell whether an edit or a delete is
 allowed. Your app decides, with `change::check` (Swift:
 `checkMessageChange`, with member ids as bytes), against the original it
 recorded ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)):

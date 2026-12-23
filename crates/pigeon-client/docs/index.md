@@ -36,8 +36,8 @@ The client owns everything between the messaging core and your app:
 
 Your app owns:
 
-- **Message history.** The client keeps none. Record each event in your own
-  store before you acknowledge it ([ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)).
+- **Message history,** unless you [turn it on in the client](history.md). Record
+  each event in your own store before you acknowledge it ([ADR 0006](../adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)).
 - **The vault passphrase.** Ask the user for it, or keep a random one in the
   platform keychain. An iOS app can instead keep the vault key and the identity
   keys in its own Keychain items ([Hold the keys yourself](swift.md#hold-the-keys-yourself)).

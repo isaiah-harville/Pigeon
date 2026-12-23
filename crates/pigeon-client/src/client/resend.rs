@@ -5,7 +5,7 @@
 
 use pigeon_core::{wire_proto as proto, ClientCommand};
 
-use super::send::{message_id as checked_id, retry_key};
+use super::send::{message_id as checked_id, retry_key, Attempt};
 use super::{new_uuid, Client, ClientError, Contact, Draft, Relationship};
 
 impl Client {
@@ -60,7 +60,7 @@ impl Client {
             draft,
             reply_quote,
             &message_id,
-            command_id,
+            Attempt::Again { command_id },
             sent_at_ms,
         )
     }

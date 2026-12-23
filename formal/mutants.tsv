@@ -77,3 +77,9 @@ no-list-version-check	device_list	list-never-gives-way-to-an-older-one	    if ne
 device-joins-on-the-lists-word	device_list	device-joins-only-an-account-it-named	    if claimed = account then	    if true then
 device-joins-on-its-own-word	device_list	device-joins-only-an-account-that-lists-it,honest-directory-adds-only-the-owners-devices	    if from = held_first || from = held_second then	    if true then
 no-recipient-account-check	device_list	device-shows-only-payloads-for-its-account	  if recipient = account then	  if true then
+history-ad-drops-the-name	sealed_history	entry-opens-only-under-its-own-name	= (entry_domain, key_id, name).	= (entry_domain, key_id).
+history-seal-key-from-the-key-id	sealed_history	store-learns-no-text,removed-device-reads-nothing-under-the-new-key,entry-opens-only-under-its-own-name,imported-message-is-one-its-sender-sent	letfun entry_key(k: key, key_id: bitstring) = seal_key(k).	fun public_key(bitstring): key [typeConverter]. letfun entry_key(k: key, key_id: bitstring) = public_key(key_id).
+history-records-a-claimed-sender	sealed_history	imported-message-is-one-its-sender-sent	    let sent_text(id, text) = payload in (	    let sent_text(id, text) = payload in in(net, from: bitstring); (
+no-imported-edit-sender-check	sealed_history	imported-edit-is-the-senders-own	      if from = sender then	      if true then
+history-key-not-replaced	sealed_history	removed-device-reads-nothing-under-the-new-key	let writes_with = k in	let writes_with = old in
+history-name-without-a-key	sealed_history_names	store-cannot-tell-which-message-an-entry-is	= hmac(name_key(k), fact_id).	= sha256(fact_id).

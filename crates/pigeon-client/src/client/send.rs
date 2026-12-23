@@ -14,6 +14,15 @@ use crate::attachment::Attachment;
 use crate::event::LinkPreview;
 use crate::route;
 
+pub(super) enum Attempt {
+    First,
+    /// History already has the message if it keeps it. One it left out, such
+    /// as a message sent while the chat was ephemeral, stays out.
+    Again {
+        command_id: String,
+    },
+}
+
 impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
@@ -43,19 +52,19 @@ impl Client {
             .cloned()
             .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
         let id = message_id(id)?;
-        let command_id = retry_key(&id);
-        self.send_as(&current, draft, reply_quote, &id, command_id, now_ms())?;
+        let attempt = Attempt::First;
+        self.send_as(&current, draft, reply_quote, &id, attempt, now_ms())?;
         Ok(id)
     }
 
-    /// Sends `draft` as message `id` under the core command `command_id`.
+    /// Sends `draft` as message `id`.
     pub(super) fn send_as(
         &mut self,
         current: &Contact,
         draft: &Draft,
         reply_quote: Option<&str>,
         id: &str,
-        command_id: String,
+        attempt: Attempt,
         sent_at_ms: i64,
     ) -> Result<(), ClientError> {
         if current.relationship == Relationship::IncomingRequest {
@@ -81,8 +90,11 @@ impl Client {
         };
         let introduced = current.relationship == Relationship::OutgoingRequest
             && self.introduction_sent(current)?;
-        let sent = self.execute_proto(
-            command_id,
+        let (command_id, record) = match attempt {
+            Attempt::First => (retry_key(id), true),
+            Attempt::Again { command_id } => (command_id, false),
+        };
+        let body =
             proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
                 recipient_member_id: recipient.as_bytes().to_vec(),
                 application: Some(proto::DirectApplication {
@@ -98,8 +110,12 @@ impl Client {
                     )),
                 }),
                 sender_contact_card,
-            }),
-        );
+            });
+        let sent = if record {
+            self.execute_recorded(command_id, body)
+        } else {
+            self.execute_proto(command_id, body)
+        };
         match sent {
             // Asked of the core, not refused up front, so that sending the
             // introduction again under its own id still answers with it.

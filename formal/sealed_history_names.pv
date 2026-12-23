@@ -1,0 +1,42 @@
+(* What a store learns from the name of a history entry. The companion of
+   formal/sealed_history.pv, which states the code it models.
+
+   The store knows the ids of two messages, as a group relay does. One of the
+   person's devices writes one of them: the first on the left, the second on the
+   right. ProVerif proves the store cannot tell which, by diff-equivalence, for
+   any number of messages. Each message is written once here. A message that is
+   written again keeps its name, so a store can see that an entry was replaced.
+
+   Sizes, times, and counts are left out. A store sees all three. *)
+
+(* Without this ProVerif does not look for a trace, and a broken variant
+   only reports that equivalence cannot be proved. *)
+set reconstructTrace = true.
+
+free net: channel.
+
+type key.
+
+fun seal_key(key): key.
+fun name_key(key): key.
+fun hmac(key, bitstring): bitstring.
+fun sha256(bitstring): bitstring.
+fun xchacha(key, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, a: bitstring, m: bitstring;
+  xchacha_open(k, a, (n, xchacha(k, n, a, m))) = m.
+fun message_fact_id(bitstring): bitstring.
+
+const entry_domain: bitstring.
+letfun entry_name(k: key, fact_id: bitstring) = hmac(name_key(k), fact_id).
+
+process
+  new k: key;
+  new key_id: bitstring;
+  out(net, key_id);
+  ! new first: bitstring;
+    new second: bitstring;
+    out(net, (first, second));
+    new nonce: bitstring;
+    let id = choice[first, second] in
+    let name = entry_name(k, message_fact_id(id)) in
+    out(net, (key_id, name, nonce, xchacha(seal_key(k), nonce, (entry_domain, key_id, name), id)))

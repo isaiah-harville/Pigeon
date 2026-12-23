@@ -73,7 +73,9 @@ impl Client {
                 self.settle(&id, None)?;
                 continue;
             }
+            let observed = self.observe(&event);
             let reading = self.read(event)?;
+            self.record(observed)?;
             match reading.body {
                 Some(body) => return Ok(Some(Event { id, body })),
                 None => self.settle(&id, reading.receipt)?,

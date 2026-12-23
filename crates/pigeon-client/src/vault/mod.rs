@@ -55,6 +55,11 @@ const FIRST_LABELS: [&str; 4] = [
 ];
 const SEALED_MAGIC: &[u8; 4] = b"PGV2";
 const NONCE_LEN: usize = 24;
+/// Message history on this device ([`crate::history`]). SQLite keeps its log in
+/// files whose names start with this one.
+pub(crate) const HISTORY_DATABASE: &str = "history.sqlite3";
+#[cfg(feature = "history")]
+const HISTORY_KEY_INFO: &[u8] = b"pigeon-client.vault.history-key.v1";
 /// Domain separation for every sealed file's associated data.
 const AAD_PREFIX: &str = "pigeon-cli.vault.v2:";
 
@@ -205,14 +210,28 @@ impl Vault {
         let _lock = acquire_lock(dir)?;
         remove_if_there(&dir.join(HEADER_FILE))?;
         sync_dir(dir)?;
-        for entry in fs::read_dir(dir)? {
-            let path = entry?.path();
-            let name = path.to_string_lossy();
-            if name.ends_with(SEALED_SUFFIX) || name.ends_with(TEMPORARY_SUFFIX) {
+        let named = |matches: fn(&str) -> bool| -> std::io::Result<Vec<PathBuf>> {
+            let mut paths = Vec::new();
+            for entry in fs::read_dir(dir)? {
+                let entry = entry?;
+                if matches(&entry.file_name().to_string_lossy()) {
+                    paths.push(entry.path());
+                }
+            }
+            Ok(paths)
+        };
+        // History goes before the sealed files: a directory without those can
+        // be used for a new vault, which could not open the old history.
+        for matches in [
+            (|name| name.starts_with(HISTORY_DATABASE)) as fn(&str) -> bool,
+            |name| name.ends_with(SEALED_SUFFIX) || name.ends_with(TEMPORARY_SUFFIX),
+        ] {
+            for path in named(matches)? {
                 remove_if_there(&path)?;
             }
+            sync_dir(dir)?;
         }
-        Ok(sync_dir(dir)?)
+        Ok(())
     }
 
     fn initialize(
@@ -240,8 +259,20 @@ impl Vault {
         })
     }
 
-    #[cfg(test)]
-    pub fn dir(&self) -> &Path {
+    /// The key history on this device is sealed under. It comes from the
+    /// sealing key, so it is there while the vault is open, also on a locked
+    /// device, and the same whether a passphrase or a host key opened the vault.
+    #[cfg(feature = "history")]
+    pub(crate) fn history_key(&self) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
+        let mut key = Zeroizing::new([0; KEY_LEN]);
+        hkdf::Hkdf::<sha2::Sha256>::new(None, self.key.as_ref())
+            .expand(HISTORY_KEY_INFO, key.as_mut())
+            .map_err(|_| VaultError::Kdf)?;
+        Ok(key)
+    }
+
+    #[cfg(any(test, feature = "history"))]
+    pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }
 

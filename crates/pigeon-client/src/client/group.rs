@@ -190,11 +190,21 @@ impl Client {
             .map_err(ClientError::from)
             .and_then(|command| self.run(command))
             .map_err(|error| explain_preview(error, draft))?;
-        let message_id = output
+        let sent = output
             .events
             .iter()
             .filter_map(|event| proto::AppEvent::decode(event.encode().as_slice()).ok())
-            .find_map(|event| match event.body {
+            .find(|event| {
+                matches!(
+                    event.body,
+                    Some(proto::app_event::Body::GroupMessageReceived(_))
+                )
+            });
+        if let Some(sent) = &sent {
+            self.record(self.observe(sent))?;
+        }
+        let message_id = sent
+            .and_then(|event| match event.body {
                 Some(proto::app_event::Body::GroupMessageReceived(sent)) => Some(sent.message_id),
                 _ => None,
             })

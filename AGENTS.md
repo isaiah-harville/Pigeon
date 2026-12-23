@@ -105,7 +105,9 @@ deleted; do not reintroduce it.
   and seals its identity seed, core checkpoint, and contact directory with
   XChaCha20-Poly1305 under an Argon2id passphrase key, or under a key the host
   supplies while the host's own key store signs. It has no terminal code
-  and keeps no message history: history belongs to the host. The client hands
+  and keeps no message history unless the host asks for it: history belongs to
+  the host. With the `history` feature and `Client::use_history`, `src/history/`
+  keeps it as sealed entries in SQLite (ADR 0018). The client hands
   the host each event at least once with a stable id (`next_event`), and
   acknowledges it to the core, and sends its delivery receipt, only after the
   host calls `ack(id)`. Every host records an event durably before acking and
@@ -198,9 +200,11 @@ that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, the groups API in `group.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
-`event.rs` (the events a host
+`history/` (sealed message history, behind the `history` feature: facts and their
+encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
+search in `view.rs`, and the exchange with a store in `sync.rs`), `event.rs` (the events a host
 receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `tasks.rs` (background tasks that stop
 together), `relay/` (the relay hub and typed mailbox
@@ -234,7 +238,7 @@ notification service extension runs it). Scenarios live in
 `formal/` holds the ProVerif models of first contact, relay mailbox ownership,
 Welcome drops, invite links, group relay capabilities, group registration,
 coordinator receipts, and recovery, the identity move, attachments,
-message changes and receipts, sealed sender, and device lists, with `properties.tsv` (expected results) and `mutants.tsv`
+message changes and receipts, sealed sender, device lists, and sealed history, with `properties.tsv` (expected results) and `mutants.tsv`
 (broken variants each property must catch). `formal/README.md` states each
 property and what it does not cover.
 
@@ -361,7 +365,7 @@ scripts/measure-send-time.sh                                 # one send with 50,
 scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
-cargo test --manifest-path crates/pigeon-client/Cargo.toml  # headless client: vault, client, relay hub (Rust)
+cargo test --manifest-path crates/pigeon-client/Cargo.toml --features history  # headless client: vault, client, relay hub, sealed history (Rust)
 cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
 scripts/verify-protocols.sh                                 # ProVerif models in formal/
 ```
