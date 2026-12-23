@@ -42,7 +42,9 @@ database call with one does not compile.
 --8<-- "crates/pigeon-client/examples/history.rs:chats"
 ```
 
-- `mine` says whether your user sent the message, from any of their devices.
+- `mine` says whether your user sent the message, from any of their devices, in 1:1
+  chats and in groups of people. Any of a person's devices can edit or delete what
+  another sent.
 - `origin` says whether this device received the message or got it from the store.
 - `HistoryBody::Deleted` means that the sender deleted it for everyone.
 - A blocked member's group messages are in history. Check `is_blocked` when you

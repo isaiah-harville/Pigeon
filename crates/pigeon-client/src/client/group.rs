@@ -14,8 +14,12 @@ use pigeon_core::{
 };
 use prost::Message;
 
+use super::changes::group_change;
 use super::content::{check_group_message_id, explain_preview, shown_reaction};
 use super::events::{attachments, Reading};
+use super::group_devices::{
+    device_event, held_change, persons_of, shown_person, GroupPerson, HeldChange, Members,
+};
 use super::group_sends::group_send_command;
 use super::send::{message_body, pointers};
 use super::{new_uuid, now_ms, Client, ClientError, Contact, Draft, GroupError};
@@ -46,6 +50,13 @@ pub struct Group {
     /// revision match see the same roster, admins, and name.
     pub epoch: u64,
     pub revision: u64,
+    /// Who the members are, when the group's members are persons: then
+    /// `members`, `admins`, and `owner` name devices. Empty in a group of
+    /// devices.
+    pub persons: Vec<GroupPerson>,
+    /// The change the group waits at. While it does, nothing is read or sent
+    /// here.
+    pub held: Option<HeldChange>,
 }
 
 impl Group {
@@ -60,6 +71,8 @@ impl Group {
             _ => false,
         });
         Self {
+            persons: persons_of(&state),
+            held: state.held_commit.as_ref().and_then(held_change),
             group_id: hex::encode(&state.group_id),
             name: card::sanitize_name(&state.name),
             relay_url: state.relay_url,
@@ -116,6 +129,7 @@ impl Client {
             }
             .into());
         }
+        self.check_group_room(members)?;
         let contacts = self.snapshot()?.pairwise_contacts;
         let mut identities = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
@@ -167,6 +181,7 @@ impl Client {
         )?;
         reply_to.map_or(Ok(()), check_group_message_id)?;
         let state = self.active_group(group_id)?;
+        let persons = state.persons;
         let command_id = match id {
             Some(id) => group_send_command(id),
             None => format!("send-group-message:{}", new_uuid()),
@@ -214,6 +229,7 @@ impl Client {
         if let Some(id) = id {
             self.note_group_send(id, &message_id)?;
         }
+        self.want_group_lists(&persons)?;
         Ok(message_id)
     }
 
@@ -301,49 +317,39 @@ impl Client {
     /// A core group event as a host event. This device's own texts and
     /// reactions are settled without one.
     pub(super) fn read_group_event(&self, body: proto::app_event::Body) -> Reading {
-        match group_event(body, &self.public_identity()) {
+        match group_event(body, &self.members()) {
             Some(body) => Reading::of(body),
             None => Reading::NOTHING,
         }
     }
 }
 
-/// The host event for a core group event, or `None` when there is nothing
-/// for a host or a key in it does not parse.
-pub(super) fn group_event(
-    body: proto::app_event::Body,
-    me: &SigningPublicKey,
-) -> Option<EventBody> {
+pub(super) fn group_event(body: proto::app_event::Body, members: &Members) -> Option<EventBody> {
     use proto::app_event::Body;
-    if let Some(change) = super::changes::group_change(&body, &MemberId::of(me)) {
+    if let Some(change) = group_change(&body, members).or_else(|| device_event(&body)) {
         return Some(change);
     }
-    let mine = |identity: &[u8]| identity == me.as_slice();
     Some(match body {
         Body::GroupCreated(created) => EventBody::GroupCreated {
             group_id: hex::encode(&created.group_id),
             name: card::sanitize_name(&created.name),
             owner: member_hex(&created.owner_identity)?,
         },
-        Body::GroupMessageReceived(received) if !mine(&received.sender_identity) => {
-            EventBody::GroupMessage {
-                group_id: hex::encode(&received.group_id),
-                from: member_hex(&received.sender_identity)?,
-                message_id: received.message_id,
-                text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
-                reply_to: Some(received.reply_to_message_id).filter(|id| !id.is_empty()),
-                link_preview: received.link_preview.map(LinkPreview::from_wire),
-                attachments: attachments(&received.attachments),
-            }
-        }
-        Body::GroupReactionReceived(reaction) if !mine(&reaction.sender_identity) => {
-            EventBody::GroupReaction {
-                group_id: hex::encode(&reaction.group_id),
-                from: member_hex(&reaction.sender_identity)?,
-                message_id: reaction.target_message_id,
-                reaction: shown_reaction(&reaction.reaction),
-            }
-        }
+        Body::GroupMessageReceived(received) => EventBody::GroupMessage {
+            group_id: hex::encode(&received.group_id),
+            from: members.other(&received.sender_identity, &received.sender_person_id)?,
+            message_id: received.message_id,
+            text: card::sanitize_message(&String::from_utf8_lossy(&received.body)),
+            reply_to: Some(received.reply_to_message_id).filter(|id| !id.is_empty()),
+            link_preview: received.link_preview.map(LinkPreview::from_wire),
+            attachments: attachments(&received.attachments),
+        },
+        Body::GroupReactionReceived(reaction) => EventBody::GroupReaction {
+            group_id: hex::encode(&reaction.group_id),
+            from: members.other(&reaction.sender_identity, &reaction.sender_person_id)?,
+            message_id: reaction.target_message_id,
+            reaction: shown_reaction(&reaction.reaction),
+        },
         Body::GroupDeliveryChanged(delivery) if delivery.delivered_count > 0 => {
             EventBody::GroupDelivered {
                 group_id: hex::encode(&delivery.group_id),
@@ -355,6 +361,7 @@ pub(super) fn group_event(
         Body::GroupPolicyChanged(changed) => EventBody::GroupChanged {
             group_id: hex::encode(&changed.group_id),
             by: member_hex(&changed.actor_identity)?,
+            person_id: shown_person(&changed.person_id),
             change: change(&changed)?,
         },
         Body::GroupInviteeNotAdded(dropped) => EventBody::GroupInviteeNotAdded {
@@ -367,9 +374,7 @@ pub(super) fn group_event(
             code: warning.code,
             evidence: hex::encode(&warning.evidence_id),
         },
-        Body::GroupMessageReceived(_)
-        | Body::GroupReactionReceived(_)
-        | Body::GroupDeliveryChanged(_)
+        Body::GroupDeliveryChanged(_)
         | Body::GroupMessageEdited(_)
         | Body::GroupMessageDeleted(_)
         | Body::GroupMessagesRead(_)

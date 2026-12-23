@@ -15,6 +15,7 @@ fn message(id: &str, text: &str) -> HistoryFact {
     HistoryFact::Message(MessageFact {
         reference: MessageRef::direct(member(ALICE), id),
         mine: false,
+        group_person: None,
         conversation: chat_with(ALICE),
         recorded_at_ms: START,
         sent_at_ms: 0,

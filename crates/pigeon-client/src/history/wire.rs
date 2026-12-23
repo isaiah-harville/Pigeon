@@ -76,6 +76,8 @@ struct WireMessage {
     sent_at_ms: i64,
     #[prost(bool, tag = "4")]
     mine: bool,
+    #[prost(bytes, tag = "5")]
+    group_person: Vec<u8>,
     #[prost(oneof = "WireContent", tags = "10, 11, 12")]
     content: Option<WireContent>,
 }
@@ -231,6 +233,11 @@ impl HistoryFact {
                 }),
                 sent_at_ms: message.sent_at_ms,
                 mine: message.mine,
+                group_person: message
+                    .group_person
+                    .as_ref()
+                    .map(person_bytes)
+                    .unwrap_or_default(),
                 content: Some(content_to_wire(&message.content)),
             }),
             Self::Edit(edit) => Body::Edit(Change {
@@ -320,6 +327,7 @@ impl HistoryFact {
                     recorded_at_ms: place.at_ms,
                     sent_at_ms: message.sent_at_ms,
                     mine: message.mine,
+                    group_person: person_from(&message.group_person),
                     content: content_from_wire(message.content?)?,
                 })
             }

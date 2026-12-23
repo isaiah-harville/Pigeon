@@ -91,6 +91,8 @@ if [[ "$sdk" == python ]]; then
   echo "==> Python SDK suite passed in $(($(date +%s) - started)) s"
   exit 0
 fi
+echo "==> cargo build --locked, the released client"
+cargo build --locked --manifest-path crates/pigeon-e2e/released/Cargo.toml --target-dir target/released-peer
 echo "==> cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1"
 cargo test --locked -p pigeon-e2e -- --ignored --test-threads 1 --nocapture
 echo "==> end-to-end suite passed in $(($(date +%s) - started)) s"

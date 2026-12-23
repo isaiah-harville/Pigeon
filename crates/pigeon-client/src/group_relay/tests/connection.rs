@@ -448,3 +448,23 @@ fn a_replaced_capability_reads_only_the_coordinator_log_and_holds_queued_effects
         "the current capability's session sends what the catch-up held"
     );
 }
+
+#[test]
+fn a_held_group_reads_its_order_again_before_anything_else_and_sends_nothing() {
+    let mut connection = connection();
+    let mut held = connection.target.clone();
+    held.is_held = true;
+    connection.sync(Some(held.clone()), vec![append("a")]);
+    connection.connected(Access::Full);
+    let from = held.coordinator_sequence;
+    assert_eq!(connection.next(), Some(Operation::FetchCoordinator(from)));
+    connection.on_frame(candidates(&[from + 1])).unwrap();
+    connection.candidates_applied(Some(from + 1));
+    connection.next();
+    connection.on_frame(candidates(&[])).unwrap();
+    assert_eq!(connection.next(), None, "no message fetch and no append");
+
+    held.is_held = false;
+    connection.sync(Some(held), Vec::new());
+    assert_eq!(connection.next(), Some(Operation::FetchMessages));
+}

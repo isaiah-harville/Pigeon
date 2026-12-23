@@ -184,7 +184,7 @@ impl Client {
     /// What history keeps of a core event. Nothing when it is off.
     pub(super) fn observe(&self, event: &proto::AppEvent) -> Vec<Observed> {
         match (&self.history, &event.body) {
-            (Some(_), Some(body)) => observed(body, &self.member_id()).into_iter().collect(),
+            (Some(_), Some(body)) => observed(body, &self.members()).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -315,6 +315,7 @@ impl Client {
             }
             Body::SendToPerson(send) => recipient(send)?.and_then(|to| sent(to, &send.application)),
             Body::SendGroupEdit(edit) => group(&edit.group_id).map(|conversation| {
+                let me = self.me_in(&conversation);
                 let edit_id = self.group_change_id(command_id);
                 Observed::Edit {
                     conversation,
@@ -327,7 +328,7 @@ impl Client {
             Body::SendGroupDeletion(deletion) => {
                 group(&deletion.group_id).map(|conversation| Observed::Deletion {
                     conversation,
-                    by: me,
+                    by: self.me_in(&conversation),
                     message_id: deletion.target_message_id.clone(),
                 })
             }
@@ -382,7 +383,7 @@ impl Client {
         let Some(history) = self.history() else {
             return Ok(());
         };
-        let me = self.me();
+        let me = self.me_in(conversation);
         match history.check_change(conversation, message_id, &me, change, now_ms())? {
             None | Some(Ok(())) => Ok(()),
             Some(Err(refusal)) => Err(ClientError::NotAllowed(match refusal {
@@ -427,6 +428,19 @@ impl Client {
         Author {
             device: self.member_id(),
             is_me: true,
+            group_person: None,
+        }
+    }
+
+    /// This user in `conversation`. A group of persons knows them as one.
+    fn me_in(&self, conversation: &Conversation) -> Author {
+        let person = match conversation {
+            Conversation::Group(group) => self.own_group_person(group),
+            Conversation::Direct(_) => None,
+        };
+        Author {
+            group_person: person,
+            ..self.me()
         }
     }
 

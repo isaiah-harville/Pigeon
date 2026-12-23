@@ -36,6 +36,23 @@ pub(super) fn pin(client: &mut Client) {
     client.pin_directory(PinnedDirectory::new(DIRECTORY, vec![key]).unwrap());
 }
 
+/// The key the directory goes over to, which `pin` leaves out.
+pub(super) fn next_key() -> SigningKeypair {
+    SigningKeypair::from_seed(&[201; 32])
+}
+
+pub(super) fn pin_both(client: &mut Client) {
+    let keys = vec![directory_key().public_key(), next_key().public_key()];
+    client.pin_directory(PinnedDirectory::new(DIRECTORY, keys).unwrap());
+}
+
+/// The same list, signed by the directory's next key.
+pub(super) fn resigned(list: &[u8]) -> Vec<u8> {
+    let pinned = PinnedDirectory::new(DIRECTORY, vec![directory_key().public_key()]).unwrap();
+    let list = pinned.verify(list).unwrap().list().clone();
+    list.sign(&next_key()).encode()
+}
+
 pub(super) fn hex_id(client: &Client) -> String {
     hex::encode(client.member_id().as_bytes())
 }

@@ -79,20 +79,20 @@ nonisolated extension SessionManager.GroupHistoryEvent {
         group,
         .message(
           IncomingGroupMessage(
-            id: id, sender: member(from), text: text, replyToMessageID: reply,
+            id: id, sender: member(from.memberId), text: text, replyToMessageID: reply,
             linkPreview: preview.map(MessageLinkPreview.init),
             attachments: files.map(MessageAttachment.init(received:))))
       )
     case .groupReaction(let group, let from, let id, let emoji):
-      return (group, .reaction(messageID: id, emoji: emoji, by: member(from)))
+      return (group, .reaction(messageID: id, emoji: emoji, by: member(from.memberId)))
     case .groupMessageEdited(let group, let from, _, let id, let text):
-      return (group, .edited(messageID: id, text: text, by: member(from)))
+      return (group, .edited(messageID: id, text: text, by: member(from.memberId)))
     case .groupMessageDeleted(let group, let from, _, let id):
-      return (group, .deleted(messageID: id, by: member(from)))
+      return (group, .deleted(messageID: id, by: member(from.memberId)))
     case .groupRead(let group, let reader, let ids):
-      return (group, .read(messageIDs: ids, by: member(reader)))
+      return (group, .read(messageIDs: ids, by: member(reader.memberId)))
     case .groupTyping(let group, let from, let typing):
-      return (group, .typing(typing, by: member(from)))
+      return (group, .typing(typing, by: member(from.memberId)))
     default: return nil
     }
   }
@@ -109,7 +109,7 @@ nonisolated extension SessionManager.GroupHistoryEvent {
             state: delivered < intended ? .deliveredTo : .delivered, deliveredCount: delivered,
             intendedCount: intended))
       )
-    case .groupChanged(let group, let actor, let change):
+    case .groupChanged(let group, let actor, _, let change):
       return (group, .changed(GroupStatusEvent(change, by: member(actor))))
     case .groupInviteeNotAdded(let group, let invitee, let reason):
       return (group, .changed(.inviteeNotAdded(subject: member(invitee), reason: reason)))

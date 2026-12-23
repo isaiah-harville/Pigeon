@@ -23,6 +23,8 @@ use crate::change::{check, Original};
 pub(crate) struct Author {
     pub(crate) device: MemberId,
     pub(crate) is_me: bool,
+    /// Whose device it is, in a group of persons whose list this client holds.
+    pub(crate) group_person: Option<PersonId>,
 }
 
 /// Something the core sent or received.
@@ -155,8 +157,9 @@ fn verdict(
 }
 
 /// The message among `messages` that `by` may change. In a chat between two
-/// people with accounts that is one any device of theirs sent; elsewhere the
-/// other side cannot tell that two devices are one person's.
+/// people with accounts, and in a group of persons, that is one any device of
+/// theirs sent; elsewhere the others cannot tell that two devices are one
+/// person's.
 fn original<'a>(
     messages: &'a [MessageFact],
     conversation: &Conversation,
@@ -166,7 +169,8 @@ fn original<'a>(
     messages.iter().find(|message| {
         message.conversation == *conversation
             && (may_change(&by.device, &message.reference.sender)
-                || between_people && message.mine == by.is_me)
+                || between_people && message.mine == by.is_me
+                || by.group_person.is_some() && message.group_person == by.group_person)
     })
 }
 
@@ -192,6 +196,7 @@ fn resolve(
             Some(HistoryFact::Message(MessageFact {
                 reference: reference(&conversation, by.device, &id),
                 mine: by.is_me,
+                group_person: by.group_person,
                 conversation,
                 recorded_at_ms: now_ms,
                 sent_at_ms,

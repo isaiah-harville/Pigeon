@@ -10,6 +10,7 @@ use prost::Message;
 use serde_json::Value;
 
 use super::coordinator::{create_group, pending_item, trio};
+use super::group_world::member_ref;
 use super::*;
 use crate::event::{ContactRef, LinkPreview};
 
@@ -227,7 +228,7 @@ fn group_content_matches_the_app_in_both_directions() {
     }
     assert!(
         matches!(&drain(&mut bob)[..], [EventBody::GroupMessage { from: sender, text, reply_to, link_preview, .. }]
-            if *sender == from && text == TEXT && reply_to.as_deref() == Some(GROUP_TARGET)
+            if *sender == member_ref(from.clone()) && text == TEXT && reply_to.as_deref() == Some(GROUP_TARGET)
                 && *link_preview == Some(preview()))
     );
 
@@ -249,7 +250,7 @@ fn group_content_matches_the_app_in_both_directions() {
             drain(&mut bob),
             [EventBody::GroupReaction {
                 group_id: group_id.clone(),
-                from: from.clone(),
+                from: member_ref(from.clone()),
                 message_id: GROUP_TARGET.into(),
                 reaction: emoji.map(str::to_owned),
             }],

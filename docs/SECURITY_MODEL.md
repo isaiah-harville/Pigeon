@@ -61,9 +61,9 @@ runs them.
   timing.
 - Protection from a compromised or unlocked endpoint device.
 - One identity synced across several devices. An app that embeds
-  `pigeon-client` can send 1:1 messages to every device of a person (§4) and share
-  sealed history between them (§5.12). Each device keeps an identity of its own.
-  The core can hold a group of persons (§5.8); no released client drives one yet.
+  `pigeon-client` can send 1:1 messages to every device of a person (§4), keep all
+  of them in a group (§5.8), and share sealed history between them (§5.12). Each
+  device keeps an identity of its own.
 
 ---
 
@@ -655,6 +655,9 @@ they are, and so does every group of the Pigeon app, which has no directory.
   shows it. Refusing is for a key the app's directory never had: the group then goes on
   without the admin who used it. The members
   who applied the commit are not affected, and the removed device gets nothing.
+- Any device of a person can edit or delete what another of theirs sent. A member
+  takes such a change only while the list it holds names all of that person's devices
+  in the group. Otherwise only the device that sent a message can change it.
 - No device is a member the group can't remove. The relay's permanent controller is
   a public key computed from the group's coordination id, and nobody has its
   private key.

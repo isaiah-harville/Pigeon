@@ -57,6 +57,7 @@ fn a_million_messages_over_ten_years() {
                 let fact = HistoryFact::Message(MessageFact {
                     reference: MessageRef::direct(member(ALICE), &format!("{n:036}")),
                     mine: false,
+                    group_person: None,
                     conversation,
                     recorded_at_ms: START + span / TOTAL as i64 * n as i64,
                     sent_at_ms: 0,

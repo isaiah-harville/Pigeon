@@ -51,6 +51,48 @@ pub enum PersonEvent {
         conversation_id: String,
         action: OwnAction,
     },
+    /// A device of `person_id` came to a group or left it, and the person is
+    /// still a member. A host shows it in the group. The person can be this
+    /// user. `by` is the member whose device made the change, or the older
+    /// device that rejected this one.
+    GroupDeviceChanged {
+        group_id: String,
+        person_id: String,
+        device: String,
+        change: GroupDeviceChange,
+        by: String,
+    },
+    /// The group has a change that this device cannot check, because no pinned
+    /// key signed the device list of `account` that came with it. Nothing is read
+    /// or sent there until the host decides. It pins the key named by `signer`
+    /// when that is its directory's next one, and otherwise calls
+    /// [`Client::refuse_group_change`]. Raised once. [`Group::held`] says so
+    /// for as long as it lasts.
+    ///
+    /// [`Client::refuse_group_change`]: crate::client::Client::refuse_group_change
+    /// [`Group::held`]: crate::client::Group::held
+    GroupHeld {
+        group_id: String,
+        account: Account,
+        /// The [key id](pigeon_core::PinnedDirectory::key_id), in hex.
+        signer: String,
+    },
+    /// The group is full, so this device of the person's stays out. Their other
+    /// devices keep the group. Raised once for each device.
+    GroupDeviceNotAdded {
+        group_id: String,
+        person_id: String,
+        device: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupDeviceChange {
+    Joined,
+    /// The person's list names it no more.
+    Removed,
+    /// An older device of the person called it not theirs.
+    Rejected,
 }
 
 /// Member ids, in hex.

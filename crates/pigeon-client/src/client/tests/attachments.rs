@@ -8,6 +8,7 @@ use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
 use super::devices::Devices;
+use super::group_world::device;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
 use crate::client::group::group_event;
@@ -187,7 +188,7 @@ fn another_members_group_photo_reaches_the_host_with_its_pointer() {
         link_preview: None,
     });
     assert!(matches!(
-        group_event(received, &me),
+        group_event(received, &device(me)),
         Some(EventBody::GroupMessage { text, attachments, .. })
             if text.is_empty() && attachments == vec![photo]
     ));

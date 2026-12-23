@@ -1,0 +1,15 @@
+# A peer that runs the client of Pigeon 2.6.1, so the suite can test a group of
+# old and current clients. It is a workspace of its own: its lockfile holds the
+# old crates, and nothing that ships depends on them.
+[workspace]
+
+[package]
+name = "released-peer"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+pigeon-client = { git = "https://github.com/isaiah-harville/Pigeon", rev = "98992d2a208d63ef5baf73b7a53fac6b4c09cecb" }
+pigeon-e2e = { git = "https://github.com/isaiah-harville/Pigeon", rev = "98992d2a208d63ef5baf73b7a53fac6b4c09cecb" }

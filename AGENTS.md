@@ -207,7 +207,7 @@ that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
 directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, contact changes that survive a crash between core and directory in
-`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
+`contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, keeping people's devices in step with their lists and groups that wait at an unknown directory key in `group_devices.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
@@ -235,7 +235,7 @@ directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
 (groups through the client's groups API, and a large group's owner and
-members), `wake.rs` (a loopback stand-in for APNs, and a drain as the
+members), `person.rs` (people with several devices, and a host's directory), `released.rs` (a peer in `released/`, a workspace of its own that runs the client of Pigeon 2.6.1), `wake.rs` (a loopback stand-in for APNs, and a drain as the
 notification service extension runs it). Scenarios live in
 `crates/pigeon-e2e/tests/`.
 
@@ -403,11 +403,11 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a suspended peer woken by a push whose mailbox drains into a spool and
+order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a group that holds every device of two people and a file they all fetch, a group whose devices are added, removed, and rejected, an admin who loses one phone and acts from the other, a group held at a change by an unknown directory key that goes on once the key is pinned, a group with a peer on the client of Pigeon 2.6.1 and a group of persons that refuses it, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 Its relays ask for little admission work before they register a group, except
 in `tests/admission.rs`, which runs one at the relay's default.
-It needs cargo and uv, not Xcode, and takes seconds once built.
+It needs cargo and uv, not Xcode. Most scenarios take seconds once built. The ones with several devices of a person take minutes, because their copies are delayed.
 `scripts/e2e.sh --swift` (macOS) instead runs the `PigeonClientSDK` Swift
 tests against the same relay and proxy, served by `pigeon-e2e`'s `world`
 example: three SDK clients chat 1:1, form a group, and one joins it by link,

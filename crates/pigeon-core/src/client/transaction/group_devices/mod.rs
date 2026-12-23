@@ -25,8 +25,8 @@ use crate::wire::{IDENTITY_KEY_BYTES, MAX_MLS_OBJECT_BYTES, MEMBER_ID_BYTES, pro
 /// How a person's leaves differ from the devices this client knows them by.
 #[derive(Default)]
 pub(super) struct DeviceWork {
-    /// The list names a leaf no more.
-    removes: bool,
+    /// Leaves that the list names no more.
+    dropped: Vec<MemberId>,
     /// Devices of theirs with no leaf, oldest first.
     missing: Vec<MemberId>,
     /// Leaves of this user's own person that this device says are not theirs.
@@ -35,7 +35,11 @@ pub(super) struct DeviceWork {
 
 impl DeviceWork {
     fn is_done(&self) -> bool {
-        !self.removes && self.missing.is_empty() && self.rejected.is_empty()
+        self.dropped.is_empty() && self.missing.is_empty() && self.rejected.is_empty()
+    }
+
+    fn removes(&self) -> bool {
+        !self.dropped.is_empty()
     }
 }
 
@@ -72,7 +76,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let effective = known.effective_devices();
         let local = self.member_id()?;
         let is_own = person.devices().contains(&local);
-        work.removes = person.devices().iter().any(|device| !held.lists(device));
+        work.dropped = person
+            .devices()
+            .iter()
+            .filter(|device| !held.lists(device))
+            .copied()
+            .collect();
         work.missing = effective
             .iter()
             .filter(|device| !person.devices().contains(device) && !person.has_rejected(device))
@@ -176,6 +185,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .map(|(id, person)| {
                 let work = self.device_work(&self.state, policy, id)?;
+                let ids = |devices: &[MemberId]| {
+                    let ids = devices.iter().map(|device| device.as_bytes().to_vec());
+                    ids.collect::<Vec<_>>()
+                };
                 Ok(proto::GroupPersonState {
                     person_id: id.to_bytes(),
                     account: person.account().map(|account| account.to_proto()),
@@ -188,11 +201,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     is_owner: persons.owner() == *id,
                     is_admin: persons.is_admin(id),
                     is_confirmed: self.is_confirmed(&self.state, policy, id)?,
-                    missing_member_ids: work
-                        .missing
-                        .iter()
-                        .map(|device| device.as_bytes().to_vec())
-                        .collect(),
+                    missing_member_ids: ids(&work.missing),
+                    leaving_member_ids: [ids(&work.dropped), ids(&work.rejected)].concat(),
                     needs_sync: can_act && self.has_step(&self.state, policy, id, &work, local),
                 })
             })

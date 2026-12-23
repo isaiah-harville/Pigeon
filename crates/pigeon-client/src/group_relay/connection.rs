@@ -170,6 +170,9 @@ impl Connection {
     /// ones join its end.
     pub fn sync(&mut self, target: Option<Target>, pending: Vec<Effect>) -> Resync {
         if let Some(target) = target {
+            if self.target.is_held && !target.is_held {
+                self.fetched_after_connect = false;
+            }
             self.target = target;
             self.authorization.required = true;
         }
@@ -234,7 +237,7 @@ impl Connection {
     }
 
     /// The session authenticated; the first request is a message fetch, or
-    /// a coordinator fetch when catching up.
+    /// a coordinator fetch when catching up or held.
     pub fn connected(&mut self, access: Access) {
         self.ready = true;
         self.access = access;
@@ -267,11 +270,12 @@ impl Connection {
         if !self.ready || self.awaiting.is_some() {
             return None;
         }
-        if !self.quiet_and_live || self.catching_up() {
+        let is_order_only = self.catching_up() || self.target.is_held;
+        if !self.quiet_and_live || is_order_only {
             self.retire_live();
         }
-        if self.catching_up() {
-            return self.next_catch_up();
+        if is_order_only {
+            return self.next_in_order();
         }
         if self.queue.is_empty() {
             let after_connect = !self.fetched_after_connect;
@@ -295,9 +299,10 @@ impl Connection {
         Some(operation)
     }
 
-    /// The next coordinator fetch of a catch-up session. Queued effects wait
-    /// for a session with the current capability.
-    fn next_catch_up(&mut self) -> Option<Operation> {
+    /// The next coordinator fetch of a session that only catches up, or whose
+    /// group is held. Queued effects wait for the group's current capability, or
+    /// for the end of the hold.
+    fn next_in_order(&mut self) -> Option<Operation> {
         let operation = if std::mem::replace(&mut self.fetched_after_connect, true) {
             let index = self
                 .queue

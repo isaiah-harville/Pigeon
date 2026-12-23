@@ -3,15 +3,15 @@
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D3: 1:1 messages reach
-every device. So is D4: sealed history entries. So is D5: the Swift package keeps
+every device. So is D4: sealed history entries. So are D6 and D7: groups of persons. So is D5: the Swift package keeps
 them in the user's iCloud, which has not run on real devices yet. The rest is not
 built. The design is for any app that embeds the SDK.
 
 **What works today.** A Rust host gives the client its directory's signed lists. A
 1:1 message then goes to every device of the person and to the user's own other
-devices. So do edits, deletes, reactions, and read receipts. The core can keep every device
-of a person in a group (D6), but no client drives that yet (D7). The Swift and Python
-packages cannot pin a directory yet (D8). A contact with no directory, such as one in the Pigeon app, works as before.
+devices. So do edits, deletes, reactions, and read receipts. A group made while everyone's
+app uses one directory holds every device of each person (D6, D7). The Swift and Python
+packages cannot pin a directory yet (D8), so their groups hold devices. A contact with no directory, such as one in the Pigeon app, works as before.
 
 ## Words
 
@@ -438,6 +438,24 @@ named. Otherwise it is version 4, as before.
 - A version 5 group cannot take someone whose app reads only version 4. The admin
   gets `GroupInviteeNotAdded` with the reason.
 
+**What the client does (D7).**
+
+- It looks at each person whose leaves differ from their list. The person's own
+  devices act at once, because the new device always has a chat with them. Admins'
+  devices follow 10 seconds apart, and other members' a minute apart, at most ten
+  minutes. A step that waits for an answer is tried again after 5 seconds, and
+  then at twice the last wait, up to ten minutes. Anything that arrives brings it
+  forward. On a test relay a new device was in the group after 50 to 115 seconds. Most of
+  that is the delay on messages between a person's own devices.
+- An event names the member's device, their person if the held list confirms it, and
+  whether it was this user (`MemberRef`). Group receipts count a person once.
+- A held group's connection stays closed (`GroupHeld`, `Group::held`). The client
+  reads the entry again after `pin_directory`. `refuse_group_change` drops it.
+- A file sent to a group may be fetched by each device there and by each listed
+  device that is still missing. The client sends that count, and the relay takes up to 128.
+- The client's history lets any device of a person change what another of theirs
+  sent, as in 1:1 chats. It compares the persons at the time each message was recorded.
+
 **Limits.** 127 leaves, counting devices, because the relay takes 128 capabilities
 and one belongs to the permanent controller. That is 127 people with one device, 63
 with two, or 42 with three. If a full group cannot take a new device, the client
@@ -583,9 +601,10 @@ takes a store. The default keeps nothing, so no host syncs by accident.
 
 New events come as one, `EventBody::Person`, with a `PersonEvent` inside:
 `ConversationRenamed`, `DevicesChanged`, `DirectoryConflict`, `DeviceListWanted`,
-`DeviceMissedMessages`, `MessagesMissed`, and `OwnDevice`. `DevicesChanged` lists
+`DeviceMissedMessages`, `MessagesMissed`, `OwnDevice`, `GroupDeviceChanged`,
+`GroupHeld`, and `GroupDeviceNotAdded`. `DevicesChanged` lists
 the devices added, removed, and rejected, and says when all were replaced or this
-device was removed. Later units add `DeviceNotAdded` and `HistoryApprovalWanted`.
+device was removed. A later unit adds `HistoryApprovalWanted`.
 What a sync imported, and that the store is full, are in the result of
 `sync_history` instead of an event. With SDK history on, the client records each message before it hands the event over, so a host stores no
 messages. Delivery and read marks still reach it only as events.
@@ -696,7 +715,7 @@ what such a contact sends until the user adds them.
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
-| `message_changes.pv` (D3, done) | An edit or delete needs a device of the same person |
+| `message_changes.pv` (D3 and D7, done) | An edit or delete needs a device of the same person, in 1:1 chats and in groups |
 | `group_devices.pv` (D6, done) | A device enters a group only as a person whose list names it, and only if it agreed to. It leaves only by a list that drops it, or on the signed word of an older device. |
 | `group_coordination.pv` (D6, done) | Recovery counts persons. Nobody acts as the permanent controller of a version 5 group. |
 | `welcome_drop.pv` (D6, done) | A member may pass on a Welcome's notice. |
@@ -739,8 +758,8 @@ repository.
 | D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. Done. | D2 |
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test. Done, apart from a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. Done. | D2 |
-| D7 | `feat(client): keep group devices in step` | D3, D6 |
-| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples | D3, D7 |
+| D7 | `feat(client): keep group devices in step`. Sync, notices, held groups, `MemberRef` in group events, group history by person. Done. | D3, D6 |
+| D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. | D3, D7 |
 | D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup` | D4 |
 | D11 | `feat(sdk): link devices without a directory` | D8, D9 |

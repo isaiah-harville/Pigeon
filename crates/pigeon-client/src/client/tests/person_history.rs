@@ -4,6 +4,7 @@
 //! One history for a person, whichever device wrote.
 
 use super::devices::*;
+use super::group_world::GroupWorld;
 use super::history::with_history;
 use super::*;
 use crate::history::{Conversation, HistoryBody, HistoryMessage};
@@ -100,4 +101,36 @@ fn a_message_sent_on_one_device_is_edited_and_deleted_on_another() {
         .at(BOB)
         .edit_text(&person("alice"), &first, "forged", None);
     assert!(refused.is_err());
+}
+
+#[test]
+fn a_group_message_is_changed_from_another_device_in_everyones_history() {
+    let mut world = GroupWorld::of(&["alice", "alice", "bob"]);
+    for device in 0..3 {
+        with_history(world.devices.at(device));
+    }
+    let group = world.found(PHONE, &[2]);
+    let id = Conversation::Group(hex::decode(&group).unwrap().try_into().unwrap());
+    let phone = world.devices.at(PHONE);
+    let first = phone.send_group_text(&group, "first").unwrap();
+    let second = phone.send_group_text(&group, "second").unwrap();
+    world.settle();
+    let laptop = world.devices.at(LAPTOP);
+    laptop
+        .edit_group_text(&group, &first, "edited", None)
+        .unwrap();
+    laptop
+        .delete_group_message_for_everyone(&group, &second)
+        .unwrap();
+    let bob = world.devices.at(2);
+    assert!(matches!(
+        bob.edit_group_text(&group, &first, "not mine", None),
+        Err(ClientError::NotAllowed(_))
+    ));
+    world.settle();
+    for (device, mine) in [(PHONE, true), (LAPTOP, true), (2, false)] {
+        let history = world.devices.at(device).history().unwrap();
+        let messages = history.messages(&id, None, 10).unwrap();
+        assert_eq!(texts(&messages), [(mine, "edited"), (mine, "deleted")]);
+    }
 }

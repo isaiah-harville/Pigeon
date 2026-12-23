@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::net::TcpListener;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -22,8 +22,19 @@ pub struct Process {
 
 impl Process {
     pub fn spawn(name: &'static str, mut command: Command) -> Self {
+        command.stdin(Stdio::null());
+        Self::start(name, command)
+    }
+
+    pub fn spawn_with_input(name: &'static str, mut command: Command) -> (Self, ChildStdin) {
+        command.stdin(Stdio::piped());
+        let mut process = Self::start(name, command);
+        let input = process.child.stdin.take().expect("a piped input");
+        (process, input)
+    }
+
+    fn start(name: &'static str, mut command: Command) -> Self {
         let mut child = command
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

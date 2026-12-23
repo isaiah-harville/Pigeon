@@ -64,14 +64,14 @@ string. Use it only for deduplication and `ack`.
 | `Read { by, receipt_id, message_ids }` | `.read` | A contact displayed these messages you sent them. |
 | `Typing { from, typing }` | `.typing` | A contact started or stopped typing. Show it for at most 15 seconds after the last one. Acknowledge it like any event, but never record it as history. |
 | `GroupCreated { group_id, name, owner }` | `.groupCreated` | This device is in a new group, because it created the group or another member added it. |
-| `GroupMessage { group_id, from, message_id, text, reply_to, attachments, link_preview }` | `.groupMessage` | Another member's text in a group, with the id of the message it answers, its attachments, and the sender's link preview, if any. Your own group texts are not reported back. |
-| `GroupDelivered { group_id, message_id, delivered, intended }` | `.groupDelivered` | `delivered` of the `intended` other members have your group text `message_id`. Each event counts everyone so far, so keep the newest. Members send these receipts in batches, at least 2 seconds after they record a message and later in a large group. |
+| `GroupMessage { group_id, from, message_id, text, reply_to, attachments, link_preview }` | `.groupMessage` | A text in a group from another member, or from the user on another device, with the id of the message it answers, its attachments, and the sender's link preview, if any. Texts this device sent are not reported back. |
+| `GroupDelivered { group_id, message_id, delivered, intended }` | `.groupDelivered` | `delivered` of the `intended` other members have your group text `message_id`. Each event counts everyone so far, so keep the newest. A person with several devices counts once. Members send these receipts in batches, at least 2 seconds after they record a message and later in a large group. |
 | `GroupMessageEdited { group_id, from, edit_id, message_id, text }` | `.groupMessageEdited` | Another member replaced the text of their group message. Apply it only after the check. |
 | `GroupMessageDeleted { group_id, from, deletion_id, message_id }` | `.groupMessageDeleted` | Another member deleted their group message for everyone. Apply it only after the check. |
-| `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct readers to show "Read by N". |
+| `GroupRead { group_id, by, message_ids }` | `.groupRead` | Member `by` displayed these group messages, all of them yours. Count distinct [authors](#who-did-something-in-a-group) to show "Read by N". When `by.is_me`, the user read them on another device, so clear their unread marks and count nobody. |
 | `GroupTyping { group_id, from, typing }` | `.groupTyping` | Another member started or stopped typing in the group. Acknowledge it without recording it. |
 | `GroupReaction { group_id, from, message_id, reaction }` | `.groupReaction` | Another member's reaction to the group message `message_id` is now `reaction`, or gone when that is empty. |
-| `GroupChanged { group_id, by, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, or the group dissolved. |
+| `GroupChanged { group_id, by, person_id, change }` | `.groupChanged` | The group's coordinator ordered a change made by member `by`. Your own changes arrive here too, once they land. `change` is a member added, removed, or left, an admin promoted or demoted, a rename, a new group relay, or the group dissolved. `person_id` names the person whose membership or role changed, if the group's members are persons. |
 | `GroupInviteeNotAdded { group_id, member, reason }` | `.groupInviteeNotAdded` | The core could not add an invitee left over from creating a large group. `reason` is for the creator to read. |
 | `GroupSecurityWarning { group_id, code, evidence }` | `.groupSecurityWarning` | The group's order of changes has a problem. Code 1 is a coordinator fork, and code 2 is a rejected coordinator entry. Code 3 means that this device can't follow the group, because the relay no longer has the change that comes next after it joined. Name the group, and tell the user to ask its owner to update, then remove them and add them again. Show it prominently. |
 | `Reaction { from, message_id, reaction }` | `.reaction` | The contact's reaction to `message_id` is now `reaction`, or gone when that is empty. Either of you may have sent that message. |
@@ -86,20 +86,37 @@ string. Use it only for deduplication and `ack`.
 `ContactRef`. A `ContactRef` holds the contact's member id, the name that
 the client knew when it read the event, and a `conversation_id`. File the chat
 under the `conversation_id`. It is the member id, or the person's id once the
-contact has proved their account. In group events, `from` and `by` are member ids. Show a contact's
-name where your app has one.
+contact has proved their account. Show a contact's name where your app has one.
 
 Text, quotes, and reactions come from another
 user. So do an attachment's file name, type, dimensions, and thumbnail. Treat it as untrusted input in your interface.
 
 A blocked member's `GroupMessage` and `GroupReaction` events still arrive,
 because every member must process a group's messages to stay in it. Check
-`Client::is_blocked(from)` when you
+`Client::is_blocked(from.member_id)` when you
 show one, and collapse it behind "Message
 from a blocked person" with a way to reveal it. Check again each time you show
 it, so unblocking reveals it
 ([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
 Welcome from a blocked admin, so a blocked person cannot add you to a group.
+
+## Who did something in a group
+
+`from` in the group events, and `by` in `GroupRead`, are each a `MemberRef`:
+
+- `member_id` is the device that did it.
+- `person_id` is the person the device belongs to. It is empty in a group whose
+  members are devices, such as any group with a user of the Pigeon app. It is also
+  empty until the client holds a device list that names all of the person's devices
+  in the group.
+- `is_me` says that the user did it, on another of their devices. Record it as
+  the user's own.
+
+Show and count people by `person_id`, or by `member_id` when there is none. In Rust,
+`author()` returns that. Keep it with each message as its sender, because the
+[check](#edits-and-deletes) for an edit compares it: any device of a person can
+change what another of theirs sent. In `GroupCreated` and `GroupChanged`, `owner` and
+`by` are plain member ids.
 
 ## People with several devices
 
@@ -114,6 +131,9 @@ Each is a `PersonEvent` inside `EventBody::Person`.
 | `DeviceListWanted { account }` | Fetch the account's list and apply it. Messages go to the devices already known meanwhile. |
 | `DeviceMissedMessages { to }` | Too much waited for the device `to`, so its oldest messages were dropped. The person's other devices have queues of their own. You get this once until the device has been told. |
 | `MessagesMissed { from, count }` | This device will never get `count` messages from the device `from`. Show the gap in the chat. |
+| `GroupDeviceChanged { group_id, person_id, device, change, by }` | Show in the group that a device of this person joined, was removed, or was rejected. The person can be the user. |
+| `GroupHeld { group_id, account, signer }` | The group waits. See [a group that waits](trust.md#when-a-group-waits-at-a-directory-key). |
+| `GroupDeviceNotAdded { group_id, person_id, device }` | The group is full, so this device stays out of it. |
 | `OwnDevice { device, conversation_id, action }` | The user did this on another of their devices. Record it as their own. |
 
 `OwnAction` is a message, an edit, a delete, a reaction, a read mark, a notice, or a

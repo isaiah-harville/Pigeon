@@ -69,7 +69,7 @@ final class LiveRelayTests: XCTestCase {
     let welcome = try ada.client.sendGroupText(groupId: group, text: "welcome, Bob")
     try await bob.expect("Ada's group text") { body in
       guard case .groupMessage(let id, let from, _, let text, _, _, _) = body else { return false }
-      return id == group && from == adaId && text == "welcome, Bob"
+      return id == group && from.memberId == adaId && text == "welcome, Bob"
     }
     try await ada.expect("Bob's group receipt") { body in
       body == .groupDelivered(groupId: group, messageId: welcome, delivered: 1, intended: 1)
@@ -94,7 +94,7 @@ final class LiveRelayTests: XCTestCase {
         guard case .groupMessage(let id, let from, _, let text, _, _, _) = body else {
           return false
         }
-        return id == group && from == cyId && text == "thanks for the link"
+        return id == group && from.memberId == cyId && text == "thanks for the link"
       }
     }
     print("SDK join by link to joined \(linkJoin)")

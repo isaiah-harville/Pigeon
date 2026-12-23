@@ -47,6 +47,7 @@ impl Senders {
         let other = |device| Author {
             device,
             is_me: false,
+            group_person: None,
         };
         let by = other(if n.is_multiple_of(6) {
             member(BOB)

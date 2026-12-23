@@ -125,7 +125,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             })
         };
         let has_room = policy.members().len() < policy.max_leaves();
-        work.removes
+        work.removes()
             || !work.rejected.is_empty()
             || work.missing.iter().any(|device| {
                 if has_room {
@@ -151,7 +151,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) {
-        if step.work.removes || step.policy.members().len() < step.policy.max_leaves() {
+        if step.work.removes() || step.policy.members().len() < step.policy.max_leaves() {
             return;
         }
         let pending = entry(candidate, &step.stored.group_id, &step.person);
@@ -203,7 +203,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         } else {
             self.usable_materials(step, candidate)
         };
-        if materials.is_empty() && !step.work.removes {
+        if materials.is_empty() && !step.work.removes() {
             return Ok(());
         }
         let adds = !materials.is_empty();
@@ -212,7 +212,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 entry(candidate, &step.stored.group_id, &step.person)
                     .materials
                     .clear();
-                if !step.work.removes {
+                if !step.work.removes() {
                     return Ok(());
                 }
                 self.build_device_sync(step, &list, Vec::new(), candidate)?
