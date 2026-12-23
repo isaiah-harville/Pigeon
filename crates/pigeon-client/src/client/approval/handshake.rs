@@ -9,7 +9,7 @@ use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, Member
 use proto::history_note::Body as Note;
 
 use super::code::{commitment, Devices, Nonce};
-use super::state::{Answer, Label, Tally};
+use super::state::{Answer, Label, Tally, Tries};
 use super::{added_version, key, Asked, Request};
 use crate::client::contact_steps::stopped_here;
 use crate::client::events::Reading;
@@ -18,7 +18,11 @@ use crate::history::HistoryError;
 
 /// How long a device waits for an answer before it says something again. What it
 /// said may have been dropped from a full queue, or expired on a relay.
-pub(super) const REPEAT_AFTER_MS: i64 = 24 * 3600 * 1000;
+pub(super) const REPEAT_AFTER_MS: i64 = DAY_MS;
+const DAY_MS: i64 = 24 * 3600 * 1000;
+/// Commitments an older device answers from one new device in a day. A real one
+/// needs another only after one of the two forgot the first.
+const MAX_TRIES_PER_DAY: u32 = 5;
 
 impl Client {
     /// Says hello to each older device that has not heard from this one, or
@@ -65,6 +69,7 @@ impl Client {
             challenge: None,
             asked_at_ms: now_ms(),
             is_code_reported: false,
+            transfer: Default::default(),
             waiting: Default::default(),
             taken: 0,
             told_taken: 0,
@@ -104,7 +109,7 @@ impl Client {
         id: &str,
         note: Note,
     ) -> Result<(), ClientError> {
-        let id = derived_uuid(format!("history-note:{id}").as_bytes());
+        let id = note_id(id);
         let told = self.execute(ClientCommand::tell_device_of_history(
             format!("history-note:{id}"),
             id,
@@ -138,8 +143,8 @@ impl Client {
             Note::Reveal(nonce) => self.hear_reveal(&from, nonce),
             Note::AnsweredMemberId(device) => self.hear_answer(&person, &from, device),
             Note::Bundle(bundle) => self.hear_bundle(&person, &from, bundle),
-            Note::Taken(sequence) => self.hear_taken(&from, *sequence),
-            Note::Missing(sequence) => self.hear_missing(&from, *sequence),
+            Note::Taken(progress) => self.hear_taken(&from, progress),
+            Note::Missing(progress) => self.hear_missing(&from, progress),
         };
         match heard {
             Err(error) if stopped_here(&error) => Err(error),
@@ -175,8 +180,13 @@ impl Client {
                     Some(Answer::NotNow) => Answer::NotNow,
                     _ => Answer::Waiting,
                 };
+                let Some(tries) = one_more(held.map(|held| &held.tries)) else {
+                    return Ok(());
+                };
+                let notes = held.map(Request::bundle_notes).unwrap_or_default();
                 let challenge = nonce()?;
                 let request = Request {
+                    tries,
                     label: Label {
                         name: card::sanitize_name(&hello.name),
                         model: card::sanitize_name(&hello.model),
@@ -193,6 +203,7 @@ impl Client {
                     self.close_prompt(&key(from), &held);
                 }
                 self.save()?;
+                self.withdraw_notes(from, notes)?;
                 challenge
             }
         };
@@ -288,6 +299,26 @@ impl Client {
         }
         self.close_prompt(&id, &request);
         self.answer(&id, Answer::Elsewhere)
+    }
+}
+
+pub(super) fn note_id(id: &str) -> String {
+    derived_uuid(format!("history-note:{id}").as_bytes())
+}
+
+/// Counts another commitment, or refuses it when the day had enough.
+fn one_more(tries: Option<&Tries>) -> Option<Tries> {
+    let now = now_ms();
+    match tries {
+        Some(tries) if now < tries.since_ms + DAY_MS => (tries.count < MAX_TRIES_PER_DAY)
+            .then_some(Tries {
+                count: tries.count + 1,
+                ..*tries
+            }),
+        _ => Some(Tries {
+            since_ms: now,
+            count: 1,
+        }),
     }
 }
 

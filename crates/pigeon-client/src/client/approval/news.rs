@@ -4,7 +4,7 @@
 //! Events about approvals. Each is worked out from what this device remembers
 //! and stays until the host acknowledges it, also after a restart.
 
-use super::state::{Answer, Tally};
+use super::state::{Answer, Tally, TransferId};
 use crate::client::{Client, ClientError};
 use crate::event::{Event, EventBody, HistoryDirection, PersonEvent};
 
@@ -27,19 +27,30 @@ fn code_id(device: &str, challenge: &[u8]) -> String {
     format!("history-code:{device}:{}", short(challenge))
 }
 
-fn transfer_id(device: &str, direction: HistoryDirection, tally: &Tally) -> String {
+fn progress_id(
+    device: &str,
+    direction: HistoryDirection,
+    transfer: &TransferId,
+    tally: &Tally,
+) -> String {
     let (messages, is_finished) = tally.current();
-    format!("history-sync:{device}:{direction:?}:{messages}:{is_finished}")
+    let transfer = short(transfer);
+    format!("history-sync:{device}:{direction:?}:{transfer}:{messages}:{is_finished}")
 }
 
 fn is_news(tally: &Tally) -> bool {
     tally.current() != tally.reported.unwrap_or_default()
 }
 
-fn progress(device: &str, direction: HistoryDirection, tally: &Tally) -> Option<Event> {
+fn progress(
+    device: &str,
+    direction: HistoryDirection,
+    transfer: &TransferId,
+    tally: &Tally,
+) -> Option<Event> {
     is_news(tally).then(|| {
         event(
-            transfer_id(device, direction, tally),
+            progress_id(device, direction, transfer, tally),
             PersonEvent::HistoryTransferred(tally.transfer(device.to_owned(), direction)),
         )
     })
@@ -77,7 +88,12 @@ impl Client {
                     },
                 )));
             }
-            if let Some(news) = progress(device, HistoryDirection::Receiving, &asked.tally) {
+            if let Some(news) = progress(
+                device,
+                HistoryDirection::Receiving,
+                &asked.transfer,
+                &asked.tally,
+            ) {
                 return Ok(Some(news));
             }
         }
@@ -85,7 +101,12 @@ impl Client {
             let Answer::Approved(sending) = &request.answer else {
                 return None;
             };
-            progress(device, HistoryDirection::Sending, &sending.tally)
+            progress(
+                device,
+                HistoryDirection::Sending,
+                &sending.id,
+                &sending.tally,
+            )
         }))
     }
 
@@ -103,7 +124,13 @@ impl Client {
                 found = true;
             }
             if let Answer::Approved(sending) = &mut request.answer {
-                found |= report(device, HistoryDirection::Sending, &mut sending.tally, id);
+                found |= report(
+                    device,
+                    HistoryDirection::Sending,
+                    &sending.id,
+                    &mut sending.tally,
+                    id,
+                );
             }
         }
         for (device, asked) in &mut approvals.asked {
@@ -114,7 +141,13 @@ impl Client {
                 asked.is_code_reported = true;
                 found = true;
             }
-            found |= report(device, HistoryDirection::Receiving, &mut asked.tally, id);
+            found |= report(
+                device,
+                HistoryDirection::Receiving,
+                &asked.transfer,
+                &mut asked.tally,
+                id,
+            );
         }
         if found {
             self.save()?;
@@ -123,8 +156,14 @@ impl Client {
     }
 }
 
-fn report(device: &str, direction: HistoryDirection, tally: &mut Tally, id: &str) -> bool {
-    let is_this = transfer_id(device, direction, tally) == id;
+fn report(
+    device: &str,
+    direction: HistoryDirection,
+    transfer: &TransferId,
+    tally: &mut Tally,
+    id: &str,
+) -> bool {
+    let is_this = progress_id(device, direction, transfer, tally) == id;
     if is_this {
         tally.reported = Some(tally.current());
     }

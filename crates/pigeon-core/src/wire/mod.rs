@@ -377,7 +377,8 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         | proto::client_command::Body::UnblockPerson(_)
         | proto::client_command::Body::RejectDevice(_)
         | proto::client_command::Body::TellOwnDevices(_)
-        | proto::client_command::Body::TellDeviceOfHistory(_)) => {
+        | proto::client_command::Body::TellDeviceOfHistory(_)
+        | proto::client_command::Body::WithdrawHistoryNotes(_)) => {
             person::validate_person_command(body)?
         }
         proto::client_command::Body::SendPairwiseControl(send) => {

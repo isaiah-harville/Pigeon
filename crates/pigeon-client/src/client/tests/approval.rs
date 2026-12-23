@@ -26,7 +26,7 @@ pub(super) struct Home {
     pub(super) devices: Devices,
     pub(super) relays: Relays,
     /// When each of Alice's devices was added, by index.
-    added: HashMap<usize, u64>,
+    pub(super) added: HashMap<usize, u64>,
     version: u64,
 }
 
@@ -300,58 +300,6 @@ pub(super) fn overhear(home: &mut Home, from: usize, to: usize) -> Vec<proto::hi
 }
 
 #[test]
-fn before_an_approval_the_older_device_sends_nothing_but_random_bytes() {
-    let mut home = Home::new();
-    home.open();
-    home.list(&[PHONE, TABLET]);
-    let tablet = home.devices.at(TABLET);
-    tablet.ask_for_old_messages("Tablet", "Tablet").unwrap();
-    let mut heard = Vec::new();
-    for _ in 0..6 {
-        overhear(&mut home, TABLET, PHONE);
-        heard.extend(overhear(&mut home, PHONE, TABLET));
-        home.carry(PHONE);
-    }
-    assert!(home.code_on(TABLET, PHONE).is_some());
-    let [proto::history_note::Body::Challenge(nonce)] = heard.as_slice() else {
-        panic!("only one challenge leaves before the approval, not {heard:?}");
-    };
-    assert_eq!(nonce.len(), 32);
-}
-
-#[test]
-fn an_approval_needs_the_code_that_the_user_saw() {
-    let mut home = asked();
-    let id = home.id(TABLET);
-    let refused = home
-        .devices
-        .at(PHONE)
-        .approve_history(&id, "1000 1000 1000");
-    assert!(matches!(refused, Err(ClientError::NotAllowed(_))));
-    let refused = home.devices.at(PHONE).approve_history(&id, "");
-    assert!(matches!(refused, Err(ClientError::NotAllowed(_))));
-    home.sync();
-    assert!(home.chat(TABLET).is_empty());
-}
-
-#[test]
-fn a_device_without_a_code_cannot_be_approved() {
-    let mut home = Home::new();
-    home.open();
-    home.list(&[PHONE, TABLET]);
-    home.say(PHONE, "the two devices have a chat");
-    let tablet = home.devices.at(TABLET);
-    tablet.ask_for_old_messages("Tablet", "Tablet").unwrap();
-    home.devices.unreachable.insert(TABLET);
-    home.devices.settle();
-    let prompt = home.prompts(PHONE).remove(0);
-    assert_eq!(prompt.code, None);
-    assert!(home.news(PHONE).is_empty(), "nothing to ask the user yet");
-    let refused = home.devices.at(PHONE).approve_history(&prompt.device, "");
-    assert!(matches!(refused, Err(ClientError::NotAllowed(_))));
-}
-
-#[test]
 fn a_ghost_beside_the_real_device_shows_another_code_and_gets_nothing() {
     let mut home = Home::new();
     let (tablet, ghost) = (home.open(), home.open());
@@ -506,23 +454,4 @@ fn an_answer_on_one_device_closes_the_prompt_on_the_others() {
     assert!(sending
         .iter()
         .all(|sync| sync.device != home.devices.id(laptop)));
-}
-
-#[test]
-fn an_approval_needs_a_fresh_list() {
-    let mut home = asked();
-    let id = home.id(TABLET);
-    let code = home.code_on(TABLET, PHONE).unwrap();
-    let list = home
-        .devices
-        .list_of("alice", 2, |device| home.added[&device], |_| true);
-    let phone = home.devices.at(PHONE);
-    let long_ago = now_ms() - 11 * 60 * 1000;
-    phone
-        .execute(ClientCommand::apply_device_list("old", list.clone(), None, long_ago).unwrap())
-        .unwrap();
-    let refused = phone.approve_history(&id, &code);
-    assert!(matches!(refused, Err(ClientError::DeviceListTooOld)));
-    phone.apply_device_list(&list).unwrap();
-    phone.approve_history(&id, &code).unwrap();
 }

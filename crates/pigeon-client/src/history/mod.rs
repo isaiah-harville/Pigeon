@@ -46,6 +46,8 @@ mod state;
 mod store;
 #[cfg(feature = "history")]
 mod sync;
+#[cfg(feature = "history")]
+pub(crate) mod takeover;
 #[cfg(all(test, feature = "history"))]
 pub(crate) mod tests;
 #[cfg(feature = "history")]

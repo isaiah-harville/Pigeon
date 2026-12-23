@@ -84,7 +84,7 @@ final class LiveApprovalTests: XCTestCase {
       try askForOldMessages(on: host.client)
     }
 
-    try await expectPrompts(3, on: phone)
+    try await expectPrompts(from: added, on: phone)
     for host in added {
       try await host.expect("a code", within: Self.ownDevices) { body in
         guard case .person(.historyCodeReady) = body else { return false }
@@ -142,8 +142,11 @@ final class LiveApprovalTests: XCTestCase {
     return reopened
   }
 
-  private func expectPrompts(_ count: Int, on phone: Host) async throws {
+  /// The new devices record their events meanwhile, as open apps do.
+  private func expectPrompts(from added: [Host], on phone: Host) async throws {
+    let count = added.count
     try await phone.waitUntil("\(count) prompts", within: Self.ownDevices) {
+      for host in added { _ = try host.recordedCount { _ in false } }
       let told = try phone.recordedCount { body in
         guard case .person(.historyApprovalWanted) = body else { return false }
         return true

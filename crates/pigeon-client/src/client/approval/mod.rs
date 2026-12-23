@@ -185,14 +185,15 @@ impl Client {
 
     /// "Not now", also for a device that was approved: sends it nothing, or
     /// nothing more. The device stays in [`Client::pending_approvals`]. For a
-    /// device that is not the user's, call [`Client::reject_device`].
+    /// device that is not the user's, call [`Client::reject_device`]. What a relay
+    /// already has for the device still reaches it.
     pub fn decline_history(&mut self, device: &MemberId) -> Result<(), ClientError> {
         self.drop_stale_approvals()?;
         let id = key(device);
-        if !self.directory.approvals.requests.contains_key(&id) {
-            return Err(NOT_ASKED);
-        }
-        self.answer(&id, Answer::NotNow)
+        let request = self.directory.approvals.requests.get(&id);
+        let notes = request.ok_or(NOT_ASKED)?.bundle_notes();
+        self.answer(&id, Answer::NotNow)?;
+        self.withdraw_notes(device, notes)
     }
 
     /// How far old messages have come, to and from each device.

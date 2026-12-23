@@ -318,7 +318,9 @@ the encryption all use the member id that MLS authenticated. A different key is 
 different device with its own prompt. The commitment stops an attacker from
 trying keys until the code matches. A six-digit code made from the key alone was
 matched in 187,511 tries, in under four minutes on one core. With the
-commitment, one try succeeds about once in 2^39.
+commitment, one try succeeds about once in 2^39. A ghost learns the code before it
+opens its commitment, so the user never sees its bad tries. E therefore answers at most
+five commitments a day from one device.
 
 **Each nonce is used once.** N opens its commitment for one challenge. When E sends
 another one, because it forgot the first, N starts over with a new nonce. When N
@@ -337,7 +339,7 @@ The name and model are what the new device claims. The screen says so.
 
 | Case | Result |
 | --- | --- |
-| Not now | Nothing is sent, and a transfer that runs stops. The device stays in `pending_approvals`, where the user can approve it later. |
+| Not now | Nothing is sent, and a transfer that runs stops. E takes back the notes that no relay has yet. At most four bundles that a relay has still arrive. The device stays in `pending_approvals`, where the user can approve it later. |
 | Not mine | [Rejects the device](multi-device.md#not-mine). Old messages are never offered to that key. |
 | Ignored | The prompt stays. It never turns into an approval. |
 | Every other device is offline | N has no code to show and says "Open the app on another device to get old messages". It asks again after a day. |
@@ -353,7 +355,7 @@ The name and model are what the new device claims. The screen says so.
 | --- | --- |
 | Messages, with their edits and reactions | Yes, newest first |
 | Read marks, group names, and E's contacts | Yes, first. A contact brings no trust and joins no chats together. |
-| What E records while the transfer runs | Yes, last |
+| Messages that E records while the transfer runs | Yes, last. N gets read marks and names that change meanwhile like any device. |
 | Ephemeral chats | Nothing, also no earlier message or read mark |
 | Deleted messages and the entries that say so | No |
 | Kept copies of attachments | No. N fetches an attachment while its relay has it. |
@@ -364,21 +366,27 @@ one relay blob, and it is a blob for N's mailbox like any attachment. A relay se
 the number and size of the bundles. One approval sends at most 256 MiB. A mailbox
 has 1 GiB on a relay, for everyone who writes to it.
 
-E numbers the bundles, keeps at most four on the way, and saves where it goes on
-after each one. N takes them in order, writes a bundle to history in one
+Each approval has a random id, and E numbers its bundles from 1. It keeps at most four
+on the way, and saves where it goes on after each one. N takes them in order, writes a bundle to history in one
 transaction, and then says which one it has. If a relay lost a bundle, N says so and
-E makes it again from the same place. A crash repeats at most one step, and taking a
-bundle in again changes nothing.
+E makes it again from the same place, up to five times in a row and then once a day. A
+bundle that N cannot read, because a newer version wrote it, is told of again each day
+too. A crash repeats at most one step, and taking a bundle in again changes nothing.
 
-N has no proof that E tells the truth, so what E says changes nothing that N holds:
+N has no proof that E tells the truth, so what E says counts only where N knows nothing
+better:
 
-- A message, edit, or deletion that N received itself stays. When a message arrives
-  that E told of first, what E said about it is dropped.
-- N applies an edit or a deletion from E only to a message that came from a device.
+- What N received itself, or read from the person's store, stays. When either arrives
+  after E told of the same message or name, it replaces what E said, with every change
+  that E added.
+- N applies an edit or a deletion from E only to a message that E itself handed over.
 - What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
-  N.
-- Messages keep the mark `Device`, and N never puts them into the person's store.
-  Other devices would take them from there as the person's own.
+  N. Deleting all history on any device deletes these messages too.
+- A name or card from E is not used for anyone that N or the store knows.
+- N refuses times before 1970, and reads later ones than now as now.
+- Messages keep the mark `Device`. N never puts them into the person's store, and
+  nothing E says removes an entry there. Other devices would take them from there as the
+  person's own.
 
 The last point has a cost. If E is an Android phone and N the first iPhone, the
 messages from E are not backed up to iCloud.

@@ -6,8 +6,9 @@
 
 use super::copies::own_devices_id;
 use super::lists::Notices;
-use super::own_account;
 use super::sending::{FanOut, device_note};
+use super::waiting::drop_unused;
+use super::{contact_position, own_account};
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::client::transaction::PigeonClient;
@@ -42,4 +43,31 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         };
         self.stage_fan_out(fan_out, candidate, output, notices)
     }
+}
+
+/// Drops the notes that still wait here. The chat goes on without them, as it
+/// does after a message that expired on its way.
+pub(super) fn stage_withdraw(
+    withdraw: &proto::WithdrawHistoryNotes,
+    candidate: &mut proto::ClientCheckpoint,
+) -> Result<(), Error> {
+    let device = MemberId::from_bytes(&withdraw.member_id)?;
+    let Some(index) = contact_position(candidate, &device) else {
+        return Ok(());
+    };
+    let ids: Vec<_> = withdraw
+        .note_ids
+        .iter()
+        .map(|id| own_devices_id(id))
+        .collect();
+    let contact = &mut candidate.pairwise_contacts[index];
+    contact
+        .queued
+        .retain(|queued| !ids.contains(&queued.item_id));
+    let mailbox = contact.mailbox_address.clone();
+    candidate
+        .pending_outbound
+        .retain(|item| item.destination != mailbox || !ids.contains(&item.item_id));
+    drop_unused(candidate);
+    Ok(())
 }

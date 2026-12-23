@@ -41,7 +41,7 @@ impl Merge<'_> {
     ) -> Result<Applied, HistoryError> {
         let id = fact.id();
         let applied = self.apply_new(fact, origin)?;
-        if applied == Applied::Dead && origin != HistoryOrigin::ThisDevice {
+        if applied == Applied::Dead && origin == HistoryOrigin::Store {
             self.queue(Removal::Fact(id))?;
         }
         Ok(applied)
@@ -59,7 +59,9 @@ impl Merge<'_> {
                     return Ok(Applied::Dead);
                 }
                 if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
-                    self.place_deletion(deletion, fact.place())?;
+                    if !matches!(origin, HistoryOrigin::Device(_)) {
+                        self.place_deletion(deletion, fact.place())?;
+                    }
                     return Ok(Applied::Dead);
                 }
             }
@@ -103,34 +105,27 @@ impl Merge<'_> {
         Ok(Applied::Kept)
     }
 
-    /// Keeps `incoming`, or what it and the copy already held make together.
+    /// Keeps `incoming`, or what it and the copy already held make together. The
+    /// word of another device stands only until a better source speaks: it
+    /// changes no copy, and is not joined with one.
     fn store(&mut self, incoming: HistoryFact, origin: HistoryOrigin) -> Result<(), HistoryError> {
         let from_store = origin == HistoryOrigin::Store;
-        let Some(held) = self.rows.get(incoming.id())? else {
+        let is_word = |origin| matches!(origin, HistoryOrigin::Device(_));
+        let held = match self.rows.get(incoming.id())? {
+            Some(_) if is_word(origin) => return Ok(()),
+            Some(held) if is_word(held.origin) => {
+                self.drop_changes_handed_over(incoming.id())?;
+                None
+            }
+            held => held,
+        };
+        let Some(held) = held else {
             return self.rows.put(&Held {
                 fact: incoming,
                 origin,
                 outbox: !from_store,
             });
         };
-        if matches!(origin, HistoryOrigin::Device(_)) {
-            // A device's word never changes what is already here.
-            return Ok(());
-        }
-        let is_said = matches!(
-            incoming,
-            HistoryFact::Message(_) | HistoryFact::Edit(_) | HistoryFact::Reaction(_)
-        );
-        if is_said && matches!(held.origin, HistoryOrigin::Device(_)) {
-            self.drop_changes_handed_over(incoming.id())?;
-            if from_store {
-                return self.rows.put(&Held {
-                    fact: incoming,
-                    origin,
-                    outbox: false,
-                });
-            }
-        }
         let joined = Held {
             fact: join(&held, &incoming, &origin),
             origin: if origin == HistoryOrigin::ThisDevice {
@@ -235,8 +230,14 @@ impl Merge<'_> {
         let asked_here = origin == HistoryOrigin::ThisDevice;
         let mut messages = BTreeSet::new();
         let mut registers = Vec::new();
+        let mut handed_over = Vec::new();
         self.rows.each(|held| match &held.fact {
             HistoryFact::Removed(_) | HistoryFact::HistoryDeleted { .. } => {}
+            _ if !asked_here && matches!(held.origin, HistoryOrigin::Device(_)) => {
+                if recorded_at(&held.fact) <= at_ms {
+                    handed_over.push(held.fact);
+                }
+            }
             HistoryFact::ReadUpTo { .. }
             | HistoryFact::GroupName { .. }
             | HistoryFact::Contact(_) => {
@@ -250,6 +251,9 @@ impl Merge<'_> {
                 }
             }
         })?;
+        for fact in handed_over {
+            self.rows.delete(&fact)?;
+        }
         for register in registers {
             self.rows.delete(&register)?;
             self.queue(Removal::Fact(register.id()))?;

@@ -1041,13 +1041,16 @@ the app's server, which can list any device, and the relay.
   there: no message, count, name, or key. Before that it sends only random bytes.
 - Both screens show a code from two nonces, both member ids, and the person. The new
   device commits to its nonce before it sees the other one, so a device that the server
-  added shows the right code by luck once in 2^39 prompts. **This protects only a user
-  who compares the codes**, so the client takes an approval only with the code that the
-  prompt showed.
+  added shows the right code by luck once in 2^39 tries. It can throw a bad try away
+  unseen, so the older device answers five a day from each device. Listing a device
+  again, or another one, gives five more, but each time the person's devices see a
+  changed list. **This protects only a user who compares the codes**, so the client takes
+  an approval only with the code that the prompt showed.
 - Only a confirmed device that was on the list before the new one may give old messages.
   The client needs a list from the last ten minutes to approve, and checks its own list
   before every bundle. A device that is dropped or rejected gets no more, but keeps what it
-  got. The client cannot tell if the server hides a newer list. A removed device whose
+  got. "Not now" stops a transfer too, but not the few bundles that a relay already has.
+  The client cannot tell if the server hides a newer list. A removed device whose
   removal is hidden still needed an approval of its own.
 - The bundles are encrypted attachments to the new device's mailbox, with their keys in
   the 1:1 chat. The relay sees their number and size.

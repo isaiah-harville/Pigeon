@@ -41,6 +41,13 @@ fn tell(devices: &mut Devices, from: u8, to: u8, note: Note) -> Result<(), Error
         .map(drop)
 }
 
+fn progress(sequence: u64) -> proto::HistoryProgress {
+    proto::HistoryProgress {
+        transfer_id: vec![9; 16],
+        sequence,
+    }
+}
+
 fn heard(devices: &mut Devices, seed: u8) -> Vec<Note> {
     devices
         .events(seed)
@@ -88,12 +95,35 @@ fn no_note_goes_to_a_contact_or_to_a_device_that_left() {
 fn a_note_waiting_for_a_device_goes_when_the_device_does() {
     let mut devices = alice_and_bob();
     devices.unreachable.insert(LAPTOP);
-    tell(&mut devices, PHONE, LAPTOP, Note::Taken(1)).unwrap();
+    tell(&mut devices, PHONE, LAPTOP, Note::Taken(progress(1))).unwrap();
     assert_eq!(snapshot(devices.client(PHONE)).pending_outbound.len(), 1);
     devices
         .give(PHONE, &signed("alice", 2, &[(PHONE, 1)]))
         .unwrap();
     assert!(snapshot(devices.client(PHONE)).pending_outbound.is_empty());
+}
+
+#[test]
+fn a_note_taken_back_never_arrives_and_the_ones_after_it_do() {
+    let mut devices = alice_and_bob();
+    devices.unreachable.insert(LAPTOP);
+    for (id, sequence) in [("first", 1), ("second", 2), ("third", 3)] {
+        let note = Note::Taken(progress(sequence));
+        devices
+            .run(PHONE, |command| {
+                ClientCommand::tell_device_of_history(command, id, member(LAPTOP), note, vec![])
+            })
+            .unwrap();
+    }
+    let ids = vec!["first".into(), "second".into()];
+    devices
+        .run(PHONE, |command| {
+            ClientCommand::withdraw_history_notes(command, member(LAPTOP), ids)
+        })
+        .unwrap();
+    devices.unreachable.clear();
+    devices.settle();
+    assert_eq!(heard(&mut devices, LAPTOP), [Note::Taken(progress(3))]);
 }
 
 /// The tablet names Alice's account, and a directory Alice never pinned lists it
@@ -110,7 +140,7 @@ fn a_note_from_a_device_the_directory_does_not_list_is_refused() {
     let tablet_card = device(TABLET, 1).card.encode();
     let contact = proto::PairwiseRelationship::Contact;
     register(devices.client(PHONE), "added", tablet_card, contact);
-    tell(&mut devices, TABLET, PHONE, Note::Taken(1)).unwrap();
+    tell(&mut devices, TABLET, PHONE, Note::Taken(progress(1))).unwrap();
     devices.settle();
     assert!(heard(&mut devices, PHONE).is_empty());
     assert!(
@@ -125,16 +155,21 @@ fn a_malformed_note_is_refused_before_it_is_sent() {
     let mut devices = alice_and_bob();
     let bundle = proto::HistoryBundle {
         sequence: 1,
-        entries: Some(proto::AttachmentPointer::default()),
+        entries: Vec::new(),
         key: vec![1; 57],
         is_last: false,
+        transfer_id: vec![9; 16],
     };
     for note in [
         Note::Challenge(vec![7; 31]),
         Note::Reveal(Vec::new()),
         Note::AnsweredMemberId(vec![7; 32]),
-        Note::Taken(0),
-        Note::Missing(0),
+        Note::Taken(progress(0)),
+        Note::Missing(progress(0)),
+        Note::Taken(proto::HistoryProgress {
+            transfer_id: vec![9; 15],
+            sequence: 1,
+        }),
         Note::Bundle(bundle),
         Note::Hello(proto::HistoryHello {
             name: "a".repeat(257),

@@ -158,7 +158,8 @@ In Python:
   Never approve for the user, and never fill in the code from anywhere but the prompt.
 - **The name and model are what the new device claims.** Do not present them as checked.
 - **Not now** calls `declineHistory`. The device stays in `pendingApprovals`, so offer the
-  prompt again in your settings. It also stops a transfer that has begun.
+  prompt again in your settings. It also stops a transfer that has begun, but the
+  few parts that a relay already has still arrive.
 - **Not mine** calls `rejectDevice`, as for [any device](directory.md#show-people-their-devices).
 - Doing nothing sends nothing.
 

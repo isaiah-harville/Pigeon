@@ -28,6 +28,7 @@ mod scale;
 mod schedules;
 mod sealing;
 mod stores;
+mod takeover;
 
 pub(super) const START: i64 = 1_760_000_000_000;
 pub(super) const MINUTE: i64 = 60_000;

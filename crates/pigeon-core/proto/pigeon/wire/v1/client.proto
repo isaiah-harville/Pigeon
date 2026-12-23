@@ -54,6 +54,7 @@ message ClientCommand {
     RejectDevice reject_device = 45;
     TellOwnDevices tell_own_devices = 46;
     TellDeviceOfHistory tell_device_of_history = 50;
+    WithdrawHistoryNotes withdraw_history_notes = 51;
     SyncGroupDevices sync_group_devices = 47;
     RefuseGroupCommit refuse_group_commit = 48;
     CloseFormerGroupMailbox close_former_group_mailbox = 49;

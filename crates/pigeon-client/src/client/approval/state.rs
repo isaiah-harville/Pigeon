@@ -13,6 +13,9 @@ use super::code::Nonce;
 use crate::event::{HistoryDirection, HistoryTransfer};
 use crate::history::handover::Cursor;
 
+/// Names one approval's transfer, whose bundles count from 1.
+pub(super) type TransferId = [u8; 16];
+
 /// Per device, by member id in hex.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Approvals {
@@ -78,6 +81,8 @@ pub(super) struct Asked {
     /// When this device last asked, or heard from the older one.
     pub(super) asked_at_ms: i64,
     pub(super) is_code_reported: bool,
+    /// The transfer that the rest is about.
+    pub(super) transfer: TransferId,
     /// Bundles still to fetch, with no gap after `taken`.
     pub(super) waiting: BTreeMap<u64, Waiting>,
     /// The last bundle in history, and the last one the older device was told
@@ -102,12 +107,21 @@ pub(super) struct Request {
     /// The list version that added it. One added again has another.
     pub(super) added_version: u64,
     pub(super) commitment: [u8; 32],
+    pub(super) tries: Tries,
     pub(super) challenge: Nonce,
     /// The new device's nonce, once it opened the commitment.
     pub(super) nonce: Option<Nonce>,
     pub(super) asked_at_ms: i64,
     pub(super) is_reported: bool,
     pub(super) answer: Answer,
+}
+
+/// Commitments a device sent lately. Each is one chance to show the code of
+/// another device, and the user sees nothing of those it never opens.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub(super) struct Tries {
+    pub(super) since_ms: i64,
+    pub(super) count: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -122,6 +136,7 @@ pub(super) enum Answer {
 /// The transfer to a device the user approved.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Sending {
+    pub(super) id: TransferId,
     /// Made for this transfer. Emptied when it ends.
     pub(super) key: Zeroizing<Vec<u8>>,
     /// Rows after this one were written since the approval.
@@ -147,7 +162,21 @@ pub(super) struct Sent {
     pub(super) from: Cursor,
     pub(super) messages: u64,
     pub(super) is_last: bool,
-    /// Names the upload, so that telling of it twice is told once.
-    pub(super) id: String,
     pub(super) told_at_ms: Option<i64>,
+    /// The notes that told of it.
+    pub(super) note_ids: Vec<String>,
+}
+
+#[cfg(test)]
+impl crate::client::Client {
+    /// As if this device had told of its bundles a day ago.
+    pub(in crate::client) fn a_day_passes_for_bundles(&mut self) {
+        for request in self.directory.approvals.requests.values_mut() {
+            if let Answer::Approved(sending) = &mut request.answer {
+                for sent in &mut sending.unacknowledged {
+                    sent.told_at_ms = Some(0);
+                }
+            }
+        }
+    }
 }

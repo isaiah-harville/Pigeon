@@ -5,8 +5,10 @@
 //! device that is not the user's any more.
 
 use super::approval::{all, asked, overhear, Home, PHONE, TABLET};
+use super::approval_code::tell;
 use super::history::recorded;
 use super::*;
+use crate::client::approval::{Fetched, Job};
 use crate::history::tests::{MemoryKeys, MemoryStore};
 use crate::history::{Conversation, HistoryKey, HistoryKeys, HistoryOption};
 
@@ -111,14 +113,36 @@ fn dropping_a_device_stops_a_sync_in_progress() {
 }
 
 #[test]
-fn not_now_stops_a_sync_in_progress() {
+fn not_now_takes_back_bundles_that_no_relay_told_of_yet() {
     let mut home = approved_with_much_to_send();
     home.carry(PHONE);
     let blobs = home.blobs();
+    assert!(blobs > 0);
     let id = home.id(TABLET);
     home.devices.at(PHONE).decline_history(&id).unwrap();
     home.sync();
-    assert_eq!(home.blobs(), blobs);
+    assert_eq!(home.blobs(), blobs, "nothing more was stored");
+    assert!(home.chat(TABLET).is_empty());
+}
+
+#[test]
+fn a_device_approved_after_not_now_gets_everything() {
+    for rounds in 1..4 {
+        let mut home = approved_with_much_to_send();
+        for _ in 0..rounds {
+            home.carry(PHONE);
+            home.devices.settle();
+            home.carry(TABLET);
+        }
+        let id = home.id(TABLET);
+        // What the tablet says it took is still on its way.
+        home.devices.at(PHONE).decline_history(&id).unwrap();
+        home.approve(PHONE, TABLET);
+        home.sync();
+        assert_eq!(home.chat(TABLET), home.chat(PHONE));
+        let taken = home.devices.at(TABLET).history_transfers().unwrap();
+        assert_eq!((taken[0].messages, taken[0].is_finished), (92, true));
+    }
 }
 
 #[test]
@@ -129,6 +153,60 @@ fn a_bundle_that_its_relay_lost_is_made_again() {
     home.relays.relay(RELAY, |relay| relay.blobs.clear());
     home.sync();
     assert_eq!(home.chat(TABLET), all());
+}
+
+#[test]
+fn a_bundle_that_its_relay_keeps_losing_is_made_again_the_next_day() {
+    let mut home = asked();
+    home.approve(PHONE, TABLET);
+    for _ in 0..8 {
+        home.carry(PHONE);
+        home.relays.relay(RELAY, |relay| relay.blobs.clear());
+        home.devices.settle();
+        home.carry(TABLET);
+        home.devices.settle();
+    }
+    home.sync();
+    assert!(home.chat(TABLET).is_empty(), "the phone gave up for today");
+    home.devices.at(PHONE).a_day_passes_for_bundles();
+    home.sync();
+    assert_eq!(home.chat(TABLET), all());
+}
+
+#[test]
+fn a_bundle_that_cannot_be_read_is_not_counted_and_comes_again() {
+    let mut home = asked();
+    home.approve(PHONE, TABLET);
+    home.carry(PHONE);
+    home.devices.settle();
+    let phone = home.id(PHONE);
+    let tablet = home.devices.at(TABLET);
+    let Some(Job::Fetch(fetch)) = tablet.next_job(&phone).unwrap() else {
+        panic!("a bundle to fetch");
+    };
+    let from_a_newer_version = Fetched::Bytes(b"another format".to_vec().into());
+    tablet.fetched(&fetch, from_a_newer_version).unwrap();
+    home.sync();
+    assert!(home.chat(TABLET).is_empty());
+    assert!(!home.devices.at(PHONE).history_transfers().unwrap()[0].is_finished);
+    home.devices.at(PHONE).a_day_passes_for_bundles();
+    home.sync();
+    assert_eq!(home.chat(TABLET), all());
+}
+
+#[test]
+fn what_was_taken_of_an_earlier_approval_counts_for_nothing_now() {
+    let mut home = asked();
+    home.approve(PHONE, TABLET);
+    home.carry(PHONE);
+    let earlier = proto::HistoryProgress {
+        transfer_id: vec![9; 16],
+        sequence: 1,
+    };
+    let note = proto::history_note::Body::Taken(earlier);
+    tell(&mut home, TABLET, PHONE, note);
+    overhear(&mut home, TABLET, PHONE);
+    assert!(!home.devices.at(PHONE).history_transfers().unwrap()[0].is_finished);
 }
 
 #[test]
@@ -184,12 +262,13 @@ fn a_new_device_takes_nothing_from_a_device_it_did_not_ask() {
     let entries = crate::history::tests::relay_attachment("bundle", b"bundle");
     let bundle = proto::HistoryBundle {
         sequence: 1,
-        entries: Some(entries.pointer().to_proto()),
+        entries: entries.to_bytes(),
         key: HistoryKey::generate(None, 1)
             .unwrap()
             .to_secret_bytes()
             .to_vec(),
         is_last: true,
+        transfer_id: vec![1; 16],
     };
     let tablet = home.id(TABLET);
     let command = ClientCommand::tell_device_of_history(

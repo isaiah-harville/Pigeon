@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! An older device hands its history to a new one, which believes it only about
-//! messages it did not get itself.
+//! An older device hands its history to a new one.
 
-use super::super::fact::{ContactFact, FactId, HistoryFact};
+use super::super::fact::{FactId, HistoryFact};
 use super::super::handover::Cursor;
-use super::super::key::{random_id, EntryKeys};
+use super::super::key::EntryKeys;
 use super::super::rows::{Held, DAY_MS};
 use super::*;
 
 const START_OVER: Cursor = Cursor::Registers(None);
 
-fn key() -> HistoryKey {
+pub(super) fn key() -> HistoryKey {
     HistoryKey::generate(None, START).unwrap()
 }
 
@@ -38,41 +37,19 @@ fn hand_over(from: &Device, to: &mut Device, cursor: Cursor, since: i64) -> usiz
     unreachable!()
 }
 
-fn all(from: &Device, to: &mut Device) -> usize {
+pub(super) fn all(from: &Device, to: &mut Device) -> usize {
     let since = from.history.newest_row().unwrap();
     hand_over(from, to, START_OVER, since)
 }
 
 /// A new device of the same person. Its clock is at `now`.
-fn new_device(now: i64) -> Device {
+pub(super) fn new_device(now: i64) -> Device {
     let mut device = Device::open(MemoryKeys::default(), MemoryStore::default(), 9);
     device.now = now;
     device
 }
 
-/// Gives `to` one bundle with what a dishonest device `from` could write.
-fn lie(to: &mut Device, from: &Device, facts: Vec<HistoryFact>) {
-    let origin = HistoryOrigin::ThisDevice;
-    let liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
-    let key = key();
-    for fact in facts {
-        let held = Held {
-            fact,
-            origin,
-            outbox: false,
-        };
-        liar.history.change(|merge| merge.rows.put(&held)).unwrap();
-        let bundle = liar
-            .history
-            .hand_over(&key, &from.me(), Cursor::Since(0), 0)
-            .unwrap();
-        to.history
-            .take_over(&bundle.bytes, &key, from.me(), to.now)
-            .unwrap();
-    }
-}
-
-fn facts_of(device: &Device) -> Vec<HistoryFact> {
+pub(super) fn facts_of(device: &Device) -> Vec<HistoryFact> {
     let mut facts = Vec::new();
     let collect = |held: Held| facts.push(held.fact);
     device.history.rows().each(collect).unwrap();
@@ -223,166 +200,6 @@ fn a_message_that_takes_the_row_of_a_deleted_one_is_handed_over() {
     let mut tablet = new_device(phone.now);
     hand_over(&phone, &mut tablet, Cursor::Since(since - 64), since);
     assert_eq!(tablet.lines(ALICE), ["in its row"]);
-}
-
-fn edit(id: &str, text: &str) -> HistoryFact {
-    HistoryFact::Edit(super::super::fact::EditFact {
-        target: MessageRef::direct(member(ALICE), id),
-        from: member(ALICE),
-        edit_id: "forged".into(),
-        recorded_at_ms: START,
-        text: text.into(),
-    })
-}
-
-fn deletion(id: &str) -> HistoryFact {
-    HistoryFact::Deletion(super::super::fact::DeletionFact {
-        target: MessageRef::direct(member(ALICE), id),
-        from: member(ALICE),
-        mine: false,
-        recorded_at_ms: START,
-        place: None,
-    })
-}
-
-#[test]
-fn a_dishonest_device_cannot_touch_what_this_one_received() {
-    let phone = Device::first();
-    let mut tablet = new_device(START);
-    let real = tablet.gets(ALICE, member(ALICE), "1", "from Alice");
-    lie(
-        &mut tablet,
-        &phone,
-        vec![edit("1", "forged"), deletion("1")],
-    );
-    lie(
-        &mut tablet,
-        &phone,
-        vec![HistoryFact::Removed(vec![real.fact_id()])],
-    );
-    let everything = HistoryFact::HistoryDeleted {
-        id: random_id().unwrap(),
-        at_ms: START * 2,
-        dead_keys: Vec::new(),
-    };
-    lie(&mut tablet, &phone, vec![everything]);
-    assert_eq!(tablet.lines(ALICE), ["from Alice"]);
-}
-
-/// The older device got the message too, and tells of it before the relay hands
-/// it to this one.
-#[test]
-fn what_a_device_said_before_the_message_came_does_not_change_it() {
-    let mut phone = Device::first();
-    phone.gets(ALICE, member(ALICE), "1", "forged");
-    let mut tablet = new_device(phone.now);
-    all(&phone, &mut tablet);
-    lie(
-        &mut tablet,
-        &phone,
-        vec![deletion("2"), edit("2", "forged")],
-    );
-    phone.gets_edit(ALICE, member(ALICE), "e", "1", "forged again");
-    tablet.now = phone.now;
-    all(&phone, &mut tablet);
-    assert_eq!(tablet.lines(ALICE), ["forged again"]);
-
-    tablet.gets(ALICE, member(ALICE), "1", "from Alice");
-    tablet.gets(ALICE, member(ALICE), "2", "also from Alice");
-    assert_eq!(tablet.lines(ALICE), ["from Alice", "also from Alice"]);
-    assert_eq!(tablet.chat(ALICE)[0].origin, HistoryOrigin::ThisDevice);
-}
-
-#[test]
-fn the_persons_own_store_beats_the_word_of_a_device() {
-    let mut phone = Device::first();
-    phone.gets(ALICE, member(ALICE), "1", "from Alice");
-    phone.sync();
-    let mut liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
-    liar.now = START - DAY_MS;
-    liar.gets(ALICE, member(ALICE), "1", "forged");
-
-    let mut tablet = Device::beside(&phone, 2);
-    tablet.now = phone.now;
-    all(&liar, &mut tablet);
-    assert_eq!(tablet.lines(ALICE), ["forged"]);
-    let mut devices = [phone, tablet];
-    settle(&mut devices);
-    for device in &devices {
-        assert_eq!(device.lines(ALICE), ["from Alice"]);
-    }
-}
-
-#[test]
-fn what_a_device_handed_over_never_reaches_the_persons_store() {
-    let mut liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
-    liar.gets(ALICE, member(ALICE), "1", "forged");
-    let phone = Device::first();
-    let mut tablet = Device::beside(&phone, 2);
-    tablet.now = liar.now;
-    all(&liar, &mut tablet);
-    tablet.gets(BOB, member(BOB), "2", "from Bob");
-    let mut devices = [phone, tablet];
-    settle(&mut devices);
-    devices[1].rotate().unwrap();
-    settle(&mut devices);
-    assert!(devices[0].lines(ALICE).is_empty());
-    assert_eq!(devices[0].lines(BOB), ["from Bob"]);
-    assert_eq!(devices[1].lines(ALICE), ["forged"]);
-}
-
-fn contact(writer: MemberId, person: u8, name: &str) -> HistoryFact {
-    HistoryFact::Contact(ContactFact {
-        person: PersonId::Device(member(person)),
-        writer,
-        updated_at_ms: START * 2,
-        name: name.into(),
-        card: Vec::new(),
-        blocked: false,
-        vouched: Some(("Example".into(), "mallory".into())),
-        joined: true,
-    })
-}
-
-#[test]
-fn a_handed_over_contact_names_a_chat_and_moves_none() {
-    let phone = Device::first();
-    let mut tablet = new_device(START);
-    tablet.gets(ALICE, member(ALICE), "1", "from Alice");
-    let me = tablet.me();
-    let HistoryFact::Contact(own) = contact(me, ALICE, "Alice") else {
-        unreachable!()
-    };
-    let own = ContactFact {
-        vouched: None,
-        joined: false,
-        ..own
-    };
-    tablet
-        .history
-        .record_contacts(&me, vec![own], START)
-        .unwrap();
-    let said = vec![
-        contact(phone.me(), ALICE, "Mallory"),
-        contact(phone.me(), BOB, "Bob"),
-        contact(member(7), 7, "someone else's word"),
-    ];
-    lie(&mut tablet, &phone, said);
-    assert_eq!(tablet.lines(ALICE), ["from Alice"]);
-    let names: Vec<_> = tablet
-        .history
-        .contacts()
-        .unwrap()
-        .into_iter()
-        .map(|contact| (contact.person, contact.name))
-        .collect();
-    assert_eq!(
-        names,
-        [
-            (PersonId::Device(member(ALICE)), "Alice".into()),
-            (PersonId::Device(member(BOB)), "Bob".into()),
-        ]
-    );
 }
 
 #[test]

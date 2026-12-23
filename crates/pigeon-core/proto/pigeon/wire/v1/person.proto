@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
-import "pigeon/wire/v1/attachment.proto";
-
 // One person uses several devices, each with its own root key (ADR 0018). A
 // host's directory states an account's devices in a signed list. A device
 // belongs to the person only if the list names it and it names the account
@@ -120,6 +118,12 @@ message TellDeviceOfHistory {
   repeated string own_relay_urls = 4;
 }
 
+// Takes back notes to that device which no relay has yet.
+message WithdrawHistoryNotes {
+  bytes member_id = 1;
+  repeated string note_ids = 2;
+}
+
 enum ContactDecisionKind {
   CONTACT_DECISION_KIND_UNSPECIFIED = 0;
   CONTACT_DECISION_KIND_BLOCKED = 1;
@@ -170,10 +174,15 @@ message HistoryNote {
     bytes answered_member_id = 4;
     HistoryBundle bundle = 5;
     // New device: it holds every bundle up to this one.
-    uint64 taken = 6;
+    HistoryProgress taken = 6;
     // New device: this bundle is gone from its relay, so send it again.
-    uint64 missing = 7;
+    HistoryProgress missing = 7;
   }
+}
+
+message HistoryProgress {
+  bytes transfer_id = 1;
+  uint64 sequence = 2;
 }
 
 message HistoryHello {
@@ -188,11 +197,15 @@ message HistoryHello {
 message HistoryBundle {
   // From 1, with no gaps.
   uint64 sequence = 1;
-  AttachmentPointer entries = 2;
+  // An encoded AttachmentPointer. As bytes, so that a server which signs device
+  // lists needs no other schema.
+  bytes entries = 2;
   // The history key made for this one transfer. It opens nothing else.
   bytes key = 3;
   // Nothing follows.
   bool is_last = 4;
+  // 16 random bytes for each approval. The numbers start over with it.
+  bytes transfer_id = 5;
 }
 
 // What changed in a person's devices. A host shows it in the conversation.

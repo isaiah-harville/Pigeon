@@ -11,6 +11,7 @@ use pigeon_core::{MemberId, PersonId};
 use super::fact::{ContactFact, Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
 use super::people::People;
 use super::rows::{message_of, Held, Rows, DAY_MS};
+use super::takeover::known_people;
 use super::{History, HistoryError};
 use crate::attachment::Attachment;
 use crate::change::MAX_KEPT_EDIT_VERSIONS;
@@ -319,11 +320,16 @@ impl History {
     pub fn contacts(&self) -> Result<Vec<HistoryContact>, HistoryError> {
         let rows = self.rows();
         let people = People::load(&rows)?;
+        let known = known_people(&rows)?;
         let mut written: Vec<_> = rows
             .contacts()?
             .into_iter()
             .filter_map(|held| match held.fact {
-                HistoryFact::Contact(contact) => Some(contact),
+                HistoryFact::Contact(contact) => {
+                    let is_said = matches!(held.origin, HistoryOrigin::Device(_));
+                    let is_known = known.contains(&people.person(contact.person));
+                    (!is_said || !is_known).then_some(contact)
+                }
                 _ => None,
             })
             .collect();

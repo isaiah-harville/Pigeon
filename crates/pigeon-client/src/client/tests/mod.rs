@@ -16,6 +16,8 @@ mod app_state;
 #[cfg(feature = "history")]
 mod approval;
 #[cfg(feature = "history")]
+mod approval_code;
+#[cfg(feature = "history")]
 mod approval_sync;
 mod attachments;
 mod changes;

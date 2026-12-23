@@ -8,18 +8,18 @@
 //!
 //! The relay hub moves the bytes between the steps, with the client unlocked.
 
-use pigeon_core::{wire_proto as proto, MemberId, Person};
-use prost::Message;
+use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, Person};
 use proto::history_note::Body as Note;
 use zeroize::Zeroizing;
 
-use super::handshake::REPEAT_AFTER_MS;
-use super::state::{Answer, Asked, Sending, Sent, Tally, Waiting};
+use super::handshake::{note_id, REPEAT_AFTER_MS};
+use super::state::{Answer, Asked, Request, Sending, Sent, Tally, TransferId, Waiting};
 use super::{key, NO_HISTORY};
 use crate::attachment::Attachment;
 use crate::client::{new_uuid, now_ms, Client, ClientError};
-use crate::history::handover::{Bundle, Cursor, MAX_BUNDLE_BYTES};
-use crate::history::HistoryKey;
+use crate::history::handover::{Bundle, Cursor};
+use crate::history::takeover::MAX_BUNDLE_BYTES;
+use crate::history::{HistoryError, HistoryKey};
 
 /// Bundles on their way at once.
 const WINDOW: usize = 4;
@@ -58,6 +58,19 @@ pub(crate) enum Fetched {
     Bytes(Zeroizing<Vec<u8>>),
     /// The relay no longer has it, or has something else.
     Gone,
+}
+
+impl Request {
+    /// The notes about bundles that the device may not have yet.
+    pub(super) fn bundle_notes(&self) -> Vec<String> {
+        match &self.answer {
+            Answer::Approved(sending) => {
+                let sent = sending.unacknowledged.iter();
+                sent.flat_map(|sent| sent.note_ids.clone()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl Client {
@@ -104,7 +117,10 @@ impl Client {
 
     pub(super) fn start_sending(&self) -> Result<Sending, ClientError> {
         let history = self.history().ok_or(NO_HISTORY)?;
+        let mut id = TransferId::default();
+        getrandom::getrandom(&mut id).map_err(|_| HistoryError::Entropy)?;
         Ok(Sending {
+            id,
             key: HistoryKey::generate(None, now_ms())?.to_secret_bytes(),
             since: history.newest_row()?,
             cursor: Cursor::Registers(None),
@@ -201,8 +217,8 @@ impl Client {
             from: upload.from,
             messages: upload.bundle.messages,
             is_last,
-            id: new_uuid(),
             told_at_ms: None,
+            note_ids: Vec::new(),
         });
         self.save()?;
         self.tell_of_bundles(&upload.device)
@@ -215,29 +231,43 @@ impl Client {
         let Some(sending) = self.sending(device) else {
             return Ok(());
         };
-        let secret = sending.key.clone();
+        let (id, secret) = (sending.id, sending.key.clone());
+        let is_due = |sent: &&Sent| {
+            sent.told_at_ms
+                .is_none_or(|told| told + REPEAT_AFTER_MS < now)
+        };
         let due: Vec<_> = sending
             .unacknowledged
             .iter()
-            .filter(|sent| {
-                sent.told_at_ms
-                    .is_none_or(|told| told + REPEAT_AFTER_MS < now)
-            })
+            .filter(is_due)
             .cloned()
             .collect();
         for sent in due {
             let bundle = proto::HistoryBundle {
                 sequence: sent.sequence,
-                entries: proto::AttachmentPointer::decode(sent.entries.as_slice()).ok(),
+                entries: sent.entries,
                 key: secret.to_vec(),
                 is_last: sent.is_last,
+                transfer_id: id.to_vec(),
             };
-            let before = sent.told_at_ms.unwrap_or_default();
-            let id = format!("bundle:{}:{before}", sent.id);
-            self.tell_history(device, &id, Note::Bundle(bundle))?;
+            let note = format!("bundle:{}", new_uuid());
+            // Saved first: taking a note back needs its id, and one that was
+            // never sent is told again.
+            let Some(sending) = self.sending_mut(device) else {
+                return Ok(());
+            };
+            if sent.told_at_ms.is_some() {
+                sending.made_again = 0;
+            }
+            let mut bundles = sending.unacknowledged.iter_mut();
+            if let Some(told) = bundles.find(|bundle| bundle.sequence == sent.sequence) {
+                told.note_ids.push(note_id(&note));
+            }
+            self.save()?;
+            self.tell_history(device, &note, Note::Bundle(bundle))?;
             let told = self.sending_mut(device).and_then(|sending| {
                 let mut bundles = sending.unacknowledged.iter_mut();
-                bundles.find(|bundle| bundle.id == sent.id)
+                bundles.find(|bundle| bundle.sequence == sent.sequence)
             });
             if let Some(told) = told {
                 told.told_at_ms = Some(now);
@@ -247,11 +277,31 @@ impl Client {
         Ok(())
     }
 
-    pub(super) fn hear_taken(&mut self, from: &MemberId, taken: u64) -> Result<(), ClientError> {
+    /// Takes back what no relay has yet.
+    pub(super) fn withdraw_notes(
+        &mut self,
+        device: &MemberId,
+        note_ids: Vec<String>,
+    ) -> Result<(), ClientError> {
+        if note_ids.is_empty() {
+            return Ok(());
+        }
+        let command = format!("history-withdraw:{}", new_uuid());
+        self.execute(ClientCommand::withdraw_history_notes(
+            command, *device, note_ids,
+        )?)
+    }
+
+    pub(super) fn hear_taken(
+        &mut self,
+        from: &MemberId,
+        progress: &proto::HistoryProgress,
+    ) -> Result<(), ClientError> {
+        let taken = progress.sequence;
         let Some(sending) = self.sending_mut(from) else {
             return Ok(());
         };
-        if taken > sending.sequence {
+        if progress.transfer_id != sending.id || taken > sending.sequence {
             return Ok(());
         }
         let is_taken = |sent: &Sent| sent.sequence <= taken;
@@ -270,11 +320,15 @@ impl Client {
     pub(super) fn hear_missing(
         &mut self,
         from: &MemberId,
-        sequence: u64,
+        progress: &proto::HistoryProgress,
     ) -> Result<(), ClientError> {
+        let sequence = progress.sequence;
         let Some(sending) = self.sending_mut(from) else {
             return Ok(());
         };
+        if progress.transfer_id != sending.id {
+            return Ok(());
+        }
         let mut bundles = sending.unacknowledged.iter();
         let Some(lost) = bundles.position(|sent| sent.sequence == sequence) else {
             return Ok(());
@@ -301,14 +355,26 @@ impl Client {
         bundle: &proto::HistoryBundle,
     ) -> Result<(), ClientError> {
         let is_confirmed = person.speaks_through(from);
-        let Some(entries) = &bundle.entries else {
+        let entries = Attachment::from_bytes(&bundle.entries);
+        let (Ok(entries), Ok(transfer)) = (entries, bundle.transfer_id.as_slice().try_into())
+        else {
             return Ok(());
         };
         let Some(asked) = self.directory.approvals.asked.get_mut(&key(from)) else {
             return Ok(());
         };
-        if !is_confirmed || asked.challenge.is_none() || entries.size > MAX_BUNDLE_BYTES {
+        if !is_confirmed || asked.challenge.is_none() || entries.size() > MAX_BUNDLE_BYTES {
             return Ok(());
+        }
+        if transfer != asked.transfer {
+            // A late note of an approval that ended is no reason to start over.
+            if bundle.sequence != 1 {
+                return Ok(());
+            }
+            asked.transfer = transfer;
+            asked.waiting.clear();
+            (asked.taken, asked.told_taken) = (0, 0);
+            asked.tally = Tally::default();
         }
         asked.asked_at_ms = now_ms();
         if bundle.sequence <= asked.taken {
@@ -322,7 +388,7 @@ impl Client {
         asked.waiting.insert(
             bundle.sequence,
             Waiting {
-                entries: entries.encode_to_vec(),
+                entries: entries.to_bytes(),
                 key: Zeroizing::new(bundle.key.clone()),
                 is_last: bundle.is_last,
             },
@@ -371,16 +437,24 @@ impl Client {
         let Fetched::Bytes(bytes) = fetched else {
             return self.ask_again(&device, fetch.sequence);
         };
+        let (me, contacts) = (self.member_id(), self.contact_facts()?);
         let history = self.history_mut().ok_or(NO_HISTORY)?;
-        // What no client writes counts as taken: asking again brings the same.
+        // The older device cannot rename those.
+        history.record_contacts(&me, contacts, now_ms())?;
         let messages = match HistoryKey::from_secret_bytes(&waiting.key) {
             Some(key) => history.take_over(&bytes, &key, device, now_ms())?,
             None => None,
         };
         if let Some(asked) = self.asked_mut(&device) {
+            let Some(messages) = messages else {
+                // A newer version wrote it. The older device tells of it again
+                // each day, and this one may be updated by then.
+                asked.waiting.clear();
+                return self.save();
+            };
             asked.waiting.remove(&fetch.sequence);
             asked.taken = fetch.sequence;
-            asked.tally.messages += messages.unwrap_or_default();
+            asked.tally.messages += messages;
             asked.tally.is_finished = waiting.is_last;
         }
         self.save()?;
@@ -388,24 +462,33 @@ impl Client {
     }
 
     fn ask_again(&mut self, device: &MemberId, sequence: u64) -> Result<(), ClientError> {
-        if let Some(asked) = self.asked_mut(device) {
-            asked.waiting.retain(|waiting, _| *waiting < sequence);
-        }
+        let Some(asked) = self.asked_mut(device) else {
+            return Ok(());
+        };
+        asked.waiting.retain(|waiting, _| *waiting < sequence);
+        let progress = progress(&asked.transfer, sequence);
         self.save()?;
         let id = format!("missing:{}", new_uuid());
-        self.tell_history(device, &id, Note::Missing(sequence))
+        self.tell_history(device, &id, Note::Missing(progress))
     }
 
     fn tell_taken(&mut self, device: &MemberId) -> Result<(), ClientError> {
-        let taken = match self.asked_mut(device) {
-            Some(asked) if asked.told_taken < asked.taken => asked.taken,
+        let (transfer, taken) = match self.asked_mut(device) {
+            Some(asked) if asked.told_taken < asked.taken => (asked.transfer, asked.taken),
             _ => return Ok(()),
         };
         let id = format!("taken:{}", new_uuid());
-        self.tell_history(device, &id, Note::Taken(taken))?;
+        self.tell_history(device, &id, Note::Taken(progress(&transfer, taken)))?;
         if let Some(asked) = self.asked_mut(device) {
             asked.told_taken = taken;
         }
         self.save()
+    }
+}
+
+fn progress(transfer: &TransferId, sequence: u64) -> proto::HistoryProgress {
+    proto::HistoryProgress {
+        transfer_id: transfer.to_vec(),
+        sequence,
     }
 }

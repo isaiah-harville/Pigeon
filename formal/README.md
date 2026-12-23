@@ -1141,7 +1141,7 @@ Code: `crates/pigeon-client/src/client/approval/` (`code.rs` `commitment`, `code
 
 #### Not covered
 
-- A blind guess, which is right once in 2^39 tries. Each try takes a prompt.
+- A blind guess, which is right once in 2^39 tries, and the limit of five tries a day.
 - A person who approves without comparing the codes.
 - That a device which leaves the list, or that an older device rejected, gets nothing
   more, and that being listed again needs a new approval. The model's lists never

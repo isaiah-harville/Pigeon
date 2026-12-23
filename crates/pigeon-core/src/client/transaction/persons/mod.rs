@@ -207,6 +207,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Body::TellDeviceOfHistory(tell) => {
                 self.stage_tell_device_of_history(tell, candidate, output, &mut notices)?
             }
+            Body::WithdrawHistoryNotes(withdraw) => {
+                history_notes::stage_withdraw(withdraw, candidate)?
+            }
             _ => return Err(Error::MalformedBundle),
         }
         output.events.append(&mut events);

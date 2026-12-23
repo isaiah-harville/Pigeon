@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Handing history to a new device of the same person, a bundle at a time, and
-//! taking it in there (`docs/design/multi-device-history.md`, "Approval on an
-//! older device").
-//!
-//! The new device has no proof that the older one tells the truth, so nothing
-//! in a bundle changes, deletes, or hides what it received itself.
+//! Handing history to a new device of the same person, a bundle at a time
+//! (`docs/design/multi-device-history.md`, "Approval on an older device").
+//! `takeover` is the other side.
 
 use std::collections::HashMap;
 
@@ -14,48 +11,44 @@ use pigeon_core::MemberId;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
-use super::fact::{may_change, ContactFact, Conversation, FactId, HistoryFact};
+use super::fact::{Conversation, FactId, HistoryFact};
 use super::key::{EntryKeys, HistoryKey};
-use super::merge::{Applied, Merge};
 use super::people::{is_ephemeral, People};
 use super::rows::{day_of, Held, Rows};
-use super::seal::EntryName;
 use super::state::State;
-use super::{History, HistoryError, HistoryOrigin};
+use super::{History, HistoryError};
 
 /// Entries one bundle holds before it is closed. A relay blob is 1 MiB.
 const BUNDLE_BYTES: usize = 900 * 1024;
 /// The most one message takes with everything that changed it. Changes past
 /// that stay behind.
 const MESSAGE_BYTES: usize = 4 * 1024 * 1024;
-/// What a new device accepts as one bundle.
-pub(crate) const MAX_BUNDLE_BYTES: u64 = 8 * 1024 * 1024;
 /// SQLite gives a row that replaces the newest one its number again, so the
 /// last few before a mark are read once more.
 const ROWS_READ_AGAIN: i64 = 64;
-const FORMAT: u32 = 1;
+pub(super) const FORMAT: u32 = 1;
 const ROWS_PER_READ: usize = 100;
 
 #[derive(Clone, PartialEq, Message)]
-struct WireBundle {
+pub(super) struct WireBundle {
     /// [`FORMAT`]. It also keeps a bundle from being empty.
     #[prost(uint32, tag = "2")]
-    format: u32,
+    pub(super) format: u32,
     /// Messages that no earlier bundle held.
     #[prost(uint64, tag = "3")]
-    messages: u64,
+    pub(super) messages: u64,
     #[prost(message, repeated, tag = "1")]
-    entries: Vec<WireEntry>,
+    pub(super) entries: Vec<WireEntry>,
 }
 
 /// A [`SealedEntry`](super::SealedEntry). Its key is the one that came with the
 /// bundle.
 #[derive(Clone, PartialEq, Message)]
-struct WireEntry {
+pub(super) struct WireEntry {
     #[prost(bytes = "vec", tag = "1")]
-    name: Vec<u8>,
+    pub(super) name: Vec<u8>,
     #[prost(bytes = "vec", tag = "2")]
-    bytes: Vec<u8>,
+    pub(super) bytes: Vec<u8>,
 }
 
 /// Where a handover goes on. It names a place in the history and not a count, so
@@ -86,8 +79,7 @@ struct Packer {
 
 impl Packer {
     /// Adds the facts together, or returns `false` when they belong in the next
-    /// bundle.
-    /// `is_new` is `false` for what an earlier bundle may have held.
+    /// bundle. `is_new` is `false` for what an earlier bundle may have held.
     fn add(&mut self, facts: &[HistoryFact], is_new: bool) -> Result<bool, HistoryError> {
         let mut entries = Vec::with_capacity(facts.len());
         let mut size = 0;
@@ -296,41 +288,6 @@ impl History {
             is_last,
         })
     }
-
-    /// Takes in a bundle from the older device `from`. Returns how many messages
-    /// it held, or `None` for one that no client writes. Taking it in again
-    /// changes nothing.
-    pub(crate) fn take_over(
-        &mut self,
-        bytes: &[u8],
-        key: &HistoryKey,
-        from: MemberId,
-        now_ms: i64,
-    ) -> Result<Option<u64>, HistoryError> {
-        let bundle = match WireBundle::decode(bytes) {
-            Ok(bundle) if bundle.format == FORMAT => bundle,
-            _ => return Ok(None),
-        };
-        let keys = EntryKeys::of(key);
-        self.change(|merge| {
-            let mut opened = 0;
-            for entry in bundle.entries {
-                let Ok(name) = entry.name.try_into().map(EntryName) else {
-                    continue;
-                };
-                let Some(fact) = keys
-                    .open(name, &entry.bytes)
-                    .and_then(|plaintext| HistoryFact::decode(&plaintext))
-                    .filter(|fact| keys.name(fact.id()) == name)
-                else {
-                    continue;
-                };
-                opened += u64::from(matches!(fact, HistoryFact::Message(_)));
-                merge.take_from_device(fact, from, now_ms)?;
-            }
-            Ok(Some(bundle.messages.min(opened)))
-        })
-    }
 }
 
 /// Packs what fits, and returns where to go on and whether nothing is left.
@@ -398,104 +355,5 @@ fn fill(
                 Cursor::Since(last)
             }
         };
-    }
-}
-
-impl Merge<'_> {
-    /// Applies a fact another device handed over. What this device got from the
-    /// sender, or from the person's own store, stays as it is.
-    fn take_from_device(
-        &mut self,
-        fact: HistoryFact,
-        from: MemberId,
-        now_ms: i64,
-    ) -> Result<Applied, HistoryError> {
-        let origin = HistoryOrigin::Device(from);
-        let is_ephemeral =
-            |merge: &Self, chat: &Conversation| is_ephemeral(&merge.rows, merge.state, chat);
-        match fact {
-            HistoryFact::Message(mut message) => {
-                message.recorded_at_ms = message.recorded_at_ms.min(now_ms);
-                let is_deleted = self.state.deleted_up_to_ms >= Some(message.recorded_at_ms);
-                if is_deleted || is_ephemeral(self, &message.conversation)? {
-                    return Ok(Applied::Dead);
-                }
-                self.apply(HistoryFact::Message(message), origin)
-            }
-            HistoryFact::Edit(_) | HistoryFact::Reaction(_) => {
-                if !self.was_handed_over(&fact)? {
-                    return Ok(Applied::Refused);
-                }
-                self.apply(fact, origin)
-            }
-            HistoryFact::Deletion(deletion) => {
-                let is_senders = may_change(&deletion.from, deletion.target.sender());
-                let target = deletion.target.fact_id();
-                if !is_senders || !self.was_handed_over(&HistoryFact::Deletion(deletion))? {
-                    return Ok(Applied::Refused);
-                }
-                self.purge(target, false)?;
-                Ok(Applied::Kept)
-            }
-            HistoryFact::ReadUpTo {
-                conversation,
-                at_ms,
-            } => {
-                if is_ephemeral(self, &conversation)? {
-                    return Ok(Applied::Dead);
-                }
-                let at_ms = at_ms.min(now_ms);
-                self.apply(
-                    HistoryFact::ReadUpTo {
-                        conversation,
-                        at_ms,
-                    },
-                    origin,
-                )
-            }
-            HistoryFact::GroupName { .. } => self.apply(fact, origin),
-            HistoryFact::Contact(contact) => {
-                if contact.writer != from || self.knows_contact(&contact)? {
-                    return Ok(Applied::Refused);
-                }
-                let contact = ContactFact {
-                    updated_at_ms: contact.updated_at_ms.min(now_ms),
-                    // It would move a chat this device has to another person.
-                    joined: false,
-                    ..contact
-                };
-                self.apply(HistoryFact::Contact(contact), origin)
-            }
-            HistoryFact::Media(_)
-            | HistoryFact::Removed(_)
-            | HistoryFact::HistoryDeleted { .. } => Ok(Applied::Refused),
-        }
-    }
-
-    /// Whether the message that `change` is about is here only on the word of
-    /// another device.
-    fn was_handed_over(&self, change: &HistoryFact) -> Result<bool, HistoryError> {
-        let target = change.target().map(|target| target.fact_id());
-        let held = target.map(|id| self.rows.get(id)).transpose()?.flatten();
-        Ok(held.is_some_and(|held| matches!(held.origin, HistoryOrigin::Device(_))))
-    }
-
-    fn knows_contact(&self, contact: &ContactFact) -> Result<bool, HistoryError> {
-        Ok(self.rows.contacts()?.iter().any(|held| {
-            held.origin == HistoryOrigin::ThisDevice
-                && matches!(&held.fact, HistoryFact::Contact(known) if known.person == contact.person)
-        }))
-    }
-
-    /// Drops what other devices said about a message, now that this one got it
-    /// from its sender.
-    pub(super) fn drop_changes_handed_over(&mut self, message: FactId) -> Result<(), HistoryError> {
-        for held in self.rows.changes_to(message)? {
-            if matches!(held.origin, HistoryOrigin::Device(_)) {
-                self.rows.delete(&held.fact)?;
-                self.queue(super::rows::Removal::Fact(held.fact.id()))?;
-            }
-        }
-        Ok(())
     }
 }

@@ -214,7 +214,7 @@ directory-vouched contacts in `trust.rs`, device lists and persons in `persons.r
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
-search in `view.rs`, chats that are one person's in `people.rs`, the exchange with a store in `sync.rs`, and what one device gives another in `handover.rs`), `event.rs` (the events a host
+search in `view.rs`, chats that are one person's in `people.rs`, the exchange with a store in `sync.rs`, and what one device gives another in `handover.rs`, and what a new device believes of it in `takeover.rs`), `event.rs` (the events a host
 receives, with those about people in `event/person.rs`), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `tasks.rs` (background tasks that stop
 together), `relay/` (the relay hub and typed mailbox
