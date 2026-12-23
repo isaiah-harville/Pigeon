@@ -3,6 +3,7 @@
 
 use pigeon_core::{wire_proto as proto, SigningKeypair};
 
+use super::group_world::device;
 use super::*;
 use crate::client::group::group_event;
 use crate::event::{EventBody, LinkPreview};
@@ -79,7 +80,7 @@ fn a_group_message_event_carries_the_senders_preview_cleaned_for_display() {
         link_preview: Some(sent_preview()),
     });
     assert!(matches!(
-        group_event(received, &me),
+        group_event(received, &device(me)),
         Some(EventBody::GroupMessage { link_preview: Some(preview), .. })
             if preview == shown_preview()
     ));

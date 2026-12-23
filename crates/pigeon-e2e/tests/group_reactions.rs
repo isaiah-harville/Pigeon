@@ -17,7 +17,7 @@ fn react(peer: &Peer, group: &str, message_id: &str, reaction: Option<&str>) {
 
 fn is_reaction(body: &EventBody, from: &str, to: &str, emoji: Option<&str>) -> bool {
     matches!(body, EventBody::GroupReaction { from: sender, message_id, reaction, .. }
-        if sender == from && message_id == to && reaction.as_deref() == emoji)
+        if sender.member_id == from && message_id == to && reaction.as_deref() == emoji)
 }
 
 #[test]

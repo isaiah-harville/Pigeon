@@ -535,6 +535,7 @@ reuse any id it saw.
 | `group-delivery-receipt-counts-only-intended-members` | A group delivery receipt counts a member only when the message was sent to that member. | A member who joined later fills the count, and the message shows "Delivered" while an intended member never got it. |
 | `direct-change-needs-the-original-sender` | A 1:1 edit or delete changes a message only when the message's author sent that change to this user, in the app and in the terminal client. | A contact rewrites or deletes your own message on your phone, or edits a message from another chat. |
 | `person-change-needs-a-device-of-the-author` | In a chat between people with several devices, an edit or delete changes a message only when a device of the author's own person sent it to this device. A copy from an own device changes only what the user sent. | A contact, or a device of someone else, rewrites or deletes a message that another person sent. |
+| `person-group-change-needs-a-device-of-the-author` | In a group whose members are persons, an edit or delete changes a message only when a device of the author's own person sent it in that group. | A member rewrites or deletes what someone else sent, from any device. |
 | `direct-read-receipt-comes-from-the-chat` | A 1:1 message shows "read" only when the contact of that chat sent a read receipt that names it. | Another contact marks your message to Bob as read. |
 | `direct-delivery-receipt-comes-from-the-recipient` | The core stops resending a 1:1 message only when its recipient acknowledged it. | Another contact acknowledges your message to Bob, and the core stops resending a message that Bob never got. |
 
@@ -550,8 +551,8 @@ match and the acknowledgement loop) and `changes.rs` (`change_event`),
 `crates/pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
 call). People with several devices: `pairwise/applications.rs`
 (`stage_receive_payload`), `crates/pigeon-client/src/client/observed.rs`
-(`observed`), and `crates/pigeon-client/src/history/record.rs` (`original`,
-`verdict`, `target`). App: `apps/ios/Pigeon/Core/Session/SessionManager+GroupHistory.swift`
+(`observed`), `crates/pigeon-client/src/client/history.rs` (`me_in`), and
+`crates/pigeon-client/src/history/record.rs` (`original`, `verdict`, `target`). App: `apps/ios/Pigeon/Core/Session/SessionManager+GroupHistory.swift`
 (`reduce`), `GroupEventReducer.swift` (`reduceMessage`),
 `GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
 `recordRead`), and `SessionManager+MessageChanges.swift` (`recordEdit`,
@@ -565,7 +566,9 @@ terminal client, over the same history.
 
 A person has any number of honest devices, and each keeps the client's own history.
 Which person a device belongs to is taken as given here. `device_list.pv` proves
-what that takes, and what a dishonest directory can do to it.
+what that takes, and what a dishonest directory can do to it. In a group of persons,
+`group_devices.pv` proves which devices are in it. A device whose person a member
+cannot confirm is treated as a member of its own, which `GroupMember` covers.
 
 Edits and deletes share one path in the model, `change(target, what)`. In the
 code they share `check_message_change` and differ only in their time window.
@@ -1107,6 +1110,9 @@ nothing, so CI runs these on every change too.
 | `app-change-any-chat` | `changeableDirectMessage` looks the target up in any 1:1 chat | 1:1 changes |
 | `terminal-changes-own-messages` | `received_mut` stops skipping this user's own messages | 1:1 changes |
 | `terminal-change-any-chat` | `received_mut` looks the target up in any 1:1 chat | 1:1 changes |
+| `person-group-change-by-anyone` | `original` stops comparing the persons | group changes by persons |
+| `person-group-change-any-group` | the target is looked up in any group | group changes by persons |
+| `person-group-no-member-id-binding` | `decode_content` stops checking that the credential is the sender's | group changes by persons |
 | `read-receipt-for-any-sender` | `change_event` reports read ids whose original sender is someone else | group read receipts |
 | `direct-read-receipt-any-chat` | `recordRead` and `mark_read` look the id up in any 1:1 chat | 1:1 read receipts |
 | `ack-from-anyone` | `apply_delivery_acknowledgement` stops checking the ledger's intended members | group delivery receipt count |

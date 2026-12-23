@@ -6,6 +6,7 @@
 use crate::Error;
 use crate::directory::PersonId;
 use crate::group::{GroupEngine, PolicyEvent, PolicyEventKind};
+use crate::identity::SigningPublicKey;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 /// The app events for a canonical policy change: one per member it
@@ -15,23 +16,31 @@ pub(super) fn policy_changed_events(
     engine: &GroupEngine,
     event: &PolicyEvent,
 ) -> Vec<proto::AppEvent> {
-    let person_id = event
-        .person
-        .map_or_else(Vec::new, |person| person.to_bytes());
+    let policy = engine.policy();
+    // One batch can add several persons, so each subject names its own.
+    let person_of = |subject: &SigningPublicKey| {
+        let added = policy.persons().and_then(|_| policy.person_of(*subject));
+        event.person.or(added)
+    };
     let mut subjects: Vec<_> = event
         .subjects
         .iter()
-        .map(|subject| (subject.to_vec(), false))
-        .chain(event.removed.iter().map(|gone| (gone.to_vec(), true)))
+        .map(|subject| (subject.to_vec(), person_of(subject), false))
+        .chain(
+            event
+                .removed
+                .iter()
+                .map(|gone| (gone.to_vec(), event.person, true)),
+        )
         .collect();
     if subjects.is_empty() {
-        subjects.push((Vec::new(), false));
+        subjects.push((Vec::new(), event.person, false));
     }
     subjects
         .into_iter()
         .enumerate()
         .map(
-            |(index, (subject_identity, subject_removed))| proto::AppEvent {
+            |(index, (subject_identity, person, subject_removed))| proto::AppEvent {
                 version: PROTOCOL_VERSION,
                 event_id: format!("{command_id}:policy:{index}"),
                 body: Some(proto::app_event::Body::GroupPolicyChanged(
@@ -44,7 +53,7 @@ pub(super) fn policy_changed_events(
                         policy_revision: event.revision,
                         name: engine.policy().name().to_owned(),
                         relay_url: engine.policy().relay_url().to_owned(),
-                        person_id: person_id.clone(),
+                        person_id: person.map_or_else(Vec::new, |person| person.to_bytes()),
                         subject_removed,
                     },
                 )),

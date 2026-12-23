@@ -33,6 +33,7 @@ impl Client {
     /// one to the other.
     pub fn pin_directory(&mut self, directory: PinnedDirectory) {
         self.core.pin_directory(directory);
+        self.held_groups.clear();
     }
 
     /// Says that this device belongs to `account` of the pinned directory.

@@ -134,7 +134,7 @@ impl GroupRelays {
         let relays = self.clone();
         self.shared.tasks.spawn(async move {
             loop {
-                let wait = relays.send_receipts();
+                let wait = relays.send_receipts().min(relays.sync_devices());
                 relays.reconcile();
                 let _ = timeout(wait, relays.shared.changed.notified()).await;
             }
@@ -157,6 +157,38 @@ impl GroupRelays {
             due.saturating_duration_since(Instant::now())
                 .min(OUTBOX_SWEEP)
         })
+    }
+
+    /// Keeps each person's devices in step with their list, and returns how long
+    /// the loop may wait before the next step.
+    fn sync_devices(&self) -> Duration {
+        let synced = self
+            .shared
+            .client
+            .lock()
+            .unwrap()
+            .sync_group_devices(Instant::now());
+        match synced {
+            Ok(synced) => {
+                if let Some(error) = synced.failed {
+                    self.shared
+                        .status(format!("a person's devices in a group wait: {error}"));
+                }
+                if synced.took_step {
+                    self.shared.outbox.notify_one();
+                    self.shared.updates.send(Update::EventsReady);
+                }
+                synced.next.map_or(OUTBOX_SWEEP, |next| {
+                    next.saturating_duration_since(Instant::now())
+                        .min(OUTBOX_SWEEP)
+                })
+            }
+            Err(error) => {
+                self.shared
+                    .status(format!("a person's devices in a group wait: {error}"));
+                OUTBOX_SWEEP
+            }
+        }
     }
 
     fn reconcile(&self) {

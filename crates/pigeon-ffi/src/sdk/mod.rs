@@ -58,11 +58,11 @@ pub use import::{
 };
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
-pub use person_event::{DirectoryAccount, OwnAction, PersonEvent};
+pub use person_event::{DirectoryAccount, GroupDeviceChange, OwnAction, PersonEvent};
 pub use transfer::{AttachmentTransfer, TransferProgress};
 pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,
-    InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
+    InviteProgress, JoinRequest, MemberRef, MessagingConfig, Relationship, TrustLevel,
 };
 pub use updates::UpdateListener;
 pub use wake::{drain_mailbox_to_spool, SpoolDrain, WakeDrain};

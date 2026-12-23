@@ -33,6 +33,10 @@
      `stage_receive_payload` (`from_own_device`), crates/pigeon-client/src/
      client/observed.rs `observed`, crates/pigeon-client/src/history/record.rs
      `original`, `verdict`, `target`.
+   - Groups of persons, SDK history: crates/pigeon-core/src/client/
+     transaction/group_devices/mod.rs `shown_person`, crates/pigeon-client/src/
+     client/observed.rs `observed`, client/history.rs `me_in`, and
+     history/record.rs `original`.
    - The shared rule: crates/pigeon-core/src/message_change.rs
      `check_message_change`, which crates/pigeon-client/src/change.rs `check` and
      the app's `MessageChangeRule.allows` call.
@@ -107,10 +111,16 @@ table member_of(bitstring, bitstring).
 table person_dm(bitstring, bitstring, bitstring).
 table person_history(bitstring, bitstring, bitstring, bitstring, bool).
 
+(* A group whose members are persons. The history of one device: holder,
+   group, message id, author device, and the author's person. *)
+table person_group_history(bitstring, bitstring, bitstring, bitstring, bitstring).
+
 event Joined(bitstring, bitstring).
 event PersonSent(bitstring, bitstring, bitstring).
 event PersonChangeApplied(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
 event ChangedAcrossDevices(bool).
+event PersonGroupChangeApplied(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event GroupChangedAcrossDevices().
 
 event Honest(verkey).
 event MlsSent(bitstring, bitstring, bitstring).
@@ -336,6 +346,48 @@ let PersonDevice(key: sigkey, self: bitstring) =
     )
   ).
 
+(* One honest device of the person `self` in a group of persons: it sends a
+   message and may change any message its own person sent there. MLS carries
+   both to every device, so there are no copies. `member_of` is the confirmed
+   list that says which person a leaf belongs to; group_devices.pv proves what
+   gets a leaf in. GroupMember above also decodes this content, and covers a
+   leaf whose person is not confirmed. *)
+let PersonGroupDevice(key: sigkey, self: bitstring, g: bitstring) =
+  let own = spk(key) in
+  let me = member_id(own) in
+  (
+    new id: bitstring;
+    new body: bitstring;
+    let sent = group_content(g, own, id, text(body)) in
+    insert person_group_history(me, g, id, me, self);
+    event MlsSent(g, me, sent);
+    insert mls(g, me, sent);
+    out(net, id)
+  ) | (
+    in(net, target: bitstring);
+    get person_group_history(=me, =g, =target, author, =self) in
+    new edit_id: bitstring;
+    new edited: bitstring;
+    let edit = group_content(g, own, edit_id, change(target, new_text(edited))) in
+    event MlsSent(g, me, edit);
+    insert mls(g, me, edit)
+  ) | (
+    ! get mls(=g, changer, content) in
+    if changer <> me then
+    let group_content(=g, sender, id, body) = content in
+    if member_id(sender) = changer then
+    get member_of(=changer, person) in
+    let text(t) = body in
+      insert person_group_history(me, g, id, changer, person)
+    else let change(target, what) = body in
+      (* history.rs `original`: the message's person must be the changer's. *)
+      get person_group_history(=me, their_group, =target, author, author_person) suchthat their_group = g in
+      if author_person = person then
+      event PersonGroupChangeApplied(me, their_group, author, changer, target, what);
+      if author <> changer then
+      event GroupChangedAcrossDevices()
+  ).
+
 (* A group message is recorded under the root key and group it names only
    when that root key's holder sent it on that group's channel. This covers
    texts, reactions, typing, and receipts alike. *)
@@ -380,6 +432,13 @@ query me: bitstring, chat: bitstring, author: bitstring, changer: bitstring, tar
       || event(PersonSent(changer, me, own_copy(chat, direct_app(change_id, change(target, what))))))
     && event(Joined(changer, person)) && event(Joined(author, person)).
 
+(* In a group of persons, an edit or delete changes a message only when a
+   device of the author's own person sent it in that group. *)
+query me: bitstring, g: bitstring, author: bitstring, changer: verkey, target: bitstring, what: bitstring, change_id: bitstring, person: bitstring;
+  event(PersonGroupChangeApplied(me, g, author, member_id(changer), target, what)) ==>
+    event(MlsSent(g, member_id(changer), group_content(g, changer, change_id, change(target, what))))
+    && event(Joined(member_id(changer), person)) && event(Joined(author, person)).
+
 (* A 1:1 message shows "read" only when the contact of that chat sent a read
    receipt naming it. *)
 query me: bitstring, chat: bitstring, x: bitstring, read_id: bitstring;
@@ -405,6 +464,7 @@ query me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what
   event(DirectChangeApplied(cli_host, me, chat, author, target, what)).
 query event(ChangedAcrossDevices(false)).
 query event(ChangedAcrossDevices(true)).
+query event(GroupChangedAcrossDevices()).
 query me: bitstring, chat: bitstring, x: bitstring;
   event(DirectReadShown(me, chat, x)).
 query me: bitstring, destination: bitstring, x: bitstring;
@@ -424,7 +484,8 @@ process
        out(net, me);
        event Joined(me, self);
        insert member_of(me, self);
-       ! PersonDevice(key, self))
+       ((! PersonDevice(key, self))
+      | (! in(net, g: bitstring); PersonGroupDevice(key, self, g))))
   (* The attacker's devices join only people of the attacker's own. *)
 | (! in(net, (key: sigkey, name: bitstring));
      event Joined(member_id(spk(key)), someone(name));

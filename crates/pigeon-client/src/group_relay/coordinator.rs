@@ -18,7 +18,7 @@ use super::plan::{endpoint, Effect, EffectAction};
 use super::session::{confirm_authorization, delivered, handshake_frame, hello, send, unexpected};
 use super::wire::{self, Candidate, ClientFrame, Receipt, ServerFrame};
 use super::Shared;
-use crate::client::{ClientError, NextCandidate};
+use crate::client::{ClientError, GroupError, NextCandidate};
 use crate::relay::open;
 
 /// The relay coordinator's ML-DSA-65 public key, asked for anonymously. A
@@ -109,14 +109,12 @@ pub(super) fn apply_page(
                 &candidate.receipt,
                 candidate.candidate.clone(),
                 &request_id,
-            )
-            .map_err(refused)?;
-        if let NextCandidate::OrderRestarted { at } = applied {
+            );
+        if let NextCandidate::OrderRestarted { at } = settled(shared, applied)? {
             restarted_at = Some(at);
             break;
         }
         place = candidate.receipt.sequence;
-        shared.core_changed();
     }
     if let Some(effect) = fetch {
         delivered(shared, effect)?;
@@ -135,16 +133,17 @@ fn apply(
     candidate: Vec<u8>,
     request_id: &str,
 ) -> Result<(), String> {
-    shared
+    let applied = shared
         .client
         .lock()
         .unwrap()
-        .apply_coordinator_candidate(receipt, candidate, request_id)
-        .map_err(refused)?;
-    shared.core_changed();
-    Ok(())
+        .apply_coordinator_candidate(receipt, candidate, request_id);
+    settled(shared, applied)
 }
 
-fn refused(error: ClientError) -> String {
-    format!("the core refused a coordinator receipt: {error}")
+fn settled<T>(shared: &Shared, applied: Result<T, ClientError>) -> Result<T, String> {
+    if matches!(applied, Ok(_) | Err(ClientError::Group(GroupError::Held))) {
+        shared.core_changed();
+    }
+    applied.map_err(|error| format!("the core refused a coordinator receipt: {error}"))
 }

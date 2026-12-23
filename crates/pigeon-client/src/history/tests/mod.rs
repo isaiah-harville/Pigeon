@@ -299,6 +299,7 @@ impl Device {
         Author {
             device,
             is_me: device == self.me,
+            group_person: None,
         }
     }
 

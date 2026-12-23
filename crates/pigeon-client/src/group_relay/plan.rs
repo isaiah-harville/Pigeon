@@ -26,6 +26,9 @@ pub struct Target {
     /// The last coordinator receipt the core applied; coordinator fetches
     /// read after it.
     pub coordinator_sequence: u64,
+    /// The core waits at a change it cannot check. It gets that change again
+    /// before anything else.
+    pub is_held: bool,
 }
 
 impl Target {
@@ -43,6 +46,7 @@ impl Target {
             relay_url: group.relay_url.clone(),
             capability_public_key: group.capability_public_key.clone(),
             coordinator_sequence: group.coordinator_sequence,
+            is_held: group.held_commit.is_some(),
         })
     }
 
@@ -405,6 +409,7 @@ fn replacement(item: &Pending, groups: &[proto::GroupState]) -> Option<Target> {
         capability_public_key: source.capability_public_key.clone(),
         capability_id: capability.capability_id.as_slice().try_into().ok()?,
         coordinator_sequence: 0,
+        is_held: false,
     })
 }
 

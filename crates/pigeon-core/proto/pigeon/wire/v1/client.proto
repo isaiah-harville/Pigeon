@@ -440,4 +440,7 @@ message GroupPersonState {
   // SyncGroupDevices has something to do for them. It may do nothing more until a
   // day after its last request, so hosts wait between calls.
   bool needs_sync = 8;
+  // Leaves of theirs that should go, by member id: their list names them no more,
+  // or this device says that they are not the user's.
+  repeated bytes leaving_member_ids = 9;
 }

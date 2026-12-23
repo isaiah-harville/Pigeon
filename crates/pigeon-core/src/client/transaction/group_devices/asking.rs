@@ -31,7 +31,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .policy
             .max_leaves()
             .saturating_sub(step.policy.members().len());
-        let room = if step.work.removes { room + 1 } else { room };
+        let room = if step.work.removes() { room + 1 } else { room };
         for device in step.work.missing.iter().take(room) {
             let Some(identity) = chat_identity(candidate, device) else {
                 if let PersonId::Account(person) = step.id
@@ -106,7 +106,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             let digest = list.held().digest().to_vec();
             let evidence = Some(list_to_proto(&list));
             let materials = self.usable_materials(step, candidate);
-            if step.work.removes && materials.is_empty() {
+            if step.work.removes() && materials.is_empty() {
                 requests.push((
                     digest.clone(),
                     Vec::new(),

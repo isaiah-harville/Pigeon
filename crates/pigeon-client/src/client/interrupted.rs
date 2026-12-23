@@ -6,7 +6,8 @@ use super::{Client, ClientError};
 impl Client {
     /// Finishes what stopped part way because the host's key store could not
     /// be read: a change to a contact, telling contacts about new relays,
-    /// delivery receipts for group messages, or a send that history had noted.
+    /// delivery receipts for group messages, a change of someone's devices in a
+    /// group, or a send that history had noted.
     /// A host with its own key store calls it when the keys are readable
     /// again, such as after an unlock. While they are not, it leaves them for
     /// the next call and succeeds. Returns whether a relay was refused an
@@ -23,6 +24,7 @@ impl Client {
                 finished => finished?,
             }
         }
+        self.resume_group_syncs();
         if std::mem::take(&mut self.receipts_need_keys) {
             self.schedule_kept_group_receipts()?;
         }

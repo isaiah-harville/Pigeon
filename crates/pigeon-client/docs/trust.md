@@ -66,7 +66,7 @@ This is available in Rust. The Swift and Python packages don't have it yet.
 Your directory can sign a list of each account's devices
 ([ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)).
 The client then sends each 1:1 message to every device of the person, and a copy to
-the user's own other devices. Groups still take one device at a time. The two
+the user's own other devices. [Groups](#groups-of-people) hold every device too. The two
 packages already have the events, so that adding a directory later breaks nothing.
 
 1. Generate an ML-DSA-65 key on your server and keep it in a secret store. Put its
@@ -115,6 +115,55 @@ On the server, raise the version with every change, sort the devices by member i
 and store the bytes you signed. The
 [golden lists](https://github.com/isaiah-harville/Pigeon/tree/main/proto/directory/device-list-v1)
 show the format, and a server in any language can test against them.
+
+### Groups of people
+
+`create_group` makes a group of people, not of devices, when everyone's app pins the
+same directory and you have applied each member's list. Pass one `Contact` for each
+person. The client then does the rest:
+
+- It adds every device of each person, and a new one after you apply a list that
+  names it. That takes one or two minutes, because messages between a person's own
+  devices are delayed so that the relay cannot link them.
+- It removes a device that the list no longer names, at once.
+- Owner and admin are roles of the person, so any of their devices can use them.
+
+Apply new lists as for 1:1 chats. `DeviceListWanted` also names the members of a group
+when the user writes there. Show `GroupDeviceChanged` in the group: whoever controls
+your directory can add a device that reads new messages. **Not mine** works
+here too.
+
+`Group::persons` lists the people, their devices, and the devices still `missing`.
+Ask `is_confirmed` before you show devices as someone's. A group holds
+127 devices.
+
+If anyone's app cannot do this, the group's members are devices, as before, and it
+stays that way. Only the device that made or joined such a group is in it.
+Someone whose app is too old cannot be added to a group of people. The user who tried
+gets `GroupInviteeNotAdded` with the reason.
+
+If a group's only admin has one device and loses it, the group goes on, but nobody can
+change its members until another person is an admin. Suggest a second admin.
+
+### When a group waits at a directory key
+
+`GroupHeld` means that a change in the group came with a device list signed by a key
+you did not pin. The client can't check the change, so it stops there. It sends and shows
+nothing in that group until you decide. Other chats go on, and a restart
+keeps the wait. `Group::held` shows it.
+
+Compare `signer` with `PinnedDirectory::key_id` of your directory's keys.
+
+- If it is your directory's next key, pin it with the old one and call
+  `pin_directory`. The group goes on.
+- If it isn't yours, call `refuse_group_change(group, signer)`. The client drops the change with a
+  `GroupSecurityWarning`, and the group goes on without the admin who made it.
+
+Decide within 30 days, because the relay keeps a group's changes no longer than that.
+Tell the user that the group waits and why.
+
+To change your directory's key, first ship an app that pins both keys. Sign with
+the new one when every user has it.
 
 ## Blocked members
 

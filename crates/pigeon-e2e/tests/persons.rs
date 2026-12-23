@@ -9,72 +9,13 @@ use std::time::Duration;
 use pigeon_client::attachment::Attachment;
 use pigeon_client::directory::conversation_id;
 use pigeon_client::event::{DeviceChange, EventBody, OwnAction, PersonEvent};
-use pigeon_core::{
-    AccountName, ContactCard, DeviceList, ListedDevice, PersonId, PinnedDirectory, SigningKeypair,
-};
 use pigeon_e2e::attachment::{content, fetch, file, receive, send as send_file};
+use pigeon_e2e::person::{add, device, device_on, give, person, signed_list};
 use pigeon_e2e::{Peer, World};
 
-const DIRECTORY: &str = "Example Accounts";
 /// Opening a chat between two devices of one user takes two envelopes and the
 /// copy a third, and each waits up to 30 seconds.
 const OWN_DEVICE_DEADLINE: Duration = Duration::from_secs(120);
-
-fn directory_key() -> SigningKeypair {
-    SigningKeypair::from_seed(&[200; 32])
-}
-
-fn account(name: &str) -> AccountName {
-    AccountName::new(DIRECTORY, name).expect("account")
-}
-
-fn person(name: &str) -> PersonId {
-    account(name).person_id()
-}
-
-/// A device of `name`'s that is online and signed in.
-fn device(world: &World, label: &str, name: &str) -> Peer {
-    device_on(world, label, name, &world.relay_url())
-}
-
-fn device_on(world: &World, label: &str, name: &str, relay_url: &str) -> Peer {
-    let mut peer = world.peer_on(label, &[relay_url.to_owned()]);
-    {
-        let key = directory_key().public_key();
-        let mut client = peer.client();
-        client.pin_directory(PinnedDirectory::new(DIRECTORY, vec![key]).expect("pin"));
-        client.set_account(name).expect("set account");
-    }
-    peer.go_online();
-    peer
-}
-
-/// `devices` with the version of the list that first held each.
-fn signed_list(name: &str, version: u64, devices: &[(&Peer, u64)]) -> Vec<u8> {
-    let devices = devices
-        .iter()
-        .map(|(device, added_version)| ListedDevice {
-            card: ContactCard::decode(&device.client().card().expect("card")).expect("card"),
-            added_version: *added_version,
-        })
-        .collect();
-    DeviceList::new(account(name), version, 1_700_000_000_000, devices)
-        .expect("list")
-        .sign(&directory_key())
-        .encode()
-}
-
-fn give(list: &[u8], peers: &[&Peer]) {
-    for peer in peers {
-        peer.client().apply_device_list(list).expect("list");
-        peer.kick();
-    }
-}
-
-fn add(peer: &Peer, name: &str) {
-    peer.client().add_person(&person(name)).expect("add person");
-    peer.kick();
-}
 
 fn send(from: &Peer, to: &str, text: &str) -> String {
     let id = from.client().send_text(&person(to), text).expect("send");

@@ -48,7 +48,9 @@ final class EngineEventTests: XCTestCase {
 
   func testGroupPeopleAreNamedByMemberId() {
     XCTAssertEqual(
-      grouped(.groupChanged(groupId: group, by: member, change: .memberLeft(member: member))),
+      grouped(
+        .groupChanged(
+          groupId: group, by: member, personId: nil, change: .memberLeft(member: member))),
       .changed(
         .memberLeft(
           actor: Data(repeating: 0x0c, count: 48), subject: Data(repeating: 0x0c, count: 48))))
@@ -73,7 +75,11 @@ final class EngineEventTests: XCTestCase {
   func testAnEventForAGroupIdThatIsNotHexIsIgnored() {
     guard
       case .ignored = EngineEvent(
-        Event(id: "e", body: .groupTyping(groupId: "zz", from: member, typing: true)))
+        Event(
+          id: "e",
+          body: .groupTyping(
+            groupId: "zz", from: MemberRef(memberId: member, personId: nil, isMe: false),
+            typing: true)))
     else { return XCTFail("recorded") }
   }
 

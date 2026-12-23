@@ -38,7 +38,10 @@ impl Client {
     pub(crate) fn group_relay_work(&mut self) -> Result<(View, Vec<Fetch>), ClientError> {
         let snapshot = self.snapshot()?;
         self.note_relays_of(&snapshot.groups)?;
-        let mut pending = Vec::new();
+        let mut groups = snapshot.groups;
+        let waiting = self.waiting_groups(&groups).clone();
+        groups.retain(|group| !waiting.contains(&group.coordination_id));
+        let mut pending: Vec<Pending> = Vec::new();
         let mut fetches = Vec::new();
         for item in snapshot.pending_outbound {
             if self.is_stored(&item.item_id) {
@@ -54,10 +57,8 @@ impl Client {
                 pending.push(group_item);
             }
         }
-        let view = View {
-            groups: snapshot.groups,
-            pending,
-        };
+        pending.retain(|item| !waiting.contains(item.coordination_id.as_slice()));
+        let view = View { groups, pending };
         Ok((view, fetches))
     }
 
@@ -136,7 +137,10 @@ impl Client {
             .map_err(ClientError::from)
             .and_then(|command| self.run(command));
         match applied {
-            Ok(_) => Disposition::Consumed,
+            Ok(_) => {
+                self.hasten_group_syncs();
+                Disposition::Consumed
+            }
             Err(_) => Disposition::Retry,
         }
     }
@@ -176,6 +180,7 @@ impl Client {
                 now_ms: now_ms(),
             }),
         );
+        self.refuse_held(&receipt.coordination_id)?;
         if self.misses_changes(&receipt.coordination_id)? {
             return Err(ClientError::NotAllowed(
                 "the relay has no group change that follows the one this device joined at; ask \

@@ -301,6 +301,12 @@ impl PinnedDirectory {
         &self.name
     }
 
+    /// Names a directory's signing key, as `GroupCommitHeld` does: SHA-256 of
+    /// `pigeon.device-list.signer.v1` and the key.
+    pub fn key_id(key: &SigningPublicKey) -> [u8; 32] {
+        signer_id(key)
+    }
+
     /// Checks an encoded [`SignedDeviceList`]: the signature first, over the
     /// bytes as received, and only then what they say.
     pub fn verify(&self, signed: &[u8]) -> Result<HeldList, DirectoryError> {

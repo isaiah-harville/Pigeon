@@ -336,7 +336,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     alice.kick();
     bob.expect("Alice's edit", |b| {
         matches!(b, EventBody::GroupMessageEdited { from, message_id, text, .. }
-            if *from == alice_id && *message_id == id && text == "meet at the pier")
+            if from.member_id == alice_id && *message_id == id && text == "meet at the pier")
     });
     assert_eq!(change::check(edit, original, &alice_id, now_ms()), Ok(()));
 
@@ -349,7 +349,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     carol.kick();
     bob.expect("Carol's forged edit", |b| {
         matches!(b, EventBody::GroupMessageEdited { from, message_id, .. }
-            if *from == carol_id && *message_id == id)
+            if from.member_id == carol_id && *message_id == id)
     });
     assert_eq!(
         change::check(edit, original, &carol_id, now_ms()),
@@ -366,7 +366,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     for reader in [&bob_id, &carol_id] {
         alice.expect("a read receipt", |b| {
             matches!(b, EventBody::GroupRead { by, message_ids, .. }
-                if by == reader && *message_ids == vec![id.clone()])
+                if by.member_id == *reader && *message_ids == vec![id.clone()])
         });
     }
 
@@ -374,7 +374,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     bob.kick();
     alice.expect(
         "Bob typing",
-        |b| matches!(b, EventBody::GroupTyping { from, typing: true, .. } if *from == bob_id),
+        |b| matches!(b, EventBody::GroupTyping { from, typing: true, .. } if from.member_id == bob_id),
     );
 
     alice
@@ -385,7 +385,7 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     for peer in [&mut bob, &mut carol] {
         peer.expect("Alice's delete", |b| {
             matches!(b, EventBody::GroupMessageDeleted { from, message_id, .. }
-                if *from == alice_id && *message_id == id)
+                if from.member_id == alice_id && *message_id == id)
         });
     }
 }

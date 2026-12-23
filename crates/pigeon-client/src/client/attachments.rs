@@ -4,7 +4,7 @@
 //! Where an attachment's blobs go, and the group relay signature that lets
 //! a member store them. The upload itself is [`crate::attachment`].
 
-use pigeon_core::{BlobPutAuthorization, GroupId, BLOB_LOCATOR_BYTES};
+use pigeon_core::{BlobPutAuthorization, GroupId, BLOB_LOCATOR_BYTES, MAX_GROUP_MEMBERS};
 
 use super::{Client, ClientError, Contact, GroupError};
 use crate::attachment::AttachmentError;
@@ -16,7 +16,8 @@ pub(crate) struct GroupBlobRoute {
     /// `wss://`, as a pointer needs, also when the group names its relay by
     /// an `https://` URL.
     pub relay_url: String,
-    /// Every member but this one, and at least one.
+    /// Every device in the group but this one, those about to join, and at
+    /// least one.
     pub readers: u32,
 }
 
@@ -43,7 +44,9 @@ impl Client {
 
     pub(crate) fn group_blob_route(&self, group_id: &str) -> Result<GroupBlobRoute, ClientError> {
         let state = self.active_group(group_id)?;
-        let readers = state.member_identities.len().saturating_sub(1).max(1);
+        let missing = state.persons.iter().map(|p| p.missing_member_ids.len());
+        let devices = state.member_identities.len() + missing.sum::<usize>();
+        let readers = devices.min(MAX_GROUP_MEMBERS).saturating_sub(1).max(1);
         Ok(GroupBlobRoute {
             group_id: state
                 .group_id

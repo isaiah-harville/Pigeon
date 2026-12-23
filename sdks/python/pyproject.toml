@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "pigeonwire"
-version = "0.21.4"
+version = "0.22.0"
 description = "Pigeon's end-to-end encrypted messaging client, for servers, bots, and scripts."
 readme = "README.md"
 license = "MPL-2.0"

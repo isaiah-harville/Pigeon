@@ -74,6 +74,18 @@ pub struct ContactRef {
     pub conversation_id: String,
 }
 
+/// Who did something in a group.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct MemberRef {
+    /// The device that did it.
+    pub member_id: String,
+    /// The person the device belongs to, if this client can confirm it. Show and
+    /// count what they do under it, and otherwise under `member_id`.
+    pub person_id: Option<String>,
+    /// This user did it, on another of their devices.
+    pub is_me: bool,
+}
+
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub group_id: String,
@@ -202,6 +214,16 @@ impl From<event::ContactRef> for ContactRef {
             member_id: contact.member_id,
             name: contact.name,
             conversation_id: contact.conversation_id,
+        }
+    }
+}
+
+impl From<event::MemberRef> for MemberRef {
+    fn from(member: event::MemberRef) -> Self {
+        Self {
+            member_id: member.member_id,
+            person_id: member.person_id,
+            is_me: member.is_me,
         }
     }
 }

@@ -8,6 +8,7 @@ members = [
   "crates/pigeon-client",
   "crates/pigeon-e2e",
 ]
+exclude = ["crates/pigeon-e2e/released"]
 resolver = "2"
 
 [workspace.package]

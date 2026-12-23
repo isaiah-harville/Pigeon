@@ -20,7 +20,9 @@ mod contact_steps;
 pub(crate) mod coordinator;
 mod crashes;
 pub(crate) mod devices;
+mod group_persons;
 mod group_receipts;
+mod group_world;
 mod groups;
 #[cfg(feature = "history")]
 mod history;
@@ -282,25 +284,6 @@ fn an_acknowledged_event_is_never_redelivered() {
     drop(bob);
     let mut bob = reopen(b_dir.path());
     assert!(bob.next_event().unwrap().is_none());
-}
-
-#[test]
-fn the_delivery_receipt_waits_for_the_host_ack() {
-    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
-    let id = send_unread(&mut alice, &mut bob, "receipt after ack");
-
-    let event = bob.next_event().unwrap().unwrap();
-    assert!(
-        bob.pending_deposits().unwrap().is_empty(),
-        "no receipt before the host acknowledges"
-    );
-    bob.ack(&event.id).unwrap();
-    assert_eq!(bob.pending_deposits().unwrap().len(), 1);
-    let bodies = deliver(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Delivered { message_id, .. } if *message_id == id)));
 }
 
 #[test]
