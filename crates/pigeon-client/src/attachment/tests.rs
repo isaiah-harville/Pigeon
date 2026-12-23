@@ -21,11 +21,11 @@ const B: &str = "wss://b.example/ws";
 const RECIPIENT: [u8; 32] = [0xcd; 32];
 
 #[derive(Default)]
-struct Relay {
-    blobs: HashMap<Locator, Vec<u8>>,
+pub(crate) struct Relay {
+    pub(crate) blobs: HashMap<Locator, Vec<u8>>,
     /// Blobs it takes before answering `at_capacity`.
     room: Option<usize>,
-    offline: bool,
+    pub(crate) offline: bool,
     /// Puts it answers before the connection drops.
     drops_after: Option<usize>,
     puts: usize,
@@ -33,20 +33,20 @@ struct Relay {
 }
 
 #[derive(Clone, Default)]
-struct Relays(Arc<Mutex<HashMap<String, Relay>>>);
+pub(crate) struct Relays(Arc<Mutex<HashMap<String, Relay>>>);
 
 impl Relays {
-    fn with(self, url: &str, relay: Relay) -> Self {
+    pub(crate) fn with(self, url: &str, relay: Relay) -> Self {
         self.0.lock().unwrap().insert(url.into(), relay);
         self
     }
 
-    fn relay<T>(&self, url: &str, read: impl FnOnce(&mut Relay) -> T) -> T {
+    pub(crate) fn relay<T>(&self, url: &str, read: impl FnOnce(&mut Relay) -> T) -> T {
         read(self.0.lock().unwrap().get_mut(url).unwrap())
     }
 }
 
-struct FakeLink {
+pub(crate) struct FakeLink {
     relays: Relays,
     url: String,
     answers: VecDeque<Result<Answer, String>>,

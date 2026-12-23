@@ -13,6 +13,10 @@ use crate::vault::{STORES, TEST_COST};
 mod acks;
 mod app_content;
 mod app_state;
+#[cfg(feature = "history")]
+mod approval;
+#[cfg(feature = "history")]
+mod approval_sync;
 mod attachments;
 mod changes;
 mod contact_options;

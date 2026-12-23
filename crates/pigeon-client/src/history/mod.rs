@@ -23,6 +23,8 @@ mod error;
 #[cfg(feature = "history")]
 mod fact;
 #[cfg(feature = "history")]
+pub(crate) mod handover;
+#[cfg(feature = "history")]
 mod key;
 #[cfg(feature = "history")]
 mod ledger;
@@ -53,7 +55,7 @@ mod wire;
 
 pub use error::{HistoryError, HistoryStoreError};
 #[cfg(feature = "history")]
-pub(crate) use fact::{ContactFact, Content};
+pub(crate) use fact::{person_bytes, ContactFact, Content};
 #[cfg(feature = "history")]
 pub use fact::{Conversation, MessageRef, Reply};
 #[cfg(feature = "history")]

@@ -117,6 +117,20 @@ impl Merge<'_> {
             // A device's word never changes what is already here.
             return Ok(());
         }
+        let is_said = matches!(
+            incoming,
+            HistoryFact::Message(_) | HistoryFact::Edit(_) | HistoryFact::Reaction(_)
+        );
+        if is_said && matches!(held.origin, HistoryOrigin::Device(_)) {
+            self.drop_changes_handed_over(incoming.id())?;
+            if from_store {
+                return self.rows.put(&Held {
+                    fact: incoming,
+                    origin,
+                    outbox: false,
+                });
+            }
+        }
         let joined = Held {
             fact: join(&held, &incoming, &origin),
             origin: if origin == HistoryOrigin::ThisDevice {
@@ -297,7 +311,11 @@ impl Merge<'_> {
     }
 
     /// Deletes a message and all that changes it, here and from the store.
-    fn purge(&mut self, message: FactId, and_deletion: bool) -> Result<(), HistoryError> {
+    pub(super) fn purge(
+        &mut self,
+        message: FactId,
+        and_deletion: bool,
+    ) -> Result<(), HistoryError> {
         let mut dead = self.rows.changes_to(message)?;
         dead.retain(|held| and_deletion || !matches!(held.fact, HistoryFact::Deletion(_)));
         dead.extend(self.rows.get(message)?);

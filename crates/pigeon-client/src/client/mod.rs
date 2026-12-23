@@ -10,6 +10,8 @@
 //! acknowledged and the relay's copy deleted. A crash between steps replays an
 //! idempotent command instead of losing a message or reusing a ratchet index.
 
+#[cfg(feature = "history")]
+pub(crate) mod approval;
 mod attachments;
 mod changes;
 mod contact_steps;
@@ -65,6 +67,8 @@ use prost::Message;
 use zeroize::Zeroizing;
 
 pub use crate::route::Disposition;
+#[cfg(feature = "history")]
+pub use approval::{ApprovalStatus, DeviceApproval, HistoryCode};
 pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
@@ -455,6 +459,7 @@ impl Client {
     /// The one way a command reaches the core.
     fn run(&mut self, command: ClientCommand) -> Result<ClientOutput, ClientError> {
         self.require_not_exported()?;
+        self.drop_stale_approvals()?;
         Ok(self.core.execute(command)?)
     }
 

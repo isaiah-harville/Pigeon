@@ -30,12 +30,12 @@ use rustls::ClientConfig;
 
 use crate::client::{new_uuid, Client, ClientError, Recipient};
 
-mod link;
-mod transfer;
+pub(crate) mod link;
+pub(crate) mod transfer;
 pub mod wire;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod wire_corpus_tests;
 

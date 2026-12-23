@@ -58,6 +58,8 @@ mod delivery_tests;
 mod drain;
 #[cfg(test)]
 mod drain_tests;
+#[cfg(feature = "history")]
+pub(crate) mod handover;
 mod mailbox;
 mod preferred;
 mod probe;
@@ -111,6 +113,8 @@ pub struct Hub {
     updates: Updates,
     tasks: Tasks,
     outbox_changed: Arc<Notify>,
+    #[cfg(feature = "history")]
+    handover_changed: Arc<Notify>,
     publishers: Arc<Mutex<HashMap<Lane, Publisher>>>,
     /// The protocol of each publish connection that is open now.
     publishing: Arc<Mutex<HashMap<Lane, u32>>>,
@@ -157,6 +161,8 @@ impl Hub {
             tasks,
             tls,
             outbox_changed,
+            #[cfg(feature = "history")]
+            handover_changed: Arc::default(),
             publishers: Arc::default(),
             publishing: Arc::default(),
             failing: Arc::default(),
@@ -179,6 +185,11 @@ impl Hub {
                     .spawn(async move { hub.supervise_mailbox(url).await });
             }
         }
+        #[cfg(feature = "history")]
+        {
+            let hub = self.clone();
+            self.tasks.spawn(async move { hub.run_handover().await });
+        }
         let hub = self.clone();
         self.tasks.spawn(async move { hub.run_outbox().await });
     }
@@ -194,6 +205,8 @@ impl Hub {
     /// after a local command changed what the core wants delivered.
     pub fn kick(&self) {
         self.outbox_changed.notify_one();
+        #[cfg(feature = "history")]
+        self.handover_changed.notify_one();
         self.groups.kick();
         self.invites.kick();
     }

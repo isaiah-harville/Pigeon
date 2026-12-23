@@ -122,6 +122,9 @@ impl Client {
         if let Some(wanted) = self.next_wanted_list() {
             return Ok(Some(wanted));
         }
+        if let Some(event) = self.next_approval_event()? {
+            return Ok(Some(event));
+        }
         self.forget_quiet_items()?;
         Ok(self.outbox.stored.first().map(|stored| Event {
             id: stored.event_id.clone(),
@@ -139,7 +142,10 @@ impl Client {
         if self.acked.contains(id) {
             return Ok(());
         }
-        if self.forget_key_change(id)? || self.forget_wanted_list(id) {
+        if self.forget_key_change(id)?
+            || self.forget_wanted_list(id)
+            || self.forget_approval_event(id)?
+        {
             return Ok(());
         }
         let stored = self.outbox.stored.iter();

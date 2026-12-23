@@ -228,6 +228,26 @@ impl Rows<'_> {
         )
     }
 
+    /// Up to `limit` rows after `row`, in the order they were written. `None`
+    /// stands for one that does not open.
+    pub(super) fn written_after(
+        &self,
+        row: i64,
+        limit: usize,
+    ) -> Result<Vec<(i64, Option<Held>)>, HistoryError> {
+        let mut statement = self.db.prepare_cached(
+            "SELECT rowid, name, outbox, bytes FROM entries WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![row, limit as i64], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+        })?;
+        rows.map(|row| {
+            let (at, sealed): (i64, SealedRow) = row?;
+            Ok((at, self.open(sealed)))
+        })
+        .collect()
+    }
+
     fn many(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Held>, HistoryError> {
         let mut statement = self.db.prepare_cached(sql)?;
         let rows = statement.query_map(params, sealed_row)?;
