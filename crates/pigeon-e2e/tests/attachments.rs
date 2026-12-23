@@ -7,6 +7,7 @@
 
 use pigeon_client::attachment::AttachmentError;
 use pigeon_client::event::EventBody;
+use pigeon_core::{AccountName, ContactCard, DeviceList, ListedDevice, SigningKeypair};
 use pigeon_e2e::attachment::{content, fetch, file, receive, send, send_to_group};
 use pigeon_e2e::group::{self, GroupId};
 use pigeon_e2e::scenario::{is_delivered, is_message, pair};
@@ -71,7 +72,7 @@ fn a_photo_and_a_multi_chunk_file_cross_the_relay_intact() {
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
-fn a_blob_fetched_three_times_is_no_longer_available() {
+fn a_contacts_attachment_lasts_three_fetches_for_each_device_two_people_can_list() {
     let world = World::start();
     let mut alice = world.peer("Alice");
     let mut bob = world.peer("Bob");
@@ -80,11 +81,32 @@ fn a_blob_fetched_three_times_is_no_longer_available() {
     let photo = content(10_000);
     let (id, _) = send(&alice, "Bob", "", &photo, &file("image/png", "dot.png"));
     let (_, attachments) = receive(&mut bob, &id);
-    for _ in 0..3 {
+    let readers = 2 * most_listed_devices() - 1;
+    for _ in 0..3 * readers {
         assert!(fetch(&bob, &attachments[0]).unwrap() == photo);
     }
     let error = fetch(&bob, &attachments[0]).unwrap_err();
     assert!(matches!(error, AttachmentError::Missing), "{error:?}");
+}
+
+/// How many devices a directory may list for one account.
+fn most_listed_devices() -> usize {
+    let device = |seed: u8| ListedDevice {
+        card: ContactCard::new(
+            &SigningKeypair::from_seed(&[seed; 32]).public_key(),
+            "device",
+            Vec::new(),
+        )
+        .expect("card"),
+        added_version: 1,
+    };
+    let account = AccountName::new("Example Accounts", "bob").expect("account");
+    (1..=u8::MAX)
+        .take_while(|count| {
+            let devices = (0..*count).map(device).collect();
+            DeviceList::new(account.clone(), 1, 1_700_000_000_000, devices).is_ok()
+        })
+        .count()
 }
 
 /// Alice is paired with Bob and Carol and has made a group of the three on

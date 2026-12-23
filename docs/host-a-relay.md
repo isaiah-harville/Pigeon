@@ -158,7 +158,7 @@ evicts stored ones.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PIGEON_RELAY_BLOB_TTL_SECS` | `2592000` (30 days) | How long a blob is kept. A blob is deleted earlier once each of its readers has had three fetches: three for a 1:1 blob, and three times the reader count the sender gave for a group blob. At most one year. |
+| `PIGEON_RELAY_BLOB_TTL_SECS` | `2592000` (30 days) | How long a blob is kept. A blob is deleted earlier once each of its readers has had three fetches: 45 for a 1:1 blob, enough for the most devices two people can have, and three times the reader count the sender gave for a group blob. A relay older than 0.10.1 allows three for a 1:1 blob. At most one year. |
 | `PIGEON_RELAY_BLOB_SCOPE_BYTES` | `1073741824` (1 GiB) | Maximum blob bytes one mailbox or group holds at once. At least one blob (1048592 bytes) and at most `PIGEON_RELAY_BLOB_TOTAL_BYTES`. |
 | `PIGEON_RELAY_BLOB_TOTAL_BYTES` | `10737418240` (10 GiB) | Hard ceiling on stored blobs. Budget this much disk. |
 

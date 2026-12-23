@@ -6,11 +6,13 @@
 
 use std::time::Duration;
 
+use pigeon_client::attachment::Attachment;
 use pigeon_client::directory::conversation_id;
 use pigeon_client::event::{DeviceChange, EventBody, OwnAction, PersonEvent};
 use pigeon_core::{
     AccountName, ContactCard, DeviceList, ListedDevice, PersonId, PinnedDirectory, SigningKeypair,
 };
+use pigeon_e2e::attachment::{content, fetch, file, receive, send as send_file};
 use pigeon_e2e::{Peer, World};
 
 const DIRECTORY: &str = "Example Accounts";
@@ -211,4 +213,67 @@ fn a_device_joins_and_leaves_mid_chat_and_a_rejected_one_gets_nothing() {
         let got = device.recorded().iter();
         assert_eq!(got.filter(|e| says("alice", text)(&e.body)).count(), 0);
     }
+}
+
+/// The attachments of the message `id` that another of `peer`'s user's devices
+/// sent.
+fn copied_attachments(peer: &mut Peer, id: &str) -> Vec<Attachment> {
+    let attachments = |body: &EventBody| match body {
+        EventBody::Person(PersonEvent::OwnDevice {
+            action:
+                OwnAction::Message {
+                    message_id,
+                    attachments,
+                    ..
+                },
+            ..
+        }) if message_id == id => Some(attachments.clone()),
+        _ => None,
+    };
+    peer.expect_within(
+        OWN_DEVICE_DEADLINE,
+        "a copy of the file's message",
+        |body| attachments(body).is_some(),
+    );
+    peer.recorded()
+        .iter()
+        .find_map(|event| attachments(&event.body))
+        .expect("the host recorded the copy it was handed")
+}
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_file_reaches_five_devices_of_two_people() {
+    let world = World::start();
+    let mut phone = device(&world, "Alice's phone", "alice");
+    let mut laptop = device(&world, "Alice's laptop", "alice");
+    let mut bobs = ["phone", "tablet", "desktop", "watch"]
+        .map(|label| device(&world, &format!("Bob's {label}"), "bob"));
+    let alice = signed_list("alice", 1, &[(&phone, 1), (&laptop, 1)]);
+    let bob = signed_list("bob", 1, &bobs.each_ref().map(|device| (device, 1)));
+    for list in [&alice, &bob] {
+        give(list, &[&phone, &laptop]);
+        give(list, &bobs.each_ref());
+    }
+    add(&phone, "bob");
+    for device in &bobs {
+        add(device, "alice");
+    }
+    send(&bobs[0], "alice", "send me the file");
+    phone.expect("Bob's message", says("bob", "send me the file"));
+
+    let report = content(1_500_000);
+    let (id, _) = send_file(
+        &phone,
+        "Bob's phone",
+        "here it is",
+        &report,
+        &file("application/pdf", "report.pdf"),
+    );
+    for device in &mut bobs {
+        let (_, attachments) = receive(device, &id);
+        assert!(fetch(device, &attachments[0]).expect("fetch the file") == report);
+    }
+    let attachments = copied_attachments(&mut laptop, &id);
+    assert!(fetch(&laptop, &attachments[0]).expect("fetch the file") == report);
 }

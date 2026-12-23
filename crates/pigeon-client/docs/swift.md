@@ -192,7 +192,9 @@ and `cancel()` makes the call throw `.Cancelled`. The count falls back to 0 when
 an upload moves on to another of the contact's relays.
 
 A relay deletes an attachment after 30 days by default, or after three fetches
-per reader. `fetchAttachment` then throws `.Unknown`. It throws `.Refused` for an
+per reader. A 1:1 attachment counts as 15 readers, enough for every device of both
+people, or as one on a relay older than 0.10.1. Once it is deleted,
+`fetchAttachment` throws `.Unknown`. It throws `.Refused` for an
 attachment on a relay that neither the user nor their groups use, because
 fetching it would show that server the user's network address.
 

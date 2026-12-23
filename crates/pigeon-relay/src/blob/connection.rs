@@ -20,7 +20,7 @@ use crate::clock::now;
 use crate::group;
 use crate::group::protocol::verify_blob_put;
 use crate::group::store::StoreError;
-use crate::limits::{MAX_BLOB_BYTES, MAX_BLOB_TEXT_FRAME_BYTES};
+use crate::limits::{MAX_BLOB_BYTES, MAX_BLOB_TEXT_FRAME_BYTES, MAX_DIRECT_READERS};
 use crate::socket::outbound::{Closed, Outbox, SMALL_FRAME_BYTES};
 use crate::socket::{Frame, FrameLimits, Socket, SocketLimits, Upgraded};
 use crate::source::Source;
@@ -186,7 +186,7 @@ fn store(
     };
     let locator = Some(&header.locator);
     let (scope, readers) = match &header.target {
-        PutTarget::Mailbox(address) => (Scope::Mailbox(*address), 1),
+        PutTarget::Mailbox(address) => (Scope::Mailbox(*address), MAX_DIRECT_READERS),
         PutTarget::Group(put) => {
             if let Err(reason) = authorize(&state.group, put, &header.locator) {
                 return error(locator, reason);

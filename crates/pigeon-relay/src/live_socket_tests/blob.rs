@@ -63,7 +63,7 @@ fn protocol_error() -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn mailbox_blob_is_stored_then_fetched_as_a_binary_frame() {
+async fn mailbox_blob_is_fetched_three_times_by_each_of_fifteen_devices_then_missing() {
     let directory = tempfile::tempdir().unwrap();
     let (address, server) = start(app::build_state(config(&directory)).unwrap()).await;
     let mut sender = connect(address);
@@ -72,7 +72,7 @@ async fn mailbox_blob_is_stored_then_fetched_as_a_binary_frame() {
     assert_eq!(put_mailbox(&mut sender, &blob), stored(&blob));
 
     let mut reader = connect(address);
-    for _ in 0..3 {
+    for _ in 0..45 {
         assert_eq!(
             get(&mut reader, &blob),
             json!({"type":"blob","locator":hex::encode(blob_locator(&blob)),"size":MAX_BLOB_BYTES})

@@ -789,7 +789,10 @@ the MLS message
   capability over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
   locator || u32be(readers)`. Reads need only the locator. Blobs are deleted
   after three fetches per reader or after their TTL (30 days by default). A 1:1 blob
-  counts one reader, so three fetches in all, however many devices the two people have.
+  counts as 15 readers, whatever the chat: the most devices two people can list,
+  without the one that uploads. The sender is anonymous, so the relay takes no
+  count from it. A fixed number bounds what a stranger's upload can cost, 45
+  downloads and one TTL of the recipient's quota, and does not show how many devices a chat has.
 - **Where the app fetches.** The relay in a pointer is the sender's claim, and
   connecting to a server shows it the reader's IP address. So the app fetches a
   1:1 attachment only over `wss://` from a relay this device uses or dropped in
@@ -818,8 +821,9 @@ The
 checks this.
 
 What an attacker gains: a relay, or anyone who can read its disk, learns each
-blob's padded size, its scope, its reader count, and when it was stored and
-fetched. Anyone with a contact's card can fill that contact's blob quota until
+blob's padded size, its scope, a group blob's reader count, and when it was stored and
+fetched. The relay also sees which connections fetch a blob, so it can guess how
+many devices or members read it. Anyone with a contact's card can fill that contact's blob quota until
 the TTL. A group member, who holds the key, can read the group's attachments,
 as it can read the group's messages.
 
