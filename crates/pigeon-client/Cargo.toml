@@ -1,6 +1,6 @@
 [package]
 name = "pigeon-client"
-version = "0.19.0"
+version = "0.20.0"
 edition = "2021"
 rust-version.workspace = true
 description = "Headless Pigeon client: the sealed vault, the messaging engine over pigeon-core, and relay delivery."
@@ -44,14 +44,18 @@ hkdf = { version = "0.12", optional = true }
 # RustCrypto provider already brings in.
 hmac = { version = "0.12", optional = true }
 # The copy of message history on this device. The relay already builds this
-# version. `bundled` links the SQLite amalgamation, so every platform runs one
 # version.
-rusqlite = { version = "0.41", features = ["bundled"], optional = true }
+rusqlite = { version = "0.41", optional = true }
 
 # Asks the system to verify a relay's certificate, because iOS has no API that
 # lists the root certificates a user installed.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 rustls-platform-verifier = { version = "0.7.1", optional = true }
+
+# Apple platforms use the system's SQLite, so an app that already links it has
+# one copy and no clash of names. Elsewhere it is built in.
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 
 [features]
 default = ["runtime"]

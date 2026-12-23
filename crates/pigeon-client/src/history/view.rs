@@ -105,6 +105,20 @@ pub struct Position {
 }
 
 impl Position {
+    /// For a host that keeps its place as bytes.
+    pub fn to_bytes(self) -> Vec<u8> {
+        [self.at_ms.to_be_bytes().as_slice(), &self.id.0].concat()
+    }
+
+    /// Reads back [`Position::to_bytes`].
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (at_ms, id) = bytes.split_first_chunk()?;
+        Some(Self {
+            at_ms: i64::from_be_bytes(*at_ms),
+            id: FactId(id.try_into().ok()?),
+        })
+    }
+
     fn start_of(day: i32) -> Self {
         Self {
             at_ms: i64::from(day) * DAY_MS,

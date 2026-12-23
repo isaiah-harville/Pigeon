@@ -25,6 +25,7 @@ mod reading;
 mod scale;
 mod schedules;
 mod sealing;
+mod stores;
 
 pub(super) const START: i64 = 1_760_000_000_000;
 pub(super) const MINUTE: i64 = 60_000;
@@ -65,7 +66,14 @@ pub(crate) struct MemoryStore {
     shelf: Arc<Mutex<Shelf>>,
     /// Calls left before one fails, for tests that stop a sync part way.
     pub(crate) fail_after: Arc<Mutex<Option<usize>>>,
+    /// Whose store it is now.
+    pub(crate) owner: Arc<Mutex<u8>>,
+    pub(crate) erased: Arc<Mutex<bool>>,
+    /// Runs once, in the middle of the next `put`.
+    pub(crate) during_put: Arc<Mutex<Option<Meanwhile>>>,
 }
+
+pub(crate) type Meanwhile = Box<dyn FnOnce() + Send>;
 
 impl MemoryStore {
     pub(crate) fn entries(&self) -> Vec<SealedEntry> {
@@ -88,6 +96,9 @@ impl MemoryStore {
     }
 
     fn call(&self) -> Result<(), HistoryStoreError> {
+        if *self.erased.lock().unwrap() {
+            return Err(HistoryStoreError::Erased);
+        }
         let mut left = self.fail_after.lock().unwrap();
         match left.as_mut() {
             Some(0) => {
@@ -104,9 +115,21 @@ impl MemoryStore {
 }
 
 impl HistoryStore for MemoryStore {
+    fn owner(&self) -> Result<Vec<u8>, HistoryStoreError> {
+        Ok(vec![*self.owner.lock().unwrap()])
+    }
+
+    fn restore(&self) -> Result<(), HistoryStoreError> {
+        *self.erased.lock().unwrap() = false;
+        Ok(())
+    }
+
     /// A failure stores the first half, as an interrupted upload would.
     fn put(&self, entries: &[SealedEntry]) -> Result<(), HistoryStoreError> {
         let called = self.call();
+        if let Some(meanwhile) = self.during_put.lock().unwrap().take() {
+            meanwhile();
+        }
         let stored = if called.is_ok() {
             entries.len()
         } else {
@@ -322,7 +345,21 @@ impl Device {
     }
 
     pub(super) fn try_sync(&mut self) -> Result<HistorySync, HistoryError> {
-        self.history.sync(&self.keys, &self.store, self.now)
+        let now = self.now;
+        self.syncer().sync(now)
+    }
+
+    pub(super) fn syncer(&mut self) -> Syncer<'_, History> {
+        Syncer {
+            lent: &mut self.history,
+            keys: &self.keys,
+            store: &self.store,
+        }
+    }
+
+    pub(super) fn rotate(&mut self) -> Result<HistoryKeyId, HistoryError> {
+        let now = self.now;
+        self.syncer().rotate_key(now)
     }
 
     pub(super) fn sync(&mut self) -> HistorySync {

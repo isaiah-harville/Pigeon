@@ -6,16 +6,18 @@
 //! after the relay's 30 days.
 
 use std::io::{Read, Write};
+use std::path::Path;
 
 use pigeon_core::{
-    wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer, CHUNK_BYTES,
+    blob_locator, wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer,
+    CHUNK_BYTES,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::fact::{Content, FactId, HistoryFact, MediaFact, MessageRef};
-use super::store::{HistoryStore, MediaId};
+use super::store::MediaId;
 use super::{History, HistoryError, HistoryOrigin};
-use crate::attachment::Attachment;
+use crate::attachment::{Attachment, PartialFile};
 
 /// The pointer format needs a relay. Nothing connects to this one: the
 /// `invalid` domain never resolves.
@@ -74,16 +76,15 @@ impl History {
         Ok(())
     }
 
-    /// Writes history's copy of an attachment to `sink`, taking chunks this
-    /// device does not have from `store` and keeping them. On an error the
-    /// sink holds a prefix that must be discarded.
-    /// [`HistoryError::MediaMissing`] means no copy was kept, or the store
-    /// does not have it now.
+    /// Writes history's copy of an attachment to `sink`. On an error the sink
+    /// holds a prefix that must be discarded. [`HistoryError::MediaMissing`]
+    /// means that no copy was kept, or that part of it is not on this device:
+    /// [`fetch_history_attachment`](crate::client::fetch_history_attachment)
+    /// brings it from the store.
     pub fn open_attachment(
         &self,
         message: &MessageRef,
         index: usize,
-        store: Option<&dyn HistoryStore>,
         sink: &mut impl Write,
     ) -> Result<(), HistoryError> {
         let copy = self
@@ -91,25 +92,52 @@ impl History {
             .ok_or(HistoryError::MediaMissing)?;
         let opener = AttachmentOpener::new(copy.pointer());
         for (chunk, locator) in copy.pointer().chunk_locators().iter().enumerate() {
-            let (sealed, fetched) = match self.chunk(locator)? {
-                Some(sealed) => (sealed, false),
-                None => {
-                    let fetched = match store {
-                        Some(store) => store.media(locator)?,
-                        None => None,
-                    };
-                    (fetched.ok_or(HistoryError::MediaMissing)?, true)
-                }
-            };
+            let sealed = self.chunk(locator)?.ok_or(HistoryError::MediaMissing)?;
             let plaintext = opener
                 .open(chunk, &sealed)
                 .map_err(|_| HistoryError::Corrupt("an attachment's copy"))?;
-            if fetched {
-                put_chunk(&self.db, locator, &sealed, false)?;
-            }
             sink.write_all(&plaintext)?;
         }
         Ok(())
+    }
+
+    /// [`History::open_attachment`] into the file at `path`, replacing one
+    /// there. `path` is complete or untouched.
+    pub fn write_attachment(
+        &self,
+        message: &MessageRef,
+        index: usize,
+        path: &Path,
+    ) -> Result<(), HistoryError> {
+        let mut partial = PartialFile::beside(path)?;
+        self.open_attachment(message, index, partial.file())?;
+        Ok(partial.finish()?)
+    }
+
+    /// The chunks of a kept attachment that this device does not hold.
+    pub(crate) fn missing_media(
+        &self,
+        message: &MessageRef,
+        index: usize,
+    ) -> Result<Vec<MediaId>, HistoryError> {
+        let copy = self
+            .copy_of(message, index as u32)?
+            .ok_or(HistoryError::MediaMissing)?;
+        let mut missing = Vec::new();
+        for locator in copy.pointer().chunk_locators() {
+            if self.chunk(locator)?.is_none() {
+                missing.push(*locator);
+            }
+        }
+        Ok(missing)
+    }
+
+    /// Keeps a chunk the store gave back, if it is the one that was asked for.
+    pub(super) fn keep_media(&self, id: &MediaId, sealed: &[u8]) -> Result<(), HistoryError> {
+        if blob_locator(sealed) != *id {
+            return Err(HistoryError::Corrupt("an attachment's copy in the store"));
+        }
+        put_chunk(&self.db, id, sealed, false)
     }
 
     fn attachment_of(

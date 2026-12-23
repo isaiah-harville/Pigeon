@@ -65,7 +65,7 @@ fn a_host_that_does_not_ask_gets_no_history_and_no_file() {
     bob.use_history(HistoryOption::default()).unwrap();
     assert_eq!(drain(&mut bob).iter().filter_map(message).count(), 1);
     assert!(bob.history().is_none());
-    assert!(bob.sync_history().is_err());
+    assert!(sync_history(&mut bob).is_err());
     assert!(!b.path().join(HISTORY_DATABASE).exists());
 }
 
@@ -278,8 +278,8 @@ fn group_messages_edits_and_deletes_are_one_fact_on_every_device() {
         history.messages(&chat, None, 10).unwrap()
     };
     for _ in 0..2 {
-        alice.sync_history().unwrap();
-        bob.sync_history().unwrap();
+        sync_history(&mut alice).unwrap();
+        sync_history(&mut bob).unwrap();
     }
     for client in [&alice, &bob] {
         let messages = shown(client);
@@ -311,7 +311,7 @@ fn contacts_are_written_without_verified_in_person() {
     pair.alice.use_history(option).unwrap();
     let bob = pair.alice.resolve("Bob").unwrap();
     assert_eq!(bob.trust, TrustLevel::VerifiedInPerson);
-    pair.alice.sync_history().unwrap();
+    sync_history(&mut pair.alice).unwrap();
     let contacts = pair.alice.history().unwrap().contacts().unwrap();
     assert_eq!(contacts.len(), 1);
     assert_eq!(contacts[0].name, "Bob");
@@ -321,7 +321,7 @@ fn contacts_are_written_without_verified_in_person() {
     assert_eq!(card.encoded, pair.bob.card().unwrap());
 
     pair.alice.block(&bob).unwrap();
-    pair.alice.sync_history().unwrap();
+    sync_history(&mut pair.alice).unwrap();
     assert!(pair.alice.history().unwrap().contacts().unwrap()[0].blocked);
 }
 

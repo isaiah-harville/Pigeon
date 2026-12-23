@@ -59,11 +59,13 @@ deleted; do not reintroduce it.
   the contact. A 1:1 chat opens with a KeyPackage and a Welcome.
 - `crates/pigeon-ffi/` is the UniFFI crate (the only crate that links UniFFI, so
   `pigeon-core` and `pigeon-mesh` stay binding-free). `build-xcframework.sh`
-  builds the Apple static libs with the `sdk` feature, generates the Swift
+  builds the Apple static libs with the `sdk` and `history` features, generates the Swift
   bindings + protobuf, and assembles
   `sdks/swift/PigeonClientSDKBindings.xcframework`, the one XCFramework that the
   app and other SDK hosts link. The feature adds bindings for `pigeon-client`
-  (`src/sdk/`), which run the app's messaging. The app uses `FfiClient` only to hand over the
+  (`src/sdk/`), which run the app's messaging. `history` adds `src/sdk/history/`,
+  which the Python wheel leaves out and the Pigeon app does not call. On Apple
+  platforms it links the system's SQLite. The app uses `FfiClient` only to hand over the
   state of versions before 2.6.0
   ([the app on the SDK](docs/design/app-on-sdk.md)). The XCFramework and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
@@ -74,8 +76,8 @@ deleted; do not reintroduce it.
   not through this package.
 - `sdks/swift/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
-  facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
-  `MessagingClient`. `HostKeyedVault`, `KeychainVaultKey`, and `KeychainIdentity`
+  facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`,
+  `HistoryStore`) over `MessagingClient`. `HostKeyedVault`, `KeychainVaultKey`, and `KeychainIdentity`
   are for an app that holds its own keys
   ([ADR 0022](docs/adr/0022-a-host-may-hold-the-vault-key-and-the-identity-keys.md)). `BackgroundDelivery.swift` and
   `PigeonNotificationService.swift` let a host receive while iOS suspends it:
@@ -244,7 +246,7 @@ property and what it does not cover.
 
 Tests live in `crates/pigeon-core/tests/`, `crates/pigeon-mesh/src/` and `crates/pigeon-client/src/`
 (per-module), `crates/pigeon-ffi/src/` and `crates/pigeon-ffi/tests/` (Rust FFI seam; `tests/sdk.rs`
-needs `--features sdk`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
+needs `--features sdk`, and `tests/sdk_history.rs` `--features history`), `apps/ios/PigeonFFI/Tests/` (Swift round-trip),
 `sdks/swift/Tests/` (SDK from Swift; its live tests run under
 `scripts/e2e.sh --swift`), `sdks/python/tests/` (SDK from Python; its live
 test runs under `scripts/e2e.sh --python`),

@@ -19,6 +19,9 @@ let package = Package(
       dependencies: ["PigeonClientSDKBindings"],
       swiftSettings: [
         .swiftLanguageMode(.v6)
+      ],
+      linkerSettings: [
+        .linkedLibrary("sqlite3")
       ]
     ),
     .testTarget(

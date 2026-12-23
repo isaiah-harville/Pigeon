@@ -62,6 +62,10 @@ pub use crate::route::Disposition;
 pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
+#[cfg(feature = "history")]
+pub use history::{
+    fetch_history_attachment, restart_history_store, rotate_history_key, sync_history, LendClient,
+};
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
 pub use receive::SpoolApplied;

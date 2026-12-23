@@ -58,7 +58,7 @@ fn a_new_key_seals_new_entries_and_the_old_key_opens_only_old_ones() {
     phone.sync();
     let removed = Device::beside(&phone, 2);
     let old_key = removed.keys.all().unwrap()[0].id();
-    let new_key = phone.history.rotate_key(&phone.keys, phone.now).unwrap();
+    let new_key = phone.rotate().unwrap();
     phone.gets(ALICE, member(ALICE), "2", "new");
     phone.sync();
     let by_key: Vec<_> = phone.store.entries().iter().map(|e| e.key_id).collect();
@@ -76,7 +76,7 @@ fn a_deletion_removes_entries_written_under_every_key() {
     let message = phone.gets(ALICE, member(ALICE), "1", "secret");
     let mut tablet = Device::beside(&phone, 2);
     phone.sync();
-    phone.history.rotate_key(&phone.keys, phone.now).unwrap();
+    phone.rotate().unwrap();
     tablet.keys.arrive();
     // The tablet never read the store, so it writes its own copy.
     tablet.now -= MINUTE;
@@ -104,7 +104,11 @@ fn keys_that_cannot_be_read_stop_the_sync_and_nothing_else() {
     }
     let mut phone = Device::first();
     phone.gets(ALICE, member(ALICE), "1", "while locked");
-    let stopped = phone.history.sync(&Locked, &phone.store, phone.now);
+    let stopped = Syncer {
+        keys: &Locked,
+        ..phone.syncer()
+    }
+    .sync(START);
     assert!(matches!(
         stopped,
         Err(HistoryError::Store(HistoryStoreError::KeysUnavailable))
@@ -113,4 +117,40 @@ fn keys_that_cannot_be_read_stop_the_sync_and_nothing_else() {
     assert_eq!(phone.lines(ALICE), ["while locked", "still locked"]);
     phone.sync();
     assert_eq!(phone.store.entries().len(), 2);
+}
+
+#[test]
+fn a_reset_key_store_gets_a_new_key_and_every_entry_again() {
+    let mut phone = Device::first();
+    phone.gets(ALICE, member(ALICE), "1", "old");
+    phone.sync();
+    let lost = phone.keys.all().unwrap()[0].id();
+    phone.keys.remove(lost).unwrap();
+    assert!(!phone.sync().waiting_for_keys);
+    assert_ne!(phone.keys.all().unwrap()[0].id(), lost);
+    let sent = phone.store.entries().len();
+    phone.sync();
+    assert_eq!(phone.store.entries().len(), sent, "once");
+
+    let mut new_phone = Device::beside(&phone, 2);
+    new_phone.sync();
+    assert_eq!(new_phone.lines(ALICE), ["old"]);
+}
+
+#[test]
+fn a_key_that_was_only_gone_for_a_while_opens_what_came_meanwhile() {
+    let mut phone = Device::first();
+    phone.gets(ALICE, member(ALICE), "1", "old");
+    phone.sync();
+    let mut tablet = Device::beside(&phone, 2);
+    tablet.sync();
+    let away = phone.keys.on_another_device();
+    let here = std::mem::replace(&mut phone.keys, away);
+    tablet.gets(ALICE, member(ALICE), "2", "meanwhile");
+    tablet.sync();
+    phone.sync();
+    assert_eq!(phone.lines(ALICE), ["old"]);
+    phone.keys = here;
+    phone.sync();
+    assert_eq!(phone.lines(ALICE), ["old", "meanwhile"]);
 }

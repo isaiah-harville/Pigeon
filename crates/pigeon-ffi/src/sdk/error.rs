@@ -4,6 +4,7 @@
 use pigeon_client::attachment::AttachmentError;
 use pigeon_client::client::import::ImportError;
 use pigeon_client::client::{ClientError, GroupError, InviteError};
+use pigeon_client::history::{HistoryError, HistoryStoreError};
 use pigeon_client::vault::VaultError;
 
 /// Everything the SDK can fail with. Each carries a message a host can show.
@@ -28,7 +29,7 @@ pub enum MessagingError {
     /// The host's key store could not be read, as on a locked device. Nothing
     /// was used up: call again once the device is unlocked.
     KeysUnavailable,
-    /// Reading or writing the vault, or a file, failed. A change may still
+    /// Reading or writing the vault, a file, or the history store failed. A change may still
     /// have happened: read the state back, or call again with the same `id`.
     Storage { message: String },
     /// No contact, group, invite, or request has this id, or the relay no
@@ -133,7 +134,17 @@ impl From<ClientError> for MessagingError {
             | ClientError::NotAllowed(_)
             | ClientError::Group(_)
             | ClientError::Invite(_) => Self::Refused { message },
-            ClientError::History(_) => Self::Storage { message },
+            ClientError::History(error) => match error {
+                HistoryError::NotHeld | HistoryError::MediaMissing => Self::Unknown { message },
+                HistoryError::TooLarge => Self::Invalid { message },
+                HistoryError::OtherOwner
+                | HistoryError::Store(
+                    HistoryStoreError::Full
+                    | HistoryStoreError::SignedOut
+                    | HistoryStoreError::Erased,
+                ) => Self::Refused { message },
+                _ => Self::Storage { message },
+            },
             ClientError::Core(_) => Self::Core { message },
         }
     }

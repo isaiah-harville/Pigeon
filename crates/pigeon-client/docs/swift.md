@@ -21,7 +21,7 @@ bash crates/pigeon-ffi/build-xcframework.sh
 
 The script builds `sdks/swift/PigeonClientSDKBindings.xcframework`
 and the generated Swift bindings. It builds with the size-tuned `sdk` Cargo
-profile, so the SDK adds about 6.7 MB to an arm64 iOS app.
+profile, so the SDK adds about 10 MB to an arm64 iOS app.
 
 In Xcode, choose **File > Add Package Dependencies**, click **Add Local**, and
 select the `sdks/swift` folder. Then add the `PigeonClientSDK`

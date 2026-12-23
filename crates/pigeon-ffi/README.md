@@ -4,7 +4,8 @@
 
 - [`pigeon-core`](../pigeon-core), Pigeon's MLS messaging core.
 - [`pigeon-client`](../pigeon-client), with the `sdk` feature: the whole client.
-  Without it, one rule from its `route` module.
+  Without it, one rule from its `route` module. The `history` feature adds the
+  message history that the client can keep.
 
 This crate is the only one that links UniFFI, so the other crates have no
 binding code.
@@ -17,7 +18,7 @@ through the `PlatformIdentity` callback.
 
 ## Build the XCFramework
 
-`build-xcframework.sh` builds the crate with its `sdk` feature and writes what
+`build-xcframework.sh` builds the crate with its `sdk` and `history` features and writes what
 the Swift packages use:
 
 - `../../sdks/swift/PigeonClientSDKBindings.xcframework`, the compiled Rust, with
@@ -70,6 +71,7 @@ The README of the Swift package in `../../sdks/swift/` links to the host contrac
 
 ```sh
 cargo test --features sdk                         # the SDK seam, with no relay
+cargo test --features history                     # and message history
 bash build-xcframework.sh
 swift test --package-path ../../sdks/swift
 ```

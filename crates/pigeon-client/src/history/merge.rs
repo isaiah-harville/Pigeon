@@ -262,6 +262,24 @@ impl Merge<'_> {
         self.remove_messages(messages)
     }
 
+    /// Forgets the deletions that were meant for one store, so that they touch
+    /// nothing in another. What was deleted here stays deleted here.
+    pub(super) fn leave_store(&mut self) -> Result<(), HistoryError> {
+        let mut markers = Vec::new();
+        self.rows.each(|held| {
+            if matches!(held.fact, HistoryFact::HistoryDeleted { .. }) {
+                markers.push(held.fact);
+            }
+        })?;
+        for marker in markers {
+            self.rows.delete(&marker)?;
+        }
+        self.rows.forget_removals()?;
+        self.state.wipe = None;
+        self.state.deleted_up_to_ms = None;
+        Ok(())
+    }
+
     /// Drops messages from this person's history on every device.
     pub(super) fn remove_messages(
         &mut self,

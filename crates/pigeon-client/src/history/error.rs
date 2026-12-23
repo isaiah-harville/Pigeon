@@ -9,6 +9,16 @@ pub enum HistoryStoreError {
     Full,
     /// The key store cannot be read now, as on a locked device.
     KeysUnavailable,
+    /// Nobody is signed in to the store.
+    SignedOut,
+    /// The person deleted the history from the store by other means than this
+    /// client, such as in their account's settings. Nothing is sent until
+    /// [`restart_history_store`](crate::client::restart_history_store).
+    Erased,
+    /// The store asks for a pause.
+    Busy {
+        retry_after_ms: u64,
+    },
     Unavailable(String),
 }
 
@@ -19,6 +29,17 @@ impl std::fmt::Display for HistoryStoreError {
             Self::KeysUnavailable => {
                 f.write_str("the history keys cannot be read now; unlock the device and sync again")
             }
+            Self::SignedOut => {
+                f.write_str("nobody is signed in to the history store; sign in and sync again")
+            }
+            Self::Erased => f.write_str(
+                "the history was deleted from its store; ask the user before you restart it",
+            ),
+            Self::Busy { retry_after_ms } => write!(
+                f,
+                "the history store is busy; sync again in {} seconds",
+                retry_after_ms.div_ceil(1000)
+            ),
             Self::Unavailable(why) => write!(f, "the history store cannot be used now: {why}"),
         }
     }
@@ -34,6 +55,10 @@ pub enum HistoryError {
     /// holds something no version of the client writes.
     Corrupt(&'static str),
     Store(HistoryStoreError),
+    /// The store belongs to another account than the one this history was
+    /// exchanged with. Nothing is read or sent until
+    /// [`restart_history_store`](crate::client::restart_history_store).
+    OtherOwner,
     /// The history on this device was written by a newer version.
     Newer,
     TooLarge,
@@ -52,6 +77,10 @@ impl std::fmt::Display for HistoryError {
             Self::Storage(error) => write!(f, "message history storage failed: {error}"),
             Self::Corrupt(what) => write!(f, "message history is corrupt: {what}"),
             Self::Store(error) => write!(f, "{error}"),
+            Self::OtherOwner => f.write_str(
+                "the history store now belongs to another account; ask the user before you \
+                 restart it with this one",
+            ),
             Self::Newer => f.write_str(
                 "a newer version of this app wrote the message history; update the app to open it",
             ),

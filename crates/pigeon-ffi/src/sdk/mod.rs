@@ -20,6 +20,8 @@ mod content;
 mod error;
 mod event;
 mod groups;
+#[cfg(feature = "history")]
+pub mod history;
 mod host_keys;
 mod import;
 mod link_preview;
@@ -84,6 +86,8 @@ pub struct MessagingClient {
     updates: Updates,
     /// Attachment transfers, each holding the client until it ends.
     transfers: Tasks,
+    #[cfg(feature = "history")]
+    exchange: history::Exchange,
     /// Taken before `client` where both are.
     relays: Mutex<Relays>,
 }
@@ -141,17 +145,21 @@ impl MessagingClient {
     }
 
     /// Ends the client for good: closes every relay connection, ends every
-    /// listener and attachment transfer, waits for calls in progress, and
+    /// listener, history sync, and attachment transfer, waits for calls in progress, and
     /// releases the storage directory, so it can be opened again as soon as
     /// this returns. Unacknowledged events come back then. Closing twice does
     /// nothing.
     pub fn close(&self) {
         self.updates.close();
+        #[cfg(feature = "history")]
+        self.exchange.close();
         let mut relays = self.relays.lock().expect("relays lock");
         relays.stop();
         if let Some(runtime) = relays.runtime.take() {
             let transfers = self.transfers.clone();
             finish_on(&runtime, async move { transfers.stop().await });
+            #[cfg(feature = "history")]
+            finish_on(&runtime, self.exchange.ended());
             runtime.shutdown_background();
         }
         *self.client.write().expect("client lock") = None;
@@ -242,6 +250,8 @@ impl MessagingClient {
             relay_ca_file,
             updates: Updates::default(),
             transfers: Tasks::default(),
+            #[cfg(feature = "history")]
+            exchange: history::Exchange::default(),
             relays: Mutex::default(),
         })
     }
