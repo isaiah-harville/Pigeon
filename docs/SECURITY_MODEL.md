@@ -909,8 +909,14 @@ The app and the terminal client keep their own history. A host that embeds
   open vault. The database's other columns are keyed tags.
 - A host can also put entries in a store that the user's other devices read, under
   a history key that those devices share. The history key opens entries and does
-  nothing else. No other key is ever shared. This version ships the format and the
-  traits, and no store.
+  nothing else. No other key is ever shared.
+- The Swift package ships one such store, in the optional library
+  `PigeonCloudHistory`: the user's private CloudKit database. The history key is the
+  only Pigeon key that syncs, through iCloud Keychain, which is end-to-end encrypted
+  with or without Advanced Data Protection. Without iCloud Keychain, or on another
+  Apple Account, a device gets new messages only. The Pigeon app does not use it, and
+  `scripts/check-swift-icloud.sh` refuses CloudKit and synced Keychain items anywhere
+  else.
 - An imported edit or deletion counts only from the original's authenticated
   sender. An import never changes the text of a message that the device received
   itself, and never marks a contact as verified in person.
@@ -924,7 +930,9 @@ tell. If it withholds a deletion marker and returns the deleted entry, a new dev
 shows that message. Someone with the database file and no key learns the same
 counts, and which entries share a chat and a day. Whoever holds a history key reads
 every entry under it and can add entries, including deletions. A device that was
-removed from the account but still gets the synced keys is one of them.
+removed from the account but still gets the synced keys is one of them. With
+iCloud, that is anyone who controls a device in the user's iCloud Keychain. Apple also
+sees which iCloud user has history in the app's container.
 
 ---
 

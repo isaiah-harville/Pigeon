@@ -17,7 +17,7 @@ public enum KeychainKeyError: Error, Equatable, CustomStringConvertible {
   case alreadyExists
   case failed(OSStatus)
 
-  init(_ status: OSStatus) {
+  package init(_ status: OSStatus) {
     self =
       switch status {
       case errSecInteractionNotAllowed: .locked
@@ -43,21 +43,25 @@ public enum KeychainKeyError: Error, Equatable, CustomStringConvertible {
 
 /// The Keychain calls the key stores make, so tests can stand in for a device
 /// that locks or gets a passcode.
-protocol KeychainAccess: Sendable {
+package protocol KeychainAccess: Sendable {
   func copy(_ query: [String: Any]) -> (OSStatus, CFTypeRef?)
   func add(_ item: [String: Any]) -> OSStatus
   func delete(_ query: [String: Any]) -> OSStatus
 }
 
-struct SystemKeychain: KeychainAccess {
-  func copy(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
+package struct SystemKeychain: KeychainAccess {
+  package init() {}
+
+  package func copy(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
     var result: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &result)
     return (status, result)
   }
 
-  func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
-  func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+  package func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
+  package func delete(_ query: [String: Any]) -> OSStatus {
+    SecItemDelete(query as CFDictionary)
+  }
 }
 
 /// One generic password that never leaves this device.

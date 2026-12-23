@@ -9,7 +9,8 @@ let package = Package(
     .macOS(.v26),
   ],
   products: [
-    .library(name: "PigeonClientSDK", targets: ["PigeonClientSDK"])
+    .library(name: "PigeonClientSDK", targets: ["PigeonClientSDK"]),
+    .library(name: "PigeonCloudHistory", targets: ["PigeonCloudHistory"]),
   ],
   targets: [
     .binaryTarget(
@@ -24,9 +25,20 @@ let package = Package(
         .linkedLibrary("sqlite3")
       ]
     ),
+    .target(
+      name: "PigeonCloudHistory",
+      dependencies: ["PigeonClientSDK"],
+      swiftSettings: [
+        .swiftLanguageMode(.v6)
+      ]
+    ),
     .testTarget(
       name: "PigeonClientSDKTests",
       dependencies: ["PigeonClientSDK"]
+    ),
+    .testTarget(
+      name: "PigeonCloudHistoryTests",
+      dependencies: ["PigeonCloudHistory", "PigeonClientSDK"]
     ),
   ]
 )

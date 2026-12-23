@@ -132,8 +132,9 @@ someone was verified in person.
 open the client:
 
 - `useHistory(option: .thisDevice)` keeps it in the storage directory.
-- `useHistory(keys:store:)` also shares it. Implement `HistoryKeyStore` and
-  `HistoryStore`.
+- `useHistory(keys:store:)` also shares it. [Keep history in iCloud](icloud-history.md)
+  with the types that the package has for that, or implement `HistoryKeyStore` and
+  `HistoryStore` yourself.
 
 | To | Call |
 | --- | --- |

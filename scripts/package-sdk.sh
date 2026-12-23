@@ -67,7 +67,8 @@ let package = Package(
     .macOS(.v26),
   ],
   products: [
-    .library(name: "PigeonClientSDK", targets: ["PigeonClientSDK"])
+    .library(name: "PigeonClientSDK", targets: ["PigeonClientSDK"]),
+    .library(name: "PigeonCloudHistory", targets: ["PigeonCloudHistory"]),
   ],
   targets: [
     $binary_target,
@@ -81,6 +82,13 @@ let package = Package(
         .linkedLibrary("sqlite3")
       ]
     ),
+    .target(
+      name: "PigeonCloudHistory",
+      dependencies: ["PigeonClientSDK"],
+      swiftSettings: [
+        .swiftLanguageMode(.v6)
+      ]
+    ),
   ]
 )
 EOF
@@ -89,7 +97,7 @@ EOF
 echo "==> Assembling the PigeonClientSDK $version package"
 out="$dist/PigeonClientSDK"
 mkdir -p "$out/Sources"
-cp -R "$package/Sources/PigeonClientSDK" "$out/Sources/"
+cp -R "$package/Sources/PigeonClientSDK" "$package/Sources/PigeonCloudHistory" "$out/Sources/"
 cp "$package/LICENSE" "$package/README.md" "$package/VERSION" "$out/"
 write_manifest ".binaryTarget(
       name: \"PigeonClientSDKBindings\",

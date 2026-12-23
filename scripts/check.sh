@@ -45,6 +45,7 @@ step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
 step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
+step sh scripts/check-swift-icloud.sh
 step sh scripts/check-swift-format.sh
 
 if ! cargo deny --version >/dev/null 2>&1; then

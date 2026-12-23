@@ -40,6 +40,7 @@ nav = [
     { "Python quickstart" = "pigeon-client/python.md" },
     { "Event contract" = "pigeon-client/events.md" },
     { "Keep message history" = "pigeon-client/history.md" },
+    { "Keep history in iCloud" = "pigeon-client/icloud-history.md" },
     { "Trust levels" = "pigeon-client/trust.md" },
   ] },
   { "pigeon-core" = [
