@@ -354,6 +354,26 @@ pub(in crate::client::transaction) fn invite_welcome_item(
     Ok(None)
 }
 
+/// Forgets the requests by which `member` joined `group_id` before. They have
+/// erased the reply inboxes of those requests.
+pub(in crate::client::transaction) fn end_joined_requests(
+    candidate: &mut proto::ClientCheckpoint,
+    group_id: GroupId,
+    member: SigningPublicKey,
+) -> Result<(), Error> {
+    for stored in &mut candidate.group_invites {
+        if GroupInviteTicket::decode(&stored.ticket)?.group_id() != group_id {
+            continue;
+        }
+        stored.requests.retain(|request| {
+            request.progress != proto::GroupInviteProgress::Joined as i32
+                || GroupInviteIntent::decode(&request.intent)
+                    .is_ok_and(|intent| intent.requester_identity() != member)
+        });
+    }
+    Ok(())
+}
+
 /// Invite relay request ids are UUIDs, so invite effects carry a UUID-shaped
 /// id derived from what `hasher` has absorbed.
 fn uuid_item_id(hasher: Sha256) -> String {

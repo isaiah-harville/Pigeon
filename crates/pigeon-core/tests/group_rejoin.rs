@@ -4,9 +4,10 @@
 mod common;
 
 use common::fixtures::*;
+use common::invite::{NOW, invite_join, invite_reply};
 use common::order::*;
 use common::*;
-use pigeon_core::{ClientCommand, Error};
+use pigeon_core::{ClientCommand, Error, GroupId};
 
 #[test]
 fn an_admin_who_joined_by_welcome_adds_a_member_who_can_join() {
@@ -213,4 +214,39 @@ fn a_member_who_is_added_again_takes_nothing_from_before_the_removal() {
     let id = group.group_id;
     assert_group_works(&mut group.owner, &mut group.dave, id, "still-in");
     assert_group_works(&mut group.dave, &mut group.owner, id, "still-in-back");
+}
+
+#[test]
+fn a_member_who_joined_by_link_can_be_added_again_from_the_admins_contacts() {
+    let mut link = invite_join(1, 9);
+    let notice = link.notice.clone();
+    invite_reply(&mut link.joiner, "notice", &notice, NOW);
+    link.joiner
+        .execute(ClientCommand::apply_group_welcome_drop("joined", link.welcome).unwrap())
+        .unwrap();
+    register_pairwise_peers(&mut link.admin, &mut link.joiner, "link");
+    acknowledge_all(&mut link.admin, "settled");
+    let group_id = GroupId::from_bytes(link.group.group_id.clone().try_into().unwrap());
+    let member = TestIdentity::new(9).root_public();
+    let mut ordered = Ordered {
+        sequence: 2,
+        head: receipt_hash(&link.landed),
+        coordination_id: link.group.coordination_id.clone().try_into().unwrap(),
+    };
+    let removed = link
+        .admin
+        .execute(ClientCommand::remove_group_member("remove", group_id, member).unwrap())
+        .unwrap();
+    let removal = ordered.next(&removed);
+    apply_candidate(&mut link.admin, "admin-remove", removal.clone());
+    acknowledge_all(&mut link.admin, "removed");
+    apply_candidate(&mut link.joiner, "joiner-removed", removal);
+
+    let (admin, joiner) = (&mut link.admin, &mut link.joiner);
+    let (welcome, notice, _) = add(admin, joiner, 9, group_id, &mut ordered, "again");
+    join(joiner, "again", notice, welcome).unwrap();
+
+    let id = group_id;
+    assert_group_works(&mut link.admin, &mut link.joiner, id, "back");
+    assert_group_works(&mut link.joiner, &mut link.admin, id, "back-too");
 }

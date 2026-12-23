@@ -1,5 +1,6 @@
 use super::replies::{
-    group_has_pending_mutation, group_policy, invite_index, invite_outbound, request_index,
+    end_joined_requests, group_has_pending_mutation, group_policy, invite_index, invite_outbound,
+    request_index,
 };
 use super::{
     MAX_ACTIVE_INVITES, MAX_INVITE_JOINS, MAX_INVITE_LIFETIME_MS, MAX_REQUESTS_PER_INVITE,
@@ -301,6 +302,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 )? {
                     return Err(Error::InvalidSignature);
                 }
+                end_joined_requests(candidate, ticket.group_id(), intent.requester_identity())?;
+                let request_index = super::replies::request_index(
+                    &candidate.group_invites[index],
+                    intent.request_id(),
+                )?;
                 candidate.group_invites[index].requests[request_index].progress =
                     proto::GroupInviteProgress::Joined as i32;
                 candidate.group_invites[index].inbox_state = inbox.export_state()?;

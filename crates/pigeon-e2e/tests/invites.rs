@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use pigeon_client::client::{Client, InviteError, InviteMode, InviteProgress};
 use pigeon_client::event::{EventBody, GroupChange};
 use pigeon_e2e::group::{self, is_text, GroupId};
-use pigeon_e2e::scenario::{is_delivered, is_message};
+use pigeon_e2e::scenario::{befriend, is_delivered, is_message};
 use pigeon_e2e::{Peer, World, DEADLINE};
 
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -356,4 +356,46 @@ fn a_welcome_from_an_admin_bob_blocked_is_refused() {
             .any(|event| matches!(event.body, EventBody::GroupCreated { .. })),
         "no event for the refused Welcome"
     );
+}
+
+#[test]
+#[ignore = "needs a built relay and uv; run scripts/e2e.sh"]
+fn a_member_who_joined_by_link_is_removed_and_added_again_from_contacts() {
+    let world = World::start();
+    let mut owner = world.peer("Owner");
+    let mut friend = world.peer("Friend");
+    owner.go_online();
+    befriend(&mut owner, &mut friend);
+    let group = solo_group(&world, &mut owner);
+    let link = invite(&owner, &group, InviteMode::Public);
+    join(&friend, &link);
+    joined(&mut friend, &group);
+
+    owner
+        .client()
+        .remove_group_member(&group, &friend.member_id())
+        .expect("remove the friend");
+    owner.kick();
+    group::settled(&[&owner], &group, "the friend is out", |state| {
+        state.members.len() == 1
+    });
+    let contact = owner.contact("Friend");
+    owner
+        .client()
+        .add_group_member(&group, &contact)
+        .expect("add the friend again");
+    owner.kick();
+    group::settled(&[&owner, &friend], &group, "the friend is back", |state| {
+        state.members.len() == 2
+    });
+
+    let (owner_id, friend_id) = (owner.member_id(), friend.member_id());
+    group::send(&owner, &group, "welcome back");
+    friend.expect("the owner's group text", |b| {
+        is_text(b, &owner_id, "welcome back")
+    });
+    group::send(&friend, &group, "thanks");
+    owner.expect("the friend's group text", |b| {
+        is_text(b, &friend_id, "thanks")
+    });
 }
