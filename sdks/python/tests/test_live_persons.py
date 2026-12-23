@@ -15,6 +15,7 @@ from pigeon import (
     DirectoryAccount,
     EventBody,
     GroupDeviceChange,
+    HistoryOption,
     MessagingClient,
     MessagingError,
     OwnAction,
@@ -90,20 +91,34 @@ async def refresh(
 
 class Device:
     def __init__(
-        self, home: Path, name: str, account: str, relay: str, relay_ca: str, server: AccountServer
+        self,
+        home: Path,
+        name: str,
+        account: str,
+        relay: str,
+        relay_ca: str,
+        server: AccountServer,
+        keeps_history: bool = False,
     ) -> None:
         self.account = account
         self.server = server
-        storage = home / name
-        public_key = server.key.public_key().public_bytes_raw()
-        client = open_messaging(storage, secrets.token_urlsafe(32), name, [relay], relay_ca)
+        self.keeps_history = keeps_history
+        passphrase = secrets.token_urlsafe(32)
+        self.open = lambda: open_messaging(home / name, passphrase, name, [relay], relay_ca)
+        self.store = MemoryStore()
+        self.go_online()
+
+    def go_online(self) -> None:
+        client = self.open()
+        public_key = self.server.key.public_key().public_bytes_raw()
+        if self.keeps_history:
+            client.use_history(HistoryOption.THIS_DEVICE)
         # --8<-- [start:pin]
         client.pin_directory(PinnedDirectory(name="Example Accounts", keys=[public_key]))
         client.start()
         # --8<-- [end:pin]
         self.client = client
         self.id = client.member_id()
-        self.store = MemoryStore()
         self.listener = asyncio.create_task(deliver_events(client, self.store))
 
     async def expect(self, what: str, matches: Callable[[EventBody], bool]) -> None:
@@ -116,6 +131,10 @@ class Device:
     async def close(self) -> None:
         self.client.close()
         await self.listener
+
+    async def restart(self) -> None:
+        await self.close()
+        self.go_online()
 
 
 def message(text: str, conversation: str) -> Callable[[EventBody], bool]:

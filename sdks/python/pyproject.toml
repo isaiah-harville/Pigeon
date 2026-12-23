@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "pigeonwire"
-version = "0.24.1"
+version = "0.25.0"
 description = "Pigeon's end-to-end encrypted messaging client, for servers, bots, and scripts."
 readme = "README.md"
 license = "MPL-2.0"
@@ -34,7 +34,7 @@ dev = [
 [tool.maturin]
 manifest-path = "../../crates/pigeon-ffi/Cargo.toml"
 bindings = "uniffi"
-features = ["sdk"]
+features = ["history"]
 profile = "sdk"
 config = ['profile.sdk.strip="debuginfo"']
 locked = true

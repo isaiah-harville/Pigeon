@@ -9,8 +9,8 @@ repository = "https://github.com/isaiah-harville/Pigeon"
 publish = false
 
 [dependencies]
-pigeon-client = { version = "=0.23.2", path = "../pigeon-client", features = ["history"] }
-pigeon-core = { version = "=0.11.1", path = "../pigeon-core" }
+pigeon-client = { version = "=0.24.0", path = "../pigeon-client", features = ["history"] }
+pigeon-core = { version = "=0.12.0", path = "../pigeon-core" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 futures-util.workspace = true

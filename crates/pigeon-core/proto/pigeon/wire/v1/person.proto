@@ -110,6 +110,20 @@ message TellOwnDevices {
   repeated string own_relay_urls = 3;
 }
 
+// Tells one of this user's other devices something about old messages.
+message TellDeviceOfHistory {
+  string note_id = 1;
+  bytes member_id = 2;
+  HistoryNote note = 3;
+  repeated string own_relay_urls = 4;
+}
+
+// Takes back notes to that device which no relay has yet.
+message WithdrawHistoryNotes {
+  bytes member_id = 1;
+  repeated string note_ids = 2;
+}
+
 enum ContactDecisionKind {
   CONTACT_DECISION_KIND_UNSPECIFIED = 0;
   CONTACT_DECISION_KIND_BLOCKED = 1;
@@ -140,7 +154,58 @@ message DeviceNote {
     // The sender dropped this many messages to the receiving device, because
     // its queue was full.
     uint64 missed_messages = 4;
+    // Only between devices of one person.
+    HistoryNote history = 5;
   }
+}
+
+// How a new device gets old messages from an older one of the same person
+// (docs/design/multi-device-history.md, "Approval on an older device"). The
+// first three make the code both screens show. The rest move the messages.
+message HistoryNote {
+  oneof body {
+    // New device: it would like the old messages.
+    HistoryHello hello = 1;
+    // Older device: its 32-byte nonce.
+    bytes challenge = 2;
+    // New device: the 32-byte nonce it committed to.
+    bytes reveal = 3;
+    // Older device, to the person's others: the user answered for this member.
+    bytes answered_member_id = 4;
+    HistoryBundle bundle = 5;
+    // New device: it holds every bundle up to this one.
+    HistoryProgress taken = 6;
+    // New device: this bundle is gone from its relay, so send it again.
+    HistoryProgress missing = 7;
+  }
+}
+
+message HistoryProgress {
+  bytes transfer_id = 1;
+  uint64 sequence = 2;
+}
+
+message HistoryHello {
+  // What the new device says it is called. Shown to people; decides nothing.
+  string name = 1;
+  string model = 2;
+  // SHA-256 over a domain string, both member ids, and the nonce. 32 bytes.
+  bytes commitment = 3;
+}
+
+// Some old messages, sealed as history entries and uploaded as an attachment.
+message HistoryBundle {
+  // From 1, with no gaps.
+  uint64 sequence = 1;
+  // An encoded AttachmentPointer. As bytes, so that a server which signs device
+  // lists needs no other schema.
+  bytes entries = 2;
+  // The history key made for this one transfer. It opens nothing else.
+  bytes key = 3;
+  // Nothing follows.
+  bool is_last = 4;
+  // 16 random bytes for each approval. The numbers start over with it.
+  bytes transfer_id = 5;
 }
 
 // What changed in a person's devices. A host shows it in the conversation.
@@ -192,9 +257,11 @@ message MessagesMissed {
   uint64 count = 3;
 }
 
+// Exactly one of the two is set.
 message DeviceNoteReceived {
   bytes sender_member_id = 1;
   ContactDecision decision = 2;
+  HistoryNote history = 3;
 }
 
 message StoredPerson {

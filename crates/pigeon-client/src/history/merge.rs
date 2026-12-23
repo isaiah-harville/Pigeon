@@ -41,7 +41,7 @@ impl Merge<'_> {
     ) -> Result<Applied, HistoryError> {
         let id = fact.id();
         let applied = self.apply_new(fact, origin)?;
-        if applied == Applied::Dead && origin != HistoryOrigin::ThisDevice {
+        if applied == Applied::Dead && origin == HistoryOrigin::Store {
             self.queue(Removal::Fact(id))?;
         }
         Ok(applied)
@@ -59,9 +59,26 @@ impl Merge<'_> {
                     return Ok(Applied::Dead);
                 }
                 if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
-                    self.place_deletion(deletion, fact.place())?;
+                    if !origin.is_word() {
+                        self.place_deletion(deletion, fact.place())?;
+                    }
                     return Ok(Applied::Dead);
                 }
+                if !origin.is_word() {
+                    let message = message.clone();
+                    self.store(fact, origin)?;
+                    self.settle_pending(&message)?;
+                    return Ok(Applied::Kept);
+                }
+                if self.is_told_deleted(id)? {
+                    return Ok(Applied::Dead);
+                }
+                if self.rows.get(id)?.is_none() {
+                    let message = message.clone();
+                    self.store(fact, origin)?;
+                    self.show_waiting(&message)?;
+                }
+                return Ok(Applied::Kept);
             }
             HistoryFact::Edit(edit) if !may_change(&edit.from, edit.target.sender()) => {
                 return Ok(Applied::Refused);
@@ -69,9 +86,7 @@ impl Merge<'_> {
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) | HistoryFact::Media(_) => {
                 let target = fact.target().map(|target| target.fact_id());
                 if let Some(target) = target {
-                    if self.rows.is_removed(target)?
-                        || self.rows.get(FactId::deletion_of(target))?.is_some()
-                    {
+                    if self.is_deleted(target)? {
                         self.drop_media(&fact)?;
                         return Ok(Applied::Dead);
                     }
@@ -103,19 +118,31 @@ impl Merge<'_> {
         Ok(Applied::Kept)
     }
 
-    /// Keeps `incoming`, or what it and the copy already held make together.
+    /// Whether `message` was deleted, for everyone or only for this person.
+    pub(super) fn is_deleted(&self, message: FactId) -> Result<bool, HistoryError> {
+        Ok(self.rows.is_removed(message)? || self.rows.get(FactId::deletion_of(message))?.is_some())
+    }
+
+    /// Keeps `incoming`, or what it and the copy already held make together. The
+    /// word of another device stands only until a better source speaks: it
+    /// changes no copy, and is not joined with one.
     fn store(&mut self, incoming: HistoryFact, origin: HistoryOrigin) -> Result<(), HistoryError> {
         let from_store = origin == HistoryOrigin::Store;
-        let Some(held) = self.rows.get(incoming.id())? else {
+        let held = match self.rows.get(incoming.id())? {
+            Some(_) if origin.is_word() => return Ok(()),
+            Some(held) if held.origin.is_word() => {
+                self.drop_told_changes(incoming.id())?;
+                None
+            }
+            held => held,
+        };
+        let Some(held) = held else {
             return self.rows.put(&Held {
                 fact: incoming,
                 origin,
                 outbox: !from_store,
             });
         };
-        if matches!(origin, HistoryOrigin::Device(_)) {
-            return Ok(());
-        }
         let joined = Held {
             fact: join(&held, &incoming, &origin),
             origin: if origin == HistoryOrigin::ThisDevice {
@@ -155,7 +182,11 @@ impl Merge<'_> {
         if self.rows.is_removed(target)? {
             return Ok(Applied::Dead);
         }
-        let place = self.rows.get(target)?.and_then(|held| held.fact.place());
+        let place = self
+            .rows
+            .get(target)?
+            .filter(|held| !held.origin.is_word())
+            .and_then(|held| held.fact.place());
         self.purge(target, false)?;
         let told = deletion.place;
         deletion.place = earliest(told, place);
@@ -216,8 +247,14 @@ impl Merge<'_> {
         let asked_here = origin == HistoryOrigin::ThisDevice;
         let mut messages = BTreeSet::new();
         let mut registers = Vec::new();
+        let mut handed_over = Vec::new();
         self.rows.each(|held| match &held.fact {
             HistoryFact::Removed(_) | HistoryFact::HistoryDeleted { .. } => {}
+            _ if !asked_here && held.origin.is_word() => {
+                if recorded_at(&held.fact) <= at_ms {
+                    handed_over.push(held.fact);
+                }
+            }
             HistoryFact::ReadUpTo { .. }
             | HistoryFact::GroupName { .. }
             | HistoryFact::Contact(_) => {
@@ -231,6 +268,11 @@ impl Merge<'_> {
                 }
             }
         })?;
+        self.rows
+            .forget_pending_until((!asked_here).then_some(at_ms))?;
+        for fact in handed_over {
+            self.rows.delete(&fact)?;
+        }
         for register in registers {
             self.rows.delete(&register)?;
             self.queue(Removal::Fact(register.id()))?;
@@ -291,7 +333,12 @@ impl Merge<'_> {
     }
 
     /// Deletes a message and all that changes it, here and from the store.
-    fn purge(&mut self, message: FactId, and_deletion: bool) -> Result<(), HistoryError> {
+    pub(super) fn purge(
+        &mut self,
+        message: FactId,
+        and_deletion: bool,
+    ) -> Result<(), HistoryError> {
+        self.rows.forget_pending(message)?;
         let mut dead = self.rows.changes_to(message)?;
         dead.retain(|held| and_deletion || !matches!(held.fact, HistoryFact::Deletion(_)));
         dead.extend(self.rows.get(message)?);

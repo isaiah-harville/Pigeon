@@ -121,22 +121,31 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 });
                 Ok(())
             }
-            proto::device_note::Body::Decision(_) if !from_own_device => {
+            proto::device_note::Body::Decision(_) | proto::device_note::Body::History(_)
+                if !from_own_device =>
+            {
                 Err(Error::InvalidSignature)
             }
             proto::device_note::Body::Decision(decision) => {
-                output.events.push(AppEvent {
-                    inner: proto::AppEvent {
-                        version: PROTOCOL_VERSION,
-                        event_id: format!("{command_id}:decision"),
-                        body: Some(proto::app_event::Body::DeviceNoteReceived(
-                            proto::DeviceNoteReceived {
-                                sender_member_id: sender,
-                                decision: Some(decision),
-                            },
-                        )),
-                    },
-                });
+                let received = proto::DeviceNoteReceived {
+                    sender_member_id: sender,
+                    decision: Some(decision),
+                    history: None,
+                };
+                output
+                    .events
+                    .push(own_note(format!("{command_id}:decision"), received));
+                Ok(())
+            }
+            proto::device_note::Body::History(history) => {
+                let received = proto::DeviceNoteReceived {
+                    sender_member_id: sender,
+                    decision: None,
+                    history: Some(history),
+                };
+                output
+                    .events
+                    .push(own_note(format!("{command_id}:history"), received));
                 Ok(())
             }
         }
@@ -291,6 +300,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .outbound
             .extend(items.into_iter().map(|inner| OutboundItem { inner }));
         Ok(())
+    }
+}
+
+fn own_note(event_id: String, received: proto::DeviceNoteReceived) -> AppEvent {
+    AppEvent {
+        inner: proto::AppEvent {
+            version: PROTOCOL_VERSION,
+            event_id,
+            body: Some(proto::app_event::Body::DeviceNoteReceived(received)),
+        },
     }
 }
 

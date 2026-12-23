@@ -26,6 +26,9 @@ pub enum ClientError {
     /// waiting requests is reached.
     RequestsFull,
     NotAllowed(&'static str),
+    /// Approving a device needs the newest list of this user's own devices.
+    /// Apply it and approve again.
+    DeviceListTooOld,
     /// The state was exported to another device, so nothing here may change it.
     Exported,
     Group(GroupError),
@@ -87,6 +90,9 @@ impl std::fmt::Display for ClientError {
                  accept, decline, or block some to make room",
             ),
             Self::NotAllowed(why) => f.write_str(why),
+            Self::DeviceListTooOld => f.write_str(
+                "your own device list may have changed; fetch it, apply it, and approve again",
+            ),
             Self::Exported => f.write_str(
                 "this client's state was exported to another device; cancel the export to go on here",
             ),

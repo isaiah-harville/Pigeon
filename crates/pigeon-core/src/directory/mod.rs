@@ -61,6 +61,8 @@ pub enum DirectoryError {
     Blocked,
     /// The list names no device that could receive anything.
     NoDevices,
+    /// The device is not one of this user's own.
+    NotOwnDevice,
 }
 
 impl fmt::Display for DirectoryError {
@@ -101,6 +103,9 @@ impl fmt::Display for DirectoryError {
             Self::NotAContact => f.write_str("add this person before writing to them"),
             Self::Blocked => f.write_str("this person is blocked; unblock them first"),
             Self::NoDevices => f.write_str("this person has no device to send to"),
+            Self::NotOwnDevice => f.write_str(
+                "this device is not one of the account's own; apply the newest device list",
+            ),
         }
     }
 }

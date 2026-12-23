@@ -108,6 +108,15 @@ impl Person {
         }
     }
 
+    /// Whether this client saw `device` on the person's list before `than`. Two
+    /// that came together are of one age, and neither is older.
+    pub fn is_older(&self, device: &MemberId, than: &MemberId) -> bool {
+        match &self.devices {
+            Devices::One(_) => false,
+            Devices::Listed(person) => person.seniority.is_older(device, than),
+        }
+    }
+
     /// Records that `by` said `device` is not theirs. It counts only from a
     /// device this person speaks through that this client saw before the one it
     /// rejects, so a device a hostile directory adds cannot reject the real

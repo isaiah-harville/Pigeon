@@ -260,6 +260,8 @@ impl<L: Lend> Syncer<'_, L> {
         Ok(())
     }
 
+    /// What another device only said stays here: from the store, the person's
+    /// other devices would take it as their own.
     fn send_entries(&mut self, ring: &[HistoryKey]) -> Result<(), L::Error> {
         let Some(key) = writer(ring).map(EntryKeys::of) else {
             return Ok(());
@@ -271,10 +273,13 @@ impl<L: Lend> Syncer<'_, L> {
             }
             let entries = held
                 .iter()
+                .filter(|held| !held.origin.is_word())
                 .map(|held| key.seal(held.fact.id(), &held.fact.encode()))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(L::failed)?;
-            from_host::<L, _>(self.store.put(&entries))?;
+            if !entries.is_empty() {
+                from_host::<L, _>(self.store.put(&entries))?;
+            }
             self.lent.step(|history| {
                 history.change(|merge| {
                     held.iter()
