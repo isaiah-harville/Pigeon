@@ -22,7 +22,8 @@ fn with_photo(device: &mut Device, size: usize) -> (MessageRef, Vec<u8>) {
 
 fn open(device: &mut Device, message: &MessageRef) -> Result<Vec<u8>, HistoryError> {
     let mut out = Vec::new();
-    device.syncer().fetch_media(message, 0)?;
+    let missing = device.history.missing_media(message, 0)?;
+    device.syncer().fetch_media(message, 0, missing)?;
     device.history.open_attachment(message, 0, &mut out)?;
     Ok(out)
 }

@@ -50,7 +50,7 @@ APP_DIR="$ROOT/target/apple-$DEPLOYMENT_TARGET$SUFFIX"
 SDK_DIR="$ROOT/target/apple-$DEPLOYMENT_TARGET-sdk$SUFFIX"
 echo "==> Building aarch64-apple-ios static libs" >&2
 build_lib "$APP_DIR" release
-build_lib "$SDK_DIR" "$SDK_PROFILE" --features system-trust
+build_lib "$SDK_DIR" "$SDK_PROFILE" --features system-trust,history
 APP_LIB="$APP_DIR/aarch64-apple-ios/release/libpigeon_ffi.a"
 SDK_LIB="$SDK_DIR/aarch64-apple-ios/$SDK_PROFILE/libpigeon_ffi.a"
 
@@ -74,7 +74,7 @@ link() {
   local args=()
   if [[ -n "$lib" ]]; then
     while IFS= read -r sym; do args+=("-Wl,-u,$sym"); done <"$syms"
-    args+=("$lib" -framework Security -framework CoreFoundation -lc++ -liconv)
+    args+=("$lib" -framework Security -framework CoreFoundation -lc++ -liconv -lsqlite3)
   fi
   xcrun clang -target "$TRIPLE" -isysroot "$SDKROOT" -Wl,-dead_strip "$WORK/main.o" \
     ${args[@]+"${args[@]}"} -o "$out"

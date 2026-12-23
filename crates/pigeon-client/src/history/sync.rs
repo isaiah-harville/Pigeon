@@ -10,7 +10,7 @@ use super::merge::{Applied, Merge};
 use super::rows::Removal;
 use super::seal::SealedEntry;
 use super::state::FACTS_VERSION;
-use super::store::{Changes, HistoryKeys, HistoryStore};
+use super::store::{Changes, HistoryKeys, HistoryStore, MediaId};
 use super::{History, HistoryError, HistoryOrigin, HistoryStoreError};
 
 const BATCH: usize = 100;
@@ -77,8 +77,7 @@ fn from_host<L: Lend, T>(result: Result<T, HistoryStoreError>) -> Result<T, L::E
 impl<L: Lend> Syncer<'_, L> {
     /// Takes in what the store has, then sends what it lacks.
     pub(crate) fn sync(&mut self, now_ms: i64) -> Result<HistorySync, L::Error> {
-        let owner = from_host::<L, _>(self.store.owner())?;
-        self.lent.step(|history| history.note_owner(owner))?;
+        self.check_owner()?;
         if !self.finish_wipe()? {
             return Ok(HistorySync {
                 more: true,
@@ -113,6 +112,11 @@ impl<L: Lend> Syncer<'_, L> {
         Ok(done)
     }
 
+    fn check_owner(&mut self) -> Result<(), L::Error> {
+        let owner = from_host::<L, _>(self.store.owner())?;
+        self.lent.step(|history| history.note_owner(owner))
+    }
+
     /// Takes in what the store has that this device has not read.
     fn pull(&mut self, ring: &[HistoryKey], done: &mut HistorySync) -> Result<(), L::Error> {
         let mut pages = 0;
@@ -137,6 +141,7 @@ impl<L: Lend> Syncer<'_, L> {
     /// Makes a new key that every device writes with from now on, for when a
     /// device leaves. Older entries keep their key, which that device had.
     pub(crate) fn rotate_key(&mut self, now_ms: i64) -> Result<HistoryKeyId, L::Error> {
+        self.check_owner()?;
         let ring = from_host::<L, _>(self.keys.all())?;
         let newest = self.lent.step(|history| {
             history.note_keys(&ring)?;
@@ -288,10 +293,8 @@ impl<L: Lend> Syncer<'_, L> {
         &mut self,
         message: &MessageRef,
         index: usize,
+        missing: Vec<MediaId>,
     ) -> Result<(), L::Error> {
-        let missing = self
-            .lent
-            .step(|history| history.missing_media(message, index))?;
         for id in missing {
             let sealed = from_host::<L, _>(self.store.media(&id))?
                 .ok_or_else(|| L::failed(HistoryError::MediaMissing))?;

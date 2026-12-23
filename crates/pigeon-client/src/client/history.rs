@@ -120,8 +120,12 @@ pub fn fetch_history_attachment<L: LendClient>(
     message: &MessageRef,
     index: usize,
 ) -> Result<(), L::Error> {
+    let missing = LentHistory(client).step(|history| history.missing_media(message, index))?;
+    if missing.is_empty() {
+        return Ok(());
+    }
     let (keys, store) = client.step(|client| client.history_store())?;
-    syncer(&mut LentHistory(client), &keys, &store).fetch_media(message, index)
+    syncer(&mut LentHistory(client), &keys, &store).fetch_media(message, index, missing)
 }
 
 fn syncer<'a, L: Lend>(

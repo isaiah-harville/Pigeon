@@ -3,8 +3,8 @@
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D4: sealed history
-entries. Of D3, each chat is stored apart. The rest is not built. The design is
-for any app that embeds the SDK.
+entries. The Swift package can use them. Of D3, each chat is stored apart. The rest
+is not built. The design is for any app that embeds the SDK.
 
 **What works today.** A client checks and keeps lists, and tells the host which
 devices a person has and which ones speak for them. It does not act on a list.
@@ -386,33 +386,35 @@ host uses them.
 Client::use_history(&mut self, option: HistoryOption) -> Result<(), ClientError>
 Client::history(&self) -> Option<&History> // messages, search, contacts
 Client::history_mut(&mut self) -> Option<&mut History> // delete, clear, delete_all
-Client::sync_history(&mut self) -> Result<HistorySync, ClientError>
-Client::rotate_history_key(&mut self) -> Result<HistoryKeyId, ClientError>
+// These take the client only for short steps, so messages pass in between.
+client::sync_history(client: &mut impl LendClient) -> Result<HistorySync, _>
+client::rotate_history_key(client: &mut impl LendClient) -> Result<HistoryKeyId, _>
+client::restart_history_store(client: &mut impl LendClient) -> Result<(), _>
 
 trait HistoryKeys { all, add, remove }
-trait HistoryStore { put, remove, changes, put_media, media, remove_media, clear }
+trait HistoryStore { owner, restore, put, remove, changes, put_media, media, remove_media, clear }
 ```
 
 ```swift
 // PigeonClientSDK
 let client = try MessagingClient.open(
   directory: url, passphrase: key,
-  keyDirectory: PinnedDirectory(name: "Example", keys: [pinned]),
-  history: .iCloud(container: "iCloud.com.example.app.messages"))
+  keyDirectory: PinnedDirectory(name: "Example", keys: [pinned]))
+try client.useHistory(keys: keys, store: store) // built
 
 try await client.apply(deviceList: signedBytes)
-let messages = try await client.history(in: conversation, last: 50) // in memory
+let messages = try client.historyMessages(conversation: conversation, before: nil) // built
 ```
 
-In Swift, `HistoryOption` will be `.none`, `.iCloud(container:)`, or `.store(_:)`.
-In Rust it is `None`, `Local`, or `Store { keys, store }`. The default is
-`.none`, so no host syncs by accident.
+In Rust, `HistoryOption` is `None`, `Local`, or `Store { keys, store }`. In Swift,
+`useHistory(option:)` takes `.off` or `.thisDevice`, and `useHistory(keys:store:)`
+takes a store. The default keeps nothing, so no host syncs by accident.
 
 New events: `DeviceAdded`, `DeviceRemoved`, `AllDevicesReplaced`,
 `DeviceRejected`, `DirectoryConflict`, `DeviceNotAdded`, `ThisDeviceRemoved`,
-`HistoryApprovalWanted`, `HistoryImported`, `HistoryStoreFull`, and
-`ConversationRenamed` for the change of key below. With SDK history on, the
-client records each message before it hands the event over, so a host stores no
+`HistoryApprovalWanted`, and `ConversationRenamed` for the change of key below.
+What a sync imported, and that the store is full, are in the result of
+`sync_history` instead of an event. With SDK history on, the client records each message before it hands the event over, so a host stores no
 messages. Delivery and read marks still reach it only as events.
 
 ## Hosts without accounts

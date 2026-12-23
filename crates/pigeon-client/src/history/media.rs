@@ -6,6 +6,7 @@
 //! after the relay's 30 days.
 
 use std::io::{Read, Write};
+use std::path::Path;
 
 use pigeon_core::{
     blob_locator, wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer,
@@ -16,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::fact::{Content, FactId, HistoryFact, MediaFact, MessageRef};
 use super::store::MediaId;
 use super::{History, HistoryError, HistoryOrigin};
-use crate::attachment::Attachment;
+use crate::attachment::{Attachment, PartialFile};
 
 /// The pointer format needs a relay. Nothing connects to this one: the
 /// `invalid` domain never resolves.
@@ -100,8 +101,21 @@ impl History {
         Ok(())
     }
 
+    /// [`History::open_attachment`] into the file at `path`, replacing one
+    /// there. `path` is complete or untouched.
+    pub fn write_attachment(
+        &self,
+        message: &MessageRef,
+        index: usize,
+        path: &Path,
+    ) -> Result<(), HistoryError> {
+        let mut partial = PartialFile::beside(path)?;
+        self.open_attachment(message, index, partial.file())?;
+        Ok(partial.finish()?)
+    }
+
     /// The chunks of a kept attachment that this device does not hold.
-    pub(super) fn missing_media(
+    pub(crate) fn missing_media(
         &self,
         message: &MessageRef,
         index: usize,

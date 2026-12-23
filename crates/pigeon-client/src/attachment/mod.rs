@@ -312,22 +312,44 @@ impl Attachments {
         attachment: &Attachment,
         path: &Path,
     ) -> Result<(), AttachmentError> {
-        let mut name = path.as_os_str().to_owned();
-        name.push(format!(".{}.part", new_uuid()));
-        let part = Partial(PathBuf::from(name));
-        let mut file = File::create_new(&part.0)?;
-        self.fetch(attachment, &mut file).await?;
-        file.sync_all()?;
-        std::fs::rename(&part.0, path)?;
-        Ok(())
+        let mut partial = PartialFile::beside(path)?;
+        self.fetch(attachment, partial.file()).await?;
+        Ok(partial.finish()?)
     }
 }
 
-/// A file being written, removed unless it was renamed into place.
-struct Partial(PathBuf);
+/// A file being written beside the place it is for, and removed unless it was
+/// finished.
+pub(crate) struct PartialFile<'a> {
+    file: File,
+    part: PathBuf,
+    path: &'a Path,
+}
 
-impl Drop for Partial {
+impl<'a> PartialFile<'a> {
+    pub(crate) fn beside(path: &'a Path) -> std::io::Result<Self> {
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{}.part", new_uuid()));
+        let part = PathBuf::from(name);
+        Ok(Self {
+            file: File::create_new(&part)?,
+            part,
+            path,
+        })
+    }
+
+    pub(crate) fn file(&mut self) -> &mut File {
+        &mut self.file
+    }
+
+    pub(crate) fn finish(self) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        std::fs::rename(&self.part, self.path)
+    }
+}
+
+impl Drop for PartialFile<'_> {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.part);
     }
 }

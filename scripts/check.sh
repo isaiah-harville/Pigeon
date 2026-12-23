@@ -36,7 +36,8 @@ step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
 step cargo clippy --locked -p pigeon-ffi --all-targets -- -D warnings
 step cargo clippy --locked -p pigeon-ffi --features sdk --all-targets -- -D warnings
-step cargo test --locked -p pigeon-ffi --features sdk
+step cargo clippy --locked -p pigeon-ffi --features history --all-targets -- -D warnings
+step cargo test --locked -p pigeon-ffi --features history
 step cargo clippy --locked -p pigeon-client -p pigeon-ffi --features system-trust --all-targets -- -D warnings
 step cargo test --locked -p pigeon-client --features system-trust --lib -- tls:: certificate_tests::
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \

@@ -2,8 +2,9 @@
 
 By default your app records every message itself. `pigeon-client` can keep the
 history instead, sealed, on this device and in a store that your user's other
-devices share. This guide turns it on. It is in the Rust crate only for now, and
-nobody has audited it yet.
+devices share. This guide turns it on in Rust. [In Swift](#in-swift) lists the
+same calls in `PigeonClientSDK`. The Python package has none of them. Nobody has
+audited this yet.
 
 [Old messages on a new device](../design/multi-device-history.md) explains the
 format and what a hostile store can do. The code below is from
@@ -77,17 +78,29 @@ devices. Each copy takes its full size on the device.
 Implement two traits and pass them in `HistoryOption::Store`:
 
 - `HistoryStore` files sealed entries under names. It sees no message, chat, or
-  contact.
+  contact. Its `owner` names the account that it belongs to.
 - `HistoryKeys` keeps the history keys. **Whoever gets a history key can read the
   history.** Keep the keys apart from the store, in a place that only the user's own
   devices can read.
 
-Call `sync_history` after you open the client, when the store changes, and after
-you recorded something. Call it again if `more` is true. If it fails, everything
-waits for the next call.
+Call `client::sync_history` after you open the client, when the store changes, and
+after you recorded something. Call it again if `more` is true. If it fails,
+everything waits for the next call. A sync takes the client only for short steps,
+never while it waits for the store. To let messages through in between, implement
+`LendClient` for the type that holds your client's lock.
 
 `waiting_for_keys` means that the store holds entries whose key has not reached
 this device. The client makes no new key while it holds none and entries wait.
+
+Two errors need an answer from the user:
+
+- `HistoryError::OtherOwner`: the store now belongs to another account. Nothing was
+  read or sent.
+- `HistoryStoreError::Erased`: the user deleted the store's data somewhere else.
+  Nothing is uploaded again by itself.
+
+If the user wants their old messages in the store, call `restart_history_store`,
+then sync. If they want them gone here too, call `delete_all` first.
 
 When one of the user's devices is removed, call `rotate_history_key`. The removed
 device keeps what it could already read. If your key store still reaches it, it
@@ -112,3 +125,37 @@ device.
 nobody and blocks nobody. Your app decides, and should block again each contact
 marked `blocked`. Someone your user removed is still listed. History never says that
 someone was verified in person.
+
+## In Swift
+
+`PigeonClientSDK` keeps history without a feature to turn on. Choose each time you
+open the client:
+
+- `useHistory(option: .thisDevice)` keeps it in the storage directory.
+- `useHistory(keys:store:)` also shares it. Implement `HistoryKeyStore` and
+  `HistoryStore`.
+
+| To | Call |
+| --- | --- |
+| Show chats | `historyConversations`, `historyMessages`, `historyMessage`, `searchHistory` |
+| Show names and people | `historyGroupName`, `historyContacts` |
+| Find where the user stopped reading | `historyReadUpToMs` |
+| Delete | `deleteHistoryMessage`, `clearHistory`, `deleteAllHistory` |
+| Keep files | `keepHistoryAttachment`, `fetchHistoryAttachment` |
+| Exchange entries with the store | `syncHistory` |
+| Replace the history key | `rotateHistoryKey` |
+
+`syncHistory` throws only for a fault of the client. What the store cannot do is in
+`HistorySync.state`, and messages keep working:
+
+| State | Meaning |
+| --- | --- |
+| `current` | Done, or call again if `more` is true |
+| `waitingForKeys` | Entries wait for a key that has not reached this device |
+| `locked` | The keys cannot be read while the device is locked |
+| `signedOut` | The store has no account |
+| `otherAccount` | The store belongs to another account. Ask, then `restartHistoryStore`. |
+| `erased` | The user deleted the store's data. Ask, then `restartHistoryStore`. |
+| `full` | The store has no room. New messages stay on this device. |
+| `busy` | Try again after `retryAfterMs` |
+| `unavailable` | Anything else, such as no network |
