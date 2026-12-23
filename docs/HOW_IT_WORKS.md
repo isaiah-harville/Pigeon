@@ -391,8 +391,8 @@ The chat message then carries a small pointer inside MLS: where the blobs are,
 their hashes, the key, the file's type and size, and a small preview image.
 Only the people in the chat can read the pointer. Each of them fetches the
 blobs, checks every hash, and decrypts. The relay holds only encrypted pieces
-it can't open. It deletes each one after every reader has had three tries to
-fetch it, or after 30 days.
+it can't open. It deletes each one after 30 days, or sooner once every device that
+could need it has had three tries to fetch it.
 
 Photos are re-encoded before sending, which removes their location and other
 camera details. The sender can choose to keep the location for one message.

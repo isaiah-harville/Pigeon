@@ -17,7 +17,7 @@ Earlier decisions live in
 | [0008](0008-directory-vouched-contacts-carry-their-own-trust-level.md) | Directory-vouched contacts carry their own trust level | Accepted (amended by [0018](0018-one-person-uses-several-devices-each-with-its-own-identity.md)) |
 | [0009](0009-replaced-capabilities-read-the-coordinator-log-for-a-bounded-time.md) | Replaced capabilities read the coordinator log for a bounded time | Accepted |
 | [0010](0010-receiving-while-locked-is-always-on.md) | Receiving while locked is always on | Accepted |
-| [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted |
+| [0011](0011-attachments-are-encrypted-blobs-on-the-recipients-relay.md) | Attachments are encrypted blobs on the recipient's relay | Accepted (a 1:1 blob now has [fetches for every device](../design/attachments.md#relay-blob-protocol-1-on-blobws)) |
 | [0012](0012-muting-a-chat-is-local-and-the-locked-alert-stays-generic.md) | Muting a chat is local, and the locked alert stays generic | Accepted |
 | [0013](0013-the-sender-builds-link-previews.md) | The sender builds link previews | Accepted |
 | [0014](0014-message-changes-and-presence-ride-in-mls.md) | Edits, deletes, read receipts, and typing ride in MLS | Accepted (amended by [0018](0018-one-person-uses-several-devices-each-with-its-own-identity.md)) |

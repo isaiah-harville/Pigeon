@@ -97,8 +97,9 @@ for a message. A group sender proves it can post to the group.
 
 The relay sees how many pieces were stored for a mailbox or a group, each
 piece's padded size, and when they were stored and fetched. It never sees the
-file, its name, its type, or the key. It deletes each piece after every
-intended reader has had three tries to fetch it, or after 30 days.
+file, its name, its type, or the key. It deletes a group's piece after every
+other member has had three tries to fetch it, or after 30 days. A 1:1 piece has
+enough tries for every device that two people can have, and also goes after 30 days.
 
 On the phone, received media is encrypted under the same key as your messages
 and saved so it still lands while the phone is locked. It reaches your photo

@@ -367,7 +367,8 @@ messages.
 
 The locator is `SHA-256("pigeon/attachment-blob/v1" || blob)`; a blob that is
 empty, too large, a different length from `size`, or hashes elsewhere is
-`rejected`. `put_mailbox` needs no authentication and has one reader.
+`rejected`. `put_mailbox` needs no authentication and counts
+as 15 readers, the most devices two people can list without the one that uploads.
 `put_group` carries an ML-DSA-65 signature (empty context) by a current
 appending capability over `"pigeon/blob-put/v1" || coordination_id ||
 capability_id || locator || u32be(readers)`, else `unauthorized`; `readers`

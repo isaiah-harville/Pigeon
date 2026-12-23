@@ -151,7 +151,9 @@ every chunk.
 `Message` or `GroupMessage` lists its attachments; `Attachments::fetch` writes
 one's plaintext to a sink, and `Attachments::fetch_to_file` to a file that
 appears only when it is complete. With `fetch`, keep what the sink holds only
-when it returns `Ok`. Each fetch uses one of the relay's three reads per reader. `AttachmentError::Missing`
+when it returns `Ok`. Each fetch uses one of the relay's three reads per reader.
+A 1:1 attachment counts as 15 readers, enough for every device of both people, or
+as one on a relay older than 0.10.1. `AttachmentError::Missing`
 means the relay no longer has it: it expired, after 30 days by default, or its
 fetches are used up. Show it as no longer available. `fetch` connects only to
 the user's own relays and their groups' relays, current ones and ones left in

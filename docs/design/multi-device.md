@@ -262,11 +262,16 @@ to the person's other devices, and that no message goes missing in silence.
 Dropping the oldest follows Signal, and telling the device follows Matrix. We
 found no system that tells the device how many messages it missed.
 
-**An attachment is still limited to three fetches.** The relay deletes a 1:1
-attachment after three, whoever makes them. Beyond three devices, counting the user's own others,
-some may not get the file. The message and thumbnail arrive on all. Fixing this
-needs a relay that takes a number of readers for a mailbox, as it does for a
-group.
+**Every device can fetch an attachment.** The relay allows each 1:1 attachment
+three fetches for each of 15 devices, the most that two people can list without
+the one that uploads. It does not learn how many devices there are
+([design](attachments.md#relay-blob-protocol-1-on-blobws)). A relay older than
+0.10.1 deletes the attachment after three fetches in all. Past three devices, some
+then get the message and thumbnail but not the file.
+
+An attachment sent before a device was added is not promised to that device,
+which gets new messages only. It can come with the user's
+[sealed history](multi-device-history.md), if the app keeps one.
 
 ### What a removed device can still read
 

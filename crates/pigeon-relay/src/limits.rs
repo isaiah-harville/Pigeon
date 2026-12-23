@@ -34,6 +34,15 @@ pub const MAX_AUTH_FRAME_BYTES: usize = 2 * PUBLIC_KEY_BYTES + SIGNATURE_BASE64_
 /// Capabilities in one group registration: `pigeon-core`'s `MAX_GROUP_MEMBERS`.
 pub const MAX_GROUP_CAPABILITIES: usize = 128;
 
+/// Devices one person can list: `pigeon-core`'s `MAX_LISTED_DEVICES`.
+const MAX_LISTED_DEVICES: u32 = 8;
+
+/// The most devices that fetch one 1:1 attachment: all of both people's, but
+/// the one that uploaded it. The sender is anonymous, so the relay could not
+/// trust a count from it, and allows this many for every 1:1 attachment
+/// without learning how many devices a chat has.
+pub const MAX_DIRECT_READERS: u32 = 2 * MAX_LISTED_DEVICES - 1;
+
 /// One capability in a registration: hex key, hex ID, flags, and field names.
 const CAPABILITY_WIRE_BYTES: usize = 2 * PUBLIC_KEY_BYTES + 2 * 32 + 128;
 

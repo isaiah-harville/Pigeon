@@ -117,7 +117,13 @@ Rules:
 - A blob is refused (`rejected`) if it is empty, over `MAX_BLOB_BYTES`, its
   length differs from `size`, or it does not hash to `locator`.
 - `put_mailbox` needs no authentication, like `publish`. The blob is charged to
-  the recipient's mailbox scope and has one reader.
+  the recipient's mailbox scope and counts as 15 readers: each of two people can
+  list 8 devices ([ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md)),
+  and the one that uploads does not fetch. The relay uses this number for every
+  1:1 blob, and the frame has no count. The sender is anonymous, so a count from
+  it would limit nobody, and it would tell the relay how many devices a chat has.
+  A relay older than 0.10.1 counts one reader. The upload works there too, but
+  the fourth fetch gets `missing`.
 - `put_group` is signed by a current append capability of the group:
   ML-DSA-65 over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
   locator || u32be(readers)`. The relay checks the capability is in the
@@ -213,7 +219,9 @@ sanitized name that never overwrites an existing file.
 - **How long the relay keeps an undownloaded blob, and members who never
   fetch.** 30 days, the mailbox TTL, so a message and its media expire
   together. A group blob is deleted once every intended reader has fetched it
-  (three fetches each) or at 30 days. A member who never fetches holds that
+  (three fetches each) or at 30 days. A 1:1 blob allows 45 fetches, so in
+  practice it stays for the 30 days. That was already so, because a device
+  fetches a blob once unless its connection drops. A member who never fetches holds that
   quota until expiry, and a member back after 30 days sees the thumbnail and
   "no longer available".
 - **Video: transcode or send as is.** Transcode to HEVC 1080p on send. It
