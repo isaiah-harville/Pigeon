@@ -7,6 +7,7 @@ pub mod directory;
 pub mod fixtures;
 pub mod flock;
 pub mod invite;
+pub mod order;
 pub mod welcome;
 
 use std::collections::HashMap;

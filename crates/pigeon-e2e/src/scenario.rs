@@ -24,6 +24,18 @@ pub fn pair(alice: &mut Peer, bob: &mut Peer) {
     alice.expect("Bob's receipt", |b| is_delivered(b, "Bob"));
 }
 
+/// `one`, already online, and `other` swap cards in person and finish a first
+/// exchange.
+pub fn befriend(one: &mut Peer, other: &mut Peer) {
+    let (from, to) = (one.name().to_owned(), other.name().to_owned());
+    one.add(&other.card(), true);
+    other.add(&one.card(), true);
+    other.go_online();
+    one.send(&to, "first");
+    other.expect("the first message", |b| is_message(b, &from, "first"));
+    one.expect("the receipt", |b| is_delivered(b, &to));
+}
+
 pub fn is_message(body: &EventBody, from: &str, text: &str) -> bool {
     matches!(body, EventBody::Message { from: sender, text: said, .. }
         if sender.name == from && said == text)

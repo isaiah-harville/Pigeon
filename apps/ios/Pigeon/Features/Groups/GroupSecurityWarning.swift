@@ -4,11 +4,26 @@ import SwiftUI
 struct GroupSecurityWarning: View {
   let code: UInt32
   let evidenceID: Data
+  let groupName: String
+
+  /// The core's code for a device that joined and can no longer follow the group.
+  static let missingChangesCode: UInt32 = 3
+
+  private var advice: String? {
+    guard code == Self.missingChangesCode else { return nil }
+    return """
+      You no longer get messages in \(groupName). Ask the group's owner to update Pigeon, \
+      then remove you and add you again.
+      """
+  }
 
   var body: some View {
     Label {
       VStack(alignment: .leading, spacing: 2) {
         Text("Group security warning").font(.callout.weight(.bold))
+        if let advice {
+          Text(advice).font(.callout)
+        }
         Text("Code \(code) · evidence \(evidenceID.prefix(6).hexEncoded)")
           .font(.caption.monospaced())
       }

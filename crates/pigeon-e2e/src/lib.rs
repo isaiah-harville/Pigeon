@@ -90,6 +90,15 @@ impl World {
         )
     }
 
+    /// Starts a relay that deletes each ordered group change after `secs`.
+    pub fn start_with_changes_kept_for(secs: u64) -> Self {
+        Self::start_relay(
+            ProxyGroups::OpenSslDefault,
+            vec![("PIGEON_COORDINATOR_TTL_SECS", secs.to_string())],
+            Admission::Quick,
+        )
+    }
+
     /// Starts a relay that asks for as much work before it registers a group
     /// as one an operator runs.
     pub fn start_with_default_admission() -> Self {

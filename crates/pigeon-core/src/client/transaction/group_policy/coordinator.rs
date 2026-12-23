@@ -23,7 +23,7 @@ use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Whether `command` holds the next entry a group has to read. Hosts name an
-    /// entry by its place, and a member who is added again reads from the start.
+    /// entry by its place, and a member who is added again may read one again.
     pub(in crate::client::transaction) fn is_unread_coordinator_entry(
         &self,
         command: &ClientCommand,
@@ -47,9 +47,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     policy.coordination_id(),
                     policy.coordinator_public_key(),
                 )
-                .is_ok_and(|chain| {
-                    !chain.is_frozen() && chain.last_sequence() + 1 == receipt.sequence
-                })
+                .is_ok_and(|chain| chain.awaits(&receipt))
         })
     }
 

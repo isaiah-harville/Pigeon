@@ -297,3 +297,71 @@ fn two_admins_competing_candidates_resolve_to_the_first_ordered_on_every_peer() 
         assert_eq!(state.policy_revision, states[0].policy_revision);
     }
 }
+
+#[test]
+fn a_member_whose_relay_lost_the_changes_since_they_joined_hears_why_and_stays_put() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (group_id, coordination_id) = create_group(&mut alice, &mut [&mut bob], &key);
+    let mut coordinator = Coordinator {
+        key,
+        coordination_id,
+        sequence: 0,
+        head: [0; 32],
+    };
+    order(&mut coordinator, &mut [&mut alice], 0, "created");
+    alice
+        .rename_group(&hex::encode(group_id), "Swifts")
+        .unwrap();
+    let (_, renamed) = submission(&alice);
+    let receipt = coordinator.order(&renamed);
+    let joined = group(&bob);
+
+    let stale = bob
+        .apply_next_coordinator_candidate(1, &receipt, renamed.candidate.clone(), "stale")
+        .unwrap();
+    assert_eq!(stale, NextCandidate::OrderRestarted { at: 0 });
+    assert!(drain(&mut bob)
+        .iter()
+        .all(|event| !matches!(event, EventBody::GroupSecurityWarning { .. })));
+
+    for attempt in 0..2 {
+        let refused = bob
+            .apply_coordinator_candidate(&receipt, renamed.candidate.clone(), "renamed")
+            .unwrap_err();
+        assert!(refused.to_string().contains("add you again"), "{refused}");
+        let warnings: Vec<_> = drain(&mut bob)
+            .into_iter()
+            .filter(|event| matches!(event, EventBody::GroupSecurityWarning { code: 3, .. }))
+            .collect();
+        assert_eq!(warnings.len(), usize::from(attempt == 0));
+        assert_eq!(group(&bob).epoch, joined.epoch);
+    }
+}
+
+/// The core skips an entry that isn't its next one and has a name it handled
+/// before.
+#[test]
+fn an_entry_that_leaves_the_order_where_it_was_is_not_taken_as_progress() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut alice, mut bob) = paired(a_dir.path(), b_dir.path());
+    let key = SigningKeypair::from_seed(&[0x61; 32]);
+    let (_, coordination_id) = create_group(&mut alice, &mut [&mut bob], &key);
+    let mut coordinator = Coordinator {
+        key,
+        coordination_id,
+        sequence: 0,
+        head: [0; 32],
+    };
+    let (_, created) = submission(&alice);
+    let first = coordinator.order(&created);
+    bob.apply_next_coordinator_candidate(0, &first, created.candidate.clone(), "read")
+        .unwrap();
+    coordinator.order(&created);
+    let third = coordinator.order(&created);
+
+    let skipped = bob.apply_next_coordinator_candidate(1, &third, created.candidate, "read");
+
+    assert!(skipped.unwrap_err().to_string().contains("left out"));
+}

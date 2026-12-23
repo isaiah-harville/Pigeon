@@ -153,7 +153,8 @@ extension GroupChatView {
       ChatTimelineMarker(text: statusLabel(status))
 
     case .securityWarning(let code, let evidenceID):
-      GroupSecurityWarning(code: code, evidenceID: evidenceID)
+      GroupSecurityWarning(
+        code: code, evidenceID: evidenceID, groupName: group?.name ?? "this group")
     }
   }
 

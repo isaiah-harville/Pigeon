@@ -24,7 +24,7 @@ fn add_member(
     );
     let add = admin
         .group
-        .stage_add_members(&admin.identity, &mut admin.storage, vec![material])
+        .stage_add_members(&admin.identity, &mut admin.storage, vec![material], None)
         .unwrap();
     let welcome = add.welcome().expect("an add commit must carry a Welcome");
     assert_eq!(admin.merge(add.commit()).kind, PolicyEventKind::MemberAdded);
@@ -349,7 +349,7 @@ fn owner_can_create_group_before_any_invitees_join() {
     assert!(welcome.is_empty());
     let material = join_material(&joiner, &owner, group_id, [52; 32], &mut joiner_storage);
     let addition = group
-        .stage_add_members(&owner, &mut storage, vec![material])
+        .stage_add_members(&owner, &mut storage, vec![material], None)
         .unwrap();
     assert_eq!(addition.next_policy().members().len(), 2);
     assert!(!addition.welcome().unwrap().is_empty());
@@ -379,7 +379,7 @@ fn one_commit_adds_several_members_who_join_from_one_welcome() {
 
     let add = alice
         .group
-        .stage_add_members(&alice.identity, &mut alice.storage, materials)
+        .stage_add_members(&alice.identity, &mut alice.storage, materials, None)
         .unwrap();
     let event = bob.merge(add.commit());
     alice.merge(add.commit());

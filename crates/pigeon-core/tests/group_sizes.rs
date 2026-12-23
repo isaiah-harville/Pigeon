@@ -56,7 +56,7 @@ fn two_member_sizes() -> BTreeMap<&'static str, usize> {
     );
     let join_material = material.encode().len();
     let addition = group
-        .stage_add_members(&owner, &mut owner_storage, vec![material])
+        .stage_add_members(&owner, &mut owner_storage, vec![material], None)
         .unwrap();
     let mut sizes = BTreeMap::new();
     sizes.insert("KeyPackage (TLS)", key_package);

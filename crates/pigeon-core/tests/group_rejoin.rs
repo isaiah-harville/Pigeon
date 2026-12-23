@@ -4,121 +4,9 @@
 mod common;
 
 use common::fixtures::*;
-use common::welcome::deposit_welcome;
+use common::order::*;
 use common::*;
-use pigeon_core::{ClientCommand, ClientOutput, Error, GroupId, StateStore, wire_proto};
-
-/// Where the coordinator's order stands.
-struct Ordered {
-    sequence: u64,
-    head: [u8; 32],
-    coordination_id: [u8; 32],
-}
-
-impl Ordered {
-    fn after(group: &GroupWithDave) -> Self {
-        Self {
-            sequence: 2,
-            head: group.receipt_head,
-            coordination_id: group.coordination_id,
-        }
-    }
-
-    fn next(&mut self, output: &ClientOutput) -> Vec<u8> {
-        self.sequence += 1;
-        let candidate = sequence_submission(output, self.sequence, self.head, self.coordination_id);
-        self.head = receipt_hash(&candidate);
-        candidate
-    }
-}
-
-fn acknowledge_relay_controls<S: StateStore>(client: &mut TestClient<S>, id: &str) {
-    let controls = snapshot(client)
-        .pending_outbound
-        .into_iter()
-        .filter(|item| item.kind == wire_proto::OutboundKind::GroupRelayControl as i32)
-        .map(|item| item.item_id)
-        .collect();
-    client
-        .execute(ClientCommand::acknowledge_effects(id, controls, Vec::new()).unwrap())
-        .unwrap();
-}
-
-/// `admin` adds `seed`, and returns the Welcome with the notice that names it.
-fn add(
-    admin: &mut TestClient,
-    invitee: &mut TestClient,
-    seed: u8,
-    group_id: GroupId,
-    ordered: &mut Ordered,
-    label: &str,
-) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let member = TestIdentity::new(seed).root_public();
-    let invited = admin
-        .execute(
-            ClientCommand::add_group_member(format!("{label}-invite"), group_id, member).unwrap(),
-        )
-        .unwrap();
-    let material = receive_pairwise_control(invitee, &format!("{label}-ask"), &invited.outbound[0]);
-    let staged =
-        receive_pairwise_control(admin, &format!("{label}-material"), &material.outbound[0]);
-    let candidate = ordered.next(&staged);
-    apply_candidate(admin, &format!("{label}-merge"), candidate.clone());
-    acknowledge_relay_controls(admin, &format!("{label}-control"));
-    let (welcome, released) = deposit_welcome(admin, &format!("{label}-deposit"));
-    let notice = released
-        .iter()
-        .find(|item| item.kind == wire_proto::OutboundKind::Pairwise as i32)
-        .unwrap()
-        .payload
-        .clone();
-    (welcome, notice, candidate)
-}
-
-fn join(
-    client: &mut TestClient,
-    label: &str,
-    notice: Vec<u8>,
-    welcome: Vec<u8>,
-) -> Result<ClientOutput, Error> {
-    client
-        .execute(ClientCommand::apply_pairwise_control(format!("{label}-notice"), notice).unwrap())
-        .unwrap();
-    client
-        .execute(ClientCommand::apply_group_welcome_drop(format!("{label}-join"), welcome).unwrap())
-}
-
-fn assert_group_works(from: &mut TestClient, to: &mut TestClient, group_id: GroupId, label: &str) {
-    let sent = group_text(from, label, group_id);
-    let received = to
-        .execute(ClientCommand::apply_group_message(format!("{label}-in"), sent).unwrap())
-        .unwrap();
-    assert_eq!(received.events.len(), 1, "{label}");
-}
-
-fn remove_dave(group: &mut GroupWithDave, ordered: &mut Ordered) -> Vec<u8> {
-    let dave = TestIdentity::new(4).root_public();
-    let removed = group
-        .owner
-        .execute(ClientCommand::remove_group_member("remove", group.group_id, dave).unwrap())
-        .unwrap();
-    let candidate = ordered.next(&removed);
-    apply_candidate(&mut group.owner, "owner-remove", candidate.clone());
-    acknowledge_all(&mut group.owner, "owner-removed");
-    candidate
-}
-
-fn promote_dave(group: &mut GroupWithDave, ordered: &mut Ordered) {
-    let dave = TestIdentity::new(4).root_public();
-    let promoted = group
-        .owner
-        .execute(ClientCommand::promote_group_admin("promote", group.group_id, dave).unwrap())
-        .unwrap();
-    let candidate = ordered.next(&promoted);
-    apply_candidate(&mut group.owner, "owner-promote", candidate.clone());
-    apply_candidate(&mut group.dave, "dave-promote", candidate);
-    acknowledge_all(&mut group.owner, "owner-promoted");
-}
+use pigeon_core::{ClientCommand, Error};
 
 #[test]
 fn an_admin_who_joined_by_welcome_adds_a_member_who_can_join() {
@@ -283,55 +171,11 @@ fn a_group_joined_under_an_older_configuration_can_add_members() {
     join(&mut erin, "erin", notice, welcome).unwrap();
 }
 
-/// Reads the order from its start, naming each entry by its place, as hosts do.
-fn read_order(client: &mut TestClient, order: &[Vec<u8>]) -> Result<(), Error> {
-    for (place, entry) in (1..).zip(order) {
-        client.execute(
-            ClientCommand::apply_group_coordinator_candidate(
-                format!("order-{place}"),
-                entry.clone(),
-            )
-            .unwrap(),
-        )?;
-    }
-    Ok(())
-}
-
-/// Dave reads the whole order, is removed, and is added again. Returns the
-/// order, which ends at the second addition.
-fn dave_is_added_again(group: &mut GroupWithDave, ordered: &mut Ordered) -> Vec<Vec<u8>> {
-    let mut order = group.order.clone();
-    order.push(remove_dave(group, ordered));
-    read_order(&mut group.dave, &order).unwrap();
-    let (welcome, notice, again) = add(
-        &mut group.owner,
-        &mut group.dave,
-        4,
-        group.group_id,
-        ordered,
-        "again",
-    );
-    join(&mut group.dave, "again", notice, welcome).unwrap();
-    order.push(again);
-    order
-}
-
-fn rename(group: &mut GroupWithDave, ordered: &mut Ordered, name: &str) -> Vec<u8> {
-    let renamed = group
-        .owner
-        .execute(ClientCommand::rename_group(name, group.group_id, name).unwrap())
-        .unwrap();
-    let entry = ordered.next(&renamed);
-    apply_candidate(&mut group.owner, &format!("owner-{name}"), entry.clone());
-    acknowledge_all(&mut group.owner, &format!("ack-{name}"));
-    entry
-}
-
 #[test]
 fn a_member_who_is_added_again_follows_later_changes() {
     let mut group = create_group_with_dave();
     let mut ordered = Ordered::after(&group);
-    let mut order = dave_is_added_again(&mut group, &mut ordered);
+    let mut order = dave_is_added_again(Admin::Older, &mut group, &mut ordered);
     order.push(rename(&mut group, &mut ordered, "Finches"));
 
     read_order(&mut group.dave, &order).unwrap();
@@ -348,16 +192,9 @@ fn a_member_who_is_added_again_follows_later_changes() {
 fn a_member_who_is_added_again_takes_nothing_from_before_the_removal() {
     let mut group = create_group_with_dave();
     let mut ordered = Ordered::after(&group);
-    let order = dave_is_added_again(&mut group, &mut ordered);
+    let order = dave_is_added_again(Admin::Older, &mut group, &mut ordered);
     let removal = order[2].clone();
     let joined = snapshot(&group.dave).groups;
-
-    let early = ClientCommand::apply_group_coordinator_candidate("early", removal.clone()).unwrap();
-    assert!(matches!(
-        group.dave.execute(early),
-        Err(Error::InvalidSignature)
-    ));
-    assert_eq!(snapshot(&group.dave).groups, joined);
 
     for (place, entry) in (1..).zip(&order) {
         let read = apply_candidate(&mut group.dave, &format!("order-{place}"), entry.clone());

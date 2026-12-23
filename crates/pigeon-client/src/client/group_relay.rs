@@ -21,6 +21,16 @@ use crate::route;
 /// The longest command id the app sends; longer ones are hashed.
 const MAX_COMMAND_ID_BYTES: usize = 128;
 
+/// What became of the next candidate of a coordinator page.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NextCandidate {
+    Applied,
+    /// The core joined the group again and reads on after `at`.
+    OrderRestarted {
+        at: u64,
+    },
+}
+
 impl Client {
     /// The groups and the pending group relay items, routed, and the Welcome
     /// drops to fetch. A group text the relay stored stays pending until the
@@ -157,7 +167,7 @@ impl Client {
             candidate,
         };
         let command_id = command_id("group-coordinator", request_id);
-        self.execute_proto(
+        let applied = self.execute_proto(
             command_id.clone(),
             proto::client_command::Body::ApplyInbound(proto::ApplyInbound {
                 kind: proto::OutboundKind::GroupCoordinator as i32,
@@ -165,7 +175,54 @@ impl Client {
                 request_id: command_id,
                 now_ms: now_ms(),
             }),
-        )
+        );
+        if self.misses_changes(&receipt.coordination_id)? {
+            return Err(ClientError::NotAllowed(
+                "the relay has no group change that follows the one this device joined at; ask \
+                 the group's owner to update, then remove you and add you again",
+            ));
+        }
+        applied
+    }
+
+    /// Applies the candidate after `place` in the group's order. If this device
+    /// joined the group again and is before `place`, it takes nothing.
+    pub(crate) fn apply_next_coordinator_candidate(
+        &mut self,
+        place: u64,
+        receipt: &Receipt,
+        candidate: Vec<u8>,
+        request_id: &str,
+    ) -> Result<NextCandidate, ClientError> {
+        if let Some(at) = self.behind(receipt, place)? {
+            return Ok(NextCandidate::OrderRestarted { at });
+        }
+        self.apply_coordinator_candidate(receipt, candidate, request_id)?;
+        if self.behind(receipt, receipt.sequence)?.is_some() {
+            return Err(ClientError::NotAllowed(
+                "the relay left out a group change that this device has yet to read",
+            ));
+        }
+        Ok(NextCandidate::Applied)
+    }
+
+    /// Where this device is in the receipt's order, if that is before `place`.
+    fn behind(&self, receipt: &Receipt, place: u64) -> Result<Option<u64>, ClientError> {
+        Ok(self
+            .snapshot()?
+            .groups
+            .into_iter()
+            .find(|group| group.coordination_id == receipt.coordination_id)
+            .map(|group| group.coordinator_sequence)
+            .filter(|at| *at < place))
+    }
+
+    fn misses_changes(&self, coordination_id: &[u8; 32]) -> Result<bool, ClientError> {
+        Ok(self
+            .snapshot()?
+            .groups
+            .iter()
+            .any(|group| group.changes_missing && group.coordination_id == coordination_id))
     }
 
     /// The sequence of the last coordinator receipt the core applied for
