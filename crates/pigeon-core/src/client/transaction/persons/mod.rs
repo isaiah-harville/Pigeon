@@ -5,6 +5,7 @@
 
 mod copies;
 mod header;
+mod history_notes;
 mod lists;
 mod sending;
 mod waiting;
@@ -202,6 +203,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     output,
                     &mut notices,
                 )?
+            }
+            Body::TellDeviceOfHistory(tell) => {
+                self.stage_tell_device_of_history(tell, candidate, output, &mut notices)?
             }
             _ => return Err(Error::MalformedBundle),
         }

@@ -303,7 +303,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             | proto::client_command::Body::RemovePerson(_)
             | proto::client_command::Body::UnblockPerson(_)
             | proto::client_command::Body::RejectDevice(_)
-            | proto::client_command::Body::TellOwnDevices(_)) => {
+            | proto::client_command::Body::TellOwnDevices(_)
+            | proto::client_command::Body::TellDeviceOfHistory(_)) => {
                 if !self.stage_person_command(&effect_base, body, &mut candidate, &mut output)? {
                     return Ok(None);
                 }

@@ -129,6 +129,25 @@ impl ClientCommand {
             }),
         )
     }
+
+    /// Tells one of this user's other devices something about old messages.
+    pub fn tell_device_of_history(
+        command_id: impl Into<String>,
+        note_id: impl Into<String>,
+        device: MemberId,
+        note: proto::history_note::Body,
+        own_relay_urls: Vec<String>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::TellDeviceOfHistory(proto::TellDeviceOfHistory {
+                note_id: note_id.into(),
+                member_id: device.as_bytes().to_vec(),
+                note: Some(proto::HistoryNote { body: Some(note) }),
+                own_relay_urls,
+            }),
+        )
+    }
 }
 
 fn account_id(person: PersonId) -> Result<Vec<u8>, Error> {

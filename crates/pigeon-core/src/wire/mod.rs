@@ -376,7 +376,10 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         | proto::client_command::Body::RemovePerson(_)
         | proto::client_command::Body::UnblockPerson(_)
         | proto::client_command::Body::RejectDevice(_)
-        | proto::client_command::Body::TellOwnDevices(_)) => person::validate_person_command(body)?,
+        | proto::client_command::Body::TellOwnDevices(_)
+        | proto::client_command::Body::TellDeviceOfHistory(_)) => {
+            person::validate_person_command(body)?
+        }
         proto::client_command::Body::SendPairwiseControl(send) => {
             if send.recipient_identity.len() != IDENTITY_KEY_BYTES {
                 return Err(Error::InvalidKey);

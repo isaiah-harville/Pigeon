@@ -25,16 +25,16 @@ use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION, proto}
 const MAX_PENDING_BEFORE_NOTES_WAIT: usize = MAX_PENDING_OUTBOUND_ENTRIES / 2;
 const CONTACT: i32 = proto::PairwiseRelationship::Contact as i32;
 
-struct FanOut<'a> {
-    id: &'a str,
-    payload: proto::PairwisePayload,
-    person: [u8; 32],
-    devices: Vec<MemberId>,
+pub(super) struct FanOut<'a> {
+    pub(super) id: &'a str,
+    pub(super) payload: proto::PairwisePayload,
+    pub(super) person: [u8; 32],
+    pub(super) devices: Vec<MemberId>,
     /// Set on copies to the user's own devices.
-    conversation_id: &'a str,
-    own_relay_urls: &'a [String],
+    pub(super) conversation_id: &'a str,
+    pub(super) own_relay_urls: &'a [String],
     /// Refuse to send when every device would lose a message for it.
-    must_reach_one: bool,
+    pub(super) must_reach_one: bool,
 }
 
 impl FanOut<'_> {
@@ -242,7 +242,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         self.stage_fan_out(fan_out, candidate, output, notices)
     }
 
-    fn stage_fan_out(
+    pub(super) fn stage_fan_out(
         &self,
         fan_out: FanOut,
         candidate: &mut proto::ClientCheckpoint,
