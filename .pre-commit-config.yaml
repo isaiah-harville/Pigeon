@@ -7,22 +7,6 @@ repos:
       - id: detect-private-key
       - id: forbid-submodules
 
-  - repo: local
-    hooks:
-      - id: swiftlint-fix
-        name: SwiftLint (Fix)
-        language: system
-        entry: swiftlint fix --strict
-        pass_filenames: false
-        types: [swift]
-
-      - id: swift-format-fix
-        name: swift-format (Fix)
-        language: system
-        entry: scripts/check-swift-format.sh --fix
-        pass_filenames: false
-        types: [swift]
-
   - repo: https://github.com/Harville-Labs/xfmt
     rev: v0.3.0
     hooks:

@@ -229,12 +229,14 @@ run = ".github/scripts/check-generated-artifact-integrity.sh"
 name = "swiftlint"
 paths = ["*.swift", "/.swiftlint.yml"]
 run = "${SWIFTLINT:-swiftlint} lint --strict --quiet"
+fix = "${SWIFTLINT:-swiftlint} fix --strict --quiet"
 timeout = 300
 
 [[check]]
 name = "swift-format"
 paths = ["*.swift"]
 run = "scripts/check-swift-format.sh"
+fix = "scripts/check-swift-format.sh --fix"
 timeout = 300
 
 [[check]]

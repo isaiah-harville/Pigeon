@@ -54,9 +54,8 @@ In CI, the `xfmt` job runs every check except those that need a toolchain.
 Each of these runs in the workflow of its language, so a new one needs a
 `--skip` in `xfmt.yml` and an `--only` there.
 
-`xfmt .` formats every language but Swift. For Swift, run
-`scripts/check-swift-format.sh --fix` and `swiftlint fix`, as the pre-commit
-hooks do.
+`xfmt .` formats every file, Swift too, through swift-format and SwiftLint. The
+pre-commit hook does the same for the files of a commit.
 
 On macOS, `--all` also rebuilds the XCFramework that the app and the messaging
 SDK share. It runs the Swift tests of `apps/ios/PigeonFFI` and

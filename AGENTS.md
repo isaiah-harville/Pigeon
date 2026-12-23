@@ -233,7 +233,7 @@ event, seals, then acks), `history_changes.rs` (checked edits, deletes for
 everyone, and read receipts in history), `connect.rs` (starting the hub, flushing the outbox),
 `files.rs` (sending a file, saving an attachment under a safe new name).
 
-`crates/pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
+`crates/pigeon-e2e/src/`: `config.rs` (the paths a run needs, from the environment), `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
@@ -369,8 +369,8 @@ deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
 Clippy, cargo-deny, `go vet`, SwiftLint, swift-format, `ty`, and the repository's
 own rules. `xfmt.toml` lists them, and the exceptions with their reasons. Add a
 new one there, never beside it. `xfmt --check --only NAME .` runs one. The tools
-it needs are in [CONTRIBUTING.md](CONTRIBUTING.md). `xfmt .` formats every file
-except Swift, which `scripts/check-swift-format.sh --fix` formats.
+it needs are in [CONTRIBUTING.md](CONTRIBUTING.md). `xfmt .` formats every
+file, Swift through swift-format.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
