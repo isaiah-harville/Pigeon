@@ -33,11 +33,17 @@ zeroize = { version = "1", features = ["zeroize_derive"] }
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Backtraces keep file and line numbers. Full debug info makes `target` half
+# as big again.
+[profile.dev]
+debug = "line-tables-only"
+
 # Unoptimized post-quantum math takes most of the time the tests need. Only
 # dependencies are optimized, and CI caches them. pigeon-core holds the OpenMLS
 # generics it instantiates.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev.package.pigeon-core]
 opt-level = 1
