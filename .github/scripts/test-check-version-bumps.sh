@@ -79,7 +79,7 @@ git -C "$old" config user.name "Pigeon release test"
 
 write_old() {
   mkdir -p "$(dirname "$old/$1")"
-  printf "$2" >"$old/$1"
+  printf '%b' "$2" >"$old/$1"
 }
 for crate in core mesh relay client cli; do
   write_old "pigeon-$crate/Cargo.toml" '[package]\nversion = "0.1.0"\n'
