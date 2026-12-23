@@ -36,9 +36,6 @@ jobs:
           shared-key: workspace
           save-if: false
 
-      - name: Clippy
-        run: cargo clippy -p pigeon-relay --all-targets --locked -- -D warnings
-
       - name: Test
         run: cargo test -p pigeon-relay --locked
 

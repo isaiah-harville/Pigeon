@@ -37,7 +37,7 @@ explains them.
 
 `crates/pigeon-core/tests/device_list_corpus.rs` checks that the core signs and
 accepts every accepted list, refuses every refused one, and names every file.
-The Go sample's tests (`scripts/check-directory-go.sh`) and
+The Go sample's tests (`go -C proto/directory/go test ./...`) and
 `sdks/python/tests/test_directory_server.py` make the same bytes for every accepted list.
 
 To change a case, edit it there and run:

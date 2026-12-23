@@ -70,6 +70,5 @@ trust and metadata.
 
 ```sh
 xfmt --check .
-cargo clippy --manifest-path crates/pigeon-relay/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml
 ```

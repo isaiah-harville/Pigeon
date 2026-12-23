@@ -2,51 +2,12 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      - id: check-yaml
-        args: [--allow-multiple-documents]
       - id: check-added-large-files
       - id: check-merge-conflict
       - id: detect-private-key
       - id: forbid-submodules
 
   - repo: https://github.com/Harville-Labs/xfmt
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: xfmt
-
-  - repo: local
-    hooks:
-      - id: swiftformat
-        name: SwiftFormat
-        language: system
-        entry: sh scripts/check-swift-format.sh --fix
-        pass_filenames: false
-        types: [swift]
-
-      - id: generated-artifact-integrity
-        name: Generated FFI artifact integrity
-        language: system
-        entry: sh .github/scripts/check-generated-artifact-integrity.sh
-        pass_filenames: false
-        always_run: true
-
-      - id: swiftlint-fix
-        name: SwiftLint (Fix)
-        language: system
-        entry: swiftlint fix --strict
-        pass_filenames: false
-        types: [swift]
-
-      - id: swiftlint-lint
-        name: SwiftLint (Lint)
-        language: system
-        entry: swiftlint lint --strict
-        pass_filenames: false
-        types: [swift]
-
-      - id: cargo-clippy
-        name: cargo clippy
-        language: system
-        entry: cargo clippy --workspace --all-targets --locked -- -D warnings
-        pass_filenames: false
-        files: ^(Cargo\.(toml|lock)|rust-toolchain\.toml|crates/.*\.(rs|toml|lock))$

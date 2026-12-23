@@ -34,28 +34,14 @@ if ! command -v xfmt >/dev/null 2>&1; then
   exit 1
 fi
 step xfmt --check .
-step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
-step cargo clippy --locked -p pigeon-ffi --all-targets -- -D warnings
-step cargo clippy --locked -p pigeon-ffi --features sdk --all-targets -- -D warnings
-step cargo clippy --locked -p pigeon-ffi --features history --all-targets -- -D warnings
 step cargo test --locked -p pigeon-ffi --features history
-step cargo clippy --locked -p pigeon-client -p pigeon-ffi --features system-trust --all-targets -- -D warnings
 step cargo test --locked -p pigeon-client --features system-trust --lib -- tls:: certificate_tests::
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
+step go -C proto/directory/go test -count=1 ./...
 step bash scripts/test-clean.sh
-step sh scripts/check-directory-go.sh
-step sh scripts/check-swift-classical-crypto.sh
-step sh scripts/check-swift-icloud.sh
-step sh scripts/check-swift-format.sh
-
-if ! cargo deny --version >/dev/null 2>&1; then
-  echo "error: cargo-deny is missing. Install it with \`cargo install --locked cargo-deny\`, then rerun." >&2
-  exit 1
-fi
-step cargo deny check advisories bans licenses sources
 
 if [[ "$all" == true ]]; then
   step bash crates/pigeon-ffi/build-xcframework.sh
@@ -67,10 +53,5 @@ if [[ "$all" == true ]]; then
   step xcodebuild build-for-testing -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
     -derivedDataPath target/xcode \
     -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
-  if ! command -v uv >/dev/null 2>&1; then
-    echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2
-    exit 1
-  fi
-  step uv run --directory sdks/python --locked ty check
   step uv run --directory sdks/python --locked pytest
 fi

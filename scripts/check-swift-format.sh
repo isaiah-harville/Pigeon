@@ -31,6 +31,6 @@ fi
 
 # shellcheck disable=SC2086 # Both variables hold several words.
 git ls-files -z '*.swift' | xargs -0 $SWIFT_FORMAT $mode || {
-  echo "error: fix the format of the files above. \`scripts/check-swift-format.sh --fix\` fixes most of it." >&2
+  echo "error: fix the format of the files above. \`xfmt .\` fixes most of it." >&2
   exit 1
 }

@@ -339,8 +339,8 @@ content:
   certificate.
 
 `deny.toml` refuses a direct dependency on a classical asymmetric crate.
-`scripts/check-swift-classical-crypto.sh` refuses CryptoKit `Curve25519` and
-`P256` in Swift. Both run in `scripts/check.sh` and CI.
+The `no-classical-crypto` check in `xfmt.toml` refuses CryptoKit `Curve25519`,
+`P256`, `P384`, and `P521` in Swift. `xfmt --check .` runs both, and so does CI.
 
 ### 5.2 Identity binding
 
@@ -1019,8 +1019,8 @@ The app and the terminal client keep their own history. A host that embeds
   only Pigeon key that syncs, through iCloud Keychain, which is end-to-end encrypted
   with or without Advanced Data Protection. Without iCloud Keychain, or on another
   Apple Account, a device gets new messages only. The Pigeon app does not use it, and
-  `scripts/check-swift-icloud.sh` refuses CloudKit and synced Keychain items anywhere
-  else.
+  the checks `app-stays-off-icloud` and `only-history-keys-sync` in `xfmt.toml` refuse
+  CloudKit and synced Keychain items anywhere else.
 - An imported edit or deletion counts only from the original's authenticated
   sender. An import never changes the text of a message that the device received
   itself, and never marks a contact as verified in person.

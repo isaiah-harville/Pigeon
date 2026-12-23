@@ -68,7 +68,6 @@ no bindings. Swift reaches it through [`pigeon-ffi`](../pigeon-ffi).
 
 ```sh
 xfmt --check .
-cargo clippy --manifest-path crates/pigeon-core/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/pigeon-core/Cargo.toml
 ```
 

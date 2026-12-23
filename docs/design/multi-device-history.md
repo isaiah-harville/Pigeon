@@ -220,8 +220,8 @@ lowest id breaks a tie.
 **Does this fit the invariant?** `AGENTS.md` bars long-term private identity
 material from iCloud. The history key is not identity material. It signs
 nothing, opens no chat, and proves nothing to a peer. Every other key stays
-`ThisDeviceOnly`. `scripts/check-swift-icloud.sh` allows a synchronizable item in one
-file only.
+`ThisDeviceOnly`. The `only-history-keys-sync` check in `xfmt.toml` allows a
+synchronizable item in one file only.
 
 **The store.** The Swift package ships `CloudHistoryStore` in a library of its own,
 `PigeonCloudHistory`, so an app without it needs no iCloud entitlement. The host

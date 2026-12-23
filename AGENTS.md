@@ -233,7 +233,7 @@ event, seals, then acks), `history_changes.rs` (checked edits, deletes for
 everyone, and read receipts in history), `connect.rs` (starting the hub, flushing the outbox),
 `files.rs` (sending a file, saving an attachment under a safe new name).
 
-`crates/pigeon-e2e/src/`: `relay.rs` (a relay process that can restart on its state
+`crates/pigeon-e2e/src/`: `config.rs` (the paths a run needs, from the environment), `relay.rs` (a relay process that can restart on its state
 directory), `proxy.rs` (the TLS proxy and its OpenSSL check), `ca.rs` (the
 run's CA), `peer.rs` (one client with its own vault and runtime), `probe.rs`
 (take an envelope without acking it, or find a mailbox empty), `group.rs`
@@ -268,7 +268,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 - Long-term private identity material must stay in the Keychain and must not sync
   through iCloud or backups. A history key, which only opens sealed history, is the
   only synchronizable item, and only `CloudHistoryKeys.swift` makes one
-  (`scripts/check-swift-icloud.sh`).
+  (`only-history-keys-sync` in `xfmt.toml`).
 - Prefer CryptoKit or audited platform APIs. Do not implement cryptographic math.
 - Every asymmetric primitive Pigeon controls is post-quantum only: ML-KEM-768
   for key establishment, ML-DSA-65 for signatures, and MLS ciphersuite `0x0051`
@@ -356,7 +356,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # xfmt, clippy -D warnings, workspace tests, the Go directory sample, Swift format, crypto and iCloud bans
+scripts/check.sh         # xfmt with every linter and static check, workspace tests, and the Go directory sample
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
@@ -365,11 +365,12 @@ scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS
 deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
 `-derivedDataPath target/xcode`, so its output goes when the worktree does.
 
-`scripts/check.sh` needs xfmt (`cargo install xfmt --locked`), cargo-deny
-(`cargo install --locked cargo-deny`), and Go 1.27 or newer, whose standard library
-signs with ML-DSA-65. `xfmt .` formats every file except Swift, which
-`scripts/check-swift-format.sh --fix` formats. `xfmt.toml` holds the repository's
-own checks and the exceptions, each with its reason.
+`xfmt --check .` is every linter, format check, type check, and static check:
+Clippy, cargo-deny, `go vet`, SwiftLint, swift-format, `ty`, and the repository's
+own rules. `xfmt.toml` lists them, and the exceptions with their reasons. Add a
+new one there, never beside it. `xfmt --check --only NAME .` runs one. The tools
+it needs are in [CONTRIBUTING.md](CONTRIBUTING.md). `xfmt .` formats every
+file, Swift through swift-format.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:
@@ -387,7 +388,7 @@ scripts/e2e.sh --python                                     # the Python wheel a
 scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
 scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
 xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -derivedDataPath target/xcode -destination 'generic/platform=iOS'
-sh scripts/check-directory-go.sh                            # the Go directory server sample
+go -C proto/directory/go test ./...                         # the Go directory server sample
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
 cargo test --manifest-path crates/pigeon-client/Cargo.toml --features history  # headless client: vault, client, relay hub, sealed history (Rust)
 cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
@@ -501,8 +502,8 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) §6.1.
 - Do not add a classical asymmetric primitive or crate (`ed25519-dalek`,
   `x25519-dalek`, `curve25519-dalek`, `vodozemac`, `p256`, `ring`, CryptoKit
   `Curve25519` or `P256`). `deny.toml` bans the crates as direct dependencies
-  of workspace crates, and `scripts/check-swift-classical-crypto.sh` refuses the
-  CryptoKit types; both run in `scripts/check.sh`.
+  of workspace crates, and `no-classical-crypto` in `xfmt.toml` refuses the
+  CryptoKit types; `xfmt --check .` runs both.
 - Do not weaken Keychain accessibility for convenience.
 - Do not break locked-device delivery (see Security Invariants). Tightening a
   file-protection class or Keychain accessibility that sits on the receive path
