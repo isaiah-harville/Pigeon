@@ -24,6 +24,9 @@ Source = "https://github.com/isaiah-harville/Pigeon"
 
 [dependency-groups]
 dev = [
+  "cryptography>=51,<52",
+  "grpcio-tools>=1.80",
+  "protobuf>=7,<8",
   "pytest>=8,<10",
   "ruff>=0.17,<0.18",
   "ty>=1.5,<2",
@@ -56,6 +59,10 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+# `tests/conftest.py` makes these from Pigeon's protobuf schema.
+[tool.ty.analysis]
+allowed-unresolved-imports = ["identity_pb2", "person_pb2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

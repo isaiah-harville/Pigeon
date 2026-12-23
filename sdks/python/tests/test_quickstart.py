@@ -76,11 +76,13 @@ class MemoryStore:
 DEADLINE_SECONDS = 30
 
 
-async def wait_until(what: str, condition: Callable[[], bool]) -> None:
+async def wait_until(
+    what: str, condition: Callable[[], bool], deadline_seconds: float = DEADLINE_SECONDS
+) -> None:
     started = time.monotonic()
     while not condition():
-        if time.monotonic() - started > DEADLINE_SECONDS:
-            pytest.fail(f"{what} did not happen within {DEADLINE_SECONDS} s")
+        if time.monotonic() - started > deadline_seconds:
+            pytest.fail(f"{what} did not happen within {deadline_seconds} s")
         await asyncio.sleep(0.02)
 
 
@@ -191,11 +193,16 @@ async def answer(
     )
 
 
-def test_the_quickstart_delivers_a_message_and_its_receipt(tmp_path: Path) -> None:
+def live_relay() -> tuple[str, str]:
     relay = os.environ.get("PIGEON_SDK_RELAY_URL")
     relay_ca = os.environ.get("PIGEON_SDK_RELAY_CA")
     if not relay or not relay_ca:
         pytest.skip(
             "set PIGEON_SDK_RELAY_URL and PIGEON_SDK_RELAY_CA; scripts/e2e.sh --python does"
         )
+    return relay, relay_ca
+
+
+def test_the_quickstart_delivers_a_message_and_its_receipt(tmp_path: Path) -> None:
+    relay, relay_ca = live_relay()
     asyncio.run(exchange(tmp_path, relay, relay_ca))
