@@ -928,13 +928,11 @@ by id. Nothing inside it names its author. The receiver decides with
 - A deleted message can't be changed again. An edit to empty text is refused
   unless the message has attachments.
 - A change whose original the receiver doesn't hold, or that fails a check, is
-  ignored and never reaches history. `pigeon-client`'s own history has two exceptions:
-  - If only another device of the user told it of the original, the change waits. It
-    shows if it was in time by the date that device gave. Once the original comes from
-    its sender or the user's store, the same check decides by that copy's date.
-  - If it has no copy at all, it keeps the change for a message with that id from the
-    changer's own device. If an old message comes later, from the store or from another
-    device, the change applies although its window has closed.
+  ignored and never reaches history. `pigeon-client`'s own history
+  keeps it waiting instead, because the original may still come from the user's store or
+  another device. Once it comes from its sender or the store, the same check decides by
+  that copy's date. If only another device of the user told of it, the change shows if it
+  was in time by the date that device gave.
 
 The core keeps no message history
 ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),

@@ -282,6 +282,7 @@ fn resolve(
                 by,
                 conversation,
                 is_shown: true,
+                twin: None,
             })?;
             Ok(None)
         }
@@ -305,9 +306,8 @@ fn resolve(
 /// rules allow it. It is written as a change by the device that sent the
 /// message, which is what everyone who reads it back checks. A change can come
 /// before this device has the message, as when its history is still arriving. It
-/// is then kept against that device's own message with that id, so it can never
-/// touch anyone else's. If only another device told of the message, the change
-/// waits for a better source.
+/// then waits for that device's own message with that id, so it can never touch
+/// anyone else's. It waits too if only another device told of the message.
 fn resolve_change(
     merge: &mut Merge<'_>,
     conversation: &Conversation,
@@ -320,23 +320,20 @@ fn resolve_change(
     let (messages, is_told) = messages_called(&merge.rows, conversation, message_id)?;
     let verdict = verdict(&messages, conversation, &by, change, now_ms);
     let target = original(&messages, conversation, &by).map(|message| message.reference.clone());
-    let own = reference(conversation, by.device, message_id);
-    if !is_told {
-        return Ok(match verdict {
-            Some(Err(_)) => None,
-            Some(Ok(())) => target.map(write),
-            None if is_ephemeral(&merge.rows, merge.state, conversation)? => None,
-            None => Some(write(own)),
-        });
+    if !messages.is_empty() && !is_told {
+        return Ok(target.filter(|_| verdict == Some(Ok(()))).map(write));
     }
+    let own = reference(conversation, by.device, message_id);
     let mut waiting = Vec::new();
     if target.as_ref() != Some(&own) && !is_ephemeral(&merge.rows, merge.state, conversation)? {
-        waiting.push((own, false));
+        waiting.push((write(own), false));
     }
-    waiting.extend(target.map(|target| (target, verdict == Some(Ok(())))));
-    for (target, is_shown) in waiting {
+    waiting.extend(target.map(|target| (write(target), verdict == Some(Ok(())))));
+    let ids: Vec<_> = waiting.iter().map(|(change, _)| change.id()).collect();
+    for (change, is_shown) in waiting {
         merge.keep_pending(Pending {
-            change: write(target),
+            twin: ids.iter().copied().find(|id| *id != change.id()),
+            change,
             by,
             conversation: *conversation,
             is_shown,

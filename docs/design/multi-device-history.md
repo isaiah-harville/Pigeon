@@ -385,10 +385,12 @@ better:
   that E added.
 - N applies an edit or a deletion from E only to a message that E itself handed over.
 - An edit, deletion, or reaction that arrives live goes to the message that N received,
-  if there is one with that id. If there is only what E told, the change waits on N until
-  a better source brings the message. The usual rules then decide by that source's date
-  ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)). Until then it shows if it was in time by the date that E
-  told.
+  if there is one with that id. Otherwise it waits on N until a better source brings the
+  message. The usual rules then decide by that source's date
+  ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)). Until then it shows on what E told if it was in time by
+  the date that E gave.
+- If a contact sends a message with the id of an old one, it takes the place of what E
+  told, as the word of the sender.
 - What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
   N. Deleting all history on any device deletes these messages too.
 - A name or card from E is not used for anyone that N or the store knows.

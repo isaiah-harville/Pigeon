@@ -12,14 +12,14 @@ use super::takeover::lie;
 use super::*;
 
 /// Another device of Alice's.
-const HER_TABLET: u8 = 0xa2;
+pub(super) const HER_TABLET: u8 = 0xa2;
 
-fn alice() -> Conversation {
+pub(super) fn alice() -> Conversation {
     let account = AccountName::new("directory.example", "alice").unwrap();
     Conversation::Direct(account.person_id())
 }
 
-fn told(conversation: Conversation, sender: u8, id: &str, at_ms: i64) -> HistoryFact {
+pub(super) fn told(conversation: Conversation, sender: u8, id: &str, at_ms: i64) -> HistoryFact {
     HistoryFact::Message(MessageFact {
         reference: MessageRef::direct(member(sender), id),
         conversation,
@@ -31,12 +31,12 @@ fn told(conversation: Conversation, sender: u8, id: &str, at_ms: i64) -> History
     })
 }
 
-fn texts(device: &Device, conversation: &Conversation) -> Vec<String> {
+pub(super) fn texts(device: &Device, conversation: &Conversation) -> Vec<String> {
     let messages = device.history.messages(conversation, None, 100).unwrap();
     messages.iter().map(line).collect()
 }
 
-fn delete(device: &mut Device, conversation: Conversation, from: u8, id: &str) {
+pub(super) fn delete(device: &mut Device, conversation: Conversation, from: u8, id: &str) {
     let by = device.author(member(from));
     device.observe(Observed::Deletion {
         conversation,
@@ -58,7 +58,7 @@ fn react(device: &mut Device, conversation: Conversation) {
 }
 
 /// Alice edits message "1" to say "edited".
-fn edit(device: &mut Device, conversation: Conversation) {
+pub(super) fn edit(device: &mut Device, conversation: Conversation) {
     let by = device.author(member(ALICE));
     device.observe(Observed::Edit {
         conversation,
@@ -385,24 +385,4 @@ fn a_change_in_time_on_a_told_message_shows_and_stays() {
     for device in &devices {
         assert_eq!(texts(device, &alice()), ["edited"]);
     }
-}
-
-#[test]
-fn deleting_all_history_forgets_changes_that_wait() {
-    let mut tablet = new_device(START);
-    let honest = Device::first();
-    lie(&mut tablet, &honest, vec![told(alice(), ALICE, "1", START)]);
-    edit(&mut tablet, alice());
-    let waiting = |device: &Device| -> i64 {
-        let count = "SELECT count(*) FROM pending";
-        device
-            .history
-            .db
-            .query_row(count, [], |row| row.get(0))
-            .unwrap()
-    };
-    assert_eq!(waiting(&tablet), 1);
-    let now = tablet.now;
-    tablet.history.delete_all(now).unwrap();
-    assert_eq!(waiting(&tablet), 0);
 }

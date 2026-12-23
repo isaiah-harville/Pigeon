@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Live changes to messages that this device knows only from another of the
-//! person's devices. Each waits here, sealed, with who made it. A better source
-//! that brings the message settles it, by the rules every host follows and by
-//! that source's date. Until then it shows on the told copy, if it was in time
-//! by the date that was told. So nothing that was told decides which message a
-//! change reaches in the person's store, or lets a late one through.
+//! Live edits, deletions, and reactions of messages that this device does not
+//! have yet, or knows only from another of the person's devices. Each waits
+//! here, sealed, with who made it. A better source that brings the message
+//! settles it, by the rules every host follows and by that source's date. Until
+//! then it shows on the told copy, if there is one and it was in time by the
+//! date that was told. So nothing that was told decides which message a change
+//! reaches in the person's store, and no late one gets there.
 
 use pigeon_core::{MemberId, MessageChange};
 use prost::Message;
@@ -19,12 +20,18 @@ use super::record::{verdict, Author};
 use super::rows::{Held, Rows};
 use super::{HistoryError, HistoryOrigin};
 
+/// The most edits and reactions that wait for one message. A deletion always
+/// finds room.
+const MAX_WAITING: i64 = 1_000;
+
 pub(super) struct Pending {
     pub(super) change: HistoryFact,
     pub(super) by: Author,
     pub(super) conversation: Conversation,
     /// Whether the told copy shows it, or is gone because of it.
     pub(super) is_shown: bool,
+    /// The same change, written for another message that it may be about.
+    pub(super) twin: Option<FactId>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -42,6 +49,8 @@ struct WirePending {
     conversation: Vec<u8>,
     #[prost(bool, tag = "6")]
     is_shown: bool,
+    #[prost(bytes = "vec", optional, tag = "7")]
+    twin: Option<Vec<u8>>,
 }
 
 impl Pending {
@@ -54,6 +63,7 @@ impl Pending {
             group_person: person.map(|person| Conversation::Direct(person).to_bytes()),
             conversation: self.conversation.to_bytes(),
             is_shown: self.is_shown,
+            twin: self.twin.map(|twin| twin.0.to_vec()),
         }
         .encode_to_vec()
     }
@@ -76,10 +86,14 @@ impl Pending {
             },
             conversation: Conversation::from_bytes(&wire.conversation)?,
             is_shown: wire.is_shown,
+            twin: match wire.twin {
+                Some(id) => Some(FactId(id.try_into().ok()?)),
+                None => None,
+            },
         })
     }
 
-    /// Whether the change may be made to `message`, which a better source has.
+    /// Whether the change may be made to `message`, by its date.
     fn may_change(&self, rows: &Rows<'_>, message: &MessageFact) -> Result<bool, HistoryError> {
         if !is_same_chat(rows, &message.conversation, &self.conversation)? {
             return Ok(false);
@@ -121,10 +135,47 @@ impl Rows<'_> {
         Ok(pending)
     }
 
-    pub(super) fn forget_pending(&self, message: FactId) -> Result<(), HistoryError> {
+    /// Keeps a change, or puts it in place of the same one.
+    fn put_pending(&self, message: FactId, pending: &Pending) -> Result<(), HistoryError> {
+        let sealed = self.keys.seal_local("pending", &pending.encode())?;
+        let name = self.pending_name(pending.change.id());
         self.db
-            .prepare_cached("DELETE FROM pending WHERE about = ?1")?
-            .execute([self.pending_tag(message)])?;
+            .prepare_cached(
+                "INSERT INTO pending (name, about, bytes) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (name) DO UPDATE SET bytes = excluded.bytes",
+            )?
+            .execute(params![name, self.pending_tag(message), sealed])?;
+        Ok(())
+    }
+
+    fn pending_name(&self, change: FactId) -> [u8; 16] {
+        self.keys.tag("pending change", &[&change.0])
+    }
+
+    /// Whether the change waits already, or too many others do.
+    fn has_no_room(&self, message: FactId, change: &HistoryFact) -> Result<bool, HistoryError> {
+        let mut same = self
+            .db
+            .prepare_cached("SELECT 1 FROM pending WHERE name = ?1")?;
+        if same.exists([self.pending_name(change.id())])? {
+            return Ok(true);
+        }
+        let waiting: i64 = self
+            .db
+            .prepare_cached("SELECT count(*) FROM pending WHERE about = ?1")?
+            .query_row([self.pending_tag(message)], |row| row.get(0))?;
+        Ok(waiting >= MAX_WAITING && !matches!(change, HistoryFact::Deletion(_)))
+    }
+
+    /// Forgets what waits for `message`, also where it was written for another.
+    pub(super) fn forget_pending(&self, message: FactId) -> Result<(), HistoryError> {
+        for pending in self.pending(message)? {
+            for change in pending.twin.into_iter().chain([pending.change.id()]) {
+                self.db
+                    .prepare_cached("DELETE FROM pending WHERE name = ?1")?
+                    .execute([self.pending_name(change)])?;
+            }
+        }
         Ok(())
     }
 
@@ -153,34 +204,57 @@ impl Rows<'_> {
 }
 
 impl Merge<'_> {
-    /// Keeps a live change until a better source has its message, and makes it
-    /// to the told copy if that shows it.
+    /// Keeps a live change until a better source has its message.
     pub(super) fn keep_pending(&mut self, pending: Pending) -> Result<(), HistoryError> {
         let Some(message) = pending.change.target().map(|target| target.fact_id()) else {
             return Ok(());
         };
-        let sealed = self.rows.keys.seal_local("pending", &pending.encode())?;
-        let name = self
-            .rows
-            .keys
-            .tag("pending change", &[&pending.change.id().0]);
-        self.rows
-            .db
-            .prepare_cached(
-                "INSERT OR IGNORE INTO pending (name, about, bytes) VALUES (?1, ?2, ?3)",
-            )?
-            .execute(params![name, self.rows.pending_tag(message), sealed])?;
-        if !pending.is_shown {
+        if self.rows.has_no_room(message, &pending.change)? {
             return Ok(());
         }
+        if pending.is_shown {
+            return self.show_pending(message, pending);
+        }
+        self.rows.put_pending(message, &pending)
+    }
+
+    /// Makes the change to the told copy of `message`.
+    fn show_pending(&mut self, message: FactId, pending: Pending) -> Result<(), HistoryError> {
         if matches!(pending.change, HistoryFact::Deletion(_)) {
+            self.rows.forget_pending(message)?;
+            self.rows.put_pending(message, &pending)?;
             return self.forget_told(message);
         }
+        self.rows.put_pending(message, &pending)?;
         self.rows.put(&Held {
             fact: pending.change,
             origin: HistoryOrigin::Device(pending.by.device),
             outbox: false,
         })
+    }
+
+    /// A device told of `message`. Shows what waited for it and was in time by
+    /// the date it gave.
+    pub(super) fn show_waiting(&mut self, message: &MessageFact) -> Result<(), HistoryError> {
+        let id = message.reference.fact_id();
+        for pending in self.rows.pending(id)? {
+            if pending.is_shown || !pending.may_change(&self.rows, message)? {
+                continue;
+            }
+            let is_deletion = matches!(pending.change, HistoryFact::Deletion(_));
+            let is_shown = true;
+            self.show_pending(
+                id,
+                Pending {
+                    is_shown,
+                    ..pending
+                },
+            )?;
+            if is_deletion {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// Makes the changes that waited for `message`, now that a better source

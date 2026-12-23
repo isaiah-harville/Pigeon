@@ -73,6 +73,12 @@ impl Merge<'_> {
                 if self.is_told_deleted(id)? {
                     return Ok(Applied::Dead);
                 }
+                if self.rows.get(id)?.is_none() {
+                    let message = message.clone();
+                    self.store(fact, origin)?;
+                    self.show_waiting(&message)?;
+                }
+                return Ok(Applied::Kept);
             }
             HistoryFact::Edit(edit) if !may_change(&edit.from, edit.target.sender()) => {
                 return Ok(Applied::Refused);
