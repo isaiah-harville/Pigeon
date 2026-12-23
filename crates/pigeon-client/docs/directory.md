@@ -3,8 +3,8 @@
 If your app has its own accounts, a user can chat from a phone, a tablet, and a
 computer as one person. Your server signs a list of each account's devices. Your app
 gives the lists to the client. The client then does the rest: messages go to
-every device, groups hold every device, and every chat shows when a device comes or
-goes.
+every device, groups hold every device, and a chat shows when a device that it knows of
+comes or goes.
 
 This guide covers your server, your app in Swift, Python, or Rust, and what to do when
 a phone or a key is lost. The code comes from tests that run in this repository.
@@ -28,7 +28,8 @@ Your server cannot do these things:
 
 - Read messages. It holds no message and no message key.
 - Read old messages with a device it adds. A new device gets only what is sent
-  after it was listed.
+  after it was listed, unless the user [approves it](history.md#send-old-messages-to-a-new-device)
+  on a device they already have. That is safe if the user compares the codes.
 - Bring back a device it dropped by sending an old list. Clients refuse a lower
   version.
 - Make its own device count as [verified in person](trust.md). A new device takes
@@ -178,6 +179,9 @@ card is this device's entry: your server reads the member id from it.
 Take the account id from your own sign-in, never from a list. A client keeps its
 account for good. For another account, create another client in another storage
 directory. Upload the card again after `setRelays` or `setName`.
+
+If your app keeps history with the client, the new device can then [ask for old
+messages](history.md#send-old-messages-to-a-new-device).
 
 ### Start a chat and send
 

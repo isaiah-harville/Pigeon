@@ -74,6 +74,37 @@ pub enum PersonEvent {
         person_id: String,
         device: String,
     },
+    /// A newer device of this user's asks for old messages. Show the prompt from
+    /// `pending_approvals`, with the device's name and code. This event and the
+    /// next three come only when the client keeps history.
+    HistoryApprovalWanted { device: String },
+    /// Take the prompt for this device away: the user answered on another of
+    /// their devices, or the device left the list.
+    HistoryApprovalClosed { device: String },
+    /// This device's code for the older device `device` is there. Show what
+    /// `history_codes` returns.
+    HistoryCodeReady { device: String },
+    /// Old messages moved. Show the last one of these; there is nothing to
+    /// record.
+    HistoryTransferred { transfer: HistoryTransfer },
+}
+
+/// How far old messages have come between this device and another of this
+/// user's.
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct HistoryTransfer {
+    /// The other device's member id.
+    pub device: String,
+    pub direction: HistoryDirection,
+    /// Messages that arrived so far. The total is not known.
+    pub messages: u64,
+    pub is_finished: bool,
+}
+
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryDirection {
+    Sending,
+    Receiving,
 }
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +168,20 @@ impl From<pigeon_client::directory::Account> for DirectoryAccount {
         Self {
             directory: account.directory,
             account: account.account,
+        }
+    }
+}
+
+impl From<event::HistoryTransfer> for HistoryTransfer {
+    fn from(transfer: event::HistoryTransfer) -> Self {
+        Self {
+            device: transfer.device,
+            direction: match transfer.direction {
+                event::HistoryDirection::Sending => HistoryDirection::Sending,
+                event::HistoryDirection::Receiving => HistoryDirection::Receiving,
+            },
+            messages: transfer.messages,
+            is_finished: transfer.is_finished,
         }
     }
 }
@@ -219,6 +264,12 @@ impl From<event::PersonEvent> for PersonEvent {
                 group_id,
                 person_id,
                 device,
+            },
+            P::HistoryApprovalWanted { device } => Self::HistoryApprovalWanted { device },
+            P::HistoryApprovalClosed { device } => Self::HistoryApprovalClosed { device },
+            P::HistoryCodeReady { device } => Self::HistoryCodeReady { device },
+            P::HistoryTransferred(transfer) => Self::HistoryTransferred {
+                transfer: transfer.into(),
             },
         }
     }

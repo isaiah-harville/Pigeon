@@ -23,6 +23,8 @@ of those steps:
 - Taking a group over from admins who lost every device (`lost_admins.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
+- Giving old messages to a new device that the person approved
+  (`device_approval.pv`).
 
 ProVerif checks each security property against an attacker who controls the
 network, for any number of users and sessions. Each section below says what
@@ -1097,6 +1099,60 @@ Code: `crates/pigeon-client/src/history/key.rs` (`EntryKeys::derive`, `mac`,
 - The database on the device, which uses the same sealing under a key that never
   leaves it.
 
+### Approving a device for old messages (`device_approval.pv`)
+
+A new device asks an older one for old messages. Both show a code, and the person
+approves the device whose prompt has the code that is on the new screen
+([ADR 0018](../docs/adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
+[design](../docs/design/multi-device-history.md)). The attacker is the network, the
+relay, and the directory. It lists any device as the person's, older or newer than
+the real ones, and sees every code as soon as a screen shows it.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `person-approves-only-a-device-they-hold` | A person who approves only when the codes match approves a device in front of them, whatever else the directory lists. | A device that a hostile server added shows the matching code. |
+| `old-messages-go-only-to-the-approved-device` | An older device gives an old message only to the one device that its person approved on it. | An approval counts for a device swapped in or added beside the real one, or messages leave before any approval. |
+| `old-messages-stay-secret` | Nobody but the two devices learns an old message. | The server reads years of messages by listing a device. |
+| `new-device-takes-what-its-older-device-gave` | What a new device takes from an older device of the same person, that device gave it. | The relay, or another device, replaces what is on the way. |
+| `only-the-persons-devices-give-old-messages` (known gap) | Expected to fail. It says that a new device takes old messages from the person's own devices only. | See the finding below. |
+
+Code: `crates/pigeon-client/src/client/approval/` (`code.rs` `commitment`, `code`;
+`handshake.rs` `start_over`, `say_hello`, `hear_hello`, `hear_challenge`,
+`hear_reveal`; `mod.rs` `pending_approvals`, `history_codes`, `approve_history`;
+`transfer.rs` `next_upload`, `tell_of_bundles`, `hear_bundle`, `fetched`).
+
+#### Findings
+
+1. **A device that the directory calls older can give a new one false messages.**
+   ProVerif finds the attack on `only-the-persons-devices-give-old-messages`. The new
+   device asks every device that is listed as older, and nobody approves on the
+   new one. It marks what it took as received from that device, and such messages
+   never change what it got itself, which the Rust tests check.
+2. **The order of the messages carries the proof.** A code has 39 bits, so the model
+   lets whoever knows the rest of a code pick a nonce that gives any code. The new
+   device commits first and opens its commitment for one challenge only. Without
+   either rule ProVerif finds a device that shows the code of another.
+
+#### Assumptions
+
+- The person compares the codes, and the new device is in front of them.
+- The person's two devices are honest.
+- A 1:1 MLS chat is secret and authentic, as `first_contact.pv` proves.
+
+#### Not covered
+
+- A blind guess, which is right once in 2^39 tries. Each try takes a prompt.
+- A person who approves without comparing the codes.
+- That a device which leaves the list, or that an older device rejected, gets nothing
+  more, and that being listed again needs a new approval. The model's lists never
+  change. The Rust tests in `crates/pigeon-client/src/client/tests/approval.rs` and
+  `approval_sync.rs` cover both.
+- The relay's blobs, which `attachments.pv` covers, the numbering of the bundles,
+  and resuming after a restart.
+- What is left out: ephemeral chats, deleted messages, and the history key. The Rust
+  tests cover these.
+- The person id, which the code also names.
+
 ## Each property can fail
 
 `formal/mutants.tsv` lists a broken variant of each guarded check. The script
@@ -1204,6 +1260,12 @@ nothing, so CI runs these on every change too.
 | `no-imported-edit-sender-check` | `apply_new` stops calling `may_change` for an imported edit | imported edits |
 | `history-key-not-replaced` | `rotate_key` leaves devices writing with the old key | the new key |
 | `history-name-without-a-key` | `EntryKeys::name` hashes the fact id without a key | which message an entry is |
+| `approval-nonce-not-committed-to` | `hear_reveal` stops comparing the nonce with the commitment | person approves only a device they hold, old messages stay secret |
+| `approval-nonce-opened-twice` | `hear_challenge` answers a second challenge with the same nonce | person approves only a device they hold, old messages stay secret |
+| `approval-code-names-no-device` | `commitment` and `code` leave out the two member ids | person approves only a device they hold, old messages stay secret |
+| `approval-not-asked-for` | `next_upload` sends without an approval | old messages go only to the approved device, old messages stay secret |
+| `approval-counts-for-any-device` | `approve_history` approves the account and not one device | old messages go only to the approved device, old messages stay secret |
+| `bundle-from-any-chat` | `hear_bundle` takes a bundle from any sender | new device takes what its older device gave |
 
 
 ## Findings

@@ -59,7 +59,9 @@ pub use import::{
 };
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
-pub use person_event::{DirectoryAccount, GroupDeviceChange, OwnAction, PersonEvent};
+pub use person_event::{
+    DirectoryAccount, GroupDeviceChange, HistoryDirection, HistoryTransfer, OwnAction, PersonEvent,
+};
 use persons::recipient;
 pub use persons::{directory_key_id, DeviceListInfo, Person, PersonDevice, PinnedDirectory};
 pub use transfer::{AttachmentTransfer, TransferProgress};

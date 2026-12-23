@@ -3,8 +3,8 @@
 By default your app records every message itself. `pigeon-client` can keep the
 history instead, sealed, on this device and in a store that your user's other
 devices share. This guide turns it on in Rust. [In Swift](#in-swift) lists the
-same calls in `PigeonClientSDK`. The Python package has none of them. Nobody has
-audited this yet.
+same calls in `PigeonClientSDK`. The Python package has them too, in snake case, such
+as `use_history` and `history_messages`. Nobody has audited this yet.
 
 [Old messages on a new device](../design/multi-device-history.md) explains the
 format and what a hostile store can do. The code below is from
@@ -45,7 +45,9 @@ database call with one does not compile.
 - `mine` says whether your user sent the message, from any of their devices, in 1:1
   chats and in groups of people. Any of a person's devices can edit or delete what
   another sent.
-- `origin` says whether this device received the message or got it from the store.
+- `origin` says whether this device received the message, got it from the store, or got
+  it from [another device](#send-old-messages-to-a-new-device). Mark the last kind,
+  because only that device vouches for it.
 - `HistoryBody::Deleted` means that the sender deleted it for everyone.
 - A blocked member's group messages are in history. Check `is_blocked` when you
   show one.
@@ -108,6 +110,87 @@ When one of the user's devices is removed, call `rotate_history_key`. The remove
 device keeps what it could already read. If your key store still reaches it, it
 also gets the new key.
 
+## Send old messages to a new device
+
+A user who signs in on a new device can get their old messages from a device they
+already have. No file changes hands. Both devices need history turned on, and an account
+with [a signed device list](directory.md).
+
+1. **On the new device**, call `askForOldMessages` with the device's name and model, after
+   you applied the account's list. Say "Open the app on another device to get old
+   messages".
+2. `HistoryCodeReady` arrives once an older device answered. Show each code from
+   `historyCodes`, with the name of the device it belongs to.
+3. **On the older device**, `HistoryApprovalWanted` arrives. Show a prompt for each entry of
+   `pendingApprovals`.
+4. If the user approves, call `approveHistory` with the device and the code that the
+   prompt showed. The messages then arrive by themselves while both apps run.
+
+In Swift, on the new device and then on the older one:
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveApprovalTests.swift:ask"
+```
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonClientSDKTests/LiveApprovalTests.swift:approve"
+```
+
+In Python:
+
+```python
+--8<-- "sdks/python/tests/test_live_approval.py:ask"
+```
+
+```python
+--8<-- "sdks/python/tests/test_live_approval.py:approve"
+```
+
+### What the prompt must say
+
+> **Send old messages to "Sam's iPad"?**
+> iPad, added today at 14:02.
+> Approve only if this code is on its screen: **4821 7730 1956**
+> [Approve] [Not now] [Not mine]
+
+- **Show the code, and ask the user to compare it.** Your server can list a device of
+  its own, with any name. The code is what tells it apart from the one in the user's hand.
+  Never approve for the user, and never fill in the code from anywhere but the prompt.
+- **The name and model are what the new device claims.** Do not present them as checked.
+- **Not now** calls `declineHistory`. The device stays in `pendingApprovals`, so offer the
+  prompt again in your settings. It also stops a transfer that has begun.
+- **Not mine** calls `rejectDevice`, as for [any device](directory.md#show-people-their-devices).
+- Doing nothing sends nothing.
+
+Show the prompt when the event arrives, and look at `pendingApprovals` when your app
+starts. While `code` is `nil`, the new device has not answered: show no Approve button.
+Take a prompt down on `HistoryApprovalClosed`. The device left the list, or the
+user answered on another device, which `status` tells.
+
+| `approveHistory` fails with | What to do |
+| --- | --- |
+| `DeviceListTooOld` | Fetch the user's own list, apply it, and try again. |
+| `Refused` | The code changed or the device has gone. Read `pendingApprovals` again. |
+
+### While it runs
+
+- `HistoryTransferred` arrives on both devices after each part, with the number of
+  messages so far and `is_finished`. `historyTransfers` gives the same after a restart.
+- The code takes one or two minutes to appear, because devices of one person wait before
+  they write to each other. Say so on both screens.
+- Both devices must be online. Either can restart, and the transfer goes on.
+- Only the device where the user tapped sends. If it is lost before it finished,
+  the user approves on another one.
+- A device that was dropped from the list and signed in again needs a new code and a new
+  approval.
+
+The new device gets messages with their edits and reactions, read marks, group names,
+and contacts. It does not get ephemeral chats, deleted messages, or history keys.
+Photos and files come only while a relay still has them, which is up to 30 days. One
+approval sends up to 256 MiB, newest messages first.
+
+Messages that came this way stay out of the new device's history store.
+
 ## Move to another device
 
 `Client::export_state` leaves history out. To take it along:
@@ -146,6 +229,9 @@ open the client:
 | Delete | `deleteHistoryMessage`, `clearHistory`, `deleteAllHistory` |
 | Keep files | `keepHistoryAttachment`, `fetchHistoryAttachment` |
 | Exchange entries with the store | `syncHistory` |
+| Get old messages from an older device | `askForOldMessages`, `historyCodes` |
+| Send them to a new one | `pendingApprovals`, `approveHistory`, `declineHistory` |
+| Show how far that is | `historyTransfers` |
 | Replace the history key | `rotateHistoryKey` |
 
 `syncHistory` throws only for a fault of the client. What the store cannot do is in

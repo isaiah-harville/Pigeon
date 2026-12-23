@@ -5,12 +5,16 @@ import PigeonClientSDK
 nonisolated extension FakeEngine {
   private var historyIsOff: MessagingError { refused("this client keeps no history") }
 
+  func approveHistory(device _: String, code _: String) throws { throw historyIsOff }
+  func askForOldMessages(name _: String, model _: String) throws { throw historyIsOff }
   func clearHistory(conversation _: HistoryConversation) throws { throw historyIsOff }
+  func declineHistory(device _: String) throws { throw historyIsOff }
   func deleteAllHistory() throws { throw historyIsOff }
   func deleteHistoryMessage(message _: HistoryMessageRef) throws { throw historyIsOff }
   func fetchHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path _: String)
     async throws
   { throw historyIsOff }
+  func historyCodes() throws -> [HistoryCode] { throw historyIsOff }
   func historyContacts() throws -> [HistoryContact] { throw historyIsOff }
   func historyConversations() throws -> [HistoryConversation] { throw historyIsOff }
   func historyGroupName(groupId _: String) throws -> String? { throw historyIsOff }
@@ -21,9 +25,11 @@ nonisolated extension FakeEngine {
   func historyReadUpToMs(conversation _: HistoryConversation) throws -> Int64? {
     throw historyIsOff
   }
+  func historyTransfers() throws -> [HistoryTransfer] { throw historyIsOff }
   func keepHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path _: String)
     async throws
   { throw historyIsOff }
+  func pendingApprovals() throws -> [DeviceApproval] { throw historyIsOff }
   func restartHistoryStore() async throws { throw historyIsOff }
   func rotateHistoryKey() async throws { throw historyIsOff }
   func searchHistory(

@@ -313,6 +313,24 @@ fn the_persons_own_store_beats_the_word_of_a_device() {
     }
 }
 
+#[test]
+fn what_a_device_handed_over_never_reaches_the_persons_store() {
+    let mut liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
+    liar.gets(ALICE, member(ALICE), "1", "forged");
+    let phone = Device::first();
+    let mut tablet = Device::beside(&phone, 2);
+    tablet.now = liar.now;
+    all(&liar, &mut tablet);
+    tablet.gets(BOB, member(BOB), "2", "from Bob");
+    let mut devices = [phone, tablet];
+    settle(&mut devices);
+    devices[1].rotate().unwrap();
+    settle(&mut devices);
+    assert!(devices[0].lines(ALICE).is_empty());
+    assert_eq!(devices[0].lines(BOB), ["from Bob"]);
+    assert_eq!(devices[1].lines(ALICE), ["forged"]);
+}
+
 fn contact(writer: MemberId, person: u8, name: &str) -> HistoryFact {
     HistoryFact::Contact(ContactFact {
         person: PersonId::Device(member(person)),

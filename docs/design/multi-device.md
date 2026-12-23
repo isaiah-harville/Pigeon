@@ -315,7 +315,7 @@ peers, and commits it in the person's groups.
   devices of a person and forgets the newest ones that left first.
 
 The directory can answer by listing a new key, which starts a new notice, or by
-dropping the real devices, which every chat shows. The app should also offer
+dropping the real devices, which a chat that knew them shows. The app should also offer
 the host's own "sign out everywhere".
 
 ## Groups
@@ -640,10 +640,6 @@ Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
 Client::send_text(&mut self, to: &impl Recipient, text: &str) -> Result<String, ClientError>
 Client::refuse_group_change(&mut self, group: &GroupId, signer: &str) -> Result<(), ClientError>
 Group { persons: Vec<GroupPerson>, held: Option<HeldChange>, .. }
-// later units
-Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
-Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
-
 ```
 
 Swift and Python have the same calls on `MessagingClient`, with
@@ -663,6 +659,14 @@ Client::history_mut(&mut self) -> Option<&mut History> // delete, clear, delete_
 client::sync_history(client: &mut impl LendClient) -> Result<HistorySync, _>
 client::rotate_history_key(client: &mut impl LendClient) -> Result<HistoryKeyId, _>
 client::restart_history_store(client: &mut impl LendClient) -> Result<(), _>
+
+// D9, on the new device and then on the older one
+Client::ask_for_old_messages(&mut self, name: &str, model: &str) -> Result<(), ClientError>
+Client::history_codes(&self) -> Result<Vec<HistoryCode>, ClientError>
+Client::pending_approvals(&self) -> Result<Vec<DeviceApproval>, ClientError> // name, model, code
+Client::approve_history(&mut self, device: &MemberId, code: &str) -> Result<(), ClientError>
+Client::decline_history(&mut self, device: &MemberId) -> Result<(), ClientError>
+Client::history_transfers(&self) -> Result<Vec<HistoryTransfer>, ClientError>
 
 trait HistoryKeys { all, add, remove }
 trait HistoryStore { owner, restore, put, remove, changes, put_media, media, remove_media, clear }
@@ -687,7 +691,8 @@ New events come as one, `EventBody::Person`, with a `PersonEvent` inside:
 `DeviceMissedMessages`, `MessagesMissed`, `OwnDevice`, `GroupDeviceChanged`,
 `GroupHeld`, and `GroupDeviceNotAdded`. `DevicesChanged` lists
 the devices added, removed, and rejected, and says when all were replaced or this
-device was removed. A later unit adds `HistoryApprovalWanted`.
+device was removed. D9 added `HistoryApprovalWanted`, `HistoryApprovalClosed`,
+`HistoryCodeReady`, and `HistoryTransferred`.
 What a sync imported, and that the store is full, are in the result of
 `sync_history` instead of an event. With SDK history on, the client records each message before it hands the event over, so a host stores no
 messages. Delivery and read marks still reach it only as events.
@@ -788,14 +793,16 @@ what such a contact sends until the user adds them.
 - iCloud Keychain and CloudKit on real devices, and on a Mac.
 - Send time on a phone.
 - How well delays hide the link between sender and recipient.
-- The approval gap above, and the ProVerif models of later units.
+- A new device cannot tell a ghost that is listed as older from a real older device.
+  [What it does about that](multi-device-history.md#the-transfer).
+- The ProVerif models of later units.
 
 ## Formal models
 
 | Model | Change |
 | --- | --- |
 | `device_list.pv` (D2 and D3, done) | A client accepts only a list the directory signed, never an older one, and only the directory's list after a key is dropped. A device joins a person only if both the list and the device say so. A device shows only payloads for its own account. Only an older device rejects another. A copy comes from a device the user added. A documented gap: a dishonest directory adds a device. |
-| `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
+| `device_approval.pv` (D9, done) | A person who compares the codes approves only a device they hold. Old messages go only to the member id on the approved prompt, and nobody else learns them. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
 | `message_changes.pv` (D3 and D7, done) | An edit or delete needs a device of the same person, in 1:1 chats and in groups |
@@ -811,8 +818,8 @@ For `docs/SECURITY_MODEL.md` §4, when the code lands:
 
 > A host's directory can list several devices for one account. Whoever controls
 > the directory or its signing key can add a device that reads new messages in
-> that account's chats, writes as that person, and uses their group roles. Every
-> chat shows a notice when a device is added. The device never receives old
+> that account's chats, writes as that person, and uses their group roles. A chat
+> shows a notice when a list adds a device to the one it held. The device never receives old
 > messages unless the user approves it on a device they already have and the
 > codes match, or it holds the user's history key or recovery key. A person is
 > shown as verified in person only while every one of their devices is.
@@ -845,6 +852,6 @@ repository.
 | D7 | `feat(client): keep group devices in step`. Sync, notices, held groups, `MemberRef` in group events, group history by person. Done. | D3, D6 |
 | D7b | `feat(client): keep a group whose only admin lost their phone`. Two commits, a new mailbox, `lost_admins.pv`. Done. Release it with D6 and D7. | D7 |
 | D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. Done. | D3, D7 |
-| D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
+| D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. Done. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup` | D4 |
 | D11 | `feat(sdk): link devices without a directory` | D8, D9 |
