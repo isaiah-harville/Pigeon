@@ -64,12 +64,13 @@ impl Merge<'_> {
                     }
                     return Ok(Applied::Dead);
                 }
-                if origin.is_word() {
-                    if self.is_told_deleted(id) {
-                        return Ok(Applied::Dead);
-                    }
-                } else if let Some(deletion) = self.take_told_deletion(message)? {
-                    self.delete(deletion, HistoryOrigin::ThisDevice)?;
+                if !origin.is_word() {
+                    let message = message.clone();
+                    self.store(fact, origin)?;
+                    self.settle_pending(&message)?;
+                    return Ok(Applied::Kept);
+                }
+                if self.is_told_deleted(id)? {
                     return Ok(Applied::Dead);
                 }
             }
@@ -121,7 +122,7 @@ impl Merge<'_> {
         let held = match self.rows.get(incoming.id())? {
             Some(_) if origin.is_word() => return Ok(()),
             Some(held) if held.origin.is_word() => {
-                self.replace_told(&held.fact, &incoming)?;
+                self.drop_told_changes(incoming.id())?;
                 None
             }
             held => held,
@@ -262,8 +263,9 @@ impl Merge<'_> {
                 }
             }
         })?;
+        self.rows
+            .forget_pending_until((!asked_here).then_some(at_ms))?;
         for fact in handed_over {
-            self.state.told.forget(fact.id());
             self.rows.delete(&fact)?;
         }
         for register in registers {
@@ -332,11 +334,11 @@ impl Merge<'_> {
         message: FactId,
         and_deletion: bool,
     ) -> Result<(), HistoryError> {
+        self.rows.forget_pending(message)?;
         let mut dead = self.rows.changes_to(message)?;
         dead.retain(|held| and_deletion || !matches!(held.fact, HistoryFact::Deletion(_)));
         dead.extend(self.rows.get(message)?);
         for held in dead {
-            self.state.told.forget(held.fact.id());
             self.rows.delete(&held.fact)?;
             self.queue(Removal::Fact(held.fact.id()))?;
             self.drop_media(&held.fact)?;

@@ -5,7 +5,8 @@
 
 use pigeon_core::AccountName;
 
-use super::super::fact::{ContactFact, DeletionFact, HistoryFact, MessageFact, ReactionFact};
+use super::super::fact::{ContactFact, HistoryFact, MessageFact, ReactionFact};
+use super::super::rows::DAY_MS;
 use super::handover::{all, new_device};
 use super::takeover::lie;
 use super::*;
@@ -142,13 +143,14 @@ fn a_deletion_takes_no_chat_and_no_date_from_what_was_told() {
     );
     delete(&mut tablet, chat_with(ALICE), ALICE, "1");
     tablet.sync();
+    tablet.gets(ALICE, member(ALICE), "1", "real");
+    tablet.sync();
     let mut third = Device::beside(&tablet, 3);
     third.sync();
-    third.gets(ALICE, member(ALICE), "1", "real");
     for device in [&tablet, &third] {
         assert!(device.lines(BOB).is_empty());
+        assert_eq!(device.lines(ALICE), ["-"]);
     }
-    assert_eq!(third.lines(ALICE), ["-"]);
 }
 
 #[test]
@@ -323,33 +325,84 @@ fn a_live_reaction_counts_though_the_device_that_told_of_the_message_made_it() {
     }
 }
 
+/// A contact with a changed client can send a change at any time.
 #[test]
-fn a_told_change_is_not_taken_for_a_live_one_that_is_gone() {
+fn a_late_change_to_a_told_message_is_refused_here_and_never_reaches_the_store() {
+    for sender in [ALICE, HER_TABLET] {
+        let mut phone = Device::first();
+        phone.gets_content(alice(), member(sender), "1", text_content("old"));
+        phone.now += 30 * DAY_MS;
+        let mut tablet = new_device(phone.now);
+        all(&phone, &mut tablet);
+        edit(&mut tablet, alice());
+        assert_eq!(texts(&tablet, &alice()), ["old"]);
+        delete(&mut tablet, alice(), ALICE, "1");
+        assert_eq!(texts(&tablet, &alice()), ["old"]);
+
+        phone.sync();
+        let mut beside = Device::beside(&phone, 2);
+        beside.now = phone.now;
+        all(&phone, &mut beside);
+        edit(&mut beside, alice());
+        delete(&mut beside, alice(), ALICE, "1");
+        let mut devices = [phone, beside];
+        settle(&mut devices);
+        for device in &devices {
+            assert_eq!(texts(device, &alice()), ["old"]);
+        }
+    }
+}
+
+#[test]
+fn a_false_date_lets_no_late_change_reach_the_message_itself() {
+    let mut phone = Device::first();
+    phone.gets_content(alice(), member(ALICE), "1", text_content("old"));
+    phone.sync();
+    let mut tablet = Device::beside(&phone, 2);
+    tablet.now = START + 30 * DAY_MS;
+    let liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
+    let recent = told(alice(), ALICE, "1", tablet.now);
+    lie(&mut tablet, &liar, vec![recent]);
+    edit(&mut tablet, alice());
+    assert_eq!(texts(&tablet, &alice()), ["edited"]);
+    tablet.sync();
+    assert_eq!(texts(&tablet, &alice()), ["old"]);
+}
+
+#[test]
+fn a_change_in_time_on_a_told_message_shows_and_stays() {
+    let mut phone = Device::first();
+    phone.gets_content(alice(), member(ALICE), "1", text_content("new"));
+    phone.sync();
+    let mut tablet = Device::beside(&phone, 2);
+    tablet.now = phone.now;
+    all(&phone, &mut tablet);
+    edit(&mut tablet, alice());
+    assert_eq!(texts(&tablet, &alice()), ["edited"]);
+    tablet.sync();
+    let mut devices = [phone, tablet];
+    settle(&mut devices);
+    for device in &devices {
+        assert_eq!(texts(device, &alice()), ["edited"]);
+    }
+}
+
+#[test]
+fn deleting_all_history_forgets_changes_that_wait() {
     let mut tablet = new_device(START);
-    let teller = Device::first();
-    let message = || told(alice(), HER_TABLET, "1", START);
-    lie(&mut tablet, &teller, vec![message()]);
-    react(&mut tablet, alice());
-    let of_her_tablet = MessageRef::direct(member(HER_TABLET), "1");
-    let gone = HistoryFact::Deletion(DeletionFact {
-        target: of_her_tablet.clone(),
-        from: member(HER_TABLET),
-        mine: false,
-        recorded_at_ms: START,
-        place: None,
-    });
-    let forged = HistoryFact::Reaction(ReactionFact {
-        target: of_her_tablet,
-        from: member(ALICE),
-        mine: false,
-        reaction_id: "r".into(),
-        recorded_at_ms: START,
-        emoji: Some("forged".into()),
-    });
-    lie(&mut tablet, &teller, vec![gone]);
-    let again = Device::first();
-    lie(&mut tablet, &again, vec![message(), forged]);
-    tablet.gets_content(alice(), member(HER_TABLET), "1", text_content("real"));
-    let shown = tablet.history.messages(&alice(), None, 10).unwrap();
-    assert!(shown[0].reactions.is_empty());
+    let honest = Device::first();
+    lie(&mut tablet, &honest, vec![told(alice(), ALICE, "1", START)]);
+    edit(&mut tablet, alice());
+    let waiting = |device: &Device| -> i64 {
+        let count = "SELECT count(*) FROM pending";
+        device
+            .history
+            .db
+            .query_row(count, [], |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(waiting(&tablet), 1);
+    let now = tablet.now;
+    tablet.history.delete_all(now).unwrap();
+    assert_eq!(waiting(&tablet), 0);
 }

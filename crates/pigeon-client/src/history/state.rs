@@ -7,7 +7,6 @@ use prost::Message;
 
 use super::fact::Conversation;
 use super::key::{HistoryKey, HistoryKeyId};
-use super::told::{Told, WireTold};
 
 /// The newest set of facts this version understands. Raising it makes every
 /// device read its store again from the start, for the facts it skipped.
@@ -36,7 +35,6 @@ pub(super) struct State {
     /// [`HistoryStore::owner`](super::HistoryStore::owner) of the store that
     /// was last used.
     pub(super) owner: Option<Vec<u8>>,
-    pub(super) told: Told,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -63,8 +61,6 @@ struct WireState {
     owner: Option<Vec<u8>>,
     #[prost(bytes = "vec", repeated, tag = "11")]
     lost_keys: Vec<Vec<u8>>,
-    #[prost(message, optional, tag = "12")]
-    told: Option<WireTold>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -105,7 +101,6 @@ impl State {
             ephemeral: self.ephemeral.iter().map(|chat| chat.to_bytes()).collect(),
             store_used: self.store_used,
             owner: self.owner.clone(),
-            told: Some(self.told.to_wire()),
         }
         .encode_to_vec()
     }
@@ -137,7 +132,6 @@ impl State {
                 .collect::<Option<_>>()?,
             store_used: wire.store_used,
             owner: wire.owner,
-            told: Told::from_wire(wire.told.unwrap_or_default())?,
         })
     }
 }

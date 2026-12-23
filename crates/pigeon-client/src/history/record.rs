@@ -14,6 +14,7 @@ use super::fact::{
 use super::merge::Merge;
 use super::people::{is_ephemeral, is_same_chat, People};
 use super::rows::{better_sourced, Rows};
+use super::told::Pending;
 use super::{History, HistoryError, HistoryOrigin};
 use crate::change::{check, Original};
 
@@ -81,11 +82,8 @@ impl History {
         let now_ms = self.tick(now_ms);
         self.change(|merge| {
             for observed in observed {
-                for (fact, origin) in resolve(merge, observed, now_ms)? {
-                    match origin {
-                        HistoryOrigin::Device(by) => merge.change_told(fact, by)?,
-                        _ => drop(merge.apply(fact, origin)?),
-                    }
+                if let Some(fact) = resolve(merge, observed, now_ms)? {
+                    merge.apply(fact, HistoryOrigin::ThisDevice)?;
                 }
             }
             if let Some(send) = send {
@@ -134,7 +132,7 @@ impl History {
     }
 }
 
-fn verdict(
+pub(super) fn verdict(
     messages: &[MessageFact],
     conversation: &Conversation,
     by: &Author,
@@ -178,16 +176,15 @@ fn original<'a>(
     })
 }
 
-/// The facts to keep. None for what history leaves out: anything new in an
+/// The fact to keep, or `None` for what history leaves out: anything new in an
 /// ephemeral chat, a change the rules refuse, and a reaction to a message it
 /// does not hold.
 fn resolve(
     merge: &mut Merge<'_>,
     observed: Observed,
     now_ms: i64,
-) -> Result<Vec<(HistoryFact, HistoryOrigin)>, HistoryError> {
-    let here = |fact| vec![(fact, HistoryOrigin::ThisDevice)];
-    Ok(match observed {
+) -> Result<Option<HistoryFact>, HistoryError> {
+    match observed {
         Observed::Message {
             conversation,
             by,
@@ -196,9 +193,9 @@ fn resolve(
             content,
         } => {
             if is_ephemeral(&merge.rows, merge.state, &conversation)? {
-                return Ok(Vec::new());
+                return Ok(None);
             }
-            here(HistoryFact::Message(MessageFact {
+            Ok(Some(HistoryFact::Message(MessageFact {
                 reference: reference(&conversation, by.device, &id),
                 mine: by.is_me,
                 group_person: by.group_person,
@@ -206,7 +203,7 @@ fn resolve(
                 recorded_at_ms: now_ms,
                 sent_at_ms,
                 content,
-            }))
+            })))
         }
         Observed::Edit {
             conversation,
@@ -218,41 +215,41 @@ fn resolve(
             let change = MessageChange::Edit {
                 empty_text: text.is_empty(),
             };
-            let targets = targets(merge, &conversation, by, &message_id, change, now_ms)?;
-            let edit = |(target, origin): (MessageRef, HistoryOrigin)| {
-                let edit = EditFact {
+            let edit = |target: MessageRef| {
+                HistoryFact::Edit(EditFact {
                     from: target.sender,
                     target,
                     edit_id: edit_id.clone(),
                     recorded_at_ms: now_ms,
                     text: text.clone(),
-                };
-                (HistoryFact::Edit(edit), origin)
+                })
             };
-            targets.into_iter().map(edit).collect()
+            resolve_change(merge, &conversation, by, &message_id, change, now_ms, edit)
         }
         Observed::Deletion {
             conversation,
             by,
             message_id,
         } => {
-            let change = MessageChange::Delete;
-            let mut facts = Vec::new();
-            for (target, origin) in targets(merge, &conversation, by, &message_id, change, now_ms)?
-            {
-                if origin.is_word() {
-                    merge.delete_told(&target, now_ms)?;
-                    continue;
-                }
-                facts.extend(here(HistoryFact::Deletion(DeletionFact {
+            let delete = MessageChange::Delete;
+            let deletion = |target: MessageRef| {
+                HistoryFact::Deletion(DeletionFact {
                     from: target.sender,
                     target,
                     mine: by.is_me,
                     recorded_at_ms: now_ms,
                     place: None,
-                })));
-            }
-            facts
+                })
+            };
+            resolve_change(
+                merge,
+                &conversation,
+                by,
+                &message_id,
+                delete,
+                now_ms,
+                deletion,
+            )
         }
         Observed::Reaction {
             conversation,
@@ -261,101 +258,91 @@ fn resolve(
             message_id,
             emoji,
         } => {
-            let (messages, origin) = held_messages(&merge.rows, &conversation, &message_id, by)?;
-            let messages = messages.into_iter();
-            messages
-                .filter(|message| message.conversation == conversation)
-                .min_by_key(|message| message.recorded_at_ms)
-                .map(|message| {
-                    let reaction = ReactionFact {
-                        target: message.reference,
-                        from: by.device,
-                        mine: by.is_me,
-                        reaction_id,
-                        recorded_at_ms: now_ms,
-                        emoji,
-                    };
-                    (HistoryFact::Reaction(reaction), origin)
-                })
+            let (messages, is_told) = messages_called(&merge.rows, &conversation, &message_id)?;
+            let message = messages
                 .into_iter()
-                .collect()
+                .filter(|message| message.conversation == conversation)
+                .min_by_key(|message| message.recorded_at_ms);
+            let Some(message) = message else {
+                return Ok(None);
+            };
+            let reaction = HistoryFact::Reaction(ReactionFact {
+                target: message.reference,
+                from: by.device,
+                mine: by.is_me,
+                reaction_id,
+                recorded_at_ms: now_ms,
+                emoji,
+            });
+            if !is_told {
+                return Ok(Some(reaction));
+            }
+            merge.keep_pending(Pending {
+                change: reaction,
+                by,
+                conversation,
+                is_shown: true,
+            })?;
+            Ok(None)
         }
-        Observed::GroupName { group, name } => here(HistoryFact::GroupName {
+        Observed::GroupName { group, name } => Ok(Some(HistoryFact::GroupName {
             group,
             updated_at_ms: now_ms,
             name,
-        }),
+        })),
         Observed::Ephemeral { conversation, on } => {
             let names = People::load(&merge.rows)?.filed_under(&conversation);
             merge.state.ephemeral.retain(|chat| !names.contains(chat));
             if on {
                 merge.state.ephemeral.push(conversation);
             }
-            Vec::new()
+            Ok(None)
         }
-    })
+    }
 }
 
-/// The message an edit or deletion by `by` changes, if the rules allow it. It
-/// is written as a change by the device that sent the message, which is what
-/// everyone who reads it back checks. A change can come before this device has
-/// the message, as when its history is still arriving. It is then kept against
-/// that device's own message with that id, so it can never touch anyone
-/// else's.
-///
-/// A message that only another device vouches for counts as one this device does
-/// not have. The change reaches that copy too, and stays on this device until a
-/// better source has the message.
-fn targets(
-    merge: &Merge<'_>,
+/// The edit or deletion that `write` makes for the message it changes, if the
+/// rules allow it. It is written as a change by the device that sent the
+/// message, which is what everyone who reads it back checks. A change can come
+/// before this device has the message, as when its history is still arriving. It
+/// is then kept against that device's own message with that id, so it can never
+/// touch anyone else's. If only another device told of the message, the change
+/// waits for a better source.
+fn resolve_change(
+    merge: &mut Merge<'_>,
     conversation: &Conversation,
     by: Author,
     message_id: &str,
     change: MessageChange,
     now_ms: i64,
-) -> Result<Vec<(MessageRef, HistoryOrigin)>, HistoryError> {
-    let (messages, origin) = held_messages(&merge.rows, conversation, message_id, by)?;
-    if !messages.is_empty() && !origin.is_word() {
-        return Ok(
-            match verdict(&messages, conversation, &by, change, now_ms) {
-                Some(Ok(())) => original(&messages, conversation, &by)
-                    .map(|message| (message.reference.clone(), origin))
-                    .into_iter()
-                    .collect(),
-                _ => Vec::new(),
-            },
-        );
-    }
-    if is_ephemeral(&merge.rows, merge.state, conversation)? {
-        return Ok(Vec::new());
-    }
+    write: impl Fn(MessageRef) -> HistoryFact,
+) -> Result<Option<HistoryFact>, HistoryError> {
+    let (messages, is_told) = messages_called(&merge.rows, conversation, message_id)?;
+    let verdict = verdict(&messages, conversation, &by, change, now_ms);
+    let target = original(&messages, conversation, &by).map(|message| message.reference.clone());
     let own = reference(conversation, by.device, message_id);
-    let told = original(&messages, conversation, &by)
-        .map(|message| message.reference.clone())
-        .filter(|told| told.fact_id() != own.fact_id());
-    let told = told.map(|told| (told, origin));
-    Ok([(own, HistoryOrigin::ThisDevice)]
-        .into_iter()
-        .chain(told)
-        .collect())
-}
-
-/// The messages with this id, and what a change to them by `by` counts as. If
-/// only another device told of them, it is the word of `by`, which goes where
-/// they go.
-fn held_messages(
-    rows: &Rows<'_>,
-    conversation: &Conversation,
-    message_id: &str,
-    by: Author,
-) -> Result<(Vec<MessageFact>, HistoryOrigin), HistoryError> {
-    let (messages, is_told) = messages_called(rows, conversation, message_id)?;
-    let origin = if is_told {
-        HistoryOrigin::Device(by.device)
-    } else {
-        HistoryOrigin::ThisDevice
-    };
-    Ok((messages, origin))
+    if !is_told {
+        return Ok(match verdict {
+            Some(Err(_)) => None,
+            Some(Ok(())) => target.map(write),
+            None if is_ephemeral(&merge.rows, merge.state, conversation)? => None,
+            None => Some(write(own)),
+        });
+    }
+    let mut waiting = Vec::new();
+    if target.as_ref() != Some(&own) && !is_ephemeral(&merge.rows, merge.state, conversation)? {
+        waiting.push((own, false));
+    }
+    waiting.extend(target.map(|target| (target, verdict == Some(Ok(())))));
+    for (target, is_shown) in waiting {
+        merge.keep_pending(Pending {
+            change: write(target),
+            by,
+            conversation: *conversation,
+            is_shown,
+        })?;
+    }
+    Ok(None)
 }
 
 /// The messages with this id, and whether only another device told of them. One

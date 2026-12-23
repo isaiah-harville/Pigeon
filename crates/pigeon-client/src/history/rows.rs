@@ -54,6 +54,15 @@ const SCHEMA: &str = "
     PRAGMA user_version = 1;
     COMMIT;";
 
+/// Added later, and unknown to a build that knows only the tables above.
+const PENDING_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS pending (
+        name BLOB NOT NULL PRIMARY KEY,
+        about BLOB NOT NULL,
+        bytes BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS pending_about ON pending (about);";
+
 pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
     #[cfg(unix)]
     {
@@ -72,6 +81,7 @@ pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
         SCHEMA_VERSION => {}
         _ => return Err(HistoryError::Newer),
     }
+    db.execute_batch(PENDING_TABLE)?;
     Ok(db)
 }
 

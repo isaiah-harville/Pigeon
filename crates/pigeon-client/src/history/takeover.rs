@@ -199,7 +199,8 @@ impl Merge<'_> {
     /// if this device has a change to it from elsewhere.
     fn drop_handed_over(&mut self, message: FactId) -> Result<Applied, HistoryError> {
         let changes = self.rows.changes_to(message)?;
-        if !changes.iter().all(|held| held.origin.is_word()) {
+        let is_all_told = changes.iter().all(|held| held.origin.is_word());
+        if !is_all_told || self.has_live_change(message)? {
             return Ok(Applied::Refused);
         }
         self.forget_told(message)?;
