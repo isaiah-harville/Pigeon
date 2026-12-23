@@ -3,8 +3,9 @@
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D2 is built: signed lists, persons, and the header. So is D4: sealed history
-entries. The Swift package can use them. Of D3, each chat is stored apart. The rest
-is not built. The design is for any app that embeds the SDK.
+entries. So is D5: the Swift package keeps them in the user's iCloud, which has
+not run on real devices yet. Of D3, each chat is stored apart. The rest is not
+built. The design is for any app that embeds the SDK.
 
 **What works today.** A client checks and keeps lists, and tells the host which
 devices a person has and which ones speak for them. It does not act on a list.
@@ -559,7 +560,7 @@ repository.
 | D2 | `feat(core): signed device lists and persons`. `device_list.pv`, golden lists under `proto/`. The vouching fix landed in #325. | R2 |
 | D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
 | D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. Done. | D2 |
-| D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test, a run on two real devices and a Mac. | D4 |
+| D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test. Done, apart from a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |
 | D7 | `feat(client): keep group devices in step` | D3, D6 |
 | D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples | D3, D7 |

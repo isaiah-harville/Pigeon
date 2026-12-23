@@ -92,6 +92,11 @@ deleted; do not reintroduce it.
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
   `scripts/package-sdk.sh` builds the release zip and package
   (`docs/RELEASING.md`).
+  A second library in the package, `PigeonCloudHistory`, keeps sealed history in the
+  user's private CloudKit database (`CloudHistoryStore`) under keys in iCloud Keychain
+  (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. The
+  Pigeon app must not
+  ([old messages on a new device](docs/design/multi-device-history.md)).
 - `crates/pigeon-mesh/` is a small Rust crate (`MPL-2.0`) that holds the framing of
   every 1:1 relay item: the packet and the recipient-addressed session envelope.
   It carries opaque ciphertext and performs no cryptography, so every client
@@ -258,7 +263,9 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 - Never log private keys, message keys, root keys, chain keys, plaintext message
   bodies, safety-number seeds, or raw Keychain values.
 - Long-term private identity material must stay in the Keychain and must not sync
-  through iCloud or backups.
+  through iCloud or backups. A history key, which only opens sealed history, is the
+  only synchronizable item, and only `CloudHistoryKeys.swift` makes one
+  (`scripts/check-swift-icloud.sh`).
 - Prefer CryptoKit or audited platform APIs. Do not implement cryptographic math.
 - Every asymmetric primitive Pigeon controls is post-quantum only: ML-KEM-768
   for key establishment, ML-DSA-65 for signatures, and MLS ciphersuite `0x0051`
@@ -344,7 +351,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto bans
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto and iCloud bans
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
@@ -464,7 +471,8 @@ See [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) §6.1.
 
 ## Do Not Do
 
-- Do not add analytics, telemetry, or cloud sync, and do not add *new* network
+- Do not add analytics, telemetry, or cloud sync, except history sealed by the SDK
+  (ADR 0018), and do not add *new* network
   services beyond the decided relay (above), without an explicit product decision.
 - The relay must stay zero-knowledge: never give it plaintext, keys, linkable
   logs, or any field that lets it read, link, or forge content.

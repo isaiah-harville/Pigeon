@@ -45,6 +45,14 @@ an app receives while iOS suspends it. It is published as
 Swift quickstart's code is `Tests/PigeonClientSDKTests/QuickstartTests.swift`,
 which `scripts/e2e.sh --swift` runs against a live relay.
 
+## History in iCloud
+
+`PigeonCloudHistory`, a second library in this package, keeps message history in the
+user's iCloud, sealed, so that a new device gets the old messages. It is optional. An
+app that leaves it out links no CloudKit and needs no iCloud entitlement. It adds
+about 0.1 MB. See
+[Keep history in iCloud](../../crates/pigeon-client/docs/icloud-history.md).
+
 ## Receiving while suspended
 
 `BackgroundDelivery` and `PigeonNotificationService` let an iOS app receive

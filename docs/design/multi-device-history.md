@@ -5,9 +5,11 @@ Issue #263, unit D1. This page is part of the
 systems it follows. The decision is
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
 D4 is built: the entries, the merge, deletion, the copy on this device, and the
-exchange with a store, in `crates/pigeon-client/src/history/`. The three routes
-are not. [Keep message history](../pigeon-client/history.md) is the guide for a
-host.
+exchange with a store, in `crates/pigeon-client/src/history/`. So is D5, the iCloud
+route, in `sdks/swift/Sources/PigeonCloudHistory/`. It has not run against real
+iCloud. The other two routes are not built. The guides for a host are
+[Keep message history](../pigeon-client/history.md) and
+[Keep history in iCloud](../pigeon-client/icloud-history.md).
 
 One entry format and one merge serve all three routes.
 
@@ -214,27 +216,48 @@ lowest id breaks a tie.
 **Does this fit the invariant?** `AGENTS.md` bars long-term private identity
 material from iCloud. The history key is not identity material. It signs
 nothing, opens no chat, and proves nothing to a peer. Every other key stays
-`ThisDeviceOnly`. A lint in `scripts/check.sh` will allow
-`kSecAttrSynchronizable` in one file only.
+`ThisDeviceOnly`. `scripts/check-swift-icloud.sh` allows a synchronizable item in one
+file only.
 
-**The store.** The Swift package ships `CloudHistoryStore`, built on
-`CKSyncEngine`. It uses its own CloudKit container, so it never meets a host's
-SwiftData models. The host passes a container identifier and writes no storage
-code. A test fills a store from the guide's sample and fails if any known
-plaintext appears in it.
+**The store.** The Swift package ships `CloudHistoryStore` in a library of its own,
+`PigeonCloudHistory`, so an app without it needs no iCloud entitlement. The host
+passes a container identifier and writes no storage code. The guide asks for a
+container that holds nothing else, so the history never meets a host's SwiftData
+models. A test fails if known plaintext, a name, an id, or a key reaches the store.
+
+**It calls `CKDatabase` directly, not `CKSyncEngine`.** The first version of this
+design named `CKSyncEngine`. That class keeps its own cursor and its own list of
+pending changes, and hands over changes when it chooses. The client already has
+both, saved in one transaction with the entries, and asks for changes when it is
+ready. Two copies of each could disagree after a crash. The cost is that nothing
+schedules a sync, so the host calls it: at launch, on a silent push, and after
+it recorded something.
+
+**One zone for each app account.** The zone's name has a hash of the host's name for
+the account, so two accounts on one Apple Account stay apart. Someone who sees the
+name can confirm a guess of a short or public account name.
+
+**Writes.** The last writer wins (`allKeys`). That is safe because a record's name is
+its fact's, and every device picks the same one of two copies of a fact. A device
+that reads the losing copy from the store writes its own again. `put` succeeds only
+when every record was saved. The store splits a request that iCloud finds too large,
+and keeps the pause that iCloud asks for.
 
 **What CloudKit still shows Apple:** how many entries exist, their padded
 sizes, when each was saved and changed, the key id on each, and which iCloud
-user owns them. That gives the rate of messages, but no text, name, chat, or
-attachment type.
+user owns them. Attachments are records of their own type, so Apple also sees how
+many pieces there are and their sizes. That gives the rate of messages, but no text,
+name, chat, or attachment type.
 
 | Case | Result |
 | --- | --- |
 | iCloud Keychain off, or a different Apple Account | New messages only |
 | Entries exist but their key has not arrived | The device writes locally, makes no new key, and reports `waiting_for_keys`. When the key arrives, it reads the store again from the start. |
-| The user switches Apple Accounts | Upload stops. The app must ask before it uploads old entries to the new account. |
-| The user resets iCloud Keychain | Devices make a new key and upload their local copies again |
-| iCloud is full | Entries stay local, and the SDK emits `HistoryStoreFull` |
+| The user switches Apple Accounts | Upload stops, also after a relaunch and in the middle of a sync. The SDK reports `other_account`. The app must ask before it uploads old entries to the new account. Deletions that had not reached the old account never do. |
+| The user deletes the history in iCloud settings, or resets their encrypted data | The SDK reports `erased` and uploads nothing. The device keeps its copy until the app has asked. Apple's guide [says to ask](https://developer.apple.com/documentation/cloudkit/encrypting-user-data) after a deletion, but to upload again after a reset. The SDK asks in both cases. |
+| The history zone was never made, or was made again by another device | It reads as empty, or from its start. The first write makes it. What this device sent before is not sent again. |
+| The user resets iCloud Keychain, or turns it off and removes its items | Devices make a new key and upload their local copies again |
+| iCloud is full | Entries stay local, and the SDK reports `full` |
 | iCloud drops or withholds entries | Messages are missing. The SDK cannot detect it. |
 
 ### What removal cannot do
