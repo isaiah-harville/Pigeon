@@ -4,7 +4,10 @@ use openmls_traits::storage::StorageProvider as _;
 use tls_codec::{Deserialize, Serialize};
 
 use super::GroupEngine;
-use super::removal::{departing_member, queue_self_remove, validate_membership_proposals};
+use super::removal::{
+    departing_member, queue_self_remove, restore_own_leave, take_own_leave,
+    validate_membership_proposals,
+};
 use super::roster::{
     credential_member, insert_leaf, leaf_bindings, policy_extensions, policy_from_context,
     require_own_leaf, verify_group_policy,
@@ -39,6 +42,7 @@ impl GroupEngine {
         let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
+        let own_leave = take_own_leave(&mut group, provider)?;
         let bundle = group
             .commit_builder()
             .propose_group_context_extensions(policy_extensions(&candidate)?)
@@ -49,6 +53,7 @@ impl GroupEngine {
             .map_err(|_| signer.refused("build recovery commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage recovery commit"))?;
+        restore_own_leave(&mut group, provider, own_leave)?;
         let pending = PendingMutation {
             commit: bundle
                 .commit()
@@ -101,15 +106,19 @@ impl GroupEngine {
         delete_group(provider, load_group(provider, self.group_id)?)
     }
 
-    /// Empties the MLS proposal store, whose proposals every commit includes.
+    /// Empties the MLS proposal store, whose proposals every commit includes, but
+    /// for this member's own leave.
     pub(crate) fn discard_proposals(
         &mut self,
         storage: &TransactionalOpenMlsStorage,
     ) -> Result<(), Error> {
         let provider = storage.provider();
-        load_group(provider, self.group_id)?
+        let mut group = load_group(provider, self.group_id)?;
+        let own_leave = take_own_leave(&mut group, provider)?;
+        group
             .clear_pending_proposals(provider.storage())
-            .map_err(|_| Error::Mls("discard proposals"))
+            .map_err(|_| Error::Mls("discard proposals"))?;
+        restore_own_leave(&mut group, provider, own_leave)
     }
 
     /// The member's self-remove proposal wrapped as a group relay entry, so
@@ -147,7 +156,11 @@ impl GroupEngine {
         let committer = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
-        if group.has_pending_proposals() {
+        let own = Sender::Member(group.own_leaf_index());
+        if group
+            .pending_proposals()
+            .any(|queued| *queued.sender() != own)
+        {
             return Err(Error::Mls("unrelated proposal already pending"));
         }
         let actor = queue_self_remove(&mut group, provider, proposal, &self.policy)?;
@@ -168,7 +181,7 @@ impl GroupEngine {
     /// the proposals already in this member's MLS proposal store: its own
     /// pending self-remove, or the one its losing commit queued. A member
     /// cannot process those messages a second time, so a candidate carrying
-    /// exactly them is merged against the store as it is.
+    /// only them is merged against the store as it is.
     pub fn merge_canonical_candidate(
         &mut self,
         storage: &mut TransactionalOpenMlsStorage,
@@ -251,7 +264,8 @@ impl GroupEngine {
                 .map_err(|_| Error::Mls("discard non-canonical local commit"))?;
         }
 
-        if candidate.proposals().is_empty() || candidate.proposals() != held_proposals {
+        let is_held = |proposal| held_proposals.contains(proposal);
+        if candidate.proposals().is_empty() || !candidate.proposals().iter().all(is_held) {
             group
                 .clear_pending_proposals(provider.storage())
                 .map_err(|_| Error::Mls("clear non-canonical proposals"))?;

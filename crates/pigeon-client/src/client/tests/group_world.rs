@@ -232,7 +232,7 @@ impl GroupWorld {
             let (from, entry) = self.entries[at].clone();
             if from != index {
                 let client = self.devices.at(index);
-                let read = client.apply_group_entry(&coordination_id, at as u64, entry);
+                let read = client.apply_group_entry(&coordination_id, false, at as u64, entry);
                 if read == Disposition::Retry {
                     break;
                 }

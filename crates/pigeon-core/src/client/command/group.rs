@@ -144,6 +144,7 @@ impl ClientCommand {
                 payload,
                 request_id,
                 now_ms: 0,
+                former_mailbox: Vec::new(),
             }),
         )
     }
@@ -347,6 +348,22 @@ impl ClientCommand {
             proto::client_command::Body::RefuseGroupCommit(proto::RefuseGroupCommit {
                 group_id: group_id.as_bytes().to_vec(),
                 signer_id,
+            }),
+        )
+    }
+
+    /// Gives up a mailbox the group left, because the relay lets this device read
+    /// no more of it. The group's host gets a warning.
+    pub fn close_former_group_mailbox(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        coordination_id: [u8; 32],
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::CloseFormerGroupMailbox(proto::CloseFormerGroupMailbox {
+                group_id: group_id.as_bytes().to_vec(),
+                coordination_id: coordination_id.to_vec(),
             }),
         )
     }

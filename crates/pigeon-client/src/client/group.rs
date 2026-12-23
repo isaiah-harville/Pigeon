@@ -68,6 +68,13 @@ impl Group {
             Ok(route::Action::GroupControl(control)) => {
                 control.coordination_id == state.coordination_id
             }
+            // The mailbox the group is about to move to.
+            Ok(route::Action::GroupRegistration { registration, .. }) => {
+                let own = &state.capability_public_key;
+                let mut keys = registration.capabilities.iter();
+                registration.coordination_id != state.coordination_id
+                    && keys.any(|capability| capability.public_key == *own)
+            }
             _ => false,
         });
         Self {

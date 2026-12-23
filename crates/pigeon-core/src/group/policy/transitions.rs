@@ -26,7 +26,7 @@ impl PigeonGroupPolicy {
         lists: &[GroupList],
     ) -> Result<(), PolicyError> {
         if self.group_id != next.group_id
-            || self.coordination_id != next.coordination_id
+            || self.persons.is_none() && self.coordination_id != next.coordination_id
             || event.revision != next.revision
         {
             return Err(PolicyError::UnexpectedTransition);
@@ -216,8 +216,7 @@ impl PigeonGroupPolicy {
         let leaves: BTreeSet<_> = self.members.iter().map(MemberId::of).collect();
         let theirs = persons.iter().flat_map(|(_, person)| person.devices());
         (theirs.copied().collect::<BTreeSet<_>>() == leaves
-            && self.admins == admin_devices(persons, &self.members)
-            && !self.admins.is_empty())
+            && self.admins == admin_devices(persons, &self.members))
         .then_some(())
         .ok_or(PolicyError::InvalidRoster)
     }

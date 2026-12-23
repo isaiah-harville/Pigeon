@@ -46,7 +46,7 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
-use crate::relay::{Connections, Update, Updates, OUTBOX_SWEEP};
+use crate::relay::{Connections, GroupRelayState, Update, Updates, OUTBOX_SWEEP};
 use crate::tasks::Tasks;
 use connection::Connection;
 pub use coordinator::coordinator_key;
@@ -89,6 +89,15 @@ impl Shared {
         self.changed.notify_one();
         self.outbox.notify_one();
         self.updates.send(Update::EventsReady);
+    }
+
+    /// Tells the host how the group's connection does. One to a mailbox the group
+    /// left says nothing about the group.
+    fn show(&self, target: &Target, state: GroupRelayState) {
+        if !target.is_former {
+            self.states
+                .set_group(target.coordination_id, target.group_id, state);
+        }
     }
 
     fn status(&self, message: String) {
@@ -239,9 +248,11 @@ impl GroupRelays {
             );
         }
         // Also what a connection reported while it was being stopped.
-        self.shared
-            .states
-            .retain_groups(|id| connections.contains_key(id));
+        self.shared.states.retain_groups(|id| {
+            connections
+                .get(id)
+                .is_some_and(|open| !open.target.is_former)
+        });
         for (id, effects) in plan.effects {
             if let Some(handle) = connections.get(&id) {
                 let _ = handle.syncs.send(Reconciled {

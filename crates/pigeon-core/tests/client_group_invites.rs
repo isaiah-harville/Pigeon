@@ -290,6 +290,7 @@ fn public_request_waits_for_pending_mutation_then_auto_approves_on_receipt() {
             payload: receipt,
             request_id: "coordinator".to_owned(),
             now_ms: NOW + 1,
+            former_mailbox: Vec::new(),
         }),
     );
     assert_eq!(

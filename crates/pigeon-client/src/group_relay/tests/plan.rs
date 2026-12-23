@@ -355,3 +355,31 @@ fn the_endpoint_is_the_relay_host_over_tls_at_the_group_path() {
         assert_eq!(endpoint(url).as_deref(), expected, "{url}");
     }
 }
+
+#[test]
+fn a_mailbox_the_group_left_stays_open_to_read() {
+    let before = target(1, 11, 1, 1);
+    let mut moved = group(1, 21, 1, 2);
+    moved.former_mailboxes.push(proto::FormerGroupMailbox {
+        coordination_id: vec![11; 32],
+        relay_url: RELAY.into(),
+        capability_id: vec![1; 32],
+        until_ms: 1,
+    });
+    let view = View {
+        groups: vec![moved],
+        pending: Vec::new(),
+    };
+    let kept = plan(&view, &open(std::slice::from_ref(&before)));
+    assert_eq!(opened(&kept), [(21, true)]);
+    assert!(kept.close.is_empty());
+    let former = Target {
+        is_former: true,
+        coordinator_sequence: 0,
+        ..before
+    };
+    assert_eq!(kept.keep, [former]);
+
+    let restarted = plan(&view, &HashMap::new());
+    assert_eq!(opened(&restarted), [(21, true), (11, false)]);
+}

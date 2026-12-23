@@ -10,7 +10,7 @@ use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
     find_open_group, find_stored_group, open_mls, save_mls,
 };
-use crate::client::transaction::group_devices::{requesters_of, settle_group_devices};
+use crate::client::transaction::group_devices::{follow_move, requesters_of, settle_group_devices};
 use crate::client::transaction::group_invitation::{
     hold_pending_invitees, settle_in_flight_invitees,
 };
@@ -226,25 +226,40 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         // admin's copy would be refused, and that admin, still holding its
         // prior capability until its own copy landed, could not authenticate
         // again.
-        let relay_control =
-            if recovery.is_none() && canonical_is_local && prior.is_admin(local_identity) {
-                GroupRelayControl::for_transition_with_lists(
-                    &prior,
-                    engine.policy(),
-                    stored.epoch,
-                    engine.epoch(),
-                    &event,
-                    &evidence.lists,
-                )?
-            } else {
-                None
-            };
+        let relay_control = if recovery.is_none()
+            && canonical_is_local
+            && prior.commits_requests(local_identity)
+            && engine.policy().coordination_id() == prior.coordination_id()
+        {
+            GroupRelayControl::for_transition_with_lists(
+                &prior,
+                engine.policy(),
+                stored.epoch,
+                engine.epoch(),
+                &event,
+                &evidence.lists,
+            )?
+        } else {
+            None
+        };
         if !engine.policy().members().contains(&local_identity) {
             engine.delete(&mls_storage)?;
         }
         save_mls(candidate, &mls_storage)?;
         let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
-        updated.coordinator_chain = chain.encode();
+        updated.former_mailboxes = stored.former_mailboxes.clone();
+        if recovery.is_none() && engine.policy().coordination_id() != prior.coordination_id() {
+            follow_move(
+                &stored,
+                &prior,
+                local_identity,
+                inbound.now_ms,
+                candidate,
+                &mut updated,
+            )?;
+        } else {
+            updated.coordinator_chain = chain.encode();
+        }
         candidate.groups[group_index] = updated;
         if let Some(index) = pending_index {
             let settled = candidate.pending_group_mutations.remove(index);
@@ -276,7 +291,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             });
         }
         self.stage_follow_group_change(command_id, evidence, candidate, output)?;
-        let app_events = policy_changed_events(command_id, &engine, &event);
+        let app_events = policy_changed_events(command_id, &prior, &engine, &event);
         if let Some(control) = relay_control {
             let item_id = format!("{command_id}:relay-control");
             let active_public_key = prior
@@ -428,18 +443,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 }
 
 /// Drops what is still pending for a change that lost its epoch: its commit,
-/// and for a recovery the registration on the relay it proposed.
+/// and the registration of the relay mailbox it would have moved the group to.
 pub(in crate::client::transaction) fn drop_submission(
     candidate: &mut proto::ClientCheckpoint,
     lost: &proto::PendingGroupMutation,
 ) -> Result<(), Error> {
-    let recovers = is_recovery(lost)?;
+    let moves = is_recovery(lost)? || !lost.registration_item_id.is_empty();
     let coordination_id = PigeonGroupPolicy::decode(&lost.next_policy)?.coordination_id();
     candidate.pending_outbound.retain(|item| {
         let is_commit = item.kind == proto::OutboundKind::GroupCoordinator as i32
             && proto::GroupCoordinatorSubmission::decode(item.payload.as_slice())
                 .is_ok_and(|submission| submission.candidate == lost.coordinator_candidate);
-        let is_registration = recovers
+        let is_registration = moves
             && item.kind == proto::OutboundKind::GroupRelayRegistration as i32
             && item.destination == coordination_id;
         !is_commit && !is_registration
@@ -458,23 +473,23 @@ pub(in crate::client::transaction) fn is_recovery(
 }
 
 /// The proposals already in this member's MLS proposal store for the group:
-/// those its own staged commit carried, or its own pending self-remove.
+/// those its own staged commit carried, and its own pending self-remove.
 fn held_proposals(
     candidate: &proto::ClientCheckpoint,
     pending: Option<&proto::PendingGroupMutation>,
     group_id: &[u8],
 ) -> Result<Vec<Vec<u8>>, Error> {
-    if let Some(pending) = pending {
-        return Ok(
-            GroupMutationCandidate::decode(&pending.coordinator_candidate)?
-                .proposals()
-                .to_vec(),
-        );
-    }
-    Ok(candidate
-        .pending_group_leaves
-        .iter()
-        .filter(|leave| leave.group_id == group_id && !leave.proposal.is_empty())
-        .map(|leave| leave.proposal.clone())
-        .collect())
+    let mut held = match pending {
+        Some(pending) => GroupMutationCandidate::decode(&pending.coordinator_candidate)?
+            .proposals()
+            .to_vec(),
+        None => Vec::new(),
+    };
+    let leaves = candidate.pending_group_leaves.iter();
+    held.extend(
+        leaves
+            .filter(|leave| leave.group_id == group_id && !leave.proposal.is_empty())
+            .map(|leave| leave.proposal.clone()),
+    );
+    Ok(held)
 }

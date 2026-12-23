@@ -20,6 +20,9 @@ mod persons;
 mod persons_tests;
 mod state;
 mod transitions;
+mod without_admins;
+#[cfg(test)]
+mod without_admins_tests;
 
 pub(crate) use persons::GroupPersons;
 pub use transitions::validate_transition;

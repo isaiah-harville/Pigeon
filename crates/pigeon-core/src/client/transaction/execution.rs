@@ -1,4 +1,5 @@
 use super::PigeonClient;
+use super::group_devices::close_former_mailbox;
 use super::group_policy::{HeldEntry, is_refused};
 use super::limits::{Growth, check_next, open_checkpoint};
 use super::release::stage_acknowledge_effects;
@@ -211,7 +212,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_change_group_policy(&effect_base, change, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::AcknowledgeEffects(acknowledgement) => {
-                stage_acknowledge_effects(acknowledgement, &mut candidate, &mut output);
+                stage_acknowledge_effects(acknowledgement, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::ConfirmGroupRelayAuthorization(confirmation) => {
                 if !self.stage_confirm_relay_authorization(
@@ -277,6 +278,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
             proto::client_command::Body::RefuseGroupCommit(refusal) => {
                 if !self.stage_refuse_group_commit(refusal, &mut candidate)? {
+                    return Ok(None);
+                }
+            }
+            proto::client_command::Body::CloseFormerGroupMailbox(close) => {
+                if !close_former_mailbox(&effect_base, close, &mut candidate, &mut output)? {
                     return Ok(None);
                 }
             }
@@ -352,6 +358,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         attempt(&|candidate, output| {
             self.stage_flush_full_acknowledgement_batches(&id, candidate, output)
         });
+        attempt(&|candidate, _| self.stage_end_hopeless_leaves(candidate));
+        attempt(&|candidate, output| self.stage_join_waiting(&id, candidate, output));
         attempt(&|candidate, output| self.stage_add_pending_invitees(&id, candidate, output));
         attempt(&|candidate, output| self.stage_send_group_welcomes(candidate, output));
         staged

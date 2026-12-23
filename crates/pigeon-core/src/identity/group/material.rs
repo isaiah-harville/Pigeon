@@ -295,6 +295,11 @@ impl GroupJoinMaterial {
         self.member_keys.clone()
     }
 
+    /// The relay mailbox of the group it was asked for.
+    pub(crate) fn coordination_id(&self) -> [u8; 32] {
+        self.coordination_id
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         proto::GroupJoinMaterial {
             version: JOIN_MATERIAL_VERSION,

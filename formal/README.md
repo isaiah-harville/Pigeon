@@ -20,6 +20,7 @@ of those steps:
   (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 - A host directory's signed lists of an account's devices (`device_list.pv`).
 - Changing which devices of a person are in a group (`group_devices.pv`).
+- Taking a group over from admins who lost every device (`lost_admins.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
 
@@ -1001,6 +1002,36 @@ held group ends its wait, that a version 4 group ignores the evidence, that
 requests are bounded, or who may add a device back after a removal. Tests in
 `crates/pigeon-core/tests/group_held.rs`, `group_persons.rs`,
 `group_devices.rs`, and `group_person_rejoin.rs` cover all but the first.
+
+### Lost admins (`lost_admins.pv`)
+
+When the admins of a version 5 group have no device left, any member may commit the
+removal of their devices, and the group moves to another mailbox. The attacker is
+the relay, any member, and whoever holds a lost device. It also holds the signing key
+of a second directory.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `admins-leave-without-one-only-by-lists-that-drop-them` | Admin devices leave this way only if the honest directory published a list for each admin person, and none of the lists names any of the devices. | A member removes an admin who still has a phone. |
+| `admins-leave-without-one-only-by-newer-lists` | Each of those lists is newer than the one the group follows. | A replayed list from before a device was added removes it. |
+| `a-lost-device-does-not-commit-the-takeover` | None of the removed devices commits it. | A lost phone moves the group itself. |
+| `nothing-is-followed-in-the-mailbox-a-group-left` | After the move, a member follows no order of the old mailbox and no commit by a removed device. | A lost phone goes on changing the group. |
+| `a-member-adds-a-device-back-only-after-its-admins-are-gone` | A returning device takes a Welcome from a member who is no admin only if the honest directory took the admin device it knew off the account since the group last followed a list: a newer list lacks the device, or says it was added later. | A member who is no admin puts a returning device in a group of their own. |
+
+Code: `crates/pigeon-core/src/group/policy/without_admins.rs`,
+`crates/pigeon-core/src/client/transaction/group_devices/moving.rs`, and
+`group_join.rs` (`readmits_without_admins`).
+
+The model has two admins with one device each. It takes from MLS that all members see the
+same commit, and who made it. It does not check the relay's
+registration, which `group_coordination.pv` covers, that a crash leaves the group
+whole, or that two members who race end up in one mailbox. Its returning device knew one
+admin device and takes that device's gone or listed-again state from one list. The model
+leaves out how it knows the member who adds it, and that a Welcome it can't check yet
+is kept and tried again. Tests in `group_lost_admins.rs` and
+`group_lost_admins_after.rs` in `crates/pigeon-core`, and `group_lost_admins.rs` in
+`crates/pigeon-e2e`, cover those. It does not limit the member who can shut others out at the relay while no admin device is
+in ([Security model](../docs/SECURITY_MODEL.md)).
 
 ### Sealed history (`sealed_history.pv`, `sealed_history_names.pv`)
 

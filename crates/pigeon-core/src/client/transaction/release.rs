@@ -5,6 +5,7 @@
 //! waited for one.
 
 use super::PigeonClient;
+use super::group_devices::submit_registered;
 use super::snapshot::pending_active_capability_id;
 use crate::Error;
 use crate::client::ClientOutput;
@@ -17,7 +18,8 @@ pub(super) fn stage_acknowledge_effects(
     acknowledgement: &proto::AcknowledgeEffects,
     candidate: &mut proto::ClientCheckpoint,
     output: &mut ClientOutput,
-) {
+) -> Result<(), Error> {
+    submit_registered(&acknowledgement.outbound_item_ids, candidate, output)?;
     let mut released_events = Vec::new();
     candidate.deferred_events.retain(|deferred| {
         if acknowledgement
@@ -50,6 +52,7 @@ pub(super) fn stage_acknowledge_effects(
             .into_iter()
             .map(|inner| crate::client::AppEvent { inner }),
     );
+    Ok(())
 }
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -67,10 +70,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .find(|stored| stored.group_id == confirmation.group_id)
             .ok_or(Error::InvalidKey)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        // An admin keeps its prior capability until its relay control
-        // lands; confirming that one releases nothing.
+        // An admin keeps its prior capability until its relay control lands, and
+        // a former mailbox keeps its own. Confirming one releases nothing.
+        let is_former =
+            |former: &proto::FormerGroupMailbox| former.capability_id == confirmation.capability_id;
         if pending_active_capability_id(candidate, policy.group_id())
             == Some(confirmation.capability_id.as_slice())
+            || stored.former_mailboxes.iter().any(is_former)
         {
             return Ok(false);
         }

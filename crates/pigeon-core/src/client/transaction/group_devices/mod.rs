@@ -9,8 +9,13 @@ mod asking;
 #[cfg(test)]
 mod full_tests;
 mod joining;
+mod moving;
 mod requests;
 mod sync;
+
+pub(super) use moving::{
+    are_well_formed, close_former_mailbox, follow_move, forget_former_mailboxes, submit_registered,
+};
 
 use super::PigeonClient;
 use crate::Error;

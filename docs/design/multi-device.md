@@ -352,7 +352,8 @@ carry, so all of them hold the same.
 | Member keys are signed for the owner's person id | For the root key that founded the group, which never changes | Join material exists before the group has persons, and the constant key stays valid when the owner replaces that device. |
 | A rejection is an MLS proposal | A signed statement in the commit | An older device's proposal is lost when another commit moves the epoch first. The statement stays valid until it is used. |
 
-**Who commits.** An admin's device that has something to do commits it. If two
+**Who commits.** An admin's device that has something to do commits it. While no
+admin device is in the group, any member's does. If two
 collide, the relay's coordinator orders one. The other sees that the leaves
 already match and stops. A device that the list no longer names never commits its
 own removal: it leaves that to another. Each device asks another device at most once
@@ -443,7 +444,7 @@ named. Otherwise it is version 4, as before.
 - It looks at each person whose leaves differ from their list. The person's own
   devices act at once, because the new device always has a chat with them. Admins'
   devices follow 10 seconds apart, and other members' a minute apart, at most ten
-  minutes. A step that waits for an answer is tried again after 5 seconds, and
+  minutes. If no admin's device stays, members follow 10 seconds apart. A step that waits for an answer is tried again after 5 seconds, and
   then at twice the last wait, up to ten minutes. Anything that arrives brings it
   forward. On a test relay a new device was in the group after 50 to 115 seconds. Most of
   that is the delay on messages between a person's own devices.
@@ -476,9 +477,84 @@ their other devices.
 owner, and the ghost can then use the owner's role. It cannot do that without a
 notice in the group.
 
-**Not built yet.** If a group's only admin has one device and replaces it, no admin
-device is left to commit. The group keeps working for the others, and the new device
-is not in it. A pull request after D7 closes this.
+### When no admin has a device left
+
+A group's creator is often its only admin and has one phone. When they replace it,
+no admin's device is left to commit anything. Then any member may take the lost
+devices out, in two commits.
+
+1. **`DropLostAdmins`** removes every admin device and moves the group to a new
+   mailbox on the same relay.
+2. **`SyncDevices`** adds the admin's next device, as any other.
+
+**Each member checks the first commit alone.** It carries the signed list of every
+person who has an admin device in the group. Each list must be by a pinned key, with a
+higher version than the one the group follows, and none may name any of those devices.
+So one admin with a working phone is enough to refuse it, and two admins who both lost
+everything can be replaced together. An old or repeated list does nothing, and neither
+does the word of the relay. If the list is by a key that is not pinned, the group is
+held as above. A member's own older copy of the list does not matter, because the
+commit brings the newer one.
+
+**Who is an admin then.** The role stays with the person. Their next device has it as
+soon as it is in. If the list names no device, because the account was closed, nobody
+becomes an admin. Messages, device changes, rejections, and leaving go on, and any
+member commits them. Adding or removing people, renaming, roles, moving, and
+dissolving wait for an admin. `Group::admins` is empty, so an app can say so and offer
+a new group.
+
+**Why the group moves.** The relay goes on trusting the lost device's key, and only
+that key could take it off. The member registers the new mailbox first. The commit goes
+to the old one only when the relay has confirmed that, and both steps are stored, so a
+crash or a relay restart at any point ends in the group moved or not moved. The relay's
+address and its coordinator's key can't change in this commit. While no admin device is in, each
+member's key can replace the relay's set of keys, so no step depends on the member who
+registered it. The commit that brings an admin's device back ends that.
+
+**Races.** The old mailbox's coordinator orders everything up to the first commit.
+If two members commit, one is ordered and the other's registration is unused and
+expires. If the lost device commits first, that change stands, and the members try
+again on top of it. After the first commit nobody reads the old order any more.
+
+**What the lost device can do before the list drops it** is all that an admin can:
+remove people, make admins, dissolve the group, or shut others out at the relay. Drop a
+lost device from the list at once.
+
+**Members who are leaving.** A leave needs someone else's commit. While no admin
+device is in, everyone commits it, also those who are leaving themselves, or they would
+wait for each other. They can also take the lost devices out.
+
+**Members who were away.** The old mailbox stays readable for 30 days, and each member
+fetches the messages in it that they have not read. What a member wrote before they
+knew goes to the new mailbox, or is read from the old one. The lost device can still
+close the old mailbox to the others. What a member had not read there is then lost, and
+the client raises `GroupSecurityWarning` with code 5. A message that a removed device
+sent to the old mailbox is not shown, with code 4. A member who has not read the change
+yet still shows such a message, as after any removal. After 30 days the relay has dropped
+the old mailbox. Someone who was away that long gets nothing until they are added again,
+as in any group.
+
+**Coming back without an admin.** A device that was in the group before accepts the
+Welcome of a member who is no admin only if it sees for itself that every admin device
+it knew there was taken off the list of its person: a newer list lacks the device, or
+says it was added later than the list the group followed. The second case lets a lost
+phone that was found come back. A directory must give a device that it lists again the
+version that lists it again. The member who adds it must be one it knew there, or be on
+its own copy of the list of a person it knew there. The relay gives a Welcome out only
+three times, so a device that can't tell yet keeps it, asks the app for the lists, and
+tries again when it has them. It does not take the word of someone who joined the group
+while it was away.
+
+**What stays possible.** While no admin device is in, a member with a modified
+client can replace the relay's set of keys and shut the others out of the mailbox. They
+can't read more, choose members, or become an admin. An admin's next device can't end
+it, because nobody can add that device without the mailbox. Unless that member lets the
+others back in, they need a new group.
+
+The new device must have someone in the group as a contact, because it answers only
+contacts. We found no shipped system in which members take over from lost admins by a directory's
+word. The parts have precedents: the coordinator's order, MLS commits by any member
+([RFC 9420 §12.4](https://www.rfc-editor.org/rfc/rfc9420.html#section-12.4)), and signed device lists.
 
 ## What reaches a person's other devices
 
@@ -717,6 +793,7 @@ what such a contact sends until the user adds them.
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
 | `message_changes.pv` (D3 and D7, done) | An edit or delete needs a device of the same person, in 1:1 chats and in groups |
 | `group_devices.pv` (D6, done) | A device enters a group only as a person whose list names it, and only if it agreed to. It leaves only by a list that drops it, or on the signed word of an older device. |
+| `lost_admins.pv` (done) | Admin devices leave without an admin only by newer lists that name none of them. Nothing in the old mailbox, or by a lost device, is followed after. |
 | `group_coordination.pv` (D6, done) | Recovery counts persons. Nobody acts as the permanent controller of a version 5 group. |
 | `welcome_drop.pv` (D6, done) | A member may pass on a Welcome's notice. |
 | `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |
@@ -759,6 +836,7 @@ repository.
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test. Done, apart from a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. Done. | D2 |
 | D7 | `feat(client): keep group devices in step`. Sync, notices, held groups, `MemberRef` in group events, group history by person. Done. | D3, D6 |
+| D7b | `feat(client): keep a group whose only admin lost their phone`. Two commits, a new mailbox, `lost_admins.pv`. Done. Release it with D6 and D7. | D7 |
 | D8 | `feat(sdk): device lists in Swift and Python`, with the directory guide and signing samples. Also `Group.persons`, `Group.held`, and `refuse_group_change`. | D3, D7 |
 | D9 | `feat(sdk): approve a device for old messages`. `device_approval.pv`. | D3, D4 |
 | D10 | `feat(sdk): recovery-key backup` | D4 |

@@ -3,6 +3,7 @@ use std::sync::PoisonError;
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use super::group_devices::forget_former_mailboxes;
 use super::group_policy::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use super::pairwise::{Admission, AppliedPairwise, hold_payload, remember_pairwise_digest};
 use super::persons::{Notices, person_of};
@@ -123,6 +124,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .collect(),
                     persons: self.group_persons_snapshot(stored, &policy)?,
                     held_commit: stored.held_commit.clone(),
+                    former_mailboxes: stored.former_mailboxes.clone(),
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
@@ -195,6 +197,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        forget_former_mailboxes(candidate, inbound.now_ms);
         match proto::OutboundKind::try_from(inbound.kind).map_err(|_| Error::MalformedBundle)? {
             proto::OutboundKind::Pairwise => {
                 let envelope_hash = Sha256::digest(&inbound.payload).to_vec();

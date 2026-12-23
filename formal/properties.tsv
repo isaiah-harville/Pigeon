@@ -139,3 +139,12 @@ sealed_history	imported-edit-is-the-senders-own	property	event(AppliedEdit(
 sealed_history	sanity-message-imported	sanity	not event(ImportedMessage(
 sealed_history	sanity-edit-applied	sanity	not event(AppliedEdit(
 sealed_history_names	store-cannot-tell-which-message-an-entry-is	property	Observational equivalence
+lost_admins	admins-leave-without-one-only-by-lists-that-drop-them	property	event(TookOver(directory
+lost_admins	admins-leave-without-one-only-by-newer-lists	property	event(TookNewerList(
+lost_admins	a-lost-device-does-not-commit-the-takeover	property	event(Committed(
+lost_admins	nothing-is-followed-in-the-mailbox-a-group-left	property	event(Followed(
+lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	property	event(JoinedByMember(
+lost_admins	sanity-members-take-over	sanity	not event(TookOver(
+lost_admins	sanity-group-goes-on	sanity	not event(Followed(
+lost_admins	sanity-device-goes-back	sanity	not event(JoinedByMember(
+lost_admins	sanity-lost-admins-held	sanity	not event(Held(

@@ -3,6 +3,7 @@
 
 mod admission;
 mod connection;
+mod former;
 mod live;
 mod plan;
 mod session;

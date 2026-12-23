@@ -76,6 +76,7 @@ pub(super) fn stored_group_at(
         policy: policy.encode(),
         coordinator_chain: chain.encode(),
         held_commit: None,
+        former_mailboxes: Vec::new(),
     }
 }
 

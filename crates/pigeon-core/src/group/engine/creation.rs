@@ -3,6 +3,7 @@ use openmls_traits::OpenMlsProvider;
 use tls_codec::{Deserialize, Serialize};
 
 use super::mutation::{delete_group, group_config, load_group};
+use super::removal::{restore_own_leave, take_own_leave};
 use super::roster::{
     group_policy, member_index, policy_extensions, require_own_leaf, verify_group_policy,
 };
@@ -334,10 +335,7 @@ impl GroupEngine {
         let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         require_own_leaf(&group, local_root)?;
         if group.group_id().as_slice() != policy.group_id().as_bytes()
-            || !policy
-                .admins()
-                .iter()
-                .any(|admin| MemberId::of(admin) == adder)
+            || !policy.may_have_added(adder, local_root)
         {
             return Err(Error::InvalidSignature);
         }
@@ -390,7 +388,8 @@ impl GroupEngine {
         match action {
             GroupAction::Add { .. }
             | GroupAction::AddPersons { .. }
-            | GroupAction::SyncDevices { .. } => {
+            | GroupAction::SyncDevices { .. }
+            | GroupAction::DropLostAdmins { .. } => {
                 Err(Error::Mls("adding members requires join material"))
             }
             GroupAction::Leave { .. } => {
@@ -421,6 +420,7 @@ impl GroupEngine {
         let signer = PlatformMlsSigner::new(identity);
         let provider = storage.provider();
         let mut group = load_group(provider, self.group_id)?;
+        let own_leave = take_own_leave(&mut group, provider)?;
         let removals = self
             .policy
             .members()
@@ -449,6 +449,7 @@ impl GroupEngine {
             .map_err(|_| signer.refused("build policy commit"))?
             .stage_commit(provider)
             .map_err(|_| Error::Mls("stage policy commit"))?;
+        restore_own_leave(&mut group, provider, own_leave)?;
         let commit = bundle
             .commit()
             .tls_serialize_detached()

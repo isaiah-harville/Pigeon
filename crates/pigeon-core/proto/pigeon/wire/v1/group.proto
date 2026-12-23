@@ -231,6 +231,17 @@ message StoredGroup {
   // Set while the next commit waits for the host to pin the directory key that
   // signed its device list.
   HeldGroupCommit held_commit = 11;
+  // Oldest first.
+  repeated FormerGroupMailbox former_mailboxes = 12;
+}
+
+// A relay mailbox the group left with its lost admin devices. Members read what
+// was sent there before the others knew.
+message FormerGroupMailbox {
+  bytes coordination_id = 1;
+  string relay_url = 2;
+  bytes capability_id = 3;
+  int64 until_ms = 4;
 }
 
 message GroupApplicationCiphertext {

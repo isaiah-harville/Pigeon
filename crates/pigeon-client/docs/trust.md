@@ -142,8 +142,20 @@ stays that way. Only the device that made or joined such a group is in it.
 Someone whose app is too old cannot be added to a group of people. The user who tried
 gets `GroupInviteeNotAdded` with the reason.
 
-If a group's only admin has one device and loses it, the group goes on, but nobody can
-change its members until another person is an admin. Suggest a second admin.
+If a group's only admin loses their only device, list the next one in its place. The
+members' clients take the lost device out, and the next one joins as the admin. Three things
+are up to you:
+
+- On the new device, call `add_person` for the people the user knows. It joins a group
+  only when it has someone there as a contact.
+- Take a lost device off the list at once. Until then, whoever holds it can use the
+  admin's role.
+- If the lost device is found and you list it again, give it a new `added_version`. That
+  is how the device can tell that it was off the list, and it then joins its groups again.
+
+If you close the admin's account, the group goes on without an admin, and `Group::admins`
+is empty. People can write and leave, but nobody can add or remove anyone. Offer a new
+group.
 
 ### When a group waits at a directory key
 

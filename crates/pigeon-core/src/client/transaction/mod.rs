@@ -8,6 +8,7 @@ mod group_join;
 mod group_messaging;
 mod group_policy;
 mod group_recovery;
+mod group_waiting;
 mod group_welcome;
 mod identity_check;
 mod limits;
@@ -30,6 +31,8 @@ use crate::wire::proto;
 
 const GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE: u32 = 2;
 const GROUP_SECURITY_MISSING_CHANGES_CODE: u32 = 3;
+const GROUP_SECURITY_REMOVED_DEVICE_CODE: u32 = 4;
+const GROUP_SECURITY_UNREAD_MAILBOX_CODE: u32 = 5;
 
 pub struct PigeonClient<S, I> {
     store: S,

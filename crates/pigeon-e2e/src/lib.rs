@@ -12,6 +12,7 @@ pub mod attachment;
 mod ca;
 pub mod group;
 mod peer;
+pub mod people;
 pub mod person;
 mod probe;
 mod process;

@@ -63,11 +63,17 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             now_ms: sync.now_ms,
             own_relay_urls: &sync.own_relay_urls,
         };
-        let is_admin = step.policy.is_admin(local);
-        if step.work.is_done() && !(is_admin && self.has_rejection(candidate, &step)) {
+        let commits = step.policy.commits_requests(local);
+        if step.work.is_done() && !(commits && self.has_rejection(candidate, &step)) {
             candidate.pending_group_devices.retain(|pending| {
                 pending.group_id != sync.group_id || pending.person_id != sync.person_id
             });
+            return Ok(*candidate != before);
+        }
+        // Who could commit is gone. The devices that replace them can answer only
+        // once the group has moved.
+        if let Some(lists) = self.lost_admin_lists(candidate, &step.policy)? {
+            self.stage_drop_lost_admins(&step, lists, candidate, output)?;
             return Ok(*candidate != before);
         }
         self.stage_tell_no_room(&step, candidate, output);
@@ -81,7 +87,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .persons()
                     .is_some_and(|persons| persons.person_of(&local) != Some(step.id))
         });
-        if is_admin && stays {
+        if commits && stays {
             self.stage_commit_devices(&step, local, candidate, output)?;
         } else {
             self.stage_ask_admins(&step, candidate, output)?;
@@ -89,7 +95,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(*candidate != before || !output.outbound.is_empty() || !output.events.is_empty())
     }
 
-    /// Whether this device may change who is in the group at all now.
+    /// Whether this device may change who is in the group at all now. One that is
+    /// leaving does so only while no admin's device can.
     pub(super) fn can_change_devices(
         &self,
         state: &proto::ClientCheckpoint,
@@ -101,10 +108,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             && !policy.dissolved()
             && policy.members().contains(&local)
             && stored.held_commit.is_none()
-            && !state
+            && (!state
                 .pending_group_leaves
                 .iter()
                 .any(|leave| leave.group_id == stored.group_id)
+                || policy.lacks_admins()
+                || matches!(self.lost_admin_lists(state, policy), Ok(Some(_))))
     }
 
     /// Whether a sync would find something this device can do.
@@ -136,7 +145,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     !is_told(device)
                 }
             })
-            || policy.is_admin(local)
+            || policy.commits_requests(local)
                 && pending.is_some_and(|pending| !pending.rejections.is_empty())
     }
 
@@ -180,7 +189,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
     }
 
-    /// Commits, on an admin's device, a rejection or else what the list changes
+    /// Commits a rejection or else what the list changes
     /// and the join material at hand allows.
     fn stage_commit_devices(
         &self,
