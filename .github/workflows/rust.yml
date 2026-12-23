@@ -11,7 +11,6 @@ on:
       - "deny.toml"
       - "rust-toolchain.toml"
       - "scripts/check-file-length.sh"
-      - ".github/actions/rust-crate-ci/**"
       - ".github/workflows/rust.yml"
   pull_request:
     branches: [main]
@@ -23,7 +22,6 @@ on:
       - "deny.toml"
       - "rust-toolchain.toml"
       - "scripts/check-file-length.sh"
-      - ".github/actions/rust-crate-ci/**"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -32,86 +30,54 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
-  pigeon-core:
-    name: pigeon-core
+  # One job, because every crate shares most of its dependencies. It is the only
+  # one that saves the Linux build cache, and only on main, where every branch
+  # can read it.
+  workspace:
+    name: Workspace
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-core
-          docs: "true"
 
-  pigeon-mesh:
-    name: pigeon-mesh
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
+      - name: File length
+        run: sh scripts/check-file-length.sh
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          package: pigeon-mesh
-          docs: "true"
+          shared-key: workspace
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      # Each crate alone, so none relies on a feature that another one turns on.
+      - name: Clippy
+        run: |
+          for package in pigeon-core pigeon-mesh pigeon-client pigeon-ffi pigeon-relay pigeon-cli pigeon-e2e; do
+            cargo clippy -p "$package" --all-targets --locked -- -D warnings
+          done
+          cargo clippy -p pigeon-client --features history --all-targets --locked -- -D warnings
+          cargo clippy -p pigeon-ffi --features history --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test --workspace --locked
+          cargo test -p pigeon-ffi --locked
+          cargo test -p pigeon-client --features history --locked
+          cargo test -p pigeon-ffi --features history --locked
+
+      - name: Docs
+        run: cargo doc -p pigeon-core -p pigeon-mesh --locked --no-deps --document-private-items
 
       - name: Check crates.io packages
         run: cargo package -p pigeon-mesh -p pigeon-core -p pigeon-client --locked
-
-  pigeon-ffi:
-    name: pigeon-ffi
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-ffi
-
-  pigeon-relay:
-    name: pigeon-relay
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-relay
-
-  pigeon-client:
-    name: pigeon-client
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-client
-          features: history
-
-  pigeon-cli:
-    name: pigeon-cli
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-cli
-
-  # Builds and lints the harness and runs its unit tests. The scenarios are
-  # ignored here; they run in the release gate (e2e.yml).
-  pigeon-e2e:
-    name: pigeon-e2e
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
-        with:
-          package: pigeon-e2e
-
-  file-length:
-    name: File length
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: sh scripts/check-file-length.sh
 
   cargo-deny:
     name: cargo-deny advisories, bans, licenses, sources

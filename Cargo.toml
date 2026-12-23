@@ -32,6 +32,15 @@ zeroize = { version = "1", features = ["zeroize_derive"] }
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Unoptimized post-quantum math takes most of the time the tests need. Only
+# dependencies are optimized, and CI caches them. pigeon-core holds the OpenMLS
+# generics it instantiates.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.pigeon-core]
+opt-level = 1
+
 [profile.release]
 # Keep release artifacts small when building from the repository workspace. The
 # relay image also builds this workspace with the root Cargo.lock.

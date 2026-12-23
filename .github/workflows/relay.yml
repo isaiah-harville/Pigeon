@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
     paths: ["crates/pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
+  # Without Cargo.lock, which every version bump changes. The Rust workflow tests
+  # the relay on every pull request.
   pull_request:
     branches: [main]
-    paths: ["crates/pigeon-relay/**", "Cargo.toml", "Cargo.lock", ".github/workflows/relay.yml"]
+    paths: ["crates/pigeon-relay/**", "Cargo.toml", ".github/workflows/relay.yml"]
   workflow_dispatch:
 
 permissions:
@@ -22,12 +24,25 @@ env:
 jobs:
   check:
     name: Check & test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/rust-crate-ci
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          package: pigeon-relay
+          shared-key: workspace
+          save-if: false
+
+      - name: Clippy
+        run: cargo clippy -p pigeon-relay --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test -p pigeon-relay --locked
 
   # The release gate: no image is pushed unless the end-to-end suite passes.
   e2e:
@@ -35,11 +50,87 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/e2e.yml
 
-  image:
-    name: Build & push image
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  # Each platform builds on its own kind of runner, because emulating arm64 took
+  # most of the time. A pull request builds one and pushes nothing. On main,
+  # nothing uses a pushed digest until the image job tags it.
+  build:
+    name: Build image (${{ matrix.platform }})
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'pull_request'
+      || needs.check.result == 'success' && needs.e2e.result == 'success') }}
     needs: [check, e2e]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"platform":"amd64","runner":"ubuntu-latest"}]'
+          || '[{"platform":"amd64","runner":"ubuntu-latest"},{"platform":"arm64","runner":"ubuntu-24.04-arm"}]') }}
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image labels
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ${{ env.IMAGE }}
+
+      - name: Build
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: crates/pigeon-relay/Dockerfile
+          platforms: linux/${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUBLISH }}
+          # Don't publish provenance/SBOM attestations — they show up as extra
+          # "untagged" manifests in GHCR. Keep the registry to just the tagged
+          # multi-arch image.
+          provenance: false
+          sbom: false
+          cache-from: type=gha,scope=relay-${{ matrix.platform }}
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=gha,mode=max,scope=relay-{0}', matrix.platform) || '' }}
+
+      - name: Note the digest
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digests/$RUNNER_ARCH"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.PUBLISH == 'true'
+        with:
+          name: relay-digest-${{ matrix.platform }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    name: Tag & push image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -48,8 +139,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: relay-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
 
       - name: Set up Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -65,33 +159,22 @@ jobs:
         id: version
         run: bash .github/scripts/image-version.sh pigeon-relay crates/pigeon-relay/Cargo.toml "${{ env.IMAGE }}" >> "$GITHUB_OUTPUT"
 
-      - name: Image metadata
-        id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
-        with:
-          images: ${{ env.IMAGE }}
-          # Main always refreshes `latest`. A relay version the registry does not
-          # have yet also gets its immutable tag, without requiring a Git tag.
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=v${{ steps.version.outputs.version }},enable=${{ steps.version.outputs.publish_version == 'true' }}
-
-      - name: Build and push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: crates/pigeon-relay/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # Don't publish provenance/SBOM attestations — they show up as extra
-          # "untagged" manifests in GHCR. Keep the registry to just the tagged
-          # multi-arch image.
-          provenance: false
-          sbom: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # Main always refreshes `latest`. A relay version the registry does not
+      # have yet also gets its immutable tag, without requiring a Git tag.
+      - name: Tag both platforms as one image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PUBLISH_VERSION: ${{ steps.version.outputs.publish_version }}
+        run: |
+          tags=(--tag "$IMAGE:latest")
+          if [[ "$PUBLISH_VERSION" == true ]]; then tags+=(--tag "$IMAGE:v$VERSION"); fi
+          images=()
+          for file in "$RUNNER_TEMP"/digests/*; do images+=("$IMAGE@$(cat "$file")"); done
+          if (( ${#images[@]} != 2 )); then
+            echo "error: expected an amd64 and an arm64 digest, found ${#images[@]}" >&2
+            exit 1
+          fi
+          docker buildx imagetools create "${tags[@]}" "${images[@]}"
 
       # Prune orphaned untagged versions (e.g. the digest the previous `latest`
       # pointed at). Multi-arch aware: it keeps the per-platform child manifests
@@ -103,21 +186,3 @@ jobs:
           packages: pigeon/relay
           token: ${{ secrets.GITHUB_TOKEN }}
           delete-untagged: true
-
-  image-check:
-    name: Validate image
-    if: github.event_name == 'pull_request'
-    needs: check
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: crates/pigeon-relay/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

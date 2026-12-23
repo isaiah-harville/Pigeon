@@ -149,7 +149,8 @@ scripts/package-sdk.sh
 The `Python SDK` workflow (`.github/workflows/python.yml`) builds a wheel for
 macOS arm64 and for Linux x86_64 and arm64 (manylinux 2.28), and runs the
 package's tests against a live relay with each wheel
-(`scripts/e2e.sh --python`). It uploads the wheels as workflow artifacts and
+(`scripts/e2e.sh --python`). A pull request builds only the Linux x86_64 wheel; a
+maintainer starts the workflow to get all three. It uploads the wheels as workflow artifacts and
 publishes nothing to PyPI.
 
 To build and test the wheel locally, run:
