@@ -679,6 +679,32 @@ policy validation. The client consumes that receipt in a transaction and emits
 a security-warning event. So a malformed entry can't block every later
 sequence, and the client never treats it as valid group state.
 
+**Where a new member starts.** The relay deletes a coordinator entry after one
+group TTL (30 days by default), so it may no longer have a group's first ones
+when someone joins. So a Welcome names the last change that the admin who made it
+had read, by its place in the order and its receipt hash. The new member starts
+after that change, which is before the one that added them. The place is in a
+GroupInfo extension (`0xf004`), an extension point of MLS
+([RFC 9420 §12.4.3](https://www.rfc-editor.org/rfc/rfc9420#section-12.4.3)). MLS
+signs it with that admin's key and encrypts it to the new member, with the group
+state that the member takes from the same admin. It can't be moved to another
+Welcome, and every way of joining carries it.
+
+- The client refuses a Welcome that a member other than an admin of the group
+  signed.
+- From there each entry must follow the one before it, as for everyone. The relay
+  can't pick the start, and what an entry claims about itself doesn't matter.
+- Without a place, the only start is the first entry. Older clients name none and
+  ignore one. An admin who has read no change names none, as when creating the
+  group.
+- When a member has read nothing since they joined and the relay gives them a
+  later entry than the next one, the client doesn't take it. It emits a security
+  warning once, and the group's connection stays offline. The code is 3, or 1 if
+  what it got is the next entry but follows another history. The group's owner can
+  remove the member and add them again, from a client that names the place.
+- A relay that keeps every entry from a member can stop them from following the
+  group, and the client can't tell. It can't make them skip a change.
+
 **One relay per group.** Group delivery uses the group's relay. The policy also
 holds `mesh_enabled`, an old setting for nearby delivery that no longer does
 anything. It is authenticated and released apps read it, so clients keep the

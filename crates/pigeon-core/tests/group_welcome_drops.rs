@@ -201,6 +201,7 @@ fn an_invite_joiner_who_is_not_a_contact_joins_from_the_drop() {
         reply_address,
         welcome,
         notice,
+        ..
     } = invite_join(1, 3);
     assert_eq!(notice.destination, reply_address);
     let dashes: Vec<_> = notice

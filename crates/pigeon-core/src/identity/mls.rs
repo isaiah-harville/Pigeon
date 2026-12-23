@@ -22,6 +22,9 @@ const BINDING_VERSION: u32 = 2;
 pub(crate) const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65;
 const CIPHERSUITE_ID: u16 = CIPHERSUITE as u16;
 pub(crate) const POLICY_EXTENSION_TYPE_ID: u16 = 0xf001;
+/// The GroupInfo extension in a Welcome that says where its members start to
+/// read the group's order.
+pub(crate) const ORDER_START_EXTENSION_TYPE_ID: u16 = 0xf004;
 
 /// Leaf capabilities for every Pigeon KeyPackage and group: suite `0x0051`
 /// only, the policy and leaf binding extensions, and basic credentials.

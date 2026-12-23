@@ -36,11 +36,12 @@ pub enum Step {
         effect: Effect,
         receipt: Receipt,
     },
-    /// Apply these coordinator candidates to the core in order, then
+    /// Apply these coordinator candidates, which follow `after`, in order, then
     /// acknowledge `fetch` when the core asked for it and call
     /// [`Connection::candidates_applied`]. If any step fails, hand `fetch`
     /// back with [`Connection::restore`].
     Candidates {
+        after: u64,
         candidates: Vec<Candidate>,
         fetch: Option<Effect>,
     },
@@ -378,7 +379,8 @@ impl Connection {
                 }
             },
             ServerFrame::CoordinatorCandidates { candidates } => match self.awaiting.take() {
-                Some(Operation::FetchCoordinator(_)) => Ok(Step::Candidates {
+                Some(Operation::FetchCoordinator(after)) => Ok(Step::Candidates {
+                    after,
                     candidates,
                     fetch: None,
                 }),
@@ -388,6 +390,7 @@ impl Connection {
                         ..
                     },
                 )) => Ok(Step::Candidates {
+                    after: self.target.coordinator_sequence,
                     candidates,
                     fetch: Some(effect),
                 }),

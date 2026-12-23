@@ -55,6 +55,7 @@ pub use crate::route::Disposition;
 pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
+pub(crate) use group_relay::NextCandidate;
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
 pub use receive::SpoolApplied;

@@ -46,6 +46,10 @@ no-receipt-signature-check	group_coordination	member-accepts-only-the-coordinato
 no-entry-hash-check	group_coordination	member-accepts-only-the-coordinators-order	    if sha256(candidate) = entry_hash then	    if true then
 no-receipt-coordination-id-check	group_coordination	member-accepts-only-the-coordinators-order	    if receipt_coordination_id = coordination_id then	    if true then
 no-prior-receipt-check	group_coordination	accepted-receipt-extends-the-members-chain	    if prior = head then	    if true then
+no-receipt-place-check	group_coordination	member-skips-no-change	    if sequence = last + 1 then	    if true then
+anyone-names-the-start	group_coordination	member-starts-where-its-adder-says	    if named_welcome = welcome && sender = adder	    if named_welcome = welcome
+another-welcome-names-the-start	group_coordination	member-starts-where-its-adder-says	    if named_welcome = welcome && sender = adder	    if sender = adder
+unsigned-welcome-names-the-start	group_coordination	member-starts-where-its-adder-says	      && checksign(signature, sender, group_info(member, named_welcome, place, head)) then	      then
 no-recovery-context-check	group_coordination	recovery-needs-an-honest-admins-endorsement	  let recovery_proposal(=group, =state, replacement: bitstring) = proposal in	  let recovery_proposal(=group, proposal_state: bitstring, replacement: bitstring) = proposal in
 endorser-signs-any-context	group_coordination	recovery-needs-an-honest-admins-endorsement	  let recovery_proposal(=group, =state, proposed: bitstring) = proposal in	  let recovery_proposal(=group, proposal_state: bitstring, proposed: bitstring) = proposal in
 duplicate-endorser-counts-twice	group_coordination	recovery-needs-an-honest-admins-endorsement	  if signer1 <> signer2 then	  if true then

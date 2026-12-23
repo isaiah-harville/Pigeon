@@ -1,11 +1,15 @@
 //! Joining a group by invite link: the commands a host runs for the joiner and
 //! the admin, carried through invite inboxes.
 
-use pigeon_core::{ClientCommand, MemoryStateStore, wire_proto};
+use pigeon_core::{ClientCommand, GroupId, MemoryStateStore, wire_proto};
 use prost::Message;
 
+use super::fixtures::acknowledge_all;
 use super::welcome::deposit_welcome;
-use super::{COORDINATOR, TestClient, TestIdentity, coordinator_candidate, snapshot};
+use super::{
+    COORDINATOR, TestClient, TestIdentity, apply_candidate, coordinator_candidate, receipt_hash,
+    sequence_submission, snapshot,
+};
 
 use wire_proto::client_command::Body;
 
@@ -73,6 +77,8 @@ pub struct InviteJoin {
     pub reply_address: Vec<u8>,
     pub welcome: Vec<u8>,
     pub notice: wire_proto::OutboundItem,
+    /// The change that added the joiner. It follows a rename, the group's first.
+    pub landed: Vec<u8>,
 }
 
 /// Admin `admin_seed` creates a group and a public link, and joiner
@@ -91,6 +97,14 @@ pub fn invite_join(admin_seed: u8, joiner_seed: u8) -> InviteJoin {
         }),
     );
     let group = snapshot(&admin).groups.remove(0);
+    let group_id = GroupId::from_bytes(group.group_id.clone().try_into().unwrap());
+    let coordination_id: [u8; 32] = group.coordination_id.clone().try_into().unwrap();
+    let renamed = admin
+        .execute(ClientCommand::rename_group("rename", group_id, "Open Day").unwrap())
+        .unwrap();
+    let renamed = sequence_submission(&renamed, 1, [0; 32], coordination_id);
+    apply_candidate(&mut admin, "renamed", renamed.clone());
+    acknowledge_all(&mut admin, "rename-settled");
     execute(
         &mut admin,
         "invite",
@@ -118,16 +132,8 @@ pub fn invite_join(admin_seed: u8, joiner_seed: u8) -> InviteJoin {
     let submission =
         wire_proto::GroupCoordinatorSubmission::decode(staged.outbound[0].payload.as_slice())
             .unwrap();
-    let coordination_id: [u8; 32] = group.coordination_id.clone().try_into().unwrap();
-    admin
-        .execute(
-            ClientCommand::apply_group_coordinator_candidate(
-                "landed",
-                coordinator_candidate(&submission, 1, [0; 32], coordination_id),
-            )
-            .unwrap(),
-        )
-        .unwrap();
+    let landed = coordinator_candidate(&submission, 2, receipt_hash(&renamed), coordination_id);
+    apply_candidate(&mut admin, "landed", landed.clone());
     let (welcome, released) = deposit_welcome(&mut admin, "deposit");
     let notice = released
         .into_iter()
@@ -140,5 +146,6 @@ pub fn invite_join(admin_seed: u8, joiner_seed: u8) -> InviteJoin {
         reply_address: approved.outbound[0].destination.clone(),
         welcome,
         notice,
+        landed,
     }
 }

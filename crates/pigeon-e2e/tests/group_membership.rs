@@ -8,19 +8,8 @@
 use pigeon_client::client::{ClientError, GroupError};
 use pigeon_client::event::{EventBody, GroupChange};
 use pigeon_e2e::group::{self, is_text};
-use pigeon_e2e::scenario::{is_delivered, is_message};
+use pigeon_e2e::scenario::befriend;
 use pigeon_e2e::{Peer, World};
-
-/// Alice and `other` swap cards in person and finish a first exchange.
-fn befriend(alice: &mut Peer, other: &mut Peer) {
-    let name = other.name().to_owned();
-    alice.add(&other.card(), true);
-    other.add(&alice.card(), true);
-    other.go_online();
-    alice.send(&name, "first");
-    other.expect("Alice's first message", |b| is_message(b, "Alice", "first"));
-    alice.expect("the receipt", |b| is_delivered(b, &name));
-}
 
 /// Waits until `peer` records the change `change` made by `by`.
 fn sees(peer: &mut Peer, by: &Peer, change: GroupChange) {

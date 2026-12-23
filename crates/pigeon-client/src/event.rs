@@ -172,9 +172,11 @@ pub enum EventBody {
         member: String,
         reason: String,
     },
-    /// The core refused coordinator evidence for the group. A host shows it
-    /// prominently. `code` 1 is a coordinator fork, 2 a rejected coordinator
-    /// entry; `evidence` is the receipt hash, hex.
+    /// The group's order of changes has a problem. A host shows it prominently.
+    /// `code` 1 is a coordinator fork, 2 a rejected coordinator entry, and 3 a
+    /// relay that no longer has the change that comes next after this device
+    /// joined, until the group's owner, on a current client, removes the user
+    /// and adds them again. `evidence` is the receipt hash, hex.
     GroupSecurityWarning {
         group_id: String,
         code: u32,

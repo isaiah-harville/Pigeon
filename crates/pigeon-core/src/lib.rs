@@ -40,12 +40,12 @@ pub use directory::{
 };
 pub use error::Error;
 pub use group::{
-    AcknowledgedMessage, Actor, AuthenticatedGroupMessage, CoordinatorBinding, CoordinatorChain,
-    CoordinatorChainError, CoordinatorReceipt, GroupAction, GroupApplication, GroupCiphertext,
-    GroupCreationConfig, GroupEngine, GroupId, GroupMessageId, GroupMutationCandidate,
-    GroupRelayCapability, GroupRelayControl, GroupRelayControlKind, GroupRelayRegistration,
-    PendingMutation, PigeonGroupPolicy, PolicyError, PolicyEvent, PolicyEventKind,
-    RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
+    AcknowledgedMessage, Actor, AuthenticatedGroupMessage, ChainPlace, CoordinatorBinding,
+    CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupAction, GroupApplication,
+    GroupCiphertext, GroupCreationConfig, GroupEngine, GroupId, GroupMessageId,
+    GroupMutationCandidate, GroupRelayCapability, GroupRelayControl, GroupRelayControlKind,
+    GroupRelayRegistration, PendingMutation, PigeonGroupPolicy, PolicyError, PolicyEvent,
+    PolicyEventKind, RecoveryCertificate, RecoveryEndorsement, RecoveryError, RecoveryProposal,
     coordinator_receipt_transcript, relay_capability_id, validate_transition,
 };
 pub use identity::{

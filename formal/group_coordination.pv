@@ -20,11 +20,15 @@
    commits and signs a receipt over the coordination id, sequence, prior
    receipt hash, claimed base epoch, and SHA-256 of the candidate. The group
    policy binds the coordinator's key. A member accepts a receipt only if it
-   extends the member's own chain. Code: crates/pigeon-core/src/group/coordinator.rs
+   extends the member's own chain. The chain starts at the last change that
+   the member's adder had read, as the GroupInfo in their Welcome says, or
+   before the first one. Code: crates/pigeon-core/src/group/coordinator.rs
    `CoordinatorReceipt::verify`, `CoordinatorChain::accept`, and
    `coordinator_receipt_transcript`, called from
    crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs
-   `stage_apply_group_coordinator`. The relay side is
+   `stage_apply_group_coordinator`. The start is
+   crates/pigeon-core/src/group/engine/creation.rs `stage_commit` and
+   `join_welcome_from`. The relay side is
    crates/pigeon-relay/src/coordinator/store.rs `submit`.
 
    Recovery. When the coordinator is down, an admin proposes a replacement
@@ -174,6 +178,24 @@ free coordinator_key: sigkey [private].
 event HonestCoordinator(verkey).
 event Ordered(bitstring, nat, bitstring).
 event Accepted(bitstring, bitstring, verkey, nat, bitstring, bitstring, bitstring).
+(* A member took the change at a place. *)
+event Took(bitstring, nat).
+(* member, Welcome, place, and receipt hash. *)
+event Placed(bitstring, bitstring, nat, bitstring).
+event StartedAt(bitstring, bitstring, nat, bitstring).
+
+(* The GroupInfo in a Welcome, which its adder signs: member, Welcome, and the
+   place and receipt hash of the last change the adder had read. The Welcome's
+   name stands for the group state and epoch that the GroupInfo carries. *)
+fun group_info(bitstring, bitstring, nat, bitstring): bitstring [data].
+
+(* creation.rs `stage_commit`. The attacker, as the relay, picks which place
+   the adder has reached. The Welcome's encryption is left out, so the attacker
+   also reads what it names. *)
+let Adder(adder: sigkey, member: bitstring, welcome: bitstring) =
+  in(net, (place: nat, head: bitstring));
+  event Placed(member, welcome, place, head);
+  out(net, sign(adder, group_info(member, welcome, place, head))).
 
 (* The honest relay's coordinator, coordinator/store.rs `submit`. One key
    signs for every coordination id, the attacker's groups included. It may
@@ -188,12 +210,19 @@ let Coordinator =
 
 (* One member's chain for a group whose policy binds `key`
    (`CoordinatorChain::accept`). The chain state is (last sequence, receipt
-   head), starting at (0, zero). A refused or repeated receipt changes
-   nothing. Fork detection, which freezes the chain, is left out: a frozen
-   chain accepts nothing more, so leaving it out only adds traces. *)
-let Member(member: bitstring, coordination_id: bitstring, key: verkey) =
+   head). It starts where the member's own Welcome says, if its adder signed
+   that, and at (0, zero) otherwise. A refused or repeated
+   receipt changes nothing. Fork detection, which freezes the chain, is left
+   out: a frozen chain accepts nothing more, so leaving it out only adds
+   traces. *)
+let Member(member: bitstring, welcome: bitstring, adder: verkey, coordination_id: bitstring, key: verkey) =
   new chain: channel;
-  out(chain, (0, zero_hash))
+  ( in(net, (sender: verkey, named_welcome: bitstring, place: nat, head: bitstring, signature: bitstring));
+    if named_welcome = welcome && sender = adder
+      && checksign(signature, sender, group_info(member, named_welcome, place, head)) then
+      event StartedAt(member, welcome, place, head);
+      out(chain, (place, head))
+    else out(chain, (0, zero_hash)) )
   | ! in(chain, (last: nat, head: bitstring));
     in(net, (receipt_coordination_id: bitstring, sequence: nat, prior: bitstring,
       base_epoch: nat, entry_hash: bitstring, signature: bitstring, candidate: bitstring));
@@ -205,8 +234,19 @@ let Member(member: bitstring, coordination_id: bitstring, key: verkey) =
     if sequence = last + 1 then
     if prior = head then
     let next_head = receipt_hash(transcript, signature) in
+    event Took(member, sequence);
     event Accepted(member, coordination_id, key, sequence, prior, next_head, candidate);
     out(chain, (sequence, next_head)).
+
+let JoiningMember(coordination_id: bitstring, key: verkey) =
+  new adder: sigkey;
+  out(net, spk(adder));
+  new member: bitstring;
+  new welcome: bitstring;
+  new other_welcome: bitstring;
+  out(net, (member, welcome, other_welcome));
+  Adder(adder, member, welcome) | Adder(adder, member, other_welcome)
+  | Member(member, welcome, spk(adder), coordination_id, key).
 
 (* ---- Recovery ---- *)
 
@@ -312,11 +352,25 @@ query member: bitstring, coordination_id: bitstring, key: verkey, sequence: nat,
     event(Ordered(coordination_id, sequence, candidate)).
 
 (* With any coordinator, each receipt a member accepts extends the receipt the
-   member accepted before it, or starts the chain. *)
+   member accepted before it, or the one their chain starts at. *)
 query member: bitstring, coordination_id: bitstring, key: verkey, sequence: nat, prior: bitstring, head: bitstring,
-    candidate: bitstring, sequence0: nat, prior0: bitstring, candidate0: bitstring;
+    candidate: bitstring, sequence0: nat, prior0: bitstring, candidate0: bitstring,
+    welcome: bitstring, place: nat;
   event(Accepted(member, coordination_id, key, sequence, prior, head, candidate)) ==>
-    prior = zero_hash || event(Accepted(member, coordination_id, key, sequence0, prior0, prior, candidate0)).
+    prior = zero_hash || event(Accepted(member, coordination_id, key, sequence0, prior0, prior, candidate0)) ||
+    event(StartedAt(member, welcome, place, prior)).
+
+(* A member skips no change: each one they take is the first, the next after one
+   they took, or the next after the place their chain starts at. *)
+query member: bitstring, sequence: nat, before: nat, welcome: bitstring, head: bitstring;
+  event(Took(member, sequence)) ==>
+    sequence = 1 || (event(Took(member, before)) && sequence = before + 1) ||
+    (event(StartedAt(member, welcome, before, head)) && sequence = before + 1).
+
+(* A chain starts at a later place only if whoever made that member's Welcome
+   said so for that Welcome. *)
+query member: bitstring, welcome: bitstring, place: nat, head: bitstring;
+  event(StartedAt(member, welcome, place, head)) ==> event(Placed(member, welcome, place, head)).
 
 (* A recovery needs an honest admin's endorsement of the same proposal for
    the same view of the group. *)
@@ -331,6 +385,8 @@ query coordination_id: bitstring, generation: nat, controller: verkey, capabilit
     event(SignedRegistration(coordination_id, generation, controller, capability_set, signer)).
 query member: bitstring, coordination_id: bitstring, prior: bitstring, head: bitstring, candidate: bitstring;
   event(Accepted(member, coordination_id, spk(coordinator_key), 2, prior, head, candidate)).
+query member: bitstring, welcome: bitstring, head: bitstring;
+  event(StartedAt(member, welcome, 3, head)) && event(Took(member, 4)).
 query group: bitstring, state: bitstring, replacement: bitstring;
   event(Recovered(group, state, replacement)).
 
@@ -342,7 +398,7 @@ process
   | (! new admin: sigkey; event HonestKey(spk(admin)); in(net, member_key: verkey); AdminRegisters(admin, member_key))
   | (! Coordinator)
   | (! new coordination_id: bitstring; out(net, coordination_id);
-       ! new member: bitstring; Member(member, coordination_id, spk(coordinator_key)))
+       ! JoiningMember(coordination_id, spk(coordinator_key)))
   | (! in(net, key: verkey); new coordination_id: bitstring; out(net, coordination_id);
-       ! new member: bitstring; Member(member, coordination_id, key))
+       ! JoiningMember(coordination_id, key))
   | (! RecoveryGroup) )

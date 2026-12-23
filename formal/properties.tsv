@@ -63,9 +63,12 @@ group_coordination	coordination-id-registered-by-its-admin	gap	event(AdminOf(
 group_coordination	relay-admits-a-new-group-only-for-work-on-it	property	event(Admitted(
 group_coordination	member-accepts-only-the-coordinators-order	property	event(HonestCoordinator(
 group_coordination	accepted-receipt-extends-the-members-chain	property	event(Accepted(
+group_coordination	member-skips-no-change	property	event(Took(
+group_coordination	member-starts-where-its-adder-says	property	event(StartedAt(
 group_coordination	recovery-needs-an-honest-admins-endorsement	property	event(Recovered(
 group_coordination	sanity-admin-registers-its-group	sanity	not (event(Registered(
 group_coordination	sanity-member-accepts-a-second-receipt	sanity	not event(Accepted(
+group_coordination	sanity-member-starts-at-a-later-place	sanity	not (event(StartedAt(
 group_coordination	sanity-recovery-completes	sanity	not event(Recovered(
 invite_link	only-link-holders-can-request	property	event(AcceptedRequest(
 invite_link	admin-accepts-only-requests-their-signer-made	property	inj-event(AcceptedRequest(

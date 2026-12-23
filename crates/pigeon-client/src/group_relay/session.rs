@@ -240,14 +240,17 @@ fn handle(connection: &mut Connection, frame: ServerFrame, shared: &Shared) -> R
                 connection.restore(effect.clone());
             })
         }
-        Step::Candidates { candidates, fetch } => {
-            coordinator::apply_page(connection, shared, &candidates, fetch.as_ref()).inspect_err(
-                |_| {
+        Step::Candidates {
+            after,
+            candidates,
+            fetch,
+        } => {
+            coordinator::apply_page(connection, shared, after, &candidates, fetch.as_ref())
+                .inspect_err(|_| {
                     if let Some(effect) = &fetch {
                         connection.restore(effect.clone());
                     }
-                },
-            )?;
+                })?;
             if connection.catching_up() && candidates.is_empty() {
                 return Err(
                     "the relay replaced this device's group capability and its coordinator log \

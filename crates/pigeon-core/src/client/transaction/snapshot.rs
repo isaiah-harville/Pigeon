@@ -1,12 +1,17 @@
 use std::sync::PoisonError;
 
+use prost::Message;
 use sha2::{Digest, Sha256};
 
+use super::group_policy::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use super::pairwise::{Admission, AppliedPairwise, hold_payload, remember_pairwise_digest};
-use super::{GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE, PigeonClient};
+use super::{
+    GROUP_SECURITY_MISSING_CHANGES_CODE, GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE,
+    PigeonClient,
+};
 use crate::Error;
 use crate::client::{ClientOutput, ClientSnapshot};
-use crate::group::{PigeonGroupPolicy, relay_capability_id};
+use crate::group::{CoordinatorChainError, PigeonGroupPolicy, relay_capability_id};
 use crate::identity::{IdentityPurpose, SecureIdentity};
 use crate::storage::{NextCheckpoint, SealedCheckpoint, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
@@ -55,13 +60,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .zip(policies)
             .map(|(stored, policy)| {
-                let coordinator_sequence = crate::group::CoordinatorChain::decode(
+                let chain = crate::group::CoordinatorChain::decode(
                     &stored.coordinator_chain,
                     policy.coordination_id(),
                     policy.coordinator_public_key(),
                 )
-                .map_err(|_| Error::InvalidSignature)?
-                .last_sequence();
+                .map_err(|_| Error::InvalidSignature)?;
                 let capability_public_key = policy.member_capability_key(local_identity);
                 let pending_capability_id =
                     pending_active_capability_id(&self.state, policy.group_id())
@@ -101,7 +105,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                             .to_vec()
                         })
                     }),
-                    coordinator_sequence,
+                    coordinator_sequence: chain.last_sequence(),
+                    changes_missing: chain.is_start_missing(),
                     local_leave_pending: self
                         .state
                         .pending_group_leaves
@@ -239,6 +244,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// candidate is invalid. Coordinator sequence numbers are a shared ordered
     /// stream: rejecting an entry without durably consuming its receipt would
     /// make every later valid entry fail with a missing predecessor.
+    ///
+    /// A member who has read nothing since they joined gets one warning when an
+    /// entry does not follow the change they joined at; the chain stays there.
     pub(super) fn stage_consume_rejected_group_coordinator(
         &self,
         command_id: &str,
@@ -265,27 +273,36 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         .map_err(|_| Error::InvalidSignature)?;
         let group_id = stored.group_id.clone();
         let epoch = stored.epoch;
-        match chain.accept(&receipt, &opaque_candidate) {
-            Ok(_) => {
-                candidate.groups[index].coordinator_chain = chain.encode();
-                output.events.push(crate::client::AppEvent {
-                    inner: proto::AppEvent {
-                        version: PROTOCOL_VERSION,
-                        event_id: format!("{command_id}:rejected-coordinator-entry"),
-                        body: Some(proto::app_event::Body::GroupSecurityWarning(
-                            proto::GroupSecurityWarning {
-                                group_id,
-                                code: GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE,
-                                evidence_id: receipt.receipt_hash().to_vec(),
-                                epoch,
-                            },
-                        )),
-                    },
-                });
-                Ok(true)
+        let is_own = is_own_submission(candidate, &opaque_candidate);
+        let (event, code) = match chain.accept(&receipt, &opaque_candidate) {
+            Ok(_) => (
+                "rejected-coordinator-entry",
+                GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE,
+            ),
+            Err(CoordinatorChainError::MissingReceipt) if !is_own && chain.miss_start() => {
+                ("missing-changes", GROUP_SECURITY_MISSING_CHANGES_CODE)
             }
-            Err(_) => Ok(false),
-        }
+            Err(CoordinatorChainError::Diverged) if chain.miss_start() => {
+                ("diverged-order", GROUP_SECURITY_COORDINATOR_FORK_CODE)
+            }
+            Err(_) => return Ok(false),
+        };
+        candidate.groups[index].coordinator_chain = chain.encode();
+        output.events.push(crate::client::AppEvent {
+            inner: proto::AppEvent {
+                version: PROTOCOL_VERSION,
+                event_id: format!("{command_id}:{event}"),
+                body: Some(proto::app_event::Body::GroupSecurityWarning(
+                    proto::GroupSecurityWarning {
+                        group_id,
+                        code,
+                        evidence_id: receipt.receipt_hash().to_vec(),
+                        epoch,
+                    },
+                )),
+            },
+        });
+        Ok(true)
     }
 }
 
@@ -315,6 +332,17 @@ pub(super) fn pending_active_capability_id(
 /// next epoch.
 pub(super) fn is_rejected_sequenced_input(error: &Error) -> bool {
     !error.may_clear() || matches!(error, Error::Serialization | Error::GroupBusy(_))
+}
+
+/// Whether this client submitted `opaque_candidate`. The relay answers a
+/// submission with its place, which another admin's change may come before.
+fn is_own_submission(candidate: &proto::ClientCheckpoint, opaque_candidate: &[u8]) -> bool {
+    candidate
+        .pending_outbound
+        .iter()
+        .filter(|item| item.kind == proto::OutboundKind::GroupCoordinator as i32)
+        .filter_map(|item| proto::GroupCoordinatorSubmission::decode(item.payload.as_slice()).ok())
+        .any(|submission| submission.candidate == opaque_candidate)
 }
 
 #[cfg(test)]

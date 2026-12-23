@@ -18,6 +18,7 @@ use super::plan::{endpoint, Effect, EffectAction};
 use super::session::{confirm_authorization, delivered, handshake_frame, hello, send, unexpected};
 use super::wire::{self, Candidate, ClientFrame, Receipt, ServerFrame};
 use super::Shared;
+use crate::client::{ClientError, NextCandidate};
 use crate::relay::open;
 
 /// The relay coordinator's ML-DSA-65 public key, asked for anonymously. A
@@ -80,33 +81,47 @@ pub(super) fn ordered(
     delivered(shared, effect)
 }
 
-/// Applies a page of ordered candidates, oldest first, then acknowledges the
-/// core's fetch item if it asked for one, and reads the next page.
+/// Applies a page of ordered candidates that follow `after`, oldest first, then
+/// acknowledges the core's fetch item if it asked for one, and reads the next
+/// page. If the core joined the group again since it asked, the page is for its
+/// earlier membership, and the next one starts where the core is.
 pub(super) fn apply_page(
     connection: &mut Connection,
     shared: &Shared,
+    after: u64,
     candidates: &[Candidate],
     fetch: Option<&Effect>,
 ) -> Result<(), String> {
+    let mut place = after;
+    let mut restarted_at = None;
     for candidate in candidates {
         let request_id = format!(
             "relay-coordinator-{}-{}",
             hex::encode(candidate.receipt.coordination_id),
             candidate.receipt.sequence
         );
-        apply(
-            shared,
-            &candidate.receipt,
-            candidate.candidate.clone(),
-            &request_id,
-        )?;
+        let applied = shared
+            .client
+            .lock()
+            .unwrap()
+            .apply_next_coordinator_candidate(
+                place,
+                &candidate.receipt,
+                candidate.candidate.clone(),
+                &request_id,
+            )
+            .map_err(refused)?;
+        if let NextCandidate::OrderRestarted { at } = applied {
+            restarted_at = Some(at);
+            break;
+        }
+        place = candidate.receipt.sequence;
+        shared.core_changed();
     }
     if let Some(effect) = fetch {
         delivered(shared, effect)?;
     }
-    let last = candidates
-        .last()
-        .map(|candidate| candidate.receipt.sequence);
+    let last = restarted_at.or(candidates.last().map(|_| place));
     connection.candidates_applied(last);
     if last.is_some() {
         shared.core_changed();
@@ -125,7 +140,11 @@ fn apply(
         .lock()
         .unwrap()
         .apply_coordinator_candidate(receipt, candidate, request_id)
-        .map_err(|error| format!("the core refused a coordinator receipt: {error}"))?;
+        .map_err(refused)?;
     shared.core_changed();
     Ok(())
+}
+
+fn refused(error: ClientError) -> String {
+    format!("the core refused a coordinator receipt: {error}")
 }

@@ -1,4 +1,4 @@
-const GROUP_SECURITY_COORDINATOR_FORK_CODE: u32 = 1;
+pub(super) const GROUP_SECURITY_COORDINATOR_FORK_CODE: u32 = 1;
 
 mod coordinator;
 mod leave;

@@ -4,13 +4,13 @@
 //! Joining a group from its Welcome, for the first time or again.
 
 use super::PigeonClient;
-use super::checkpoint::{open_mls, save_mls, stored_group};
+use super::checkpoint::{open_mls, save_mls, stored_group_at};
 use super::group_creation::group_created_event;
 use super::group_welcome::take_fetched_welcome;
 use super::pairwise::is_blocked;
 use crate::Error;
 use crate::client::ClientOutput;
-use crate::group::{GroupEngine, GroupId, PigeonGroupPolicy, RecoveryProposal};
+use crate::group::{GroupEngine, GroupId, JoinedGroup, PigeonGroupPolicy, RecoveryProposal};
 use crate::identity::{GroupInviteReplyInbox, GroupInviteTicket, MemberId, SecureIdentity};
 use crate::storage::{MlsScope, StateStore};
 use crate::wire::proto;
@@ -29,8 +29,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<(), Error> {
         take_fetched_welcome(candidate, &inbound.payload)?;
         let mut mls_storage = open_mls(candidate, MlsScope::everything())?;
-        let (engine, adder) =
-            GroupEngine::join_welcome_from(&self.identity, &mut mls_storage, &inbound.payload)?;
+        let JoinedGroup {
+            engine,
+            adder,
+            place,
+        } = GroupEngine::join_welcome_from(&self.identity, &mut mls_storage, &inbound.payload)?;
         let known = candidate
             .groups
             .iter()
@@ -48,7 +51,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             forget_group_work(candidate, engine.group_id());
         }
         save_mls(candidate, &mls_storage)?;
-        candidate.groups.push(stored_group(&engine));
+        candidate.groups.push(stored_group_at(&engine, place));
         settle_invite_join(candidate, engine.group_id(), true)?;
         output
             .events

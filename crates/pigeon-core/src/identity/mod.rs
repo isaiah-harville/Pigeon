@@ -21,8 +21,8 @@ pub use group::{
     GroupMemberKeys,
 };
 pub(crate) use mls::{
-    CIPHERSUITE, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, leaf_capabilities,
-    pigeon_extension_types, require_ciphersuite,
+    CIPHERSUITE, ORDER_START_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner,
+    leaf_capabilities, pigeon_extension_types, require_ciphersuite,
 };
 pub use mls::{MlsIdentityBinding, ReservedKeyPackage};
 pub use mls_leaf::MemberId;

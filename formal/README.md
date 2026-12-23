@@ -677,7 +677,9 @@ recovery part it holds one of three non-owner admins and one plain member.
 | `coordination-id-registered-by-its-admin` (known gap) | Expected to fail. The first registration of a coordination id wins, whoever signs it. | See the findings in this section. |
 | `relay-admits-a-new-group-only-for-work-on-it` | The relay admits a new group only after proof of work over its own fresh nonce and that group's registration. | One proof of work, or work done before the relay's challenge, pays for many registrations. |
 | `member-accepts-only-the-coordinators-order` | A member of a group bound to the honest coordinator accepts a candidate at a sequence only if that coordinator ordered it there for that group. | A network attacker, or the owner of another group on the same relay, puts a commit at a position the coordinator never gave it, so members apply commits in different orders. |
-| `accepted-receipt-extends-the-members-chain` | With any coordinator, honest or not, each receipt a member accepts extends the receipt that member accepted before it, or starts the chain. | A coordinator shows two members different histories that end at the same receipt head, so the receipt head in a recovery proposal no longer pins one history. |
+| `accepted-receipt-extends-the-members-chain` | With any coordinator, honest or not, each receipt a member accepts extends the receipt that member accepted before it, or the one that member started at. | A coordinator shows two members different histories that end at the same receipt head, so the receipt head in a recovery proposal no longer pins one history. |
+| `member-skips-no-change` | With any coordinator, each change a member takes is the first, the one after a change they took, or the one after the place they started at. | A relay leaves out a change that has expired or that it hides, and the member goes on without it. |
+| `member-starts-where-its-adder-says` | A member starts at a later place only if whoever made their Welcome named that place in it. | The relay, or another contact, picks where a new member starts, and so which changes they never hear of. |
 | `recovery-needs-an-honest-admins-endorsement` | A member applies a recovery only if an honest eligible admin endorsed that exact replacement for the member's own view of the group: epoch, policy, roster, and receipt head. | A non-admin, a removed admin, one malicious admin, or a stale view moves the group to a coordinator of the attacker's choice. |
 
 Code: `crates/pigeon-relay/src/group/protocol.rs` (`verify_registration`,
@@ -690,7 +692,10 @@ of `crates/pigeon-relay/src/group/connection/session.rs`,
 `crates/pigeon-core/src/group/coordinator.rs` (`CoordinatorReceipt::verify`,
 `receipt_hash`, `CoordinatorChain::accept`, `coordinator_receipt_transcript`),
 `crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs`
-(`stage_apply_group_coordinator`), `crates/pigeon-core/src/group/recovery.rs`
+(`stage_apply_group_coordinator`),
+`crates/pigeon-core/src/group/engine/creation.rs` (`stage_commit`,
+`join_welcome_from`),
+`crates/pigeon-core/src/group/recovery.rs`
 (`RecoveryProposal::verify_context`, `RecoveryEndorsement::sign` and
 `verify`, `RecoveryCertificate::new` and `verify`),
 `crates/pigeon-core/src/client/transaction/group_recovery.rs`
@@ -709,6 +714,15 @@ show each to different members. `accepted-receipt-extends-the-members-chain`
 is what holds then: once two members' histories split, they never again
 share a receipt head. A member that sees both branches freezes its chain,
 which the model leaves out.
+
+The member's adder is honest in the receipt part, and the client requires that
+adder to be an admin of the group. A dishonest adder could name a wrong place,
+but it also makes the Welcome, which is the member's whole view of the group.
+MLS signs the GroupInfo that carries the place and encrypts it to the new
+member. The model keeps the signature and leaves the encryption out. The
+attacker picks the place that the adder names, so the model does not show that
+the coordinator ordered that change. A core test does. The model leaves out the
+warning that a member gets when the next change is gone.
 
 Some domain strings carry no claim of their own:
 

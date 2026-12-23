@@ -12,9 +12,10 @@ mod relay;
 pub use action::{Actor, GroupAction, PolicyEvent, PolicyEventKind};
 pub use candidate::GroupMutationCandidate;
 pub use coordinator::{
-    CoordinatorBinding, CoordinatorChain, CoordinatorChainError, CoordinatorReceipt,
+    ChainPlace, CoordinatorBinding, CoordinatorChain, CoordinatorChainError, CoordinatorReceipt,
     coordinator_receipt_transcript,
 };
+pub(crate) use engine::JoinedGroup;
 pub use engine::{GroupCreationConfig, GroupEngine};
 pub(crate) use engine::{admit_member, carries_proposal};
 pub use id::GroupId;

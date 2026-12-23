@@ -324,6 +324,7 @@ message CoordinatorChainState {
   bytes last_prior_hash = 6;
   repeated CoordinatorChainEntry accepted_receipts = 7;
   bool frozen = 8;
+  bool start_missing = 9;
 }
 
 message GroupApplicationContent {
