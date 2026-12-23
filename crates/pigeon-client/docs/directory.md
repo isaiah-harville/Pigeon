@@ -17,7 +17,7 @@ writes as that person. In a group it has the person's role. Users cannot prevent
 this. They can see it, with these limits:
 
 - A client shows a notice when a list differs from the one it holds. The first list it
-  gets for an account has no notice, so a device added before that is shown only among
+  gets for an account may have no notice, so a device added before that is shown only among
   the person's devices.
 - Your server can give one user a list and hide it from another, such as the account's
   owner. The owner's client then asks for a newer list with `DeviceListWanted`, but it
@@ -134,7 +134,8 @@ sessions outside the database. After a restore, and before you serve any list:
 
 1. Apply the logged changes and end the logged sessions again. If you have no log,
    list no devices and end every session. Each device is then listed again when its user
-   signs in on it.
+   signs in on it. Until then nobody can write to that account, and groups remove its
+   devices.
 2. Raise every version well past the highest one you could have signed.
 3. Give every device that comes back after a drop the new version as its added version.
 4. Sign and store every list.
@@ -223,8 +224,8 @@ A refused list changes nothing.
 
 ### Show people their devices
 
-- **When a chat starts, show the person's devices** from `person`. The first list raises no
-  event.
+- **When a chat starts, show the person's devices** from `person`. The first list
+  may raise no event.
 - **In a chat, show every `DevicesChanged` event**, and in a group every
   `GroupDeviceChanged`. A new phone looks like this, and so does a device that your
   server added without the user. When `all_replaced` is set, say that every device is

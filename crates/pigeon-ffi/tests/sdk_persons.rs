@@ -266,6 +266,24 @@ fn a_block_of_someone_with_no_devices_is_named_by_its_conversation() {
 }
 
 #[test]
+fn unblocking_a_device_leaves_the_block_of_the_person_it_belongs_to() {
+    let home = tempfile::tempdir().unwrap();
+    let [ada, phone] = ["Ada", "Phone"].map(|name| create(&home, name));
+    let bob = account("bob").person_id().unwrap();
+    ada.apply_device_list(list(200, "bob", 1, &[(&phone, 1)]))
+        .unwrap();
+    ada.block_person(bob.clone(), "Bob".into()).unwrap();
+    ada.block(phone.member_id(), Some("Phone".into())).unwrap();
+    assert_eq!(ada.blocked().unwrap().len(), 2);
+
+    ada.unblock(phone.member_id()).unwrap();
+
+    let left = ada.blocked().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].conversation_id, bob);
+}
+
+#[test]
 fn only_a_device_the_account_had_first_can_call_another_not_mine() {
     let home = tempfile::tempdir().unwrap();
     let [phone, unknown] = ["Phone", "Unknown"].map(|name| create(&home, name));

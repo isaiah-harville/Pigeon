@@ -130,9 +130,7 @@ impl MessagingClient {
     /// Whether this device, or this person, is blocked.
     pub fn is_blocked(&self, member_id: String) -> Result<bool, MessagingError> {
         self.read(|client| {
-            let mut blocked = client.blocked().iter();
-            Ok(client.is_blocked(&member_id)
-                || blocked.any(|entry| matches_block(entry, &member_id)))
+            Ok(client.is_blocked(&member_id) || find_block(client, &member_id).is_some())
         })
     }
 
@@ -140,10 +138,7 @@ impl MessagingClient {
     /// in `blocked`.
     pub fn unblock(&self, member_id: String) -> Result<(), MessagingError> {
         self.change(|client| {
-            let blocked = client
-                .blocked()
-                .iter()
-                .find(|blocked| matches_block(blocked, &member_id))
+            let blocked = find_block(client, &member_id)
                 .cloned()
                 .ok_or_else(|| ClientError::UnknownContact(member_id.clone()))?;
             client.unblock(&blocked)
@@ -169,8 +164,16 @@ fn record(client: &Client, contact: directory::Contact) -> Result<Contact, Clien
     Ok(records(client, [&contact])?.remove(0))
 }
 
-fn matches_block(blocked: &directory::Blocked, id: &str) -> bool {
-    !id.is_empty() && (blocked.member_id == id || blocked.conversation_id() == id)
+fn find_block<'a>(client: &'a Client, id: &str) -> Option<&'a directory::Blocked> {
+    let blocked = client.blocked();
+    blocked
+        .iter()
+        .find(|entry| entry.conversation_id() == id)
+        .or_else(|| {
+            blocked
+                .iter()
+                .find(|entry| !id.is_empty() && entry.member_id == id)
+        })
 }
 
 /// The contact with exactly this member id.

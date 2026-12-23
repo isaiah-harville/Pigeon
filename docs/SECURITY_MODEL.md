@@ -188,7 +188,7 @@ encryption. Relays learn routing metadata but never plaintext.
   - **Whoever controls the directory or its signing key can add a device that
     reads new 1:1 messages in that account's chats and writes as that person.** A
     chat shows a notice when a list adds a device to the one held. The first list for
-    an account has no notice, and a directory can give people different lists. The device never receives old
+    an account may have no notice, and a directory can give people different lists. The device never receives old
     messages from the list alone. The user can reject it: their devices stop
     writing to it and tell their contacts, who stop too. Only a device that the
     account had earlier can reject another. The directory can list a different key
