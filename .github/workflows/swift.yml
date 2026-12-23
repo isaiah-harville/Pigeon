@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: Harville-Labs/xfmt@0000000000000000000000000000000000000000  # v0.3.0
+      - uses: Harville-Labs/xfmt@e6026d407a4bfc1fdea91feca05cc2f0f2720624  # v0.3.0
         env:
           SWIFTLINT: >-
             docker run --rm -v ${{ github.workspace }}:${{ github.workspace }} -w ${{ github.workspace }}
