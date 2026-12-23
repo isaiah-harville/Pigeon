@@ -7,7 +7,7 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
-use super::devices::Devices;
+use super::devices::{person, Devices};
 use super::group_world::device;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
@@ -114,6 +114,28 @@ fn a_contacts_blobs_go_to_their_mailbox_on_their_card_relays() {
     let (recipient, relays) = alice.blob_route(&to_bob).unwrap();
     assert_eq!(recipient, bob.mailbox_address());
     assert_eq!(relays, vec!["wss://b.relay.example/ws".to_string()]);
+}
+
+#[test]
+fn a_person_who_has_not_written_yet_has_a_blob_route_from_their_list() {
+    let mut devices = Devices::of(&["alice", "bob", "bob"]);
+    let (phone, tablet) = (
+        devices.at(1).mailbox_address(),
+        devices.at(2).mailbox_address(),
+    );
+    let bob = person("bob");
+    let alice = devices.at(0);
+    assert!(
+        matches!(alice.blob_route(&bob), Err(AttachmentError::Client(_))),
+        "the user has not added this person"
+    );
+
+    alice.add_person(&bob).unwrap();
+    assert!(alice.contacts().is_empty());
+
+    let (recipient, relays) = alice.blob_route(&bob).unwrap();
+    assert!([phone, tablet].contains(&recipient));
+    assert_eq!(relays, vec!["wss://relay.example/ws".to_string()]);
 }
 
 #[test]

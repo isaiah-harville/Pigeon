@@ -4,9 +4,11 @@
 //! Where an attachment's blobs go, and the group relay signature that lets
 //! a member store them. The upload itself is [`crate::attachment`].
 
-use pigeon_core::{BlobPutAuthorization, GroupId, BLOB_LOCATOR_BYTES, MAX_GROUP_MEMBERS};
+use pigeon_core::{
+    BlobPutAuthorization, GroupId, Person, PersonId, BLOB_LOCATOR_BYTES, MAX_GROUP_MEMBERS,
+};
 
-use super::{Client, ClientError, Contact, GroupError};
+use super::{Client, ClientError, GroupError, Recipient};
 use crate::attachment::AttachmentError;
 use crate::group_relay::plan::tls_endpoint;
 
@@ -22,24 +24,38 @@ pub(crate) struct GroupBlobRoute {
 }
 
 impl Client {
-    /// The contact's mailbox address and their card relays, the preferred one
-    /// first.
+    /// The mailbox address of one of the recipient's devices and its card
+    /// relays, the preferred one first. Every device of a person reads what is
+    /// stored for one of them.
     pub(crate) fn blob_route(
         &self,
-        contact: &Contact,
+        recipient: &impl Recipient,
     ) -> Result<([u8; 32], Vec<String>), AttachmentError> {
-        let member = contact.member().map_err(ClientError::from)?;
-        let current = self
-            .find_by_member(&member)
-            .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
-        let recipient = self
-            .snapshot()?
-            .pairwise_contacts
-            .into_iter()
-            .find(|state| state.member_id == member.as_bytes())
-            .and_then(|state| <[u8; 32]>::try_from(state.mailbox_address).ok())
-            .ok_or(AttachmentError::NoRelay)?;
-        Ok((recipient, current.relays_in_order()))
+        let named = recipient.recipient()?;
+        let to = self.target(&named)?.to;
+        let person = self.person(&to)?;
+        let devices = match named {
+            PersonId::Device(member) => vec![member],
+            PersonId::Account(_) => person
+                .as_ref()
+                .map(Person::effective_devices)
+                .unwrap_or_default(),
+        };
+        let chats = self.snapshot()?.pairwise_contacts;
+        let open = devices.iter().find_map(|device| {
+            let contact = self.find_by_member(device)?;
+            let chat = chats
+                .iter()
+                .find(|chat| chat.member_id == device.as_bytes())?;
+            let mailbox = <[u8; 32]>::try_from(chat.mailbox_address.as_slice()).ok()?;
+            Some((mailbox, contact.relays_in_order()))
+        });
+        let listed = || {
+            let list = person.as_ref()?.list()?;
+            let card = devices.iter().find_map(|device| list.card_of(device))?;
+            Some((card.mailbox_address(), card.relay_urls().to_vec()))
+        };
+        open.or_else(listed).ok_or(AttachmentError::NoRelay)
     }
 
     pub(crate) fn group_blob_route(&self, group_id: &str) -> Result<GroupBlobRoute, ClientError> {
