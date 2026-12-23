@@ -71,7 +71,7 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
 ## Common commands
 
 ```sh
-scripts/check.sh         # xfmt, clippy, Rust tests, Swift format, crypto bans
+scripts/check.sh         # xfmt (every linter, formatter, and ban) and the Rust and Go tests
 scripts/check.sh --all   # plus the XCFramework, Swift FFI and SDK tests, iOS build, app tests compiled (macOS)
 cargo test --manifest-path crates/pigeon-core/Cargo.toml
 cargo test --manifest-path crates/pigeon-mesh/Cargo.toml

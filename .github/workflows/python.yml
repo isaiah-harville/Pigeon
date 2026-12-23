@@ -46,7 +46,9 @@ jobs:
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
 
       - name: Check types
-        run: uv run --directory sdks/python --locked ty check
+        uses: Harville-Labs/xfmt@0000000000000000000000000000000000000000  # v0.3.0
+        with:
+          args: --only python-types
 
   wheel:
     name: Wheel (${{ matrix.name }})

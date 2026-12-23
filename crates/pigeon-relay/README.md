@@ -385,12 +385,12 @@ connection.
 
 ```sh
 cargo run            # listens on 0.0.0.0:8080
-cargo clippy --all-targets -- -D warnings
 xfmt --check .
 ```
 
 CI (`.github/workflows/rust.yml`) runs clippy and the tests on every pull
-request, and `.github/workflows/xfmt.yml` checks the format. On `main`,
+request, and `.github/workflows/xfmt.yml` checks the format and the
+repository's own rules. On `main`,
 `.github/workflows/relay.yml` runs the relay's tests and the end-to-end suite.
 Only if both pass does it build the multi-arch image and push it to GHCR. Every
 such merge publishes `latest`. A merge that changes the version in `Cargo.toml`

@@ -1,17 +1,14 @@
-required-version = "0.2.0"
+required-version = "0.3.0"
 line-endings = "lf"
 safety-comments = true
 provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
 exclude = [
-  "/proto/",
-  "/apps/ios/Pigeon.xcodeproj/",
-  "/apps/ios/PigeonTests/Fixtures/",
-  "*.xcassets/",
-  "*.plist",
-  "*.entitlements",
+  "/proto/**/*.json",
+  "/apps/ios/PigeonTests/Fixtures/**/*.json",
+  "/apps/ios/**/*.xcassets/**/*.json",
   "/crates/pigeon-client/src/client/tests/app_state.json",
-  "/crates/pigeon-core/tests/data/",
-  "/docs/diagrams/",
+  "/docs/diagrams/**/*.excalidraw",
+  "/docs/diagrams/**/*.svg",
 ]
 
 [[check]]
@@ -109,10 +106,167 @@ bad = ["#[uniffi::export]", "use uniffi::Object;"]
 good = "pub struct Uniffied;"
 
 [[check]]
+name = "no-classical-crypto"
+message = "Use ML-KEM-768 or ML-DSA-65 (`MLKEM768`, `MLDSA65`) instead of a classical CryptoKit key type (docs/adr/0002)."
+paths = ["*.swift"]
+run = """
+git grep --untracked -nwE 'Curve25519|P256|P384|P521' -- '*.swift'
+[ $? -eq 1 ]
+"""
+
+[[check]]
+name = "only-history-keys-sync"
+message = "Write `kSecAttrSynchronizable as String: false`. Only CloudHistoryKeys.swift may make a Keychain item that syncs (AGENTS.md, Security Invariants)."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/apps/ios/**/*.pbxproj",
+  "/apps/ios/**/*.entitlements",
+  "/sdks/swift/Sources/**/*.swift",
+]
+run = """
+git grep --untracked -nP -e '(?i:synchronizable)' \
+  --and --not -e 'kSecAttrSynchronizable as String: false,?$' -- \
+  'apps/ios/*.swift' 'apps/ios/*.pbxproj' 'apps/ios/*.entitlements' 'sdks/swift/Sources/*.swift' \
+  ':!sdks/swift/Sources/PigeonCloudHistory/CloudHistoryKeys.swift'
+[ $? -eq 1 ]
+"""
+
+[[check]]
+name = "app-stays-off-icloud"
+message = "Leave iCloud to sdks/swift/Sources/PigeonCloudHistory. The Pigeon app keeps its own history (docs/design/multi-device-history.md)."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/apps/ios/**/*.pbxproj",
+  "/apps/ios/**/*.entitlements",
+  "/sdks/swift/Sources/**/*.swift",
+]
+run = """
+git grep --untracked -nE \
+  'CloudKit|PigeonCloudHistory|icloud-|\\.useHistory|\\.useSharedHistory' -- \
+  'apps/ios/*.swift' 'apps/ios/*.pbxproj' 'apps/ios/*.entitlements' 'sdks/swift/Sources/*.swift' \
+  ':!sdks/swift/Sources/PigeonCloudHistory/' \
+  ':!sdks/swift/Sources/PigeonClientSDK/HistoryStore.swift'
+[ $? -eq 1 ]
+"""
+
+[[check]]
+name = "openmls-stays-stable"
+message = "Leave this feature off. Only `draft-ietf-mls-pq-ciphersuites` may be on (docs/adr/0002)."
+paths = ["Cargo.toml"]
+forbid = [
+  '"...test-utils"',
+  '"...crypto-debug"',
+  '"...content-debug"',
+  '"...-draft"',
+  '"...-draft-test-dependencies"',
+]
+bad = [
+  'features = ["test-utils"]',
+  'features = ["crypto-debug"]',
+  'default = ["openmls/content-debug"]',
+  'features = ["extensions-draft"]',
+  'features = ["virtual-clients-draft-test-dependencies"]',
+]
+good = 'features = ["draft-ietf-mls-pq-ciphersuites"]'
+
+[[check]]
+name = "link-previews-are-anonymous"
+message = "Use `LinkPreviewFetcher`. `LPMetadataProvider` can't turn off cookies or bound what it fetches (docs/adr/0013)."
+paths = ["/apps/ios/**/*.swift"]
+forbid = ["LinkPresentation", "LPMetadataProvider"]
+bad = ["import LinkPresentation", "let provider = LPMetadataProvider()"]
+good = "let preview = await LinkPreviewFetcher().preview(for: url)"
+
+[[check]]
+name = "notifications-stay-sealed"
+message = "Spool the ciphertext, and let the app open it after unlock. The extension must never decrypt or touch core state (AGENTS.md, Security Invariants)."
+paths = ["/apps/ios/PigeonNotificationService/**/*.swift", "/apps/ios/Shared/**/*.swift"]
+forbid = ["MessagingClient", "PigeonFFI", "HostKeyedVault", "KeychainVaultKey"]
+bad = [
+  "let client = try MessagingClient.open(vault: vault)",
+  "import PigeonFFI",
+  "let vault = HostKeyedVault(key: key)",
+  "let key = KeychainVaultKey(location: location)",
+]
+good = "import PigeonClientSDK"
+
+[[check]]
+name = "share-extension-holds-no-secrets"
+message = "Save the link to `SharedLinkInbox`, and let the app send it. The extension touches no keys, core state, or network."
+paths = ["/apps/ios/PigeonShareExtension/**/*.swift"]
+forbid = ["PigeonClientSDK", "PigeonFFI", "CryptoKit", "Security", "Network", "URLSession"]
+bad = [
+  "import PigeonClientSDK",
+  "import PigeonFFI",
+  "import CryptoKit",
+  "import Security",
+  "import Network",
+  "let session = URLSession.shared",
+]
+good = "try inbox.put(link)"
+
+[[check]]
 name = "yaml-length"
 message = "Split the workflow by responsibility."
 paths = ["*.yml", "*.yaml"]
-run = "scripts/check-yaml-length.sh"
+run = """
+git ls-files -z --cached --others --exclude-standard -- '*.yml' '*.yaml' |
+  xargs -0 awk 'FNR == 501 { print FILENAME ":1:1 Over 500 lines."; long = 1 } END { exit long }'
+"""
+
+[[check]]
+name = "versions"
+paths = ["VERSION", "/crates/*/Cargo.toml", "/apps/ios/Pigeon.xcodeproj/project.pbxproj"]
+run = ".github/scripts/check-versions.sh"
+
+[[check]]
+name = "generated-artifacts"
+message = "Rebuild with crates/pigeon-ffi/build-xcframework.sh, and commit the new sums."
+paths = ["/sdks/swift/PigeonClientSDKBindings.sha256"]
+run = ".github/scripts/check-generated-artifact-integrity.sh"
+
+[[check]]
+name = "swiftlint"
+paths = ["*.swift", "/.swiftlint.yml"]
+run = "${SWIFTLINT:-swiftlint} lint --strict --quiet"
+timeout = 300
+
+[[check]]
+name = "swift-format"
+paths = ["*.swift"]
+run = "scripts/check-swift-format.sh"
+timeout = 300
+
+[[check]]
+name = "clippy"
+run = """
+cargo clippy --workspace --all-targets --locked -- -D warnings &&
+  cargo clippy -p pigeon-client --all-targets --locked -- -D warnings &&
+  cargo clippy -p pigeon-ffi --all-targets --locked -- -D warnings &&
+  cargo clippy -p pigeon-ffi --features sdk --all-targets --locked -- -D warnings &&
+  cargo clippy -p pigeon-ffi --features history --all-targets --locked -- -D warnings &&
+  cargo clippy -p pigeon-client -p pigeon-ffi --features system-trust --all-targets --locked -- -D warnings
+"""
+timeout = 1800
+
+[[check]]
+name = "cargo-deny"
+paths = ["Cargo.toml", "Cargo.lock", "/deny.toml"]
+run = "cargo deny check advisories bans licenses sources"
+timeout = 300
+
+[[check]]
+name = "go-vet"
+paths = ["/proto/directory/go/"]
+directory = "proto/directory/go"
+run = "go vet ./..."
+timeout = 300
+
+[[check]]
+name = "python-types"
+directory = "sdks/python"
+run = "uv run --locked ty check"
+timeout = 1800
 
 [[allow]]
 rule = "comment"
@@ -124,6 +278,7 @@ rule = "comment"
 paths = [
   "/crates/pigeon-client/examples/history.rs",
   "/crates/pigeon-client/examples/quickstart.rs",
+  "/proto/directory/go/directory.go",
   "/sdks/python/tests/directory_server.py",
   "/sdks/python/tests/test_live_persons.py",
   "/sdks/python/tests/test_quickstart.py",

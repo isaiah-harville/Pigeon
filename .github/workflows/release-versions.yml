@@ -16,9 +16,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate declared versions
-        run: bash .github/scripts/check-versions.sh
-
       - name: Test version-bump detection
         run: bash .github/scripts/test-check-version-bumps.sh
 

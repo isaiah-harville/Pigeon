@@ -9,7 +9,6 @@ no plaintext, no keys, no accounts, and no content-derived logs.
 
 ```sh
 xfmt --check .
-cargo clippy --manifest-path crates/pigeon-relay/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml
 ```
 

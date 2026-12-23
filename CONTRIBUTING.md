@@ -26,19 +26,37 @@ scripts/check.sh --all
 
 `scripts/check.sh` runs these checks:
 
-- `xfmt --check .`, which checks the format, lints every language, limits files
-  to 500 lines, and runs the checks in `xfmt.toml`
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- `cargo test --workspace --locked`
-- clippy and tests for `pigeon-ffi` with its `sdk` feature
-- two ignored `pigeon-core` group-size tests
-- `scripts/check-swift-classical-crypto.sh`
-- `scripts/check-swift-format.sh`, with the swift-format in Xcode
-- `cargo deny check advisories bans licenses sources`
+- `xfmt --check .`, which is every linter, format check, and static check in one
+  command. It lints every language, limits files to 500 lines, and runs the
+  checks in `xfmt.toml`: Clippy, cargo-deny, `go vet`, SwiftLint, swift-format,
+  `ty`, and the repository's own rules.
+- the Rust tests, also with the `history` and `system-trust` features, and two
+  ignored `pigeon-core` group-size tests
+- the tests of the Go directory sample
 
 The ban list in `deny.toml` stops a workspace crate from depending directly on
-a classical asymmetric crate. Install cargo-deny with
-`cargo install --locked cargo-deny`, and xfmt with `cargo install xfmt --locked`.
+a classical asymmetric crate.
+
+`xfmt --check .` needs these tools, and names any that is missing:
+
+- xfmt: `cargo install xfmt --locked`
+- cargo-deny: `cargo install --locked cargo-deny`
+- Go 1.27 or newer, and [uv](https://docs.astral.sh/uv/)
+- SwiftLint: `brew install swiftlint`
+- swift-format, which comes with Xcode
+
+Without a Mac, set `SWIFTLINT` and `SWIFT_FORMAT` to the Docker commands in
+`.github/workflows/swift.yml`.
+
+`xfmt --check --only clippy .` runs one check by its name in `xfmt.toml`. The
+first run compiles the workspace and the Python package, which takes minutes.
+In CI, the `xfmt` job runs every check except those that need a toolchain.
+Each of these runs in the workflow of its language, so a new one needs a
+`--skip` in `xfmt.yml` and an `--only` there.
+
+`xfmt .` formats every language but Swift. For Swift, run
+`scripts/check-swift-format.sh --fix` and `swiftlint fix`, as the pre-commit
+hooks do.
 
 On macOS, `--all` also rebuilds the XCFramework that the app and the messaging
 SDK share. It runs the Swift tests of `apps/ios/PigeonFFI` and
@@ -62,15 +80,13 @@ Pull requests run the suite only when they change `pigeon-e2e` or its scripts.
 The relay image and SDK package workflows run it before they publish. Run it
 yourself when you change `pigeon-client`, the relay's mailbox, or relay TLS.
 
-## Docs and Swift style
+## Docs site
 
-Docs and Swift style have their own commands:
+The docs site has its own commands:
 
 ```sh
 uv run --group docs zensical build --strict
 uv run python .github/scripts/check-docs-nav.py
-swiftlint lint --strict
-sh scripts/check-swift-format.sh
 ```
 
 ## Security expectations
