@@ -42,7 +42,7 @@
       <main class="policy" aria-labelledby="policy-title">
         <p class="eyebrow">Privacy Policy</p>
         <h1 id="policy-title">Pigeon Privacy Policy</h1>
-        <p class="updated">Effective date: December 22, 2026</p>
+        <p class="updated">Effective date: December 23, 2026</p>
 
         <section>
           <h2>Overview</h2>
@@ -100,24 +100,31 @@
         </section>
 
         <section>
-          <h2>Moving To A New Phone</h2>
+          <h2>Local Network And Bluetooth</h2>
           <p>
-            Pigeon uses the local network only while you move your identity to a
+            From version 2.5.0, Pigeon uses the local network only while you move your identity to a
             new phone. The two phones then find each other directly, and what
             they exchange is encrypted. Someone nearby may be able to detect
-            that a move is taking place, but not read it. Pigeon does not
-            deliver messages over Bluetooth or the local network.
+            that a move is taking place, but not read it. These versions do not
+            use Bluetooth.
+          </p>
+          <p>
+            Version 2.4.0 and earlier also use Bluetooth and the local Wi-Fi
+            network to find nearby devices and exchange encrypted messages with
+            them. Someone nearby may be able to detect that a device is using
+            Pigeon, but not read its messages.
           </p>
         </section>
 
         <section>
           <h2>Relays</h2>
           <p>
-            Pigeon delivers every message through relay servers. The official
+            Pigeon delivers messages through relay servers. From version 2.5.0,
+            every message goes through one. The official
             Pigeon relay is turned on by default, and you can add other relays.
             You can turn any relay off in settings, or turn off all
             connectivity. With every relay off, contacts cannot deliver messages
-            to you.
+            to you, except nearby on version 2.4.0 and earlier.
           </p>
           <p>
             A relay may receive mailbox public keys, encrypted ciphertext,
@@ -127,17 +134,22 @@
           </p>
           <p>
             Photos, videos, and files you send are encrypted on your device and
-            stored on the recipient's relay, or the group's relay, until they
-            have been fetched or for 30 days at most. The relay sees
+            stored on the recipient's relay, or the group's relay, for 30 days
+            at most. The official relay deletes them sooner once they have been
+            fetched a set number of times. The relay sees
             their encrypted size and when they are stored and fetched, but not
             their contents, names, or types.
           </p>
           <p>
             Push wake-ups are turned on by default. When they are on, Pigeon
             sends your device's Apple push token, bound to your mailbox, to each
-            relay you use. Only the official relay can send push notifications,
-            so it keeps the token in memory only and uses it to wake the app when
-            a message is waiting. Other relays refuse the token and keep nothing.
+            relay you use. Only the official relay can send push notifications.
+            It stores the token, your mailbox address, and the day the token was
+            last registered on its disk, and uses them only to wake the app when
+            a message is waiting. It deletes them when you turn push wake-ups
+            off, when Apple reports that the token is no longer valid, or 90 days
+            after the token was last registered. Other relays refuse the token
+            and keep nothing.
             The notification is content-free: it carries no sender or message.
             The official relay and Apple can link the token to the fact that
             your mailbox received mail. You can turn push wake-ups off in
