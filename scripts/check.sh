@@ -31,6 +31,13 @@ step() {
   "$@"
 }
 
+# CI starts from a clean machine that GitHub sizes and deletes.
+if [[ -z "${CI:-}" ]]; then
+  needed_gb=15
+  [[ "$all" == false ]] || needed_gb=30
+  step bash scripts/clean.sh --before-build "$needed_gb"
+fi
+
 step cargo fmt --all --check
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
@@ -43,6 +50,7 @@ step cargo test --locked -p pigeon-client --features system-trust --lib -- tls::
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
+step bash scripts/test-clean.sh
 step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
 step sh scripts/check-swift-icloud.sh
@@ -59,8 +67,10 @@ if [[ "$all" == true ]]; then
   step swift test --package-path apps/ios/PigeonFFI
   step swift test --package-path sdks/swift
   step xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
+    -derivedDataPath target/xcode \
     -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
   step xcodebuild build-for-testing -project apps/ios/Pigeon.xcodeproj -scheme Pigeon \
+    -derivedDataPath target/xcode \
     -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
   if ! command -v uv >/dev/null 2>&1; then
     echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2

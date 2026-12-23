@@ -355,6 +355,11 @@ scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file 
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
+`scripts/clean.sh` deletes the build output of every worktree, and
+`--dry-run` lists it first. `scripts/check.sh` stops when the disk is low, and
+deletes this worktree's `target` when it passes 30 GB. Give every `xcodebuild`
+`-derivedDataPath target/xcode`, so its output goes when the worktree does.
+
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
@@ -372,7 +377,7 @@ uv run --directory sdks/python pytest                       # the SDK from Pytho
 scripts/e2e.sh --python                                     # the Python wheel against a real relay
 scripts/measure-send-time.sh                                 # one send with 50, 100, and 200 device chats
 scripts/measure-sdk-size.sh                                 # bytes the SDK, and the core alone, add to a linked iOS app
-xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -destination 'generic/platform=iOS'
+xcodebuild build -project apps/ios/Pigeon.xcodeproj -scheme Pigeon -derivedDataPath target/xcode -destination 'generic/platform=iOS'
 cargo test --manifest-path crates/pigeon-relay/Cargo.toml   # relay (Rust)
 cargo test --manifest-path crates/pigeon-client/Cargo.toml --features history  # headless client: vault, client, relay hub, sealed history (Rust)
 cargo test --manifest-path crates/pigeon-cli/Cargo.toml     # terminal client (Rust)
