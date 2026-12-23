@@ -20,12 +20,10 @@ fn with_photo(device: &mut Device, size: usize) -> (MessageRef, Vec<u8>) {
     (MessageRef::direct(member(ALICE), "1"), photo)
 }
 
-fn open(device: &Device, message: &MessageRef) -> Result<Vec<u8>, HistoryError> {
+fn open(device: &mut Device, message: &MessageRef) -> Result<Vec<u8>, HistoryError> {
     let mut out = Vec::new();
-    let store = device.store.clone();
-    device
-        .history
-        .open_attachment(message, 0, Some(&store), &mut out)?;
+    device.syncer().fetch_media(message, 0)?;
+    device.history.open_attachment(message, 0, &mut out)?;
     Ok(out)
 }
 
@@ -35,7 +33,7 @@ fn a_kept_photo_reaches_a_new_device_and_shares_no_bytes_with_the_relays_copy() 
     let size = pigeon_core::CHUNK_BYTES + 1_000;
     let (message, photo) = with_photo(&mut phone, size);
     assert!(matches!(
-        open(&phone, &message),
+        open(&mut phone, &message),
         Err(HistoryError::MediaMissing)
     ));
     phone
@@ -52,9 +50,12 @@ fn a_kept_photo_reaches_a_new_device_and_shares_no_bytes_with_the_relays_copy() 
 
     let mut tablet = Device::beside(&phone, 2);
     tablet.sync();
-    assert!(open(&tablet, &message).unwrap() == photo);
+    assert!(open(&mut tablet, &message).unwrap() == photo);
     *tablet.store.fail_after.lock().unwrap() = Some(0);
-    assert!(open(&tablet, &message).unwrap() == photo, "now it is here");
+    assert!(
+        open(&mut tablet, &message).unwrap() == photo,
+        "now it is here"
+    );
 }
 
 #[test]
@@ -68,7 +69,7 @@ fn a_photo_goes_with_its_message_from_every_place() {
     phone.sync();
     let mut tablet = Device::beside(&phone, 2);
     tablet.sync();
-    open(&tablet, &message).unwrap();
+    open(&mut tablet, &message).unwrap();
     phone.history.delete_for_me(&message).unwrap();
     let mut devices = [phone, tablet];
     settle(&mut devices);
@@ -98,7 +99,7 @@ fn two_devices_that_kept_one_photo_agree_on_one_copy() {
     let mut devices = [phone, tablet];
     settle(&mut devices);
     assert_eq!(devices[0].store.media_ids().len(), 1);
-    for device in &devices {
+    for device in &mut devices {
         assert!(open(device, &message).unwrap() == photo);
     }
 }
@@ -112,7 +113,7 @@ fn a_copy_that_ends_early_keeps_nothing() {
         .keep_attachment(&message, 0, &mut &photo[..100]);
     assert!(matches!(short, Err(HistoryError::Io(_))));
     assert!(matches!(
-        open(&phone, &message),
+        open(&mut phone, &message),
         Err(HistoryError::MediaMissing)
     ));
     assert!(matches!(

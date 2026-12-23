@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use pigeon_client::client::{fetch_history_attachment, sync_history};
 use pigeon_client::history::{
     Changes, EntryName, HistoryBody, HistoryKey, HistoryKeyId, HistoryKeys, HistoryMessage,
     HistoryOption, HistoryOrigin, HistoryStore, HistoryStoreError, MediaId, SealedEntry,
@@ -40,6 +41,14 @@ impl HistoryKeys for Cloud {
 }
 
 impl HistoryStore for Cloud {
+    fn owner(&self) -> Result<Vec<u8>, HistoryStoreError> {
+        Ok(b"Bob".to_vec())
+    }
+
+    fn restore(&self) -> Result<(), HistoryStoreError> {
+        Ok(())
+    }
+
     fn put(&self, entries: &[SealedEntry]) -> Result<(), HistoryStoreError> {
         let mut held = self.entries.lock().unwrap();
         held.extend(entries.iter().map(|entry| (entry.name, entry.clone())));
@@ -154,12 +163,13 @@ fn a_new_phone_gets_old_messages_and_photos_from_sealed_entries_alone() {
         history
             .keep_attachment(&on_old[2].message, 0, &mut bytes.as_slice())
             .expect("keep the photo");
-        client.sync_history().expect("sync the old phone");
+        sync_history(&mut *client).expect("sync the old phone");
     }
 
     let new_phone = world.peer("New phone");
     keep_history(&new_phone, &cloud);
-    new_phone.client().sync_history().expect("sync the new one");
+    sync_history(&mut *new_phone.client()).expect("sync the new one");
+
     let messages = shown(&new_phone);
     let texts: Vec<_> = messages.iter().map(text).collect();
     let expected = [
@@ -173,12 +183,14 @@ fn a_new_phone_gets_old_messages_and_photos_from_sealed_entries_alone() {
     assert!(messages.iter().all(|m| m.origin == HistoryOrigin::Store));
     let mine: Vec<_> = messages.iter().map(|message| message.mine).collect();
     assert_eq!(mine, [false, false, false, false, true]);
+    fetch_history_attachment(&mut *new_phone.client(), &messages[2].message, 0)
+        .expect("fetch the kept photo");
     let mut opened = Vec::new();
     new_phone
         .client()
         .history()
         .expect("history is on")
-        .open_attachment(&messages[2].message, 0, Some(&*cloud), &mut opened)
+        .open_attachment(&messages[2].message, 0, &mut opened)
         .expect("open the kept photo");
     assert!(opened == photo, "the photo is intact");
 }

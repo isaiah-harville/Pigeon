@@ -249,7 +249,12 @@ impl Rows<'_> {
         Ok(())
     }
 
-    pub(super) fn sent_to_store(&self, id: FactId) -> Result<(), HistoryError> {
+    /// Unless the fact changed while it was on its way to the store.
+    pub(super) fn sent_to_store(&self, sent: &HistoryFact) -> Result<(), HistoryError> {
+        let id = sent.id();
+        if self.get(id)?.is_none_or(|held| held.fact != *sent) {
+            return Ok(());
+        }
         self.db
             .prepare_cached("UPDATE entries SET outbox = 0 WHERE name = ?1")?
             .execute([self.keys.name(id).0])?;
@@ -340,6 +345,11 @@ impl Rows<'_> {
             removals.push((id, removal));
         }
         Ok(removals)
+    }
+
+    pub(super) fn forget_removals(&self) -> Result<(), HistoryError> {
+        self.db.execute("DELETE FROM removals", [])?;
+        Ok(())
     }
 
     pub(super) fn removal_done(&self, id: i64) -> Result<(), HistoryError> {

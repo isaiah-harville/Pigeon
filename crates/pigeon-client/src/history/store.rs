@@ -20,8 +20,7 @@ pub enum HistoryOption {
     /// In the vault's directory on this device, and nowhere else.
     Local,
     /// On this device, and sealed in `store` for the person's other devices.
-    /// [`Client::sync_history`](crate::client::Client::sync_history) moves
-    /// entries both ways.
+    /// [`sync_history`](crate::client::sync_history) moves entries both ways.
     Store {
         keys: Arc<dyn HistoryKeys>,
         store: Arc<dyn HistoryStore>,
@@ -38,11 +37,19 @@ pub trait HistoryKeys: Send + Sync {
     fn remove(&self, id: HistoryKeyId) -> Result<(), HistoryStoreError>;
 }
 
-/// The SHA-256 of one sealed attachment chunk.
+/// Names one sealed attachment chunk, by [`pigeon_core::blob_locator`].
 pub type MediaId = [u8; 32];
 
 /// A place that keeps sealed entries for all of a person's devices.
 pub trait HistoryStore: Send + Sync {
+    /// Names whose store this is, such as an account, the same way each time.
+    /// When it changes, the client stops until
+    /// [`restart_history_store`](crate::client::restart_history_store), so one
+    /// account's history never goes to another.
+    fn owner(&self) -> Result<Vec<u8>, HistoryStoreError>;
+    /// Makes a store that reports [`HistoryStoreError::Erased`] usable again,
+    /// empty. Any other store stays as it is.
+    fn restore(&self) -> Result<(), HistoryStoreError>;
     /// Files each entry under its name, replacing one already there. Returns
     /// once they are stored.
     fn put(&self, entries: &[SealedEntry]) -> Result<(), HistoryStoreError>;
@@ -50,7 +57,8 @@ pub trait HistoryStore: Send + Sync {
     fn remove(&self, names: &[EntryName]) -> Result<(), HistoryStoreError>;
     /// What was put after `since`, or everything for `None`. An entry may be
     /// given again, in any order. It does not report removals: only a sealed
-    /// marker deletes anything on a device.
+    /// marker deletes anything on a device. A store that no longer knows
+    /// `since` starts over from the first entry.
     fn changes(&self, since: Option<&[u8]>) -> Result<Changes, HistoryStoreError>;
     fn put_media(&self, id: &MediaId, sealed: &[u8]) -> Result<(), HistoryStoreError>;
     fn media(&self, id: &MediaId) -> Result<Option<Vec<u8>>, HistoryStoreError>;

@@ -181,7 +181,7 @@ fn run(seed: u64) {
             }
             16 if random.below(3) == 0 => {
                 let device = &mut devices[at];
-                device.history.rotate_key(&device.keys, device.now).unwrap();
+                device.rotate().unwrap();
             }
             17 => {
                 // The store gives everything again, in another order.

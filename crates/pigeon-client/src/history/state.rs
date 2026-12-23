@@ -21,6 +21,9 @@ pub(super) struct State {
     pub(super) waiting: Vec<HistoryKeyId>,
     /// Keys this device has written with or seen, and when each was made.
     pub(super) known_keys: Vec<(HistoryKeyId, i64)>,
+    /// Known keys the key store no longer has, such as after the person reset
+    /// it. What they sealed was sent again under another key.
+    pub(super) lost_keys: Vec<HistoryKeyId>,
     /// Keys a deletion of all history retired.
     pub(super) dead_keys: Vec<HistoryKeyId>,
     /// The key that replaces every other once the store is emptied.
@@ -29,6 +32,9 @@ pub(super) struct State {
     pub(super) ephemeral: Vec<Conversation>,
     /// Whether a store was ever used, so entries may have to be removed there.
     pub(super) store_used: bool,
+    /// [`HistoryStore::owner`](super::HistoryStore::owner) of the store that
+    /// was last used.
+    pub(super) owner: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -51,6 +57,10 @@ struct WireState {
     ephemeral: Vec<Vec<u8>>,
     #[prost(bool, tag = "9")]
     store_used: bool,
+    #[prost(bytes = "vec", optional, tag = "10")]
+    owner: Option<Vec<u8>>,
+    #[prost(bytes = "vec", repeated, tag = "11")]
+    lost_keys: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -64,6 +74,10 @@ struct KnownKey {
 impl State {
     pub(super) fn newest_key_ms(&self) -> Option<i64> {
         self.known_keys.iter().map(|(_, created)| *created).max()
+    }
+
+    pub(super) fn knows(&self, key: HistoryKeyId) -> bool {
+        self.known_keys.iter().any(|(known, _)| *known == key)
     }
 
     pub(super) fn encode(&self) -> Vec<u8> {
@@ -80,11 +94,13 @@ impl State {
                     created_at_ms: *created_at_ms,
                 })
                 .collect(),
+            lost_keys: ids(&self.lost_keys),
             dead_keys: ids(&self.dead_keys),
             wipe: self.wipe.as_ref().map(|key| key.to_secret_bytes().to_vec()),
             deleted_up_to_ms: self.deleted_up_to_ms,
             ephemeral: self.ephemeral.iter().map(|chat| chat.to_bytes()).collect(),
             store_used: self.store_used,
+            owner: self.owner.clone(),
         }
         .encode_to_vec()
     }
@@ -102,6 +118,7 @@ impl State {
                 .into_iter()
                 .map(|key| Some((id(key.id)?, key.created_at_ms)))
                 .collect::<Option<_>>()?,
+            lost_keys: ids(wire.lost_keys)?,
             dead_keys: ids(wire.dead_keys)?,
             wipe: match wire.wipe {
                 Some(bytes) => Some(HistoryKey::from_secret_bytes(&bytes)?),
@@ -114,6 +131,7 @@ impl State {
                 .map(|chat| Conversation::from_bytes(chat))
                 .collect::<Option<_>>()?,
             store_used: wire.store_used,
+            owner: wire.owner,
         })
     }
 }

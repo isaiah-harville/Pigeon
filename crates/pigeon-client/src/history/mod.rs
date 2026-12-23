@@ -67,6 +67,8 @@ pub use store::{Changes, HistoryKeys, HistoryOption, HistoryStore, MediaId};
 #[cfg(feature = "history")]
 pub use sync::HistorySync;
 #[cfg(feature = "history")]
+pub(crate) use sync::{Lend, Syncer};
+#[cfg(feature = "history")]
 pub use view::{
     HistoryBody, HistoryContact, HistoryMessage, HistoryOrigin, Position, Reaction, SearchPage,
 };
