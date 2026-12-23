@@ -35,6 +35,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .any(|existing| existing == command.command_id())
             && !self.acknowledges_pending_effects(&command)
+            && !self.is_unread_coordinator_entry(&command)
         {
             return Ok(ClientOutput::empty(self.state.generation));
         }
