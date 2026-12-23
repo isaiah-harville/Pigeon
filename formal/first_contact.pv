@@ -73,9 +73,10 @@ fun content_tbs(bitstring, bitstring): bitstring [data].
    The relay URLs it carries are unauthenticated delivery hints. *)
 fun card_update(bitstring): bitstring [data].
 (* A PairwisePayload with a PersonHeader, abstracted to the account the sender
-   names as its own, and the body (ADR 0018). device_list.pv models what the
-   receiver does with it. *)
-fun person_payload(bitstring, bitstring): bitstring [data].
+   names as its own, the device list attached to the first payload after it
+   changes, and the body (ADR 0018). device_list.pv models what the receiver
+   does with them, including the directory's signature on the list. *)
+fun person_payload(bitstring, bitstring, bitstring): bitstring [data].
 
 event HonestRoot(sigkey).
 event IssuedKeyPackage(bitstring, bitstring, bitstring).
@@ -89,6 +90,8 @@ event ReceivedFromJoiner(bitstring, bitstring, bitstring, bitstring).
 event AppliedCardUpdate(bitstring, bitstring, bitstring).
 event NamedAccount(bitstring, bitstring).
 event RecordedAccount(bitstring, bitstring, bitstring).
+event OfferedList(bitstring, bitstring).
+event KeptOffer(bitstring, bitstring, bitstring).
 
 (* The issue-time rule: crates/pigeon-core/src/client/transaction/pairwise/inbound.rs
    stage_receive_key_package refuses a KeyPackage whose issued_at_ms is not
@@ -112,10 +115,10 @@ restriction owner: bitstring, peer: bitstring, t: nat, s1: stamp, s2: stamp;
    card (outbound.rs refuses any other), which the attacker can build too, so
    the model leaves honest card updates out.
 
-   Each member's messages name its own account: client/transaction/persons.rs
-   person_header writes it inside the MLS plaintext, and receive_person_header
-   records it for the chat's peer. The attacker picks the account, so the
-   property holds for any. *)
+   Each member's messages name its own account, and may carry its device list:
+   client/transaction/persons/header.rs address writes both inside the MLS
+   plaintext, and stage_receive_header records them for the chat's peer. The
+   attacker picks the account and the list, so the properties hold for any. *)
 let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   let root_pub = spk(root) in
   let leaf_pub = spk(leaf_key) in
@@ -142,10 +145,11 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
   if member_id(creator_root) = peer then
   if named = local then
   event JoinedChat(local, peer, chat, joiner_secret);
-  in(net, own_account: bitstring);
+  in(net, (own_account: bitstring, own_list: bitstring));
   new first_text: bitstring;
-  let first_message = person_payload(own_account, first_text) in
+  let first_message = person_payload(own_account, own_list, first_text) in
   event NamedAccount(local, own_account);
+  event OfferedList(local, own_list);
   event SentFirstMessage(local, peer, chat, first_message);
   out(net, aead(sender_key(joiner_secret, joiner_sender),
     (first_message, sign(leaf_key, content_tbs(chat, first_message)))));
@@ -154,8 +158,9 @@ let Adder(root: sigkey, leaf_key: sigkey, peer: bitstring) =
     aead_open(sender_key(joiner_secret, creator_sender), sealed) in
   if checksign(reply_signature, creator_leaf_pub, content_tbs(chat, reply)) then
   (
-    let person_payload(creator_account: bitstring, reply_text: bitstring) = reply in
-    event RecordedAccount(local, peer, creator_account)
+    let person_payload(creator_account: bitstring, creator_list: bitstring, reply_text: bitstring) = reply in
+    event RecordedAccount(local, peer, creator_account);
+    event KeptOffer(local, peer, creator_list)
   ) | (
     let card_update(named: bitstring) = reply in (
       if named = peer then
@@ -195,10 +200,11 @@ let CardOwner(root: sigkey, leaf_key: sigkey) =
   out(net, (key_package_ref(key_package), kem_ct(peer_init, encapsulation_randomness),
     aead(welcome_key(joiner_secret), info)));
   (
-    in(net, own_account: bitstring);
+    in(net, (own_account: bitstring, own_list: bitstring));
     new reply_text: bitstring;
-    let reply = person_payload(own_account, reply_text) in
+    let reply = person_payload(own_account, own_list, reply_text) in
     event NamedAccount(local, own_account);
+    event OfferedList(local, own_list);
     event SentReply(local, member, chat, reply);
     out(net, aead(sender_key(joiner_secret, creator_sender),
       (reply, sign(leaf_key, content_tbs(chat, reply)))))
@@ -208,8 +214,9 @@ let CardOwner(root: sigkey, leaf_key: sigkey) =
       aead_open(sender_key(joiner_secret, joiner_sender), sealed) in
     if checksign(message_signature, peer_leaf_pub, content_tbs(chat, message)) then
     (
-      let person_payload(joiner_account: bitstring, message_text: bitstring) = message in
-      event RecordedAccount(local, member, joiner_account)
+      let person_payload(joiner_account: bitstring, joiner_list: bitstring, message_text: bitstring) = message in
+      event RecordedAccount(local, member, joiner_account);
+      event KeptOffer(local, member, joiner_list)
     ) | (
       let card_update(named: bitstring) = message in (
         if named = member then
@@ -269,6 +276,12 @@ query local: bitstring, peer_root: sigkey, account: bitstring;
   event(RecordedAccount(local, member_id(spk(peer_root)), account)) && event(HonestRoot(peer_root)) ==>
     event(NamedAccount(member_id(spk(peer_root)), account)).
 
+(* Lists: a device list kept for an honest peer is one that peer attached. A
+   list that waits for the user to accept the peer is that peer's own. *)
+query local: bitstring, peer_root: sigkey, list: bitstring;
+  event(KeptOffer(local, member_id(spk(peer_root)), list)) && event(HonestRoot(peer_root)) ==>
+    event(OfferedList(member_id(spk(peer_root)), list)).
+
 (* Sanity: an honest run completes, so the properties above are not vacuous.
    ProVerif reports each of these as false, with the trace that reaches it. *)
 query adder: bitstring, owner: bitstring, chat: bitstring, message: bitstring;
@@ -279,6 +292,8 @@ query local: bitstring, peer: bitstring, named: bitstring;
   event(AppliedCardUpdate(local, peer, named)).
 query local: bitstring, peer: bitstring, account: bitstring;
   event(RecordedAccount(local, peer, account)).
+query local: bitstring, peer: bitstring, list: bitstring;
+  event(KeptOffer(local, peer, list)).
 
 process
   ! new root: sigkey;

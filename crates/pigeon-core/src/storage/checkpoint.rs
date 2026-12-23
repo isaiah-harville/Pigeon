@@ -20,6 +20,7 @@ use crate::wire::{CHECKPOINT_VERSION, check_version, proto};
 const CONTACT: u8 = b'c';
 const PERSON: u8 = b'p';
 const MLS: u8 = b'm';
+const WAITING: u8 = b'w';
 
 /// What a store loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,12 +47,14 @@ pub struct NextCheckpoint<'a> {
     next: &'a proto::ClientCheckpoint,
 }
 
-/// A chat, a group's MLS state, an unused KeyPackage, or a person.
+/// A chat, a group's MLS state, an unused KeyPackage, a person, or a payload
+/// that waits for devices.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct NextPart<'a> {
     contact: Option<&'a proto::StoredPairwiseContact>,
     person: Option<&'a proto::StoredPerson>,
     mls: Option<&'a proto::StoredMlsState>,
+    waiting: Option<&'a proto::WaitingPayload>,
     changed: bool,
 }
 
@@ -115,6 +118,7 @@ impl<'a> NextPart<'a> {
             contact: part.contact.as_ref(),
             person: part.person.as_ref(),
             mls: part.mls.as_ref(),
+            waiting: part.waiting.as_ref(),
             changed: false,
         }
     }
@@ -125,6 +129,8 @@ impl<'a> NextPart<'a> {
             [&[CONTACT], contact.member_id.as_slice()].concat()
         } else if let Some(person) = self.person {
             [&[PERSON], person.person_id.as_slice()].concat()
+        } else if let Some(waiting) = self.waiting {
+            [&[WAITING], waiting.waiting_id.as_slice()].concat()
         } else {
             let owner = self.mls.map_or(&[][..], |mls| &mls.owner);
             [&[MLS], owner].concat()
@@ -140,6 +146,7 @@ impl<'a> NextPart<'a> {
             contact: self.contact.cloned(),
             person: self.person.cloned(),
             mls: self.mls.cloned(),
+            waiting: self.waiting.cloned(),
         }
         .encode_to_vec()
     }
@@ -174,13 +181,23 @@ fn parts_of(state: &proto::ClientCheckpoint) -> Vec<NextPart<'_>> {
             mls: Some(state),
             ..Default::default()
         });
-    contacts.into_iter().chain(persons).chain(alone).collect()
+    let waiting = state.waiting_payloads.iter().map(|waiting| NextPart {
+        waiting: Some(waiting),
+        ..Default::default()
+    });
+    contacts
+        .into_iter()
+        .chain(persons)
+        .chain(alone)
+        .chain(waiting)
+        .collect()
 }
 
 fn without_parts(state: &proto::ClientCheckpoint) -> proto::ClientCheckpoint {
     proto::ClientCheckpoint {
         pairwise_contacts: Vec::new(),
         persons: Vec::new(),
+        waiting_payloads: Vec::new(),
         mls_states: Vec::new(),
         ..state.clone()
     }
@@ -249,6 +266,7 @@ fn join(main: &[u8], parts: &[StoredPart]) -> Result<proto::ClientCheckpoint, Er
         state.pairwise_contacts.extend(part.contact);
         state.persons.extend(part.person);
         state.mls_states.extend(part.mls);
+        state.waiting_payloads.extend(part.waiting);
     }
     state
         .mls_states

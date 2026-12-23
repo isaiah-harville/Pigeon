@@ -374,7 +374,14 @@ pub(super) fn group_event(
         | Body::GroupMessageDeleted(_)
         | Body::GroupMessagesRead(_)
         | Body::GroupTypingChanged(_)
-        | Body::DirectApplicationReceived(_) => return None,
+        | Body::DirectApplicationReceived(_)
+        | Body::PersonDevicesChanged(_)
+        | Body::DeviceJoinedPerson(_)
+        | Body::DirectoryConflict(_)
+        | Body::DeviceListWanted(_)
+        | Body::DeviceMissedMessages(_)
+        | Body::DeviceNoteReceived(_)
+        | Body::MessagesMissed(_) => return None,
     })
 }
 

@@ -11,10 +11,12 @@ first_contact	adder-accepts-only-the-owners-messages	property	event(ReceivedFrom
 first_contact	owner-accepts-only-the-adders-messages	property	event(ReceivedFromJoiner(
 first_contact	card-update-names-its-sender	property	event(AppliedCardUpdate(
 first_contact	recorded-account-is-one-the-peer-named	property	event(RecordedAccount(
+first_contact	offered-list-is-one-the-peer-attached	property	event(KeptOffer(
 first_contact	sanity-adder-receives-a-reply	sanity	not event(ReceivedFromCreator(
 first_contact	sanity-owner-receives-a-message	sanity	not event(ReceivedFromJoiner(
 first_contact	sanity-card-update-applies	sanity	not event(AppliedCardUpdate(
 first_contact	sanity-account-is-recorded	sanity	not event(RecordedAccount(
+first_contact	sanity-offered-list-is-kept	sanity	not event(KeptOffer(
 mailbox_ownership	relay-grants-a-mailbox-only-to-its-key-holder	property	inj-event(Granted(
 mailbox_ownership	challenge-answer-names-the-relay	gap	event(Granted(
 mailbox_ownership	sanity-owner-opens-its-mailbox	sanity	not event(Granted(
@@ -91,10 +93,18 @@ device_list	device-joins-only-an-account-it-named	property	event(Joined(member_i
 device_list	device-joins-only-an-account-that-lists-it	property	event(Joined(device,
 device_list	device-shows-only-payloads-for-its-account	property	event(Shown(
 device_list	honest-directory-adds-only-the-owners-devices	property	event(JoinedOwned(
+device_list	only-an-older-device-rejects	property	event(RejectionCounted(client,
+device_list	rejection-is-the-users-own	property	event(RejectionCounted(counter,
+device_list	list-under-the-next-key-is-the-directorys	property	event(ReplacedAfterKeyChange(
+device_list	copy-comes-from-a-device-the-owner-added	property	event(CopyShown(device
+device_list	copy-is-what-an-own-device-sent	property	event(CopyShown(reader,
 device_list	any-directory-adds-only-the-owners-devices	gap	event(JoinedAnyDirectory(
 device_list	sanity-newer-list-replaces-an-older-one	sanity	not event(Replaced(
 device_list	sanity-device-joins	sanity	not event(Joined(
 device_list	sanity-device-shows-a-payload	sanity	not event(Shown(
+device_list	sanity-rejection-counts	sanity	not event(RejectionCounted(
+device_list	sanity-list-replaces-one-under-a-dropped-key	sanity	not event(ReplacedAfterKeyChange(
+device_list	sanity-copy-shows	sanity	not event(CopyShown(
 sealed_history	store-learns-no-text	property	not (event(Secret(
 sealed_history	removed-device-reads-nothing-under-the-new-key	property	not (event(SecretAfterRemoval(
 sealed_history	removed-device-still-in-the-keychain-reads-on	gap	not (event(SecretWhileStillSynced(

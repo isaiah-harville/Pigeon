@@ -193,7 +193,7 @@ and safety number (`identity/contact.rs`); `directory/` owns a host directory's
 signed device lists and the persons they describe (ADR 0018); `group/` owns the MLS group engine,
 policy, coordinator, and recovery; `pairwise/` opens and joins two-member MLS
 groups; `client/` owns commands, events, and transactions,
-with the 1:1 chat transactions in `client/transaction/pairwise/`; `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
+with the 1:1 chat transactions in `client/transaction/pairwise/` and those that act for a whole person in `client/transaction/persons/` (`lists.rs` follows a device list, `header.rs` reads who a payload is from, `sending.rs` sends to every device, `waiting.rs` holds what waits for a device); `storage/` owns checkpoint and OpenMLS state boundaries (`checkpoint.rs` finds the parts of a checkpoint that changed, for a store that keeps chats apart; `mls_state.rs` keeps each chat's MLS state apart in memory); `wire/`
 owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `crates/pigeon-core/tests/`.

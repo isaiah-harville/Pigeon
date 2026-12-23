@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{AccountName, DirectoryError, HeldList, PersonId};
+use super::{AccountName, DirectoryError, HeldList, PersonId, PinnedDirectory};
 use crate::identity::MemberId;
 
 /// Devices of one account whose first sighting is kept, listed or not. A
@@ -37,6 +37,9 @@ pub(crate) struct ListedPerson {
     /// Per device, the list version this client first saw it in, or
     /// [`BEFORE_ANY_LIST`]. Lower is older.
     pub(crate) first_seen: BTreeMap<MemberId, u64>,
+    /// Added to a list's versions to compare them with `first_seen`. It rises
+    /// when the directory starts its versions over under a new key.
+    pub(crate) seen_offset: u64,
     /// Who rejected each device.
     pub(crate) rejections: BTreeMap<MemberId, BTreeSet<MemberId>>,
     /// Devices that named this account as their own.
@@ -67,6 +70,13 @@ impl Person {
             id: person.list.person_id(),
             account: Some(person.list.list().account().clone()),
             devices: Devices::Listed(Box::new(person)),
+        }
+    }
+
+    pub(crate) fn into_listed(self) -> Option<ListedPerson> {
+        match self.devices {
+            Devices::One(_) => None,
+            Devices::Listed(person) => Some(*person),
         }
     }
 
@@ -132,36 +142,55 @@ impl Person {
 impl ListedPerson {
     /// The first list this client holds for an account. With nothing earlier to
     /// go by, it takes the directory's word for which device is older, except
-    /// that the member the host already vouched for is older than all.
-    pub(crate) fn first(list: HeldList, vouched: Option<MemberId>) -> Self {
+    /// that the members this client already knew as the account's are older
+    /// than all.
+    pub(crate) fn first(list: HeldList, known: impl IntoIterator<Item = MemberId>) -> Self {
         let mut first_seen: BTreeMap<_, _> = list
             .list()
             .devices()
             .iter()
             .map(|device| (device.member_id(), device.added_version))
             .collect();
-        first_seen.extend(vouched.map(|member| (member, BEFORE_ANY_LIST)));
+        first_seen.extend(known.into_iter().map(|member| (member, BEFORE_ANY_LIST)));
         Self {
             list,
             first_seen,
+            seen_offset: 0,
             rejections: BTreeMap::new(),
             claimed: BTreeSet::new(),
         }
     }
 
-    /// Replaces the list with a newer one. Returns whether anything changed:
-    /// the list already held is not an error.
-    pub(crate) fn replace(&mut self, next: HeldList) -> Result<bool, DirectoryError> {
+    /// Replaces the list with a newer one that `directory` verified. Returns
+    /// whether anything changed: the list already held is not an error.
+    ///
+    /// The held version binds only while the key that signed it is pinned, as
+    /// a TUF client drops metadata whose key was rotated out. Without that,
+    /// whoever stole a key could sign a version nothing later can pass.
+    pub(crate) fn replace(
+        &mut self,
+        next: HeldList,
+        directory: &PinnedDirectory,
+    ) -> Result<bool, DirectoryError> {
+        let (signer, next_signer) = (directory.signer_of(&self.list), directory.signer_of(&next));
+        if next.digest() == self.list.digest() {
+            // The same list signed by the next key outlives the old one.
+            let re_signed = next_signer > signer;
+            if re_signed {
+                self.list = next;
+            }
+            return Ok(re_signed);
+        }
+        if signer.is_none() {
+            self.start_versions_over(next);
+            return Ok(true);
+        }
         let (held, offered) = (self.list.list().version(), next.list().version());
         if offered < held {
             return Err(DirectoryError::Older { held, offered });
         }
         if offered == held {
-            return if next.digest() == self.list.digest() {
-                Ok(false)
-            } else {
-                Err(DirectoryError::Conflict { version: held })
-            };
+            return Err(DirectoryError::Conflict { version: held });
         }
         for device in next.list().devices() {
             // A new device said to be older than the list already held was
@@ -173,11 +202,28 @@ impl ListedPerson {
             };
             self.first_seen
                 .entry(device.member_id())
-                .or_insert(first_seen);
+                .or_insert(first_seen.saturating_add(self.seen_offset));
         }
         self.list = next;
         self.forget_departed();
         Ok(true)
+    }
+
+    /// Takes the first list under a new key. Known devices keep their order,
+    /// and every other device is newer than all of them.
+    fn start_versions_over(&mut self, next: HeldList) {
+        let ages: BTreeSet<_> = self.first_seen.values().copied().collect();
+        for first_seen in self.first_seen.values_mut() {
+            *first_seen = ages.range(..*first_seen).count() as u64;
+        }
+        self.seen_offset = ages.len() as u64;
+        for device in next.list().devices() {
+            self.first_seen
+                .entry(device.member_id())
+                .or_insert(self.seen_offset + device.added_version);
+        }
+        self.list = next;
+        self.forget_departed();
     }
 
     fn effective_devices(&self) -> Vec<MemberId> {

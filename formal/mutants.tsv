@@ -70,12 +70,17 @@ accepts-flag-ignored	sealed_sender	user-seals-only-to-a-peer-that-accepts	if acc
 header-names-the-sender	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	out(net, (zero_sender, bob,	out(net, (sender, bob,
 seal-key-names-the-chat	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	letfun seal_key(s: bitstring, g: bitstring) = exporter(s).	letfun seal_key(s: bitstring, g: bitstring) = exporter(g).
 message-left-unsealed	sealed_sender_unlinkable	relay-cannot-tell-which-chat-sent-a-sealed-message	sealed(n, gcm(seal_key(s, g), n, seal_ad(bob), inner))	inner
-account-read-outside-the-chat	first_contact	recorded-account-is-one-the-peer-named	    let person_payload(creator_account: bitstring, reply_text: bitstring) = reply in	    in(net, creator_account: bitstring);
+account-read-outside-the-chat	first_contact	recorded-account-is-one-the-peer-named	    let person_payload(creator_account: bitstring, creator_list: bitstring, reply_text: bitstring) = reply in	    in(net, (creator_account: bitstring, creator_list: bitstring));
+list-taken-from-outside-the-chat	first_contact	offered-list-is-one-the-peer-attached	      event KeptOffer(local, member, joiner_list)	      in(net, loose_list: bitstring); event KeptOffer(local, member, loose_list)
 no-list-signature-check	device_list	client-accepts-only-lists-its-directory-signed,device-joins-only-an-account-that-lists-it,honest-directory-adds-only-the-owners-devices	  if checksign(held_signature, directory, device_list_transcript(held)) then	  if true then
 no-newer-list-signature-check	device_list	client-accepts-only-lists-its-directory-signed	    if checksign(next_signature, directory, device_list_transcript(next)) then	    if true then
 no-list-version-check	device_list	list-never-gives-way-to-an-older-one	    if next_version > held_version then	    if true then
 device-joins-on-the-lists-word	device_list	device-joins-only-an-account-it-named	    if claimed = account then	    if true then
 device-joins-on-its-own-word	device_list	device-joins-only-an-account-that-lists-it,honest-directory-adds-only-the-owners-devices	    if from = held_first || from = held_second then	    if true then
+newer-device-rejects-an-older-one	device_list	only-an-older-device-rejects	      if from = held_first && rejected = held_second then	      if rejected = held_first || rejected = held_second then
+rejection-from-outside-the-chat	device_list	rejection-is-the-users-own	      let rejection(rejected: bitstring) = text in	      in(net, rejected: bitstring);
+no-list-check-after-a-key-is-dropped	device_list	list-under-the-next-key-is-the-directorys	    if checksign(fresh_signature, directory, device_list_transcript(fresh)) then	    if true then
+copy-from-any-sender	device_list	copy-comes-from-a-device-the-owner-added	    if from = own_first || from = own_second then	    if true then
 no-recipient-account-check	device_list	device-shows-only-payloads-for-its-account	  if recipient = account then	  if true then
 history-ad-drops-the-name	sealed_history	entry-opens-only-under-its-own-name	= (entry_domain, key_id, name).	= (entry_domain, key_id).
 history-seal-key-from-the-key-id	sealed_history	store-learns-no-text,removed-device-reads-nothing-under-the-new-key,entry-opens-only-under-its-own-name,imported-message-is-one-its-sender-sent	letfun entry_key(k: key, key_id: bitstring) = seal_key(k).	fun public_key(bitstring): key [typeConverter]. letfun entry_key(k: key, key_id: bitstring) = public_key(key_id).

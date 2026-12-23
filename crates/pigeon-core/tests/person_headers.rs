@@ -23,7 +23,7 @@ fn set_account(client: &mut Client, name: &str) -> Result<ClientOutput, Error> {
 fn apply_list(client: &mut Client, id: &str, signed: Vec<u8>) {
     client.pin_directory(pinned());
     client
-        .execute(ClientCommand::apply_device_list(id, signed, None).unwrap())
+        .execute(ClientCommand::apply_device_list(id, signed, None, 1).unwrap())
         .unwrap();
 }
 

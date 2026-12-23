@@ -39,6 +39,11 @@ fun host_statement(bitstring): bitstring [data].
 (* A PairwisePayload in the chat from one member to another: PersonHeader.sender,
    PersonHeader.recipient, and the body. *)
 fun chat_payload(bitstring, bitstring, bitstring, bitstring, bitstring): bitstring [data].
+(* The bodies: a message, a DeviceNote that rejects a device, and a copy of what
+   this person sent in a conversation (PersonHeader.conversation_id). *)
+fun message(bitstring): bitstring [data].
+fun rejection(bitstring): bitstring [data].
+fun sent_copy(bitstring, bitstring): bitstring [data].
 
 (* Account ids are public. An honest user's is a fresh name; anyone else's has
    this shape, so the two never meet. *)
@@ -57,6 +62,11 @@ event Joined(bitstring, bitstring, verkey, bitstring).
 event JoinedOwned(bitstring, verkey, bitstring).
 event JoinedAnyDirectory(bitstring, bitstring).
 event Shown(bitstring, bitstring, bitstring, bitstring).
+event Rejected(bitstring, bitstring).
+event RejectionCounted(bitstring, verkey, bitstring, bitstring, bitstring, bitstring, bitstring).
+event ReplacedAfterKeyChange(bitstring, verkey, bitstring, nat, bitstring, bitstring).
+event CopySent(bitstring, bitstring, bitstring).
+event CopyShown(bitstring, verkey, bitstring, bitstring, bitstring, bitstring).
 
 (* The host's directory server. For an honest user's account it lists the
    devices that user added while signed in. For any other account it lists
@@ -90,35 +100,79 @@ let Owner(account: bitstring, first: bitstring, second: bitstring) =
   out(signed_in, (account, first, second)).
 
 (* A device of `account` writes to any member, for any account the recipient
-   is thought to have. client/transaction/persons.rs person_header puts the
-   device's own account in every payload; Client::set_account sets it once. *)
+   is thought to have. client/transaction/persons/header.rs person_header puts
+   the device's own account in every payload; Client::set_account sets it once.
+   persons/sending.rs stage_tell_rejections sends what the user rejected, and
+   stage_to_own_devices sends copies. The core only sends a copy to a device on
+   its own list, so the model lets it go to anyone. *)
 let Device(root: sigkey, account: bitstring) =
   let local = member_id(spk(root)) in
   in(net, (to: bitstring, recipient: bitstring));
-  new text: bitstring;
   event NamedAccount(local, account);
-  let payload = chat_payload(local, to, account, recipient, text) in
-  out(net, (payload, sign(root, payload))).
+  (
+    new text: bitstring;
+    let payload = chat_payload(local, to, account, recipient, message(text)) in
+    out(net, (payload, sign(root, payload)))
+  ) | (
+    in(net, unwanted: bitstring);
+    event Rejected(local, unwanted);
+    let payload = chat_payload(local, to, account, recipient, rejection(unwanted)) in
+    out(net, (payload, sign(root, payload)))
+  ) | (
+    in(net, conversation: bitstring);
+    new text: bitstring;
+    event CopySent(local, conversation, text);
+    let payload = chat_payload(local, to, account, recipient, sent_copy(conversation, text)) in
+    out(net, (payload, sign(root, payload)))
+  ).
 
-(* The same device reading. persons.rs receive_person_header refuses a payload
-   for an account that is not this device's. *)
-let DeviceReads(root: sigkey, account: bitstring) =
+(* The same device reading. persons/header.rs stage_receive_header refuses a
+   payload for an account that is not this device's. pairwise/applications.rs
+   stage_receive_application takes a copy only from a device that joined this
+   device's own person: its list names the sender, and the sender named the
+   account. *)
+let DeviceReads(root: sigkey, account: bitstring, directory: verkey) =
   let local = member_id(spk(root)) in
   in(net, (payload: bitstring, signature: bitstring, sender: verkey));
   if checksign(signature, sender, payload) then
   let chat_payload(from: bitstring, =local, claimed: bitstring, recipient: bitstring, text: bitstring) = payload in
   if from = member_id(sender) then
   if recipient = account then
-  event Shown(local, account, recipient, text).
+  let sent_copy(conversation: bitstring, copied: bitstring) = text in (
+    in(net, (own_list: bitstring, own_signature: bitstring));
+    if checksign(own_signature, directory, device_list_transcript(own_list)) then
+    let device_list(=account, own_version: nat, own_first: bitstring, own_second: bitstring) = own_list in
+    if account = claimed then
+    if from = own_first || from = own_second then
+    event CopyShown(local, directory, account, from, conversation, copied)
+  ) else
+    event Shown(local, account, recipient, text).
 
 (* Any client that pinned `directory`. PinnedDirectory::verify checks the
-   signature. persons.rs stage_apply_device_list and person.rs
+   signature, on a list from the host and on one attached to a payload.
+   persons/lists.rs stage_take_list and person.rs
    ListedPerson::replace keep the list with the highest version. The client
    applies one list and then another, which stands for every step of its life:
    each application compares with the one list held. A device joins the person,
    Person::speaks_through, when the list held names it and it named the account
-   in its own chat. *)
-let Client(local: bitstring, directory: verkey) =
+   in its own chat.
+
+   A list keeps its devices oldest first here, so `held_first` is the older one.
+   Person::reject counts a rejection only from a device that joined the person
+   and is older than the one it rejects.
+
+   `retired` is a key this client pinned before and pins no more. The list held
+   under it gives way to any list `directory` signed, whatever its version
+   (ListedPerson::replace). *)
+let Client(local: bitstring, directory: verkey, retired: verkey) =
+  (
+    in(net, (old: bitstring, old_signature: bitstring, fresh: bitstring, fresh_signature: bitstring));
+    if checksign(old_signature, retired, device_list_transcript(old)) then
+    let device_list(account: bitstring, old_version: nat, old_first: bitstring, old_second: bitstring) = old in
+    if checksign(fresh_signature, directory, device_list_transcript(fresh)) then
+    let device_list(=account, fresh_version: nat, fresh_first: bitstring, fresh_second: bitstring) = fresh in
+    event ReplacedAfterKeyChange(local, directory, account, fresh_version, fresh_first, fresh_second)
+  ) |
   in(net, (held: bitstring, held_signature: bitstring));
   if checksign(held_signature, directory, device_list_transcript(held)) then
   let device_list(account: bitstring, held_version: nat, held_first: bitstring, held_second: bitstring) = held in
@@ -138,6 +192,11 @@ let Client(local: bitstring, directory: verkey) =
     if claimed = account then
     if from = held_first || from = held_second then
     event Joined(from, local, directory, account);
+    (
+      let rejection(rejected: bitstring) = text in
+      if from = held_first && rejected = held_second then
+      event RejectionCounted(local, directory, account, from, rejected, held_first, held_second)
+    ) |
     let other_account(holder: bitstring) = account in 0 else
     event JoinedOwned(from, directory, account);
     event JoinedAnyDirectory(from, account)
@@ -166,6 +225,32 @@ query client: bitstring, directory: verkey, account: bitstring, device: bitstrin
   event(Joined(device, client, directory, account)) && event(HonestDirectory(directory)) ==>
     event(Listed(directory, account, device)).
 
+(* A rejection counts only from the older of two devices, so a device that a
+   hostile directory adds rejects none of the real ones. *)
+query client: bitstring, directory: verkey, account: bitstring, by: bitstring, device: bitstring, first: bitstring, second: bitstring;
+  event(RejectionCounted(client, directory, account, by, device, first, second)) ==> by = first && device = second.
+
+(* A rejection counted from an honest device is one its user made, for a device
+   that named the account. *)
+query counter: bitstring, directory: verkey, account: bitstring, by: sigkey, rejected: bitstring, first: bitstring, second: bitstring;
+  event(RejectionCounted(counter, directory, account, member_id(spk(by)), rejected, first, second)) && event(HonestDevice(by)) ==>
+    event(Rejected(member_id(spk(by)), rejected)) && event(NamedAccount(member_id(spk(by)), account)).
+
+(* After a stolen key is dropped, the list that replaces the one held is still
+   one the honest directory published, whole. *)
+query client: bitstring, directory: verkey, account: bitstring, version: nat, first: bitstring, second: bitstring;
+  event(ReplacedAfterKeyChange(client, directory, account, version, first, second)) && event(HonestDirectory(directory)) ==>
+    event(Published(directory, account, version, first, second)).
+
+(* What a device shows as sent by its own user came from a device its user
+   added, and unchanged. *)
+query device: bitstring, directory: verkey, account: bitstring, from: bitstring, conversation: bitstring, text: bitstring;
+  event(CopyShown(device, directory, account, from, conversation, text)) && event(HonestDirectory(directory)) ==>
+    event(OwnerAdded(account, from)).
+query reader: bitstring, directory: verkey, account: bitstring, sender: sigkey, conversation: bitstring, text: bitstring;
+  event(CopyShown(reader, directory, account, member_id(spk(sender)), conversation, text)) && event(HonestDevice(sender)) ==>
+    event(CopySent(member_id(spk(sender)), conversation, text)).
+
 (* A device shows only payloads for its own account. *)
 query device: bitstring, account: bitstring, recipient: bitstring, text: bitstring;
   event(Shown(device, account, recipient, text)) ==> recipient = account.
@@ -188,6 +273,12 @@ query client: bitstring, directory: verkey, account: bitstring, device: bitstrin
   event(Joined(device, client, directory, account)).
 query device: bitstring, account: bitstring, recipient: bitstring, text: bitstring;
   event(Shown(device, account, recipient, text)).
+query client: bitstring, directory: verkey, account: bitstring, by: bitstring, device: bitstring, first: bitstring, second: bitstring;
+  event(RejectionCounted(client, directory, account, by, device, first, second)).
+query client: bitstring, directory: verkey, account: bitstring, version: nat, first: bitstring, second: bitstring;
+  event(ReplacedAfterKeyChange(client, directory, account, version, first, second)).
+query device: bitstring, directory: verkey, account: bitstring, from: bitstring, conversation: bitstring, text: bitstring;
+  event(CopyShown(device, directory, account, from, conversation, text)).
 
 process
   new honest_directory: sigkey;
@@ -205,8 +296,9 @@ process
        (
          (! Owner(account, member_id(spk(phone)), member_id(spk(tablet))))
        | (! Device(phone, account)) | (! Device(tablet, account))
-       | (! DeviceReads(phone, account)) | (! DeviceReads(tablet, account))
-       | (! Client(member_id(spk(phone)), spk(honest_directory)))
-       | (! Client(member_id(spk(phone)), spk(hostile_directory)))
+       | (! DeviceReads(phone, account, spk(honest_directory)))
+       | (! DeviceReads(tablet, account, spk(honest_directory)))
+       | (! Client(member_id(spk(phone)), spk(honest_directory), spk(hostile_directory)))
+       | (! Client(member_id(spk(phone)), spk(hostile_directory), spk(honest_directory)))
        ))
   )

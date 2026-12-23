@@ -51,6 +51,26 @@ message ClientCheckpoint {
   // as every released client reads it, and one stored in parts holds each
   // entry in a CheckpointPart.
   repeated StoredMlsState mls_states = 33;
+  // Blocked accounts, oldest first.
+  repeated BlockedPerson blocked_persons = 34;
+  // What devices of persons still wait for. Each payload is here once, however
+  // many devices wait for it.
+  repeated WaitingPayload waiting_payloads = 35;
+}
+
+// Named by QueuedPairwisePayload.waiting_id in the queue of each device that
+// waits for it, and deleted with the last of them.
+message WaitingPayload {
+  // The first 16 bytes of the payload's SHA-256.
+  bytes waiting_id = 1;
+  // An encoded PairwisePayload without the fields that differ by recipient.
+  bytes payload = 2;
+}
+
+message BlockedPerson {
+  bytes person_id = 1;
+  // The devices that proved to be theirs. The core drops their KeyPackages.
+  repeated bytes member_ids = 2;
 }
 
 // The MLS state of one chat or group, one unused KeyPackage, or what belongs
@@ -62,7 +82,7 @@ message StoredMlsState {
 
 // What a store that keeps chats apart writes for every generation.
 message CheckpointMain {
-  // Without its contacts, persons, and MLS state.
+  // Without its contacts, persons, MLS state, and waiting payloads.
   ClientCheckpoint state = 1;
   // Every part of this generation, in the order the state lists them.
   repeated bytes part_ids = 2;
@@ -74,6 +94,7 @@ message CheckpointPart {
   StoredPairwiseContact contact = 1;
   StoredPerson person = 2;
   StoredMlsState mls = 3;
+  WaitingPayload waiting = 4;
 }
 
 message StoredGroupInvite {

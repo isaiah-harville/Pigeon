@@ -3,6 +3,7 @@
 
 use super::ClientCommand;
 use crate::Error;
+use crate::directory::PersonId;
 use crate::identity::MemberId;
 use crate::wire::proto;
 
@@ -21,11 +22,13 @@ impl ClientCommand {
     }
 
     /// Applies an encoded `SignedDeviceList`. `vouched` is the member the host
-    /// vouched for under the account before it had a list, if any.
+    /// vouched for under the account before it had a list, if any. `now_ms` is
+    /// when the host fetched it.
     pub fn apply_device_list(
         command_id: impl Into<String>,
         signed_list: Vec<u8>,
         vouched: Option<MemberId>,
+        now_ms: i64,
     ) -> Result<Self, Error> {
         Self::from_body(
             command_id.into(),
@@ -33,7 +36,104 @@ impl ClientCommand {
                 signed_list,
                 vouched_member_id: vouched
                     .map_or_else(Vec::new, |member| member.as_bytes().to_vec()),
+                now_ms,
             }),
         )
+    }
+
+    /// Sends `application` to every device of a person, and a copy to this
+    /// user's other devices. A person of one device is a contact.
+    /// `own_relay_urls` is where the devices whose chat this opens answer.
+    /// `sender_contact_card` introduces this user to a device that does not
+    /// know them.
+    pub fn send_to_person(
+        command_id: impl Into<String>,
+        to: PersonId,
+        application: proto::DirectApplication,
+        own_relay_urls: Vec<String>,
+        sender_contact_card: Vec<u8>,
+    ) -> Result<Self, Error> {
+        use proto::send_to_person::To;
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SendToPerson(proto::SendToPerson {
+                to: Some(match to {
+                    PersonId::Account(id) => To::PersonId(id.to_vec()),
+                    PersonId::Device(member) => To::MemberId(member.as_bytes().to_vec()),
+                }),
+                application: Some(application),
+                own_relay_urls,
+                sender_contact_card,
+            }),
+        )
+    }
+
+    /// Makes someone whose device list this client holds a contact.
+    pub fn add_person(command_id: impl Into<String>, person: PersonId) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::AddPerson(proto::AddPerson {
+                person_id: account_id(person)?,
+            }),
+        )
+    }
+
+    /// Forgets a person and their chats. `block` also refuses every device
+    /// they have or will have.
+    pub fn remove_person(
+        command_id: impl Into<String>,
+        person: PersonId,
+        block: bool,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::RemovePerson(proto::RemovePerson {
+                person_id: account_id(person)?,
+                block,
+            }),
+        )
+    }
+
+    pub fn unblock_person(command_id: impl Into<String>, person: PersonId) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::UnblockPerson(proto::UnblockPerson {
+                person_id: account_id(person)?,
+            }),
+        )
+    }
+
+    /// Says that a device listed under this user's account is not theirs.
+    pub fn reject_device(command_id: impl Into<String>, device: MemberId) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::RejectDevice(proto::RejectDevice {
+                member_id: device.as_bytes().to_vec(),
+            }),
+        )
+    }
+
+    /// Tells this user's other devices what the user decided about a contact.
+    pub fn tell_own_devices(
+        command_id: impl Into<String>,
+        note_id: impl Into<String>,
+        decision: proto::ContactDecision,
+        own_relay_urls: Vec<String>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::TellOwnDevices(proto::TellOwnDevices {
+                note_id: note_id.into(),
+                decision: Some(decision),
+                own_relay_urls,
+            }),
+        )
+    }
+}
+
+fn account_id(person: PersonId) -> Result<Vec<u8>, Error> {
+    match person {
+        PersonId::Account(id) => Ok(id.to_vec()),
+        PersonId::Device(_) => Err(Error::InvalidKey),
     }
 }

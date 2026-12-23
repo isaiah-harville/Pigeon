@@ -9,9 +9,11 @@
 //! trust level, lifts no block, and sends nothing. Each device is still a
 //! contact of its own, and a message goes to the one device it is sent to.
 
-use pigeon_core::{AccountName, ClientCommand, MemberId, Person, PersonId, PinnedDirectory};
+use pigeon_core::{
+    AccountName, ClientCommand, DirectoryError, MemberId, Person, PersonId, PinnedDirectory,
+};
 
-use super::{new_uuid, Client, ClientError};
+use super::{new_uuid, now_ms, Client, ClientError};
 
 impl Client {
     /// Trusts `directory` to list devices until this client is dropped. The
@@ -54,10 +56,20 @@ impl Client {
             format!("apply-device-list:{}", new_uuid()),
             signed_list.to_vec(),
             self.vouched_member(&list.person_id()),
+            now_ms(),
         )?)?;
-        Ok(self
+        let person = self
             .person(&list.person_id())?
-            .ok_or(pigeon_core::Error::Serialization)?)
+            .ok_or(pigeon_core::Error::Serialization)?;
+        // The core reports two lists with one version as an event as well.
+        if person
+            .list()
+            .is_some_and(|held| held.digest() != list.digest())
+        {
+            let version = list.list().version();
+            return Err(pigeon_core::Error::from(DirectoryError::Conflict { version }).into());
+        }
+        Ok(person)
     }
 
     /// Someone this client knows, with their devices: an account it holds a
