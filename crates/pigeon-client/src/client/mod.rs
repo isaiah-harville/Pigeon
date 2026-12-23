@@ -460,7 +460,9 @@ impl Client {
     fn run(&mut self, command: ClientCommand) -> Result<ClientOutput, ClientError> {
         self.require_not_exported()?;
         self.drop_stale_approvals()?;
-        Ok(self.core.execute(command)?)
+        let output = self.core.execute(command)?;
+        self.drop_stale_approvals()?;
+        Ok(output)
     }
 
     fn execute_proto(

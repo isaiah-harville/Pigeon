@@ -216,7 +216,7 @@ fn a_bundle_under_another_key_or_not_a_bundle_changes_nothing() {
     let taken = tablet
         .history
         .take_over(&bundle.bytes, &other, from, tablet.now);
-    assert_eq!(taken.unwrap(), Some(0));
+    assert_eq!(taken.unwrap(), None);
     let taken = tablet
         .history
         .take_over(b"\xff\xff", &used, from, tablet.now);

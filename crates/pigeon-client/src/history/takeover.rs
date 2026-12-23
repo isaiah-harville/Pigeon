@@ -17,13 +17,16 @@ use super::fact::{may_change, ContactFact, Conversation, FactId, HistoryFact};
 use super::handover::{WireBundle, FORMAT};
 use super::key::{EntryKeys, HistoryKey};
 use super::merge::{Applied, Merge};
-use super::people::{is_ephemeral, People};
-use super::rows::Rows;
+use super::people::People;
+use super::rows::Held;
 use super::seal::EntryName;
 use super::{History, HistoryError, HistoryOrigin};
 
 /// What a new device accepts as one bundle.
 pub(crate) const MAX_BUNDLE_BYTES: u64 = 8 * 1024 * 1024;
+/// Contacts a device keeps on the word of others. Many are read again for every
+/// message, and only a dishonest device sends more.
+const MAX_CONTACTS: usize = 10_000;
 /// Less than any sealed entry takes.
 const MIN_ENTRY_BYTES: usize = 64;
 
@@ -43,6 +46,9 @@ impl History {
         };
         let keys = EntryKeys::of(key);
         self.change(|merge| {
+            let mut taking = Taking::load(merge, from, now_ms)?;
+            let is_empty = bundle.entries.is_empty();
+            let mut is_readable = false;
             let mut opened = 0;
             for entry in bundle.entries {
                 let Ok(name) = entry.name.try_into().map(EntryName) else {
@@ -55,8 +61,12 @@ impl History {
                 else {
                     continue;
                 };
+                is_readable = true;
                 opened += u64::from(matches!(fact, HistoryFact::Message(_)));
-                merge.take_from_device(fact, from, now_ms)?;
+                merge.take_from_device(fact, &mut taking)?;
+            }
+            if !is_empty && !is_readable {
+                return Ok(None);
             }
             Ok(Some(bundle.messages.min(opened)))
         })
@@ -88,23 +98,62 @@ fn stated(at_ms: i64, now_ms: i64) -> Option<i64> {
     (at_ms >= 0).then(|| at_ms.min(now_ms))
 }
 
+/// What one bundle is held against. Nothing in the bundle changes it, so it is
+/// read once: a bundle can hold many thousands of entries.
+struct Taking {
+    from: MemberId,
+    now_ms: i64,
+    people: People,
+    known: BTreeSet<PersonId>,
+    ephemeral: BTreeSet<Conversation>,
+    contacts_left: usize,
+}
+
+impl Taking {
+    fn load(merge: &Merge<'_>, from: MemberId, now_ms: i64) -> Result<Self, HistoryError> {
+        let people = People::load(&merge.rows)?;
+        let contacts = merge.rows.contacts()?;
+        let told = contacts.iter().filter(|held| held.origin.is_word());
+        let ephemeral = merge.state.ephemeral.iter();
+        Ok(Self {
+            from,
+            now_ms,
+            known: known_people(&contacts, &people),
+            ephemeral: ephemeral.map(|chat| people.chat(*chat)).collect(),
+            contacts_left: MAX_CONTACTS.saturating_sub(told.count()),
+            people,
+        })
+    }
+
+    fn is_ephemeral(&self, chat: &Conversation) -> bool {
+        self.ephemeral.contains(&self.people.chat(*chat))
+    }
+
+    /// Whether a contact entry says nothing that this device knows better.
+    fn takes(&mut self, contact: &ContactFact) -> bool {
+        let is_known = self.known.contains(&self.people.person(contact.person));
+        if contact.writer != self.from || is_known || self.contacts_left == 0 {
+            return false;
+        }
+        self.contacts_left -= 1;
+        true
+    }
+}
+
 impl Merge<'_> {
     fn take_from_device(
         &mut self,
         fact: HistoryFact,
-        from: MemberId,
-        now_ms: i64,
+        taking: &mut Taking,
     ) -> Result<Applied, HistoryError> {
-        let Some(fact) = with_stated_time(fact, now_ms) else {
+        let from = taking.from;
+        let Some(fact) = with_stated_time(fact, taking.now_ms) else {
             return Ok(Applied::Refused);
         };
-        let origin = HistoryOrigin::Device(from);
-        let is_ephemeral =
-            |merge: &Self, chat: &Conversation| is_ephemeral(&merge.rows, merge.state, chat);
         match &fact {
             HistoryFact::Message(message) => {
                 let is_deleted = self.state.deleted_up_to_ms >= Some(message.recorded_at_ms);
-                if is_deleted || is_ephemeral(self, &message.conversation)? {
+                if is_deleted || taking.is_ephemeral(&message.conversation) {
                     return Ok(Applied::Dead);
                 }
             }
@@ -121,13 +170,13 @@ impl Merge<'_> {
                 return self.drop_handed_over(deletion.target.fact_id());
             }
             HistoryFact::ReadUpTo { conversation, .. } => {
-                if is_ephemeral(self, conversation)? {
+                if taking.is_ephemeral(conversation) {
                     return Ok(Applied::Dead);
                 }
             }
             HistoryFact::GroupName { .. } => {}
             HistoryFact::Contact(contact) => {
-                if contact.writer != from || self.knows(contact.person)? {
+                if !taking.takes(contact) {
                     return Ok(Applied::Refused);
                 }
             }
@@ -135,7 +184,7 @@ impl Merge<'_> {
             | HistoryFact::Removed(_)
             | HistoryFact::HistoryDeleted { .. } => return Ok(Applied::Refused),
         }
-        self.apply(fact, origin)
+        self.apply(fact, HistoryOrigin::Device(from))
     }
 
     /// Whether the message that `change` is about is here only because `device`
@@ -146,19 +195,11 @@ impl Merge<'_> {
         Ok(held.is_some_and(|held| held.origin == HistoryOrigin::Device(device)))
     }
 
-    fn knows(&self, person: PersonId) -> Result<bool, HistoryError> {
-        let person = People::load(&self.rows)?.person(person);
-        Ok(known_people(&self.rows)?.contains(&person))
-    }
-
     /// Drops a message that a device handed over, on that device's word. It stays
     /// if this device has a change to it from elsewhere.
     fn drop_handed_over(&mut self, message: FactId) -> Result<Applied, HistoryError> {
         let changes = self.rows.changes_to(message)?;
-        if !changes
-            .iter()
-            .all(|held| matches!(held.origin, HistoryOrigin::Device(_)))
-        {
+        if !changes.iter().all(|held| held.origin.is_word()) {
             return Ok(Applied::Refused);
         }
         for held in changes.into_iter().chain(self.rows.get(message)?) {
@@ -167,11 +208,20 @@ impl Merge<'_> {
         Ok(Applied::Kept)
     }
 
+    /// The sender deleted a message that is here only on a device's word.
+    pub(super) fn drop_told(&mut self, message: FactId) -> Result<(), HistoryError> {
+        self.drop_changes_handed_over(message)?;
+        if let Some(held) = self.rows.get(message)? {
+            self.rows.delete(&held.fact)?;
+        }
+        Ok(())
+    }
+
     /// Drops what other devices said about a message, now that a better source
     /// has it.
     pub(super) fn drop_changes_handed_over(&mut self, message: FactId) -> Result<(), HistoryError> {
         for held in self.rows.changes_to(message)? {
-            if matches!(held.origin, HistoryOrigin::Device(_)) {
+            if held.origin.is_word() {
                 self.rows.delete(&held.fact)?;
             }
         }
@@ -179,17 +229,15 @@ impl Merge<'_> {
     }
 }
 
-/// Everyone this device or the person's store has a contact entry for.
-pub(super) fn known_people(rows: &Rows<'_>) -> Result<BTreeSet<PersonId>, HistoryError> {
-    let people = People::load(rows)?;
-    let contacts = rows.contacts()?.into_iter();
-    Ok(contacts
-        .filter_map(|held| match (held.origin, held.fact) {
-            (HistoryOrigin::Device(_), _) => None,
-            (_, HistoryFact::Contact(contact)) => Some(people.person(contact.person)),
+/// Everyone in `contacts` whom this device or the person's store wrote down.
+pub(super) fn known_people(contacts: &[Held], people: &People) -> BTreeSet<PersonId> {
+    let known = contacts.iter().filter(|held| !held.origin.is_word());
+    known
+        .filter_map(|held| match &held.fact {
+            HistoryFact::Contact(contact) => Some(people.person(contact.person)),
             _ => None,
         })
-        .collect())
+        .collect()
 }
 
 fn with_stated_time(mut fact: HistoryFact, now_ms: i64) -> Option<HistoryFact> {

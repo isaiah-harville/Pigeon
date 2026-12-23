@@ -30,11 +30,14 @@ pub(crate) struct Approvals {
     /// Prompts to take away, by event id.
     #[serde(default)]
     pub(super) closed: Vec<(String, String)>,
+    /// Notes to take back, by the device they are for.
+    #[serde(default)]
+    pub(super) to_withdraw: Vec<(String, Vec<String>)>,
 }
 
 impl Approvals {
     pub(super) fn is_empty(&self) -> bool {
-        self.asked.is_empty() && self.requests.is_empty()
+        self.asked.is_empty() && self.requests.is_empty() && self.to_withdraw.is_empty()
     }
 }
 
@@ -78,11 +81,15 @@ pub(super) struct Asked {
     /// The older device's nonce. This device reveals its own for the first one
     /// only.
     pub(super) challenge: Option<Nonce>,
+    /// Challenges that made this device start over.
+    pub(super) tries: Tries,
     /// When this device last asked, or heard from the older one.
     pub(super) asked_at_ms: i64,
     pub(super) is_code_reported: bool,
     /// The transfer that the rest is about.
     pub(super) transfer: TransferId,
+    /// Transfers before it, oldest first.
+    pub(super) ended: Vec<TransferId>,
     /// Bundles still to fetch, with no gap after `taken`.
     pub(super) waiting: BTreeMap<u64, Waiting>,
     /// The last bundle in history, and the last one the older device was told
@@ -116,8 +123,8 @@ pub(super) struct Request {
     pub(super) answer: Answer,
 }
 
-/// Commitments a device sent lately. Each is one chance to show the code of
-/// another device, and the user sees nothing of those it never opens.
+/// How often another device made this one start over lately. Each is one chance
+/// to show the code of another device, and the user may see nothing of it.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Tries {
     pub(super) since_ms: i64,

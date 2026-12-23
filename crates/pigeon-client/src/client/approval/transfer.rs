@@ -8,12 +8,12 @@
 //!
 //! The relay hub moves the bytes between the steps, with the client unlocked.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId, Person};
+use pigeon_core::{wire_proto as proto, MemberId, Person};
 use proto::history_note::Body as Note;
 use zeroize::Zeroizing;
 
 use super::handshake::{note_id, REPEAT_AFTER_MS};
-use super::state::{Answer, Asked, Request, Sending, Sent, Tally, TransferId, Waiting};
+use super::state::{Answer, Asked, Sending, Sent, Tally, TransferId, Waiting};
 use super::{key, NO_HISTORY};
 use crate::attachment::Attachment;
 use crate::client::{new_uuid, now_ms, Client, ClientError};
@@ -28,6 +28,9 @@ const WINDOW: usize = 4;
 const MAX_SENT_BYTES: u64 = 256 * 1024 * 1024;
 /// How often a bundle is made again before its relay counts as broken.
 const MAX_MADE_AGAIN: u32 = 5;
+/// Ended transfers a new device remembers, so that a late note of one is not
+/// taken for a new approval.
+const MAX_ENDED: usize = 16;
 
 pub(crate) enum Job {
     Upload(Upload),
@@ -40,6 +43,7 @@ type Route = ([u8; 32], Vec<String>);
 /// A sealed bundle to store for `device`.
 pub(crate) struct Upload {
     device: MemberId,
+    transfer: TransferId,
     pub(crate) mailbox: [u8; 32],
     pub(crate) relays: Vec<String>,
     pub(crate) bundle: Bundle,
@@ -58,19 +62,6 @@ pub(crate) enum Fetched {
     Bytes(Zeroizing<Vec<u8>>),
     /// The relay no longer has it, or has something else.
     Gone,
-}
-
-impl Request {
-    /// The notes about bundles that the device may not have yet.
-    pub(super) fn bundle_notes(&self) -> Vec<String> {
-        match &self.answer {
-            Answer::Approved(sending) => {
-                let sent = sending.unacknowledged.iter();
-                sent.flat_map(|sent| sent.note_ids.clone()).collect()
-            }
-            _ => Vec::new(),
-        }
-    }
 }
 
 impl Client {
@@ -155,7 +146,7 @@ impl Client {
         if sending.is_last_made || sending.unacknowledged.len() >= WINDOW {
             return Ok(None);
         }
-        let (from, since) = (sending.cursor, sending.since);
+        let (transfer, from, since) = (sending.id, sending.cursor, sending.since);
         let sequence = sending.sequence + 1;
         let secret = HistoryKey::from_secret_bytes(&sending.key);
         let me = self.member_id();
@@ -171,6 +162,7 @@ impl Client {
         let history = self.history().ok_or(NO_HISTORY)?;
         Ok(Some(Upload {
             device: *device,
+            transfer,
             mailbox,
             relays,
             bundle: history.hand_over(&secret, &me, from, since)?,
@@ -203,7 +195,10 @@ impl Client {
         let Some(sending) = self.sending_mut(&upload.device) else {
             return Ok(());
         };
-        if sending.sequence + 1 != upload.sequence || sending.cursor != upload.from {
+        let is_next = sending.id == upload.transfer
+            && sending.sequence + 1 == upload.sequence
+            && sending.cursor == upload.from;
+        if !is_next {
             return Ok(());
         }
         sending.bytes += upload.bundle.bytes.len() as u64;
@@ -275,21 +270,6 @@ impl Client {
             }
         }
         Ok(())
-    }
-
-    /// Takes back what no relay has yet.
-    pub(super) fn withdraw_notes(
-        &mut self,
-        device: &MemberId,
-        note_ids: Vec<String>,
-    ) -> Result<(), ClientError> {
-        if note_ids.is_empty() {
-            return Ok(());
-        }
-        let command = format!("history-withdraw:{}", new_uuid());
-        self.execute(ClientCommand::withdraw_history_notes(
-            command, *device, note_ids,
-        )?)
     }
 
     pub(super) fn hear_taken(
@@ -368,10 +348,14 @@ impl Client {
         }
         if transfer != asked.transfer {
             // A late note of an approval that ended is no reason to start over.
-            if bundle.sequence != 1 {
+            if bundle.sequence != 1 || asked.ended.contains(&transfer) {
                 return Ok(());
             }
-            asked.transfer = transfer;
+            asked
+                .ended
+                .push(std::mem::replace(&mut asked.transfer, transfer));
+            let too_many = asked.ended.len().saturating_sub(MAX_ENDED);
+            asked.ended.drain(..too_many);
             asked.waiting.clear();
             (asked.taken, asked.told_taken) = (0, 0);
             asked.tally = Tally::default();

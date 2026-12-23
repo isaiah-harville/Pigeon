@@ -12,7 +12,7 @@ use super::handover::{all, facts_of, key, new_device};
 use super::*;
 
 /// Gives `to` one bundle with what a dishonest device `from` could write.
-fn lie(to: &mut Device, from: &Device, facts: Vec<HistoryFact>) {
+pub(super) fn lie(to: &mut Device, from: &Device, facts: Vec<HistoryFact>) {
     let origin = HistoryOrigin::ThisDevice;
     let liar = Device::open(MemoryKeys::default(), MemoryStore::default(), 8);
     let key = key();
@@ -43,7 +43,7 @@ fn edit(id: &str, text: &str) -> HistoryFact {
     })
 }
 
-fn deletion(id: &str) -> HistoryFact {
+pub(super) fn deletion(id: &str) -> HistoryFact {
     HistoryFact::Deletion(DeletionFact {
         target: MessageRef::direct(member(ALICE), id),
         from: member(ALICE),

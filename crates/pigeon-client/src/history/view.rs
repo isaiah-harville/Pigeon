@@ -10,7 +10,7 @@ use pigeon_core::{MemberId, PersonId};
 
 use super::fact::{ContactFact, Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
 use super::people::People;
-use super::rows::{message_of, Held, Rows, DAY_MS};
+use super::rows::{better_sourced, message_of, Held, Rows, DAY_MS};
 use super::takeover::known_people;
 use super::{History, HistoryError};
 use crate::attachment::Attachment;
@@ -31,6 +31,14 @@ pub enum HistoryOrigin {
     Store,
     /// Another device handed it over.
     Device(MemberId),
+}
+
+impl HistoryOrigin {
+    /// Whether only another device vouches for it. Everything else goes before
+    /// that.
+    pub(super) fn is_word(&self) -> bool {
+        matches!(self, Self::Device(_))
+    }
 }
 
 /// One message as a host shows it. It holds plaintext and implements no
@@ -290,14 +298,17 @@ impl History {
     /// The time up to which this person has read the chat, on any device.
     pub fn read_up_to_ms(&self, conversation: &Conversation) -> Result<Option<i64>, HistoryError> {
         let rows = self.rows();
-        let mut latest = None;
+        let mut marks = Vec::new();
         for chat in People::load(&rows)?.filed_under(conversation) {
-            let held = rows.get(FactId::read_up_to(&chat))?;
-            if let Some(HistoryFact::ReadUpTo { at_ms, .. }) = held.map(|held| held.fact) {
-                latest = latest.max(Some(at_ms));
-            }
+            marks.extend(rows.get(FactId::read_up_to(&chat))?);
         }
-        Ok(latest)
+        let marks = better_sourced(marks).into_iter();
+        Ok(marks
+            .filter_map(|held| match held.fact {
+                HistoryFact::ReadUpTo { at_ms, .. } => Some(at_ms),
+                _ => None,
+            })
+            .max())
     }
 
     /// The last name history knows for a group, also one this person left.
@@ -320,15 +331,14 @@ impl History {
     pub fn contacts(&self) -> Result<Vec<HistoryContact>, HistoryError> {
         let rows = self.rows();
         let people = People::load(&rows)?;
-        let known = known_people(&rows)?;
-        let mut written: Vec<_> = rows
-            .contacts()?
+        let contacts = rows.contacts()?;
+        let known = known_people(&contacts, &people);
+        let mut written: Vec<_> = contacts
             .into_iter()
             .filter_map(|held| match held.fact {
                 HistoryFact::Contact(contact) => {
-                    let is_said = matches!(held.origin, HistoryOrigin::Device(_));
                     let is_known = known.contains(&people.person(contact.person));
-                    (!is_said || !is_known).then_some(contact)
+                    (!held.origin.is_word() || !is_known).then_some(contact)
                 }
                 _ => None,
             })

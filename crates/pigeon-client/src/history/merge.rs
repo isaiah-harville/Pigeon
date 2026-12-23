@@ -59,7 +59,7 @@ impl Merge<'_> {
                     return Ok(Applied::Dead);
                 }
                 if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
-                    if !matches!(origin, HistoryOrigin::Device(_)) {
+                    if !origin.is_word() {
                         self.place_deletion(deletion, fact.place())?;
                     }
                     return Ok(Applied::Dead);
@@ -110,10 +110,9 @@ impl Merge<'_> {
     /// changes no copy, and is not joined with one.
     fn store(&mut self, incoming: HistoryFact, origin: HistoryOrigin) -> Result<(), HistoryError> {
         let from_store = origin == HistoryOrigin::Store;
-        let is_word = |origin| matches!(origin, HistoryOrigin::Device(_));
         let held = match self.rows.get(incoming.id())? {
-            Some(_) if is_word(origin) => return Ok(()),
-            Some(held) if is_word(held.origin) => {
+            Some(_) if origin.is_word() => return Ok(()),
+            Some(held) if held.origin.is_word() => {
                 self.drop_changes_handed_over(incoming.id())?;
                 None
             }
@@ -233,7 +232,7 @@ impl Merge<'_> {
         let mut handed_over = Vec::new();
         self.rows.each(|held| match &held.fact {
             HistoryFact::Removed(_) | HistoryFact::HistoryDeleted { .. } => {}
-            _ if !asked_here && matches!(held.origin, HistoryOrigin::Device(_)) => {
+            _ if !asked_here && held.origin.is_word() => {
                 if recorded_at(&held.fact) <= at_ms {
                     handed_over.push(held.fact);
                 }

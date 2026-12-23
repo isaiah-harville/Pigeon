@@ -15,6 +15,7 @@ mod handshake;
 mod news;
 mod state;
 mod transfer;
+mod withdraw;
 
 use pigeon_core::{MemberId, Person};
 
@@ -190,10 +191,12 @@ impl Client {
     pub fn decline_history(&mut self, device: &MemberId) -> Result<(), ClientError> {
         self.drop_stale_approvals()?;
         let id = key(device);
-        let request = self.directory.approvals.requests.get(&id);
-        let notes = request.ok_or(NOT_ASKED)?.bundle_notes();
+        if !self.directory.approvals.requests.contains_key(&id) {
+            return Err(NOT_ASKED);
+        }
+        self.end_approval(device);
         self.answer(&id, Answer::NotNow)?;
-        self.withdraw_notes(device, notes)
+        self.withdraw_notes()
     }
 
     /// How far old messages have come, to and from each device.
@@ -287,12 +290,13 @@ impl Client {
     }
 
     /// Forgets what was agreed with a device the moment it is not one of the
-    /// user's any more, so that being listed again starts over. It runs before
+    /// user's any more, so that being listed again starts over. It runs around
     /// every command, because each can bring one new list.
     pub(super) fn drop_stale_approvals(&mut self) -> Result<(), ClientError> {
         if self.directory.approvals.is_empty() {
             return Ok(());
         }
+        self.withdraw_notes()?;
         let Some(person) = self.own_person()? else {
             return Ok(());
         };
@@ -320,9 +324,11 @@ impl Client {
         for device in left {
             if let Some(request) = self.directory.approvals.requests.remove(&device) {
                 self.close_prompt(&device, &request);
+                self.directory.approvals.end(&device, &request);
             }
         }
-        self.save()
+        self.save()?;
+        self.withdraw_notes()
     }
 
     fn close_prompt(&mut self, device: &str, request: &Request) {

@@ -467,3 +467,11 @@ fn split_origin(plaintext: &[u8]) -> Option<(HistoryOrigin, &[u8])> {
         _ => None,
     }
 }
+
+/// Leaves out what only another device vouches for, unless nothing else is here.
+pub(super) fn better_sourced(mut held: Vec<Held>) -> Vec<Held> {
+    if !held.iter().all(|held| held.origin.is_word()) {
+        held.retain(|held| !held.origin.is_word());
+    }
+    held
+}

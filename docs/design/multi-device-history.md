@@ -320,7 +320,8 @@ trying keys until the code matches. A six-digit code made from the key alone was
 matched in 187,511 tries, in under four minutes on one core. With the
 commitment, one try succeeds about once in 2^39. A ghost learns the code before it
 opens its commitment, so the user never sees its bad tries. E therefore answers at most
-five commitments a day from one device.
+five commitments a day from one device. A ghost that is listed as older can make N start
+over by sending another challenge, and N does that five times a day too.
 
 **Each nonce is used once.** N opens its commitment for one challenge. When E sends
 another one, because it forgot the first, N starts over with a new nonce. When N
@@ -367,11 +368,13 @@ the number and size of the bundles. One approval sends at most 256 MiB. A mailbo
 has 1 GiB on a relay, for everyone who writes to it.
 
 Each approval has a random id, and E numbers its bundles from 1. It keeps at most four
-on the way, and saves where it goes on after each one. N takes them in order, writes a bundle to history in one
-transaction, and then says which one it has. If a relay lost a bundle, N says so and
+on the way, and saves where it goes on after each one. N takes them in order, writes a
+bundle to history in one transaction, and then says which one it has. If a relay lost a bundle, N says so and
 E makes it again from the same place, up to five times in a row and then once a day. A
 bundle that N cannot read, because a newer version wrote it, is told of again each day
 too. A crash repeats at most one step, and taking a bundle in again changes nothing.
+If the user clears more than the 64 newest entries on E in the middle of a transfer,
+messages that E records right after can be missing on N.
 
 N has no proof that E tells the truth, so what E says counts only where N knows nothing
 better:
@@ -380,10 +383,14 @@ better:
   after E told of the same message or name, it replaces what E said, with every change
   that E added.
 - N applies an edit or a deletion from E only to a message that E itself handed over.
+- An edit, deletion, or reaction that arrives live goes to the message that N received,
+  if there is one with that id. What E told of it never decides whether N takes the
+  change.
 - What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
   N. Deleting all history on any device deletes these messages too.
 - A name or card from E is not used for anyone that N or the store knows.
-- N refuses times before 1970, and reads later ones than now as now.
+- N refuses times before 1970, and reads later ones than now as now. It keeps at most
+  10,000 contacts on the word of other devices.
 - Messages keep the mark `Device`. N never puts them into the person's store, and
   nothing E says removes an entry there. Other devices would take them from there as the
   person's own.

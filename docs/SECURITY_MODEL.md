@@ -1042,7 +1042,7 @@ the app's server, which can list any device, and the relay.
 - Both screens show a code from two nonces, both member ids, and the person. The new
   device commits to its nonce before it sees the other one, so a device that the server
   added shows the right code by luck once in 2^39 tries. It can throw a bad try away
-  unseen, so the older device answers five a day from each device. Listing a device
+  unseen, so each side starts over at most five times a day for one device. Listing a device
   again, or another one, gives five more, but each time the person's devices see a
   changed list. **This protects only a user who compares the codes**, so the client takes
   an approval only with the code that the prompt showed.

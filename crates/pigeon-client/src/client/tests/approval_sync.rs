@@ -309,3 +309,62 @@ fn no_note_holds_a_key_of_the_persons_own_store() {
     assert_eq!(stored.len(), 1);
     assert_ne!(*stored[0].to_secret_bytes(), bundles[0]);
 }
+
+fn bundles(notes: Vec<proto::history_note::Body>) -> Vec<proto::HistoryBundle> {
+    let bundle = |note| match note {
+        proto::history_note::Body::Bundle(bundle) => Some(bundle),
+        _ => None,
+    };
+    notes.into_iter().filter_map(bundle).collect()
+}
+
+#[test]
+fn an_upload_of_an_ended_approval_is_not_counted_in_the_next() {
+    let mut home = asked();
+    home.approve(PHONE, TABLET);
+    let tablet = home.id(TABLET);
+    let phone = home.devices.at(PHONE);
+    let Some(Job::Upload(upload)) = phone.next_job(&tablet).unwrap() else {
+        panic!("a bundle to store");
+    };
+    phone.decline_history(&tablet).unwrap();
+    home.approve(PHONE, TABLET);
+    let entries = crate::history::tests::relay_attachment("bundle", &upload.bundle.bytes);
+    let phone = home.devices.at(PHONE);
+    phone.uploaded(&upload, &entries).unwrap();
+    assert!(bundles(overhear(&mut home, PHONE, TABLET)).is_empty());
+    home.sync();
+    assert_eq!(home.chat(TABLET), all());
+}
+
+#[test]
+fn a_device_added_again_gets_no_note_of_the_approval_before() {
+    let mut home = approved_with_much_to_send();
+    home.carry(PHONE);
+    home.added.insert(TABLET, 5);
+    home.version = 4;
+    let list = home.devices.list_of(
+        "alice",
+        5,
+        |device| home.added[&device],
+        |device| [PHONE, TABLET].contains(&device),
+    );
+    home.devices.at(PHONE).apply_device_list(&list).unwrap();
+    assert!(bundles(overhear(&mut home, PHONE, TABLET)).is_empty());
+}
+
+#[test]
+fn a_late_note_of_an_ended_approval_does_not_stop_the_next_one() {
+    let mut home = approved_with_much_to_send();
+    home.carry(PHONE);
+    let late = bundles(overhear(&mut home, PHONE, TABLET)).remove(0);
+    let id = home.id(TABLET);
+    home.devices.at(PHONE).decline_history(&id).unwrap();
+    home.approve(PHONE, TABLET);
+    home.carry(PHONE);
+    home.devices.settle();
+    let note = proto::history_note::Body::Bundle(late);
+    tell(&mut home, PHONE, TABLET, note);
+    home.sync();
+    assert_eq!(home.chat(TABLET), home.chat(PHONE));
+}

@@ -20,8 +20,8 @@ use crate::history::HistoryError;
 /// said may have been dropped from a full queue, or expired on a relay.
 pub(super) const REPEAT_AFTER_MS: i64 = DAY_MS;
 const DAY_MS: i64 = 24 * 3600 * 1000;
-/// Commitments an older device answers from one new device in a day. A real one
-/// needs another only after one of the two forgot the first.
+/// How often one device can make another start over in a day. A real one needs
+/// that only after one of the two forgot what they had.
 const MAX_TRIES_PER_DAY: u32 = 5;
 
 impl Client {
@@ -47,7 +47,7 @@ impl Client {
             let id = key(&device);
             let now = now_ms();
             match self.directory.approvals.asked.get_mut(&id) {
-                None => self.start_over(&person, &id)?,
+                None => self.start_over(&person, &id, Tries::default())?,
                 Some(asked) => {
                     if asked.tally.is_finished || now < asked.asked_at_ms + REPEAT_AFTER_MS {
                         continue;
@@ -62,14 +62,21 @@ impl Client {
     }
 
     /// Forgets what this device had from `device`, and takes a new nonce.
-    fn start_over(&mut self, person: &Person, device: &str) -> Result<(), ClientError> {
+    fn start_over(
+        &mut self,
+        person: &Person,
+        device: &str,
+        tries: Tries,
+    ) -> Result<(), ClientError> {
         let asked = Asked {
             own_added_version: added_version(person, &self.member_id()),
             nonce: nonce()?,
             challenge: None,
+            tries,
             asked_at_ms: now_ms(),
             is_code_reported: false,
             transfer: Default::default(),
+            ended: Vec::new(),
             waiting: Default::default(),
             taken: 0,
             told_taken: 0,
@@ -183,7 +190,6 @@ impl Client {
                 let Some(tries) = one_more(held.map(|held| &held.tries)) else {
                     return Ok(());
                 };
-                let notes = held.map(Request::bundle_notes).unwrap_or_default();
                 let challenge = nonce()?;
                 let request = Request {
                     tries,
@@ -201,9 +207,10 @@ impl Client {
                 };
                 if let Some(held) = self.directory.approvals.requests.insert(id, request) {
                     self.close_prompt(&key(from), &held);
+                    self.directory.approvals.end(&key(from), &held);
                 }
                 self.save()?;
-                self.withdraw_notes(from, notes)?;
+                self.withdraw_notes()?;
                 challenge
             }
         };
@@ -237,7 +244,10 @@ impl Client {
             }
             Some(held) if held == challenge => {}
             Some(_) => {
-                self.start_over(person, &id)?;
+                let Some(tries) = one_more(Some(&asked.tries)) else {
+                    return Ok(());
+                };
+                self.start_over(person, &id, tries)?;
                 return self.say_hello(from);
             }
         }
@@ -306,7 +316,7 @@ pub(super) fn note_id(id: &str) -> String {
     derived_uuid(format!("history-note:{id}").as_bytes())
 }
 
-/// Counts another commitment, or refuses it when the day had enough.
+/// Counts another try, or refuses it when the day had enough.
 fn one_more(tries: Option<&Tries>) -> Option<Tries> {
     let now = now_ms();
     match tries {

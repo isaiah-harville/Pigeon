@@ -27,7 +27,7 @@ pub(super) struct Home {
     pub(super) relays: Relays,
     /// When each of Alice's devices was added, by index.
     pub(super) added: HashMap<usize, u64>,
-    version: u64,
+    pub(super) version: u64,
 }
 
 impl Home {

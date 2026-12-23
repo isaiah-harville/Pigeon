@@ -142,3 +142,18 @@ fn a_device_gets_few_challenges_a_day() {
     }
     assert_eq!(answered, 4, "and the one it asked with");
 }
+
+#[test]
+fn a_device_starts_over_for_few_challenges_a_day() {
+    let mut home = asked();
+    let mut hellos = 0;
+    for byte in 0..20 {
+        tell(&mut home, PHONE, TABLET, Note::Challenge(vec![byte; 32]));
+        overhear(&mut home, PHONE, TABLET);
+        let said = overhear(&mut home, TABLET, PHONE);
+        let hello = |note: &&Note| matches!(note, Note::Hello(_));
+        hellos += said.iter().filter(hello).count();
+        overhear(&mut home, PHONE, TABLET);
+    }
+    assert_eq!(hellos, 5);
+}
