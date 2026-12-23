@@ -269,6 +269,10 @@ the one that uploads. It does not learn how many devices there are
 0.10.1 deletes the attachment after three fetches in all. Past three devices, some
 then get the message and thumbnail but not the file.
 
+It is stored once, on a relay of one of the person's devices. Their other devices
+may read other relays, so each also fetches from the relays of the devices on its own
+account's list. That shows the relay the network address of each device that fetches.
+
 An attachment sent before a device was added is not promised to that device,
 which gets new messages only. It can come with the user's
 [sealed history](multi-device-history.md), if the app keeps one.

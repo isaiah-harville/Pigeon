@@ -7,6 +7,7 @@
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
 use super::coordinator::{create_group, create_group_on, trio};
+use super::devices::Devices;
 use super::*;
 use crate::attachment::{Attachment, AttachmentError};
 use crate::client::group::group_event;
@@ -259,4 +260,30 @@ fn a_group_on_an_https_relay_takes_attachments() {
     assert_eq!(route.relay_url, "wss://groups.relay.example");
     photo(&route.relay_url);
     assert!(bob.check_blob_relay(&route.relay_url).is_ok());
+}
+
+#[test]
+fn an_attachment_is_fetched_from_a_relay_another_of_the_users_devices_reads() {
+    let [alice, phone, tablet] = [0, 1, 2];
+    let first = "wss://tablet.example/ws";
+    let mut devices = Devices::of(&["alice", "bob", "bob"]);
+    assert!(devices.at(phone).check_blob_relay(first).is_err());
+
+    devices.at(tablet).set_relays(vec![first.into()]).unwrap();
+    let list = devices.list("bob", 2, |_| 1);
+    devices.publish(&list);
+    assert!(devices.at(phone).check_blob_relay(first).is_ok());
+    assert!(
+        devices.at(alice).check_blob_relay(first).is_err(),
+        "a contact's relay does not know Alice"
+    );
+
+    let second = "wss://moved.example/ws";
+    devices.at(tablet).set_relays(vec![second.into()]).unwrap();
+    let list = devices.list("bob", 3, |_| 1);
+    devices.publish(&list);
+    devices.reopen(phone);
+    for relay in [first, second] {
+        assert!(devices.at(phone).check_blob_relay(relay).is_ok(), "{relay}");
+    }
 }

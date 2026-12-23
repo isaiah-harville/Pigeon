@@ -801,9 +801,13 @@ the MLS message
   attachment only from the group's current relay or one the group used before.
   Any other attachment shows as no longer available, and the app doesn't
   connect.
-  `pigeon-client` allows the user's own relays and any of their groups' relays,
-  current ones and ones left in the last 60 days, and refuses the rest with
-  `UnknownRelay`. It uses `ws://` only for a relay the user set up that way.
+  `pigeon-client` allows the user's own relays, those of their other devices, and
+  any of their groups' relays, current ones and ones left in the last 60 days, and
+  refuses the rest with `UnknownRelay`. A contact stores an attachment once, on a
+  relay of one of the user's devices, so the relay that one device uses can learn the
+  network address of the others. The other devices' relays come from the signed
+  list and from the devices themselves. A device that the user rejects counts as having
+  left its relays. The client uses `ws://` only for a relay the user set up that way.
 - **Hosts.** Photos are re-encoded without metadata by default, and videos are
   transcoded with metadata removed. Hosts decode images with pixel caps and
   never use a received file name as a path. The app seals received media under
