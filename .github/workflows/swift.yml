@@ -3,15 +3,33 @@ name: Swift
 on:
   push:
     branches: [main]
+    paths: &swift-paths
+      - "apps/**"
+      - "sdks/swift/**"
+      - "crates/pigeon-core/**"
+      - "crates/pigeon-mesh/**"
+      - "crates/pigeon-client/**"
+      - "crates/pigeon-ffi/**"
+      - "proto/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".swiftformat"
+      - ".swiftlint.yml"
+      - "scripts/check-swift-*.sh"
+      - ".github/scripts/*xcframework-cache-key.sh"
+      - ".github/workflows/swift.yml"
   pull_request:
     branches: [main]
+    paths: *swift-paths
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   # The Swift linters run from pinned Linux images so they do not wait for a
@@ -49,11 +67,21 @@ jobs:
   # Restore the gitignored XCFramework + generated bindings when a
   # cache entry exists. Any cache miss rebuilds the artifacts so pull requests
   # do not lose their app test coverage when GitHub evicts the main cache.
-  xcframework:
-    name: Build the XCFramework
+  # One job, because GitHub runs few macOS jobs at a time and each one waits for
+  # a runner.
+  macos:
+    name: iOS App and Swift Packages
     runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      PIGEON_SKIP_FFI_BUILD: 1
+      SIMULATOR: iPhone 17
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The first boot takes minutes, so it runs beside the builds.
+      - name: Start the simulator
+        run: xcrun simctl boot "$SIMULATOR"
 
       - name: Test the cache key
         run: bash .github/scripts/test-xcframework-cache-key.sh
@@ -79,6 +107,8 @@ jobs:
       - name: Cache cargo build (target + registry)
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install protobuf tooling
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: brew install protobuf swift-protobuf
@@ -87,52 +117,13 @@ jobs:
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: bash crates/pigeon-ffi/build-xcframework.sh
 
-      - name: Upload the build artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: pigeon-sdk-xcframework
-          if-no-files-found: error
-          retention-days: 1
-          path: |
-            sdks/swift/PigeonClientSDKBindings.xcframework
-            sdks/swift/Sources/PigeonClientSDK/Generated
-            apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
-
-  core-tests:
-    name: Swift Package Tests
-    runs-on: macos-26
-    needs: xcframework
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Download the build artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: pigeon-sdk-xcframework
-
       - name: Test PigeonFFI
         run: swift test --package-path apps/ios/PigeonFFI
 
       - name: Test PigeonClientSDK
         run: swift test --package-path sdks/swift
 
-  app:
-    name: iOS App Build & Tests
-    runs-on: macos-26
-    needs: xcframework
-    env:
-      PIGEON_SKIP_FFI_BUILD: 1
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Download the build artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: pigeon-sdk-xcframework
-
-      # Confirm the app compiles for a real device (no signing), then run the
-      # PigeonTests suite on the simulator. xcodebuild test reuses the build, so
-      # this is one device-compile check plus the test run, not two full builds.
+      # A device build without signing, then the tests on the simulator.
       - name: Build Pigeon (device)
         run: |
           xcodebuild build \
@@ -141,9 +132,13 @@ jobs:
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO
 
+      # Parallel testing clones the simulator and boots each clone, which took
+      # ten minutes for a minute of tests.
       - name: Test Pigeon (PigeonTests)
         run: |
+          xcrun simctl bootstatus "$SIMULATOR"
           xcodebuild test \
             -project apps/ios/Pigeon.xcodeproj \
             -scheme Pigeon \
-            -destination 'platform=iOS Simulator,name=iPhone 17'
+            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -parallel-testing-enabled NO

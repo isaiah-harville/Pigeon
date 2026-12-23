@@ -389,9 +389,9 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-CI (`.github/workflows/relay.yml`) runs fmt, clippy, and the tests on every
-pull request. On `main`, it also runs the end-to-end suite. Only if that suite
-passes does it build the multi-arch image and push it to GHCR. Every such merge
+CI (`.github/workflows/rust.yml`) runs fmt, clippy, and the tests on every pull
+request. On `main`, `.github/workflows/relay.yml` runs the relay's tests and the
+end-to-end suite. Only if both pass does it build the multi-arch image and push it to GHCR. Every such merge
 publishes `latest`. A merge that changes the version in `Cargo.toml` also
 publishes the matching tag, such as `v0.6.0`. Git tags do not trigger a
 release.
