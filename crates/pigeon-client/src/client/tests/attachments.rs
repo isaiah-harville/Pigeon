@@ -139,6 +139,25 @@ fn a_person_who_has_not_written_yet_has_a_blob_route_from_their_list() {
 }
 
 #[test]
+fn a_contact_whose_only_phone_was_replaced_has_a_blob_route_to_the_next_one() {
+    let mut devices = Devices::of(&["alice", "bob"]);
+    devices.at(0).add_person(&person("bob")).unwrap();
+    devices.at(1).add_person(&person("alice")).unwrap();
+    devices.at(0).send_text(&person("bob"), "hello").unwrap();
+    devices.settle();
+    let old_phone = devices.at(0).contacts()[0].clone();
+
+    let next = devices.join("bob");
+    let list = devices.list_of("bob", 2, |_| 2, |index| index == next);
+    devices.publish(&list);
+
+    let mailbox = devices.at(next).mailbox_address();
+    let alice = devices.at(0);
+    alice.send_text(&old_phone, "to the next phone").unwrap();
+    assert_eq!(alice.blob_route(&old_phone).unwrap().0, mailbox);
+}
+
+#[test]
 fn a_contact_whose_chat_never_opened_has_no_blob_route() {
     let dir = tempfile::tempdir().unwrap();
     let alice = client(dir.path(), "Alice", "wss://a.relay.example/ws");

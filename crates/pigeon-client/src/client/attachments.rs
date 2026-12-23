@@ -24,9 +24,6 @@ pub(crate) struct GroupBlobRoute {
 }
 
 impl Client {
-    /// The mailbox address of one of the recipient's devices and its card
-    /// relays, the preferred one first. Every device of a person reads what is
-    /// stored for one of them.
     pub(crate) fn blob_route(
         &self,
         recipient: &impl Recipient,
@@ -34,13 +31,11 @@ impl Client {
         let named = recipient.recipient()?;
         let to = self.target(&named)?.to;
         let person = self.person(&to)?;
-        let devices = match named {
-            PersonId::Device(member) => vec![member],
-            PersonId::Account(_) => person
-                .as_ref()
-                .map(Person::effective_devices)
-                .unwrap_or_default(),
-        };
+        let mut devices = person
+            .as_ref()
+            .map(Person::effective_devices)
+            .unwrap_or_default();
+        devices.sort_by_key(|device| PersonId::Device(*device) != named);
         let chats = self.snapshot()?.pairwise_contacts;
         let open = devices.iter().find_map(|device| {
             let contact = self.find_by_member(device)?;

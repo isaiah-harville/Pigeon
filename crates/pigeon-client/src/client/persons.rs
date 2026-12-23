@@ -110,11 +110,12 @@ impl Client {
             .core
             .person(id)?
             .ok_or(pigeon_core::Error::from(DirectoryError::NoList))?;
-        let is_new = person
+        let account = person
             .account()
-            .is_some_and(|account| !self.core.is_person_contact(account));
+            .ok_or_else(|| ClientError::UnknownContact(conversation_id(id)))?;
+        let is_new = !self.core.is_person_contact(account);
         self.accept_person(id)?;
-        if let Some(account) = person.account().filter(|_| is_new) {
+        if is_new {
             self.tell_of_person(account)?;
         }
         Ok(person)
