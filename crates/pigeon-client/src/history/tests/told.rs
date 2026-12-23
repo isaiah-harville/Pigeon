@@ -44,6 +44,30 @@ fn delete(device: &mut Device, conversation: Conversation, from: u8, id: &str) {
     });
 }
 
+/// Alice reacts to message "1".
+fn react(device: &mut Device, conversation: Conversation) {
+    let by = device.author(member(ALICE));
+    device.observe(Observed::Reaction {
+        conversation,
+        by,
+        reaction_id: "r".into(),
+        message_id: "1".into(),
+        emoji: Some("+".into()),
+    });
+}
+
+/// Alice edits message "1" to say "edited".
+fn edit(device: &mut Device, conversation: Conversation) {
+    let by = device.author(member(ALICE));
+    device.observe(Observed::Edit {
+        conversation,
+        by,
+        edit_id: "e".into(),
+        message_id: "1".into(),
+        text: "edited".into(),
+    });
+}
+
 #[test]
 fn a_reaction_goes_to_the_message_that_was_received() {
     let mut tablet = new_device(START);
@@ -54,14 +78,7 @@ fn a_reaction_goes_to_the_message_that_was_received() {
         &liar,
         vec![told(chat_with(ALICE), BOB, "1", 0)],
     );
-    let by = tablet.author(member(ALICE));
-    tablet.observe(Observed::Reaction {
-        conversation: chat_with(ALICE),
-        by,
-        reaction_id: "r".into(),
-        message_id: "1".into(),
-        emoji: Some("+".into()),
-    });
+    react(&mut tablet, chat_with(ALICE));
     let shown = tablet.chat(ALICE).into_iter();
     let reactions: Vec<_> = shown
         .map(|message| (line(&message), message.reactions.len()))
@@ -104,19 +121,75 @@ fn a_message_told_with_an_old_date_can_still_be_deleted_by_its_sender() {
 fn a_person_edits_and_deletes_a_told_message_from_another_device_of_theirs() {
     let mut tablet = new_device(START);
     let honest = Device::first();
-    let old = told(alice(), HER_TABLET, "1", START - 1);
-    lie(&mut tablet, &honest, vec![old]);
-    let by = tablet.author(member(ALICE));
-    tablet.observe(Observed::Edit {
-        conversation: alice(),
-        by,
-        edit_id: "e".into(),
-        message_id: "1".into(),
-        text: "edited".into(),
-    });
+    let old = || vec![told(alice(), HER_TABLET, "1", START - 1)];
+    lie(&mut tablet, &honest, old());
+    edit(&mut tablet, alice());
     assert_eq!(texts(&tablet, &alice()), ["edited"]);
     delete(&mut tablet, alice(), ALICE, "1");
     assert!(texts(&tablet, &alice()).is_empty());
+    lie(&mut tablet, &honest, old());
+    assert!(texts(&tablet, &alice()).is_empty(), "it does not come back");
+}
+
+#[test]
+fn a_deletion_takes_no_chat_and_no_date_from_what_was_told() {
+    let mut tablet = new_device(START);
+    let liar = Device::first();
+    lie(
+        &mut tablet,
+        &liar,
+        vec![told(chat_with(BOB), ALICE, "1", 0)],
+    );
+    delete(&mut tablet, chat_with(ALICE), ALICE, "1");
+    tablet.sync();
+    let mut third = Device::beside(&tablet, 3);
+    third.sync();
+    third.gets(ALICE, member(ALICE), "1", "real");
+    for device in [&tablet, &third] {
+        assert!(device.lines(BOB).is_empty());
+    }
+    assert_eq!(third.lines(ALICE), ["-"]);
+}
+
+#[test]
+fn live_changes_to_a_told_message_stay_when_the_message_itself_arrives() {
+    let mut tablet = new_device(START);
+    let honest = Device::first();
+    lie(
+        &mut tablet,
+        &honest,
+        vec![told(alice(), HER_TABLET, "1", START)],
+    );
+    react(&mut tablet, alice());
+    edit(&mut tablet, alice());
+    tablet.gets_content(alice(), member(HER_TABLET), "1", text_content("real"));
+    let shown = tablet.history.messages(&alice(), None, 10).unwrap();
+    assert_eq!(
+        (line(&shown[0]), shown[0].reactions.len()),
+        ("edited".into(), 1)
+    );
+    tablet.sync();
+    let third = {
+        let mut third = Device::beside(&tablet, 3);
+        third.sync();
+        third
+    };
+    assert_eq!(texts(&third, &alice()), ["edited"]);
+}
+
+#[test]
+fn live_changes_to_a_told_message_do_not_move_to_a_message_of_another_chat() {
+    let mut tablet = new_device(START);
+    let liar = Device::first();
+    lie(&mut tablet, &liar, vec![told(alice(), BOB, "1", START)]);
+    react(&mut tablet, alice());
+    edit(&mut tablet, alice());
+    tablet.gets(BOB, member(BOB), "1", "from Bob");
+    let shown = tablet.chat(BOB).remove(0);
+    assert_eq!(
+        (line(&shown), shown.reactions.len()),
+        ("from Bob".into(), 0)
+    );
 }
 
 #[test]

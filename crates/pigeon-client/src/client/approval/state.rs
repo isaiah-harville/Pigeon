@@ -186,4 +186,12 @@ impl crate::client::Client {
             }
         }
     }
+    pub(in crate::client) fn transfer_to_newer_device(&self) -> Vec<u8> {
+        let requests = self.directory.approvals.requests.values();
+        let mut sending = requests.filter_map(|request| match &request.answer {
+            Answer::Approved(sending) => Some(sending.id.to_vec()),
+            _ => None,
+        });
+        sending.next().expect("a transfer")
+    }
 }

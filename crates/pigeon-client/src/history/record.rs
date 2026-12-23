@@ -106,7 +106,7 @@ impl History {
         let mut received = Vec::new();
         for id in message_ids {
             received.extend(
-                held_messages(&rows, conversation, id)?
+                messages_called(&rows, conversation, id)?
                     .0
                     .into_iter()
                     .filter(|message| !message.mine && message.conversation == *conversation)
@@ -126,7 +126,7 @@ impl History {
         change: MessageChange,
         now_ms: i64,
     ) -> Result<Option<Result<(), MessageChangeRefusal>>, HistoryError> {
-        let (messages, _) = held_messages(&self.rows(), conversation, message_id)?;
+        let messages = messages_called(&self.rows(), conversation, message_id)?.0;
         Ok(verdict(&messages, conversation, by, change, now_ms))
     }
 }
@@ -237,17 +237,18 @@ fn resolve(
             let mut facts = Vec::new();
             for (target, origin) in targets(merge, &conversation, by, &message_id, change, now_ms)?
             {
-                if origin.is_word() {
-                    merge.drop_told(target.fact_id())?;
-                    continue;
-                }
-                facts.extend(here(HistoryFact::Deletion(DeletionFact {
+                let deletion = DeletionFact {
                     from: target.sender,
                     target,
                     mine: by.is_me,
                     recorded_at_ms: now_ms,
                     place: None,
-                })));
+                };
+                if origin.is_word() {
+                    merge.drop_told(deletion, origin)?;
+                } else {
+                    facts.extend(here(HistoryFact::Deletion(deletion)));
+                }
             }
             facts
         }
@@ -258,7 +259,7 @@ fn resolve(
             message_id,
             emoji,
         } => {
-            let (messages, origin) = held_messages(&merge.rows, &conversation, &message_id)?;
+            let (messages, origin) = held_messages(&merge.rows, &conversation, &message_id, by)?;
             let messages = messages.into_iter();
             messages
                 .filter(|message| message.conversation == conversation)
@@ -301,7 +302,8 @@ fn resolve(
 /// else's.
 ///
 /// A message that only another device vouches for counts as one this device does
-/// not have. The change reaches that copy too, with no more weight than it has.
+/// not have. The change reaches that copy too, and stays on this device until a
+/// better source has the message.
 fn targets(
     merge: &Merge<'_>,
     conversation: &Conversation,
@@ -310,7 +312,7 @@ fn targets(
     change: MessageChange,
     now_ms: i64,
 ) -> Result<Vec<(MessageRef, HistoryOrigin)>, HistoryError> {
-    let (messages, origin) = held_messages(&merge.rows, conversation, message_id)?;
+    let (messages, origin) = held_messages(&merge.rows, conversation, message_id, by)?;
     if !messages.is_empty() && !origin.is_word() {
         return Ok(
             match verdict(&messages, conversation, &by, change, now_ms) {
@@ -336,21 +338,36 @@ fn targets(
         .collect())
 }
 
-/// The messages with this id, and what a change to them counts as: this
-/// device's own, or the word of the device that told of them all. One of the
-/// same chat under an earlier name is given as if it were filed under
-/// `conversation`.
+/// The messages with this id, and what a change to them by `by` counts as. If
+/// only another device told of them, it is the word of `by`, which goes where
+/// they go.
 fn held_messages(
     rows: &Rows<'_>,
     conversation: &Conversation,
     message_id: &str,
+    by: Author,
 ) -> Result<(Vec<MessageFact>, HistoryOrigin), HistoryError> {
+    let (messages, is_told) = messages_called(rows, conversation, message_id)?;
+    let origin = if is_told {
+        HistoryOrigin::Device(by.device)
+    } else {
+        HistoryOrigin::ThisDevice
+    };
+    Ok((messages, origin))
+}
+
+/// The messages with this id, and whether only another device told of them. One
+/// of the same chat under an earlier name is given as if it were filed under
+/// `conversation`.
+fn messages_called(
+    rows: &Rows<'_>,
+    conversation: &Conversation,
+    message_id: &str,
+) -> Result<(Vec<MessageFact>, bool), HistoryError> {
     let mut messages = Vec::new();
-    let mut origin = HistoryOrigin::ThisDevice;
+    let mut is_told = false;
     for held in better_sourced(rows.messages_with_id(group(conversation), message_id)?) {
-        if held.origin.is_word() {
-            origin = held.origin;
-        }
+        is_told = held.origin.is_word();
         if let HistoryFact::Message(mut message) = held.fact {
             if is_same_chat(rows, &message.conversation, conversation)? {
                 message.conversation = *conversation;
@@ -358,7 +375,7 @@ fn held_messages(
             messages.push(message);
         }
     }
-    Ok((messages, origin))
+    Ok((messages, is_told))
 }
 
 fn group(conversation: &Conversation) -> Option<&[u8; 32]> {

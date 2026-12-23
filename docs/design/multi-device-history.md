@@ -384,8 +384,8 @@ better:
   that E added.
 - N applies an edit or a deletion from E only to a message that E itself handed over.
 - An edit, deletion, or reaction that arrives live goes to the message that N received,
-  if there is one with that id. What E told of it never decides whether N takes the
-  change.
+  if there is one with that id. If there is only what E told, the change goes there and
+  stays on N. It moves to the message itself once a better source has it.
 - What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
   N. Deleting all history on any device deletes these messages too.
 - A name or card from E is not used for anyone that N or the store knows.

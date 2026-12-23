@@ -277,7 +277,7 @@ impl<L: Lend> Syncer<'_, L> {
             }
             let entries = held
                 .iter()
-                .filter(|held| !matches!(held.origin, HistoryOrigin::Device(_)))
+                .filter(|held| !held.origin.is_word())
                 .map(|held| key.seal(held.fact.id(), &held.fact.encode()))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(L::failed)?;

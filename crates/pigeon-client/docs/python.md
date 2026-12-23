@@ -19,7 +19,7 @@ the Pigeon repository. You need `rustup` and [uv](https://docs.astral.sh/uv/).
 uv build --wheel --out-dir dist sdks/python
 ```
 
-The wheel builds with the size-tuned `sdk` Cargo profile and is about 4 MB.
+The wheel builds with the size-tuned `sdk` Cargo profile and is about 6 MB.
 Add it to your project with `uv add ./dist/pigeonwire-*.whl`.
 
 ## Open or create the user's vault

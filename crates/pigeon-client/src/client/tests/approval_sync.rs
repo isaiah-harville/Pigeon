@@ -358,8 +358,10 @@ fn a_late_note_of_an_ended_approval_does_not_stop_the_next_one() {
     let mut home = approved_with_much_to_send();
     home.carry(PHONE);
     let late = bundles(overhear(&mut home, PHONE, TABLET)).remove(0);
-    let id = home.id(TABLET);
-    home.devices.at(PHONE).decline_history(&id).unwrap();
+    // The tablet starts over, which ends the approval.
+    let challenge = proto::history_note::Body::Challenge(vec![1; 32]);
+    tell(&mut home, PHONE, TABLET, challenge);
+    home.devices.settle();
     home.approve(PHONE, TABLET);
     home.carry(PHONE);
     home.devices.settle();
@@ -367,4 +369,22 @@ fn a_late_note_of_an_ended_approval_does_not_stop_the_next_one() {
     tell(&mut home, PHONE, TABLET, note);
     home.sync();
     assert_eq!(home.chat(TABLET), home.chat(PHONE));
+}
+
+#[test]
+fn not_now_takes_back_the_bundles_behind_a_lost_one() {
+    let mut home = approved_with_much_to_send();
+    home.carry(PHONE);
+    let phone = home.devices.at(PHONE);
+    let transfer_id = phone.transfer_to_newer_device();
+    let missing = proto::HistoryProgress {
+        transfer_id,
+        sequence: 1,
+    };
+    let note = proto::history_note::Body::Missing(missing);
+    tell(&mut home, TABLET, PHONE, note);
+    overhear(&mut home, TABLET, PHONE);
+    let id = home.id(TABLET);
+    home.devices.at(PHONE).decline_history(&id).unwrap();
+    assert!(bundles(overhear(&mut home, PHONE, TABLET)).is_empty());
 }

@@ -320,8 +320,10 @@ impl Client {
         sending.cursor = sending.unacknowledged[lost].from;
         sending.sequence = sequence - 1;
         sending.is_last_made = false;
-        sending.unacknowledged.truncate(lost);
-        self.save()
+        let lost = sending.unacknowledged.split_off(lost);
+        self.directory.approvals.take_back(&key(from), &lost);
+        self.save()?;
+        self.withdraw_notes()
     }
 
     // MARK: - The new device

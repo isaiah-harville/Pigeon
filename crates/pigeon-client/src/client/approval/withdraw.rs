@@ -6,7 +6,7 @@
 
 use pigeon_core::{ClientCommand, MemberId};
 
-use super::state::{Answer, Approvals, Request};
+use super::state::{Answer, Approvals, Request, Sent};
 use super::{key, member};
 use crate::client::{new_uuid, Client, ClientError};
 
@@ -16,8 +16,14 @@ impl Approvals {
         let Answer::Approved(sending) = &request.answer else {
             return;
         };
-        let told = sending.unacknowledged.iter();
-        let notes: Vec<_> = told.flat_map(|sent| sent.note_ids.clone()).collect();
+        self.take_back(device, &sending.unacknowledged);
+    }
+
+    pub(super) fn take_back(&mut self, device: &str, bundles: &[Sent]) {
+        let notes: Vec<_> = bundles
+            .iter()
+            .flat_map(|sent| sent.note_ids.clone())
+            .collect();
         if !notes.is_empty() {
             self.to_withdraw.push((device.to_owned(), notes));
         }

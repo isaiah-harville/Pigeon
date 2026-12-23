@@ -68,6 +68,11 @@ impl Client {
         device: &str,
         tries: Tries,
     ) -> Result<(), ClientError> {
+        let held = self.directory.approvals.asked.remove(device);
+        let ended = held.map_or_else(Vec::new, |mut held| {
+            held.ended.push(held.transfer);
+            held.ended
+        });
         let asked = Asked {
             own_added_version: added_version(person, &self.member_id()),
             nonce: nonce()?,
@@ -76,7 +81,7 @@ impl Client {
             asked_at_ms: now_ms(),
             is_code_reported: false,
             transfer: Default::default(),
-            ended: Vec::new(),
+            ended,
             waiting: Default::default(),
             taken: 0,
             told_taken: 0,

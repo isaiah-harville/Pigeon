@@ -58,7 +58,7 @@ impl Merge<'_> {
                 if self.rows.is_removed(id)? {
                     return Ok(Applied::Dead);
                 }
-                if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
+                if let Some(deletion) = self.deletion_of(id, origin)? {
                     if !origin.is_word() {
                         self.place_deletion(deletion, fact.place())?;
                     }
@@ -71,8 +71,7 @@ impl Merge<'_> {
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) | HistoryFact::Media(_) => {
                 let target = fact.target().map(|target| target.fact_id());
                 if let Some(target) = target {
-                    if self.rows.is_removed(target)?
-                        || self.rows.get(FactId::deletion_of(target))?.is_some()
+                    if self.rows.is_removed(target)? || self.deletion_of(target, origin)?.is_some()
                     {
                         self.drop_media(&fact)?;
                         return Ok(Applied::Dead);
@@ -105,6 +104,17 @@ impl Merge<'_> {
         Ok(Applied::Kept)
     }
 
+    /// The deletion that stands against what `origin` says of `message`. One of a
+    /// copy that was only told stands against no better source.
+    fn deletion_of(
+        &self,
+        message: FactId,
+        origin: HistoryOrigin,
+    ) -> Result<Option<Held>, HistoryError> {
+        let held = self.rows.get(FactId::deletion_of(message))?;
+        Ok(held.filter(|held| origin.is_word() || !held.origin.is_word()))
+    }
+
     /// Keeps `incoming`, or what it and the copy already held make together. The
     /// word of another device stands only until a better source speaks: it
     /// changes no copy, and is not joined with one.
@@ -113,7 +123,7 @@ impl Merge<'_> {
         let held = match self.rows.get(incoming.id())? {
             Some(_) if origin.is_word() => return Ok(()),
             Some(held) if held.origin.is_word() => {
-                self.drop_changes_handed_over(incoming.id())?;
+                self.replace_told(&held, &incoming)?;
                 None
             }
             held => held,
@@ -164,7 +174,11 @@ impl Merge<'_> {
         if self.rows.is_removed(target)? {
             return Ok(Applied::Dead);
         }
-        let place = self.rows.get(target)?.and_then(|held| held.fact.place());
+        let place = self
+            .rows
+            .get(target)?
+            .filter(|held| !held.origin.is_word())
+            .and_then(|held| held.fact.place());
         self.purge(target, false)?;
         let told = deletion.place;
         deletion.place = earliest(told, place);
