@@ -18,6 +18,9 @@ use pigeon_e2e::group::{self, is_text, GroupId};
 use pigeon_e2e::scenario::{is_delivered, is_message};
 use pigeon_e2e::{Peer, World, DEADLINE};
 
+/// How long a client goes without a wake-up before it looks for work anyway, so
+/// a step that nothing woke waits about this long.
+const CLIENT_SWEEP: Duration = Duration::from_secs(10);
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 fn now_ms() -> i64 {
@@ -98,7 +101,6 @@ fn a_stranger_joins_by_public_link_and_messages_flow_both_ways() {
     });
     owner.expect("the friend's receipt", |b| is_delivered(b, "Friend"));
 
-    // Baseline: a contact joins as the group is created, to the first message.
     let started = Instant::now();
     let group = group::create(&mut owner, &mut [&mut friend], &world.relay_url());
     let owner_id = owner.member_id();
@@ -148,9 +150,12 @@ fn a_stranger_joins_by_public_link_and_messages_flow_both_ways() {
     );
     assert_eq!(world.relay.invite_envelopes(), 0, "every envelope was read");
     assert!(
-        link_join <= contact_join * 2,
-        "a join by link took {link_join:?}, over twice a contact's {contact_join:?}"
+        link_join < CLIENT_SWEEP,
+        "a join by link took {link_join:?}: a step waited for the client's periodic sweep"
     );
+    for peer in [&mut owner, &mut stranger] {
+        assert_eq!(peer.troubles(), [""; 0], "{} had to retry", peer.name());
+    }
 }
 
 #[test]

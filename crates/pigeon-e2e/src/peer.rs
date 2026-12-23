@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use futures_util::FutureExt;
 use pigeon_client::attachment::Attachments;
 use pigeon_client::card;
 use pigeon_client::client::{Attestation, Client};
@@ -344,6 +345,29 @@ impl Peer {
             }
             self.wait_for_update(what, started);
         }
+    }
+
+    /// The status lines that report a failure, such as a connection that the
+    /// client backs off from, since the last [`Peer::forget_events`].
+    pub fn troubles(&mut self) -> Vec<String> {
+        let name = self.name.clone();
+        let Online {
+            runtime, updates, ..
+        } = self
+            .online
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name} is offline; it reports nothing"));
+        while let Some(Some(update)) = runtime.block_on(async { updates.next().now_or_never() }) {
+            if let Update::Status(status) = update {
+                self.statuses.push_back(status);
+            }
+        }
+        let healthy = ["receiving on", "reading an invite inbox on"];
+        self.statuses
+            .iter()
+            .filter(|status| !healthy.iter().any(|line| status.starts_with(line)))
+            .cloned()
+            .collect()
     }
 
     /// Takes the first event matching `matches` and records it, but does not
