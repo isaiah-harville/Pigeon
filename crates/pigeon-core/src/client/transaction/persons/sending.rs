@@ -252,7 +252,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let shared = Shared::new(&fan_out.payload);
         let mut copies = Vec::new();
         for (copy, device) in fan_out.devices.iter().enumerate() {
-            if let Some(index) = self.stage_open(&fan_out, device, candidate)? {
+            if let Some(index) =
+                self.stage_open(fan_out.person, fan_out.own_relay_urls, device, candidate)?
+            {
                 copies.push((copy_id(fan_out.id, copy, device), index));
             }
         }
@@ -272,6 +274,22 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok(())
     }
 
+    /// Opens a chat with a device this client has none with, so it can be asked
+    /// into a group: one of the user's own, or of a person they added.
+    pub(in crate::client::transaction) fn stage_open_for_group(
+        &self,
+        person_id: [u8; 32],
+        own_relay_urls: &[String],
+        device: &MemberId,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        if let Some(index) = self.stage_open(person_id, own_relay_urls, device, candidate)? {
+            queue(output, self.stage_open_chat(index, candidate)?);
+        }
+        Ok(())
+    }
+
     /// The contact for `device`, made from the card on the person's list the
     /// first time something is sent to it. `None` for a device that is blocked
     /// or that named another account: it would refuse the payload. Nor for one
@@ -279,7 +297,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// contact that exists stays as it is, whatever a list says about it.
     fn stage_open(
         &self,
-        fan_out: &FanOut,
+        person_id: [u8; 32],
+        own_relay_urls: &[String],
         device: &MemberId,
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Option<usize>, Error> {
@@ -288,11 +307,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         if let Some(index) = contact_position(candidate, device) {
             let is_theirs = person_of(&candidate.pairwise_contacts[index])?
-                .is_none_or(|person| person == fan_out.person);
+                .is_none_or(|person| person == person_id);
             return Ok(is_theirs.then_some(index));
         }
         let person = self
-            .person_in(candidate, &PersonId::Account(fan_out.person))?
+            .person_in(candidate, &PersonId::Account(person_id))?
             .ok_or(Error::Serialization)?;
         let Some(card) = person.list().and_then(|list| list.card_of(device)) else {
             return Ok(None);
@@ -310,10 +329,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 member_id: device.as_bytes().to_vec(),
                 mailbox_address: card.mailbox_address().to_vec(),
                 relay_url: card.relay_urls().first().cloned().unwrap_or_default(),
-                own_relay_urls: fan_out.own_relay_urls.to_vec(),
+                own_relay_urls: own_relay_urls.to_vec(),
                 relationship: CONTACT,
                 key_package_floor,
-                opened_for: fan_out.person.to_vec(),
+                opened_for: person_id.to_vec(),
                 ..Default::default()
             });
         Ok(Some(candidate.pairwise_contacts.len() - 1))

@@ -326,3 +326,78 @@ impl PinnedDirectory {
             .position(|key| key.verify(&transcript, &list.signature).is_ok())
     }
 }
+
+/// Names a directory's signing key: SHA-256 of the domain and the key.
+pub(crate) type SignerId = [u8; 32];
+
+fn signer_id(key: &SigningPublicKey) -> SignerId {
+    let mut hash = Sha256::new();
+    hash.update(b"pigeon.device-list.signer.v1");
+    hash.update(key.as_bytes());
+    hash.finalize().into()
+}
+
+/// A device list as the evidence for a group change. Everyone in the group
+/// draws the same conclusion from it; only whether to trust it is their own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupList {
+    held: HeldList,
+    signer: SignerId,
+    is_trusted: bool,
+    /// The pinned keys that a list from `signer` cannot replace: its own and
+    /// those that come after it.
+    not_replaced: Vec<SignerId>,
+}
+
+impl GroupList {
+    /// Reads a list that says it comes from `signer`. One this client cannot
+    /// check, because its host pinned no such key, is read but not trusted. One
+    /// that names the wrong key is refused.
+    pub(crate) fn read(
+        directory: Option<&PinnedDirectory>,
+        signed: &[u8],
+        signer: SignerId,
+    ) -> Result<Self, DirectoryError> {
+        let keys = directory.map_or(&[][..], |directory| &directory.keys);
+        let rank = keys.iter().position(|key| signer_id(key) == signer);
+        let held = HeldList::from_stored(signed)?;
+        if directory.and_then(|directory| directory.signer_of(&held)) != rank {
+            return Err(DirectoryError::Untrusted);
+        }
+        Ok(Self {
+            held,
+            signer,
+            is_trusted: rank.is_some(),
+            not_replaced: keys
+                .iter()
+                .skip(rank.unwrap_or(keys.len()))
+                .map(signer_id)
+                .collect(),
+        })
+    }
+
+    /// `held` as evidence, or `None` once the key that signed it is not pinned
+    /// any more.
+    pub(crate) fn vouched(directory: &PinnedDirectory, held: &HeldList) -> Option<Self> {
+        let signer = signer_id(directory.keys.get(directory.signer_of(held)?)?);
+        Self::read(Some(directory), held.signed(), signer).ok()
+    }
+
+    pub(crate) fn held(&self) -> &HeldList {
+        &self.held
+    }
+
+    pub(crate) fn signer(&self) -> SignerId {
+        self.signer
+    }
+
+    pub(crate) fn is_trusted(&self) -> bool {
+        self.is_trusted
+    }
+
+    /// Whether this list may restart the versions of one from `signer`: that
+    /// key is not pinned any more, or comes before this list's.
+    pub(crate) fn replaces(&self, signer: &SignerId) -> bool {
+        *signer != self.signer && !self.not_replaced.contains(signer)
+    }
+}

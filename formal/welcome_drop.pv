@@ -53,6 +53,18 @@ fun welcome_hash(bitstring): bitstring.
 event AddedMember(kempub, bitstring, key).
 event JoinedGroup(kempub, bitstring, key).
 
+(* In a version 5 group the member who asked for a device may not be the admin who
+   adds it, and the device answered only that member. The admin then sends the
+   notice to that member in the group (GroupDeviceWelcome), and
+   transaction/group_devices/requests.rs `stage_pass_on_welcome` passes it on in
+   the member's chat with the device. The group message is modeled as a key the
+   admin and that member share, because MLS names its sender and
+   `stage_pass_on_welcome` takes it only from an admin. *)
+let PassOn(from_admin: key, chat: key) =
+  in(net, sealed_notice: bitstring);
+  let (locator: bitstring, notice_hash: bitstring) = aead_open(from_admin, sealed_notice) in
+  out(net, aead(chat, (locator, notice_hash))).
+
 (* The admin: adds the member whose join material arrived in the chat,
    deposits the Welcome, and only then sends the notice. *)
 let Admin(chat: key, committer: sigkey, member_init: kempub) =
@@ -99,3 +111,9 @@ process
     new init_key: kemkey;
     out(net, (spk(committer), kem_pk(init_key)));
     (Admin(chat, committer, kem_pk(init_key)) | Member(chat, init_key))
+| ! new from_admin: key;
+    new chat: key;
+    new committer: sigkey;
+    new init_key: kemkey;
+    out(net, (spk(committer), kem_pk(init_key)));
+    (Admin(from_admin, committer, kem_pk(init_key)) | PassOn(from_admin, chat) | Member(chat, init_key))

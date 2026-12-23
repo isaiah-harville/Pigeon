@@ -124,6 +124,32 @@ let AdminRegisters(admin: sigkey, member_key: verkey) =
   out(net, (coordination_id, 0, spk(admin), capability_set, spk(admin), signature,
     admission_solution(nonce, sha256(transcript)))).
 
+(* relay.rs `unheld_controller`: in a version 5 group the permanent controller is
+   a key nobody holds, MGF1-SHA-256("pigeon.group.unheld-controller.v1" ||
+   coordination id), so no member is one the group can never remove. Anyone can
+   compute it, and no signature verifies under it. *)
+fun unheld_controller(bitstring): verkey.
+
+event UnheldController(verkey).
+
+(* The same registration for a version 5 group, signed by an admin's device. *)
+let AdminRegistersPersons(admin: sigkey) =
+  new coordination_id: bitstring;
+  out(net, coordination_id);
+  event AdminOf(coordination_id, spk(admin));
+  let controller = unheld_controller(coordination_id) in
+  event UnheldController(controller);
+  let capability_set = capabilities(relay_capability_id(coordination_id, controller), controller, true,
+    relay_capability_id(coordination_id, spk(admin)), spk(admin), true) in
+  let transcript = registration_transcript(coordination_id, 0, controller, capability_set) in
+  let signature = sign(admin, transcript) in
+  event SignedRegistration(coordination_id, 0, controller, capability_set, spk(admin));
+  out(net, (coordination_id, 0, controller, capability_set, spk(admin), signature));
+  in(net, nonce: bitstring);
+  event Worked(nonce, sha256(transcript));
+  out(net, (coordination_id, 0, controller, capability_set, spk(admin), signature,
+    admission_solution(nonce, sha256(transcript)))).
+
 (* session.rs `Register`. verify_registration: the permanent controller is a
    controller in the set, and exactly one controller's key verifies the
    signature. The sender names that key here; the relay tries each. *)
@@ -302,6 +328,25 @@ let Verifier(group: bitstring, owner: verkey, a1: verkey, a2: verkey, a3: verkey
   if checksign(endorsement2, recovery2, recovery_transcript(proposal)) then
   event Recovered(group, state, replacement).
 
+(* The same check in a version 5 group, whose endorsers count by person: a1 and
+   a2 are two honest admins with one device each, and the third admin has two
+   devices, a3 and a4 (`RecoveryCertificate::verify`, `person_of`). *)
+event RecoveredByPersons(bitstring, bitstring, bitstring).
+let PersonVerifier(group: bitstring, owner: verkey, a1: verkey, a2: verkey, a3: verkey, a4: verkey, state: bitstring) =
+  in(net, (proposal: bitstring,
+    by1: verkey, key1: verkey, binding1: bitstring, endorsement1: bitstring,
+    by2: verkey, key2: verkey, binding2: bitstring, endorsement2: bitstring));
+  let recovery_proposal(=group, =state, moved_to: bitstring) = proposal in
+  if by1 = a1 || by1 = a2 || by1 = a3 || by1 = a4 then
+  if by2 = a1 || by2 = a2 || by2 = a3 || by2 = a4 then
+  (* Two signers are two persons unless they are the same or a3 and a4. *)
+  if by1 <> by2 && not(by1 = a3 && by2 = a4) && not(by1 = a4 && by2 = a3) then
+  if checksign(binding1, by1, member_keys_transcript(group, owner, by1, key1)) then
+  if checksign(binding2, by2, member_keys_transcript(group, owner, by2, key2)) then
+  if checksign(endorsement1, key1, recovery_transcript(proposal)) then
+  if checksign(endorsement2, key2, recovery_transcript(proposal)) then
+  event RecoveredByPersons(group, state, moved_to).
+
 let RecoveryGroup =
   new group: bitstring;
   new owner: sigkey;
@@ -311,11 +356,13 @@ let RecoveryGroup =
   new recovery2: sigkey;
   new admin3: sigkey;
   new recovery3: sigkey;
+  new admin3_tablet: sigkey;
+  new recovery3_tablet: sigkey;
   new member: sigkey;
   new member_recovery: sigkey;
   event HonestAdmins(group, spk(admin1), spk(admin2));
   (* admin3 and the plain member are the attacker's. *)
-  out(net, (group, spk(owner), spk(admin1), spk(admin2), admin3, recovery3, member, member_recovery));
+  out(net, (group, spk(owner), spk(admin1), spk(admin2), admin3, recovery3, admin3_tablet, recovery3_tablet, member, member_recovery));
   (* The roster's member keys, signed by each member's root key. *)
   out(net, sign(admin1, member_keys_transcript(group, spk(owner), spk(admin1), spk(recovery1))));
   out(net, sign(admin2, member_keys_transcript(group, spk(owner), spk(admin2), spk(recovery2))));
@@ -323,7 +370,8 @@ let RecoveryGroup =
     out(net, state);
     ( (! Endorser(group, state, spk(admin1), recovery1))
     | (! Endorser(group, state, spk(admin2), recovery2))
-    | (! Verifier(group, spk(owner), spk(admin1), spk(admin2), spk(admin3), state)) ).
+    | (! Verifier(group, spk(owner), spk(admin1), spk(admin2), spk(admin3), state))
+    | (! PersonVerifier(group, spk(owner), spk(admin1), spk(admin2), spk(admin3), spk(admin3_tablet), state)) ).
 
 (* ---- Queries ---- *)
 
@@ -378,17 +426,31 @@ query group: bitstring, state: bitstring, replacement: bitstring, a1: verkey, a2
   event(Recovered(group, state, replacement)) && event(HonestAdmins(group, a1, a2)) ==>
     event(Endorsed(a1, group, state, replacement)) || event(Endorsed(a2, group, state, replacement)).
 
+(* The same in a group of persons: two devices of one admin are one
+   endorsement. *)
+query group: bitstring, state: bitstring, replacement: bitstring, a1: verkey, a2: verkey;
+  event(RecoveredByPersons(group, state, replacement)) && event(HonestAdmins(group, a1, a2)) ==>
+    event(Endorsed(a1, group, state, replacement)) || event(Endorsed(a2, group, state, replacement)).
+
+(* Nobody registers a set as a version 5 group's permanent controller. *)
+query coordination_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey;
+  event(UnheldController(signer)) && event(Registered(coordination_id, generation, controller, capability_set, signer)) ==> false.
+
 (* Sanity: an admin's registration lands, a member accepts a second receipt
    from the honest coordinator, and a recovery completes. *)
-query coordination_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey;
-  event(Registered(coordination_id, generation, controller, capability_set, signer)) &&
-    event(SignedRegistration(coordination_id, generation, controller, capability_set, signer)).
+query registered_id: bitstring, generation: nat, controller: verkey, capability_set: bitstring, signer: verkey;
+  event(Registered(registered_id, generation, controller, capability_set, signer)) &&
+    event(SignedRegistration(registered_id, generation, controller, capability_set, signer)).
+query persons_id: bitstring, capability_set: bitstring, signer: verkey;
+  event(Registered(persons_id, 0, unheld_controller(persons_id), capability_set, signer)) && event(HonestKey(signer)).
 query member: bitstring, coordination_id: bitstring, prior: bitstring, head: bitstring, candidate: bitstring;
   event(Accepted(member, coordination_id, spk(coordinator_key), 2, prior, head, candidate)).
 query member: bitstring, welcome: bitstring, head: bitstring;
   event(StartedAt(member, welcome, 3, head)) && event(Took(member, 4)).
 query group: bitstring, state: bitstring, replacement: bitstring;
   event(Recovered(group, state, replacement)).
+query group: bitstring, state: bitstring, replacement: bitstring;
+  event(RecoveredByPersons(group, state, replacement)).
 
 process
   event HonestCoordinator(spk(coordinator_key));
@@ -396,6 +458,7 @@ process
   ( (! Solver)
   | (! RelayRegistration)
   | (! new admin: sigkey; event HonestKey(spk(admin)); in(net, member_key: verkey); AdminRegisters(admin, member_key))
+  | (! new admin: sigkey; event HonestKey(spk(admin)); AdminRegistersPersons(admin))
   | (! Coordinator)
   | (! new coordination_id: bitstring; out(net, coordination_id);
        ! JoiningMember(coordination_id, spk(coordinator_key)))

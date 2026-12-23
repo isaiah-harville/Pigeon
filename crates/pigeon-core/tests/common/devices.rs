@@ -2,12 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pigeon_core::{ClientCommand, ClientOutput, Error, PersonId, wire_proto as proto};
+use pigeon_core::{
+    ClientCommand, ClientOutput, Error, PersonId, PinnedDirectory, wire_proto as proto,
+};
+use prost::Message;
 use proto::app_event::Body;
 
 use super::chat::*;
 use super::directory::*;
-use super::snapshot;
+use super::{checkpoint, snapshot};
 
 pub struct Devices {
     clients: BTreeMap<u8, Client>,
@@ -46,6 +49,22 @@ impl Devices {
         devices
     }
 
+    /// Clients launched from stored state, which know `pinned()`.
+    pub fn stored(states: &[(u8, &[u8])]) -> Self {
+        let mut devices = Self::of(&[]);
+        // Past every command id the stored state remembers.
+        devices.steps = 1_000_000;
+        for (seed, state) in states {
+            let state = proto::ClientCheckpoint::decode(*state).unwrap();
+            let mut client = launched(state, *seed);
+            client.pin_directory(pinned());
+            devices.clients.insert(*seed, client);
+            let mailbox = device(*seed, 1).card.mailbox_address().to_vec();
+            devices.mailboxes.insert(mailbox, *seed);
+        }
+        devices
+    }
+
     pub fn join(&mut self, seed: u8, name: &str) {
         let mut client = client(seed);
         client.pin_directory(pinned());
@@ -56,8 +75,21 @@ impl Devices {
             .unwrap();
     }
 
+    pub fn seeds(&self) -> Vec<u8> {
+        self.clients.keys().copied().collect()
+    }
+
     pub fn client(&mut self, seed: u8) -> &mut Client {
         self.clients.get_mut(&seed).unwrap()
+    }
+
+    /// Restarts `seed`'s client from its saved state, with `directory` pinned.
+    pub fn relaunch(&mut self, seed: u8, directory: Option<PinnedDirectory>) {
+        let mut client = launched(checkpoint(self.client(seed)), seed);
+        if let Some(directory) = directory {
+            client.pin_directory(directory);
+        }
+        self.clients.insert(seed, client);
     }
 
     pub fn run(

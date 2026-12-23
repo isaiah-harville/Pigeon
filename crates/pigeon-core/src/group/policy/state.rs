@@ -1,15 +1,20 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use super::persons::GroupPersons;
 use super::transitions::{
     difference, identities, is_sorted_unique, transition_body, validate_name, validate_relay,
     validate_transition,
 };
-use super::{MIN_GROUP_MEMBERS, POLICY_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy, PolicyError};
+use super::{
+    DEVICES_VERSION, MIN_GROUP_MEMBERS, PERSONS_VERSION, PROTOCOL_VERSION, PigeonGroupPolicy,
+    PolicyError,
+};
+use crate::directory::{GroupList, PersonId};
 use crate::group::{
     CoordinatorBinding, GroupAction, GroupId, PolicyEvent, PolicyEventKind, RecoveryCertificate,
 };
-use crate::identity::{GroupMemberKeys, Signature, SigningPublicKey};
+use crate::identity::{GroupMemberKeys, MemberId, Signature, SigningPublicKey};
 use crate::wire::{MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
 
 impl PigeonGroupPolicy {
@@ -47,9 +52,9 @@ impl PigeonGroupPolicy {
             .collect();
         let policy = Self {
             protocol_version: PROTOCOL_VERSION,
-            policy_version: POLICY_VERSION,
+            policy_version: DEVICES_VERSION,
             group_id,
-            owner,
+            founder: owner,
             admins: vec![owner],
             members,
             member_keys,
@@ -60,9 +65,27 @@ impl PigeonGroupPolicy {
             mesh_enabled: false,
             revision: 0,
             dissolved: false,
+            persons: None,
         };
         policy.validate_invariants()?;
         Ok(policy)
+    }
+
+    /// This new group as a version 5 one, whose members are persons of
+    /// `directory`. `lists` holds the device list of each one with an account.
+    pub(crate) fn of_persons(
+        mut self,
+        directory: &str,
+        lists: &[GroupList],
+    ) -> Result<Self, PolicyError> {
+        let devices = self.members.iter().map(MemberId::of).collect();
+        let owner = MemberId::of(&self.founder);
+        let persons = GroupPersons::found(directory, owner, &devices, lists)?;
+        self.policy_version = PERSONS_VERSION;
+        self.admins = admin_devices(&persons, &self.members);
+        self.persons = Some(persons);
+        self.validate_invariants()?;
+        Ok(self)
     }
 
     pub fn apply(&self, action: &GroupAction) -> Result<(Self, PolicyEvent), PolicyError> {
@@ -92,7 +115,7 @@ impl PigeonGroupPolicy {
             protocol_version: encoded.protocol_version,
             policy_version: encoded.policy_version,
             group_id,
-            owner,
+            founder: owner,
             admins: identities(encoded.admin_identities)?,
             members: member_keys
                 .iter()
@@ -107,6 +130,11 @@ impl PigeonGroupPolicy {
             mesh_enabled: encoded.mesh_enabled,
             revision: encoded.revision,
             dissolved: encoded.dissolved,
+            persons: encoded
+                .persons
+                .as_ref()
+                .map(GroupPersons::from_proto)
+                .transpose()?,
         };
         policy.validate_invariants()?;
         Ok(policy)
@@ -124,8 +152,50 @@ impl PigeonGroupPolicy {
         &self.name
     }
 
+    /// The device that made the group, whom every member's keys are signed
+    /// for. It says nothing about who the owner is now: see [`Self::is_owner`].
+    pub fn founder(&self) -> SigningPublicKey {
+        self.founder
+    }
+
+    /// The owner, or in a version 5 group the first device they have in it. The
+    /// founder stands for an owner who has none for a while.
     pub fn owner(&self) -> SigningPublicKey {
-        self.owner
+        let own = |member: &&SigningPublicKey| self.is_owner(**member);
+        self.members
+            .iter()
+            .find(own)
+            .copied()
+            .unwrap_or(self.founder)
+    }
+
+    pub fn is_owner(&self, identity: SigningPublicKey) -> bool {
+        match &self.persons {
+            Some(persons) => persons.person_of(&MemberId::of(&identity)) == Some(persons.owner()),
+            None => identity == self.founder,
+        }
+    }
+
+    pub(crate) fn has_same_owner(&self, other: &Self) -> bool {
+        let owner = |policy: &Self| policy.persons.as_ref().map(GroupPersons::owner);
+        owner(self) == owner(other)
+    }
+
+    /// Who is in a version 5 group.
+    pub(crate) fn persons(&self) -> Option<&GroupPersons> {
+        self.persons.as_ref()
+    }
+
+    /// The person `identity` belongs to: in a version 4 group, that device.
+    pub fn person_of(&self, identity: SigningPublicKey) -> Option<PersonId> {
+        let device = MemberId::of(&identity);
+        match &self.persons {
+            Some(persons) => persons.person_of(&device),
+            None => self
+                .members
+                .contains(&identity)
+                .then_some(PersonId::Device(device)),
+        }
     }
 
     pub fn relay_url(&self) -> &str {
@@ -155,7 +225,12 @@ impl PigeonGroupPolicy {
         &self,
         candidate: &Self,
         actor: SigningPublicKey,
+        lists: &[GroupList],
     ) -> Result<PolicyEvent, PolicyError> {
+        if self.persons.is_some() {
+            let action = self.action_between(candidate, actor, lists)?;
+            return validate_transition(self, candidate, &action);
+        }
         let added_members = difference(&candidate.members, &self.members);
         let removed_members = difference(&self.members, &candidate.members);
         let added_admins = difference(&candidate.admins, &self.admins);
@@ -228,7 +303,8 @@ impl PigeonGroupPolicy {
         let proposal = certificate.proposal();
         if proposal.group_id() != *self.group_id.as_bytes()
             || candidate.group_id != self.group_id
-            || candidate.owner != self.owner
+            || candidate.founder != self.founder
+            || candidate.persons != self.persons
             || candidate.admins != self.admins
             || candidate.members != self.members
             || candidate.member_keys != self.member_keys
@@ -250,6 +326,8 @@ impl PigeonGroupPolicy {
             kind: PolicyEventKind::RelayChanged,
             actor,
             subjects: Vec::new(),
+            removed: Vec::new(),
+            person: None,
             revision: candidate.revision,
         })
     }
@@ -277,7 +355,7 @@ impl PigeonGroupPolicy {
             .admins
             .iter()
             .copied()
-            .find(|member| *member != actor)
+            .find(|member| self.person_of(*member) != self.person_of(actor))
             .ok_or(PolicyError::InvalidRoster)?;
         self.apply(&GroupAction::Leave { actor, committer })
             .map(|_| ())
@@ -296,12 +374,15 @@ impl PigeonGroupPolicy {
     }
 
     pub(crate) fn can_endorse_recovery(&self, identity: SigningPublicKey) -> bool {
-        let has_non_owner_admin = self.admins.iter().any(|admin| *admin != self.owner);
-        if has_non_owner_admin {
-            identity != self.owner && self.is_admin(identity)
-        } else {
-            identity == self.owner
-        }
+        self.recovery_endorsers().contains(&identity)
+    }
+
+    /// The devices that may endorse a recovery: those of the admins other than
+    /// the owner, or the owner's when there is no other admin.
+    pub(crate) fn recovery_endorsers(&self) -> Vec<SigningPublicKey> {
+        let (owners, others): (Vec<_>, Vec<_>) =
+            self.admins.iter().partition(|admin| self.is_owner(**admin));
+        if others.is_empty() { owners } else { others }
     }
 
     pub fn member_capability_key(&self, identity: SigningPublicKey) -> Option<SigningPublicKey> {
@@ -327,6 +408,20 @@ impl PigeonGroupPolicy {
         }
         hasher.finalize().into()
     }
+}
+
+/// The devices in `members`, which is sorted, of the admins of a version 5
+/// group.
+pub(super) fn admin_devices(
+    persons: &GroupPersons,
+    members: &[SigningPublicKey],
+) -> Vec<SigningPublicKey> {
+    let is_admin = |member: &&SigningPublicKey| {
+        persons
+            .person_of(&MemberId::of(member))
+            .is_some_and(|person| persons.is_admin(&person))
+    };
+    members.iter().filter(is_admin).copied().collect()
 }
 
 fn policy_member_keys(

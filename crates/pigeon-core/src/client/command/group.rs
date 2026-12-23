@@ -1,5 +1,6 @@
 use super::ClientCommand;
 use crate::Error;
+use crate::directory::PersonId;
 use crate::group::GroupId;
 use crate::identity::SigningPublicKey;
 use crate::wire::proto;
@@ -310,6 +311,43 @@ impl ClientCommand {
             proto::GroupPolicyChangeKind::MemberAdded,
             subject.to_vec(),
             String::new(),
+        )
+    }
+
+    /// Takes the next steps to make a person's devices in a group follow their
+    /// device list. It does nothing when none is left. `own_relay_urls` is where
+    /// the devices whose chat this opens answer.
+    pub fn sync_group_devices(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        person: PersonId,
+        now_ms: i64,
+        own_relay_urls: Vec<String>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::SyncGroupDevices(proto::SyncGroupDevices {
+                group_id: group_id.as_bytes().to_vec(),
+                person_id: person.to_bytes(),
+                now_ms,
+                own_relay_urls,
+            }),
+        )
+    }
+
+    /// Refuses the commit a group waits at, for a directory key the host will
+    /// not pin. The group goes on once the entry is applied again.
+    pub fn refuse_group_commit(
+        command_id: impl Into<String>,
+        group_id: GroupId,
+        signer_id: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::RefuseGroupCommit(proto::RefuseGroupCommit {
+                group_id: group_id.as_bytes().to_vec(),
+                signer_id,
+            }),
         )
     }
 

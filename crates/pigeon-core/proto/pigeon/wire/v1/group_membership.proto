@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package pigeon.wire.v1;
 
+import "pigeon/wire/v1/group_persons.proto";
+
 // Creator-side checkpoint state for adding members to a group: invitations
 // waiting for join material and invitees waiting for their own commit.
 
@@ -53,6 +55,9 @@ message PendingGroupWelcome {
 message PendingWelcomeCopy {
   string item_id = 1;
   bytes destination = 2;
+  // The member who asked for this device, and passes the notice on to it. Empty
+  // when this client asked.
+  bytes via_identity = 3;
 }
 
 // The notice an admin sends each member a commit adds, in place of the
@@ -77,6 +82,41 @@ message GroupWelcomeDrop {
 message PendingGroupInvitee {
   bytes identity = 1;
   bytes join_material = 2;
+}
+
+// What this client does to make a person's devices in a group follow their
+// device list. One for each person and group.
+message PendingGroupDevices {
+  bytes group_id = 1;
+  bytes person_id = 2;
+  // Join material of devices not in the group yet.
+  repeated GroupDeviceMaterial materials = 3;
+  // When each missing device was asked for its material.
+  repeated AskedGroupDevice asked = 4;
+  // The requests sent to the admins, so none is repeated within a day.
+  repeated SentDeviceRequest sent = 5;
+  // Devices the host was told have no room.
+  repeated bytes told_not_added = 6;
+  // What a device of theirs rejected, for an admin to commit.
+  repeated GroupDeviceRejection rejections = 7;
+}
+
+message GroupDeviceMaterial {
+  bytes requester_identity = 1;
+  bytes join_material = 2;
+}
+
+message AskedGroupDevice {
+  bytes member_id = 1;
+  int64 at_ms = 2;
+}
+
+message SentDeviceRequest {
+  // Empty for a rejection.
+  bytes list_digest = 1;
+  // Empty for a request that only takes devices out by the list.
+  bytes member_id = 2;
+  int64 at_ms = 3;
 }
 
 message PendingGroupAddition {

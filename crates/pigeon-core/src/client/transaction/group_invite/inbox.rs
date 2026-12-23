@@ -15,7 +15,7 @@ use crate::identity::{
     GroupInviteReplyStatus, GroupInviteTicket, GroupJoinRequest, IdentityPurpose, SecureIdentity,
 };
 use crate::storage::StateStore;
-use crate::wire::{MAX_GROUP_MEMBERS, fixed, proto};
+use crate::wire::{fixed, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(in crate::client::transaction) fn stage_refresh_group_invites(
@@ -282,10 +282,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 let policy = group_policy(candidate, ticket.group_id())?;
                 material.material().verify_for_requester(
                     actor,
-                    policy.owner(),
+                    policy.founder(),
                     ticket.group_id(),
                     ticket.coordination_id(),
                 )?;
+                self.stage_take_material_list(command_id, material.material(), candidate, output)?;
                 await_addition(
                     candidate,
                     proto::PendingGroupAddition {
@@ -374,7 +375,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             (GroupInviteReplyStatus::Expired, None)
         } else if !approve {
             (GroupInviteReplyStatus::Rejected, None)
-        } else if policy.members().len() >= MAX_GROUP_MEMBERS
+        } else if policy.members().len() >= policy.max_leaves()
             || policy.members().contains(&intent.requester_identity())
         {
             (GroupInviteReplyStatus::Full, None)
@@ -382,13 +383,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.can_invite(actor, intent.requester_identity())?;
             (
                 GroupInviteReplyStatus::Approved,
-                Some(GroupJoinRequest::create_for_owner(
-                    &self.identity,
-                    policy.owner(),
-                    policy.group_id(),
-                    policy.coordination_id(),
-                    policy.relay_url(),
-                )?),
+                Some(
+                    GroupJoinRequest::create_for_owner(
+                        &self.identity,
+                        policy.founder(),
+                        policy.group_id(),
+                        policy.coordination_id(),
+                        policy.relay_url(),
+                    )?
+                    .in_directory(self.directory_of(&policy)),
+                ),
             )
         };
         let payload = inbox.seal_reply(&ticket, &intent, status, request.as_ref(), now_ms)?;

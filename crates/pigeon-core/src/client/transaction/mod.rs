@@ -1,6 +1,7 @@
 mod checkpoint;
 mod execution;
 mod group_creation;
+mod group_devices;
 mod group_invitation;
 mod group_invite;
 mod group_join;
@@ -13,6 +14,7 @@ mod limits;
 mod pairwise;
 mod persons;
 mod relay_signing;
+mod release;
 mod snapshot;
 mod verified_policies;
 

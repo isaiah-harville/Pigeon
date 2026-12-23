@@ -12,17 +12,17 @@ mod waiting;
 pub use copies::ItemCopy;
 pub(super) use copies::is_copy_of;
 pub(super) use header::{CopyFor, ReceivedHeader, address};
-pub(super) use lists::{Notices, blocked_person_of};
+pub(super) use lists::{Notices, blocked_person_of, report_conflict};
 pub(super) use waiting::{MAX_WAITING, drop_unused};
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
 use super::PigeonClient;
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::directory::{
     AccountName, DirectoryError, HeldList, ListedPerson, MAX_DEVICE_LIST_BYTES,
-    MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory,
+    MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory, Seniority,
 };
 use crate::identity::{MemberId, SecureIdentity};
 use crate::storage::StateStore;
@@ -67,7 +67,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .transpose()
     }
 
-    fn person_in(
+    pub(super) fn person_in(
         &self,
         state: &proto::ClientCheckpoint,
         id: &PersonId,
@@ -110,7 +110,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// The other devices of this device's own person, oldest first.
-    fn own_devices(&self, state: &proto::ClientCheckpoint) -> Result<Vec<MemberId>, Error> {
+    pub(super) fn own_devices(
+        &self,
+        state: &proto::ClientCheckpoint,
+    ) -> Result<Vec<MemberId>, Error> {
         let Some(own) = own_account(state)? else {
             return Ok(Vec::new());
         };
@@ -292,6 +295,24 @@ pub(super) fn proven_person(contact: &proto::StoredPairwiseContact) -> Result<Ve
         .map_or_else(Vec::new, |person| person.to_vec()))
 }
 
+/// Whether this client may open a chat with `device` of the person `id` on its
+/// own: it has none, and the person is this user or someone they added.
+pub(super) fn may_open_chat(
+    state: &proto::ClientCheckpoint,
+    id: &PersonId,
+    device: &MemberId,
+) -> Result<bool, Error> {
+    let is_known = own_account(state)?.is_some_and(|own| own.person_id() == *id)
+        || position(state, id).is_some_and(|at| state.persons[at].is_contact);
+    Ok(is_known && contact_position(state, device).is_none())
+}
+
+/// The root key of `member`, if this client has an open chat with it.
+pub(super) fn chat_identity(state: &proto::ClientCheckpoint, member: &MemberId) -> Option<Vec<u8>> {
+    let contact = &state.pairwise_contacts[contact_position(state, member)?];
+    (!contact.group_id.is_empty() && !contact.identity.is_empty()).then(|| contact.identity.clone())
+}
+
 fn contact_position(state: &proto::ClientCheckpoint, member: &MemberId) -> Option<usize> {
     state
         .pairwise_contacts
@@ -313,45 +334,16 @@ fn position(state: &proto::ClientCheckpoint, id: &PersonId) -> Option<usize> {
 fn write(stored: &mut proto::StoredPerson, person: &ListedPerson) {
     stored.person_id = person.list.list().account().digest().to_vec();
     stored.signed_list = person.list.signed().to_vec();
-    stored.seen_offset = person.seen_offset;
-    stored.seen = person
-        .first_seen
-        .iter()
-        .map(|(device, first_seen)| proto::SeenDevice {
-            member_id: device.as_bytes().to_vec(),
-            first_seen: *first_seen,
-        })
-        .collect();
-    stored.rejections = person
-        .rejections
-        .iter()
-        .flat_map(|(device, rejecters)| {
-            rejecters.iter().map(|by| proto::DeviceRejection {
-                member_id: device.as_bytes().to_vec(),
-                rejected_by: by.as_bytes().to_vec(),
-            })
-        })
-        .collect();
+    stored.seen_offset = person.seniority.offset;
+    stored.seen = person.seniority.seen_to_proto();
+    stored.rejections = person.seniority.rejections_to_proto();
 }
 
 fn decode(stored: &proto::StoredPerson) -> Result<ListedPerson, Error> {
-    let member = |bytes: &[u8]| MemberId::from_bytes(bytes).map_err(|_| Error::Serialization);
-    let mut rejections: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-    for rejection in &stored.rejections {
-        rejections
-            .entry(member(&rejection.member_id)?)
-            .or_default()
-            .insert(member(&rejection.rejected_by)?);
-    }
     Ok(ListedPerson {
         list: HeldList::from_stored(&stored.signed_list).map_err(|_| Error::Serialization)?,
-        first_seen: stored
-            .seen
-            .iter()
-            .map(|seen| Ok((member(&seen.member_id)?, seen.first_seen)))
-            .collect::<Result<_, Error>>()?,
-        seen_offset: stored.seen_offset,
-        rejections,
+        seniority: Seniority::from_proto(&stored.seen, &stored.rejections, stored.seen_offset)
+            .map_err(|_| Error::Serialization)?,
         claimed: BTreeSet::new(),
     })
 }

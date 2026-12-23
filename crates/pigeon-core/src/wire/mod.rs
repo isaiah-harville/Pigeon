@@ -353,6 +353,18 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
                 return Err(Error::InvalidKey);
             }
         }
+        proto::client_command::Body::RefuseGroupCommit(refusal) => {
+            check_exact_group_id(&refusal.group_id)?;
+            check_exact_group_id(&refusal.signer_id)?;
+        }
+        proto::client_command::Body::SyncGroupDevices(sync) => {
+            check_exact_group_id(&sync.group_id)?;
+            check_exact_group_id(&sync.person_id)?;
+            person::check_relays(&sync.own_relay_urls)?;
+            if sync.now_ms < 0 {
+                return Err(Error::MalformedBundle);
+            }
+        }
         body @ (proto::client_command::Body::SetOwnAccount(_)
         | proto::client_command::Body::ApplyDeviceList(_)
         | proto::client_command::Body::SendToPerson(_)

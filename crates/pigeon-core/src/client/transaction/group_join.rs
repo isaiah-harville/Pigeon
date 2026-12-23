@@ -11,7 +11,9 @@ use super::pairwise::is_blocked;
 use crate::Error;
 use crate::client::ClientOutput;
 use crate::group::{GroupEngine, GroupId, JoinedGroup, PigeonGroupPolicy, RecoveryProposal};
-use crate::identity::{GroupInviteReplyInbox, GroupInviteTicket, MemberId, SecureIdentity};
+use crate::identity::{
+    GroupInviteReplyInbox, GroupInviteTicket, MemberId, SecureIdentity, SigningPublicKey,
+};
 use crate::storage::{MlsScope, StateStore};
 use crate::wire::proto;
 
@@ -27,7 +29,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
-        take_fetched_welcome(candidate, &inbound.payload)?;
+        let notified_by = take_fetched_welcome(candidate, &inbound.payload)?;
         let mut mls_storage = open_mls(candidate, MlsScope::everything())?;
         let JoinedGroup {
             engine,
@@ -39,7 +41,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .position(|group| group.group_id.as_slice() == engine.group_id().as_bytes());
         if let Some(index) = known
-            && !readmits(candidate, &candidate.groups[index], &engine, adder)?
+            && !self.readmits(
+                candidate,
+                &candidate.groups[index],
+                &engine,
+                adder,
+                &notified_by,
+            )?
         {
             return Err(Error::InvalidSignature);
         }
@@ -56,38 +64,75 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output
             .events
             .push(group_created_event(format!("{command_id}:joined"), &engine));
-        Ok(())
+        self.stage_want_group_lists(command_id, engine.policy(), candidate, output)
     }
-}
 
-/// Whether a Welcome into a group this client knows adds it back, rather than
-/// replaying an old one or passing a fork off as the group.
-///
-/// The group must have the same owner and be past the last epoch this client
-/// saw, so nothing issued before a removal reopens the group. The adder must
-/// have been an admin then, or this user must have asked to join by link: a
-/// Welcome does not prove that later admins were promoted. This client may
-/// still think it is a member, when it was removed while offline.
-fn readmits(
-    candidate: &proto::ClientCheckpoint,
-    known: &proto::StoredGroup,
-    rejoined: &GroupEngine,
-    adder: MemberId,
-) -> Result<bool, Error> {
-    let last_seen = PigeonGroupPolicy::decode(&known.policy)?;
-    let asked = candidate.group_invite_joins.iter().any(|join| {
-        join.progress == proto::GroupInviteProgress::Approved as i32
-            && GroupInviteTicket::decode(&join.ticket)
-                .is_ok_and(|ticket| ticket.group_id() == rejoined.group_id())
-    });
-    Ok(!last_seen.dissolved()
-        && rejoined.policy().owner() == last_seen.owner()
-        && rejoined.epoch() > known.epoch
-        && (asked
-            || last_seen
-                .admins()
-                .iter()
-                .any(|admin| MemberId::of(admin) == adder)))
+    /// Whether a Welcome into a group this client knows adds it back, rather
+    /// than replaying an old one or passing a fork off as the group.
+    ///
+    /// The group must have the same owner and be past the last epoch this
+    /// client saw, so nothing issued before a removal reopens the group. The
+    /// adder must have been an admin then, or this user must have asked to join
+    /// by link: a Welcome does not prove that later admins were promoted. This
+    /// client may still think it is a member, when it was removed while
+    /// offline.
+    fn readmits(
+        &self,
+        candidate: &proto::ClientCheckpoint,
+        known: &proto::StoredGroup,
+        rejoined: &GroupEngine,
+        adder: MemberId,
+        notified_by: &[u8],
+    ) -> Result<bool, Error> {
+        let last_seen = PigeonGroupPolicy::decode(&known.policy)?;
+        let policy = rejoined.policy();
+        let asked = candidate.group_invite_joins.iter().any(|join| {
+            join.progress == proto::GroupInviteProgress::Approved as i32
+                && GroupInviteTicket::decode(&join.ticket)
+                    .is_ok_and(|ticket| ticket.group_id() == rejoined.group_id())
+        });
+        let is_admin = |admin: &SigningPublicKey| MemberId::of(admin) == adder;
+        Ok(!last_seen.dissolved()
+            && policy.founder() == last_seen.founder()
+            && rejoined.epoch() > known.epoch
+            && last_seen.has_same_owner(policy)
+            && (asked
+                || last_seen.admins().iter().any(is_admin)
+                || self.readmits_device(candidate, &last_seen, policy, adder, notified_by)?))
+    }
+
+    /// The same for a device listed again, whose person may have changed every
+    /// device it knew. An adder this client holds in the device list of a
+    /// person who was an admin counts as that admin. So does whoever another of
+    /// the user's own devices in the group sent the notice for.
+    fn readmits_device(
+        &self,
+        candidate: &proto::ClientCheckpoint,
+        last_seen: &PigeonGroupPolicy,
+        policy: &PigeonGroupPolicy,
+        adder: MemberId,
+        notified_by: &[u8],
+    ) -> Result<bool, Error> {
+        let (Some(before), Some(after)) = (last_seen.persons(), policy.persons()) else {
+            return Ok(false);
+        };
+        let local = self.member_id()?;
+        let is_own_device = self.own_devices(candidate)?.iter().any(|device| {
+            device.as_bytes().as_slice() == notified_by
+                && after.person_of(device).is_some()
+                && after.person_of(device) == after.person_of(&local)
+        });
+        if is_own_device {
+            return Ok(true);
+        }
+        for (id, _) in before.iter().filter(|(id, _)| before.is_admin(id)) {
+            let known = self.person_in(candidate, id)?;
+            if known.is_some_and(|person| person.effective_devices().contains(&adder)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// Drops what was in flight for a group's earlier membership. Its MLS state is
@@ -114,6 +159,9 @@ fn forget_group_work(candidate: &mut proto::ClientCheckpoint, group_id: GroupId)
         .retain(|item| item.group_id != id);
     candidate
         .buffered_group_messages
+        .retain(|item| item.group_id != id);
+    candidate
+        .pending_group_devices
         .retain(|item| item.group_id != id);
     let mut recoveries = std::mem::take(&mut candidate.pending_group_recoveries);
     recoveries.retain(|pending| {

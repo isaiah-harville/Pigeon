@@ -176,6 +176,7 @@ fn another_members_group_photo_reaches_the_host_with_its_pointer() {
     let them: SigningPublicKey = SigningKeypair::from_seed(&[2; 32]).public_key();
     let photo = photo("wss://groups.relay.example/ws");
     let received = proto::app_event::Body::GroupMessageReceived(proto::GroupMessageReceived {
+        sender_person_id: Vec::new(),
         group_id: vec![7; 32],
         message_id: "0".repeat(32),
         sender_identity: them.to_vec(),

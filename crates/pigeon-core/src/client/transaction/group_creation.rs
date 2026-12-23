@@ -52,7 +52,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             group_id,
             coordination_id,
             create.relay_url.clone(),
-        )?;
+        )?
+        .in_directory(self.directory.as_ref());
         let request_payload = request.encode();
         let request_ids: Vec<_> = (0..create.member_identities.len())
             .map(|index| format!("{command_id}:join:{index}"))
@@ -126,14 +127,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Err(Error::ResourceLimit("undelivered group join materials"));
         }
         let mut mls_storage = open_mls(candidate, MlsScope::groups([]).and_key_packages())?;
-        let material = GroupJoinMaterial::issue_for(
-            &self.identity,
-            request.requester_identity(),
-            request.owner_identity(),
-            request.group_id(),
-            request.coordination_id(),
-            &mut mls_storage,
-        )?;
+        let material = self.issue_join_material(&request, candidate, &mut mls_storage)?;
         save_mls(candidate, &mls_storage)?;
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {
@@ -170,7 +164,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::InvalidSignature);
         }
-        if self.stage_apply_group_addition_material(command_id, &material, candidate, output)? {
+        self.stage_take_material_list(command_id, &material, candidate, output)?;
+        if self.stage_answer_group_addition(command_id, &material, candidate, output)? {
             return Ok(());
         }
         let draft_index = candidate
@@ -246,8 +241,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .iter()
             .map(|bytes| GroupJoinMaterial::decode(bytes))
             .collect::<Result<Vec<_>, _>>()?;
+        let is_of_persons = self.can_found_persons(candidate, &materials)?;
         let mut build = |batch: usize| -> Result<(CreatedGroup, BatchCost), Error> {
             let mut mls_storage = open_mls(candidate, MlsScope::groups([]))?;
+            let persons = is_of_persons
+                .then(|| self.founding_persons(candidate, &materials[..batch]))
+                .transpose()?;
             let (engine, initial_commit, welcome) = GroupEngine::create_configured(
                 &self.identity,
                 &mut mls_storage,
@@ -258,6 +257,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     coordinator: CoordinatorBinding::new(coordination_id, coordinator_public_key),
                 },
                 materials[..batch].to_vec(),
+                persons.as_ref(),
             )?;
             let event = group_created_event(format!("{command_id}:created"), &engine);
             let registration = self.registration_item(command_id, &engine)?;
@@ -320,6 +320,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.relay_url(),
             created.welcome,
             &draft.member_identities[..batch],
+            &[],
             &format!("{command_id}:welcome"),
         )?;
         if batch < materials.len() {
@@ -389,6 +390,7 @@ pub(super) fn group_created_event(event_id: String, engine: &GroupEngine) -> App
                 relay_url: policy.relay_url().to_owned(),
                 epoch: engine.epoch(),
                 policy_revision: policy.revision(),
+                of_persons: policy.persons().is_some(),
             })),
         },
     }

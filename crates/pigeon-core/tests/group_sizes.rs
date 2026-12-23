@@ -122,6 +122,7 @@ fn client_checkpoint_bytes(group: &GroupEngine, openmls_checkpoint: Vec<u8>) -> 
                 policy.coordinator_public_key().as_slice(),
             ]
             .concat(),
+            ..Default::default()
         }],
         ..Default::default()
     }

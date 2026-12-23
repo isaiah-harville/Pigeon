@@ -262,7 +262,7 @@ fn a_contact_who_keeps_asking_does_not_fill_the_client() {
 }
 
 #[test]
-fn asking_again_for_one_group_replaces_the_stored_key_package() {
+fn a_group_keeps_a_key_package_for_each_of_32_requests() {
     use pigeon_core::{GroupId, GroupJoinMaterial, TransactionalOpenMlsStorage};
     let [member, owner] = [1, 2].map(TestIdentity::new);
     let mut storage = TransactionalOpenMlsStorage::new();
@@ -277,8 +277,9 @@ fn asking_again_for_one_group_replaces_the_stored_key_package() {
         .unwrap();
         storage.export_checkpoint().unwrap().len()
     };
-    issue(1);
-    let full = (0..3).map(|_| issue(2)).last().map(|_| issue(2)).unwrap();
+    let sizes: Vec<_> = (0..33).map(|index| issue(index.min(1) + 1)).collect();
+    assert!(sizes.windows(2).all(|pair| pair[1] > pair[0] + 10_000));
+    let full = sizes[32];
 
     for _ in 0..8 {
         let after = issue(2);

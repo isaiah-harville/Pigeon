@@ -8,32 +8,26 @@ use openmls::prelude::*;
 use crate::Error;
 use crate::group::PigeonGroupPolicy;
 use crate::identity::{
-    MemberId, MlsLeafBinding, POLICY_EXTENSION_TYPE_ID, SigningPublicKey, pigeon_extension_types,
-    require_ciphersuite,
+    MemberId, MlsLeafBinding, PERSONS_POLICY_EXTENSION_TYPE_ID, POLICY_EXTENSION_TYPE_ID,
+    SigningPublicKey, pigeon_extension_types, require_ciphersuite,
 };
 
 pub(super) fn policy_extensions(
     policy: &PigeonGroupPolicy,
 ) -> Result<Extensions<GroupContext>, Error> {
+    let extension = match policy.persons() {
+        Some(_) => PERSONS_POLICY_EXTENSION_TYPE_ID,
+        None => POLICY_EXTENSION_TYPE_ID,
+    };
     Extensions::try_from(vec![
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
-            &pigeon_extension_types(),
+            &pigeon_extension_types(extension),
             &[],
             &[CredentialType::Basic],
         )),
-        Extension::Unknown(
-            POLICY_EXTENSION_TYPE_ID,
-            UnknownExtension(policy.context_encoding()),
-        ),
+        Extension::Unknown(extension, UnknownExtension(policy.context_encoding())),
     ])
     .map_err(|_| Error::Serialization)
-}
-
-fn policy_context(extensions: &Extensions<GroupContext>) -> Result<&[u8], Error> {
-    extensions
-        .unknown(POLICY_EXTENSION_TYPE_ID)
-        .map(|extension| extension.0.as_slice())
-        .ok_or(Error::InvalidSignature)
 }
 
 /// Adds a leaf's verified binding to `bindings`, refusing a second leaf for
@@ -67,7 +61,17 @@ pub(super) fn policy_from_context(
     extensions: &Extensions<GroupContext>,
     bindings: &BTreeMap<MemberId, MlsLeafBinding>,
 ) -> Result<PigeonGroupPolicy, Error> {
-    PigeonGroupPolicy::from_context(policy_context(extensions)?, bindings).map_err(Error::from)
+    let devices = extensions.unknown(POLICY_EXTENSION_TYPE_ID);
+    let persons = extensions.unknown(PERSONS_POLICY_EXTENSION_TYPE_ID);
+    let context = match (devices, persons) {
+        (Some(context), None) | (None, Some(context)) => context,
+        _ => return Err(Error::InvalidSignature),
+    };
+    let policy = PigeonGroupPolicy::from_context(&context.0, bindings)?;
+    if policy.persons().is_some() != persons.is_some() {
+        return Err(Error::InvalidSignature);
+    }
+    Ok(policy)
 }
 
 /// The policy a group's context and tree describe. Every leaf must belong to

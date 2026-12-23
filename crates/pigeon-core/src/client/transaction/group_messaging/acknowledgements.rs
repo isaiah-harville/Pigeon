@@ -14,7 +14,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// `only_group`, or for every group. Receipts for groups this device has
     /// left, or that were dissolved, are dropped: nobody can read them. So are
     /// those for a group it is leaving, where MLS sends nothing until an admin
-    /// commits the leave.
+    /// commits the leave. Those for a group that waits for a directory key stay.
     pub(in crate::client::transaction) fn stage_flush_group_acknowledgements(
         &self,
         command_id: &str,
@@ -23,7 +23,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let mut group_ids: Vec<Vec<u8>> = Vec::new();
+        let is_held = |group_id: &Vec<u8>| {
+            candidate
+                .groups
+                .iter()
+                .any(|stored| &stored.group_id == group_id && stored.held_commit.is_some())
+        };
         for pending in &candidate.pending_group_acknowledgements {
+            if is_held(&pending.group_id) {
+                continue;
+            }
             if only_group.is_none_or(|group| group == pending.group_id.as_slice())
                 && !group_ids.contains(&pending.group_id)
             {

@@ -1,0 +1,211 @@
+(* Groups of persons: how a person's devices enter and leave a group whose
+   policy is version 5 (ADR 0018, docs/design/multi-device.md).
+
+   The attacker is the network, the relay, any number of members, and an admin
+   of every group: MLS lets an admin commit anything, so the commit itself is
+   attacker input and only what each member checks counts. It also holds the
+   signing key of a directory of its own, which some hosts pin.
+
+   What MLS proves is assumed: every member sees the same commit and policy, and
+   a leaf belongs to the root key whose MlsIdentityBinding it carries. *)
+
+free net: channel.
+free signed_in: channel [private].
+
+type sigkey.
+type verkey.
+
+(* ML-DSA-65 as an EUF-CMA signature. A signature reveals its message. *)
+fun spk(sigkey): verkey.
+fun sign(sigkey, bitstring): bitstring.
+fun checksign(bitstring, verkey, bitstring): bool
+  reduc forall k: sigkey, m: bitstring; checksign(sign(k, m), spk(k), m) = true.
+reduc forall k: sigkey, m: bitstring; signed_message(sign(k, m)) = m.
+
+fun member_id(verkey): bitstring.
+
+(* As in device_list.pv: a DeviceList with two devices, oldest first, under
+   "pigeon.device-list.v1". A list with one device repeats it. *)
+fun device_list(bitstring, nat, bitstring, bitstring): bitstring [data].
+fun device_list_transcript(bitstring): bitstring [data].
+fun other_account(bitstring): bitstring [data].
+
+(* What a device signs with its root key to enter a group: its leaf's binding,
+   which names its account (identity/mls_leaf.rs), and its GroupMemberKeys, which
+   name the group (identity/group/material.rs). One term stands for both. *)
+fun join_material(bitstring, bitstring): bitstring [data].
+(* group/evidence.rs `transcript`: "pigeon.group.device-rejection.v1" || group
+   id || the device that rejects || the rejected device. *)
+fun rejection_transcript(bitstring, bitstring, bitstring): bitstring [data].
+
+event HonestDirectory(verkey).
+event HonestDevice(sigkey).
+event OwnerAdded(bitstring, bitstring).
+event Published(verkey, bitstring, nat, bitstring, bitstring).
+event Listed(verkey, bitstring, bitstring).
+event AgreedToJoin(bitstring, bitstring, bitstring).
+event Rejected(bitstring, bitstring, bitstring).
+event DeviceAdded(bitstring, verkey, bitstring, bitstring, bitstring).
+(* A DeviceAdded for an honest user's account. *)
+event OwnedDeviceAdded(verkey, bitstring, bitstring).
+event DeviceRemoved(bitstring, verkey, bitstring, bitstring, nat, bitstring, bitstring).
+event ListFollowed(bitstring, bitstring, nat, nat).
+event DeviceRejected(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event Held(bitstring, bitstring).
+
+(* As in device_list.pv. *)
+let Directory(directory: sigkey) =
+  (
+    in(signed_in, (account: bitstring, first: bitstring, second: bitstring));
+    in(net, version: nat);
+    let body = device_list(account, version, first, second) in
+    event Published(spk(directory), account, version, first, second);
+    event Listed(spk(directory), account, first);
+    event Listed(spk(directory), account, second);
+    out(net, (body, sign(directory, device_list_transcript(body))))
+  ) | (
+    in(net, (holder: bitstring, first: bitstring, second: bitstring, version: nat));
+    let account = other_account(holder) in
+    let body = device_list(account, version, first, second) in
+    event Published(spk(directory), account, version, first, second);
+    event Listed(spk(directory), account, first);
+    event Listed(spk(directory), account, second);
+    out(net, (body, sign(directory, device_list_transcript(body))))
+  ).
+
+let Owner(account: bitstring, first: bitstring, second: bitstring) =
+  event OwnerAdded(account, first);
+  event OwnerAdded(account, second);
+  out(signed_in, (account, first, second)).
+
+(* A device of `account`. transaction/group_devices/joining.rs
+   stage_answer_group_addition issues material to whoever asks it into a group,
+   and transaction/group_devices/sync.rs signs a DeviceRejection for a device
+   its user rejected. *)
+let Device(root: sigkey, account: bitstring) =
+  let local = member_id(spk(root)) in
+  in(net, group: bitstring);
+  (
+    event AgreedToJoin(local, account, group);
+    out(net, sign(root, join_material(account, group)))
+  ) | (
+    in(net, unwanted: bitstring);
+    event Rejected(local, group, unwanted);
+    out(net, sign(root, rejection_transcript(group, local, unwanted)))
+  ).
+
+(* A member that pinned `directory`, reading one commit of `group`. The person
+   `account` is in the group under a list of version `held`, which arrived in an
+   earlier commit this member followed.
+
+   The first branch is SyncDevices, and AddPersons for a person not yet there:
+   group/evidence.rs read_list, group/policy/persons.rs GroupPersons::add,
+   follow and check_trust, directory/person.rs effective_devices, and
+   group/policy/context.rs require_claimed_accounts.
+   transaction/group_policy/held.rs holds the group when the list's signer is
+   not pinned. An admin's own client runs the same checks on what a member asks
+   it to commit (transaction/group_devices/requests.rs), so a request adds
+   nothing the commit does not.
+
+   The second is RejectDevice: DeviceRejection::verify and is_allowed. *)
+let Member(local: bitstring, directory: verkey) =
+  in(net, (group: bitstring, held: nat, held_first: bitstring, held_second: bitstring, held_signature: bitstring, account: bitstring));
+  let held_list = device_list(account, held, held_first, held_second) in
+  if checksign(held_signature, directory, device_list_transcript(held_list)) then
+  (
+    in(net, (list: bitstring, signature: bitstring, signer: verkey, added: verkey, material: bitstring, leaving: bitstring));
+    let device_list(=account, version: nat, first: bitstring, second: bitstring) = list in
+    if checksign(signature, signer, device_list_transcript(list)) then
+    if signer = directory then (
+      if version >= held then
+      event ListFollowed(local, account, held, version);
+      (
+        if member_id(added) = first || member_id(added) = second then
+        if checksign(material, added, join_material(account, group)) then
+        event DeviceAdded(local, directory, account, member_id(added), group);
+        let other_account(holder: bitstring) = account in 0 else
+        event OwnedDeviceAdded(directory, account, member_id(added))
+      ) | (
+        if leaving = held_first || leaving = held_second then
+        if leaving <> first && leaving <> second then
+        event DeviceRemoved(local, directory, account, leaving, version, first, second)
+      )
+    ) else
+      event Held(local, group)
+  ) | (
+    in(net, (by: verkey, device: bitstring, signature: bitstring));
+    if checksign(signature, by, rejection_transcript(group, member_id(by), device)) then
+    if member_id(by) = held_first && device = held_second then
+    event DeviceRejected(local, group, member_id(by), device, held_first, held_second)
+  ).
+
+(* A device enters a group as a person only if the directory the member pinned
+   lists it for that person, whichever admin commits it. *)
+query member: bitstring, directory: verkey, account: bitstring, device: bitstring, group: bitstring;
+  event(DeviceAdded(member, directory, account, device, group)) && event(HonestDirectory(directory)) ==>
+    event(Listed(directory, account, device)).
+
+(* And only if the device itself agreed to join that group as that account, even
+   when the directory is dishonest. *)
+query witness: bitstring, directory: verkey, account: bitstring, device: sigkey, group: bitstring;
+  event(DeviceAdded(witness, directory, account, member_id(spk(device)), group)) && event(HonestDevice(device)) ==>
+    event(AgreedToJoin(member_id(spk(device)), account, group)).
+
+(* With an honest directory, a user's person in a group gains only devices the
+   user added while signed in. *)
+query directory: verkey, account: bitstring, device: bitstring;
+  event(OwnedDeviceAdded(directory, account, device)) && event(HonestDirectory(directory)) ==>
+    event(OwnerAdded(account, device)).
+
+(* A device leaves by a list only if the directory published that list, whole,
+   and it does not name the device. *)
+query member: bitstring, directory: verkey, account: bitstring, device: bitstring, version: nat, first: bitstring, second: bitstring;
+  event(DeviceRemoved(member, directory, account, device, version, first, second)) && event(HonestDirectory(directory)) ==>
+    event(Published(directory, account, version, first, second)) && device <> first && device <> second.
+
+(* A commit never takes a person back to an older list, so a removed device
+   does not come back with the list that once named it. *)
+query member: bitstring, account: bitstring, held: nat, version: nat;
+  event(ListFollowed(member, account, held, version)) ==> held <= version.
+
+(* A device leaves as rejected only on the signed word of an older device of the
+   same person, for that group. *)
+query member: bitstring, group: bitstring, by: bitstring, device: bitstring, first: bitstring, second: bitstring;
+  event(DeviceRejected(member, group, by, device, first, second)) ==> by = first && device = second.
+query rejecting: bitstring, group: bitstring, by: sigkey, device: bitstring, first: bitstring, second: bitstring;
+  event(DeviceRejected(rejecting, group, member_id(spk(by)), device, first, second)) && event(HonestDevice(by)) ==>
+    event(Rejected(member_id(spk(by)), group, device)).
+
+(* Sanity: each of these is reached. *)
+query member: bitstring, directory: verkey, account: bitstring, device: bitstring, group: bitstring;
+  event(DeviceAdded(member, directory, account, device, group)).
+query directory: verkey, account: bitstring, device: bitstring;
+  event(OwnedDeviceAdded(directory, account, device)).
+query member: bitstring, directory: verkey, account: bitstring, device: bitstring, version: nat, first: bitstring, second: bitstring;
+  event(DeviceRemoved(member, directory, account, device, version, first, second)).
+query member: bitstring, group: bitstring, by: bitstring, device: bitstring, first: bitstring, second: bitstring;
+  event(DeviceRejected(member, group, by, device, first, second)).
+query member: bitstring, group: bitstring;
+  event(Held(member, group)).
+
+process
+  new honest_directory: sigkey;
+  event HonestDirectory(spk(honest_directory));
+  new hostile_directory: sigkey;
+  out(net, (spk(honest_directory), hostile_directory));
+  (
+    (! Directory(honest_directory))
+  | (! new account: bitstring;
+       new phone: sigkey;
+       new tablet: sigkey;
+       event HonestDevice(phone);
+       event HonestDevice(tablet);
+       out(net, (account, spk(phone), spk(tablet)));
+       (
+         (! Owner(account, member_id(spk(phone)), member_id(spk(tablet))))
+       | (! Owner(account, member_id(spk(phone)), member_id(spk(phone))))
+       | (! Device(phone, account)) | (! Device(tablet, account))
+       | (! Member(member_id(spk(phone)), spk(honest_directory)))
+       | (! Member(member_id(spk(phone)), spk(hostile_directory)))
+       ))
+  )

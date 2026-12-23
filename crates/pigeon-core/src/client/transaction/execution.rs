@@ -1,11 +1,12 @@
 use super::PigeonClient;
-use super::group_welcome::stage_send_group_welcomes;
+use super::group_policy::{HeldEntry, is_refused};
 use super::limits::{Growth, check_next, open_checkpoint};
-use super::snapshot::{is_rejected_sequenced_input, pending_active_capability_id};
+use super::release::stage_acknowledge_effects;
+use super::snapshot::is_rejected_sequenced_input;
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
-use crate::group::{PigeonGroupPolicy, relay_capability_id};
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::directory::DirectoryError;
+use crate::identity::SecureIdentity;
 use crate::storage::{NextCheckpoint, StateStore};
 use crate::wire::{CHECKPOINT_VERSION, proto};
 
@@ -156,13 +157,25 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     {
                         candidate = pristine;
                         output = ClientOutput::empty(candidate.generation + 1);
-                        if !self.stage_consume_rejected_group_coordinator(
-                            &effect_base,
-                            inbound,
-                            &mut candidate,
-                            &mut output,
-                        )? {
-                            return Err(error);
+                        if (is_unknown_signer(&error) && !is_refused(&candidate, inbound))
+                            || !self.stage_consume_rejected_group_coordinator(
+                                &effect_base,
+                                inbound,
+                                &mut candidate,
+                                &mut output,
+                            )?
+                        {
+                            match self.stage_hold_group_commit(
+                                &effect_base,
+                                inbound,
+                                &error,
+                                &mut candidate,
+                                &mut output,
+                            )? {
+                                HeldEntry::NotHeld => return Err(error),
+                                HeldEntry::Waits => return Ok(None),
+                                HeldEntry::NewlyHeld => output.is_held = true,
+                            }
                         }
                     } else if is_rejected_sequenced_input(&error)
                         && inbound_kind == Some(proto::OutboundKind::GroupMessage)
@@ -198,86 +211,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_change_group_policy(&effect_base, change, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::AcknowledgeEffects(acknowledgement) => {
-                let mut released_events = Vec::new();
-                candidate.deferred_events.retain(|deferred| {
-                    if acknowledgement
-                        .outbound_item_ids
-                        .iter()
-                        .any(|id| id == &deferred.outbound_item_id)
-                    {
-                        if let Some(event) = deferred.event.clone() {
-                            released_events.push(event);
-                        }
-                        false
-                    } else {
-                        true
-                    }
-                });
-                candidate.pending_outbound.retain(|item| {
-                    !acknowledgement
-                        .outbound_item_ids
-                        .iter()
-                        .any(|id| id == &item.item_id)
-                });
-                candidate.pending_events.retain(|event| {
-                    !acknowledgement
-                        .event_ids
-                        .iter()
-                        .any(|id| id == &event.event_id)
-                });
-                output.events.extend(
-                    released_events
-                        .into_iter()
-                        .map(|inner| crate::client::AppEvent { inner }),
-                );
+                stage_acknowledge_effects(acknowledgement, &mut candidate, &mut output);
             }
             proto::client_command::Body::ConfirmGroupRelayAuthorization(confirmation) => {
-                let stored = candidate
-                    .groups
-                    .iter()
-                    .find(|stored| stored.group_id == confirmation.group_id)
-                    .ok_or(Error::InvalidKey)?;
-                let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-                // An admin keeps its prior capability until its relay control
-                // lands; confirming that one releases nothing.
-                if pending_active_capability_id(&candidate, policy.group_id())
-                    == Some(confirmation.capability_id.as_slice())
-                {
+                if !self.stage_confirm_relay_authorization(
+                    confirmation,
+                    &mut candidate,
+                    &mut output,
+                )? {
                     return Ok(None);
                 }
-                let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-                let capability_public_key = policy
-                    .member_capability_key(local_identity)
-                    .ok_or(Error::InvalidKey)?;
-                let current_capability_id = relay_capability_id(
-                    *policy.group_id().as_bytes(),
-                    policy.coordination_id(),
-                    stored.epoch,
-                    policy.revision(),
-                    policy.roster_hash(),
-                    capability_public_key,
-                );
-                if confirmation.capability_id.as_slice() != current_capability_id {
-                    return Err(Error::InvalidSignature);
-                }
-                let mut released_events = Vec::new();
-                candidate.deferred_events.retain(|deferred| {
-                    if deferred.group_id == confirmation.group_id
-                        && !deferred.release_capability_id.is_empty()
-                    {
-                        if let Some(event) = deferred.event.clone() {
-                            released_events.push(event);
-                        }
-                        false
-                    } else {
-                        true
-                    }
-                });
-                output.events.extend(
-                    released_events
-                        .into_iter()
-                        .map(|inner| crate::client::AppEvent { inner }),
-                );
             }
             proto::client_command::Body::RecoverGroup(recovery) => {
                 self.stage_recover_group(&effect_base, recovery, &mut candidate, &mut output)?;
@@ -331,6 +274,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         .into_iter()
                         .map(|inner| crate::client::OutboundItem { inner }),
                 );
+            }
+            proto::client_command::Body::RefuseGroupCommit(refusal) => {
+                if !self.stage_refuse_group_commit(refusal, &mut candidate)? {
+                    return Ok(None);
+                }
+            }
+            proto::client_command::Body::SyncGroupDevices(sync) => {
+                if !self.stage_sync_group_devices(
+                    &effect_base,
+                    sync,
+                    &mut candidate,
+                    &mut output,
+                )? {
+                    return Ok(None);
+                }
             }
             body @ (proto::client_command::Body::SetOwnAccount(_)
             | proto::client_command::Body::ApplyDeviceList(_)
@@ -395,7 +353,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             self.stage_flush_full_acknowledgement_batches(&id, candidate, output)
         });
         attempt(&|candidate, output| self.stage_add_pending_invitees(&id, candidate, output));
-        attempt(&stage_send_group_welcomes);
+        attempt(&|candidate, output| self.stage_send_group_welcomes(candidate, output));
         staged
     }
 
@@ -419,9 +377,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if candidate.applied_command_ids.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
             candidate.applied_command_ids.remove(0);
         }
-        candidate
-            .applied_command_ids
-            .push(command.inner.command_id.clone());
+        // The host gives a held entry again once the key is pinned.
+        if !output.is_held {
+            candidate
+                .applied_command_ids
+                .push(command.inner.command_id.clone());
+        }
         check_next(&self.state, &candidate, growth)?;
         Ok(Settled {
             state: candidate,
@@ -450,6 +411,12 @@ fn effect_id_base(command_id: &str) -> String {
         return command_id.to_owned();
     }
     super::pairwise::derived_item_id("sha256", command_id.as_bytes())
+}
+
+/// Whether only the directory key that signed a commit's device list is
+/// missing.
+fn is_unknown_signer(error: &Error) -> bool {
+    matches!(error, Error::Directory(DirectoryError::Untrusted))
 }
 
 fn is_delivery_receipt(body: &proto::client_command::Body) -> bool {

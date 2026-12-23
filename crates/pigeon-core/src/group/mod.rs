@@ -2,6 +2,7 @@ mod action;
 mod candidate;
 mod coordinator;
 mod engine;
+mod evidence;
 mod id;
 mod message;
 mod pending;
@@ -15,9 +16,11 @@ pub use coordinator::{
     ChainPlace, CoordinatorBinding, CoordinatorChain, CoordinatorChainError, CoordinatorReceipt,
     coordinator_receipt_transcript,
 };
-pub(crate) use engine::JoinedGroup;
+pub(crate) use engine::{
+    AdmittedMaterial, FoundingPersons, JoinedGroup, admit_member, carries_proposal,
+};
 pub use engine::{GroupCreationConfig, GroupEngine};
-pub(crate) use engine::{admit_member, carries_proposal};
+pub(crate) use evidence::{ChangeEvidence, DeviceRejection, list_to_proto, read_list};
 pub use id::GroupId;
 pub(crate) use message::GROUP_MESSAGE_ID_BYTES;
 pub use message::{

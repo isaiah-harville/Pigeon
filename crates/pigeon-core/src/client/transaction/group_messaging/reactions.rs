@@ -3,7 +3,9 @@
 
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::{decode_message_id, encode_message_id};
+use crate::client::transaction::checkpoint::{
+    decode_message_id, encode_message_id, find_open_group,
+};
 use crate::client::{AppEvent, ClientOutput};
 use crate::group::GroupApplication;
 use crate::identity::{IdentityPurpose, SecureIdentity};
@@ -30,6 +32,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate,
             output,
         )?;
+        let sender_person_id = self.shown_person(
+            candidate,
+            &find_open_group(candidate, &send.group_id)?,
+            sender,
+        )?;
         output.events.push(AppEvent {
             inner: proto::AppEvent {
                 version: PROTOCOL_VERSION,
@@ -42,6 +49,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         target_message_id: send.target_message_id.clone(),
                         reaction: send.reaction.clone(),
                         epoch: ciphertext.epoch(),
+                        sender_person_id,
                     },
                 )),
             },

@@ -80,12 +80,14 @@ struct GroupLeafKeys {
     capability_public_key: SigningPublicKey,
     recovery_public_key: SigningPublicKey,
     member_keys_signature: Signature,
+    person: Option<[u8; 32]>,
 }
 
 impl MlsLeafBinding {
     pub(crate) fn new(
         binding: &MlsIdentityBinding,
         member_keys: &GroupMemberKeys,
+        person: Option<[u8; 32]>,
     ) -> Result<Self, Error> {
         if binding.root_public_key() != member_keys.member_identity() {
             return Err(Error::InvalidSignature);
@@ -97,6 +99,7 @@ impl MlsLeafBinding {
                 capability_public_key: member_keys.capability_public_key(),
                 recovery_public_key: member_keys.recovery_public_key(),
                 member_keys_signature: member_keys.binding_signature(),
+                person,
             })),
         })
     }
@@ -174,6 +177,15 @@ impl MlsLeafBinding {
         }
     }
 
+    /// The account a group leaf's device says it belongs to, as a person id. The
+    /// leaf's own signature covers it.
+    pub(crate) fn person(&self) -> Option<[u8; 32]> {
+        match &self.scope {
+            LeafScope::Group(keys) => keys.person,
+            LeafScope::Pairwise { .. } => None,
+        }
+    }
+
     /// The one peer a pairwise leaf was issued for and when, or `None` for a
     /// group leaf.
     pub(crate) fn pairwise_peer(&self) -> Option<(MemberId, u64)> {
@@ -195,6 +207,7 @@ impl MlsLeafBinding {
                 wire.capability_public_key = keys.capability_public_key.to_vec();
                 wire.recovery_public_key = keys.recovery_public_key.to_vec();
                 wire.member_keys_signature = keys.member_keys_signature.to_vec();
+                wire.person_id = keys.person.map_or_else(Vec::new, |person| person.to_vec());
             }
             LeafScope::Pairwise { peer, issued_at_ms } => {
                 wire.pairwise_peer = peer.as_bytes().to_vec();
@@ -214,7 +227,8 @@ impl MlsLeafBinding {
         crate::wire::check_version("MLS leaf binding", binding.version, LEAF_BINDING_VERSION)?;
         let group_fields_empty = binding.capability_public_key.is_empty()
             && binding.recovery_public_key.is_empty()
-            && binding.member_keys_signature.is_empty();
+            && binding.member_keys_signature.is_empty()
+            && binding.person_id.is_empty();
         if binding.pairwise_peer.is_empty() && binding.pairwise_issued_at_ms != 0 {
             return Err(Error::MalformedBundle);
         }
@@ -225,6 +239,10 @@ impl MlsLeafBinding {
                 )?,
                 recovery_public_key: SigningPublicKey::from_bytes(&binding.recovery_public_key)?,
                 member_keys_signature: Signature::from_bytes(&binding.member_keys_signature)?,
+                person: match binding.person_id.as_slice() {
+                    [] => None,
+                    person => Some(person.try_into().map_err(|_| Error::MalformedBundle)?),
+                },
             })),
             (false, true) => LeafScope::Pairwise {
                 peer: MemberId::from_bytes(&binding.pairwise_peer)?,

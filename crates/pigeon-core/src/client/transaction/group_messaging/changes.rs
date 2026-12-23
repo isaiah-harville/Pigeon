@@ -9,7 +9,7 @@
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    decode_message_id, encode_message_id, find_stored_group, open_mls, save_mls,
+    decode_message_id, encode_message_id, find_open_group, open_mls, save_mls,
 };
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -87,7 +87,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Encrypts `application` for the group and queues it for the group relay.
-    pub(super) fn queue_group_application(
+    pub(in crate::client::transaction) fn queue_group_application(
         &self,
         command_id: &str,
         group_id: &[u8],
@@ -96,7 +96,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<GroupCiphertext, Error> {
-        let stored = find_stored_group(candidate, group_id)?;
+        let stored = find_open_group(candidate, group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
@@ -111,21 +111,31 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destination: engine.policy().coordination_id().to_vec(),
                 payload: ciphertext.encode(),
                 delivery: delivery as i32,
+                ..Default::default()
             },
         });
         Ok(ciphertext)
     }
 
     /// The event for a received edit, deletion, read receipt, or typing
-    /// change. A read receipt yields an event only for this device's messages.
+    /// change. A read receipt yields an event for the messages the user sent
+    /// from any device, and one of the user's own devices' for all it names. A
+    /// user is not told that they type. `sender_person` is who the sender is a
+    /// device of, if that is known.
     pub(super) fn group_change_event(
         &self,
         command_id: &str,
         received: &AuthenticatedGroupMessage,
+        policy: &PigeonGroupPolicy,
+        sender_person: Vec<u8>,
     ) -> Result<Option<AppEvent>, Error> {
-        let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        let own_person = policy.persons().and_then(|_| policy.person_of(local));
+        let is_own = |member: SigningPublicKey| {
+            member == local || own_person.is_some() && policy.person_of(member) == own_person
+        };
         Ok(
-            change_event(received, local_identity).map(|(suffix, body)| AppEvent {
+            change_event(received, is_own, sender_person).map(|(suffix, body)| AppEvent {
                 inner: proto::AppEvent {
                     version: PROTOCOL_VERSION,
                     event_id: format!("{command_id}:{suffix}"),
@@ -138,7 +148,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
 fn change_event(
     received: &AuthenticatedGroupMessage,
-    local_identity: SigningPublicKey,
+    is_own: impl Fn(SigningPublicKey) -> bool,
+    sender_person_id: Vec<u8>,
 ) -> Option<(&'static str, proto::app_event::Body)> {
     use proto::app_event::Body;
     let group_id = received.group_id().as_bytes().to_vec();
@@ -155,6 +166,7 @@ fn change_event(
                 target_message_id: encode_message_id(target.as_bytes()),
                 body: body.clone(),
                 epoch,
+                sender_person_id,
             }),
         )),
         GroupApplication::Deletion { target, .. } => Some((
@@ -165,12 +177,14 @@ fn change_event(
                 sender_identity,
                 target_message_id: encode_message_id(target.as_bytes()),
                 epoch,
+                sender_person_id,
             }),
         )),
         GroupApplication::ReadReceipt { messages } => {
+            let is_own_reader = is_own(received.sender_identity());
             let message_ids: Vec<String> = messages
                 .iter()
-                .filter(|message| message.original_sender == local_identity)
+                .filter(|message| is_own_reader || is_own(message.original_sender))
                 .map(|message| encode_message_id(message.message_id.as_bytes()))
                 .collect();
             (!message_ids.is_empty()).then_some((
@@ -180,20 +194,25 @@ fn change_event(
                     reader_identity: sender_identity,
                     message_ids,
                     epoch,
+                    reader_person_id: sender_person_id,
                 }),
             ))
         }
+        GroupApplication::Typing { .. } if is_own(received.sender_identity()) => None,
         GroupApplication::Typing { typing } => Some((
             "typing",
             Body::GroupTypingChanged(proto::GroupTypingChanged {
                 group_id,
                 sender_identity,
                 typing: *typing,
+                sender_person_id,
             }),
         )),
         GroupApplication::Text { .. }
         | GroupApplication::Reaction { .. }
         | GroupApplication::Acknowledgement { .. }
-        | GroupApplication::RecoveryControl { .. } => None,
+        | GroupApplication::RecoveryControl { .. }
+        | GroupApplication::DeviceRequest(_)
+        | GroupApplication::DeviceWelcome(_) => None,
     }
 }
