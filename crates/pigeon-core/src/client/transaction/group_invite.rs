@@ -6,4 +6,4 @@ const MAX_INVITE_LIFETIME_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 mod inbox;
 mod replies;
 
-pub(super) use replies::invite_welcome_item;
+pub(super) use replies::{end_joined_requests, invite_welcome_item};

@@ -403,7 +403,7 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a suspended peer woken by a push whose mailbox drains into a spool and
+order, a member removed and added again who follows later changes, someone who joins a group whose first changes the relay has deleted, a member warned that they cannot follow a group who is added again, someone who joined by link added again from contacts, a message and a file that reach every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 Its relays ask for little admission work before they register a group, except
 in `tests/admission.rs`, which runs one at the relay's default.

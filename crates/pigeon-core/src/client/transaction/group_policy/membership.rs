@@ -7,6 +7,7 @@ use crate::client::transaction::checkpoint::{
     consume_key_packages, find_stored_group, open_mls, save_mls, stored_chain,
 };
 use crate::client::transaction::group_invitation::remove_pending_invitee;
+use crate::client::transaction::group_invite::end_joined_requests;
 use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -159,6 +160,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.coordination_id(),
             policy.relay_url(),
         )?;
+        end_joined_requests(candidate, policy.group_id(), subject)?;
         let request_id = format!("{command_id}:join");
         await_addition(
             candidate,
