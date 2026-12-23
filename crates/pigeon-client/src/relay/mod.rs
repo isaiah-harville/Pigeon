@@ -23,7 +23,8 @@
 //!   publishes what is still pending (the recipient's core deduplicates).
 //!   A contact's preferred relay goes first, and their other relays only when
 //!   it does not take an item ([`preferred`]).
-//!   The connection closes once nothing is left to send ([`publish`]).
+//!   Copies for this user's own devices leave later, on a connection of their
+//!   own ([`apart`]). A connection closes once nothing is left to send ([`publish`]).
 //!   A publisher watches the pending set, so an outage piles nothing up. A
 //!   quiet item is
 //!   published quietly to a protocol 6 relay and as an ordinary entry to an
@@ -48,6 +49,7 @@ use crate::group_relay::GroupRelays;
 use crate::invite::InviteRelays;
 use crate::tasks::Tasks;
 
+mod apart;
 #[cfg(test)]
 mod certificate_tests;
 mod connections;
@@ -76,6 +78,7 @@ mod wire_corpus_live_tests;
 #[cfg(test)]
 mod wire_corpus_tests;
 
+use apart::Lane;
 pub(crate) use connections::Connections;
 pub use connections::{GroupRelayState, RelayState};
 pub use drain::{drain_to_spool, DrainReport};
@@ -108,9 +111,9 @@ pub struct Hub {
     updates: Updates,
     tasks: Tasks,
     outbox_changed: Arc<Notify>,
-    publishers: Arc<Mutex<HashMap<String, Publisher>>>,
+    publishers: Arc<Mutex<HashMap<Lane, Publisher>>>,
     /// The protocol of each publish connection that is open now.
-    publishing: Arc<Mutex<HashMap<String, u32>>>,
+    publishing: Arc<Mutex<HashMap<Lane, u32>>>,
     /// Relays whose last publish connection failed. One that closed with
     /// nothing left to send did not.
     failing: Arc<Mutex<HashSet<String>>>,

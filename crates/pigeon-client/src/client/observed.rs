@@ -3,65 +3,77 @@
 
 //! What history keeps of a core event or of a command that sends something.
 
-use pigeon_core::{wire_proto as proto, MemberId, PersonId};
+use pigeon_core::{wire_proto as proto, Error as CoreError, MemberId, PersonId};
 
 use super::content::{quote, shareable_relays, shown_reaction};
 use super::events::attachments;
 use super::group::member_hex;
 use super::now_ms;
+use super::person_events::person_named;
 use crate::card;
 use crate::event::LinkPreview;
-use crate::history::record::Observed;
+use crate::history::record::{Author, Observed};
 use crate::history::{Content, Conversation, Reply};
-
-/// The chat with a contact. Every 1:1 conversation is named here, so this is
-/// the one place that changes when a chat is with a person's account.
-pub(super) fn direct_conversation(contact: MemberId) -> Conversation {
-    Conversation::Direct(PersonId::Device(contact))
-}
 
 pub(super) fn group(id: &[u8]) -> Option<Conversation> {
     id.try_into().ok().map(Conversation::Group)
 }
 
 impl Observed {
+    /// Who sent it in a 1:1 chat, when it was not this user.
     pub(super) fn direct_sender(&self) -> Option<&MemberId> {
         match self {
             Self::Message {
                 conversation: Conversation::Direct(_),
-                from,
+                by,
                 ..
             }
             | Self::Edit {
                 conversation: Conversation::Direct(_),
-                from,
+                by,
                 ..
             }
             | Self::Deletion {
                 conversation: Conversation::Direct(_),
-                from,
+                by,
                 ..
             }
             | Self::Reaction {
                 conversation: Conversation::Direct(_),
-                from,
+                by,
                 ..
-            } => Some(from),
+            } => (!by.is_me).then_some(&by.device),
             _ => None,
         }
     }
 }
 
-pub(super) fn observed(body: &proto::app_event::Body) -> Option<Observed> {
+pub(super) fn observed(body: &proto::app_event::Body, me: &MemberId) -> Option<Observed> {
     use proto::app_event::Body;
     match body {
         Body::DirectApplicationReceived(received) => {
-            let sender = MemberId::from_bytes(&received.sender_member_id).ok()?;
-            direct(sender, sender, received.application.as_ref()?)
+            let device = MemberId::from_bytes(&received.sender_member_id).ok()?;
+            let application = received.application.as_ref()?;
+            if let Some(with) = person_named(&received.conversation_id) {
+                let by = Author {
+                    device,
+                    is_me: true,
+                };
+                return direct(with, by, application);
+            }
+            let with = match received.sender_person_id.as_slice().try_into() {
+                Ok(person) => PersonId::Account(person),
+                Err(_) => PersonId::Device(device),
+            };
+            let by = Author {
+                device,
+                is_me: false,
+            };
+            direct(with, by, application)
         }
         Body::GroupMessageReceived(message) => Some(Observed::Message {
             conversation: group(&message.group_id)?,
-            from: member(&message.sender_identity)?,
+            by: member(&message.sender_identity, me)?,
             id: message.message_id.clone(),
             sent_at_ms: 0,
             content: Content::Text {
@@ -77,19 +89,19 @@ pub(super) fn observed(body: &proto::app_event::Body) -> Option<Observed> {
         }),
         Body::GroupMessageEdited(edit) => Some(Observed::Edit {
             conversation: group(&edit.group_id)?,
-            from: member(&edit.sender_identity)?,
+            by: member(&edit.sender_identity, me)?,
             edit_id: edit.message_id.clone(),
             message_id: edit.target_message_id.clone(),
             text: text(&edit.body),
         }),
         Body::GroupMessageDeleted(deletion) => Some(Observed::Deletion {
             conversation: group(&deletion.group_id)?,
-            from: member(&deletion.sender_identity)?,
+            by: member(&deletion.sender_identity, me)?,
             message_id: deletion.target_message_id.clone(),
         }),
         Body::GroupReactionReceived(reaction) => Some(Observed::Reaction {
             conversation: group(&reaction.group_id)?,
-            from: member(&reaction.sender_identity)?,
+            by: member(&reaction.sender_identity, me)?,
             reaction_id: reaction.message_id.clone(),
             message_id: reaction.target_message_id.clone(),
             emoji: shown_reaction(&reaction.reaction),
@@ -104,18 +116,28 @@ pub(super) fn observed(body: &proto::app_event::Body) -> Option<Observed> {
     }
 }
 
-/// A 1:1 application that `from` sent in the chat with `contact`.
+/// Who a command that writes to a person writes to.
+pub(super) fn recipient(send: &proto::SendToPerson) -> Result<Option<PersonId>, CoreError> {
+    use proto::send_to_person::To;
+    Ok(match &send.to {
+        Some(To::PersonId(id)) => id.as_slice().try_into().ok().map(PersonId::Account),
+        Some(To::MemberId(member)) => Some(PersonId::Device(MemberId::from_bytes(member)?)),
+        None => None,
+    })
+}
+
+/// A 1:1 application that `by` sent in the chat with `with`.
 pub(super) fn direct(
-    contact: MemberId,
-    from: MemberId,
+    with: PersonId,
+    by: Author,
     application: &proto::DirectApplication,
 ) -> Option<Observed> {
     use proto::direct_application::Body;
-    let conversation = direct_conversation(contact);
+    let conversation = Conversation::Direct(with);
     let id = application.application_id.clone();
     let message = |sent_at_ms, content| Observed::Message {
         conversation,
-        from,
+        by,
         id: id.clone(),
         sent_at_ms,
         content,
@@ -141,19 +163,19 @@ pub(super) fn direct(
         ),
         Body::Edit(edit) => Observed::Edit {
             conversation,
-            from,
+            by,
             edit_id: id,
             message_id: edit.message_id.clone(),
             text: card::sanitize_message(&edit.text),
         },
         Body::Deletion(deletion) => Observed::Deletion {
             conversation,
-            from,
+            by,
             message_id: deletion.message_id.clone(),
         },
         Body::Reaction(reaction) => Observed::Reaction {
             conversation,
-            from,
+            by,
             reaction_id: id,
             message_id: reaction.message_id.clone(),
             emoji: reaction.emoji.as_deref().and_then(shown_reaction),
@@ -182,6 +204,10 @@ pub(super) fn text(body: &[u8]) -> String {
 }
 
 /// The member a group event names by root key.
-fn member(identity: &[u8]) -> Option<MemberId> {
-    MemberId::from_bytes(&hex::decode(member_hex(identity)?).ok()?).ok()
+fn member(identity: &[u8], me: &MemberId) -> Option<Author> {
+    let device = MemberId::from_bytes(&hex::decode(member_hex(identity)?).ok()?).ok()?;
+    Some(Author {
+        device,
+        is_me: device == *me,
+    })
 }

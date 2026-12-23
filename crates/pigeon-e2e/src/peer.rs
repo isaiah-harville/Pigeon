@@ -323,6 +323,16 @@ impl Peer {
     /// Waits for an event the host has not seen before and returns the time
     /// it took. Every event is recorded and acknowledged on the way.
     pub fn expect(&mut self, what: &str, matches: impl Fn(&EventBody) -> bool) -> Duration {
+        self.expect_within(DEADLINE, what, matches)
+    }
+
+    /// [`Peer::expect`] for what takes longer than [`DEADLINE`].
+    pub fn expect_within(
+        &mut self,
+        limit: Duration,
+        what: &str,
+        matches: impl Fn(&EventBody) -> bool,
+    ) -> Duration {
         let started = Instant::now();
         loop {
             self.drain();
@@ -330,7 +340,7 @@ impl Peer {
                 self.unclaimed.remove(index);
                 return started.elapsed();
             }
-            self.wait_for_update(what, started);
+            self.wait_for_update(what, started, limit);
         }
     }
 
@@ -343,7 +353,7 @@ impl Peer {
             if let Some(index) = self.statuses.iter().position(|status| matches(status)) {
                 return self.statuses.remove(index).unwrap();
             }
-            self.wait_for_update(what, started);
+            self.wait_for_update(what, started, DEADLINE);
         }
     }
 
@@ -389,11 +399,10 @@ impl Peer {
                 }
                 self.client().ack(&event.id).expect("acknowledge the event");
             }
-            self.wait_for_update(what, started);
+            self.wait_for_update(what, started, DEADLINE);
         }
     }
 
-    /// Records and acknowledges every pending event.
     fn drain(&mut self) {
         loop {
             let next = self.client().next_event().expect("next event");
@@ -406,7 +415,6 @@ impl Peer {
         }
     }
 
-    /// Keeps an event the host has not seen, as its durable store would.
     /// Returns whether it was new.
     pub fn record(&mut self, event: &Event) -> bool {
         if self.recorded.iter().any(|seen| seen.id == event.id) {
@@ -418,7 +426,7 @@ impl Peer {
 
     /// Waits for the hub's next update: a status line is kept, and events are
     /// left in the client for the caller to drain.
-    fn wait_for_update(&mut self, what: &str, started: Instant) {
+    fn wait_for_update(&mut self, what: &str, started: Instant, limit: Duration) {
         let name = self.name.clone();
         let Online {
             runtime, updates, ..
@@ -426,16 +434,16 @@ impl Peer {
             .online
             .as_mut()
             .unwrap_or_else(|| panic!("{name} is offline; it cannot receive {what}"));
-        let remaining = DEADLINE.saturating_sub(started.elapsed());
+        let remaining = limit.saturating_sub(started.elapsed());
         match runtime.block_on(async { tokio::time::timeout(remaining, updates.next()).await }) {
             Ok(Some(_)) if remaining.is_zero() => panic!(
-                "{name}: no {what} within {DEADLINE:?} while updates kept arriving; statuses: {:?}",
+                "{name}: no {what} within {limit:?} while updates kept arriving; statuses: {:?}",
                 self.statuses
             ),
             Ok(Some(Update::Status(status))) => self.statuses.push_back(status),
             Ok(Some(Update::EventsReady | Update::ConnectionsChanged)) => {}
             Ok(None) | Err(_) => panic!(
-                "{name}: no {what} within {DEADLINE:?}; events meanwhile: {:?}; statuses: {:?}",
+                "{name}: no {what} within {limit:?}; events meanwhile: {:?}; statuses: {:?}",
                 self.unclaimed, self.statuses
             ),
         }

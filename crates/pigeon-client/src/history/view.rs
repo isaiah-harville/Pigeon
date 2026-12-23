@@ -4,9 +4,12 @@
 //! Reading history. Entries are opened a day at a time, newest first, so the
 //! end of a long chat costs no more than the end of a short one.
 
+use std::collections::BTreeMap;
+
 use pigeon_core::{MemberId, PersonId};
 
-use super::fact::{Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
+use super::fact::{ContactFact, Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
+use super::people::People;
 use super::rows::{message_of, Held, Rows, DAY_MS};
 use super::{History, HistoryError};
 use crate::attachment::Attachment;
@@ -158,18 +161,29 @@ impl History {
         limit: usize,
     ) -> Result<Vec<HistoryMessage>, HistoryError> {
         let rows = self.rows();
+        let people = People::load(&rows)?;
+        let mut days: BTreeMap<i32, Vec<Conversation>> = BTreeMap::new();
+        for chat in people.filed_under(conversation) {
+            for day in rows.days(&chat)? {
+                days.entry(day).or_default().push(chat);
+            }
+        }
         let mut found = Vec::new();
-        for day in rows.days(conversation)?.into_iter().rev() {
+        for (day, chats) in days.into_iter().rev() {
             if found.len() >= limit {
                 break;
             }
             if before.is_some_and(|before| Position::start_of(day) >= before) {
                 continue;
             }
-            let mut held = positioned(rows.on_day(conversation, day)?, before);
+            let mut held = Vec::new();
+            for chat in chats {
+                held.extend(rows.on_day(&chat, day)?);
+            }
+            let mut held = positioned(held, before);
             held.truncate(limit - found.len());
             for (_, held) in held {
-                found.extend(show(&rows, held)?);
+                found.extend(show(&rows, &people, held)?);
             }
         }
         found.reverse();
@@ -184,14 +198,15 @@ impl History {
             Some(held) => Some(held),
             None => rows.get(FactId::deletion_of(id))?,
         };
-        held.map_or(Ok(None), |held| show(&rows, held))
+        held.map_or(Ok(None), |held| show(&rows, &People::load(&rows)?, held))
     }
 
     /// Every chat with something to show, the one with the newest message
     /// first.
     pub fn conversations(&self) -> Result<Vec<Conversation>, HistoryError> {
         let rows = self.rows();
-        let mut chats = Vec::new();
+        let people = People::load(&rows)?;
+        let mut newest_in: BTreeMap<Conversation, Option<i64>> = BTreeMap::new();
         for (conversation, days) in rows.chats()? {
             let Some(last) = days.last() else { continue };
             let newest = rows
@@ -200,8 +215,13 @@ impl History {
                 .filter_map(|held| held.fact.place())
                 .map(|place| place.at_ms)
                 .max();
-            chats.push((newest, conversation));
+            let known = newest_in.entry(people.chat(conversation)).or_default();
+            *known = newest.max(*known);
         }
+        let mut chats: Vec<_> = newest_in
+            .into_iter()
+            .map(|(chat, newest)| (newest, chat))
+            .collect();
         chats.sort_unstable_by(|a, b| b.cmp(a));
         Ok(chats.into_iter().map(|(_, chat)| chat).collect())
     }
@@ -225,9 +245,11 @@ impl History {
             return Ok(page);
         }
         let rows = self.rows();
+        let people = People::load(&rows)?;
+        let only = conversation.map(|chat| people.filed_under(chat));
         let mut days: Vec<(i32, Conversation)> = Vec::new();
         for (chat, on) in rows.chats()? {
-            if conversation.is_none_or(|only| *only == chat) {
+            if only.as_ref().is_none_or(|only| only.contains(&chat)) {
                 days.extend(on.into_iter().map(|day| (day, chat)));
             }
         }
@@ -248,7 +270,7 @@ impl History {
             }
             searched += held.len();
             for (position, held) in positioned(held, before) {
-                let Some(message) = show(&rows, held)? else {
+                let Some(message) = show(&rows, &people, held)? else {
                     continue;
                 };
                 if !matches(&message, &query) {
@@ -266,16 +288,15 @@ impl History {
 
     /// The time up to which this person has read the chat, on any device.
     pub fn read_up_to_ms(&self, conversation: &Conversation) -> Result<Option<i64>, HistoryError> {
-        Ok(
-            match self
-                .rows()
-                .get(FactId::read_up_to(conversation))?
-                .map(|held| held.fact)
-            {
-                Some(HistoryFact::ReadUpTo { at_ms, .. }) => Some(at_ms),
-                _ => None,
-            },
-        )
+        let rows = self.rows();
+        let mut latest = None;
+        for chat in People::load(&rows)?.filed_under(conversation) {
+            let held = rows.get(FactId::read_up_to(&chat))?;
+            if let Some(HistoryFact::ReadUpTo { at_ms, .. }) = held.map(|held| held.fact) {
+                latest = latest.max(Some(at_ms));
+            }
+        }
+        Ok(latest)
     }
 
     /// The last name history knows for a group, also one this person left.
@@ -296,8 +317,9 @@ impl History {
     /// changed them last knew them. It adds no contact and blocks nobody on
     /// this device; the host decides.
     pub fn contacts(&self) -> Result<Vec<HistoryContact>, HistoryError> {
-        let mut written: Vec<_> = self
-            .rows()
+        let rows = self.rows();
+        let people = People::load(&rows)?;
+        let mut written: Vec<_> = rows
             .contacts()?
             .into_iter()
             .filter_map(|held| match held.fact {
@@ -306,14 +328,21 @@ impl History {
             })
             .collect();
         written.sort_unstable_by_key(|contact| (contact.updated_at_ms, contact.writer));
-        let newest: std::collections::BTreeMap<_, _> = written
-            .into_iter()
-            .map(|contact| (contact.person, contact))
-            .collect();
+        let mut newest: BTreeMap<_, ContactFact> = BTreeMap::new();
+        for mut contact in written {
+            let person = people.person(contact.person);
+            if let Some(older) = newest.remove(&person).filter(|_| !contact.blocked) {
+                if contact.card.is_empty() {
+                    contact.card = older.card;
+                }
+                contact.vouched = contact.vouched.or(older.vouched);
+            }
+            newest.insert(person, contact);
+        }
         Ok(newest
-            .into_values()
-            .map(|contact| HistoryContact {
-                person: contact.person,
+            .into_iter()
+            .map(|(person, contact)| HistoryContact {
+                person,
                 name: contact.name,
                 card: contact.card,
                 blocked: contact.blocked,
@@ -324,7 +353,11 @@ impl History {
 }
 
 /// The message as it now stands, with every edit and reaction applied.
-fn show(rows: &Rows<'_>, held: Held) -> Result<Option<HistoryMessage>, HistoryError> {
+fn show(
+    rows: &Rows<'_>,
+    people: &People,
+    held: Held,
+) -> Result<Option<HistoryMessage>, HistoryError> {
     let origin = held.origin;
     let message = match held.fact {
         HistoryFact::Message(message) => message,
@@ -335,7 +368,7 @@ fn show(rows: &Rows<'_>, held: Held) -> Result<Option<HistoryMessage>, HistoryEr
             return Ok(Some(HistoryMessage {
                 mine: deletion.mine,
                 message: deletion.target,
-                conversation: place.conversation,
+                conversation: people.chat(place.conversation),
                 recorded_at_ms: place.at_ms,
                 sent_at_ms: 0,
                 body: HistoryBody::Deleted,
@@ -388,20 +421,22 @@ fn show(rows: &Rows<'_>, held: Held) -> Result<Option<HistoryMessage>, HistoryEr
         Content::RelaysShared(urls) => HistoryBody::RelaysShared(urls),
     };
     reactions.sort_unstable();
-    let mut current = std::collections::BTreeMap::new();
+    let mut current = BTreeMap::new();
+    let is_direct = matches!(message.conversation, Conversation::Direct(_));
     for (_, _, from, mine, emoji) in reactions {
-        current.insert(from, (mine, emoji));
+        let device = (!is_direct).then_some(from);
+        current.insert((device, mine), (from, emoji));
     }
     Ok(Some(HistoryMessage {
         mine: message.mine,
         message: message.reference,
-        conversation: message.conversation,
+        conversation: people.chat(message.conversation),
         recorded_at_ms: message.recorded_at_ms,
         sent_at_ms: message.sent_at_ms,
         body,
         reactions: current
             .into_iter()
-            .filter_map(|(from, (mine, emoji))| {
+            .filter_map(|((_, mine), (from, emoji))| {
                 let emoji = emoji?;
                 Some(Reaction { from, mine, emoji })
             })

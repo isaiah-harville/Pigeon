@@ -194,7 +194,8 @@ pub fn print_event(body: &EventBody, history: &History) {
         | EventBody::GroupReaction { .. }
         | EventBody::GroupChanged { .. }
         | EventBody::GroupInviteeNotAdded { .. }
-        | EventBody::GroupSecurityWarning { .. } => {}
+        | EventBody::GroupSecurityWarning { .. }
+        | EventBody::Person(_) => {}
         EventBody::DirectoryKeyChanged {
             directory,
             account,
@@ -232,6 +233,7 @@ mod tests {
             relationship: Relationship::Contact,
             trust: TrustLevel::Unverified,
             preferred_relay: None,
+            account: None,
         }
     }
 

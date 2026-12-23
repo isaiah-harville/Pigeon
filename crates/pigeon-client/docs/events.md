@@ -80,10 +80,13 @@ string. Use it only for deduplication and `ack`.
 | `RelayRecommendation { from, message_id, relay_urls }` | `.relayRecommendation` | The contact suggests these relays. Add one only when the user asks. |
 | `ContactRelaysChanged { contact, relay_urls }` | `.contactRelaysChanged` | The contact reads these relays now. The client already sends there, so you may ignore this. |
 | `DirectoryKeyChanged { directory, account, previous, current }` | `.directoryKeyChanged` | Your key directory now maps an account to a different identity. See [trust levels](trust.md#when-a-directory-changes-a-key). |
+| `Person(event)` | `.person` | Something about a person who uses several devices. See [below](#people-with-several-devices). |
 
 `from`, `to`, `by`, `previous`, and `current` in the 1:1 events are each a
-`ContactRef`. A `ContactRef` holds the contact's member id and the name that
-the client knew when it read the event. In group events, `from` and `by` are member ids. Show a contact's
+`ContactRef`. A `ContactRef` holds the contact's member id, the name that
+the client knew when it read the event, and a `conversation_id`. File the chat
+under the `conversation_id`. It is the member id, or the person's id once the
+contact has proved their account. In group events, `from` and `by` are member ids. Show a contact's
 name where your app has one.
 
 Text, quotes, and reactions come from another
@@ -97,6 +100,33 @@ from a blocked person" with a way to reveal it. Check again each time you show
 it, so unblocking reveals it
 ([ADR 0015](../adr/0015-blocking-reaches-into-groups.md)). The core refuses a
 Welcome from a blocked admin, so a blocked person cannot add you to a group.
+
+## People with several devices
+
+These arrive only when your app [gives the client device lists](trust.md#when-an-account-has-several-devices).
+Each is a `PersonEvent` inside `EventBody::Person`.
+
+| `PersonEvent` | What to do |
+| --- | --- |
+| `ConversationRenamed { from, to }` | A contact proved their account. Move what you hold under `from` to `to`, and add it to what is there. |
+| `DevicesChanged { account, conversation_id, change }` | Show in the chat which devices were added, removed, or rejected. The account can be the user's own. |
+| `DirectoryConflict { account, version, quoted_by }` | Your directory signed two different lists with one version. Show it prominently. |
+| `DeviceListWanted { account }` | Fetch the account's list and apply it. Messages go to the devices already known meanwhile. |
+| `DeviceMissedMessages { to }` | Too much waited for the device `to`, so its oldest messages were dropped. The person's other devices have queues of their own. You get this once until the device has been told. |
+| `MessagesMissed { from, count }` | This device will never get `count` messages from the device `from`. Show the gap in the chat. |
+| `OwnDevice { device, conversation_id, action }` | The user did this on another of their devices. Record it as their own. |
+
+`OwnAction` is a message, an edit, a delete, a reaction, a read mark, a notice, or a
+decision about a contact. The client has already followed a decision, such as a
+block. `Read` clears the unread mark here. Copies reach the user's other devices up
+to 30 seconds late, so that a relay cannot easily tell that they belong to the
+message sent at the same time.
+
+`Delivered` also arrives for messages that another of the user's devices sent. If you
+do not hold the `message_id` yet, keep the event until you do, or ignore it.
+
+`Sent` arrives once for a message, when a relay stored it for the first of the
+person's devices.
 
 ## Send once, even across a crash
 
@@ -136,6 +166,10 @@ recorded ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)):
 - Pass the event's `from` as the changer. It is the sender that MLS
   authenticated. Nothing inside an edit or a delete names its author, and text
   that looks like a member id is only text.
+- In a chat whose `conversation_id` is a person's id, any device of that person may
+  change what another sent. Pass the `conversation_id` as both the original's
+  sender and the changer. For a change in `OwnDevice`, look only among the user's
+  own messages. If the original is in another chat, ignore the change.
 - Only the original's sender may change it: edits for 15 minutes and deletes
   for 24 hours, counted on your clock from when your app recorded the
   original. For your own message, the original's sender is your member id and

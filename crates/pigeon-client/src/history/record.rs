@@ -5,42 +5,51 @@
 //! message it is about only by id, so it is matched here against the messages
 //! held, by the rules every host follows (ADR 0014).
 
-use pigeon_core::{MemberId, MessageChange, MessageChangeRefusal};
+use pigeon_core::{MemberId, MessageChange, MessageChangeRefusal, PersonId};
 
 use super::fact::{
     may_change, Content, Conversation, DeletionFact, EditFact, HistoryFact, MessageFact,
     MessageRef, ReactionFact,
 };
 use super::merge::Merge;
+use super::people::{is_ephemeral, is_same_chat, People};
+use super::rows::Rows;
 use super::{History, HistoryError, HistoryOrigin};
 use crate::change::{check, Original};
 
-/// Something the core sent or received. `from` is always the sender the core
-/// authenticated.
+/// Who did something, as the core authenticated them. `is_me` also holds for
+/// another device of this user's.
+#[derive(Clone, Copy)]
+pub(crate) struct Author {
+    pub(crate) device: MemberId,
+    pub(crate) is_me: bool,
+}
+
+/// Something the core sent or received.
 #[derive(Clone)]
 pub(crate) enum Observed {
     Message {
         conversation: Conversation,
-        from: MemberId,
+        by: Author,
         id: String,
         sent_at_ms: i64,
         content: Content,
     },
     Edit {
         conversation: Conversation,
-        from: MemberId,
+        by: Author,
         edit_id: String,
         message_id: String,
         text: String,
     },
     Deletion {
         conversation: Conversation,
-        from: MemberId,
+        by: Author,
         message_id: String,
     },
     Reaction {
         conversation: Conversation,
-        from: MemberId,
+        by: Author,
         reaction_id: String,
         message_id: String,
         emoji: Option<String>,
@@ -68,10 +77,9 @@ impl History {
             return Ok(());
         }
         let now_ms = self.tick(now_ms);
-        let me = self.me;
         self.change(|merge| {
             for observed in observed {
-                if let Some(fact) = resolve(merge, observed, &me, now_ms)? {
+                if let Some(fact) = resolve(merge, observed, now_ms)? {
                     merge.apply(fact, HistoryOrigin::ThisDevice)?;
                 }
             }
@@ -86,41 +94,51 @@ impl History {
         })
     }
 
-    /// Whether `from` may make `change` now, or `None` when history does not
+    /// The messages of these ids that others sent in `conversation`.
+    pub(crate) fn received(
+        &self,
+        conversation: &Conversation,
+        message_ids: &[String],
+    ) -> Result<Vec<MessageRef>, HistoryError> {
+        let rows = self.rows();
+        let mut received = Vec::new();
+        for id in message_ids {
+            received.extend(
+                held_messages(&rows, conversation, id)?
+                    .into_iter()
+                    .filter(|message| !message.mine && message.conversation == *conversation)
+                    .map(|message| message.reference),
+            );
+        }
+        Ok(received)
+    }
+
+    /// Whether `by` may make `change` now, or `None` when history does not
     /// hold the message and cannot say.
     pub(crate) fn check_change(
         &self,
         conversation: &Conversation,
         message_id: &str,
-        from: &MemberId,
+        by: &Author,
         change: MessageChange,
         now_ms: i64,
     ) -> Result<Option<Result<(), MessageChangeRefusal>>, HistoryError> {
-        let held = self
-            .rows()
-            .messages_with_id(group(conversation), message_id)?;
-        let messages: Vec<_> = held
-            .into_iter()
-            .filter_map(|held| message(held.fact))
-            .collect();
-        Ok(verdict(&messages, conversation, from, change, now_ms))
+        let messages = held_messages(&self.rows(), conversation, message_id)?;
+        Ok(verdict(&messages, conversation, by, change, now_ms))
     }
 }
 
 fn verdict(
     messages: &[MessageFact],
     conversation: &Conversation,
-    from: &MemberId,
+    by: &Author,
     change: MessageChange,
     now_ms: i64,
 ) -> Option<Result<(), MessageChangeRefusal>> {
     // One held in another chat is not what this change is about either.
-    let Some(original) = messages.iter().find(|message| {
-        message.conversation == *conversation && may_change(from, &message.reference.sender)
-    }) else {
+    let Some(original) = original(messages, conversation, by) else {
         return (!messages.is_empty()).then_some(Err(MessageChangeRefusal::NotOriginalSender));
     };
-    // `may_change` decided who; `check` applies the windows and the rest.
     let sender = hex::encode(original.reference.sender.as_bytes());
     Some(check(
         change,
@@ -136,29 +154,44 @@ fn verdict(
     ))
 }
 
+/// The message among `messages` that `by` may change. In a chat between two
+/// people with accounts that is one any device of theirs sent; elsewhere the
+/// other side cannot tell that two devices are one person's.
+fn original<'a>(
+    messages: &'a [MessageFact],
+    conversation: &Conversation,
+    by: &Author,
+) -> Option<&'a MessageFact> {
+    let between_people = matches!(conversation, Conversation::Direct(PersonId::Account(_)));
+    messages.iter().find(|message| {
+        message.conversation == *conversation
+            && (may_change(&by.device, &message.reference.sender)
+                || between_people && message.mine == by.is_me)
+    })
+}
+
 /// The fact to keep, or `None` for what history leaves out: anything new in an
 /// ephemeral chat, a change the rules refuse, and a reaction to a message it
 /// does not hold.
 fn resolve(
     merge: &mut Merge<'_>,
     observed: Observed,
-    me: &MemberId,
     now_ms: i64,
 ) -> Result<Option<HistoryFact>, HistoryError> {
     Ok(match observed {
         Observed::Message {
             conversation,
-            from,
+            by,
             id,
             sent_at_ms,
             content,
         } => {
-            if merge.state.ephemeral.contains(&conversation) {
+            if is_ephemeral(&merge.rows, merge.state, &conversation)? {
                 return Ok(None);
             }
             Some(HistoryFact::Message(MessageFact {
-                reference: reference(&conversation, from, &id),
-                mine: from == *me,
+                reference: reference(&conversation, by.device, &id),
+                mine: by.is_me,
                 conversation,
                 recorded_at_ms: now_ms,
                 sent_at_ms,
@@ -167,7 +200,7 @@ fn resolve(
         }
         Observed::Edit {
             conversation,
-            from,
+            by,
             edit_id,
             message_id,
             text,
@@ -175,10 +208,10 @@ fn resolve(
             let change = MessageChange::Edit {
                 empty_text: text.is_empty(),
             };
-            target(merge, &conversation, from, &message_id, change, now_ms)?.map(|target| {
+            target(merge, &conversation, by, &message_id, change, now_ms)?.map(|target| {
                 HistoryFact::Edit(EditFact {
+                    from: target.sender,
                     target,
-                    from,
                     edit_id,
                     recorded_at_ms: now_ms,
                     text,
@@ -187,40 +220,40 @@ fn resolve(
         }
         Observed::Deletion {
             conversation,
-            from,
+            by,
             message_id,
         } => target(
             merge,
             &conversation,
-            from,
+            by,
             &message_id,
             MessageChange::Delete,
             now_ms,
         )?
         .map(|target| {
             HistoryFact::Deletion(DeletionFact {
+                from: target.sender,
                 target,
-                from,
-                mine: from == *me,
+                mine: by.is_me,
                 recorded_at_ms: now_ms,
                 place: None,
             })
         }),
         Observed::Reaction {
             conversation,
-            from,
+            by,
             reaction_id,
             message_id,
             emoji,
-        } => held_messages(merge, &conversation, &message_id)?
+        } => held_messages(&merge.rows, &conversation, &message_id)?
             .into_iter()
             .filter(|message| message.conversation == conversation)
             .min_by_key(|message| message.recorded_at_ms)
             .map(|message| {
                 HistoryFact::Reaction(ReactionFact {
                     target: message.reference,
-                    from,
-                    mine: from == *me,
+                    from: by.device,
+                    mine: by.is_me,
                     reaction_id,
                     recorded_at_ms: now_ms,
                     emoji,
@@ -232,7 +265,8 @@ fn resolve(
             name,
         }),
         Observed::Ephemeral { conversation, on } => {
-            merge.state.ephemeral.retain(|chat| *chat != conversation);
+            let names = People::load(&merge.rows)?.filed_under(&conversation);
+            merge.state.ephemeral.retain(|chat| !names.contains(chat));
             if on {
                 merge.state.ephemeral.push(conversation);
             }
@@ -241,52 +275,48 @@ fn resolve(
     })
 }
 
-/// The message an edit or deletion by `from` changes, if the rules allow it.
-/// A change can come before this device has the message, as when its history is
-/// still arriving. It is then kept against `from`'s own message with that id,
-/// so it can never touch anyone else's.
+/// The message an edit or deletion by `by` changes, if the rules allow it. It
+/// is written as a change by the device that sent the message, which is what
+/// everyone who reads it back checks. A change can come before this device has
+/// the message, as when its history is still arriving. It is then kept against
+/// that device's own message with that id, so it can never touch anyone
+/// else's.
 fn target(
     merge: &Merge<'_>,
     conversation: &Conversation,
-    from: MemberId,
+    by: Author,
     message_id: &str,
     change: MessageChange,
     now_ms: i64,
 ) -> Result<Option<MessageRef>, HistoryError> {
-    let messages = held_messages(merge, conversation, message_id)?;
-    match verdict(&messages, conversation, &from, change, now_ms) {
+    let messages = held_messages(&merge.rows, conversation, message_id)?;
+    match verdict(&messages, conversation, &by, change, now_ms) {
         Some(Err(_)) => Ok(None),
-        Some(Ok(())) => Ok(messages
-            .into_iter()
-            .find(|message| {
-                message.conversation == *conversation
-                    && may_change(&from, &message.reference.sender)
-            })
-            .map(|message| message.reference)),
-        None if merge.state.ephemeral.contains(conversation) => Ok(None),
-        None => Ok(Some(reference(conversation, from, message_id))),
+        Some(Ok(())) => {
+            Ok(original(&messages, conversation, &by).map(|message| message.reference.clone()))
+        }
+        None if is_ephemeral(&merge.rows, merge.state, conversation)? => Ok(None),
+        None => Ok(Some(reference(conversation, by.device, message_id))),
     }
 }
 
+/// The messages with this id. One of the same chat under an earlier name is
+/// given as if it were filed under `conversation`.
 fn held_messages(
-    merge: &Merge<'_>,
+    rows: &Rows<'_>,
     conversation: &Conversation,
     message_id: &str,
 ) -> Result<Vec<MessageFact>, HistoryError> {
-    let held = merge
-        .rows
-        .messages_with_id(group(conversation), message_id)?;
-    Ok(held
-        .into_iter()
-        .filter_map(|held| message(held.fact))
-        .collect())
-}
-
-fn message(fact: HistoryFact) -> Option<MessageFact> {
-    match fact {
-        HistoryFact::Message(message) => Some(message),
-        _ => None,
+    let mut messages = Vec::new();
+    for held in rows.messages_with_id(group(conversation), message_id)? {
+        if let HistoryFact::Message(mut message) = held.fact {
+            if is_same_chat(rows, &message.conversation, conversation)? {
+                message.conversation = *conversation;
+            }
+            messages.push(message);
+        }
     }
+    Ok(messages)
 }
 
 fn group(conversation: &Conversation) -> Option<&[u8; 32]> {

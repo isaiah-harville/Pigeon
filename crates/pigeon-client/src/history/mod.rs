@@ -31,6 +31,8 @@ mod media;
 #[cfg(feature = "history")]
 mod merge;
 #[cfg(feature = "history")]
+mod people;
+#[cfg(feature = "history")]
 pub(crate) mod record;
 #[cfg(feature = "history")]
 mod rows;

@@ -61,8 +61,9 @@ runs them.
   timing.
 - Protection from a compromised or unlocked endpoint device.
 - One identity synced across several devices. An app that embeds
-  `pigeon-client` can learn which devices a person has (§4) and share sealed
-  history between them (§5.12), but a message still goes to one of them.
+  `pigeon-client` can send 1:1 messages to every device of a person (§4) and share
+  sealed history between them (§5.12). Each device keeps an identity of its own.
+  A group still holds single devices.
 
 ---
 
@@ -185,11 +186,23 @@ encryption. Relays learn routing metadata but never plaintext.
     person's device as theirs and have its messages count as their own. A device
     refuses a message for an account other than the one its own app gave it.
   - **Whoever controls the directory or its signing key can add a device that
-    speaks for an account.** The user has no way to reject it yet. Whoever holds the key can also sign a very high version,
-    which blocks every later list for that account.
-  - A list changes no contact, trust level, or block, and sends nothing. The
-    client doesn't send to listed devices yet, so an added device gets no message
-    that is meant for another one.
+    reads new 1:1 messages in that account's chats and writes as that person.** Every
+    chat shows a notice when a device is added. The device never receives old
+    messages from the list alone. The user can reject it: their devices stop
+    writing to it and tell their contacts, who stop too. Only a device that the
+    account had earlier can reject another. The directory can list a different key
+    after that, with a new notice. Whoever holds the key can also sign a very high
+    version, which blocks every later list for that account until the app pins a new
+    key and drops the stolen one. Versions then start over.
+  - A list raises no trust level and lifts no block. A listed device gets messages
+    only in a chat with a person the user added or accepted. A person is shown as
+    verified in person only while every one of their devices is.
+  - The user's devices tell each other what the user sent, read, accepted, and
+    blocked, and nothing about verification. A device takes such a copy only from
+    one on its own account's list that named the account itself.
+  - What waits for a device that takes nothing is bounded. If messages for it must be
+    dropped, the sender's app hears of it, and the device learns how many it missed.
+    The person's other devices are not affected.
   - Everyone a device writes to learns its account id. A relay doesn't, because
     the id is inside the encrypted message.
 - The core derives a 60-digit safety number from the two member ids. Each
@@ -775,7 +788,8 @@ the MLS message
   is anonymous. A group blob needs an ML-DSA-65 signature by a current append
   capability over `"pigeon/blob-put/v1" || coordination_id || capability_id ||
   locator || u32be(readers)`. Reads need only the locator. Blobs are deleted
-  after three fetches per reader or after their TTL (30 days by default).
+  after three fetches per reader or after their TTL (30 days by default). A 1:1 blob
+  counts one reader, so three fetches in all, however many devices the two people have.
 - **Where the app fetches.** The relay in a pointer is the sender's claim, and
   connecting to a server shows it the reader's IP address. So the app fetches a
   1:1 attachment only over `wss://` from a relay this device uses or dropped in
@@ -823,8 +837,9 @@ by id. Nothing inside it names its author. The receiver decides with
 `check_message_change` in `pigeon-core`, which every host calls:
 
 - The changer is the sender that MLS authenticated for the edit or delete. It
-  must equal the authenticated sender of the original. A field that claims an
-  author is never consulted.
+  must equal the authenticated sender of the original, or in a chat with an account
+  be another device of the same person (§4). A field that claims an author is never
+  consulted.
 - The window counts from when the receiver recorded the original, by the
   receiver's clock: 15 minutes for an edit, 24 hours for a delete. A sender's
   timestamp is never trusted.
@@ -1072,6 +1087,11 @@ Pigeon keeps the trust cost low:
   address, connection, or timing. Group messages are not sealed: the group
   relay checks each member's capability. Padding and routing over Tor to hide
   IP addresses are planned, not implemented.
+  - A message to someone with several devices (§4) is one entry for each, and the
+    entries arrive together. So the relay can tell which mailboxes belong to one
+    person. The copies for the sender's own devices could show it who talks to whom.
+    They go over a connection of their own, 2 to 30 seconds later. That makes the
+    link harder to see and does not hide it.
   - It also sees each item's delivery class
     ([ADR 0014](adr/0014-message-changes-and-presence-ride-in-mls.md)): a
     `quiet` entry is probably an edit, delete, or read receipt, and a `live`

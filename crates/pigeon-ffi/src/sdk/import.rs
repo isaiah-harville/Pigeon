@@ -144,6 +144,8 @@ impl From<AppState> for import::ImportedState {
                 .map(|blocked| directory::Blocked {
                     member_id: blocked.member_id,
                     name: blocked.name,
+                    account: None,
+                    devices: Vec::new(),
                 })
                 .collect(),
         }

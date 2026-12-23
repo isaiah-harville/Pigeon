@@ -1,99 +1,214 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-//! An account with two devices, stated by a host's signed device list, over a
+//! People with several devices, stated by a host's signed device lists, over a
 //! real relay (ADR 0018).
 
-use pigeon_client::client::Client;
+use std::time::Duration;
+
+use pigeon_client::directory::conversation_id;
+use pigeon_client::event::{DeviceChange, EventBody, OwnAction, PersonEvent};
 use pigeon_core::{
-    AccountName, ContactCard, DeviceList, ListedDevice, PinnedDirectory, SigningKeypair,
+    AccountName, ContactCard, DeviceList, ListedDevice, PersonId, PinnedDirectory, SigningKeypair,
 };
-use pigeon_e2e::scenario::is_message;
 use pigeon_e2e::{Peer, World};
 
 const DIRECTORY: &str = "Example Accounts";
+/// Opening a chat between two devices of one user takes two envelopes and the
+/// copy a third, and each waits up to 30 seconds.
+const OWN_DEVICE_DEADLINE: Duration = Duration::from_secs(120);
 
 fn directory_key() -> SigningKeypair {
     SigningKeypair::from_seed(&[200; 32])
 }
 
-fn sign_in(client: &mut Client, account: &str) {
-    let key = directory_key().public_key();
-    client.pin_directory(PinnedDirectory::new(DIRECTORY, vec![key]).expect("pin"));
-    client.set_account(account).expect("set account");
+fn account(name: &str) -> AccountName {
+    AccountName::new(DIRECTORY, name).expect("account")
 }
 
-fn signed_list(account: &str, version: u64, devices: &[&Peer]) -> Vec<u8> {
+fn person(name: &str) -> PersonId {
+    account(name).person_id()
+}
+
+/// A device of `name`'s that is online and signed in.
+fn device(world: &World, label: &str, name: &str) -> Peer {
+    let mut peer = world.peer(label);
+    {
+        let key = directory_key().public_key();
+        let mut client = peer.client();
+        client.pin_directory(PinnedDirectory::new(DIRECTORY, vec![key]).expect("pin"));
+        client.set_account(name).expect("set account");
+    }
+    peer.go_online();
+    peer
+}
+
+/// `devices` with the version of the list that first held each.
+fn signed_list(name: &str, version: u64, devices: &[(&Peer, u64)]) -> Vec<u8> {
     let devices = devices
         .iter()
-        .map(|device| ListedDevice {
+        .map(|(device, added_version)| ListedDevice {
             card: ContactCard::decode(&device.client().card().expect("card")).expect("card"),
-            added_version: 1,
+            added_version: *added_version,
         })
         .collect();
-    let account = AccountName::new(DIRECTORY, account).expect("account");
-    DeviceList::new(account, version, 1_700_000_000_000, devices)
+    DeviceList::new(account(name), version, 1_700_000_000_000, devices)
         .expect("list")
         .sign(&directory_key())
         .encode()
 }
 
+fn give(list: &[u8], peers: &[&Peer]) {
+    for peer in peers {
+        peer.client().apply_device_list(list).expect("list");
+        peer.kick();
+    }
+}
+
+fn add(peer: &Peer, name: &str) {
+    peer.client().add_person(&person(name)).expect("add person");
+    peer.kick();
+}
+
+fn send(from: &Peer, to: &str, text: &str) -> String {
+    let id = from.client().send_text(&person(to), text).expect("send");
+    from.kick();
+    id
+}
+
+fn says(from: &str, text: &str) -> impl Fn(&EventBody) -> bool {
+    let (from, text) = (conversation_id(&person(from)), text.to_owned());
+    move |body| {
+        matches!(body, EventBody::Message { from: sender, text: said, .. }
+            if sender.conversation_id == from && *said == text)
+    }
+}
+
+fn is_copy(with: &str, text: &str) -> impl Fn(&EventBody) -> bool {
+    let (with, text) = (conversation_id(&person(with)), text.to_owned());
+    move |body| {
+        matches!(body, EventBody::Person(PersonEvent::OwnDevice {
+            conversation_id, action: OwnAction::Message { text: said, .. }, ..
+        }) if *conversation_id == with && *said == text)
+    }
+}
+
+fn devices_changed(check: impl Fn(&DeviceChange) -> bool) -> impl Fn(&EventBody) -> bool {
+    move |body| {
+        matches!(body, EventBody::Person(PersonEvent::DevicesChanged { change, .. })
+            if check(change))
+    }
+}
+
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
-fn listed_devices_join_a_person_as_they_write_and_a_removed_one_leaves() {
+fn a_message_reaches_every_device_of_both_people() {
     let world = World::start();
-    let mut alice = world.peer("Alice");
-    let mut phone = world.peer("Phone");
-    let mut tablet = world.peer("Tablet");
-    sign_in(&mut alice.client(), "alice");
-    sign_in(&mut phone.client(), "bob");
-    sign_in(&mut tablet.client(), "bob");
-    let alices_card = alice.client().card().expect("card");
-    for device in [&phone, &tablet] {
-        let card = device.client().card().expect("card");
-        alice.vouch(&card, DIRECTORY, "bob");
-        device.vouch(&alices_card, DIRECTORY, "alice");
+    let mut phone = device(&world, "Alice's phone", "alice");
+    let mut laptop = device(&world, "Alice's laptop", "alice");
+    let mut bobs_phone = device(&world, "Bob's phone", "bob");
+    let mut tablet = device(&world, "Bob's tablet", "bob");
+    let everyone = [&phone, &laptop, &bobs_phone, &tablet];
+    let alice = signed_list("alice", 1, &[(&phone, 1), (&laptop, 1)]);
+    let bob = signed_list("bob", 1, &[(&bobs_phone, 1), (&tablet, 1)]);
+    give(&alice, &everyone);
+    give(&bob, &everyone);
+    add(&phone, "bob");
+    for device in [&bobs_phone, &tablet] {
+        add(device, "alice");
     }
-    for peer in [&mut alice, &mut phone, &mut tablet] {
-        peer.go_online();
+
+    let id = send(&phone, "bob", "hello, both");
+    for device in [&mut bobs_phone, &mut tablet] {
+        device.expect("Alice's message", says("alice", "hello, both"));
     }
-    let (phone_id, tablet_id) = (phone.client().member_id(), tablet.client().member_id());
-    let list = signed_list("bob", 1, &[&phone, &tablet]);
-    let bob = alice.client().apply_device_list(&list).expect("list");
-    assert_eq!(bob.effective_devices().len(), 2);
-    assert!(!bob.speaks_through(&phone_id) && !bob.speaks_through(&tablet_id));
+    phone.expect(
+        "one relay's receipt",
+        |body| matches!(body, EventBody::Sent { message_id } if *message_id == id),
+    );
+    laptop.expect_within(
+        OWN_DEVICE_DEADLINE,
+        "a copy of what the phone sent",
+        is_copy("bob", "hello, both"),
+    );
 
-    phone.send("Alice", "from the phone");
-    alice.expect("the phone's message", |b| {
-        is_message(b, "Phone", "from the phone")
-    });
-    tablet.send("Alice", "from the tablet");
-    alice.expect("the tablet's message", |b| {
-        is_message(b, "Tablet", "from the tablet")
-    });
-    let bob = alice
-        .client()
-        .person(&bob.id())
-        .expect("read")
-        .expect("Bob");
-    assert!(bob.speaks_through(&phone_id) && bob.speaks_through(&tablet_id));
+    send(&tablet, "alice", "from the tablet");
+    for device in [&mut phone, &mut laptop] {
+        device.expect("the tablet's message", says("bob", "from the tablet"));
+    }
+    bobs_phone.expect_within(
+        OWN_DEVICE_DEADLINE,
+        "a copy of what the tablet sent",
+        is_copy("alice", "from the tablet"),
+    );
+    assert_eq!(
+        phone
+            .recorded()
+            .iter()
+            .filter(|event| says("bob", "from the tablet")(&event.body))
+            .count(),
+        1
+    );
+}
 
-    alice.send("Phone", "for one device");
-    phone.expect("Alice's message", |b| {
-        is_message(b, "Alice", "for one device")
-    });
-    alice.send("Tablet", "for the other");
-    tablet.expect("Alice's next message", |b| {
-        is_message(b, "Alice", "for the other")
-    });
-    assert!(!tablet.recorded().iter().any(|event| is_message(
-        &event.body,
-        "Alice",
-        "for one device"
-    )));
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_device_joins_and_leaves_mid_chat_and_a_rejected_one_gets_nothing() {
+    let world = World::start();
+    let mut alice = device(&world, "Alice", "alice");
+    let mut phone = device(&world, "Phone", "bob");
+    give(&signed_list("alice", 1, &[(&alice, 1)]), &[&alice, &phone]);
+    give(&signed_list("bob", 1, &[(&phone, 1)]), &[&alice, &phone]);
+    add(&alice, "bob");
+    add(&phone, "alice");
+    send(&alice, "bob", "one device");
+    phone.expect("the first message", says("alice", "one device"));
+    send(&phone, "alice", "hi");
+    alice.expect("Bob's answer", says("bob", "hi"));
 
-    let list = signed_list("bob", 2, &[&phone]);
-    let bob = alice.client().apply_device_list(&list).expect("list");
-    assert_eq!(bob.effective_devices(), [phone_id]);
-    assert!(!bob.speaks_through(&tablet_id));
+    let mut watch = device(&world, "Watch", "bob");
+    give(&signed_list("alice", 1, &[(&alice, 1)]), &[&watch]);
+    let list = signed_list("bob", 2, &[(&phone, 1), (&watch, 2)]);
+    give(&list, &[&alice, &phone, &watch]);
+    add(&watch, "alice");
+    let watch_id = watch.member_id();
+    alice.expect(
+        "the added device",
+        devices_changed(|change| change.added == [watch_id.clone()]),
+    );
+    send(&alice, "bob", "two devices");
+    for device in [&mut phone, &mut watch] {
+        device.expect("the next message", says("alice", "two devices"));
+    }
+    send(&watch, "alice", "from the watch");
+    alice.expect("the watch's message", says("bob", "from the watch"));
+
+    give(
+        &signed_list("bob", 3, &[(&phone, 1)]),
+        &[&alice, &phone, &watch],
+    );
+    send(&alice, "bob", "one again");
+    phone.expect("a message after the removal", says("alice", "one again"));
+
+    let mut stranger = device(&world, "Stranger", "bob");
+    give(&signed_list("alice", 1, &[(&alice, 1)]), &[&stranger]);
+    let list = signed_list("bob", 4, &[(&phone, 1), (&stranger, 4)]);
+    give(&list, &[&alice, &phone, &stranger]);
+    add(&stranger, "alice");
+    let stranger_id = stranger.client().member_id();
+    phone.client().reject_device(&stranger_id).expect("reject");
+    send(&phone, "alice", "that device is not mine");
+    alice.expect("the warning", says("bob", "that device is not mine"));
+    let rejected = stranger.member_id();
+    alice.expect(
+        "the rejected device",
+        devices_changed(|change| change.rejected == [rejected.clone()]),
+    );
+    send(&alice, "bob", "for Bob alone");
+    phone.expect("the last message", says("alice", "for Bob alone"));
+
+    for (device, text) in [(&mut watch, "one again"), (&mut stranger, "for Bob alone")] {
+        let got = device.recorded().iter();
+        assert_eq!(got.filter(|e| says("alice", text)(&e.body)).count(), 0);
+    }
 }

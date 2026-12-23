@@ -11,6 +11,7 @@ fn mallory() -> ContactRef {
     ContactRef {
         member_id: "cd".repeat(48),
         name: "Mallory".into(),
+        conversation_id: "cd".repeat(48),
     }
 }
 

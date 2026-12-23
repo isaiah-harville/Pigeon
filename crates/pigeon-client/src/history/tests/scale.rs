@@ -75,9 +75,8 @@ fn a_million_messages_over_ten_years() {
     let bytes = std::fs::metadata(&phone.path).unwrap().len();
     println!("database: {} MB", bytes / 1_000_000);
 
-    let me = phone.me();
     timed("open the database", || {
-        History::open_at(&phone.path, &[1; 32], me).unwrap();
+        History::open_at(&phone.path, &[1; 32]).unwrap();
     });
     timed("latest 50 of the largest chat", || {
         let page = phone.history.messages(&chat(0), None, 50).unwrap();
@@ -114,12 +113,13 @@ fn a_million_messages_over_ten_years() {
     phone.history.db.execute_batch(synchronous).unwrap();
     let mut now = phone.now;
     let mut n = 0;
+    let alice = phone.author(member(ALICE));
     timed("record one message", || {
         n += 1;
         now += 1_000;
         let observed = Observed::Message {
             conversation: chat(0),
-            from: member(ALICE),
+            by: alice,
             id: format!("new {n}"),
             sent_at_ms: 0,
             content: text_content("a new message"),

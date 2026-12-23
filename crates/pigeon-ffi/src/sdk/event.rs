@@ -6,7 +6,7 @@
 
 use pigeon_client::event;
 
-use super::{Attachment, ContactRef, LinkPreview};
+use super::{Attachment, ContactRef, LinkPreview, PersonEvent};
 
 /// An event for the host. Delivery is at least once: record it durably,
 /// keyed by `id`, then call `ack(id)`.
@@ -159,6 +159,10 @@ pub enum EventBody {
         account: String,
         previous: ContactRef,
         current: ContactRef,
+    },
+    /// Only for a client that was told which account it belongs to.
+    Person {
+        event: PersonEvent,
     },
 }
 
@@ -408,6 +412,9 @@ impl From<event::EventBody> for EventBody {
                 account,
                 previous: previous.into(),
                 current: current.into(),
+            },
+            B::Person(event) => Self::Person {
+                event: event.into(),
             },
         }
     }

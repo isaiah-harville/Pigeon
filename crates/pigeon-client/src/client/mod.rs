@@ -15,6 +15,7 @@ mod changes;
 mod contact_steps;
 mod contacts;
 mod content;
+mod decisions;
 mod events;
 mod group;
 mod group_members;
@@ -27,6 +28,9 @@ mod history;
 #[cfg(not(feature = "history"))]
 #[path = "history_off.rs"]
 mod history;
+#[cfg(feature = "history")]
+mod history_contacts;
+mod ids;
 pub mod import;
 mod interrupted;
 mod invite;
@@ -34,10 +38,12 @@ mod known_relays;
 mod model;
 #[cfg(feature = "history")]
 mod observed;
+mod person_events;
 mod persons;
 mod push;
 mod quiet;
 mod receive;
+mod recipient;
 mod relays;
 mod resend;
 mod send;
@@ -48,14 +54,13 @@ mod trust;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, ClientOutput, MemberId, PigeonClient, Signature,
-    SigningPublicKey,
+    wire_proto as proto, AccountName, ClientCommand, ClientOutput, MemberId, PigeonClient,
+    Signature, SigningPublicKey,
 };
 use prost::Message;
-use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 pub use crate::route::Disposition;
@@ -66,9 +71,12 @@ pub use group::Group;
 pub use history::{
     fetch_history_attachment, restart_history_store, rotate_history_key, sync_history, LendClient,
 };
+use ids::derived_uuid;
+pub use ids::{new_uuid, now_ms};
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
 pub use receive::SpoolApplied;
+pub use recipient::Recipient;
 pub use trust::Attestation;
 
 use crate::card::{self, VerifiedCard};
@@ -83,9 +91,9 @@ pub struct Client {
     identity: ClientIdentity,
     core: PigeonClient<SealedCheckpointStore, ClientIdentity>,
     directory: Directory,
-    /// Outbound items a relay has stored, oldest first, each waiting for
-    /// the host to acknowledge its `Sent` event before the core forgets it.
-    stored: Vec<events::Stored>,
+    outbox: events::Outbox,
+    /// Accounts whose device list the host is asked for, by event id.
+    lists_wanted: Vec<(String, AccountName)>,
     /// Event ids acknowledged in this session. A peer can make the core raise
     /// one again, and `next_event` settles it without handing it over twice.
     acked: HashSet<String>,
@@ -199,7 +207,8 @@ impl Client {
             identity,
             core,
             directory,
-            stored: Vec::new(),
+            outbox: events::Outbox::default(),
+            lists_wanted: Vec::new(),
             acked: HashSet::new(),
             refused_for_keys: false,
             receipts_due: BTreeMap::new(),
@@ -284,6 +293,7 @@ impl Client {
         if verified.member_id == self.member_id() {
             return Err(ClientError::NotAllowed("that is your own card"));
         }
+        self.refuse_blocked_person(&verified.member_id)?;
         if let Some(existing) = self.find_by_member(&verified.member_id).cloned() {
             return self.refresh_relays(existing, &verified);
         }
@@ -318,6 +328,7 @@ impl Client {
             relationship,
             trust,
             preferred_relay: None,
+            account: None,
         };
         self.change_contact(ContactChange::Add {
             contact: contact.clone(),
@@ -404,8 +415,15 @@ impl Client {
         self.save()
     }
 
+    /// Renames the contact, and every device of theirs that is one.
     pub fn rename(&mut self, member_id: &str, name: &str) -> Result<(), ClientError> {
-        self.listed(member_id)?.name = card::sanitize_name(name);
+        let renamed = self.listed(member_id)?.clone();
+        for contact in &mut self.directory.contacts {
+            let is_theirs = contact.account.is_some() && contact.account == renamed.account;
+            if contact.member_id == member_id || is_theirs {
+                contact.name = card::sanitize_name(name);
+            }
+        }
         self.save()
     }
 
@@ -457,40 +475,4 @@ pub fn validate_relays(relays: &[String]) -> Result<(), ClientError> {
         None => Ok(()),
         Some(url) => Err(ClientError::InvalidRelayUrl(url.clone())),
     }
-}
-
-pub fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
-}
-
-/// A random RFC 4122 v4 UUID, so application ids match the app's format.
-pub fn new_uuid() -> String {
-    let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes).expect("OS entropy source failed");
-    uuid_from(bytes)
-}
-
-/// A v4-shaped UUID derived from `seed`, for ids that must be the same every
-/// time the same work is retried.
-fn derived_uuid(seed: &[u8]) -> String {
-    let digest = Sha256::digest(seed);
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    uuid_from(bytes)
-}
-
-fn uuid_from(mut bytes: [u8; 16]) -> String {
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex = hex::encode_upper(bytes);
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
 }

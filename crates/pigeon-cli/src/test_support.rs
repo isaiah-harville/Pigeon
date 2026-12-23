@@ -22,6 +22,7 @@ pub fn ada() -> ContactRef {
     ContactRef {
         member_id: "ab".repeat(48),
         name: "Ada".into(),
+        conversation_id: "ab".repeat(48),
     }
 }
 

@@ -91,6 +91,7 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-client/src/history/ \
   crates/pigeon-client/src/client/history.rs \
   crates/pigeon-client/src/client/observed.rs \
+  crates/pigeon-client/src/client/person_events.rs \
   formal/ scripts/verify-protocols.sh
 ```
 
@@ -146,6 +147,7 @@ covered changed, run the check once (step 2) and stop.
 | `group-read-receipt-names-reader-and-message` | `message_changes.pv` `GroupMember`, the `read_receipt` branch | `group_messaging/changes.rs`: `change_event` (the `original_sender == local_identity` filter); `GroupConversation+Changes.swift`: `recordRead`; `crates/pigeon-client/src/client/changes.rs`: `mark_group_read` |
 | `group-delivery-receipt-names-its-sender`, `group-delivery-receipt-counts-only-intended-members` | `message_changes.pv` `GroupMember`, the `delivery_ack` branch | `group_messaging/messages.rs`: the `Acknowledgement` loop and the `pending_group_acknowledgements` it queues on `Text`; `crates/pigeon-core/src/client/transaction/checkpoint.rs`: `apply_delivery_acknowledgement` |
 | `direct-change-needs-the-original-sender` | `message_changes.pv` `DirectChat`, the `change` branch (app and terminal), `change_allowed`, and `app_original_sender` | `message_change.rs`: `check_message_change`; `crates/pigeon-client/src/change.rs`: `check`; `SessionManager+MessageChanges.swift`: `recordEdit`, `recordDeletion`, `changeableDirectMessage`, `original`; `SessionManager+DirectHistory.swift`: `directHistoryID`; `MessageChanges.swift`: `MessageChangeRule.allows`; `crates/pigeon-cli/src/history_changes.rs`: `received_mut`, `apply_edit`, `apply_delete` |
+| `person-change-needs-a-device-of-the-author` | `message_changes.pv` `PersonDevice` | `pairwise/applications.rs`: `stage_receive_payload` (the `from_own_device` check); `crates/pigeon-client/src/client/observed.rs`: `observed`; `client/person_events.rs`: `read_own_copy`; `crates/pigeon-client/src/history/record.rs`: `original`, `verdict`, `target` |
 | `direct-read-receipt-comes-from-the-chat` | `message_changes.pv` `DirectChat`, the `direct_read` branch | `SessionManager+MessageChanges.swift`: `recordRead`; `history_changes.rs`: `mark_read`; `crates/pigeon-client/src/client/changes.rs`: `direct_change` |
 | `direct-delivery-receipt-comes-from-the-recipient` | `message_changes.pv` `DirectChat`, the `direct_ack` branch | `crates/pigeon-core/src/client/transaction/pairwise/applications.rs`: `stage_receive_application`, the `Acknowledgement` branch that clears `pending_outbound` (the `destination == contact.mailbox_address` check), and `stage_repeat_receipt` |
 | `seal-key-stays-secret`, `sealed-message-opens-only-in-its-recipients-mailbox`, `relay-cannot-tell-which-chat-sent-a-sealed-message` | `sealed_sender.pv` `Send` and `Receive`; `sealed_sender_unlinkable.pv` | `crates/pigeon-core/src/pairwise/seal.rs`: `seal_key`, `seal`, `open`, `associated_data`; `crates/pigeon-core/src/client/transaction/pairwise/outbound.rs`: `encrypted_item`; `pairwise/inbound.rs`: `stage_receive_sealed`; `crates/pigeon-mesh/src/envelope.rs`: `SessionEnvelope::anonymous` |

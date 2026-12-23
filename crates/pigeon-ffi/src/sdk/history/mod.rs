@@ -172,7 +172,7 @@ impl MessagingClient {
     pub async fn sync_history(&self) -> Result<HistorySync, MessagingError> {
         self.exchange(|client| match client::sync_history(client) {
             Ok(done) => Ok(done.into()),
-            Err(Stopped::Client(ClientError::History(error))) => {
+            Err(Stopped::Client(ClientError::History(error))) if !client.is_closing() => {
                 stopped_by_store(&error).ok_or_else(|| failed(error))
             }
             Err(error) => Err(error),
@@ -300,6 +300,12 @@ struct SharedClient {
     closing: watch::Receiver<bool>,
 }
 
+impl SharedClient {
+    fn is_closing(&self) -> bool {
+        *self.closing.borrow()
+    }
+}
+
 impl LendClient for SharedClient {
     type Error = Stopped;
 
@@ -307,7 +313,7 @@ impl LendClient for SharedClient {
         &mut self,
         step: impl FnOnce(&mut Client) -> Result<T, ClientError>,
     ) -> Result<T, Stopped> {
-        if *self.closing.borrow() {
+        if self.is_closing() {
             return Err(Stopped::Closed);
         }
         Ok(step(&mut self.client.lock().expect("client lock"))?)
@@ -345,7 +351,11 @@ impl MessagingClient {
             .on_runtime(async move {
                 let turn = turn.lock_owned().await;
                 tokio::task::spawn_blocking(move || {
-                    let done = work(&mut SharedClient { client, closing });
+                    let mut client = SharedClient { client, closing };
+                    let done = match work(&mut client) {
+                        Err(_) if client.is_closing() => Err(Stopped::Closed),
+                        done => done,
+                    };
                     drop(turn);
                     done
                 })

@@ -40,6 +40,7 @@ fn crash_during(mut client: Client, change: ContactChange, core: impl FnOnce(&mu
     client.directory.contact_step = Some(ContactStep {
         id: new_uuid(),
         change,
+        from_own_device: false,
     });
     client.save().unwrap();
     core(&mut client);
@@ -195,6 +196,7 @@ fn a_block_a_crash_interrupted_is_finished_when_the_client_reopens() {
         let change = ContactChange::Block {
             member_id: contact.member_id.clone(),
             name: contact.name.clone(),
+            account: None,
         };
         crash_during(bob, change, |bob| {
             if core_ran {
@@ -224,6 +226,7 @@ fn a_contact_whose_addition_a_crash_interrupted_still_delivers_messages() {
         relationship: Relationship::Contact,
         trust: TrustLevel::VerifiedInPerson,
         preferred_relay: None,
+        account: None,
     };
     let change = ContactChange::Add {
         contact,

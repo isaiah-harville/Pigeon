@@ -324,6 +324,10 @@ pub struct Deposit {
     /// The contact has a preferred relay and this is another of theirs, used
     /// when that one does not take the item.
     pub fallback: bool,
+    /// It goes to another device of this user's, so it travels apart from the
+    /// other deposits: a relay that saw both together would learn which
+    /// mailboxes are one person's.
+    pub to_own_device: bool,
 }
 
 /// What applying one relay frame did.

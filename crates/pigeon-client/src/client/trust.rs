@@ -63,12 +63,7 @@ impl Client {
             return Err(ClientError::NotAllowed("that is your own card"));
         }
         let member_id = hex::encode(card.member_id.as_bytes());
-        if self
-            .directory
-            .blocked
-            .iter()
-            .any(|blocked| blocked.member_id == member_id)
-        {
+        if self.is_blocked(&member_id) || self.is_person_blocked(&attestation.account) {
             return Err(ClientError::NotAllowed(
                 "that member is blocked; unblock them before a directory can vouch for them",
             ));
@@ -108,10 +103,7 @@ impl Client {
     /// Records which member the directory vouched for under the account, and
     /// queues a key change when that is not the member it named before.
     fn bind(&mut self, account: &AccountName, contact: &Contact) {
-        let member = ContactRef {
-            member_id: contact.member_id.clone(),
-            name: contact.name.clone(),
-        };
+        let member = ContactRef::from(contact);
         let binding = self.directory.accounts.iter_mut().find(|binding| {
             binding.directory == account.directory() && binding.account == account.account()
         });

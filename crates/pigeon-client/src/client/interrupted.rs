@@ -15,7 +15,7 @@ impl Client {
     pub fn keys_available(&mut self) -> Result<bool, ClientError> {
         for finish in [
             Self::finish_contact_step,
-            Self::announce_move,
+            Self::finish_announcing_move,
             Self::finish_sends,
         ] {
             match finish(self) {

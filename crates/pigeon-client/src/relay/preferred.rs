@@ -76,6 +76,7 @@ mod tests {
                 frame: String::new(),
                 delivery,
                 fallback,
+                to_own_device: false,
             })
             .into()
     }

@@ -9,9 +9,11 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::preferred::Waiting;
+use super::apart::Apart;
+use super::publish::Held;
 use super::test_relay::{eventually, TestRelay};
 use super::{Hub, Updates, OUTBOX_SWEEP};
+use crate::client::tests::devices::{person, Devices};
 use crate::client::tests::paired;
 use crate::client::Client;
 use crate::tls::{self, TlsRoots};
@@ -79,7 +81,12 @@ impl Sender {
     async fn type_over_an_open_connection(&self, relay: &TestRelay) {
         self.typing();
         eventually("the connection opens", || {
-            self.hub.publishing.lock().unwrap().contains_key(&relay.url)
+            self.hub
+                .publishing
+                .lock()
+                .unwrap()
+                .keys()
+                .any(|lane| lane.url == relay.url)
         })
         .await;
         let before = relay.published().len();
@@ -160,7 +167,7 @@ async fn a_dropped_connection_with_nothing_to_send_is_not_opened_again() {
 async fn a_message_sent_before_the_publisher_sees_it_is_idle_uses_the_same_connection() {
     let relay = TestRelay::start().await;
     let alice = Sender::new(&[&relay]);
-    let waiting = &mut Waiting::default();
+    let waiting = &mut Held::default();
     alice.queue("one");
     alice.hub.dispatch_pending(waiting);
     eventually("the relay stores it", || alice.hub.pending_count() == 0).await;
@@ -178,7 +185,7 @@ async fn a_message_sent_before_the_publisher_sees_it_is_idle_uses_the_same_conne
 async fn a_message_sent_while_the_connection_closes_opens_another() {
     let relay = TestRelay::start().await;
     let alice = Sender::new(&[&relay]);
-    let waiting = &mut Waiting::default();
+    let waiting = &mut Held::default();
     alice.queue("one");
     alice.hub.dispatch_pending(waiting);
     eventually("the relay stores it", || alice.hub.pending_count() == 0).await;
@@ -213,4 +220,40 @@ async fn a_preferred_relay_that_went_idle_still_goes_first_and_alone() {
     }
     alice.type_over_an_open_connection(&preferred).await;
     assert_eq!(other.connections(), 0);
+}
+
+#[tokio::test]
+async fn copies_for_the_users_own_devices_use_a_connection_of_their_own() {
+    let relay = TestRelay::start().await;
+    let mut devices = Devices::unsigned(&["alice", "alice", "bob"]);
+    let (phone, bob) = (0, 2);
+    for device in 0..3 {
+        devices
+            .at(device)
+            .set_relays(vec![relay.url.clone()])
+            .unwrap();
+    }
+    devices.sign_in();
+    devices.at(phone).add_person(&person("bob")).unwrap();
+    devices.at(bob).add_person(&person("alice")).unwrap();
+    devices.settle();
+    devices
+        .at(phone)
+        .send_text(&person("bob"), "hello")
+        .unwrap();
+    let client = Arc::new(Mutex::new(devices.take(phone)));
+    let tls = tls::client_config(&TlsRoots::WebPki).unwrap();
+    let hub = Hub::new(client, Updates::default(), tls);
+
+    hub.dispatch_pending(&mut Held::default());
+    eventually("Bob's copy is stored", || relay.published().len() == 1).await;
+    assert_eq!(relay.connections(), 1);
+    let mut held = Held::default();
+    held.apart = Apart::after(|| Duration::ZERO);
+    hub.dispatch_pending(&mut held);
+    eventually("the laptop's copy is stored", || {
+        relay.published().len() == 2
+    })
+    .await;
+    assert_eq!(relay.connections(), 2);
 }

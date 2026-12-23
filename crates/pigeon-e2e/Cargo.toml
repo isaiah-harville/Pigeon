@@ -9,7 +9,7 @@ repository = "https://github.com/isaiah-harville/Pigeon"
 publish = false
 
 [dependencies]
-pigeon-client = { version = "=0.20.1", path = "../pigeon-client", features = ["history"] }
+pigeon-client = { version = "=0.21.0", path = "../pigeon-client", features = ["history"] }
 # The coordinator key type a group is created with.
 pigeon-core = { version = "=0.9.0", path = "../pigeon-core" }
 tokio = { workspace = true, features = ["rt-multi-thread", "net", "sync", "time"] }

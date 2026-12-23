@@ -4,11 +4,11 @@
 //! Changing relays. The new card goes to every contact inside their chat,
 //! and a dropped relay is read until nothing can still arrive there.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, MemberId};
+use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId};
 
 use super::quiet::quiet_id;
-use super::{new_uuid, now_ms, validate_relays, Client, ClientError, Relationship};
-use crate::card;
+use super::{new_uuid, now_ms, validate_relays, Client, ClientError};
+use crate::card::{self, VerifiedCard};
 use crate::directory::{Contact, DroppedRelay};
 
 /// How long a dropped relay is read at most: the relay's default envelope
@@ -27,7 +27,9 @@ pub(super) enum CardUpdate {
 
 impl Client {
     /// Replaces the relays this user reads and advertises, and sends the new
-    /// card to every contact. A relay that is dropped stays readable (see
+    /// card to every contact. It fails with `ClientFull` when a contact has no
+    /// room left: the relays changed and every other contact is told, and
+    /// calling it again tells the rest. A relay that is dropped stays readable (see
     /// [`Client::reading_relays`]) until contacts have the new card and it
     /// has nothing left. The change reaches the hub the next time it starts.
     pub fn set_relays(&mut self, relays: Vec<String>) -> Result<(), ClientError> {
@@ -59,33 +61,42 @@ impl Client {
         self.announce_move()
     }
 
-    /// Sends the current card to every contact, if a relay change has not
-    /// been announced yet. Command ids derive from the move and the contact,
-    /// so finishing an announcement a crash interrupted sends nothing twice.
+    /// Sends the current card to every contact, each of their devices, and this
+    /// user's other devices, if a relay change has not been announced yet. Command ids derive from the move and the contact,
+    /// so finishing an announcement a crash interrupted sends nothing twice. One
+    /// contact with no room left holds up only itself, until the next attempt.
     pub(super) fn announce_move(&mut self) -> Result<(), ClientError> {
         let Some(move_id) = self.directory.pending_move.clone() else {
             return Ok(());
         };
         let card = self.card()?;
         let issued_at_ms = u64::try_from(now_ms()).unwrap_or_default();
-        let contacts: Vec<Contact> = self
-            .directory
-            .contacts
-            .iter()
-            .filter(|contact| contact.relationship == Relationship::Contact)
-            .cloned()
-            .collect();
+        let devices = self
+            .snapshot()?
+            .pairwise_contacts
+            .into_iter()
+            .filter(|state| state.relationship() == proto::PairwiseRelationship::Contact);
         let mut awaiting = Vec::new();
-        for contact in contacts {
-            let member = contact.member()?;
+        let mut full = None;
+        for device in devices {
+            let member = MemberId::from_bytes(&device.member_id)?;
             let id = quiet_id(&move_id, &member);
-            self.execute(ClientCommand::send_direct_contact_card_update(
+            let update = ClientCommand::send_direct_contact_card_update(
                 &id,
                 member,
                 card.clone(),
                 issued_at_ms,
-            )?)?;
+            )?;
+            match self.execute(update) {
+                Err(ClientError::Core(error @ CoreError::ClientFull(_))) => {
+                    full = Some(error);
+                }
+                sent => sent?,
+            }
             awaiting.push(id);
+        }
+        if let Some(error) = full {
+            return Err(error.into());
         }
         for dropped in &mut self.directory.dropped {
             dropped.awaiting = awaiting.clone();
@@ -93,6 +104,16 @@ impl Client {
         self.directory.pending_move = None;
         self.note_quiet_seed(&move_id);
         self.save()
+    }
+
+    /// [`Client::announce_move`] for a client that opens or unlocks: a contact
+    /// with no room left must not keep it from doing so. The next one tries
+    /// again.
+    pub(super) fn finish_announcing_move(&mut self) -> Result<(), ClientError> {
+        match self.announce_move() {
+            Err(ClientError::Core(CoreError::ClientFull(_))) => Ok(()),
+            announced => announced,
+        }
     }
 
     /// The relays to read: the advertised ones, then any dropped relay that
@@ -123,10 +144,11 @@ impl Client {
     /// Whether [`Client::relay_drained`] would stop reading `url`.
     pub(crate) fn may_leave(&self, url: &str) -> bool {
         let advertised = self.directory.relays.iter().any(|relay| relay == url);
-        let dropped = &self.directory.dropped;
-        let awaited = dropped
-            .iter()
-            .any(|dropped| dropped.url == url && !dropped.awaiting.is_empty());
+        let is_announced = self.directory.pending_move.is_none();
+        let awaited =
+            self.directory.dropped.iter().any(|dropped| {
+                dropped.url == url && !(is_announced && dropped.awaiting.is_empty())
+            });
         !advertised && !(awaited && self.is_reading(url))
     }
 
@@ -175,6 +197,33 @@ impl Client {
         contact: &Contact,
         update: &proto::DirectContactCardUpdate,
     ) -> Result<CardUpdate, ClientError> {
+        self.apply_newer_card(sender, update, |client, card| {
+            client.refresh_relays(contact.clone(), card).map(drop)
+        })
+    }
+
+    /// The same for another device of this user's, which is no contact.
+    pub(super) fn apply_own_device_card(
+        &mut self,
+        device: &MemberId,
+        update: &proto::DirectContactCardUpdate,
+    ) -> Result<CardUpdate, ClientError> {
+        self.apply_newer_card(device, update, |client, card| {
+            client.directory.own_device_relays.insert(
+                hex::encode(card.member_id.as_bytes()),
+                card.relay_urls.clone(),
+            );
+            Ok(())
+        })
+    }
+
+    fn apply_newer_card(
+        &mut self,
+        sender: &MemberId,
+        update: &proto::DirectContactCardUpdate,
+        apply: impl FnOnce(&mut Self, &VerifiedCard) -> Result<(), ClientError>,
+    ) -> Result<CardUpdate, ClientError> {
+        let member_id = hex::encode(sender.as_bytes());
         let Ok(card) = card::verify(&update.contact_card) else {
             return Ok(CardUpdate::Forged);
         };
@@ -184,17 +233,17 @@ impl Client {
         let applied = self
             .directory
             .card_updates
-            .get(&contact.member_id)
+            .get(&member_id)
             .copied()
             .unwrap_or_default();
         if update.issued_at_ms < applied {
             return Ok(CardUpdate::Older);
         }
         if update.issued_at_ms > applied {
-            self.refresh_relays(contact.clone(), &card)?;
+            apply(self, &card)?;
             self.directory
                 .card_updates
-                .insert(contact.member_id.clone(), update.issued_at_ms);
+                .insert(member_id, update.issued_at_ms);
             self.save()?;
         }
         Ok(CardUpdate::Applied(card.relay_urls))

@@ -261,6 +261,8 @@ pub(crate) struct ContactFact {
     /// The directory and account that vouched for them. No higher trust is
     /// ever written.
     pub(crate) vouched: Option<(String, String)>,
+    /// `person` is a device that proved to belong to that account.
+    pub(crate) joined: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]

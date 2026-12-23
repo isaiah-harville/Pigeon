@@ -60,7 +60,7 @@ fn no_plaintext_is_in_the_store_or_in_any_file_on_this_device() {
     );
     phone.observe(Observed::Reaction {
         conversation: chat_with(ALICE),
-        from: member(ALICE),
+        by: phone.author(member(ALICE)),
         reaction_id: "r".into(),
         message_id: id.into(),
         emoji: Some(SECRETS[3].into()),
@@ -77,9 +77,13 @@ fn no_plaintext_is_in_the_store_or_in_any_file_on_this_device() {
         card: SECRETS[5].into(),
         blocked: false,
         vouched: Some((SECRETS[7].into(), "alice".into())),
+        joined: false,
     };
     let now = phone.now;
-    phone.history.record_contacts(vec![contact], now).unwrap();
+    phone
+        .history
+        .record_contacts(&member(1), vec![contact], now)
+        .unwrap();
     phone.history.mark_read([message]).unwrap();
     phone.history.begin_send(SECRETS[11].as_bytes()).unwrap();
     phone.sync();

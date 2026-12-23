@@ -11,18 +11,57 @@
 //! acknowledging it gets the same event, with the same id, after it reopens,
 //! so a host records an event durably and deduplicates by `id`.
 
+mod person;
+
 use pigeon_core::{MAX_LINK_PREVIEW_DESCRIPTION_BYTES, MAX_LINK_PREVIEW_TEXT_BYTES};
 use serde::{Deserialize, Serialize};
 
 use crate::attachment::Attachment;
+use crate::directory::Contact;
+pub use person::{DeviceChange, OwnAction, PersonEvent};
 
 /// The contact an event is about, as the directory knew it when the event was
 /// read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "StoredContactRef")]
 pub struct ContactRef {
-    /// Hex of the contact's member id; the key a host files history under.
+    /// Hex of the member id of the device this is about.
     pub member_id: String,
     pub name: String,
+    /// The key a host files the conversation under. It is the member id, or
+    /// the hex person id once the contact proved to be a device of an account,
+    /// so it is the same for all of a person's devices.
+    pub conversation_id: String,
+}
+
+#[derive(Deserialize)]
+struct StoredContactRef {
+    member_id: String,
+    name: String,
+    #[serde(default)]
+    conversation_id: Option<String>,
+}
+
+impl From<StoredContactRef> for ContactRef {
+    fn from(stored: StoredContactRef) -> Self {
+        Self {
+            conversation_id: stored
+                .conversation_id
+                .unwrap_or_else(|| stored.member_id.clone()),
+            member_id: stored.member_id,
+            name: stored.name,
+        }
+    }
+}
+
+impl From<&Contact> for ContactRef {
+    fn from(contact: &Contact) -> Self {
+        Self {
+            member_id: contact.member_id.clone(),
+            name: contact.name.clone(),
+            conversation_id: contact.conversation_id(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,6 +258,9 @@ pub enum EventBody {
         previous: ContactRef,
         current: ContactRef,
     },
+    /// Someone with an account did something, or this user on another device.
+    /// None comes to a client that was told no account and holds no list.
+    Person(PersonEvent),
 }
 
 /// A preview of a link in a message's text, built by the sender's app and
