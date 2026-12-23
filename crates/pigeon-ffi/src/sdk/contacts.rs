@@ -127,16 +127,21 @@ impl MessagingClient {
         })
     }
 
+    /// Whether this device, or this person, is blocked.
     pub fn is_blocked(&self, member_id: String) -> Result<bool, MessagingError> {
-        self.read(|client| Ok(client.is_blocked(&member_id)))
+        self.read(|client| {
+            let mut blocked = client.blocked().iter();
+            Ok(client.is_blocked(&member_id) || blocked.any(|entry| names(entry, &member_id)))
+        })
     }
 
+    /// Lifts a block. `member_id` is the one in `blocked`, or a person id.
     pub fn unblock(&self, member_id: String) -> Result<(), MessagingError> {
         self.change(|client| {
             let blocked = client
                 .blocked()
                 .iter()
-                .find(|blocked| blocked.member_id == member_id)
+                .find(|blocked| names(blocked, &member_id))
                 .cloned()
                 .ok_or_else(|| ClientError::UnknownContact(member_id.clone()))?;
             client.unblock(&blocked)
@@ -160,6 +165,14 @@ fn records<'a>(
 
 fn record(client: &Client, contact: directory::Contact) -> Result<Contact, ClientError> {
     Ok(records(client, [&contact])?.remove(0))
+}
+
+/// Whether `id` is the entry's member id or its person's id.
+fn names(blocked: &directory::Blocked, id: &str) -> bool {
+    let person = blocked.account.as_ref().map(directory::Account::person_id);
+    let person = person.and_then(Result::ok);
+    blocked.member_id == id
+        || person.is_some_and(|person| directory::conversation_id(&person) == id)
 }
 
 /// The contact with exactly this member id.

@@ -57,7 +57,8 @@ final class MessagingClientTests: XCTestCase {
 
     let vouched = try await ada.addContact(account: "bob-42", from: directory)
 
-    XCTAssertEqual(vouched.trust, .directoryVouched(directory: "Inner Swings", account: "bob-42"))
+    XCTAssertEqual(
+      vouched.trust, .directoryVouched(directory: "Example Accounts", account: "bob-42"))
     XCTAssertEqual(vouched.relationship, .contact)
     try ada.markVerified(memberId: bob.memberId())
     XCTAssertEqual(try ada.contacts().first?.trust, .verifiedInPerson)
@@ -141,7 +142,7 @@ final class MessagingClientTests: XCTestCase {
 }
 
 private struct AccountDirectory: KeyDirectory {
-  let name = "Inner Swings"
+  let name = "Example Accounts"
   let cards: [String: Data]
 
   func card(forAccount account: String) async throws -> Data {

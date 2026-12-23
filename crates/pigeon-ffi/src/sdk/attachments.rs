@@ -13,7 +13,7 @@ use std::sync::Arc;
 use pigeon_client::attachment::{self, AttachmentError, Attachments};
 
 use super::transfer::EndsWith;
-use super::{find_contact, AttachmentTransfer, MessagingClient, MessagingError};
+use super::{recipient, AttachmentTransfer, MessagingClient, MessagingError};
 
 /// A photo, video, or file on a relay. The name, type, dimensions, and
 /// thumbnail are the sender's claims. Never use the name as a path.
@@ -100,8 +100,9 @@ impl From<AttachmentMetadata> for attachment::AttachmentMetadata {
 
 #[uniffi::export]
 impl MessagingClient {
-    /// Encrypts the file at `path` and stores it for the contact, on the
-    /// first of their relays that takes it. Send it with `send_message`.
+    /// Encrypts the file at `path` and stores it on the first of the
+    /// contact's relays that takes it. `member_id` is their member id or a
+    /// person id. Send it with `send_message`.
     /// `transfer` shows the progress and can cancel it.
     #[uniffi::method(default(transfer = None))]
     pub async fn upload_attachment(
@@ -112,11 +113,11 @@ impl MessagingClient {
         transfer: Option<Arc<AttachmentTransfer>>,
     ) -> Result<Attachment, MessagingError> {
         let _ended = transfer.clone().map(EndsWith);
-        let contact = self.read(|client| find_contact(client, &member_id))?;
+        let to = recipient(&member_id)?;
         self.transfer(transfer, |attachments| async move {
             let mut file = File::open(path)?;
             let stored = attachments
-                .upload_to_contact(&contact, &mut file, &metadata.into())
+                .upload_to_contact(&to, &mut file, &metadata.into())
                 .await?;
             Ok(stored.into())
         })

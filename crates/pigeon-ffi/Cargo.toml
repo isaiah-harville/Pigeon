@@ -64,6 +64,10 @@ name = "sdk_history"
 required-features = ["history"]
 
 [[test]]
+name = "sdk_persons"
+required-features = ["sdk"]
+
+[[test]]
 name = "sdk_system_trust"
 required-features = ["system-trust"]
 

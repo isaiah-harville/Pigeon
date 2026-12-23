@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 //! Reactions, screenshot notices, ephemeral chats, and shared relays, as the
-//! Pigeon app sends them.
+//! Pigeon app sends them. `member_id` is a contact's member id or a person id.
 
-use super::{find_contact, MessagingClient, MessagingError};
+use super::{recipient, MessagingClient, MessagingError};
 
 #[uniffi::export]
 impl MessagingClient {
@@ -17,8 +17,8 @@ impl MessagingClient {
         reaction: Option<String>,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.send_reaction(&contact, &message_id, reaction.as_deref())
+            let to = recipient(&member_id)?;
+            client.send_reaction(&to, &message_id, reaction.as_deref())
         })
     }
 
@@ -44,8 +44,8 @@ impl MessagingClient {
         id: Option<String>,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.send_screenshot_notice(&contact, id.as_deref())
+            let to = recipient(&member_id)?;
+            client.send_screenshot_notice(&to, id.as_deref())
         })
     }
 
@@ -58,8 +58,8 @@ impl MessagingClient {
         enabled: bool,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.set_ephemeral(&contact, enabled)
+            let to = recipient(&member_id)?;
+            client.set_ephemeral(&to, enabled)
         })
     }
 
@@ -73,8 +73,8 @@ impl MessagingClient {
         id: Option<String>,
     ) -> Result<String, MessagingError> {
         self.change(|client| {
-            let contact = find_contact(client, &member_id)?;
-            client.recommend_relays(&contact, &relay_urls, id.as_deref())
+            let to = recipient(&member_id)?;
+            client.recommend_relays(&to, &relay_urls, id.as_deref())
         })
     }
 }

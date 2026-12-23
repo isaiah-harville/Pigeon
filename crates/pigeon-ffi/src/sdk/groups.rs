@@ -113,6 +113,20 @@ impl MessagingClient {
         self.change(|client| client.recover_group(&group_id, &relay_url, coordinator))
     }
 
+    /// Refuses the change the group waits at, because its device list is signed
+    /// with a key your directory never had. The client drops the change with a
+    /// security warning and the group goes on. If the change was good after all,
+    /// the others go on without this device until one of them adds it again.
+    /// `signer` is the one in `GroupHeld` or `HeldChange`; another one changes
+    /// nothing.
+    pub fn refuse_group_change(
+        &self,
+        group_id: String,
+        signer: String,
+    ) -> Result<(), MessagingError> {
+        self.change(|client| client.refuse_group_change(&group_id, &signer))
+    }
+
     /// Asks the other admins, through the group, to remove this user.
     pub fn leave_group(&self, group_id: String) -> Result<(), MessagingError> {
         self.change(|client| client.leave_group(&group_id))
