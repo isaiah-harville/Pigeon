@@ -82,8 +82,12 @@ MAC_LIB="$APPLE_BUILD_DIR/$MAC_TARGET/$PROFILE/$LIB_NAME"
 
 echo "==> Generating Swift bindings + C headers (matched generator)"
 # --library mode reads the namespace/metadata straight from the built dylib so
-# the generator and the linked uniffi version can never drift apart.
-cargo run --locked --features bindgen --bin uniffi-bindgen -- generate \
+# the generator and the linked uniffi version can never drift apart. It only
+# prints source, so it skips the optimized dependencies that tests use.
+cargo run --locked \
+  --config 'profile.dev.package."*".opt-level=0' \
+  --config 'profile.dev.package.pigeon-core.opt-level=0' \
+  --features bindgen --bin uniffi-bindgen -- generate \
   --library "$DEVICE_LIB" \
   --language swift \
   --out-dir "$GEN_DIR"

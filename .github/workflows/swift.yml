@@ -73,8 +73,6 @@ jobs:
     name: iOS App and Swift Packages
     runs-on: macos-26
     timeout-minutes: 60
-    env:
-      SIMULATOR: iPhone 17
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -112,10 +110,6 @@ jobs:
         if: steps.xcframework-cache.outputs.cache-hit != 'true'
         run: bash crates/pigeon-ffi/build-xcframework.sh
 
-      # The first boot takes minutes, so it runs beside the package tests.
-      - name: Start the simulator
-        run: xcrun simctl boot "$SIMULATOR"
-
       - name: Test PigeonFFI
         run: swift test --package-path apps/ios/PigeonFFI
 
@@ -139,9 +133,8 @@ jobs:
         env:
           PIGEON_SKIP_FFI_BUILD: 1
         run: |
-          xcrun simctl bootstatus "$SIMULATOR"
           xcodebuild test \
             -project apps/ios/Pigeon.xcodeproj \
             -scheme Pigeon \
-            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
             -parallel-testing-enabled NO
