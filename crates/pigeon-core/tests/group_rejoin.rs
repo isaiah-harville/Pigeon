@@ -282,3 +282,98 @@ fn a_group_joined_under_an_older_configuration_can_add_members() {
 
     join(&mut erin, "erin", notice, welcome).unwrap();
 }
+
+/// Reads the order from its start, naming each entry by its place, as hosts do.
+fn read_order(client: &mut TestClient, order: &[Vec<u8>]) -> Result<(), Error> {
+    for (place, entry) in (1..).zip(order) {
+        client.execute(
+            ClientCommand::apply_group_coordinator_candidate(
+                format!("order-{place}"),
+                entry.clone(),
+            )
+            .unwrap(),
+        )?;
+    }
+    Ok(())
+}
+
+/// Dave reads the whole order, is removed, and is added again. Returns the
+/// order, which ends at the second addition.
+fn dave_is_added_again(group: &mut GroupWithDave, ordered: &mut Ordered) -> Vec<Vec<u8>> {
+    let mut order = group.order.clone();
+    order.push(remove_dave(group, ordered));
+    read_order(&mut group.dave, &order).unwrap();
+    let (welcome, notice, again) = add(
+        &mut group.owner,
+        &mut group.dave,
+        4,
+        group.group_id,
+        ordered,
+        "again",
+    );
+    join(&mut group.dave, "again", notice, welcome).unwrap();
+    order.push(again);
+    order
+}
+
+fn rename(group: &mut GroupWithDave, ordered: &mut Ordered, name: &str) -> Vec<u8> {
+    let renamed = group
+        .owner
+        .execute(ClientCommand::rename_group(name, group.group_id, name).unwrap())
+        .unwrap();
+    let entry = ordered.next(&renamed);
+    apply_candidate(&mut group.owner, &format!("owner-{name}"), entry.clone());
+    acknowledge_all(&mut group.owner, &format!("ack-{name}"));
+    entry
+}
+
+#[test]
+fn a_member_who_is_added_again_follows_later_changes() {
+    let mut group = create_group_with_dave();
+    let mut ordered = Ordered::after(&group);
+    let mut order = dave_is_added_again(&mut group, &mut ordered);
+    order.push(rename(&mut group, &mut ordered, "Finches"));
+
+    read_order(&mut group.dave, &order).unwrap();
+
+    let (dave, owner) = (snapshot(&group.dave), snapshot(&group.owner));
+    assert_eq!(dave.groups[0].epoch, owner.groups[0].epoch);
+    assert_eq!(dave.groups[0].coordinator_sequence, 5);
+    let id = group.group_id;
+    assert_group_works(&mut group.owner, &mut group.dave, id, "after-rename");
+    assert_group_works(&mut group.dave, &mut group.owner, id, "after-rename-back");
+}
+
+#[test]
+fn a_member_who_is_added_again_takes_nothing_from_before_the_removal() {
+    let mut group = create_group_with_dave();
+    let mut ordered = Ordered::after(&group);
+    let order = dave_is_added_again(&mut group, &mut ordered);
+    let removal = order[2].clone();
+    let joined = snapshot(&group.dave).groups;
+
+    let early = ClientCommand::apply_group_coordinator_candidate("early", removal.clone()).unwrap();
+    assert!(matches!(
+        group.dave.execute(early),
+        Err(Error::InvalidSignature)
+    ));
+    assert_eq!(snapshot(&group.dave).groups, joined);
+
+    for (place, entry) in (1..).zip(&order) {
+        let read = apply_candidate(&mut group.dave, &format!("order-{place}"), entry.clone());
+        assert!(
+            read.events.is_empty() && read.outbound.is_empty(),
+            "entry {place} is history"
+        );
+    }
+    let caught_up = snapshot(&group.dave);
+    assert_eq!(caught_up.groups[0].epoch, joined[0].epoch);
+    assert_eq!(caught_up.groups[0].coordinator_sequence, 4);
+
+    read_order(&mut group.dave, &order).unwrap();
+    apply_candidate(&mut group.dave, "removal-again", removal);
+    assert_eq!(snapshot(&group.dave).groups, caught_up.groups);
+    let id = group.group_id;
+    assert_group_works(&mut group.owner, &mut group.dave, id, "still-in");
+    assert_group_works(&mut group.dave, &mut group.owner, id, "still-in-back");
+}

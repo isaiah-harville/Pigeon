@@ -11,7 +11,7 @@ use crate::client::transaction::group_invitation::{
     hold_pending_invitees, settle_in_flight_invitees,
 };
 use crate::client::transaction::group_welcome::keep_group_welcome;
-use crate::client::{AppEvent, ClientOutput, OutboundItem};
+use crate::client::{AppEvent, ClientCommand, ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorChain, CoordinatorChainError, CoordinatorReceipt, GroupApplication, GroupEngine,
     GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
@@ -22,6 +22,37 @@ use crate::storage::{MlsScope, StateStore};
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    /// Whether `command` holds the next entry a group has to read. Hosts name an
+    /// entry by its place, and a member who is added again reads from the start.
+    pub(in crate::client::transaction) fn is_unread_coordinator_entry(
+        &self,
+        command: &ClientCommand,
+    ) -> bool {
+        let Ok(proto::client_command::Body::ApplyInbound(inbound)) = command.body() else {
+            return false;
+        };
+        if inbound.kind != proto::OutboundKind::GroupCoordinator as i32 {
+            return false;
+        }
+        let Ok((receipt, _)) = CoordinatorReceipt::decode_candidate(&inbound.payload) else {
+            return false;
+        };
+        self.state.groups.iter().any(|stored| {
+            let Ok(policy) = PigeonGroupPolicy::decode(&stored.policy) else {
+                return false;
+            };
+            policy.coordination_id() == receipt.coordination_id
+                && CoordinatorChain::decode(
+                    &stored.coordinator_chain,
+                    policy.coordination_id(),
+                    policy.coordinator_public_key(),
+                )
+                .is_ok_and(|chain| {
+                    !chain.is_frozen() && chain.last_sequence() + 1 == receipt.sequence
+                })
+        })
+    }
+
     pub(in crate::client::transaction) fn stage_apply_group_coordinator(
         &self,
         command_id: &str,

@@ -177,3 +177,54 @@ fn membership_changes_reach_every_member_in_coordinator_order() {
         Err(ClientError::Group(GroupError::Inactive))
     ));
 }
+
+#[test]
+#[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
+fn a_member_who_is_removed_and_added_again_follows_later_changes_and_messages() {
+    let world = World::start();
+    let mut alice = world.peer("Alice");
+    alice.go_online();
+    let [mut bob, mut carol] = ["Bob", "Carol"].map(|name| world.peer(name));
+    for other in [&mut bob, &mut carol] {
+        befriend(&mut alice, other);
+    }
+    let group = group::create(&mut alice, &mut [&mut bob, &mut carol], &world.relay_url());
+    let (alice_id, bob_id) = (alice.member_id(), bob.member_id());
+    alice
+        .client()
+        .remove_group_member(&group, &bob_id)
+        .expect("remove Bob");
+    alice.kick();
+    sees(
+        &mut bob,
+        &alice,
+        GroupChange::MemberRemoved {
+            member: bob_id.clone(),
+        },
+    );
+    group::settled(&[&alice, &carol], &group, "the removal", |state| {
+        state.members.len() == 2
+    });
+    let contact = alice.contact("Bob");
+    alice
+        .client()
+        .add_group_member(&group, &contact)
+        .expect("add Bob again");
+    alice.kick();
+    group::settled(&[&alice, &bob, &carol], &group, "Bob is back", |state| {
+        state.members.len() == 3
+    });
+
+    group::rename(&alice, &group, "Finches");
+    alice.kick();
+    group::settled(&[&alice, &bob, &carol], &group, "the new name", |state| {
+        state.name == "Finches"
+    });
+
+    group::send(&alice, &group, "welcome back");
+    bob.expect("Alice's text", |b| is_text(b, &alice_id, "welcome back"));
+    group::send(&bob, &group, "glad to be back");
+    for peer in [&mut alice, &mut carol] {
+        peer.expect("Bob's text", |b| is_text(b, &bob_id, "glad to be back"));
+    }
+}
