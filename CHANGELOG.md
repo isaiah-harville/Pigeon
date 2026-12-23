@@ -85,6 +85,7 @@
 
 ### Fixed
 
+- An SDK client that closes while it syncs history now always ends that sync with `Closed`. Before, it sometimes reported that the store was unavailable. `PigeonClientSDK` 0.22.0.
 - An app that embeds Pigeon, and the terminal client, disconnect from a contact's relay once it has stored what they sent, or two minutes after the last typing signal, as the Pigeon app does. Before, one message, receipt, or typing signal kept the connection open, and reopened it when it dropped, until the client stopped. That showed the relay the user's IP address and when they were online, and used up a second of the 32 connections a relay allows each address when both people share a relay. The first typing signal after a pause only opens the connection, so repeat the signal while the user types. Typing no longer goes to a contact's other relays unless the preferred one is down. `pigeon-client` 0.16.1, `PigeonClientSDK` 0.16.1, `pigeonwire` 0.16.1.
 - An app that embeds Pigeon gets each relay a contact recommends once, also when their app lists it twice. `pigeon-client` 0.16.0.
 - A user of an app that embeds Pigeon who turns push off gets no more pushes, also from a relay that was unreachable then or after a relaunch. The client now remembers which relays hold an old token and tells each one to forget it. A relay the user moved away from is told once nothing more can arrive there. `pigeon-client` 0.16.0.
