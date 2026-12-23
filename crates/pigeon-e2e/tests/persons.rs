@@ -34,7 +34,11 @@ fn person(name: &str) -> PersonId {
 
 /// A device of `name`'s that is online and signed in.
 fn device(world: &World, label: &str, name: &str) -> Peer {
-    let mut peer = world.peer(label);
+    device_on(world, label, name, &world.relay_url())
+}
+
+fn device_on(world: &World, label: &str, name: &str, relay_url: &str) -> Peer {
+    let mut peer = world.peer_on(label, &[relay_url.to_owned()]);
     {
         let key = directory_key().public_key();
         let mut client = peer.client();
@@ -243,12 +247,17 @@ fn copied_attachments(peer: &mut Peer, id: &str) -> Vec<Attachment> {
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
-fn a_file_reaches_five_devices_of_two_people() {
+fn a_file_reaches_five_devices_of_two_people_on_two_relays() {
     let world = World::start();
+    let other_relay = world.another_relay("the-watchs-relay");
     let mut phone = device(&world, "Alice's phone", "alice");
     let mut laptop = device(&world, "Alice's laptop", "alice");
-    let mut bobs = ["phone", "tablet", "desktop", "watch"]
-        .map(|label| device(&world, &format!("Bob's {label}"), "bob"));
+    let mut bobs = [
+        device(&world, "Bob's phone", "bob"),
+        device(&world, "Bob's tablet", "bob"),
+        device(&world, "Bob's desktop", "bob"),
+        device_on(&world, "Bob's watch", "bob", &other_relay.url()),
+    ];
     let alice = signed_list("alice", 1, &[(&phone, 1), (&laptop, 1)]);
     let bob = signed_list("bob", 1, &bobs.each_ref().map(|device| (device, 1)));
     for list in [&alice, &bob] {

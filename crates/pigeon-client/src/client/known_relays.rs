@@ -4,8 +4,8 @@
 //! The relays an attachment may be fetched from. The sender's pointer names
 //! the relay, and whoever runs it learns the network address of whoever
 //! fetches, so this client connects only to relays that already know it:
-//! the user's own, their groups', and those another of their devices stored
-//! an attachment on, now or in the recent past.
+//! the user's own, those their other devices read or stored an attachment on, and
+//! their groups', now or in the recent past.
 
 use pigeon_core::wire_proto as proto;
 
@@ -21,7 +21,7 @@ use crate::relay::host;
 const KNOWN_AFTER_LEAVING_MS: i64 = 2 * DROPPED_RELAY_TTL_MS;
 
 impl Client {
-    /// Notes which relays this user and their groups use now, and when each
+    /// Notes which relays this user's devices and groups use now, and when each
     /// former one was left. Seals the directory only when that changed.
     pub(super) fn note_relays(&mut self) -> Result<(), ClientError> {
         let groups = self.snapshot()?.groups;
@@ -34,6 +34,7 @@ impl Client {
     ) -> Result<(), ClientError> {
         let now = now_ms();
         let mut current = self.directory.relays.clone();
+        current.extend(self.own_device_relays()?);
         current.extend(groups.iter().map(|group| group.relay_url.clone()));
         let mut known = self.directory.known_relays.clone();
         for dropped in &self.directory.dropped {
@@ -65,6 +66,31 @@ impl Client {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// The relays this user's devices read. A contact stores an attachment once,
+    /// on a relay of one device, for all of them.
+    fn own_device_relays(&self) -> Result<Vec<String>, ClientError> {
+        let Some(own) = self.core.own_account()? else {
+            return Ok(Vec::new());
+        };
+        let Some(person) = self.core.person(&own.person_id())? else {
+            return Ok(Vec::new());
+        };
+        let mut relays = Vec::new();
+        for device in person.effective_devices() {
+            let listed = person.list().and_then(|list| list.card_of(&device));
+            relays.extend(listed.into_iter().flat_map(|card| card.relay_urls()));
+            let told = hex::encode(device.as_bytes());
+            relays.extend(
+                self.directory
+                    .own_device_relays
+                    .get(&told)
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+        Ok(relays.into_iter().cloned().collect())
     }
 
     /// Counts a relay as known because another device of this user's stored an

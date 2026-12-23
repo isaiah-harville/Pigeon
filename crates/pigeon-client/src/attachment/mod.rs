@@ -145,8 +145,8 @@ pub enum AttachmentError {
     /// The contact's card names no relay, or their chat has not opened.
     NoRelay,
     Client(ClientError),
-    /// The attachment is on this host, which is neither one of this user's
-    /// relays nor one of their groups'. Fetching it would show that server
+    /// The attachment is on this host, which is not a relay of this user, of
+    /// their other devices, or of their groups. Fetching it would show that server
     /// this user's network address.
     UnknownRelay(String),
     /// A relay refused a blob. Every relay tried refused, for a contact.
@@ -290,8 +290,8 @@ impl Attachments {
     /// must be discarded: write to a temporary file and keep it only on
     /// `Ok`. Each fetch spends one of the relay's limited reads.
     ///
-    /// Only this user's own relays and their groups' are contacted, current
-    /// ones and ones left in the last 60 days: an attachment on any other
+    /// Only relays that this user's devices and groups use are contacted,
+    /// current ones and ones left in the last 60 days: an attachment on any other
     /// relay is [`AttachmentError::UnknownRelay`].
     pub async fn fetch(
         &self,

@@ -72,6 +72,7 @@ impl Client {
         self.lists_wanted
             .retain(|(_, account)| account.person_id() != list.person_id());
         self.accept_awaited_person(list.list().account())?;
+        self.note_relays()?;
         let person = self
             .person(&list.person_id())?
             .ok_or(pigeon_core::Error::Serialization)?;

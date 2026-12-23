@@ -156,7 +156,7 @@ A 1:1 attachment counts as 15 readers, enough for every device of both people, o
 as one on a relay older than 0.10.1. `AttachmentError::Missing`
 means the relay no longer has it: it expired, after 30 days by default, or its
 fetches are used up. Show it as no longer available. `fetch` connects only to
-the user's own relays and their groups' relays, current ones and ones left in
+the relays of the user's devices and groups, current ones and ones left in
 the last 60 days. An attachment on any other relay fails with
 `AttachmentError::UnknownRelay`, because fetching it would show that server the
 user's network address. To fetch later, keep the

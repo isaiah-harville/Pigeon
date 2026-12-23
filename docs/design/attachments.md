@@ -165,10 +165,10 @@ A failed upload leaves the message unsent and retryable; the sender keeps its
 own copy of the media. Blobs from an abandoned attempt expire.
 
 Receiving: the message event carries the pointers (with thumbnails) at once.
-The reader connects only to a relay it already uses: one of its own or its
-groups' relays, current ones or ones left in the last 60 days. A pointer that
-names any other relay fails without a connection, so a sender cannot learn a
-reader's network address.
+The reader connects only to a relay that it, another of the user's devices, or one
+of its groups uses, or left in the last 60 days. A pointer that names any other
+relay fails without a connection, so a sender cannot learn a reader's network
+address.
 
 The host fetches the blobs over `/blob/ws` with `get`, verifies, and opens
 them. `missing` means expired or used up; the host shows "no longer available"

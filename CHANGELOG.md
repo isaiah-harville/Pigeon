@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- A person's device can fetch a 1:1 attachment that is on a relay only another of their devices uses. It was refused with `UnknownRelay`. That relay learns the network address of each device that fetches. Give the client the user's own device list, which names the relays. `pigeon-client` 0.21.1, `PigeonClientSDK` 0.22.1, `pigeonwire` 0.21.1, `pigeon-cli` 0.4.14, app 2.6.7.
 - An SDK client that closes while it syncs history now always ends that sync with `Closed`. Before, it sometimes reported that the store was unavailable. `PigeonClientSDK` 0.22.0.
 - An app that embeds Pigeon, and the terminal client, disconnect from a contact's relay once it has stored what they sent, or two minutes after the last typing signal, as the Pigeon app does. Before, one message, receipt, or typing signal kept the connection open, and reopened it when it dropped, until the client stopped. That showed the relay the user's IP address and when they were online, and used up a second of the 32 connections a relay allows each address when both people share a relay. The first typing signal after a pause only opens the connection, so repeat the signal while the user types. Typing no longer goes to a contact's other relays unless the preferred one is down. `pigeon-client` 0.16.1, `PigeonClientSDK` 0.16.1, `pigeonwire` 0.16.1.
 - An app that embeds Pigeon gets each relay a contact recommends once, also when their app lists it twice. `pigeon-client` 0.16.0.

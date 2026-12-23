@@ -22,7 +22,7 @@ required-features = ["bindgen"]
 pigeon-core = { version = "=0.9.0", path = "../pigeon-core" }
 uniffi = "0.31"
 # Without `runtime`, only the pure routing rules.
-pigeon-client = { version = "=0.21.0", path = "../pigeon-client", default-features = false }
+pigeon-client = { version = "=0.21.1", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
