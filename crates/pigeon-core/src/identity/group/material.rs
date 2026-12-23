@@ -1,9 +1,9 @@
-use openmls::prelude::KeyPackage;
+use openmls::prelude::{ExtensionType, KeyPackage};
 use prost::Message;
 
 use super::super::{
-    IdentityPurpose, MlsLeafBinding, ReservedKeyPackage, SecureIdentity, Signature,
-    SigningPublicKey,
+    IdentityPurpose, LeafSupport, MlsLeafBinding, PERSONS_POLICY_EXTENSION_TYPE_ID,
+    ReservedKeyPackage, SecureIdentity, Signature, SigningPublicKey,
 };
 use crate::Error;
 use crate::group::GroupId;
@@ -148,6 +148,7 @@ pub struct GroupJoinMaterial {
     coordination_id: [u8; 32],
     key_package: ReservedKeyPackage,
     member_keys: GroupMemberKeys,
+    signed_list: Vec<u8>,
 }
 
 impl GroupJoinMaterial {
@@ -176,18 +177,41 @@ impl GroupJoinMaterial {
         coordination_id: [u8; 32],
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
+        Self::issue_with(
+            identity,
+            intended_consumer,
+            intended_creator,
+            group_id,
+            coordination_id,
+            LeafSupport::Devices,
+            storage,
+        )
+    }
+
+    /// Like [`Self::issue_for`], for the groups `support` names.
+    pub(crate) fn issue_with(
+        identity: &impl SecureIdentity,
+        intended_consumer: SigningPublicKey,
+        intended_creator: SigningPublicKey,
+        group_id: GroupId,
+        coordination_id: [u8; 32],
+        support: LeafSupport,
+        storage: &mut TransactionalOpenMlsStorage,
+    ) -> Result<Self, Error> {
         let member_keys = GroupMemberKeys::issue(identity, intended_creator, group_id)?;
         make_room_for_join_key_package(storage, &member_keys)?;
         Ok(Self {
             group_id,
             coordination_id,
-            key_package: ReservedKeyPackage::issue(
+            key_package: ReservedKeyPackage::issue_with(
                 identity,
                 intended_consumer,
                 &member_keys,
+                support,
                 storage,
             )?,
             member_keys,
+            signed_list: Vec::new(),
         })
     }
 
@@ -229,6 +253,28 @@ impl GroupJoinMaterial {
         self.member_keys.member_identity()
     }
 
+    /// Adds the signed list of the account the member names.
+    pub(crate) fn with_list(mut self, signed_list: Vec<u8>) -> Self {
+        self.signed_list = signed_list;
+        self
+    }
+
+    pub(crate) fn signed_list(&self) -> &[u8] {
+        &self.signed_list
+    }
+
+    /// What this device's KeyPackage says about groups of persons.
+    pub(crate) fn support(&self) -> Result<LeafSupport, Error> {
+        let key_package = self.key_package.validated_key_package()?;
+        let leaf = key_package.leaf_node();
+        let policy = ExtensionType::Unknown(PERSONS_POLICY_EXTENSION_TYPE_ID);
+        Ok(if leaf.capabilities().extensions().contains(&policy) {
+            LeafSupport::Persons(MlsLeafBinding::from_leaf(leaf)?.person())
+        } else {
+            LeafSupport::Devices
+        })
+    }
+
     pub fn capability_public_key(&self) -> SigningPublicKey {
         self.member_keys.capability_public_key()
     }
@@ -256,6 +302,7 @@ impl GroupJoinMaterial {
             coordination_id: self.coordination_id.to_vec(),
             reserved_key_package: self.key_package.encode(),
             member_keys: Some(self.member_keys.to_proto()),
+            signed_list: self.signed_list.clone(),
         }
         .encode_to_vec()
     }
@@ -279,6 +326,7 @@ impl GroupJoinMaterial {
             member_keys: GroupMemberKeys::from_proto(
                 material.member_keys.ok_or(Error::MalformedBundle)?,
             )?,
+            signed_list: material.signed_list,
         })
     }
 }

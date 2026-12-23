@@ -1,9 +1,12 @@
 use super::{CoordinatorBinding, GroupId, PendingMutation, PigeonGroupPolicy};
 
 mod creation;
-pub(crate) use creation::{JoinedGroup, admit_member};
+pub(crate) use creation::{FoundingPersons, JoinedGroup, admit_member};
 pub(crate) use mutation::carries_proposal;
 mod mutation;
+mod persons;
+pub(crate) use persons::AdmittedMaterial;
+mod removal;
 mod roster;
 #[cfg(test)]
 mod tests;

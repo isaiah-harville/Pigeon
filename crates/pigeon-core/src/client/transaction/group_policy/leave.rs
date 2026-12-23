@@ -9,7 +9,7 @@
 use super::membership::{coordinator_submission, pending_group_mutation};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
-use crate::client::transaction::checkpoint::{find_stored_group, open_mls, save_mls};
+use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupCiphertext, GroupEngine, GroupMutationCandidate, PigeonGroupPolicy};
 use crate::identity::{IdentityPurpose, SecureIdentity};
@@ -38,7 +38,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         {
             return Err(Error::GroupBusy("group mutation"));
         }
-        let stored = find_stored_group(candidate, &change.group_id)?;
+        let stored = find_open_group(candidate, &change.group_id)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;

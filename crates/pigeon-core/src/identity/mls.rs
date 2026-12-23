@@ -21,24 +21,53 @@ const BINDING_VERSION: u32 = 2;
 /// ML-KEM-768, AES-256-GCM, SHA-384, ML-DSA-65 (ADR 0002).
 pub(crate) const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65;
 const CIPHERSUITE_ID: u16 = CIPHERSUITE as u16;
+/// The policy of a group whose members are single devices.
 pub(crate) const POLICY_EXTENSION_TYPE_ID: u16 = 0xf001;
 /// The GroupInfo extension in a Welcome that says where its members start to
 /// read the group's order.
 pub(crate) const ORDER_START_EXTENSION_TYPE_ID: u16 = 0xf004;
+/// The policy of a group whose members are persons. It has its own extension,
+/// so OpenMLS itself keeps out a client that does not know it (RFC 9420,
+/// sections 7.2 and 11.1).
+pub(crate) const PERSONS_POLICY_EXTENSION_TYPE_ID: u16 = 0xf003;
+
+/// Which groups a leaf is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LeafSupport {
+    /// Groups of devices only.
+    Devices,
+    /// Groups of persons as well, in which this device says it belongs to the
+    /// account with this person id, or to none.
+    Persons(Option<[u8; 32]>),
+}
+
+impl LeafSupport {
+    pub(crate) fn person(self) -> Option<[u8; 32]> {
+        match self {
+            Self::Devices => None,
+            Self::Persons(person) => person,
+        }
+    }
+}
 
 /// Leaf capabilities for every Pigeon KeyPackage and group: suite `0x0051`
 /// only, the policy and leaf binding extensions, and basic credentials.
-pub(crate) fn leaf_capabilities() -> Capabilities {
+pub(crate) fn leaf_capabilities(support: LeafSupport) -> Capabilities {
+    let mut extensions = pigeon_extension_types(POLICY_EXTENSION_TYPE_ID);
+    if support != LeafSupport::Devices {
+        extensions.push(ExtensionType::Unknown(PERSONS_POLICY_EXTENSION_TYPE_ID));
+    }
     Capabilities::builder()
         .ciphersuites(vec![CIPHERSUITE])
-        .extensions(pigeon_extension_types())
+        .extensions(extensions)
         .credentials(vec![CredentialType::Basic])
         .build()
 }
 
-pub(crate) fn pigeon_extension_types() -> Vec<ExtensionType> {
+/// The extensions a group whose policy rides in `policy` requires.
+pub(crate) fn pigeon_extension_types(policy: u16) -> Vec<ExtensionType> {
     vec![
-        ExtensionType::Unknown(POLICY_EXTENSION_TYPE_ID),
+        ExtensionType::Unknown(policy),
         ExtensionType::Unknown(LEAF_BINDING_EXTENSION_TYPE_ID),
     ]
 }
@@ -207,11 +236,29 @@ impl ReservedKeyPackage {
         member_keys: &GroupMemberKeys,
         storage: &mut TransactionalOpenMlsStorage,
     ) -> Result<Self, Error> {
+        Self::issue_with(
+            identity,
+            intended_consumer,
+            member_keys,
+            LeafSupport::Devices,
+            storage,
+        )
+    }
+
+    pub(crate) fn issue_with(
+        identity: &impl SecureIdentity,
+        intended_consumer: SigningPublicKey,
+        member_keys: &GroupMemberKeys,
+        support: LeafSupport,
+        storage: &mut TransactionalOpenMlsStorage,
+    ) -> Result<Self, Error> {
         let binding = MlsIdentityBinding::create(identity)?;
         let signer = PlatformMlsSigner::new(identity);
         let key_package = KeyPackage::builder()
-            .leaf_node_capabilities(leaf_capabilities())
-            .leaf_node_extensions(MlsLeafBinding::new(&binding, member_keys)?.extensions()?)
+            .leaf_node_capabilities(leaf_capabilities(support))
+            .leaf_node_extensions(
+                MlsLeafBinding::new(&binding, member_keys, support.person())?.extensions()?,
+            )
             .build(
                 CIPHERSUITE,
                 storage.provider(),

@@ -1,0 +1,105 @@
+syntax = "proto3";
+
+package pigeon.wire.v1;
+
+import "pigeon/wire/v1/person.proto";
+
+// Who is in a policy version 5 group (ADR 0018). Every person belongs to one
+// directory, or is one device with no account.
+message GroupPersons {
+  string directory = 1;
+  // A person id is 32 bytes for an account and a member id for a device.
+  bytes owner_person_id = 2;
+  repeated bytes admin_person_ids = 3;
+  // In ascending order of person id.
+  repeated GroupPerson persons = 4;
+}
+
+message GroupPerson {
+  bytes person_id = 1;
+  // Unset for a device with no account.
+  GroupAccount account = 2;
+  // The devices with a leaf, in ascending order. An account may have none for
+  // a while: its only device was replaced and the next has not joined.
+  repeated bytes device_ids = 3;
+}
+
+// What the group last learned from the account's signed device list. Every
+// member computes it from the list the commit carried.
+message GroupAccount {
+  string account = 1;
+  uint64 list_version = 2;
+  bytes list_digest = 3;
+  // SHA-256 of the domain and the directory key that signed the list.
+  bytes signer_id = 4;
+  repeated bytes listed_ids = 5;
+  uint64 seen_offset = 6;
+  repeated SeenDevice seen = 7;
+  repeated DeviceRejection rejections = 8;
+}
+
+message GroupListEvidence {
+  // An encoded SignedDeviceList.
+  bytes signed_list = 1;
+  // As in GroupAccount. A member whose host pinned no such key cannot check
+  // the list, and waits instead of refusing the commit.
+  bytes signer_id = 2;
+}
+
+// A device says that a newer device of its person is not theirs. It holds in
+// this group for good.
+message GroupDeviceRejection {
+  // The member id of the device that says so.
+  bytes rejected_by = 1;
+  bytes member_id = 2;
+  // By the root key of rejected_by, over "pigeon.group.device-rejection.v1",
+  // the group id, rejected_by, and member_id.
+  bytes signature = 3;
+}
+
+message HeldGroupCommit {
+  AccountName account = 1;
+  // Names the key: SHA-256 of "pigeon.device-list.signer.v1" and it.
+  bytes signer_id = 2;
+  // The host will not pin the key: the commit is refused when it is read again.
+  bool is_refused = 3;
+}
+
+// The next commit of a group carries a device list signed by a directory key
+// this client's host did not pin, and everything else about it holds. The group
+// waits: it takes no later change and sends nothing. Raised once. It ends when
+// the host pins the key or refuses the commit (RefuseGroupCommit).
+message GroupCommitHeld {
+  bytes group_id = 1;
+  HeldGroupCommit held = 2;
+}
+
+// A full group has no room for this device of a person. The person keeps the
+// group on their other devices.
+message GroupDeviceNotAdded {
+  bytes group_id = 1;
+  bytes person_id = 2;
+  bytes member_id = 3;
+}
+
+// Policy version 5 only: a member asks the admins to make a person's devices
+// follow a newer list, or to remove a device that is not theirs. An admin's
+// device checks the evidence and commits the change with it.
+message GroupDeviceRequest {
+  GroupListEvidence list = 1;
+  // A listed device's GroupJoinMaterial, reserved for the asking member. Empty
+  // when devices only leave.
+  bytes join_material = 2;
+  // Set instead of the list: the asking member rejects a device.
+  GroupDeviceRejection rejection = 3;
+}
+
+// The device answered the member who asked for it and may not know the admin who
+// added it, so that member, recipient_identity, passes the Welcome's notice on.
+// So do the person's other devices.
+message GroupDeviceWelcome {
+  bytes recipient_identity = 1;
+  bytes member_identity = 2;
+  // An encoded GroupWelcomeLocator.
+  bytes notice = 3;
+}

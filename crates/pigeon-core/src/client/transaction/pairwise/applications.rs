@@ -172,7 +172,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 output,
             ),
             proto::OutboundKind::GroupWelcome => {
-                stage_fetch_welcome(command_id, &control.payload, None, candidate, output)
+                let notified_by = candidate.pairwise_contacts[contact].member_id.clone();
+                stage_fetch_welcome(
+                    command_id,
+                    &control.payload,
+                    None,
+                    &notified_by,
+                    candidate,
+                    output,
+                )
             }
             _ => Err(Error::MalformedBundle),
         }

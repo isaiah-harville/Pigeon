@@ -129,6 +129,7 @@ fn group_events_reach_the_host_and_this_devices_own_texts_do_not() {
 
     let text = |sender: &SigningPublicKey| {
         Body::GroupMessageReceived(proto::GroupMessageReceived {
+            sender_person_id: Vec::new(),
             group_id: group_id.clone(),
             message_id: "0".repeat(32),
             sender_identity: sender.to_vec(),

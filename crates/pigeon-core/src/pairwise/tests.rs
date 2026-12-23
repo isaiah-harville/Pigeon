@@ -103,7 +103,7 @@ fn an_expired_key_package_is_not_outstanding() {
     let binding = MlsIdentityBinding::create(&alice).unwrap();
     let bundle = KeyPackage::builder()
         .key_package_lifetime(Lifetime::init(1, 2))
-        .leaf_node_capabilities(leaf_capabilities())
+        .leaf_node_capabilities(leaf_capabilities(LeafSupport::Devices))
         .leaf_node_extensions(
             MlsLeafBinding::pairwise(&binding, bob.member(), 1)
                 .extensions()

@@ -19,6 +19,7 @@ of those steps:
 - Sealing a 1:1 message so a relay sees only its recipient
   (`sealed_sender.pv`, `sealed_sender_unlinkable.pv`).
 - A host directory's signed lists of an account's devices (`device_list.pv`).
+- Changing which devices of a person are in a group (`group_devices.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
 
@@ -692,6 +693,8 @@ recovery part it holds one of three non-owner admins and one plain member.
 | `member-skips-no-change` | With any coordinator, each change a member takes is the first, the one after a change they took, or the one after the place they started at. | A relay leaves out a change that has expired or that it hides, and the member goes on without it. |
 | `member-starts-where-its-adder-says` | A member starts at a later place only if whoever made their Welcome named that place in it. | The relay, or another contact, picks where a new member starts, and so which changes they never hear of. |
 | `recovery-needs-an-honest-admins-endorsement` | A member applies a recovery only if an honest eligible admin endorsed that exact replacement for the member's own view of the group: epoch, policy, roster, and receipt head. | A non-admin, a removed admin, one malicious admin, or a stale view moves the group to a coordinator of the attacker's choice. |
+| `recovery-of-persons-needs-an-honest-admins-endorsement` | The same in a version 5 group, where the devices of one admin are one endorsement. | One malicious admin with two devices moves the group alone. |
+| `nobody-registers-as-the-unheld-controller` | No registration is signed by a version 5 group's permanent controller. | Someone can do what only the permanent controller may, which is to close the group. |
 
 Code: `crates/pigeon-relay/src/group/protocol.rs` (`verify_registration`,
 `registration_transcript`, `verify_admission_solution`), the `Register` arm
@@ -963,6 +966,39 @@ someone else's honest one, which `device-joins-only-an-account-it-named` shows.
   `DirectoryConflict` or asks for the newer list. `person_changes.rs` tests it.
 - A device that was never told its account. It shows a payload for any.
 
+### Groups of persons (`group_devices.pv`)
+
+In a version 5 group each member checks every change of a person's devices
+itself, whoever commits it. The attacker is an admin of the group, so it commits
+whatever it likes. It also holds the signing key of a second directory, which
+members may pin.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `device-enters-a-group-only-as-its-directory-lists-it` | A member lets a device in as part of a person only if the honest directory that member pinned lists it there. | An admin adds a phone of their own as one of Bob's. |
+| `device-enters-only-a-group-it-agreed-to-join` | An honest device enters only a group it signed join material for, and only as the account it named, even under a dishonest directory. | Bob's phone turns up in a group as one of Mallory's. |
+| `person-gains-only-devices-their-owner-added` | Under an honest directory, a user's person gains only devices that user added while signed in. | Someone who is not signed in reads the user's groups. |
+| `device-leaves-only-by-a-list-that-drops-it` | A device leaves with a list only if the honest directory published that list, whole, and it does not name the device. | An admin drops Bob's phone and says his list did. |
+| `group-never-goes-back-to-an-older-list` | While a person is in the group, a list that a commit carries is never older than the one the group follows. | A removed device returns on a replayed list. |
+| `only-an-older-device-rejects-in-a-group` | A device leaves as rejected only on the word of an older device of the same person. | A device that a dishonest directory adds puts the real ones out. |
+| `group-rejection-is-the-users-own` | A rejection from an honest device is one it signed, for that device and that group. | An admin invents a rejection, or reuses one from another group. |
+
+Code: `crates/pigeon-core/src/group/evidence.rs`,
+`crates/pigeon-core/src/group/policy/persons.rs` (`add`, `follow`, `check_trust`),
+`crates/pigeon-core/src/group/policy/context.rs` (`require_claimed_accounts`),
+`crates/pigeon-core/src/client/transaction/group_devices/`, and
+`crates/pigeon-core/src/client/transaction/group_policy/held.rs`.
+
+The model takes from MLS that all members see the same commit and that a leaf
+belongs to its root key. A list under a key that takes the place of another may
+start its versions over, as in `device_list.pv`; this model follows one key. It
+also follows a person who stays in the group: once removed, their list version is
+forgotten, so adding them again may use an older list. It does not check that a
+held group ends its wait, that a version 4 group ignores the evidence, that
+requests are bounded, or who may add a device back after a removal. Tests in
+`crates/pigeon-core/tests/group_held.rs`, `group_persons.rs`,
+`group_devices.rs`, and `group_person_rejoin.rs` cover all but the first.
+
 ### Sealed history (`sealed_history.pv`, `sealed_history_names.pv`)
 
 A person's devices write each message and edit as a sealed entry and take in what
@@ -1088,6 +1124,15 @@ nothing, so CI runs these on every change too.
 | `ineligible-endorser-counts` | `RecoveryCertificate::verify` stops checking `eligible.contains` and `can_endorse_recovery` | recovery |
 | `no-member-keys-check` | `validate_invariants` stops calling `GroupMemberKeys::verify` | recovery |
 | `no-endorsement-signature-check` | `RecoveryEndorsement::verify` stops checking the recovery key's signature | recovery |
+| `two-devices-of-one-admin-count-twice` | `RecoveryCertificate::verify` counts endorsers by device in a version 5 group | recovery of persons |
+| `commit-lists-an-unpinned-signer` | `GroupPersons::check_trust` takes a list whatever key signed it | listed devices, the owner's devices, list removals |
+| `no-list-signature-check-in-a-commit` | `read_list` skips the signature | listed devices, the owner's devices, list removals |
+| `added-leaf-not-on-the-list` | `GroupPersons::follow` skips the subset check on added leaves | listed devices, the owner's devices |
+| `leaf-account-not-checked` | `require_claimed_accounts` is not called | groups a device agreed to join |
+| `listed-device-removed` | `GroupPersons::follow` lets the committer choose who leaves | list removals |
+| `commit-takes-an-older-list` | `GroupAccount::take` skips the version comparison | list order in a group |
+| `newer-device-rejects-in-a-group` | `GroupPersons::reject` compares ages the wrong way round | which device rejects in a group |
+| `no-rejection-signature-check` | `DeviceRejection::verify` skips the signature | rejections in a group |
 | `invite-ticket-without-bearer-secret` | the ticket stops carrying a bearer secret, so its digest is public | link holders |
 | `no-intent-signature-check` | `GroupInviteIntent::verify` stops checking the requester's root signature | requests in another member's name |
 | `invite-request-id-not-consumed` | `open_request` stops refusing a consumed request id | requests in another member's name (replay) |

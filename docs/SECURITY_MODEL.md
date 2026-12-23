@@ -45,7 +45,7 @@ The protocol steps Pigeon adds on top of MLS have symbolic models in
 The models cover first contact and card updates (§5.7), relay mailbox
 ownership (§6.1), Welcome drops and invite links (§5.8), group relay
 capabilities, registration, coordinator receipts, and recovery (§5.8),
-attachments (§5.9), edits and receipts (§5.10), device lists (§4), and the
+attachments (§5.9), edits and receipts (§5.10), device lists (§4), groups of persons (§5.8), and the
 identity move (§4).
 ProVerif proves their authentication, secrecy, and replay properties against
 an attacker who controls the network and, in most models, every relay. Some
@@ -63,7 +63,7 @@ runs them.
 - One identity synced across several devices. An app that embeds
   `pigeon-client` can send 1:1 messages to every device of a person (§4) and share
   sealed history between them (§5.12). Each device keeps an identity of its own.
-  A group still holds single devices.
+  The core can hold a group of persons (§5.8); no released client drives one yet.
 
 ---
 
@@ -631,6 +631,35 @@ later.
 - The core drops an invitee whose join material fails a check before it stages
   the batch. It reports the invitee to the owner with a `GroupInviteeNotAdded`
   event.
+
+**Groups of persons.** When everyone's app reads it and uses one directory (§4), a
+new group's members are persons, and each of their devices is a leaf. Policy
+version 5 carries this in group context extension `0xf003`. Older groups stay as
+they are, and so does every group of the Pigeon app, which has no directory.
+
+- An admin's device commits a change of someone's devices, and the commit carries
+  the proof: the directory's signed list, or an older device's signed statement
+  that a newer one is not theirs. Every member checks it. Older groups ignore such
+  proof, as older apps do. So an admin can't add
+  their own phone as Bob's, or drop Bob's phone and say that his list did.
+- A device joins as part of a person only if it named that account itself, in a
+  leaf its root key signed.
+- **Whoever controls the directory can add a device that reads a person's new group
+  messages and uses their roles, the owner's included.** Every member sees a notice.
+  The device gets no earlier messages. An older device of that person can reject it.
+- A removal never waits for another device to be added. A removed device loses its
+  relay capability with the commit, like any removed member.
+- A member whose app has not pinned the key that signed a list can't check the
+  commit. Their group stops there: they send nothing and read nothing later until
+  the app pins the key or refuses the commit. The app is told, and the group's state
+  shows it. Refusing is for a key the app's directory never had: the group then goes on
+  without the admin who used it. The members
+  who applied the commit are not affected, and the removed device gets nothing.
+- No device is a member the group can't remove. The relay's permanent controller is
+  a public key computed from the group's coordination id, and nobody has its
+  private key.
+- A person's devices count once for a delivery receipt and once for a recovery
+  endorsement. A read receipt shows the person's other devices what was read.
 
 **Roles and dissolution.** The owner identity never changes. It is always an
 admin and can't be removed or demoted. Authenticated policy commits enforce

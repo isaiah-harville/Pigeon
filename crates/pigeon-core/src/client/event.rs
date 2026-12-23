@@ -31,6 +31,8 @@ pub struct ClientOutput {
     pub outbound: Vec<OutboundItem>,
     pub group_message_outcome: GroupMessageOutcome,
     pub invite_envelope_outcome: GroupInviteEnvelopeOutcome,
+    /// The coordinator entry waits, so its command may run again.
+    pub(crate) is_held: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,6 +72,7 @@ impl ClientOutput {
             outbound: Vec::new(),
             group_message_outcome: GroupMessageOutcome::Unspecified,
             invite_envelope_outcome: GroupInviteEnvelopeOutcome::Unspecified,
+            is_held: false,
         }
     }
 

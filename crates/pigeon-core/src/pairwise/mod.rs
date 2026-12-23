@@ -16,8 +16,9 @@ use tls_codec::{Deserialize, Serialize};
 use crate::Error;
 use crate::group::GroupId as PigeonGroupId;
 use crate::identity::{
-    CIPHERSUITE, MemberId, MlsIdentityBinding, MlsLeafBinding, POLICY_EXTENSION_TYPE_ID,
-    PlatformMlsSigner, SecureIdentity, SigningPublicKey, leaf_capabilities, require_ciphersuite,
+    CIPHERSUITE, LeafSupport, MemberId, MlsIdentityBinding, MlsLeafBinding,
+    POLICY_EXTENSION_TYPE_ID, PlatformMlsSigner, SecureIdentity, SigningPublicKey,
+    leaf_capabilities, require_ciphersuite,
 };
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::MAX_MLS_OBJECT_BYTES;
@@ -60,7 +61,7 @@ pub(crate) fn issue_key_package<I: SecureIdentity>(
     let provider = storage.provider();
     let signer = PlatformMlsSigner::new(identity);
     let bundle = KeyPackage::builder()
-        .leaf_node_capabilities(leaf_capabilities())
+        .leaf_node_capabilities(leaf_capabilities(LeafSupport::Devices))
         .leaf_node_extensions(MlsLeafBinding::pairwise(&binding, peer, now_ms()?).extensions()?)
         .build(
             CIPHERSUITE,
@@ -189,7 +190,7 @@ pub(crate) fn create<I: SecureIdentity>(
         .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
         .use_ratchet_tree_extension(true)
         .sender_ratchet_configuration(sender_ratchet())
-        .with_capabilities(leaf_capabilities())
+        .with_capabilities(leaf_capabilities(LeafSupport::Devices))
         .with_leaf_node_extensions(
             MlsLeafBinding::pairwise(&binding, peer.member_id(), now_ms()?).extensions()?,
         )

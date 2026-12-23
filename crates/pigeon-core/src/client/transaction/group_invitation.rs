@@ -4,15 +4,16 @@
 //! batch's effects.
 
 use super::PigeonClient;
-use super::group_policy::StagedAddition;
+use super::group_policy::{StagedAddition, person_here};
 use super::group_welcome::{keeps_welcome_for, welcome_drop_bytes};
 use super::limits::available_effect_bytes;
 use crate::Error;
 use crate::client::{AppEvent, ClientOutput};
+use crate::directory::DirectoryError;
 use crate::group::{PigeonGroupPolicy, PolicyError, admit_member};
 use crate::identity::{GroupJoinMaterial, IdentityPurpose, SecureIdentity, SigningPublicKey};
 use crate::storage::StateStore;
-use crate::wire::{MAX_GROUP_CONTENT_BYTES, MAX_GROUP_MEMBERS, PROTOCOL_VERSION, proto};
+use crate::wire::{MAX_GROUP_CONTENT_BYTES, PROTOCOL_VERSION, proto};
 
 /// Bounds the bytes an outbound coordinator item adds around its commit: the
 /// item id, relay URL, destination, and protobuf framing.
@@ -105,17 +106,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 candidate.pending_group_invitations.remove(index);
                 continue;
             }
-            if !invitation_is_ready(candidate, output, invitation) {
+            if stored.held_commit.is_some() || !invitation_is_ready(candidate, output, invitation) {
                 index += 1;
                 continue;
             }
-            let materials = admitted_invitees(
-                command_id,
-                &mut candidate.pending_group_invitations[index],
-                &stored,
-                &policy,
-                actor,
-                output,
+            self.stage_move_device_invitees(
+                command_id, index, &stored, &policy, actor, candidate, output,
+            )?;
+            let materials = self.admitted_invitees(
+                command_id, index, &stored, &policy, actor, candidate, output,
             )?;
             if materials.is_empty() {
                 candidate.pending_group_invitations.remove(index);
@@ -162,6 +161,114 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         }
         Ok(())
     }
+
+    /// An invitee whose person joined the group since is one more device of
+    /// theirs, which a device change adds.
+    #[allow(clippy::too_many_arguments)]
+    fn stage_move_device_invitees(
+        &self,
+        command_id: &str,
+        index: usize,
+        stored: &proto::StoredGroup,
+        policy: &PigeonGroupPolicy,
+        actor: SigningPublicKey,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        if policy.persons().is_none() {
+            return Ok(());
+        }
+        let invitees = std::mem::take(&mut candidate.pending_group_invitations[index].invitees);
+        for invitee in invitees {
+            let device = GroupJoinMaterial::decode(&invitee.join_material)
+                .and_then(|material| Ok((person_here(policy, &material)?, material)));
+            match device {
+                Ok((Some(person), material)) => {
+                    if !self.keep_material(policy, &person, actor, &material, candidate)? {
+                        output.events.push(invitee_not_added_event(
+                            format!("{command_id}:invitee-not-added:{}", output.events.len()),
+                            stored,
+                            invitee.identity,
+                            &DirectoryError::NoList.into(),
+                        ));
+                    }
+                }
+                _ => candidate.pending_group_invitations[index]
+                    .invitees
+                    .push(invitee),
+            }
+        }
+        Ok(())
+    }
+
+    /// The join material of each pending invitee who can still be added, in
+    /// order. An invitee who is already a member is dropped; one whose material
+    /// fails a check, or who no longer fits the group, is dropped with a
+    /// `GroupInviteeNotAdded` event, so one bad invitee never holds back the
+    /// rest of a batch.
+    #[allow(clippy::too_many_arguments)]
+    fn admitted_invitees(
+        &self,
+        command_id: &str,
+        index: usize,
+        stored: &proto::StoredGroup,
+        policy: &PigeonGroupPolicy,
+        actor: SigningPublicKey,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<Vec<GroupJoinMaterial>, Error> {
+        let invitees = std::mem::take(&mut candidate.pending_group_invitations[index].invitees);
+        let capacity = policy.max_leaves().saturating_sub(policy.members().len());
+        let mut materials = Vec::with_capacity(invitees.len());
+        let mut kept = Vec::with_capacity(invitees.len());
+        for invitee in invitees {
+            if policy
+                .members()
+                .iter()
+                .any(|member| member.as_slice() == invitee.identity)
+            {
+                continue;
+            }
+            let admitted = GroupJoinMaterial::decode(&invitee.join_material).and_then(|material| {
+                if material.member_identity().as_slice() != invitee.identity {
+                    return Err(Error::InvalidSignature);
+                }
+                if materials.len() == capacity {
+                    return Err(Error::GroupPolicy(PolicyError::InvalidRoster));
+                }
+                admit_member(policy, actor, &material)?;
+                if policy.persons().is_some() {
+                    self.evidence_for(candidate, std::slice::from_ref(&material))?;
+                }
+                Ok(material)
+            });
+            match admitted {
+                Ok(material) => {
+                    materials.push(material);
+                    kept.push(invitee);
+                }
+                Err(error) if invitee_cannot_be_added(&error) => {
+                    output.events.push(invitee_not_added_event(
+                        format!("{command_id}:invitee-not-added:{}", output.events.len()),
+                        stored,
+                        invitee.identity,
+                        &error,
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        candidate.pending_group_invitations[index].invitees = kept;
+        Ok(materials)
+    }
+}
+
+/// Whether a commit that changes the group could be made now.
+pub(super) fn is_group_free(candidate: &proto::ClientCheckpoint, group_id: &[u8]) -> bool {
+    !candidate
+        .pending_group_mutations
+        .iter()
+        .any(|pending| pending.group_id == group_id)
 }
 
 /// Drops `subject` from the group's pending invitees. Returns whether it
@@ -228,64 +335,11 @@ pub(super) fn hold_pending_invitees(
     }
 }
 
-/// The join material of each pending invitee who can still be added, in
-/// order. An invitee who is already a member is dropped; one whose material
-/// fails a check, or who no longer fits the group, is dropped with a
-/// `GroupInviteeNotAdded` event, so one bad invitee never holds back the
-/// rest of a batch.
-fn admitted_invitees(
-    command_id: &str,
-    invitation: &mut proto::PendingGroupInvitation,
-    stored: &proto::StoredGroup,
-    policy: &PigeonGroupPolicy,
-    actor: SigningPublicKey,
-    output: &mut ClientOutput,
-) -> Result<Vec<GroupJoinMaterial>, Error> {
-    let capacity = MAX_GROUP_MEMBERS.saturating_sub(policy.members().len());
-    let mut materials = Vec::with_capacity(invitation.invitees.len());
-    let mut kept = Vec::with_capacity(invitation.invitees.len());
-    for invitee in std::mem::take(&mut invitation.invitees) {
-        if policy
-            .members()
-            .iter()
-            .any(|member| member.as_slice() == invitee.identity)
-        {
-            continue;
-        }
-        let admitted = GroupJoinMaterial::decode(&invitee.join_material).and_then(|material| {
-            if material.member_identity().as_slice() != invitee.identity {
-                return Err(Error::InvalidSignature);
-            }
-            if materials.len() == capacity {
-                return Err(Error::GroupPolicy(PolicyError::InvalidRoster));
-            }
-            admit_member(policy, actor, &material).map(|_| material)
-        });
-        match admitted {
-            Ok(material) => {
-                materials.push(material);
-                kept.push(invitee);
-            }
-            Err(error) if invitee_cannot_be_added(&error) => {
-                output.events.push(invitee_not_added_event(
-                    format!("{command_id}:invitee-not-added:{}", output.events.len()),
-                    stored,
-                    invitee.identity,
-                    &error,
-                ));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    invitation.invitees = kept;
-    Ok(materials)
-}
-
 /// The errors that reject an invitee's addition, as opposed to the client
 /// being unable to act. A rejected invitee is dropped from the pending list,
 /// so it cannot block every later transaction, and a `GroupInviteeNotAdded`
 /// event tells the creator why.
-fn invitee_cannot_be_added(error: &Error) -> bool {
+pub(super) fn invitee_cannot_be_added(error: &Error) -> bool {
     matches!(
         error,
         Error::InvalidKey
@@ -297,10 +351,11 @@ fn invitee_cannot_be_added(error: &Error) -> bool {
             | Error::ResourceLimit(_)
             | Error::GroupPolicy(_)
             | Error::Mls(_)
+            | Error::Directory(_)
     )
 }
 
-fn invitee_not_added_event(
+pub(super) fn invitee_not_added_event(
     event_id: String,
     stored: &proto::StoredGroup,
     invitee_identity: Vec<u8>,
@@ -327,21 +382,19 @@ fn invitation_is_ready(
     output: &ClientOutput,
     invitation: &proto::PendingGroupInvitation,
 ) -> bool {
-    let mutating = candidate
-        .pending_group_mutations
-        .iter()
-        .any(|pending| pending.group_id == invitation.group_id);
     let unreleased = candidate
         .pending_outbound
         .iter()
         .chain(output.outbound.iter().map(|item| &item.inner))
         .any(|item| invitation.unreleased_item_ids.contains(&item.item_id));
-    !mutating && !unreleased && !keeps_welcome_for(candidate, &invitation.group_id)
+    is_group_free(candidate, &invitation.group_id)
+        && !unreleased
+        && !keeps_welcome_for(candidate, &invitation.group_id)
 }
 
 impl StagedAddition {
     fn cost(&self) -> BatchCost {
-        let commit_bytes = self.pending.commit().len();
+        let commit_bytes = self.pending.commit().len() + self.evidence.encoded_len();
         BatchCost {
             commit_bytes,
             welcome_bytes: self.pending.welcome().map_or(0, <[u8]>::len),

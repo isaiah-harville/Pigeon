@@ -7,13 +7,15 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use super::PigeonClient;
 use super::checkpoint::find_stored_group;
 use super::group_invite::invite_welcome_item;
 use super::limits::available_effect_bytes;
 use crate::Error;
 use crate::client::{ClientOutput, OutboundItem};
-use crate::group::PigeonGroupPolicy;
-use crate::identity::is_relay_url;
+use crate::group::{GroupApplication, PigeonGroupPolicy};
+use crate::identity::{IdentityPurpose, SecureIdentity, is_relay_url};
+use crate::storage::StateStore;
 use crate::wire::{MAX_GROUP_MEMBERS, decode_bounded, proto};
 
 const WELCOME_DROP_DOMAIN: &[u8] = b"pigeon/welcome-drop/v1";
@@ -45,13 +47,15 @@ fn welcome_hash(welcome: &[u8]) -> [u8; 32] {
 }
 
 /// Keeps `welcome` until it is deposited and every member in `destinations`
-/// has been sent its notice. Returns the item ids those effects will carry.
+/// has been sent its notice. `via` names, for each destination, the member who
+/// asked for it, or nothing. Returns the item ids those effects will carry.
 pub(super) fn keep_group_welcome(
     candidate: &mut proto::ClientCheckpoint,
     group_id: &[u8],
     relay_url: &str,
     welcome: Vec<u8>,
     destinations: &[Vec<u8>],
+    via: &[Vec<u8>],
     item_prefix: &str,
 ) -> Result<Vec<String>, Error> {
     if destinations.is_empty() {
@@ -72,6 +76,7 @@ pub(super) fn keep_group_welcome(
         .map(|(index, destination)| proto::PendingWelcomeCopy {
             item_id: format!("{item_prefix}:{index}"),
             destination: destination.clone(),
+            via_identity: via.get(index).cloned().unwrap_or_default(),
         })
         .collect();
     let drop_item_id = format!("{item_prefix}:drop");
@@ -91,87 +96,135 @@ pub(super) fn keep_group_welcome(
     Ok(item_ids)
 }
 
-/// Queues each kept Welcome's deposit once it fits the pending effect budget,
-/// then, once the host has acknowledged the deposit, the notices that fit.
-/// Runs at the end of every transaction, so a relaunch resumes where the last
-/// one stopped.
-pub(super) fn stage_send_group_welcomes(
-    candidate: &mut proto::ClientCheckpoint,
-    output: &mut ClientOutput,
-) -> Result<(), Error> {
-    let mut available = available_effect_bytes(candidate, output);
-    for index in 0..candidate.pending_group_welcomes.len() {
-        let kept = &candidate.pending_group_welcomes[index];
-        if !kept.welcome.is_empty() {
-            let drop_bytes = welcome_drop_bytes(kept.welcome.len());
-            if drop_bytes > available {
-                continue;
-            }
-            let Ok(stored) = find_stored_group(candidate, &kept.group_id) else {
+impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    /// Queues each kept Welcome's deposit once it fits the pending effect budget,
+    /// then, once the host has acknowledged the deposit, the notices that fit.
+    /// Runs at the end of every transaction, so a relaunch resumes where the last
+    /// one stopped.
+    pub(super) fn stage_send_group_welcomes(
+        &self,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
+        let mut available = available_effect_bytes(candidate, output);
+        for index in 0..candidate.pending_group_welcomes.len() {
+            let kept = &candidate.pending_group_welcomes[index];
+            if !kept.welcome.is_empty() {
+                let drop_bytes = welcome_drop_bytes(kept.welcome.len());
+                if drop_bytes > available {
+                    continue;
+                }
+                let Ok(stored) = find_stored_group(candidate, &kept.group_id) else {
+                    let kept = &mut candidate.pending_group_welcomes[index];
+                    kept.welcome.clear();
+                    kept.copies.clear();
+                    continue;
+                };
+                let policy = PigeonGroupPolicy::decode(&stored.policy)?;
                 let kept = &mut candidate.pending_group_welcomes[index];
-                kept.welcome.clear();
-                kept.copies.clear();
-                continue;
-            };
-            let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-            let kept = &mut candidate.pending_group_welcomes[index];
-            let notice = parse_notice(&kept.notice)?;
-            output.outbound.push(OutboundItem {
-                inner: proto::OutboundItem {
-                    item_id: kept.drop_item_id.clone(),
-                    kind: proto::OutboundKind::GroupWelcomeDrop as i32,
-                    relay_url: kept.relay_url.clone(),
-                    destination: policy.coordination_id().to_vec(),
-                    payload: proto::GroupWelcomeDrop {
-                        version: WELCOME_DROP_VERSION,
-                        locator: notice.locator,
-                        welcome: std::mem::take(&mut kept.welcome),
-                        readers: kept.copies.len() as u32,
-                    }
-                    .encode_to_vec(),
-                    ..Default::default()
-                },
-            });
-            available -= drop_bytes;
-            continue;
-        }
-        if is_pending(candidate, output, &kept.drop_item_id) {
-            continue;
-        }
-        let fitting = kept.copies.len().min(available / NOTICE_ITEM_BYTES);
-        available -= fitting * NOTICE_ITEM_BYTES;
-        let copies: Vec<_> = candidate.pending_group_welcomes[index]
-            .copies
-            .drain(..fitting)
-            .collect();
-        let kept = candidate.pending_group_welcomes[index].clone();
-        for copy in copies {
-            let item = match invite_welcome_item(
-                candidate,
-                &kept.group_id,
-                &copy.destination,
-                &kept.notice,
-                &copy.item_id,
-            )? {
-                Some(item) => item,
-                None => OutboundItem {
+                let notice = parse_notice(&kept.notice)?;
+                output.outbound.push(OutboundItem {
                     inner: proto::OutboundItem {
-                        item_id: copy.item_id,
-                        kind: proto::OutboundKind::GroupWelcome as i32,
+                        item_id: kept.drop_item_id.clone(),
+                        kind: proto::OutboundKind::GroupWelcomeDrop as i32,
                         relay_url: kept.relay_url.clone(),
-                        destination: copy.destination,
-                        payload: kept.notice.clone(),
+                        destination: policy.coordination_id().to_vec(),
+                        payload: proto::GroupWelcomeDrop {
+                            version: WELCOME_DROP_VERSION,
+                            locator: notice.locator,
+                            welcome: std::mem::take(&mut kept.welcome),
+                            readers: kept.copies.len() as u32,
+                        }
+                        .encode_to_vec(),
                         ..Default::default()
                     },
-                },
-            };
-            output.outbound.push(item);
+                });
+                available -= drop_bytes;
+                continue;
+            }
+            if is_pending(candidate, output, &kept.drop_item_id) {
+                continue;
+            }
+            let fitting = kept.copies.len().min(available / NOTICE_ITEM_BYTES);
+            available -= fitting * NOTICE_ITEM_BYTES;
+            let copies: Vec<_> = candidate.pending_group_welcomes[index]
+                .copies
+                .drain(..fitting)
+                .collect();
+            let kept = candidate.pending_group_welcomes[index].clone();
+            for copy in copies {
+                if self.stage_welcome_through_member(&kept, &copy, candidate, output)? {
+                    continue;
+                }
+                let item = match invite_welcome_item(
+                    candidate,
+                    &kept.group_id,
+                    &copy.destination,
+                    &kept.notice,
+                    &copy.item_id,
+                )? {
+                    Some(item) => item,
+                    None => OutboundItem {
+                        inner: proto::OutboundItem {
+                            item_id: copy.item_id,
+                            kind: proto::OutboundKind::GroupWelcome as i32,
+                            relay_url: kept.relay_url.clone(),
+                            destination: copy.destination,
+                            payload: kept.notice.clone(),
+                            ..Default::default()
+                        },
+                    },
+                };
+                output.outbound.push(item);
+            }
         }
+        candidate
+            .pending_group_welcomes
+            .retain(|kept| !kept.welcome.is_empty() || !kept.copies.is_empty());
+        Ok(())
     }
-    candidate
-        .pending_group_welcomes
-        .retain(|kept| !kept.welcome.is_empty() || !kept.copies.is_empty());
-    Ok(())
+
+    /// Sends a device's notice through the member who asked for it. The device
+    /// answered them, and may not know this client. A group that cannot be written to
+    /// now keeps the copy for later.
+    fn stage_welcome_through_member(
+        &self,
+        kept: &proto::PendingGroupWelcome,
+        copy: &proto::PendingWelcomeCopy,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<bool, Error> {
+        if copy.via_identity.is_empty() {
+            return Ok(false);
+        }
+        let sent = self.queue_group_application(
+            &copy.item_id,
+            &kept.group_id,
+            GroupApplication::DeviceWelcome(proto::GroupDeviceWelcome {
+                recipient_identity: copy.via_identity.clone(),
+                member_identity: copy.destination.clone(),
+                notice: kept.notice.clone(),
+            }),
+            proto::OutboundDelivery::Quiet,
+            candidate,
+            output,
+        );
+        let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
+        let can_write_later = find_stored_group(candidate, &kept.group_id)
+            .and_then(|stored| Ok(PigeonGroupPolicy::decode(&stored.policy)?))
+            .is_ok_and(|policy| !policy.dissolved() && policy.members().contains(&local));
+        let waits = candidate
+            .pending_group_welcomes
+            .iter_mut()
+            .find(|waiting| waiting.drop_item_id == kept.drop_item_id);
+        if sent.is_err()
+            && can_write_later
+            && let Some(waiting) = waits
+        {
+            waiting.copies.push(copy.clone());
+        }
+        Ok(true)
+    }
 }
 
 fn is_pending(candidate: &proto::ClientCheckpoint, output: &ClientOutput, item_id: &str) -> bool {
@@ -216,6 +269,7 @@ pub(super) fn stage_fetch_welcome(
     command_id: &str,
     notice: &[u8],
     expected_relay_url: Option<&str>,
+    notified_by: &[u8],
     candidate: &mut proto::ClientCheckpoint,
     output: &mut ClientOutput,
 ) -> Result<(), Error> {
@@ -252,6 +306,7 @@ pub(super) fn stage_fetch_welcome(
             relay_url: parsed.relay_url,
             destination: parsed.locator,
             payload: notice.to_vec(),
+            notified_by: notified_by.to_vec(),
             ..Default::default()
         },
     });
@@ -259,11 +314,12 @@ pub(super) fn stage_fetch_welcome(
 }
 
 /// Takes the pending fetch whose notice names `welcome`'s hash. A Welcome no
-/// fetch names, including one whose bytes a relay altered, is refused.
+/// fetch names, including one whose bytes a relay altered, is refused. Returns
+/// the member id of the contact who sent the notice, or empty.
 pub(super) fn take_fetched_welcome(
     candidate: &mut proto::ClientCheckpoint,
     welcome: &[u8],
-) -> Result<(), Error> {
+) -> Result<Vec<u8>, Error> {
     let hash = welcome_hash(welcome);
     let index = candidate
         .pending_outbound
@@ -274,8 +330,7 @@ pub(super) fn take_fetched_welcome(
                     .is_ok_and(|notice| notice.welcome_hash.as_slice() == hash)
         })
         .ok_or(Error::InvalidSignature)?;
-    candidate.pending_outbound.remove(index);
-    Ok(())
+    Ok(candidate.pending_outbound.remove(index).notified_by)
 }
 
 /// Checks a kept Welcome from a checkpoint.
@@ -290,5 +345,6 @@ pub(super) fn is_valid_kept_welcome(kept: &proto::PendingGroupWelcome) -> bool {
             !copy.item_id.is_empty()
                 && copy.item_id.len() <= crate::wire::MAX_STABLE_ID_BYTES
                 && copy.destination.len() == crate::wire::IDENTITY_KEY_BYTES
+                && matches!(copy.via_identity.len(), 0 | crate::wire::IDENTITY_KEY_BYTES)
         })
 }

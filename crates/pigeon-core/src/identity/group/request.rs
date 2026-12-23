@@ -2,6 +2,7 @@ use prost::Message;
 
 use super::super::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::Error;
+use crate::directory::PinnedDirectory;
 use crate::group::GroupId;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
@@ -16,6 +17,7 @@ pub struct GroupJoinRequest {
     owner_identity: SigningPublicKey,
     relay_url: String,
     signature: Signature,
+    directory: String,
 }
 
 impl GroupJoinRequest {
@@ -62,7 +64,19 @@ impl GroupJoinRequest {
             owner_identity,
             relay_url,
             signature,
+            directory: String::new(),
         })
+    }
+
+    /// Asks for a member of a group of persons, whose accounts are `directory`'s.
+    pub(crate) fn in_directory(mut self, directory: Option<&PinnedDirectory>) -> Self {
+        self.directory = directory.map_or_else(String::new, |pinned| pinned.name().to_owned());
+        self
+    }
+
+    /// The directory the group's accounts belong to, or empty.
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
     }
 
     pub fn verify(&self) -> Result<(), Error> {
@@ -108,6 +122,7 @@ impl GroupJoinRequest {
             owner_identity: self.owner_identity.to_vec(),
             relay_url: self.relay_url.clone(),
             signature: self.signature.to_vec(),
+            directory: self.directory.clone(),
         }
         .encode_to_vec()
     }
@@ -127,6 +142,7 @@ impl GroupJoinRequest {
             owner_identity: SigningPublicKey::from_bytes(&request.owner_identity)?,
             relay_url: request.relay_url,
             signature: Signature::from_bytes(&request.signature)?,
+            directory: request.directory,
         };
         request.verify()?;
         Ok(request)

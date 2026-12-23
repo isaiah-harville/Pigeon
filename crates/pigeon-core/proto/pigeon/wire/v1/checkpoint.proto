@@ -56,6 +56,7 @@ message ClientCheckpoint {
   // What devices of persons still wait for. Each payload is here once, however
   // many devices wait for it.
   repeated WaitingPayload waiting_payloads = 35;
+  repeated PendingGroupDevices pending_group_devices = 36;
 }
 
 // Named by QueuedPairwisePayload.waiting_id in the queue of each device that
@@ -185,4 +186,8 @@ message PendingGroupMutation {
   bytes welcome = 8;
   repeated bytes welcome_destinations = 9;
   bytes coordinator_candidate = 10;
+  // The devices a change of one person's devices takes out, sorted.
+  repeated bytes removed_identities = 11;
+  // The person the change is about, in a group of persons.
+  bytes person_id = 12;
 }

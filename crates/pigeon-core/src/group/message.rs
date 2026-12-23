@@ -66,6 +66,11 @@ pub enum GroupApplication {
     Typing {
         typing: bool,
     },
+    /// Asks the admins to change a person's devices (policy version 5).
+    #[doc(hidden)]
+    DeviceRequest(proto::GroupDeviceRequest),
+    #[doc(hidden)]
+    DeviceWelcome(proto::GroupDeviceWelcome),
 }
 
 /// One received message covered by a batched delivery receipt.
@@ -182,7 +187,9 @@ impl GroupApplication {
             Self::Acknowledgement { .. }
             | Self::RecoveryControl { .. }
             | Self::ReadReceipt { .. }
-            | Self::Typing { .. } => 0,
+            | Self::Typing { .. }
+            | Self::DeviceRequest(_)
+            | Self::DeviceWelcome(_) => 0,
         }
     }
 
@@ -243,6 +250,8 @@ impl GroupApplication {
                 }))
             }
             Self::Typing { typing } => Ok(Body::Typing(proto::GroupTyping { typing })),
+            Self::DeviceRequest(request) => Ok(Body::DeviceRequest(request)),
+            Self::DeviceWelcome(welcome) => Ok(Body::DeviceWelcome(welcome)),
             Self::RecoveryControl {
                 kind,
                 recipient,
@@ -312,6 +321,8 @@ impl GroupApplication {
             Body::Typing(typing) => Ok(Self::Typing {
                 typing: typing.typing,
             }),
+            Body::DeviceRequest(request) => Ok(Self::DeviceRequest(request)),
+            Body::DeviceWelcome(welcome) => Ok(Self::DeviceWelcome(welcome)),
             Body::RecoveryControl(control) => {
                 if control.payload.is_empty() || control.payload.len() > MAX_MLS_OBJECT_BYTES {
                     return Err(Error::ResourceLimit("group recovery control bytes"));

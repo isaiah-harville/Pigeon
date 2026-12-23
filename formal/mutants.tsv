@@ -96,3 +96,12 @@ history-records-a-claimed-sender	sealed_history	imported-message-is-one-its-send
 no-imported-edit-sender-check	sealed_history	imported-edit-is-the-senders-own	      if from = sender then	      if true then
 history-key-not-replaced	sealed_history	removed-device-reads-nothing-under-the-new-key	let writes_with = k in	let writes_with = old in
 history-name-without-a-key	sealed_history_names	store-cannot-tell-which-message-an-entry-is	= hmac(name_key(k), fact_id).	= sha256(fact_id).
+commit-lists-an-unpinned-signer	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added,device-leaves-only-by-a-list-that-drops-it	    if signer = directory then (	    if true then (
+no-list-signature-check-in-a-commit	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added,device-leaves-only-by-a-list-that-drops-it	    if checksign(signature, signer, device_list_transcript(list)) then	    if true then
+added-leaf-not-on-the-list	group_devices	device-enters-a-group-only-as-its-directory-lists-it,person-gains-only-devices-their-owner-added	        if member_id(added) = first || member_id(added) = second then	        if true then
+leaf-account-not-checked	group_devices	device-enters-only-a-group-it-agreed-to-join	        if checksign(material, added, join_material(account, group)) then	        in(net, named: bitstring);        if checksign(material, added, join_material(named, group)) then
+listed-device-removed	group_devices	device-leaves-only-by-a-list-that-drops-it	        if leaving <> first && leaving <> second then	        if true then
+commit-takes-an-older-list	group_devices	group-never-goes-back-to-an-older-list	      if version >= held then	      if true then
+newer-device-rejects-in-a-group	group_devices	only-an-older-device-rejects-in-a-group	    if member_id(by) = held_first && device = held_second then	    if member_id(by) = held_second && device = held_first then
+no-rejection-signature-check	group_devices	group-rejection-is-the-users-own	    if checksign(signature, by, rejection_transcript(group, member_id(by), device)) then	    if true then
+two-devices-of-one-admin-count-twice	group_coordination	recovery-of-persons-needs-an-honest-admins-endorsement	  if by1 <> by2 && not(by1 = a3 && by2 = a4) && not(by1 = a4 && by2 = a3) then	  if by1 <> by2 then

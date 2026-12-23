@@ -11,15 +11,17 @@
 mod account;
 mod list;
 mod person;
+mod seniority;
 
 use core::fmt;
 
 pub(crate) use account::MAX_ACCOUNT_BYTES;
 pub use account::{AccountName, PersonId, rewrites_display};
-pub(crate) use list::MAX_DEVICE_LIST_BYTES;
-pub use list::{DeviceList, HeldList, ListedDevice, PinnedDirectory, SignedDeviceList};
+pub use list::{DeviceList, GroupList, HeldList, ListedDevice, PinnedDirectory, SignedDeviceList};
+pub(crate) use list::{MAX_DEVICE_LIST_BYTES, SignerId};
+pub(crate) use person::ListedPerson;
 pub use person::Person;
-pub(crate) use person::{ListedPerson, MAX_REMEMBERED_DEVICES};
+pub(crate) use seniority::{MAX_REMEMBERED_DEVICES, Seniority};
 
 /// Why a directory's statement, or one about a person's devices, was refused.
 /// Nothing this client holds changes when one is.

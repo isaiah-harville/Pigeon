@@ -1,9 +1,11 @@
 use prost::Message;
 
+use super::evidence::{ChangeEvidence, DeviceRejection, list_to_proto};
 use crate::Error;
+use crate::directory::PinnedDirectory;
 use crate::wire::{
-    MAX_MLS_OBJECT_BYTES, MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION, check_version, decode_bounded,
-    proto,
+    MAX_GROUP_MEMBERS, MAX_MLS_OBJECT_BYTES, MAX_PROPOSAL_CANDIDATES, PROTOCOL_VERSION,
+    check_version, decode_bounded, proto,
 };
 
 /// A coordinator-sequenced MLS commit plus every referenced proposal needed to
@@ -13,6 +15,8 @@ pub struct GroupMutationCandidate {
     proposals: Vec<Vec<u8>>,
     commit: Vec<u8>,
     recovery_certificate: Vec<u8>,
+    device_lists: Vec<proto::GroupListEvidence>,
+    device_rejection: Option<proto::GroupDeviceRejection>,
 }
 
 impl GroupMutationCandidate {
@@ -21,9 +25,43 @@ impl GroupMutationCandidate {
             proposals,
             commit,
             recovery_certificate: Vec::new(),
+            device_lists: Vec::new(),
+            device_rejection: None,
         };
         candidate.validate()?;
         Ok(candidate)
+    }
+
+    /// A commit that changes who, or which devices, are in a version 5 group.
+    pub(crate) fn with_evidence(commit: Vec<u8>, evidence: &ChangeEvidence) -> Result<Self, Error> {
+        let mut candidate = Self::new(Vec::new(), commit)?;
+        candidate.device_lists = evidence.lists.iter().map(list_to_proto).collect();
+        candidate.device_rejection = evidence.rejection.as_ref().map(DeviceRejection::to_proto);
+        candidate.validate()?;
+        Ok(candidate)
+    }
+
+    /// The proof of a device change. Only a version 5 group reads it: clients
+    /// that know no version 5 skip these fields, so in an older group a client
+    /// that refused or held a commit over them would part from the others.
+    pub(crate) fn evidence(
+        &self,
+        directory: Option<&PinnedDirectory>,
+    ) -> Result<ChangeEvidence, Error> {
+        let is_alone = self.recovery_certificate.is_empty() && self.proposals.is_empty();
+        let kinds = [
+            !self.device_lists.is_empty(),
+            self.device_rejection.is_some(),
+        ];
+        let kinds = kinds.into_iter().filter(|kind| *kind).count();
+        if self.device_lists.len() > MAX_GROUP_MEMBERS || kinds > usize::from(is_alone) {
+            return Err(Error::MalformedBundle);
+        }
+        ChangeEvidence::from_proto(
+            directory,
+            &self.device_lists,
+            self.device_rejection.as_ref(),
+        )
     }
 
     pub fn with_recovery(commit: Vec<u8>, recovery_certificate: Vec<u8>) -> Result<Self, Error> {
@@ -31,6 +69,8 @@ impl GroupMutationCandidate {
             proposals: Vec::new(),
             commit,
             recovery_certificate,
+            device_lists: Vec::new(),
+            device_rejection: None,
         };
         candidate.validate()?;
         Ok(candidate)
@@ -52,19 +92,26 @@ impl GroupMutationCandidate {
             proposals: decoded.proposals,
             commit: decoded.commit,
             recovery_certificate: decoded.recovery_certificate,
+            device_lists: decoded.device_lists,
+            device_rejection: decoded.device_rejection,
         };
         candidate.validate()?;
         Ok(candidate)
     }
 
     pub fn encode(&self) -> Vec<u8> {
+        self.to_proto().encode_to_vec()
+    }
+
+    fn to_proto(&self) -> proto::GroupMutationCandidate {
         proto::GroupMutationCandidate {
             version: PROTOCOL_VERSION,
             proposals: self.proposals.clone(),
             commit: self.commit.clone(),
             recovery_certificate: self.recovery_certificate.clone(),
+            device_lists: self.device_lists.clone(),
+            device_rejection: self.device_rejection.clone(),
         }
-        .encode_to_vec()
     }
 
     pub fn proposals(&self) -> &[Vec<u8>] {
@@ -103,14 +150,7 @@ impl GroupMutationCandidate {
                 return Err(Error::ResourceLimit("MLS proposal bytes"));
             }
         }
-        let encoded_len = proto::GroupMutationCandidate {
-            version: PROTOCOL_VERSION,
-            proposals: self.proposals.clone(),
-            commit: self.commit.clone(),
-            recovery_certificate: self.recovery_certificate.clone(),
-        }
-        .encoded_len();
-        if encoded_len > MAX_MLS_OBJECT_BYTES {
+        if self.to_proto().encoded_len() > MAX_MLS_OBJECT_BYTES {
             return Err(Error::ResourceLimit("group mutation candidate bytes"));
         }
         Ok(())

@@ -374,6 +374,8 @@ pub(super) fn group_event(
         | Body::GroupMessageDeleted(_)
         | Body::GroupMessagesRead(_)
         | Body::GroupTypingChanged(_)
+        | Body::GroupCommitHeld(_)
+        | Body::GroupDeviceNotAdded(_)
         | Body::DirectApplicationReceived(_)
         | Body::PersonDevicesChanged(_)
         | Body::DeviceJoinedPerson(_)
@@ -403,6 +405,7 @@ fn change(changed: &proto::GroupPolicyChanged) -> Option<GroupChange> {
         Kind::Dissolved => GroupChange::Dissolved,
         // An old group setting that no longer does anything.
         Kind::MeshChanged | Kind::Unspecified => return None,
+        Kind::DevicesChanged | Kind::DeviceRejected => return None,
     })
 }
 

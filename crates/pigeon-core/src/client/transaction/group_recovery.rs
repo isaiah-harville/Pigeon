@@ -4,7 +4,7 @@ use super::PigeonClient;
 use super::group_invitation::settle_in_flight_invitees;
 use super::group_policy::{drop_submission, is_recovery};
 use crate::Error;
-use crate::client::transaction::checkpoint::{open_mls, save_mls};
+use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{
     CoordinatorBinding, CoordinatorChain, GroupApplication, GroupEngine, GroupId,
@@ -37,12 +37,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .try_into()
                 .map_err(|_| Error::InvalidKey)?,
         );
-        let stored = candidate
-            .groups
-            .iter()
-            .find(|stored| stored.group_id.as_slice() == group_id.as_bytes())
-            .cloned()
-            .ok_or(Error::InvalidKey)?;
+        let stored = find_open_group(candidate, group_id.as_bytes())?;
         if let Some(index) = pending_mutation_index(candidate, &stored.group_id)
             && is_recovery(&candidate.pending_group_mutations[index])?
         {
@@ -295,7 +290,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 stored.group_id.as_slice() == certificate.proposal().group_id().as_slice()
             })
             .ok_or(Error::InvalidKey)?;
-        let stored = candidate.groups[group_index].clone();
+        let stored = find_open_group(candidate, &candidate.groups[group_index].group_id)?;
         let replaced = pending_mutation_index(candidate, &stored.group_id);
         if let Some(index) = replaced
             && is_recovery(&candidate.pending_group_mutations[index])?
@@ -350,10 +345,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 next_policy: pending.next_policy().encode(),
                 event_kind: proto::GroupPolicyChangeKind::RelayChanged as i32,
                 actor_identity: pending.event().actor.to_vec(),
-                subject_identities: Vec::new(),
-                welcome: Vec::new(),
-                welcome_destinations: Vec::new(),
                 coordinator_candidate: mutation.encode(),
+                ..Default::default()
             });
         output.outbound.push(OutboundItem {
             inner: proto::OutboundItem {

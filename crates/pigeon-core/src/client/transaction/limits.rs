@@ -46,6 +46,8 @@ impl Growth {
             | Body::RemovePerson(_)
             | Body::UnblockPerson(_)
             | Body::RejectDevice(_)
+            | Body::SyncGroupDevices(_)
+            | Body::RefuseGroupCommit(_)
             | Body::SetPairwiseRelationship(_)
             | Body::RevokeGroupInvite(_)
             | Body::RefreshGroupInvites(_) => true,
@@ -91,7 +93,7 @@ pub(super) fn open_checkpoint(
 type Count = fn(&proto::ClientCheckpoint) -> usize;
 
 /// Lists a transaction may grow to at most `MAX_PENDING_OUTBOUND_ENTRIES`.
-const COUNTED: [(&str, Count); 10] = [
+const COUNTED: [(&str, Count); 11] = [
     ("groups", |state| state.groups.len()),
     ("contacts", |state| state.pairwise_contacts.len()),
     ("device lists", |state| state.persons.len()),
@@ -106,6 +108,9 @@ const COUNTED: [(&str, Count); 10] = [
     }),
     ("pending group invitations", |state| {
         state.pending_group_invitations.len()
+    }),
+    ("pending group device changes", |state| {
+        state.pending_group_devices.len()
     }),
     ("pending group leaves", |state| {
         state.pending_group_leaves.len()
@@ -324,6 +329,10 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
                 })
         })
         || !super::persons::are_well_formed(state)
+        || !state
+            .pending_group_devices
+            .iter()
+            .all(super::group_devices::is_well_formed)
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32

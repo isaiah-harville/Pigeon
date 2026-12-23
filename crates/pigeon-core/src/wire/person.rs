@@ -101,7 +101,7 @@ fn check_note_id(id: &str) -> Result<(), Error> {
     check_bytes(id.len(), MAX_STABLE_ID_BYTES, "device note id")
 }
 
-fn check_relays(urls: &[String]) -> Result<(), Error> {
+pub(super) fn check_relays(urls: &[String]) -> Result<(), Error> {
     check_count(urls.len(), MAX_DIRECT_RELAY_URLS, "own relay urls")?;
     urls.iter()
         .try_for_each(|url| check_bytes(url.len(), MAX_RELAY_URL_BYTES, "relay url"))?;

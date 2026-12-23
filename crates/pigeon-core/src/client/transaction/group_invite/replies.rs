@@ -8,8 +8,8 @@ use crate::client::{ClientOutput, OutboundItem};
 use crate::group::{GroupId, PigeonGroupPolicy};
 use crate::identity::{
     GroupInviteInbox, GroupInviteIntent, GroupInviteMode, GroupInviteReplyInbox,
-    GroupInviteReplyStatus, GroupInviteTicket, GroupJoinMaterial, IdentityPurpose, SecureIdentity,
-    Signature, SigningPublicKey,
+    GroupInviteReplyStatus, GroupInviteTicket, IdentityPurpose, SecureIdentity, Signature,
+    SigningPublicKey,
 };
 use crate::storage::{MlsScope, StateStore};
 use crate::wire::{IDENTITY_KEY_BYTES, proto};
@@ -92,6 +92,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 command_id,
                 &notice,
                 Some(ticket.relay_url()),
+                &[],
                 candidate,
                 output,
             );
@@ -120,14 +121,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if progress == proto::GroupInviteProgress::Approved {
             let request = reply.join_request().ok_or(Error::MalformedBundle)?;
             let mut mls_storage = open_mls(candidate, MlsScope::groups([]).and_key_packages())?;
-            let material = GroupJoinMaterial::issue_for(
-                &self.identity,
-                request.requester_identity(),
-                request.owner_identity(),
-                ticket.group_id(),
-                ticket.coordination_id(),
-                &mut mls_storage,
-            )?;
+            if request.group_id() != ticket.group_id()
+                || request.coordination_id() != ticket.coordination_id()
+            {
+                return Err(Error::InvalidSignature);
+            }
+            let material = self.issue_join_material(request, candidate, &mut mls_storage)?;
             save_mls(candidate, &mls_storage)?;
             let payload = GroupInviteInbox::seal_material(
                 &ticket,
