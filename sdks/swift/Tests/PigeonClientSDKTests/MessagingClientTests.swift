@@ -40,7 +40,8 @@ final class MessagingClientTests: XCTestCase {
       added,
       Contact(
         memberId: bob.memberId(), name: "Bob", relays: [relay], relationship: .contact,
-        trust: .verifiedInPerson, preferredRelay: nil, chatOpen: false, introductionSent: false))
+        trust: .verifiedInPerson, preferredRelay: nil, chatOpen: false, introductionSent: false,
+        conversationId: bob.memberId()))
     XCTAssertEqual(try ada.contacts(), [added])
     XCTAssertEqual(
       try ada.safetyNumber(memberId: bob.memberId()),
