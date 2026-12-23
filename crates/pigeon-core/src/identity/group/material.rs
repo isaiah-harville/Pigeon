@@ -331,11 +331,12 @@ impl GroupJoinMaterial {
     }
 }
 
-/// Unused join KeyPackages this client keeps for one group: enough for several
-/// admins to ask at once. Asking again replaces the oldest.
-const MAX_JOIN_KEY_PACKAGES_PER_GROUP: usize = 4;
+/// Unused join KeyPackages this client keeps for one group: enough for many
+/// members to ask at once, any of whose requests may be the one an admin uses.
+/// Asking again replaces the oldest, and those of one second have no order.
+const MAX_JOIN_KEY_PACKAGES_PER_GROUP: usize = 32;
 /// Unused join KeyPackages this client keeps in all, about 25 KB each.
-const MAX_JOIN_KEY_PACKAGES: usize = 128;
+const MAX_JOIN_KEY_PACKAGES: usize = 256;
 
 /// Deletes the expired join KeyPackages, then the oldest for the group and the
 /// oldest overall, until one more fits. A Welcome to a deleted one cannot be
