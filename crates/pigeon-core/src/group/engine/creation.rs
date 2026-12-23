@@ -9,16 +9,23 @@ use super::roster::{
 use super::{GroupCreationConfig, GroupEngine};
 use crate::Error;
 use crate::group::{
-    AuthenticatedGroupMessage, GroupAction, GroupApplication, GroupCiphertext, GroupMessageId,
-    PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
+    AuthenticatedGroupMessage, ChainPlace, GroupAction, GroupApplication, GroupCiphertext,
+    GroupMessageId, PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
 };
 use crate::identity::{
     CIPHERSUITE, GroupJoinMaterial, GroupMemberKeys, MemberId, MlsIdentityBinding, MlsLeafBinding,
-    PlatformMlsSigner, SecureIdentity, SigningPublicKey, leaf_capabilities, require_ciphersuite,
+    ORDER_START_EXTENSION_TYPE_ID, PlatformMlsSigner, SecureIdentity, SigningPublicKey,
+    leaf_capabilities, require_ciphersuite,
 };
 use crate::pairwise::sender_ratchet;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_FUTURE_EPOCHS, MAX_MLS_OBJECT_BYTES, MAX_PAST_EPOCHS};
+
+pub(crate) struct JoinedGroup {
+    pub(crate) engine: GroupEngine,
+    pub(crate) adder: MemberId,
+    pub(crate) place: Option<ChainPlace>,
+}
 
 impl GroupEngine {
     pub(crate) fn restore(
@@ -264,18 +271,19 @@ impl GroupEngine {
         storage: &mut TransactionalOpenMlsStorage,
         welcome: &[u8],
     ) -> Result<Self, Error> {
-        Self::join_welcome_from(identity, storage, welcome).map(|(engine, _)| engine)
+        Self::join_welcome_from(identity, storage, welcome).map(|joined| joined.engine)
     }
 
     /// Joins from `welcome` and returns the member whose commit added this
-    /// client, so the caller can refuse a join it should not keep. It replaces
+    /// client, an admin, so the caller can refuse a join it should not keep, with
+    /// where that member says this client starts to read the group's order. It replaces
     /// any state `storage` holds for the group, so the caller must also decide
     /// whether a group it already knows may be joined again.
     pub(crate) fn join_welcome_from<I: SecureIdentity>(
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
         welcome: &[u8],
-    ) -> Result<(Self, MemberId), Error> {
+    ) -> Result<JoinedGroup, Error> {
         if welcome.len() > MAX_MLS_OBJECT_BYTES {
             return Err(Error::ResourceLimit("MLS Welcome bytes"));
         }
@@ -288,10 +296,13 @@ impl GroupEngine {
         let provider = storage.provider();
         let opened = StagedWelcome::build_from_welcome(provider, &group_config(), welcome)
             .map_err(|_| Error::Mls("open Welcome"))?;
-        let group_id = opened
-            .processed_welcome()
-            .unverified_group_info()
-            .group_id();
+        let group_info = opened.processed_welcome().unverified_group_info();
+        let place = group_info
+            .extensions()
+            .unknown(ORDER_START_EXTENSION_TYPE_ID)
+            .map(|start| ChainPlace::decode(&start.0))
+            .transpose()?;
+        let group_id = group_info.group_id();
         if let Some(former) =
             MlsGroup::load(provider.storage(), group_id).map_err(|_| Error::Serialization)?
         {
@@ -310,28 +321,36 @@ impl GroupEngine {
         let policy = group_policy(&group)?;
         let local_root = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         require_own_leaf(&group, local_root)?;
-        if group.group_id().as_slice() != policy.group_id().as_bytes() {
+        if group.group_id().as_slice() != policy.group_id().as_bytes()
+            || !policy
+                .admins()
+                .iter()
+                .any(|admin| MemberId::of(admin) == adder)
+        {
             return Err(Error::InvalidSignature);
         }
-        Ok((
-            Self {
+        Ok(JoinedGroup {
+            engine: Self {
                 group_id: policy.group_id(),
                 policy,
                 epoch: group.epoch().as_u64(),
                 pending: None,
             },
             adder,
-        ))
+            place,
+        })
     }
 
     /// Stages one commit that adds every member in `materials`, with one
     /// Welcome for all of them. The policy refuses the whole batch if any
-    /// member cannot be added.
+    /// member cannot be added. The Welcome tells them to read the group's order
+    /// on from `place`, the last change this member has read.
     pub fn stage_add_members<I: SecureIdentity>(
         &mut self,
         identity: &I,
         storage: &mut TransactionalOpenMlsStorage,
         materials: Vec<GroupJoinMaterial>,
+        place: Option<ChainPlace>,
     ) -> Result<PendingMutation, Error> {
         let actor = identity.ensure_public_key(crate::IdentityPurpose::Root)?;
         let mut member_keys = Vec::with_capacity(materials.len());
@@ -345,6 +364,7 @@ impl GroupEngine {
             storage,
             GroupAction::Add { actor, member_keys },
             key_packages,
+            place,
         )
     }
 
@@ -359,7 +379,7 @@ impl GroupEngine {
             GroupAction::Leave { .. } => {
                 Err(Error::Mls("leave requires a signed self-remove proposal"))
             }
-            action => self.stage_commit(identity, storage, action, Vec::new()),
+            action => self.stage_commit(identity, storage, action, Vec::new(), None),
         }
     }
 
@@ -369,6 +389,7 @@ impl GroupEngine {
         storage: &mut TransactionalOpenMlsStorage,
         action: GroupAction,
         key_packages: Vec<KeyPackage>,
+        place: Option<ChainPlace>,
     ) -> Result<PendingMutation, Error> {
         if self.pending.is_some() {
             return Err(Error::Mls("candidate already pending"));
@@ -393,9 +414,18 @@ impl GroupEngine {
         if let Some(index) = remove {
             builder = builder.propose_removals([index]);
         }
-        let bundle = builder
+        let mut builder = builder
             .load_psks(provider.storage())
-            .map_err(|_| Error::Mls("load pre-shared keys"))?
+            .map_err(|_| Error::Mls("load pre-shared keys"))?;
+        if let Some(place) = place {
+            builder = builder
+                .create_group_info_with_extensions([Extension::Unknown(
+                    ORDER_START_EXTENSION_TYPE_ID,
+                    UnknownExtension(place.encode()),
+                )])
+                .map_err(|_| Error::Mls("name the start of the group's order"))?;
+        }
+        let bundle = builder
             .build(provider.rand(), provider.crypto(), &signer, |_| true)
             .map_err(|_| signer.refused("build policy commit"))?
             .stage_commit(provider)

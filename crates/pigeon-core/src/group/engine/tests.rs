@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use openmls::prelude::tls_codec::Serialize;
+use openmls_traits::OpenMlsProvider;
 
 use super::mutation::load_group;
-use super::{GroupCreationConfig, GroupEngine};
+use super::roster::policy_extensions;
+use super::{GroupCreationConfig, GroupEngine, admit_member};
 use crate::group::message::encode_content;
 use crate::group::{
-    CoordinatorBinding, GroupApplication, GroupCiphertext, GroupId, GroupMessageId,
+    CoordinatorBinding, GroupAction, GroupApplication, GroupCiphertext, GroupId, GroupMessageId,
 };
 use crate::identity::{
     GroupJoinMaterial, IdentityError, IdentityPurpose, PlatformMlsSigner, SecureIdentity,
@@ -118,6 +120,57 @@ fn send_unchecked(sender: &Member, text: &str) -> GroupCiphertext {
         .tls_serialize_detached()
         .unwrap();
     GroupCiphertext::new(GROUP, sender.group.epoch(), message_id, ciphertext)
+}
+
+/// A Welcome for Carol to the group as `adder` could leave it, whether or not
+/// they may add anyone.
+fn unchecked_welcome(adder: &Member, admin: &Keys, material: GroupJoinMaterial) -> Vec<u8> {
+    let actor = admin.ensure_public_key(IdentityPurpose::Root).unwrap();
+    let action = GroupAction::Add {
+        actor,
+        member_keys: vec![material.member_keys()],
+    };
+    let (policy, _) = adder.group.policy().apply(&action).unwrap();
+    let package = admit_member(adder.group.policy(), actor, &material).unwrap();
+    let signer = PlatformMlsSigner::new(&adder.keys);
+    let provider = adder.storage.provider();
+    load_group(provider, GROUP)
+        .unwrap()
+        .commit_builder()
+        .propose_group_context_extensions(policy_extensions(&policy).unwrap())
+        .unwrap()
+        .propose_adds([package])
+        .load_psks(provider.storage())
+        .unwrap()
+        .build(provider.rand(), provider.crypto(), &signer, |_| true)
+        .unwrap()
+        .stage_commit(provider)
+        .unwrap()
+        .to_welcome_msg()
+        .unwrap()
+        .tls_serialize_detached()
+        .unwrap()
+}
+
+#[test]
+fn a_welcome_from_a_member_who_is_no_admin_is_refused_and_an_admins_still_opens() {
+    let (alice, bob) = pair();
+    let carol = Keys(4);
+    let mut storage = TransactionalOpenMlsStorage::new();
+    let alice_root = alice.keys.ensure_public_key(IdentityPurpose::Root).unwrap();
+    let material =
+        GroupJoinMaterial::issue(&carol, alice_root, GROUP, [8; 32], &mut storage).unwrap();
+    let before = storage.export_checkpoint().unwrap();
+    let members = unchecked_welcome(&bob, &alice.keys, material.clone());
+    let admins = unchecked_welcome(&alice, &alice.keys, material);
+
+    assert!(matches!(
+        GroupEngine::join_welcome(&carol, &mut storage, &members),
+        Err(Error::InvalidSignature)
+    ));
+
+    let mut kept = TransactionalOpenMlsStorage::from_checkpoint(&before).unwrap();
+    GroupEngine::join_welcome(&carol, &mut kept, &admins).unwrap();
 }
 
 #[test]

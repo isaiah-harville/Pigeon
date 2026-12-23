@@ -67,6 +67,7 @@ pub use crate::route::Disposition;
 pub use contacts::Chat;
 pub use content::Draft;
 pub use group::Group;
+pub(crate) use group_relay::NextCandidate;
 #[cfg(feature = "history")]
 pub use history::{
     fetch_history_attachment, restart_history_store, rotate_history_key, sync_history, LendClient,

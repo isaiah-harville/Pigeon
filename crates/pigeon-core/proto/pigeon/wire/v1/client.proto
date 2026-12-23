@@ -387,4 +387,7 @@ message GroupState {
   // Invitees the creator still adds, in batches, after creating the group.
   // Empty on every other client.
   repeated bytes pending_invitee_identities = 17;
+  // True while this client has read no change since it joined and the relay
+  // offers one that does not follow the change it joined at.
+  bool changes_missing = 20;
 }

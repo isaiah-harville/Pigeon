@@ -4,9 +4,10 @@ use super::GROUP_SECURITY_COORDINATOR_FORK_CODE;
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
-    consume_key_packages, find_stored_group, open_mls, save_mls,
+    consume_key_packages, find_stored_group, open_mls, save_mls, stored_chain,
 };
 use crate::client::transaction::group_invitation::remove_pending_invitee;
+use crate::client::transaction::group_invite::end_joined_requests;
 use crate::client::transaction::pairwise::is_contact;
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{
@@ -76,8 +77,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<StagedAddition, Error> {
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
+        let read = stored_chain(stored, engine.policy())?.place();
         let pending =
-            engine.stage_add_members(&self.identity, &mut mls_storage, materials.clone())?;
+            engine.stage_add_members(&self.identity, &mut mls_storage, materials.clone(), read)?;
         Ok(StagedAddition {
             mls_storage,
             pending,
@@ -158,6 +160,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.coordination_id(),
             policy.relay_url(),
         )?;
+        end_joined_requests(candidate, policy.group_id(), subject)?;
         let request_id = format!("{command_id}:join");
         await_addition(
             candidate,

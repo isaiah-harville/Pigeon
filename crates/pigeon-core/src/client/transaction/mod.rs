@@ -27,6 +27,7 @@ use crate::group::PigeonGroupPolicy;
 use crate::wire::proto;
 
 const GROUP_SECURITY_REJECTED_COORDINATOR_ENTRY_CODE: u32 = 2;
+const GROUP_SECURITY_MISSING_CHANGES_CODE: u32 = 3;
 
 pub struct PigeonClient<S, I> {
     store: S,

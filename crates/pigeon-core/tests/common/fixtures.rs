@@ -262,11 +262,6 @@ pub fn create_group_with_dave() -> GroupWithDave {
         &released,
         &welcome,
     );
-    apply_candidate(
-        &mut dave,
-        "helper-anchor-initial",
-        anchored.initial_candidate.clone(),
-    );
     apply_candidate(&mut dave, "helper-anchor-add", canonical.clone());
     GroupWithDave {
         owner,

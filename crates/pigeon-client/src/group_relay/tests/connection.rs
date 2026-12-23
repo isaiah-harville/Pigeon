@@ -70,6 +70,7 @@ fn no_candidates(connection: &mut Connection, after: u64) {
     assert_eq!(
         step,
         Step::Candidates {
+            after,
             candidates: Vec::new(),
             fetch: None
         }
@@ -205,6 +206,7 @@ fn coordinator_fetches_read_after_the_groups_sequence_then_after_each_page() {
     connection.on_frame(entries(&[])).unwrap();
     assert_eq!(connection.next(), Some(Operation::FetchCoordinator(5)));
     let Ok(Step::Candidates {
+        after: 5,
         candidates: page,
         fetch: None,
     }) = connection.on_frame(candidates(&[6, 7]))
@@ -228,6 +230,7 @@ fn the_cores_coordinator_fetch_is_answered_with_the_page_it_read() {
     assert_eq!(
         connection.on_frame(candidates(&[3])),
         Ok(Step::Candidates {
+            after: 0,
             candidates: match candidates(&[3]) {
                 ServerFrame::CoordinatorCandidates { candidates } => candidates,
                 _ => unreachable!(),

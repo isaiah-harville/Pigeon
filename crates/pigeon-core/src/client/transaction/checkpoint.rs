@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::group::{CoordinatorChain, GroupEngine, GroupId};
+use crate::group::{ChainPlace, CoordinatorChain, GroupEngine, GroupId, PigeonGroupPolicy};
 use crate::identity::SigningPublicKey;
 use crate::storage::{MlsScope, TransactionalOpenMlsStorage};
 use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
@@ -51,7 +51,20 @@ pub(super) fn save_mls(
 }
 
 pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
+    stored_group_at(engine, None)
+}
+
+/// The group as a member stores it who joins at `place` in its order.
+pub(super) fn stored_group_at(
+    engine: &GroupEngine,
+    place: Option<ChainPlace>,
+) -> proto::StoredGroup {
     let policy = engine.policy();
+    let (id, key) = (policy.coordination_id(), policy.coordinator_public_key());
+    let chain = match place {
+        Some(place) => CoordinatorChain::starting_at(id, key, place),
+        None => CoordinatorChain::new(id, key),
+    };
     proto::StoredGroup {
         group_id: engine.group_id().as_bytes().to_vec(),
         owner_identity: policy.owner().to_vec(),
@@ -61,12 +74,20 @@ pub(super) fn stored_group(engine: &GroupEngine) -> proto::StoredGroup {
         epoch: engine.epoch(),
         policy_revision: policy.revision(),
         policy: policy.encode(),
-        coordinator_chain: CoordinatorChain::new(
-            policy.coordination_id(),
-            policy.coordinator_public_key(),
-        )
-        .encode(),
+        coordinator_chain: chain.encode(),
     }
+}
+
+pub(super) fn stored_chain(
+    stored: &proto::StoredGroup,
+    policy: &PigeonGroupPolicy,
+) -> Result<CoordinatorChain, Error> {
+    CoordinatorChain::decode(
+        &stored.coordinator_chain,
+        policy.coordination_id(),
+        policy.coordinator_public_key(),
+    )
+    .map_err(|_| Error::InvalidSignature)
 }
 
 /// Records the KeyPackages a commit consumed, so their join material is not

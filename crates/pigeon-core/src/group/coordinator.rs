@@ -1,6 +1,7 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
+use crate::Error;
 use crate::identity::{Signature, SigningPublicKey};
 use crate::wire::{MAX_MLS_OBJECT_BYTES, PROTOCOL_VERSION, decode_bounded, fixed, proto};
 
@@ -89,12 +90,41 @@ impl CoordinatorReceipt {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CoordinatorChainError {
+    /// The next receipt follows another history than the chain's.
+    Diverged,
     Fork,
     Frozen,
     InvalidReceipt,
     Malformed,
     MissingReceipt,
     ResourceLimit,
+}
+
+/// A receipt's place in the order, and the hash that covers it and every receipt
+/// before it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChainPlace {
+    pub sequence: u64,
+    pub receipt_hash: [u8; 32],
+}
+
+impl ChainPlace {
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        [&self.sequence.to_be_bytes()[..], &self.receipt_hash].concat()
+    }
+
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let bytes: &[u8; 40] = bytes.try_into().map_err(|_| Error::MalformedBundle)?;
+        let (sequence, receipt_hash) = bytes.split_at(8);
+        let place = Self {
+            sequence: u64::from_be_bytes(sequence.try_into().expect("8 bytes")),
+            receipt_hash: receipt_hash.try_into().expect("32 bytes"),
+        };
+        if place.sequence == 0 {
+            return Err(Error::MalformedBundle);
+        }
+        Ok(place)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,6 +136,7 @@ pub struct CoordinatorChain {
     last_prior_hash: [u8; 32],
     accepted_receipts: BTreeMap<u64, ([u8; 32], [u8; 32])>,
     frozen: bool,
+    start_missing: bool,
 }
 
 impl CoordinatorChain {
@@ -118,7 +149,49 @@ impl CoordinatorChain {
             last_prior_hash: [0; 32],
             accepted_receipts: BTreeMap::new(),
             frozen: false,
+            start_missing: false,
         }
+    }
+
+    /// The chain of a member who reads on from `place`, the last receipt that
+    /// whoever added them had accepted.
+    pub fn starting_at(
+        coordination_id: [u8; 32],
+        verifying_key: SigningPublicKey,
+        place: ChainPlace,
+    ) -> Self {
+        Self {
+            last_sequence: place.sequence,
+            receipt_head: place.receipt_hash,
+            ..Self::new(coordination_id, verifying_key)
+        }
+    }
+
+    /// Where the chain stands, once it has accepted a receipt.
+    pub fn place(&self) -> Option<ChainPlace> {
+        (self.last_sequence > 0).then_some(ChainPlace {
+            sequence: self.last_sequence,
+            receipt_hash: self.receipt_head,
+        })
+    }
+
+    /// Whether `receipt` is one to read or to warn about, whatever this client
+    /// read of the order before it joined.
+    pub(crate) fn awaits(&self, receipt: &CoordinatorReceipt) -> bool {
+        !self.frozen
+            && (self.is_next(receipt)
+                || self.accepted_receipts.is_empty() && receipt.sequence > self.last_sequence)
+    }
+
+    fn is_next(&self, receipt: &CoordinatorReceipt) -> bool {
+        self.last_sequence.checked_add(1) == Some(receipt.sequence)
+    }
+
+    /// Records that a member who has read nothing since they joined was given a
+    /// receipt that does not follow the change they joined at. Returns whether
+    /// that is news.
+    pub(crate) fn miss_start(&mut self) -> bool {
+        self.accepted_receipts.is_empty() && !std::mem::replace(&mut self.start_missing, true)
     }
 
     pub fn accept(
@@ -150,20 +223,26 @@ impl CoordinatorChain {
             }
             return Err(CoordinatorChainError::InvalidReceipt);
         }
-        if receipt.sequence != self.last_sequence + 1
-            || receipt.prior_receipt_hash != self.receipt_head
-        {
+        if !self.is_next(receipt) {
             return Err(CoordinatorChainError::MissingReceipt);
+        }
+        if receipt.prior_receipt_hash != self.receipt_head {
+            return Err(CoordinatorChainError::Diverged);
         }
         self.last_sequence = receipt.sequence;
         self.last_prior_hash = receipt.prior_receipt_hash;
         self.receipt_head = receipt_hash;
+        self.start_missing = false;
         self.accepted_receipts
             .insert(receipt.sequence, (receipt.prior_receipt_hash, receipt_hash));
         while self.accepted_receipts.len() > 256 {
             self.accepted_receipts.pop_first();
         }
         Ok(true)
+    }
+
+    pub(crate) fn is_start_missing(&self) -> bool {
+        self.start_missing
     }
 
     pub fn is_frozen(&self) -> bool {
@@ -198,6 +277,7 @@ impl CoordinatorChain {
                 })
                 .collect(),
             frozen: self.frozen,
+            start_missing: self.start_missing,
         }
         .encode_to_vec()
     }
@@ -251,6 +331,7 @@ impl CoordinatorChain {
             last_prior_hash: fixed(&state.last_prior_hash, CoordinatorChainError::Malformed)?,
             accepted_receipts,
             frozen: state.frozen,
+            start_missing: state.start_missing,
         };
         chain.validate_checkpoint()?;
         Ok(chain)
@@ -267,7 +348,9 @@ impl CoordinatorChain {
         let Some((last_sequence, (last_prior, last_hash))) =
             self.accepted_receipts.last_key_value()
         else {
-            return Err(CoordinatorChainError::Malformed);
+            return (self.last_prior_hash == [0; 32])
+                .then_some(())
+                .ok_or(CoordinatorChainError::Malformed);
         };
         if *last_sequence != self.last_sequence
             || *last_prior != self.last_prior_hash
