@@ -932,7 +932,10 @@ by id. Nothing inside it names its author. The receiver decides with
   keeps it waiting instead, because the original may still come from the user's store or
   another device. Once it comes from its sender or the store, the same check decides by
   that copy's date. If only another device of the user told of it, the change shows if it
-  was in time by the date that device gave.
+  was in time by the date that device gave. **Known gap:** a device checks a change by
+  its own copy's date, and the user's other devices don't check a change they read from
+  the store again. So the window isn't enforced if a device recorded an old message
+  later than the others did. This predates approving a device for old messages.
 
 The core keeps no message history
 ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),

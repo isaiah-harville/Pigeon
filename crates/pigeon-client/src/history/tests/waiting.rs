@@ -110,14 +110,84 @@ fn a_deleted_message_leaves_no_text_of_its_edits_behind() {
 }
 
 #[test]
-fn only_so_many_changes_wait_for_one_message() {
-    let mut tablet = new_device(START);
-    for n in 0..1_005 {
-        tablet.gets_edit(ALICE, member(ALICE), &n.to_string(), "1", "spam");
+fn an_edit_of_a_deleted_message_is_not_kept() {
+    let id = MessageRef::direct(member(ALICE), "1");
+    for is_only_for_me in [false, true] {
+        let mut phone = Device::first();
+        phone.gets_content(alice(), member(ALICE), "1", text_content("old"));
+        if is_only_for_me {
+            phone.history.delete_for_me(&id).unwrap();
+        } else {
+            delete(&mut phone, alice(), ALICE, "1");
+        }
+        edit(&mut phone, alice());
+        assert_eq!(waiting(&phone), 0);
     }
-    assert_eq!(waiting(&tablet), 1_000);
-    tablet.gets_deletion(ALICE, member(ALICE), "1");
-    assert_eq!(waiting(&tablet), 1_001, "a deletion finds room");
+}
+
+#[test]
+fn a_late_edit_goes_with_the_message_that_a_deletion_in_time_takes() {
+    let mut phone = Device::first();
+    phone.gets_content(alice(), member(HER_TABLET), "1", text_content("old"));
+    phone.sync();
+    let mut tablet = Device::beside(&phone, 2);
+    tablet.now = phone.now + 60 * MINUTE;
+    let long_ago = told(alice(), HER_TABLET, "1", START - 30 * DAY_MS);
+    lie(&mut tablet, &Device::first(), vec![long_ago]);
+    edit(&mut tablet, alice());
+    delete(&mut tablet, alice(), ALICE, "1");
+    assert_eq!(texts(&tablet, &alice()), ["told"]);
+    tablet.sync();
+    assert_eq!(texts(&tablet, &alice()), ["-"]);
+    assert_eq!(waiting(&tablet), 0);
+}
+
+#[test]
+fn only_so_many_changes_of_one_device_wait_for_one_message() {
+    let mut tablet = new_device(START);
+    lie(
+        &mut tablet,
+        &Device::first(),
+        vec![told(alice(), ALICE, "1", START)],
+    );
+    for n in 0..105 {
+        let by = tablet.author(member(HER_TABLET));
+        tablet.observe(Observed::Edit {
+            conversation: alice(),
+            by,
+            edit_id: n.to_string(),
+            message_id: "1".into(),
+            text: "spam".into(),
+        });
+    }
+    let full = waiting(&tablet);
+    assert_eq!(full, 200, "for her phone's message or her tablet's");
+    edit(&mut tablet, alice());
+    assert!(waiting(&tablet) > full, "each device has its own room");
+    delete(&mut tablet, alice(), HER_TABLET, "1");
+    assert!(texts(&tablet, &alice()).is_empty(), "a deletion finds room");
+}
+
+#[test]
+fn a_change_refused_for_one_message_still_waits_for_the_other() {
+    let mut tablet = new_device(START);
+    lie(
+        &mut tablet,
+        &Device::first(),
+        vec![told(alice(), HER_TABLET, "1", START)],
+    );
+    edit(&mut tablet, alice());
+    assert_eq!(waiting(&tablet), 2);
+    tablet.gets_content(
+        Conversation::Direct(PersonId::Device(member(BOB))),
+        member(HER_TABLET),
+        "1",
+        text_content("another chat"),
+    );
+    assert_eq!(waiting(&tablet), 1);
+    tablet.gets_content(alice(), member(ALICE), "1", text_content("old"));
+    assert_eq!(texts(&tablet, &alice()), ["edited"]);
+    assert_eq!(waiting(&tablet), 0);
 }
 
 #[test]

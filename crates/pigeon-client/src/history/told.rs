@@ -7,7 +7,7 @@
 //! settles it, by the rules every host follows and by that source's date. Until
 //! then it shows on the told copy, if there is one and it was in time by the
 //! date that was told. So nothing that was told decides which message a change
-//! reaches in the person's store, and no late one gets there.
+//! reaches in the person's store.
 
 use pigeon_core::{MemberId, MessageChange};
 use prost::Message;
@@ -20,9 +20,9 @@ use super::record::{Author, verdict};
 use super::rows::{Held, Rows};
 use super::{HistoryError, HistoryOrigin};
 
-/// The most edits and reactions that wait for one message. A deletion always
-/// finds room.
-const MAX_WAITING: i64 = 1_000;
+/// The most edits and reactions of one device that wait for one message. A
+/// deletion always finds room.
+const MAX_WAITING: usize = 100;
 
 pub(super) struct Pending {
     pub(super) change: HistoryFact,
@@ -152,30 +152,37 @@ impl Rows<'_> {
         self.keys.tag("pending change", &[&change.0])
     }
 
-    /// Whether the change waits already, or too many others do.
-    fn has_no_room(&self, message: FactId, change: &HistoryFact) -> Result<bool, HistoryError> {
+    /// Whether the change waits already, or too many others of that device do.
+    fn has_no_room(&self, message: FactId, pending: &Pending) -> Result<bool, HistoryError> {
         let mut same = self
             .db
             .prepare_cached("SELECT 1 FROM pending WHERE name = ?1")?;
-        if same.exists([self.pending_name(change.id())])? {
+        if same.exists([self.pending_name(pending.change.id())])? {
             return Ok(true);
         }
-        let waiting: i64 = self
-            .db
-            .prepare_cached("SELECT count(*) FROM pending WHERE about = ?1")?
-            .query_row([self.pending_tag(message)], |row| row.get(0))?;
-        Ok(waiting >= MAX_WAITING && !matches!(change, HistoryFact::Deletion(_)))
+        if matches!(pending.change, HistoryFact::Deletion(_)) {
+            return Ok(false);
+        }
+        let waiting = self.pending(message)?.into_iter();
+        let of_device = waiting.filter(|other| other.by.device == pending.by.device);
+        Ok(of_device.count() >= MAX_WAITING)
     }
 
     /// Forgets what waits for `message`, also where it was written for another.
     pub(super) fn forget_pending(&self, message: FactId) -> Result<(), HistoryError> {
         for pending in self.pending(message)? {
-            for change in pending.twin.into_iter().chain([pending.change.id()]) {
-                self.db
-                    .prepare_cached("DELETE FROM pending WHERE name = ?1")?
-                    .execute([self.pending_name(change)])?;
-            }
+            self.forget_change(pending.change.id())?;
+            pending
+                .twin
+                .map_or(Ok(()), |twin| self.forget_change(twin))?;
         }
+        Ok(())
+    }
+
+    fn forget_change(&self, change: FactId) -> Result<(), HistoryError> {
+        self.db
+            .prepare_cached("DELETE FROM pending WHERE name = ?1")?
+            .execute([self.pending_name(change)])?;
         Ok(())
     }
 
@@ -204,12 +211,13 @@ impl Rows<'_> {
 }
 
 impl Merge<'_> {
-    /// Keeps a live change until a better source has its message.
+    /// Keeps a live change until a better source has its message. Nothing waits
+    /// for a deleted one.
     pub(super) fn keep_pending(&mut self, pending: Pending) -> Result<(), HistoryError> {
         let Some(message) = pending.change.target().map(|target| target.fact_id()) else {
             return Ok(());
         };
-        if self.rows.has_no_room(message, &pending.change)? {
+        if self.is_deleted(message)? || self.rows.has_no_room(message, &pending)? {
             return Ok(());
         }
         if pending.is_shown {
@@ -258,17 +266,23 @@ impl Merge<'_> {
     }
 
     /// Makes the changes that waited for `message`, now that a better source
-    /// has it.
+    /// has it. One that is refused may still be about its other message.
     pub(super) fn settle_pending(&mut self, message: &MessageFact) -> Result<(), HistoryError> {
         let id = message.reference.fact_id();
         let waiting = self.rows.pending(id)?;
-        if waiting.is_empty() {
-            return Ok(());
-        }
-        self.rows.forget_pending(id)?;
+        let twins: Vec<_> = waiting.iter().filter_map(|pending| pending.twin).collect();
         for pending in waiting {
+            self.rows.forget_change(pending.change.id())?;
             if pending.may_change(&self.rows, message)? {
+                pending
+                    .twin
+                    .map_or(Ok(()), |twin| self.rows.forget_change(twin))?;
                 self.apply(pending.change, HistoryOrigin::ThisDevice)?;
+            }
+        }
+        if self.is_deleted(id)? {
+            for twin in twins {
+                self.rows.forget_change(twin)?;
             }
         }
         Ok(())

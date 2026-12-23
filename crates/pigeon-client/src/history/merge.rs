@@ -86,9 +86,7 @@ impl Merge<'_> {
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) | HistoryFact::Media(_) => {
                 let target = fact.target().map(|target| target.fact_id());
                 if let Some(target) = target {
-                    if self.rows.is_removed(target)?
-                        || self.rows.get(FactId::deletion_of(target))?.is_some()
-                    {
+                    if self.is_deleted(target)? {
                         self.drop_media(&fact)?;
                         return Ok(Applied::Dead);
                     }
@@ -118,6 +116,11 @@ impl Merge<'_> {
         }
         self.store(fact, origin)?;
         Ok(Applied::Kept)
+    }
+
+    /// Whether `message` was deleted, for everyone or only for this person.
+    pub(super) fn is_deleted(&self, message: FactId) -> Result<bool, HistoryError> {
+        Ok(self.rows.is_removed(message)? || self.rows.get(FactId::deletion_of(message))?.is_some())
     }
 
     /// Keeps `incoming`, or what it and the copy already held make together. The
