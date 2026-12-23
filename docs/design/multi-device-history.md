@@ -7,7 +7,8 @@ systems it follows. The decision is
 D4 is built: the entries, the merge, deletion, the copy on this device, and the
 exchange with a store, in `crates/pigeon-client/src/history/`. So is D5, the iCloud
 route, in `sdks/swift/Sources/PigeonCloudHistory/`. It has not run against real
-iCloud. The other two routes are not built. The guides for a host are
+iCloud. D9, the approval, is built in `crates/pigeon-client/src/client/approval/`. The
+recovery key is not built. The guides for a host are
 [Keep message history](../pigeon-client/history.md) and
 [Keep history in iCloud](../pigeon-client/icloud-history.md).
 
@@ -274,32 +275,59 @@ tell the user to remove the device from their Apple Account as well.
 
 ## Approval on an older device
 
-A device keeps a set of members it trusts with history. It starts with itself.
-The user adds one by tapping Approve. A device also accepts an approval that
-comes from a member already in its set. A ghost is in nobody's set, so its
-approvals count for nothing.
+A device N is new to a device E if E saw N on the person's list after itself. E
+gives old messages to N when all of this holds, checked again before each bundle:
 
-1. The new device N opens chats with its own devices, as any listed device does.
-2. N sends each one its name, its model, and a commitment:
+- The directory lists both. Each named the account itself, and no older device
+  rejected either ([who counts](multi-device.md#not-mine)).
+- E was there before N. Two devices that came in one list are of one age, so
+  neither asks the other.
+- The user approved N's member id on E, after comparing the codes.
+
+A ghost is new to every real device, so it can approve nothing for them.
+
+1. N's host calls `ask_for_old_messages` with a name and a model. N sends each
+   older device a commitment:
    `SHA-256("pigeon.device-approval.commit.v1", N, E, nonceN)`, where N and E are
    the two member ids.
-3. The older device E answers with `nonceE`. N reveals `nonceN`, and E checks the
-   commitment.
-4. Both compute the code with HKDF-SHA-384 over both nonces, both member ids, and
-   the person id. It is shown as three four-digit numbers.
-5. The user compares the screens and taps **Approve** on E.
-6. E stores the approval with N's member id, then tells N and the devices in its
-   set.
-7. Any device in the set seals entries under a fresh key, uploads them as
-   attachments to N's mailbox, newest first, and sends the pointers in its chat
-   with N.
+2. E answers with `nonceE`. N reveals `nonceN`, and E checks the commitment.
+3. Both compute the code with HKDF-SHA-384 over both nonces, with
+   `"pigeon.device-approval.code.v1"`, both member ids, and the person id as info.
+   Its first 39 bits are three numbers from 1000 to 9191.
+4. E raises `HistoryApprovalWanted`, and N `HistoryCodeReady`. The user compares the
+   screens and taps **Approve** on E.
+5. E tells the person's other older devices that the user answered, so they take
+   their prompts away. That approves nothing there.
+6. E seals its history in bundles under a key made for this transfer, uploads each as
+   an attachment to N's mailbox, and sends the pointer and the key in its chat with
+   N.
+
+The notes travel as quiet messages between two of the person's devices. Each waits 2
+to 30 seconds, as every message between own devices does, so the code takes one to
+two minutes to appear.
+
+**Only the device where the user tapped sends.** The first version of this page had
+each device keep a set of members it trusts with history, and pass an approval on
+to its set. Then one mistaken tap, or one stolen device, makes every device send.
+Signal's link-and-sync and WhatsApp's history sync also send from the one device
+that the user holds. If E is lost before it finished, the user approves N on
+another device.
 
 **The directory cannot swap the key.** The prompt, the code, the approval, and
 the encryption all use the member id that MLS authenticated. A different key is a
 different device with its own prompt. The commitment stops an attacker from
 trying keys until the code matches. A six-digit code made from the key alone was
 matched in 187,511 tries, in under four minutes on one core. With the
-commitment, one try succeeds about once in 2^39.
+commitment, one try succeeds about once in 2^39. A ghost learns the code before it
+opens its commitment, so the user never sees its bad tries. E therefore answers at most
+five commitments a day from one device. A ghost that is listed as older can make N start
+over by sending another challenge, and N does that five times a day too.
+
+**Each nonce is used once.** N opens its commitment for one challenge. When E sends
+another one, because it forgot the first, N starts over with a new nonce. When N
+sends another commitment, E starts over too, and an approval ends. ZRTP
+(RFC 6189) and Matrix's short authentication strings commit first for the same
+reason, and the three numbers are Matrix's decimal format.
 
 The prompt shows:
 
@@ -312,19 +340,74 @@ The name and model are what the new device claims. The screen says so.
 
 | Case | Result |
 | --- | --- |
-| Not now | Nothing is sent. The device stays in settings, where the user can approve it later. |
+| Not now | Nothing is sent, and a transfer that runs stops. E takes back the notes that no relay has yet. At most four bundles that a relay has still arrive. The device stays in `pending_approvals`, where the user can approve it later. |
 | Not mine | [Rejects the device](multi-device.md#not-mine). Old messages are never offered to that key. |
 | Ignored | The prompt stays. It never turns into an approval. |
-| Every other device is offline | N shows "Open the app on another device to get old messages". The prompt is worked out from the list, so it appears when E next opens. |
-| N is offline | E shows the prompt without a code or an Approve button until N answers. |
-| N was removed before the tap | E gets a fresh list first. If N is not on it, the prompt closes. |
+| Every other device is offline | N has no code to show and says "Open the app on another device to get old messages". It asks again after a day. |
+| N is offline | `pending_approvals` has N without a code, and approving it fails, until N answers. No event comes before that. |
+| N was removed before the tap | Approving needs E's own device list to be at most ten minutes old. If N is not on the new one, the prompt closes. |
 | N is removed during the transfer | E stops before the next bundle. N keeps what it has. |
-| N is removed and later listed again | It needs a new approval. |
+| N is removed and later listed again | It needs a new code and a new approval, even if E never saw the list without it: the list says when N was added. |
 | No other device exists | No old messages by this route |
+
+### The transfer
+
+| What | Sent |
+| --- | --- |
+| Messages, with their edits and reactions | Yes, newest first |
+| Read marks, group names, and E's contacts | Yes, first. A contact brings no trust and joins no chats together. |
+| Messages that E records while the transfer runs | Yes, last. N gets read marks and names that change meanwhile like any device. |
+| Ephemeral chats | Nothing, also no earlier message or read mark |
+| Deleted messages and the entries that say so | No |
+| Kept copies of attachments | No. N fetches an attachment while its relay has it. |
+| History keys, and every identity, MLS, vault, and relay key | Never |
+
+Facts keep their format. A bundle holds about 900 KiB of sealed entries, so it fits
+one relay blob, and it is a blob for N's mailbox like any attachment. A relay sees
+the number and size of the bundles. One approval sends at most 256 MiB. A mailbox
+has 1 GiB on a relay, for everyone who writes to it.
+
+Each approval has a random id, and E numbers its bundles from 1. It keeps at most four
+on the way, and saves where it goes on after each one. N takes them in order, writes a
+bundle to history in one transaction, and then says which one it has. If a relay lost a bundle, N says so and
+E makes it again from the same place, up to five times in a row and then once a day. A
+bundle that N cannot read, because a newer version wrote it, is told of again each day
+too. A crash repeats at most one step, and taking a bundle in again changes nothing.
+A bundle note of an ended approval is ignored, unless N left the list in between.
+If the user clears more than the 64 newest entries on E in the middle of a transfer,
+messages that E records right after can be missing on N.
+
+N has no proof that E tells the truth, so what E says counts only where N knows nothing
+better:
+
+- What N received itself, or read from the person's store, stays. When either arrives
+  after E told of the same message or name, it replaces what E said, with every change
+  that E added.
+- N applies an edit or a deletion from E only to a message that E itself handed over.
+- An edit, deletion, or reaction that arrives live goes to the message that N received,
+  if there is one with that id. Otherwise it waits on N until a better source brings the
+  message. The usual rules then decide by that source's date
+  ([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)). Until then it shows on what E told if it was in time by
+  the date that E gave.
+- If a contact sends a message with the id of an old one, it takes the place of what E
+  told, as the word of the sender.
+- What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
+  N. Deleting all history on any device deletes these messages too.
+- A name or card from E is not used for anyone that N or the store knows.
+- N refuses times before 1970, and reads later ones than now as now. It keeps at most
+  10,000 contacts on the word of other devices.
+- Messages keep the mark `Device`. N never puts them into the person's store, and
+  nothing E says removes an entry there. Other devices would take them from there as the
+  person's own.
+
+The last point has a cost. If E is an Android phone and N the first iPhone, the
+messages from E are not backed up to iCloud.
 
 One gap remains. A ghost can pretend to N that it is an older device and send N
 false old messages. It learns nothing, and the user sees codes that differ, but N
 has no button to refuse. Imported messages carry the mark described above.
+[`formal/device_approval.pv`](https://github.com/isaiah-harville/Pigeon/blob/main/formal/README.md)
+proves the rest and finds this one.
 
 ## Recovery key
 

@@ -20,8 +20,8 @@ account as a separate contact.
 The operator decided these points:
 
 - A host's directory lists every device of an account. Clients add and remove
-  those devices in existing chats with no step for the user, and every chat
-  shows a notice.
+  those devices in existing chats with no step for the user. A chat shows a notice
+  when a list changes the devices it knew.
 - A new device never gets old messages on the directory's word. It gets them
   by one of three routes: sealed history in the user's iCloud, one tap of
   approval on a device the user already has, or a recovery key.
@@ -65,8 +65,8 @@ in [docs/design/multi-device.md](../design/multi-device.md).
      private database.
    - *Approval.* A device the user already has shows the new device's name and
      a code. The user compares the code with the new device's screen and taps
-     once. The approval names that device's member id, and history is
-     encrypted to that member id only.
+     once. The approval names that device's member id. The device where the user
+     tapped sends its history, encrypted to that member id only.
    - *Recovery key.* A 256-bit key the user keeps opens a sealed backup in
      storage the host supplies.
 7. **Only the history key may sync.** Root, MLS, capability, recovery, vault,
@@ -81,12 +81,14 @@ The attacker controls a host's directory or its signing key.
 
 - They can add a *ghost* device to an account. Contacts and groups then encrypt
   new messages to it, and it can write as that person and use that person's
-  group roles. Every chat and every real device shows a notice.
+  group roles. A chat or a real device shows a notice when a list adds a
+  device to the one it held. The first list it gets for an account may show none,
+  and a directory can give people different lists, so nobody can count on one.
 - The ghost gets no old message. It has no history key from the user's iCloud
   Keychain, no recovery key, and no approval unless the user taps Approve on a
   prompt whose code does not match the screen in front of them.
 - They can drop a person's real devices from the list, or never publish a
-  removal. Dropping is shown in every chat. Withholding is found when a chat
+  removal. Dropping is shown in a chat that held the earlier list. Withholding is found when a chat
   peer quotes a newer list.
 - If the user taps "Not mine", their devices stop sending to the ghost at once,
   and contacts and groups drop it. The directory can list a different ghost

@@ -343,3 +343,24 @@ fn without_history_every_call_says_to_turn_it_on() {
     let odd = client.history_messages(chat("not hex"), None, 1);
     assert!(matches!(odd, Err(MessagingError::Invalid { .. })));
 }
+
+#[test]
+fn approving_a_device_says_what_is_wrong() {
+    let world = World::new();
+    let relays = vec!["wss://relay.invalid/ws".into()];
+    let client = MessagingClient::create(world.config("a"), "a".into(), relays).unwrap();
+    let ask = || client.ask_for_old_messages("Tablet".into(), "Tablet".into());
+    assert!(matches!(ask(), Err(MessagingError::Refused { .. })));
+
+    client.use_history(HistoryOption::ThisDevice).unwrap();
+    ask().unwrap();
+    assert_eq!(client.history_codes().unwrap(), []);
+    assert_eq!(client.pending_approvals().unwrap(), []);
+    assert_eq!(client.history_transfers().unwrap(), []);
+    let approved = client.approve_history("not hex".into(), "1000".into());
+    assert!(matches!(approved, Err(MessagingError::Invalid { .. })));
+    let approved = client.approve_history(client.member_id(), "1000".into());
+    assert!(matches!(approved, Err(MessagingError::Refused { .. })));
+    let declined = client.decline_history(client.member_id());
+    assert!(matches!(declined, Err(MessagingError::Refused { .. })));
+}

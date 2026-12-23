@@ -4,6 +4,7 @@
 //! Message history the client keeps, on this device and in a store the user's
 //! other devices share.
 
+mod approval;
 mod store;
 mod types;
 
@@ -16,6 +17,7 @@ use pigeon_client::client::{self, Client, ClientError, LendClient, now_ms};
 use pigeon_client::history::{self, Conversation, History, MessageRef};
 use tokio::sync::watch;
 
+pub use approval::{ApprovalStatus, DeviceApproval, HistoryCode};
 use store::{ForeignKeys, ForeignStore};
 pub use store::{
     HistoryChanges, HistoryEntry, HistoryKeyStore, HistoryOption, HistoryStoreAnswer,

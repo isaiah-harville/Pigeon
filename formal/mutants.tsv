@@ -122,3 +122,9 @@ returning-device-ignores-a-listed-admin	lost_admins	a-member-adds-a-device-back-
 returning-device-takes-a-list-the-group-follows	lost_admins	a-member-adds-a-device-back-only-after-its-admins-are-gone	  if version > followed then	  if true then
 second-list-is-one-the-group-follows	lost_admins	admins-leave-without-one-only-by-newer-lists	    if version2 > second_version then	    if version2 >= second_version then
 lost-device-commits-the-takeover	lost_admins	a-lost-device-does-not-commit-the-takeover	    if actor <> first_device && actor <> second_device then	    if true then
+approval-nonce-not-committed-to	device_approval	person-approves-only-a-device-they-hold,old-messages-stay-secret	if commitment(names, new_nonce) = committed then	if true then
+approval-nonce-opened-twice	device_approval	person-approves-only-a-device-they-hold,old-messages-stay-secret	    in(net, answer: bitstring);	    ! in(net, answer: bitstring);
+approval-code-names-no-device	device_approval	person-approves-only-a-device-they-hold,old-messages-stay-secret	= (new_device, older).	= (true, true).
+approval-not-asked-for	device_approval	old-messages-go-only-to-the-approved-device,old-messages-stay-secret	get approved(=p, =member_id(me), =device, =shown) in
+approval-counts-for-any-device	device_approval	old-messages-go-only-to-the-approved-device,old-messages-stay-secret	get approved(=p, =member_id(me), =device, =shown) in	get approved(=p, =member_id(me), other, any_code) in
+bundle-from-any-chat	device_approval	new-device-takes-what-its-older-device-gave	let bundle(text) = open_note(me, older, given) in	let bundle(text) = given in

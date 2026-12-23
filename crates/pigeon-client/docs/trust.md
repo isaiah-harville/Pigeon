@@ -47,6 +47,13 @@ contact to `VerifiedInPerson`.
 
 Both users see the same safety number, at every trust level.
 
+## What a new device of your user may read
+
+A listed device gets new messages. It gets old ones only if the user approves it on an
+older device, after comparing the code on both screens. Your directory's word is not
+enough, and no trust level changes that. [Send old messages to a new
+device](history.md#send-old-messages-to-a-new-device) shows the prompt.
+
 ## When a directory changes a key
 
 If your directory later maps the same account to a different member id, the

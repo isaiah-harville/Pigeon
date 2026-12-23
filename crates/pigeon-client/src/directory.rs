@@ -287,6 +287,9 @@ pub struct Directory {
     /// The state was exported to another device, so this client may not run.
     #[serde(default)]
     pub exported: bool,
+    #[cfg(feature = "history")]
+    #[serde(default)]
+    pub(crate) approvals: crate::client::approval::Approvals,
 }
 
 /// A relay this user dropped. It is read until it is empty and every contact

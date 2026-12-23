@@ -134,6 +134,10 @@ Each is a `PersonEvent` inside `EventBody::Person`.
 | `GroupDeviceChanged { group_id, person_id, device, change, by }` | Show in the group that a device of this person joined, was removed, or was rejected. The person can be the user. |
 | `GroupHeld { group_id, account, signer }` | The group waits. See [a group that waits](trust.md#when-a-group-waits-at-a-directory-key). |
 | `GroupDeviceNotAdded { group_id, person_id, device }` | The group is full, so this device stays out of it. |
+| `HistoryApprovalWanted { device }` | A new device of the user asks for old messages. [Show the prompt](history.md#what-the-prompt-must-say) from `pending_approvals`. |
+| `HistoryApprovalClosed { device }` | Take that prompt down, or read its `status` again. |
+| `HistoryCodeReady { device }` | On the new device: show the codes from `history_codes`. |
+| `HistoryTransferred(transfer)` | Show how many old messages were sent to or taken from another device. |
 | `OwnDevice { device, conversation_id, action }` | The user did this on another of their devices. Record it as their own. |
 
 `OwnAction` is a message, an edit, a delete, a reaction, a read mark, a notice, or a

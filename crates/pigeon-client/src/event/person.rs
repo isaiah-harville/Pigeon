@@ -84,6 +84,42 @@ pub enum PersonEvent {
         person_id: String,
         device: String,
     },
+    /// A newer device of this user's asks for old messages. A host shows the
+    /// prompt of [`Client::pending_approvals`], with the device's name and
+    /// code, and sends nothing unless the user approves. Only a host that keeps
+    /// history in the client gets this event and the next three.
+    ///
+    /// [`Client::pending_approvals`]: crate::client::Client::pending_approvals
+    HistoryApprovalWanted { device: String },
+    /// The prompt for this device is over: the user answered on another of
+    /// their devices, or the device left the list. A host takes it away.
+    HistoryApprovalClosed { device: String },
+    /// This device's code for the older device `device` is there. A host shows
+    /// what [`Client::history_codes`] returns.
+    ///
+    /// [`Client::history_codes`]: crate::client::Client::history_codes
+    HistoryCodeReady { device: String },
+    /// Old messages moved. An event that was not acknowledged gives way to the
+    /// next, so a host shows the last one and needs to record none.
+    HistoryTransferred(HistoryTransfer),
+}
+
+/// How far old messages have come between this device and another of this
+/// user's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryTransfer {
+    /// The other device, by member id.
+    pub device: String,
+    pub direction: HistoryDirection,
+    /// Messages that arrived so far. The total is not known.
+    pub messages: u64,
+    pub is_finished: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryDirection {
+    Sending,
+    Receiving,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

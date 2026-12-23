@@ -16,6 +16,7 @@ use super::*;
 use crate::attachment::Attachment;
 
 mod deleting;
+mod handover;
 mod hostile_store;
 mod joining;
 mod kept_attachments;
@@ -27,6 +28,9 @@ mod scale;
 mod schedules;
 mod sealing;
 mod stores;
+mod takeover;
+mod told;
+mod waiting;
 
 pub(super) const START: i64 = 1_760_000_000_000;
 pub(super) const MINUTE: i64 = 60_000;
@@ -401,6 +405,31 @@ pub(super) fn line(message: &HistoryMessage) -> String {
     }
 }
 
+/// Records that `from` sent each of `texts`, a minute apart and up to now.
+pub(crate) fn fill(
+    history: &mut History,
+    conversation: Conversation,
+    from: MemberId,
+    texts: &[String],
+) {
+    let start = crate::client::now_ms() - 60_000 * (texts.len() as i64 + 1);
+    for (n, text) in texts.iter().enumerate() {
+        let message = Observed::Message {
+            conversation,
+            by: Author {
+                device: from,
+                is_me: false,
+                group_person: None,
+            },
+            id: format!("filled-{n}"),
+            sent_at_ms: 0,
+            content: text_content(text),
+        };
+        let at = start + 60_000 * n as i64;
+        history.record(vec![message], None, at).unwrap();
+    }
+}
+
 /// Syncs every device until no sync changes anything.
 pub(super) fn settle(devices: &mut [Device]) {
     for _ in 0..12 {
@@ -416,7 +445,7 @@ pub(super) fn settle(devices: &mut [Device]) {
     panic!("the devices never stopped writing");
 }
 
-pub(super) fn relay_attachment(name: &str, bytes: &[u8]) -> Attachment {
+pub(crate) fn relay_attachment(name: &str, bytes: &[u8]) -> Attachment {
     let sealer = pigeon_core::AttachmentSealer::new(bytes.len() as u64).unwrap();
     let locators = bytes
         .chunks(pigeon_core::CHUNK_BYTES)

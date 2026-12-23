@@ -189,7 +189,8 @@ encryption. Relays learn routing metadata but never plaintext.
     reads new 1:1 messages in that account's chats and writes as that person.** A
     chat shows a notice when a list adds a device to the one held. The first list for
     an account may have no notice, and a directory can give people different lists. The device never receives old
-    messages from the list alone. The user can reject it: their devices stop
+    messages from the list alone, but only as [below](#old-messages-on-a-new-device).
+    The user can reject it: their devices stop
     writing to it and tell their contacts, who stop too. Only a device that the
     account had earlier can reject another. The directory can list a different key
     after that, with a new notice. Whoever holds the key can also sign a very high
@@ -927,7 +928,14 @@ by id. Nothing inside it names its author. The receiver decides with
 - A deleted message can't be changed again. An edit to empty text is refused
   unless the message has attachments.
 - A change whose original the receiver doesn't hold, or that fails a check, is
-  ignored and never reaches history.
+  ignored and never reaches history. `pigeon-client`'s own history
+  keeps it waiting instead, because the original may still come from the user's store or
+  another device. Once it comes from its sender or the store, the same check decides by
+  that copy's date. If only another device of the user told of it, the change shows if it
+  was in time by the date that device gave. **Known gap:** a device checks a change by
+  its own copy's date, and the user's other devices don't check a change they read from
+  the store again. So the window isn't enforced if a device recorded an old message
+  later than the others did. This predates approving a device for old messages.
 
 The core keeps no message history
 ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),
@@ -1029,6 +1037,36 @@ every entry under it and can add entries, including deletions. A device that was
 removed from the account but still gets the synced keys is one of them. With
 iCloud, that is anyone who controls a device in the user's iCloud Keychain. Apple also
 sees which iCloud user has history in the app's container.
+
+#### Old messages on a new device
+
+A device that keeps history can also give it to a new device of the same person
+([design](design/multi-device-history.md#approval-on-an-older-device)). The attacker is
+the app's server, which can list any device, and the relay.
+
+- Nothing old leaves the older device until its user approves that one member id
+  there: no message, count, name, or key. Before that it sends only random bytes.
+- Both screens show a code from two nonces, both member ids, and the person. The new
+  device commits to its nonce before it sees the other one, so a device that the server
+  added shows the right code by luck once in 2^39 tries. It can throw a bad try away
+  unseen, so each side starts over at most five times a day for one device. Listing a device
+  again, or another one, gives five more, but each time the person's devices see a
+  changed list. **This protects only a user who compares the codes**, so the client takes
+  an approval only with the code that the prompt showed.
+- Only a confirmed device that was on the list before the new one may give old messages.
+  The client needs a list from the last ten minutes to approve, and checks its own list
+  before every bundle. A device that is dropped or rejected gets no more, but keeps what it
+  got. "Not now" stops a transfer too, but not the few bundles that a relay already has.
+  The client cannot tell if the server hides a newer list. A removed device whose
+  removal is hidden still needed an approval of its own.
+- The bundles are encrypted attachments to the new device's mailbox, with their keys in
+  the 1:1 chat. The relay sees their number and size.
+- Ephemeral chats, deleted messages, history keys, and all other keys stay behind.
+- A new device does not approve who writes to it. **A device that the server lists as
+  older can give it false old messages.** They keep a mark that names the device, never
+  change what the new device received itself, and never go into the person's store.
+
+`formal/device_approval.pv` models the code, the approval, and the transfer.
 
 ---
 

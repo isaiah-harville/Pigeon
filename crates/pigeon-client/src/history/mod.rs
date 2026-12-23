@@ -23,6 +23,8 @@ mod error;
 #[cfg(feature = "history")]
 mod fact;
 #[cfg(feature = "history")]
+pub(crate) mod handover;
+#[cfg(feature = "history")]
 mod key;
 #[cfg(feature = "history")]
 mod ledger;
@@ -44,8 +46,12 @@ mod state;
 mod store;
 #[cfg(feature = "history")]
 mod sync;
+#[cfg(feature = "history")]
+pub(crate) mod takeover;
 #[cfg(all(test, feature = "history"))]
 pub(crate) mod tests;
+#[cfg(feature = "history")]
+mod told;
 #[cfg(feature = "history")]
 mod view;
 #[cfg(feature = "history")]
@@ -53,7 +59,7 @@ mod wire;
 
 pub use error::{HistoryError, HistoryStoreError};
 #[cfg(feature = "history")]
-pub(crate) use fact::{ContactFact, Content};
+pub(crate) use fact::{ContactFact, Content, person_bytes};
 #[cfg(feature = "history")]
 pub use fact::{Conversation, MessageRef, Reply};
 #[cfg(feature = "history")]

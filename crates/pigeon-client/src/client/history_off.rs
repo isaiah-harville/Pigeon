@@ -5,7 +5,9 @@
 
 use pigeon_core::{MessageChange, PersonId, wire_proto as proto};
 
+use super::events::Reading;
 use super::{Client, ClientError};
+use crate::event::Event;
 
 /// Nothing is kept of any event.
 pub(super) struct Observed;
@@ -67,5 +69,30 @@ impl Client {
 
     pub(super) fn finish_sends(&mut self) -> Result<(), ClientError> {
         Ok(())
+    }
+
+    pub(super) fn drop_stale_approvals(&mut self) -> Result<(), ClientError> {
+        Ok(())
+    }
+
+    pub(super) fn ask_older_devices(&mut self) -> Result<(), ClientError> {
+        Ok(())
+    }
+
+    pub(super) fn next_approval_event(&mut self) -> Result<Option<Event>, ClientError> {
+        Ok(None)
+    }
+
+    pub(super) fn forget_approval_event(&mut self, _: &str) -> Result<bool, ClientError> {
+        Ok(false)
+    }
+
+    pub(super) fn read_history_note(
+        &mut self,
+        _: &str,
+        _: &[u8],
+        _: &proto::HistoryNote,
+    ) -> Result<Reading, ClientError> {
+        Ok(Reading::NOTHING)
     }
 }

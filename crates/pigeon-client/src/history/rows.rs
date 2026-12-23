@@ -54,6 +54,15 @@ const SCHEMA: &str = "
     PRAGMA user_version = 1;
     COMMIT;";
 
+/// Added later, and unknown to a build that knows only the tables above.
+const PENDING_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS pending (
+        name BLOB NOT NULL PRIMARY KEY,
+        about BLOB NOT NULL,
+        bytes BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS pending_about ON pending (about);";
+
 pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
     #[cfg(unix)]
     {
@@ -72,6 +81,7 @@ pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
         SCHEMA_VERSION => {}
         _ => return Err(HistoryError::Newer),
     }
+    db.execute_batch(PENDING_TABLE)?;
     Ok(db)
 }
 
@@ -224,6 +234,26 @@ impl Rows<'_> {
             "SELECT name, outbox, bytes FROM entries WHERE outbox = 1 ORDER BY rowid LIMIT ?1",
             [limit as i64],
         )
+    }
+
+    /// Up to `limit` rows after `row`, in the order they were written. `None`
+    /// stands for one that does not open.
+    pub(super) fn written_after(
+        &self,
+        row: i64,
+        limit: usize,
+    ) -> Result<Vec<(i64, Option<Held>)>, HistoryError> {
+        let mut statement = self.db.prepare_cached(
+            "SELECT rowid, name, outbox, bytes FROM entries WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![row, limit as i64], |row| {
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+        })?;
+        rows.map(|row| {
+            let (at, sealed): (i64, SealedRow) = row?;
+            Ok((at, self.open(sealed)))
+        })
+        .collect()
     }
 
     fn many(&self, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Held>, HistoryError> {
@@ -438,4 +468,12 @@ fn split_origin(plaintext: &[u8]) -> Option<(HistoryOrigin, &[u8])> {
         }
         _ => None,
     }
+}
+
+/// Leaves out what only another device vouches for, unless nothing else is here.
+pub(super) fn better_sourced(mut held: Vec<Held>) -> Vec<Held> {
+    if !held.iter().all(|held| held.origin.is_word()) {
+        held.retain(|held| !held.origin.is_word());
+    }
+    held
 }

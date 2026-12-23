@@ -43,6 +43,9 @@ pub enum MessagingError {
     /// The client already holds a newer device list for the account, so there
     /// is nothing to do.
     Outdated { message: String },
+    /// Approving a device needs the newest list of this user's own devices.
+    /// Fetch it, apply it, and approve again.
+    DeviceListTooOld,
     /// The input was refused: a malformed card, link, URL, name, or attestation.
     Invalid { message: String },
     /// The request is not allowed now: a group role, a busy change, a full
@@ -72,6 +75,9 @@ impl std::fmt::Display for MessagingError {
             Self::Cancelled => f.write_str("the transfer was cancelled"),
             Self::Exported => f.write_str(
                 "this client's state was exported to another device; cancel the export to go on here",
+            ),
+            Self::DeviceListTooOld => f.write_str(
+                "your own device list may have changed; fetch it, apply it, and approve again",
             ),
             Self::Closed => f.write_str("this Pigeon client was closed; open it again"),
             Self::KeysUnavailable => f.write_str(
@@ -122,6 +128,7 @@ impl From<ClientError> for MessagingError {
         match error {
             ClientError::Vault(error) => error.into(),
             ClientError::Exported => Self::Exported,
+            ClientError::DeviceListTooOld => Self::DeviceListTooOld,
             ClientError::UnknownContact(_)
             | ClientError::Group(GroupError::UnknownGroup(_) | GroupError::UnknownMember(_))
             | ClientError::Invite(InviteError::UnknownInvite | InviteError::UnknownRequest(_)) => {
@@ -164,6 +171,7 @@ impl From<ClientError> for MessagingError {
                 | DirectoryError::InvalidList(_)
                 | DirectoryError::Conflict { .. } => Self::Invalid { message },
                 DirectoryError::NotPinned
+                | DirectoryError::NotOwnDevice
                 | DirectoryError::AccountAlreadySet
                 | DirectoryError::RejectionRefused
                 | DirectoryError::NoList

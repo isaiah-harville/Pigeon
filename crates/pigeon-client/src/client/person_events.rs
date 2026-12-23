@@ -40,6 +40,7 @@ impl Client {
             Body::PersonDevicesChanged(changed) => {
                 let account = named(&changed.account)?;
                 self.drop_former_devices(&account)?;
+                self.ask_older_devices()?;
                 Reading::person(PersonEvent::DevicesChanged {
                     conversation_id: conversation_id(&account.person_id()),
                     account: (&account).into(),
@@ -69,7 +70,12 @@ impl Client {
                 from: self.device_ref(&missed.sender_member_id, &missed.sender_person_id)?,
                 count: missed.count,
             }),
-            Body::DeviceNoteReceived(note) => self.read_decision(event_id, note)?,
+            Body::DeviceNoteReceived(note) => match &note.history {
+                Some(history) => {
+                    self.read_history_note(event_id, &note.sender_member_id, history)?
+                }
+                None => self.read_decision(event_id, note)?,
+            },
             _ => return Ok(None),
         }))
     }

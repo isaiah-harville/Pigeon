@@ -1,6 +1,6 @@
 ---
 name: verify-protocols
-description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, or sealed history code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
+description: Check a change to Pigeon's first-contact (KeyPackage, Welcome, and card update), relay mailbox ownership, group Welcome drop, group invite link, group relay capability, registration, coordinator receipt, or recovery, identity move, attachment, message change and receipt, sealed sender, device list, group device, sealed history, or device approval code against the ProVerif models in formal/. Use when a diff touches any file in this skill's coverage record, changes a domain string, or changes formal/ itself, and before saying such a change is done.
 ---
 
 # Verify protocols
@@ -97,6 +97,7 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-core/src/client/transaction/persons/ \
   crates/pigeon-client/src/history/ \
   crates/pigeon-client/src/client/history.rs \
+  crates/pigeon-client/src/client/approval/ \
   crates/pigeon-client/src/client/observed.rs \
   crates/pigeon-client/src/client/person_events.rs \
   formal/ scripts/verify-protocols.sh
@@ -124,7 +125,9 @@ skips the admission challenge; and a new way to get a `HeldList` other than
 a new writer of `joined`, or code that acts for a person without `speaks_through`; a new way to change a version 5 roster that does not go through
 `GroupPersons::add`, `follow`, `reject`, or `remove`; and a new caller of
 `EntryKeys::encrypt` or `Merge::apply`, a new way to import history, or a check of
-who changed a message that does not ask `may_change`. If nothing
+who changed a message that does not ask `may_change`; and a new caller of
+`hand_over` or `start_sending`, or a new way for an `Answer` to become
+`Approved`. If nothing
 covered changed, run the check once (step 2) and stop.
 
 ## Coverage record
@@ -182,6 +185,8 @@ covered changed, run the check once (step 2) and stop.
 | `device-shows-only-payloads-for-its-account` | `device_list.pv` `DeviceReads` | `client/transaction/persons/header.rs`: `stage_receive_header` |
 | `store-learns-no-text`, `removed-device-reads-nothing-under-the-new-key`, `entry-opens-only-under-its-own-name`, `imported-message-is-one-its-sender-sent`, `imported-edit-is-the-senders-own` | `sealed_history.pv` | `crates/pigeon-client/src/history/key.rs`: `EntryKeys::derive`, `encrypt`, `decrypt`; `history/seal.rs`: `seal`, `open`, `associated_data`; `history/fact.rs`: `may_change`; `history/sync.rs`: `import_one`; `history/merge.rs`: `apply_new`; `crates/pigeon-client/src/client/history.rs`: `observe`, `record`; `client/observed.rs`: `observed`, `direct` |
 | `store-cannot-tell-which-message-an-entry-is` | `sealed_history_names.pv` | `history/key.rs`: `mac`; `history/seal.rs`: `EntryKeys::name`; `history/fact.rs`: `MessageRef::fact_id`, `HistoryFact::id` |
+| `person-approves-only-a-device-they-hold` | `device_approval.pv` `Older`, `New`, and `User` | `crates/pigeon-client/src/client/approval/code.rs`: `commitment`, `code`; `approval/handshake.rs`: `start_over`, `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`; `approval/mod.rs`: `pending_approvals`, `history_codes`, `approve_history` |
+| `old-messages-go-only-to-the-approved-device`, `old-messages-stay-secret`, `new-device-takes-what-its-older-device-gave` | `device_approval.pv` `Older` and `New` | `approval/mod.rs`: `approve_history`, `current_requests`; `approval/transfer.rs`: `sending`, `next_upload`, `tell_of_bundles`, `hear_bundle`, `fetched`; `crates/pigeon-core/src/client/transaction/persons/history_notes.rs`: `stage_tell_device_of_history`; `client/transaction/pairwise/applications.rs`: the `from_own_device` check |
 
 ## 2. Run the check
 

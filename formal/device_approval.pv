@@ -1,0 +1,163 @@
+(* A person's older device gives old messages to a new one after the person
+   compared the codes that both show (ADR 0018,
+   docs/design/multi-device-history.md).
+
+   The attacker is the network, the relay, and the directory. It lists any
+   device it likes as the person's, older or newer than the real ones, and runs
+   any number of devices of its own. The codes are not secret: it reads each one
+   as soon as a screen shows it.
+
+   A code has 39 bits. Whoever picks a nonce after seeing the rest of what goes
+   into a code can try nonces until the code is the one it wants. `grind_new`
+   and `grind_older` give the attacker that power at no cost, so what is proved
+   rests on the order of the messages. A blind guess, right once in 2^39 tries,
+   is not modeled.
+
+   Code:
+   - crates/pigeon-client/src/client/approval/code.rs `commitment`, `code`.
+   - crates/pigeon-client/src/client/approval/handshake.rs `start_over`,
+     `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`.
+   - crates/pigeon-client/src/client/approval/mod.rs `pending_approvals`,
+     `history_codes`, `approve_history`.
+   - crates/pigeon-client/src/client/approval/transfer.rs `next_upload`,
+     `tell_of_bundles`, `hear_bundle`, `fetched`.
+
+   Two devices talk in a 1:1 MLS chat, which first_contact.pv proves secret and
+   authentic. A bundle's key goes through that chat, so here the message does
+   too; attachments.pv covers the blob. *)
+
+(* A process takes one message for each input. Without this ProVerif would let
+   a device answer two challenges with one nonce. *)
+set preciseActions = true.
+
+free net: channel.
+
+type identity.
+type member.
+type person.
+
+fun member_id(identity): member.
+
+(* A note in the chat between two members: sender, recipient, content. *)
+fun note(identity, member, bitstring): bitstring.
+reduc forall a: identity, b: identity, m: bitstring;
+  open_note(b, member_id(a), note(a, member_id(b), m)) = m.
+
+(* crates/pigeon-core/proto/pigeon/wire/v1/person.proto HistoryNote. *)
+fun hello(bitstring): bitstring [data].
+fun challenge(bitstring): bitstring [data].
+fun reveal(bitstring): bitstring [data].
+fun bundle(bitstring): bitstring [data].
+
+(* What the commitment and the code name besides the nonces. *)
+letfun devices(new_device: member, older: member) = (new_device, older).
+
+(* SHA-256 under pigeon.device-approval.commit.v1. *)
+fun commitment(bitstring, bitstring): bitstring.
+(* HKDF-SHA-384 under pigeon.device-approval.code.v1, cut to three numbers. *)
+fun code(bitstring, bitstring, bitstring): bitstring.
+fun grind_new(bitstring, bitstring, bitstring): bitstring.
+fun grind_older(bitstring, bitstring, bitstring): bitstring.
+equation forall d: bitstring, n: bitstring, c: bitstring;
+  code(d, grind_new(d, n, c), n) = c.
+equation forall d: bitstring, n: bitstring, c: bitstring;
+  code(d, n, grind_older(d, n, c)) = c.
+
+(* A prompt on an older device: whose, the device it runs on, the device that
+   asks, the code. *)
+table prompt(person, member, member, bitstring).
+(* A code on the screen of a new device. *)
+table screen(person, member, bitstring).
+table approved(person, member, member, bitstring).
+
+event Owns(person, member).
+event Approved(person, member, member).
+event Gave(member, member, bitstring).
+event Took(person, member, member, bitstring).
+event TookFromAny(person, member, member, bitstring).
+event OldMessage(bitstring).
+
+(* The device that was there first. The directory names who asks. *)
+let Older(p: person, me: identity) =
+  ! in(net, device: member);
+    in(net, first: bitstring);
+    let hello(committed) = open_note(me, device, first) in
+    new older_nonce: bitstring;
+    out(net, note(me, device, challenge(older_nonce)));
+    in(net, second: bitstring);
+    let reveal(new_nonce) = open_note(me, device, second) in
+    let names = devices(device, member_id(me)) in
+    if commitment(names, new_nonce) = committed then
+    let shown = code(names, new_nonce, older_nonce) in
+    insert prompt(p, member_id(me), device, shown);
+    out(net, shown);
+    get approved(=p, =member_id(me), =device, =shown) in
+    new text: bitstring;
+    event OldMessage(text);
+    event Gave(member_id(me), device, text);
+    out(net, note(me, device, bundle(text))).
+
+(* The device where the person signed in. The directory says which devices are
+   older. *)
+let New(p: person, me: identity) =
+  ! in(net, older: member);
+    new new_nonce: bitstring;
+    let names = devices(member_id(me), older) in
+    out(net, note(me, older, hello(commitment(names, new_nonce))));
+    in(net, answer: bitstring);
+    let challenge(older_nonce) = open_note(me, older, answer) in
+    out(net, note(me, older, reveal(new_nonce)));
+    let shown = code(names, new_nonce, older_nonce) in
+    insert screen(p, member_id(me), shown);
+    out(net, shown);
+    in(net, given: bitstring);
+    let bundle(text) = open_note(me, older, given) in
+    event Took(p, older, member_id(me), text);
+    event TookFromAny(p, older, member_id(me), text).
+
+(* Someone with both devices in front of them. They approve a prompt when its
+   code is on the screen of the new device, whatever name the prompt has. *)
+let User(p: person) =
+  ! get prompt(=p, older, device, shown) in
+    get screen(=p, on, =shown) in
+    event Approved(p, older, device);
+    insert approved(p, older, device, shown).
+
+(* A person approves only a device that they hold. *)
+query p: person, older: member, device: member;
+  event(Approved(p, older, device)) ==> event(Owns(p, device)).
+
+(* An older device gives an old message only to a device that its person
+   approved on it. *)
+query p: person, older: member, device: member, text: bitstring;
+  event(Gave(older, device, text)) && event(Owns(p, older)) ==>
+    event(Approved(p, older, device)).
+
+(* Nobody else learns an old message, whatever the directory lists. *)
+query text: bitstring; event(OldMessage(text)) && attacker(text).
+
+(* What a new device takes from an older one of the same person, that one gave
+   it. *)
+query p: person, older: member, device: member, text: bitstring;
+  event(Took(p, older, device, text)) && event(Owns(p, older)) ==>
+    event(Gave(older, device, text)).
+
+(* The gap: a device that the directory lists as older can give a new one
+   messages nobody sent. *)
+query p: person, older: member, device: member, text: bitstring;
+  event(TookFromAny(p, older, device, text)) ==> event(Owns(p, older)).
+
+(* Sanity: an honest run completes. ProVerif reports these false. *)
+query p: person, older: member, device: member;
+  event(Approved(p, older, device)).
+query p: person, older: member, device: member, text: bitstring;
+  event(Took(p, older, device, text)) && event(Gave(older, device, text)).
+
+process
+  ! new p: person;
+    new phone: identity;
+    new tablet: identity;
+    event Owns(p, member_id(phone));
+    event Owns(p, member_id(tablet));
+    out(net, (member_id(phone), member_id(tablet)));
+    (Older(p, phone) | New(p, tablet) | User(p))

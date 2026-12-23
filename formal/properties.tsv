@@ -148,3 +148,10 @@ lost_admins	sanity-members-take-over	sanity	not event(TookOver(
 lost_admins	sanity-group-goes-on	sanity	not event(Followed(
 lost_admins	sanity-device-goes-back	sanity	not event(JoinedByMember(
 lost_admins	sanity-lost-admins-held	sanity	not event(Held(
+device_approval	person-approves-only-a-device-they-hold	property	event(Approved(
+device_approval	old-messages-go-only-to-the-approved-device	property	event(Gave(
+device_approval	old-messages-stay-secret	property	not (event(OldMessage(
+device_approval	new-device-takes-what-its-older-device-gave	property	event(Took(
+device_approval	only-the-persons-devices-give-old-messages	gap	event(TookFromAny(
+device_approval	sanity-person-approves	sanity	not event(Approved(
+device_approval	sanity-old-messages-arrive	sanity	not (event(Took(

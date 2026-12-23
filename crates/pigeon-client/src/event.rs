@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::attachment::Attachment;
 use crate::directory::Contact;
-pub use person::{DeviceChange, GroupDeviceChange, OwnAction, PersonEvent};
+pub use person::{
+    DeviceChange, GroupDeviceChange, HistoryDirection, HistoryTransfer, OwnAction, PersonEvent,
+};
 
 /// The contact an event is about, as the directory knew it when the event was
 /// read.

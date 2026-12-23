@@ -176,6 +176,11 @@ impl Devices {
         std::mem::replace(&mut self.clients[index], client)
     }
 
+    #[cfg(feature = "history")]
+    pub(super) fn put(&mut self, index: usize, client: Client) {
+        self.clients[index] = client;
+    }
+
     pub(super) fn reopen(&mut self, index: usize) {
         drop(self.take(index));
         let mut client = reopen(self.dirs[index].path());
@@ -196,7 +201,8 @@ impl Devices {
 
     pub(super) fn settle_among(&mut self, among: &[usize]) {
         let mailboxes: Vec<_> = self.clients.iter().map(Client::mailbox_address).collect();
-        for _ in 0..20 {
+        let mut quiet_rounds = 0;
+        for _ in 0..30 {
             let mut moved = false;
             for from in among.iter().copied() {
                 for deposit in self.clients[from].pending_deposits().unwrap() {
@@ -216,7 +222,8 @@ impl Devices {
                 moved |= !events.is_empty();
                 self.events[from].extend(events);
             }
-            if !moved {
+            quiet_rounds = if moved { 0 } else { quiet_rounds + 1 };
+            if quiet_rounds == 2 {
                 return;
             }
         }
