@@ -275,8 +275,7 @@ impl GroupPerson {
             .map(|account| (account.version, account.digest))
     }
 
-    #[cfg(test)]
-    pub(super) fn missing(&self) -> Vec<MemberId> {
+    pub(crate) fn missing(&self) -> Vec<MemberId> {
         self.account.as_ref().map_or_else(Vec::new, |account| {
             account
                 .effective()

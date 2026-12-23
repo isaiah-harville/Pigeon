@@ -9,6 +9,8 @@
 //! session that is authenticated when it is queued. Otherwise it is retired
 //! unsent ([`Connection::take_retired`]), so it never arrives late.
 
+mod next;
+
 use std::collections::{HashSet, VecDeque};
 
 pub use super::operation::Operation;
@@ -173,8 +175,8 @@ impl Connection {
             if self.target.is_held && !target.is_held {
                 self.fetched_after_connect = false;
             }
+            self.authorization.required = !target.is_former;
             self.target = target;
-            self.authorization.required = true;
         }
         self.queue.retain(|operation| match operation {
             Operation::Effect(effect) => pending.iter().any(|item| item.id == effect.id),
@@ -251,6 +253,12 @@ impl Connection {
         self.access == Access::CatchUp
     }
 
+    /// Whether the relay stopped giving this device the messages of a mailbox its
+    /// group left.
+    pub fn is_shut_out(&self) -> bool {
+        self.target.is_former && self.catching_up()
+    }
+
     /// The session ended. The request in flight goes back to the front of
     /// the queue, to be sent again on the next session; live items are
     /// retired instead.
@@ -260,60 +268,6 @@ impl Connection {
             self.queue.push_front(operation);
         }
         self.retire_live();
-    }
-
-    /// The next request to send, which becomes the one in flight, or `None`
-    /// while one is in flight or before authentication. With nothing queued,
-    /// a message fetch and a coordinator fetch follow a new session or a
-    /// `wake`.
-    pub fn next(&mut self) -> Option<Operation> {
-        if !self.ready || self.awaiting.is_some() {
-            return None;
-        }
-        let is_order_only = self.catching_up() || self.target.is_held;
-        if !self.quiet_and_live || is_order_only {
-            self.retire_live();
-        }
-        if is_order_only {
-            return self.next_in_order();
-        }
-        if self.queue.is_empty() {
-            let after_connect = !self.fetched_after_connect;
-            self.fetched_after_connect = true;
-            if after_connect || std::mem::take(&mut self.needs_message_fetch) {
-                self.queue.push_back(Operation::FetchMessages);
-            }
-            if after_connect || std::mem::take(&mut self.needs_coordinator_fetch) {
-                self.queue.push_back(Operation::FetchCoordinator(
-                    self.target.coordinator_sequence,
-                ));
-            }
-        }
-        let operation = self.queue.pop_front()?;
-        if let Operation::Effect(effect) = &operation {
-            if effect.is_live() {
-                self.spent.insert(effect.id.clone());
-            }
-        }
-        self.awaiting = Some(operation.clone());
-        Some(operation)
-    }
-
-    /// The next coordinator fetch of a session that only catches up, or whose
-    /// group is held. Queued effects wait for the group's current capability, or
-    /// for the end of the hold.
-    fn next_in_order(&mut self) -> Option<Operation> {
-        let operation = if std::mem::replace(&mut self.fetched_after_connect, true) {
-            let index = self
-                .queue
-                .iter()
-                .position(|operation| matches!(operation, Operation::FetchCoordinator(_)))?;
-            self.queue.remove(index)?
-        } else {
-            Operation::FetchCoordinator(self.target.coordinator_sequence)
-        };
-        self.awaiting = Some(operation.clone());
-        Some(operation)
     }
 
     /// Reads one frame after authentication.

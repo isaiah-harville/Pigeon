@@ -351,8 +351,12 @@ impl PigeonGroupPolicy {
     }
 
     pub(crate) fn can_leave(&self, actor: SigningPublicKey) -> Result<(), PolicyError> {
-        let committer = self
-            .admins
+        let committers = if self.lacks_admins() {
+            &self.members
+        } else {
+            &self.admins
+        };
+        let committer = committers
             .iter()
             .copied()
             .find(|member| self.person_of(*member) != self.person_of(actor))

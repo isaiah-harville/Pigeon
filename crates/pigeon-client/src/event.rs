@@ -222,8 +222,13 @@ pub enum EventBody {
     /// The group's order of changes has a problem. A host shows it prominently.
     /// `code` 1 is a coordinator fork, 2 a rejected coordinator entry, and 3 a
     /// relay that no longer has the change that comes next after this device
-    /// joined, until the group's owner, on a current client, removes the user
-    /// and adds them again. `evidence` is the receipt hash, hex.
+    /// joined, or a Welcome back into the group that this device had no room to
+    /// keep, until the group's owner, on a current client, removes the user and
+    /// adds them again. `code` 4 is a message, not shown, that a removed
+    /// device sent to a mailbox the group left. `code` 5 is a mailbox the group
+    /// left that a removed device closed to the others, so some messages in it
+    /// may never have been read. `evidence` is the hash of the receipt or the
+    /// message, or the closed mailbox's id, hex.
     GroupSecurityWarning {
         group_id: String,
         code: u32,

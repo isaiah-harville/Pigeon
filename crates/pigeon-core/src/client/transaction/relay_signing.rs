@@ -9,7 +9,7 @@ use crate::attachment::{BLOB_LOCATOR_BYTES, BlobPutAuthorization, blob_put_trans
 use crate::group::{PigeonGroupPolicy, group_relay_challenge_transcript, relay_capability_id};
 use crate::identity::{IdentityPurpose, SecureIdentity, Signature};
 use crate::storage::StateStore;
-use crate::wire::MAX_GROUP_MEMBERS;
+use crate::wire::{MAX_GROUP_MEMBERS, fixed};
 use crate::{Error, GroupId};
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
@@ -27,16 +27,19 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Signs the challenge of the relay connection for `coordination_id`: the
-    /// group's own, or the one a recovery this admin started would move it to.
-    /// The relay there must take the recovery's commit before the group moves,
-    /// so it is answered with the capability the recovery registered.
+    /// group's own, one it left, or the one that a change this member started
+    /// would move it to. The relay there must know the group before it moves, so
+    /// it is answered with the capability the change registered.
     pub fn sign_group_relay_challenge_at(
         &self,
         group_id: GroupId,
         coordination_id: [u8; 32],
         nonce: [u8; 32],
     ) -> Result<Signature, Error> {
-        let Some(capability_id) = self.recovery_capability(group_id, coordination_id)? else {
+        let elsewhere = self
+            .former_capability(group_id, coordination_id)?
+            .or(self.next_capability(group_id, coordination_id)?);
+        let Some(capability_id) = elsewhere else {
             return self.sign_group_relay_challenge(group_id, nonce);
         };
         self.sign_with_capability(
@@ -107,9 +110,24 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         Ok((policy.coordination_id(), capability_id))
     }
 
-    /// The capability id this member has under a pending recovery of the group
-    /// to `coordination_id`, or `None` when there is no such recovery.
-    fn recovery_capability(
+    fn former_capability(
+        &self,
+        group_id: GroupId,
+        coordination_id: [u8; 32],
+    ) -> Result<Option<[u8; 32]>, Error> {
+        self.state
+            .groups
+            .iter()
+            .filter(|stored| stored.group_id == group_id.as_bytes())
+            .flat_map(|stored| &stored.former_mailboxes)
+            .find(|former| former.coordination_id == coordination_id)
+            .map(|former| fixed(&former.capability_id, Error::Serialization))
+            .transpose()
+    }
+
+    /// The capability id this member has under a pending change that moves the
+    /// group to `coordination_id`, or `None` when there is no such change.
+    fn next_capability(
         &self,
         group_id: GroupId,
         coordination_id: [u8; 32],
@@ -122,7 +140,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 continue;
             }
             let next = PigeonGroupPolicy::decode(&pending.next_policy)?;
-            if next.coordination_id() != coordination_id || !is_recovery(pending)? {
+            if next.coordination_id() != coordination_id
+                || (pending.registration_item_id.is_empty() && !is_recovery(pending)?)
+            {
                 continue;
             }
             let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;

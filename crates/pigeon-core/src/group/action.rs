@@ -37,6 +37,14 @@ pub enum GroupAction {
         list: GroupList,
         member_keys: Vec<GroupMemberKeys>,
     },
+    /// Removes every admin device, when `lists` name none of them any more, and
+    /// moves the group to the relay mailbox `coordination_id`, which those devices
+    /// have no part in. Any member may commit it.
+    DropLostAdmins {
+        actor: Actor,
+        lists: Vec<GroupList>,
+        coordination_id: [u8; 32],
+    },
     /// Removes a device that `actor`, an older one of the same person, says is
     /// not theirs.
     RejectDevice {
@@ -87,6 +95,7 @@ impl GroupAction {
             | Self::Remove { actor, .. }
             | Self::RemovePerson { actor, .. }
             | Self::SyncDevices { actor, .. }
+            | Self::DropLostAdmins { actor, .. }
             | Self::Promote { actor, .. }
             | Self::Demote { actor, .. }
             | Self::Rename { actor, .. }

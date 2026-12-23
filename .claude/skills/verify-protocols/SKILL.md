@@ -90,6 +90,7 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-core/src/group/evidence.rs \
   crates/pigeon-core/src/group/policy/persons.rs \
   crates/pigeon-core/src/group/policy/person_transitions.rs \
+  crates/pigeon-core/src/group/policy/without_admins.rs \
   crates/pigeon-core/src/group/policy/context.rs \
   crates/pigeon-core/src/client/transaction/group_devices/ \
   crates/pigeon-core/src/client/transaction/group_policy/held.rs \
@@ -168,6 +169,9 @@ covered changed, run the check once (step 2) and stop.
 | `nobody-registers-as-the-unheld-controller` | `group_coordination.pv` `AdminRegistersPersons` | `crates/pigeon-core/src/group/relay.rs`: `unheld_controller`, `GroupRelayRegistration::create` |
 | `device-enters-a-group-only-as-its-directory-lists-it`, `person-gains-only-devices-their-owner-added`, `device-leaves-only-by-a-list-that-drops-it`, `group-never-goes-back-to-an-older-list` | `group_devices.pv` `Member`, the list branch | `crates/pigeon-core/src/group/evidence.rs`: `ChangeEvidence::from_proto`, `read_list`; `group/policy/persons.rs`: `GroupPersons::add`, `follow`, `check_trust`; `group/policy/context.rs`: `require_claimed_accounts`; `client/transaction/group_policy/held.rs`: `stage_hold_group_commit`; `group_devices/requests.rs`: `stage_apply_device_request` |
 | `device-enters-only-a-group-it-agreed-to-join` | `group_devices.pv` `Device` and `Member` | `group_devices/joining.rs`: `stage_answer_group_addition`, `issue_join_material`; `group/policy/context.rs`: `require_claimed_accounts` |
+| `admins-leave-without-one-only-by-lists-that-drop-them`, `admins-leave-without-one-only-by-newer-lists`, `a-lost-device-does-not-commit-the-takeover` | `lost_admins.pv` `Member` | `group/policy/without_admins.rs`: `loses_admins_to`, `drop_lost_admins`; `group/policy/persons.rs`: `check_trust` |
+| `nothing-is-followed-in-the-mailbox-a-group-left` | `lost_admins.pv` `Member` | `group_devices/moving.rs`: `stage_drop_lost_admins`, `stage_register_move`, `submit_registered`, `follow_move`; `group_messaging/messages.rs`: `stage_apply_group_message` |
+| `a-member-adds-a-device-back-only-after-its-admins-are-gone` | `lost_admins.pv` `Returning` | `group_join.rs`: `readmits_without_admins`, `knows_member`; `group_waiting.rs`: `stage_join_waiting`; `group/policy/without_admins.rs`: `may_have_added` |
 | `only-an-older-device-rejects-in-a-group`, `group-rejection-is-the-users-own` | `group_devices.pv` `Device` and `Member`, the rejection branch | `group/evidence.rs`: `DeviceRejection::sign`, `verify`, `is_allowed`; `group/policy/persons.rs`: `GroupPersons::reject`; `group_devices/requests.rs`: `keep_rejection` |
 | `recorded-account-is-one-the-peer-named`, `offered-list-is-one-the-peer-attached` | `first_contact.pv` `Adder` and `CardOwner` payloads | `client/transaction/persons/header.rs`: `person_header`, `address`, `stage_receive_header`, `claim`, `stage_offered_list`, `stage_take_offer`; `pairwise/outbound.rs`: `stage_pairwise_payload`, `stage_addressed_payload`; `pairwise/inbound.rs`: `stage_receive_message` |
 | `client-accepts-only-lists-its-directory-signed`, `honest-directory-adds-only-the-owners-devices` | `device_list.pv` `Directory`, `Owner`, and `Client` | `crates/pigeon-core/src/directory/list.rs`: `transcript`, `PinnedDirectory::verify`, `HeldList::from_stored`; `client/transaction/persons/lists.rs`: `stage_apply_device_list`, `stage_take_list` |

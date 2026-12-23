@@ -249,7 +249,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Asks the host for the list of each person in a group this client just
-    /// joined whose devices it cannot check yet.
+    /// was let into whose devices it cannot check yet, or whose list is out of date.
     pub(in crate::client::transaction) fn stage_want_group_lists(
         &self,
         command_id: &str,
@@ -265,7 +265,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             else {
                 continue;
             };
-            if self.is_confirmed(candidate, policy, id)? {
+            let held = self.vouched_list(candidate, id)?;
+            let is_current = held.is_some_and(|held| held.held().list().version() >= version);
+            if is_current && self.is_confirmed(candidate, policy, id)? {
                 continue;
             }
             output.events.push(AppEvent {

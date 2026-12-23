@@ -18,7 +18,7 @@ use crate::event::{EventBody, GroupDeviceChange, MemberRef, PersonEvent};
 /// The leaves of a group of persons. The relay keeps one place of its 128.
 pub(super) const MAX_GROUP_DEVICES: usize = pigeon_core::MAX_GROUP_MEMBERS - 1;
 
-/// How long an admin's device waits for each admin's device before it, so two
+/// How long a device that may commit waits for each such device before it, so two
 /// seldom commit the same change.
 const ADMIN_STEP: Duration = Duration::from_secs(10);
 const MEMBER_STEP: Duration = Duration::from_secs(60);
@@ -175,15 +175,27 @@ pub(super) fn device_event(body: &proto::app_event::Body) -> Option<EventBody> {
 }
 
 /// How long this device leaves a change to others. The person's own devices go
-/// first, because the new one always has a chat with them.
+/// first, because the new one always has a chat with them, and then the admins'.
+/// If none of those stays, any member may commit, so all of them take turns.
 fn head_start(state: &proto::GroupState, person: &proto::GroupPersonState, me: &[u8]) -> Duration {
-    let place = |members: &[Vec<u8>]| members.iter().position(|member| member == me);
-    if place(&person.device_identities).is_some() {
+    if person.device_identities.iter().any(|device| device == me) {
         return Duration::ZERO;
     }
+    let stays = |member: &&Vec<u8>| {
+        let id = member_hex(member);
+        let mut leaving = state.persons.iter().flat_map(|one| &one.leaving_member_ids);
+        !leaving.any(|gone| Some(hex::encode(gone)) == id)
+    };
+    let place = |members: &[Vec<u8>]| {
+        let mut staying = members.iter().filter(stays);
+        staying.position(|member| member == me)
+    };
+    let members = &state.member_identities;
+    let has_admin = state.admin_identities.iter().any(|admin| stays(&admin));
     let wait = match place(&state.admin_identities) {
         Some(before) => ADMIN_STEP * before as u32,
-        None => MEMBER_STEP * (place(&state.member_identities).unwrap_or_default() as u32 + 1),
+        None if has_admin => MEMBER_STEP * (place(members).unwrap_or_default() as u32 + 1),
+        None => ADMIN_STEP * place(members).unwrap_or_default() as u32,
     };
     wait.min(MAX_WAIT)
 }
@@ -399,5 +411,41 @@ impl Client {
             self.want_lists(&PersonId::from_bytes(&person.person_id)?)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seconds(admins: &[u8], leaving: &[u8], me: u8) -> u64 {
+        let keys: Vec<_> = (1..=4u8)
+            .map(|seed| pigeon_core::SigningKeypair::from_seed(&[seed; 32]).public_key())
+            .collect();
+        let key = |seed: &u8| keys[usize::from(*seed) - 1].to_vec();
+        let id = |seed: &u8| {
+            pigeon_core::MemberId::of(&keys[usize::from(*seed) - 1])
+                .as_bytes()
+                .to_vec()
+        };
+        let person = proto::GroupPersonState {
+            leaving_member_ids: leaving.iter().map(id).collect(),
+            ..Default::default()
+        };
+        let state = proto::GroupState {
+            member_identities: (1..=4).map(|seed| key(&seed)).collect(),
+            admin_identities: admins.iter().map(key).collect(),
+            persons: vec![person.clone()],
+            ..Default::default()
+        };
+        head_start(&state, &person, &key(&me)).as_secs()
+    }
+
+    #[test]
+    fn members_leave_a_change_to_the_admins_only_while_one_stays() {
+        assert_eq!([1, 2, 3].map(|me| seconds(&[1, 2], &[], me)), [0, 10, 180]);
+        assert_eq!([2, 3].map(|me| seconds(&[1, 2], &[1], me)), [0, 120]);
+        assert_eq!([2, 3, 4].map(|me| seconds(&[1], &[1], me)), [0, 10, 20]);
+        assert_eq!([1, 2].map(|me| seconds(&[], &[], me)), [0, 10]);
     }
 }

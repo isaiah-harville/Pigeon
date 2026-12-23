@@ -99,6 +99,9 @@ impl GroupRelayControl {
         lists: &[GroupList],
     ) -> Result<Option<Self>, super::PolicyError> {
         prior.validate_event(next, event, lists)?;
+        if prior.coordination_id() != next.coordination_id() {
+            return Err(super::PolicyError::UnexpectedTransition);
+        }
         // Only the permanent controller may revoke a group. Nobody holds a
         // version 5 group's, so its members keep their capabilities, nobody
         // writes, and the relay's lease on the group runs out.
@@ -226,10 +229,12 @@ impl GroupRelayRegistration {
         let signer = identity.ensure_public_key(IdentityPurpose::GroupCapability(
             *policy.group_id().as_bytes(),
         ))?;
+        let controls = |member: &&SigningPublicKey| policy.commits_requests(**member);
         if !policy
-            .admins()
+            .members()
             .iter()
-            .filter_map(|admin| policy.member_capability_key(*admin))
+            .filter(controls)
+            .filter_map(|member| policy.member_capability_key(*member))
             .any(|key| key == signer)
         {
             return Err(Error::InvalidSignature);
@@ -403,7 +408,7 @@ fn capabilities_for_policy(
             let public_key = policy
                 .member_capability_key(*member)
                 .ok_or(super::PolicyError::InvalidRoster)?;
-            Ok(capability(public_key, policy.is_admin(*member)))
+            Ok(capability(public_key, policy.commits_requests(*member)))
         })
         .collect::<Result<Vec<_>, _>>()?;
     if policy.persons().is_some() {

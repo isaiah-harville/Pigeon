@@ -647,6 +647,20 @@ they are, and so does every group of the Pigeon app, which has no directory.
 - **Whoever controls the directory can add a device that reads a person's new group
   messages and uses their roles, the owner's included.** Every member sees a notice.
   The device gets no earlier messages. An older device of that person can reject it.
+- **When the lists name none of the devices that a group's admins have in it, any member can
+  remove those devices.** The group then moves to a new relay mailbox that the lost devices
+  have no key for. Every member checks the lists. Whoever controls the directory can
+  take over a group this way: they list a device of their own as the admin's only one.
+  Adding a device to an admin gives them the same. Every member sees a notice for
+  the devices that left and for the one that joins.
+- Until the directory drops a lost admin device, whoever holds it unlocked has all of
+  an admin's powers.
+- While no admin device is in a group, a member who runs a modified client can shut the
+  others out of the group's mailbox. They can't read more, choose members, or
+  become an admin. The admin's next device can't be added then either, so unless that
+  member lets the others back in, they start a new group.
+- After the group moved, whoever holds a lost admin device can close the old mailbox to the
+  others. Messages in it that a member had not read are lost, and the app is told.
 - A removal never waits for another device to be added. A removed device loses its
   relay capability with the commit, like any removed member.
 - A member whose app has not pinned the key that signed a list can't check the

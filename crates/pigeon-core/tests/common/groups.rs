@@ -38,6 +38,8 @@ pub struct Groups {
     pub slow: Vec<u8>,
     /// Changes the commits the coordinator orders, as a modified client could.
     pub tamper: Option<fn(&mut proto::GroupMutationCandidate)>,
+    pub registrations: Vec<proto::GroupRelayRegistration>,
+    pub controls: Vec<proto::GroupRelayControl>,
 }
 
 impl Groups {
@@ -54,6 +56,8 @@ impl Groups {
             offline: Vec::new(),
             slow: Vec::new(),
             tamper: None,
+            registrations: Vec::new(),
+            controls: Vec::new(),
         }
     }
 
@@ -71,6 +75,11 @@ impl Groups {
     pub fn place(&self, coordination_id: &[u8]) -> (u64, [u8; 32]) {
         let log = &self.logs[coordination_id];
         (log.sequence, log.head)
+    }
+
+    /// The relay deletes a mailbox whose time is up.
+    pub fn expire(&mut self, coordination_id: &[u8]) {
+        self.logs.remove(coordination_id);
     }
 
     /// Every device of one person gets a chat with every device of the other.
@@ -167,6 +176,7 @@ impl Groups {
                 let log = self.logs.entry(item.destination.clone()).or_default();
                 log.entries.push(Entry::Message { from, payload });
             }
+            Kind::GroupRelayRegistration if self.slow.contains(&from) => return false,
             Kind::GroupCoordinator => {
                 if self.slow.contains(&from) {
                     return false;
@@ -202,7 +212,15 @@ impl Groups {
                 };
                 self.devices.refused.push((from, error));
             }
-            Kind::GroupRelayRegistration | Kind::GroupRelayControl => {}
+            Kind::GroupRelayRegistration => {
+                let registration =
+                    proto::GroupRelayRegistration::decode(item.payload.as_slice()).unwrap();
+                self.registrations.push(registration);
+            }
+            Kind::GroupRelayControl => {
+                let control = proto::GroupRelayControl::decode(item.payload.as_slice()).unwrap();
+                self.controls.push(control);
+            }
             _ => return false,
         }
         self.devices
@@ -235,7 +253,50 @@ impl Groups {
         any
     }
 
+    /// Reads the next message of a mailbox that a group left.
+    fn read_former(&mut self, seed: u8) -> bool {
+        for group in snapshot(self.devices.client(seed)).groups {
+            for former in group.former_mailboxes {
+                let key = (seed, former.coordination_id.clone());
+                let at = self.read.get(&key).copied().unwrap_or_default();
+                let log = self.logs.get(&former.coordination_id);
+                let Some(entry) = log.and_then(|log| log.entries.get(at).cloned()) else {
+                    continue;
+                };
+                self.read.insert(key, at + 1);
+                if let Entry::Message { from, payload } = entry
+                    && from != seed
+                {
+                    let read = |id: String| {
+                        let command = proto::ClientCommand {
+                            version: pigeon_core::PROTOCOL_VERSION,
+                            command_id: id.clone(),
+                            body: Some(proto::client_command::Body::ApplyInbound(
+                                proto::ApplyInbound {
+                                    kind: proto::OutboundKind::GroupMessage as i32,
+                                    payload,
+                                    request_id: id,
+                                    now_ms: 0,
+                                    former_mailbox: former.coordination_id.clone(),
+                                },
+                            )),
+                        };
+                        ClientCommand::decode(&command.encode_to_vec())
+                    };
+                    if let Err(error) = self.devices.run(seed, read) {
+                        self.devices.refused.push((seed, error));
+                    }
+                }
+                return true;
+            }
+        }
+        false
+    }
+
     fn read_next(&mut self, seed: u8) -> bool {
+        if self.read_former(seed) {
+            return true;
+        }
         let local = root(seed).to_vec();
         for group in snapshot(self.devices.client(seed)).groups {
             let coordination_id = group.coordination_id.clone();

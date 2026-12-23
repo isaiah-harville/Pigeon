@@ -14,8 +14,8 @@ use crate::identity::{
 };
 
 const DIRECTORY: &str = "Example Accounts";
-const KEY: u8 = 200;
-const NEXT_KEY: u8 = 201;
+pub(super) const KEY: u8 = 200;
+pub(super) const NEXT_KEY: u8 = 201;
 
 struct Device(u8);
 
@@ -47,7 +47,7 @@ impl Device {
     }
 }
 
-fn root(seed: u8) -> SigningPublicKey {
+pub(super) fn root(seed: u8) -> SigningPublicKey {
     Device(seed).key(&IdentityPurpose::Root).public_key()
 }
 
@@ -55,11 +55,11 @@ fn id(seed: u8) -> MemberId {
     MemberId::of(&root(seed))
 }
 
-fn person(name: &str) -> PersonId {
+pub(super) fn person(name: &str) -> PersonId {
     AccountName::new(DIRECTORY, name).unwrap().person_id()
 }
 
-fn keys(seeds: &[u8]) -> Vec<GroupMemberKeys> {
+pub(super) fn keys(seeds: &[u8]) -> Vec<GroupMemberKeys> {
     seeds
         .iter()
         .map(|seed| GroupMemberKeys::issue(&Device(*seed), root(1), group_id()).unwrap())
@@ -77,7 +77,13 @@ fn pinned(keys: &[u8]) -> PinnedDirectory {
 
 /// A list `key` signed, held by a host that pinned `pins`. Devices are given
 /// as (seed, added version).
-fn list_from(key: u8, pins: &[u8], name: &str, version: u64, devices: &[(u8, u64)]) -> GroupList {
+pub(super) fn list_from(
+    key: u8,
+    pins: &[u8],
+    name: &str,
+    version: u64,
+    devices: &[(u8, u64)],
+) -> GroupList {
     let devices = devices
         .iter()
         .map(|(seed, added)| ListedDevice {
@@ -96,13 +102,13 @@ fn list_from(key: u8, pins: &[u8], name: &str, version: u64, devices: &[(u8, u64
     GroupList::read(Some(&pinned(pins)), &signed, signer).unwrap()
 }
 
-fn list(name: &str, version: u64, devices: &[(u8, u64)]) -> GroupList {
+pub(super) fn list(name: &str, version: u64, devices: &[(u8, u64)]) -> GroupList {
     list_from(KEY, &[KEY], name, version, devices)
 }
 
 /// Ada, who made the group on device 1, and Ben, on device 3. Ada also has
 /// device 2 and Ben device 4, which have no leaf.
-fn group() -> PigeonGroupPolicy {
+pub(super) fn group() -> PigeonGroupPolicy {
     PigeonGroupPolicy::new(
         group_id(),
         root(1),
@@ -122,7 +128,7 @@ fn group() -> PigeonGroupPolicy {
     .unwrap()
 }
 
-fn sync(actor: u8, list: GroupList, added: &[u8]) -> GroupAction {
+pub(super) fn sync(actor: u8, list: GroupList, added: &[u8]) -> GroupAction {
     GroupAction::SyncDevices {
         actor: root(actor),
         list,
@@ -130,7 +136,7 @@ fn sync(actor: u8, list: GroupList, added: &[u8]) -> GroupAction {
     }
 }
 
-fn after(policy: &PigeonGroupPolicy, action: &GroupAction) -> PigeonGroupPolicy {
+pub(super) fn after(policy: &PigeonGroupPolicy, action: &GroupAction) -> PigeonGroupPolicy {
     let (next, event) = policy.apply(action).unwrap();
     let evidence = match action {
         GroupAction::SyncDevices { list, .. } => vec![list.clone()],
@@ -142,18 +148,18 @@ fn after(policy: &PigeonGroupPolicy, action: &GroupAction) -> PigeonGroupPolicy 
     next
 }
 
-fn whole_group() -> PigeonGroupPolicy {
+pub(super) fn whole_group() -> PigeonGroupPolicy {
     let both = list("ada", 1, &[(1, 1), (2, 1)]);
     let with_ada = after(&group(), &sync(1, both, &[2]));
     let both = list("ben", 1, &[(3, 1), (4, 1)]);
     after(&with_ada, &sync(1, both, &[4]))
 }
 
-fn leaves(policy: &PigeonGroupPolicy) -> BTreeSet<MemberId> {
+pub(super) fn leaves(policy: &PigeonGroupPolicy) -> BTreeSet<MemberId> {
     policy.members().iter().map(MemberId::of).collect()
 }
 
-fn ids(seeds: &[u8]) -> BTreeSet<MemberId> {
+pub(super) fn ids(seeds: &[u8]) -> BTreeSet<MemberId> {
     seeds.iter().map(|seed| id(*seed)).collect()
 }
 

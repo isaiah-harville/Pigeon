@@ -5,7 +5,7 @@ use super::super::connection::{Access, Connection, Operation, Resync, Step};
 use super::super::wire::{Candidate, Entry, Receipt, ServerFrame};
 use super::*;
 
-fn connection() -> Connection {
+pub(super) fn connection() -> Connection {
     Connection::new(target(1, 11, 1, 1), true)
 }
 
@@ -16,7 +16,7 @@ fn connected(effects: Vec<Effect>) -> Connection {
     connection
 }
 
-fn entries(sequences: &[u64]) -> ServerFrame {
+pub(super) fn entries(sequences: &[u64]) -> ServerFrame {
     ServerFrame::Entries {
         entries: sequences
             .iter()
@@ -40,7 +40,7 @@ fn receipt(sequence: u64) -> Receipt {
     }
 }
 
-fn candidates(sequences: &[u64]) -> ServerFrame {
+pub(super) fn candidates(sequences: &[u64]) -> ServerFrame {
     ServerFrame::CoordinatorCandidates {
         candidates: sequences
             .iter()

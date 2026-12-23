@@ -33,7 +33,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        if policy.persons().is_none() || !policy.is_admin(local) {
+        if policy.persons().is_none() || !policy.commits_requests(local) {
             return Ok(());
         }
         if let Some(rejection) = &request.rejection {
@@ -90,6 +90,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let Some((person_id, now_ms)) = asked else {
             return Ok(false);
         };
+        if material.coordination_id() != policy.coordination_id() {
+            return Ok(true);
+        }
         let id = PersonId::from_bytes(&person_id)?;
         let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         self.keep_material(policy, &id, local, material, candidate)?;
@@ -161,7 +164,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if !is_for_this
             || !has_chat
             || device == local
-            || !policy.is_admin(sender)
+            || !policy.may_have_added(MemberId::of(&sender), device)
             || !policy.members().contains(&device)
         {
             return Ok(());

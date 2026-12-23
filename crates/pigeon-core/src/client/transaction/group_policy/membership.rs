@@ -171,10 +171,14 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 destinations,
                 coordinator_candidate.clone(),
             ));
+        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+        if self.stage_register_move(command_id, &policy, &pending, stored, candidate, output)? {
+            return Ok(());
+        }
         output.outbound.push(coordinator_submission(
             command_id,
             stored,
-            pending.next_policy().coordination_id(),
+            policy.coordination_id(),
             coordinator_candidate,
         ));
         Ok(())
@@ -368,10 +372,11 @@ pub(super) fn pending_group_mutation(
             .event()
             .person
             .map_or_else(Vec::new, |person| person.to_bytes()),
+        registration_item_id: String::new(),
     }
 }
 
-pub(super) fn coordinator_submission(
+pub(in crate::client::transaction) fn coordinator_submission(
     command_id: &str,
     stored: &proto::StoredGroup,
     coordination_id: [u8; 32],

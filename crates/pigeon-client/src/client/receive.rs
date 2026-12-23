@@ -33,6 +33,7 @@ impl Client {
                 payload: inbound.payload,
                 request_id,
                 now_ms: now_ms(),
+                former_mailbox: Vec::new(),
             }),
         );
         match applied {

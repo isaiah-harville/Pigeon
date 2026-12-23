@@ -74,6 +74,39 @@ pub(super) fn validate_membership_proposals(
     }
 }
 
+/// Takes this member's own self-remove proposal out of the store, because its own
+/// commit cannot carry it. [`restore_own_leave`] puts it back: another member's
+/// commit still can.
+pub(super) fn take_own_leave(
+    group: &mut MlsGroup,
+    provider: &impl OpenMlsProvider,
+) -> Result<Option<QueuedProposal>, Error> {
+    let own = Sender::Member(group.own_leaf_index());
+    let leave = group
+        .pending_proposals()
+        .find(|queued| *queued.sender() == own)
+        .cloned();
+    let Some(leave) = leave else {
+        return Ok(None);
+    };
+    group
+        .remove_pending_proposal(provider.storage(), leave.proposal_reference_ref())
+        .map_err(|_| Error::Mls("set own leave aside"))?;
+    Ok(Some(leave))
+}
+
+pub(super) fn restore_own_leave(
+    group: &mut MlsGroup,
+    provider: &impl OpenMlsProvider,
+    leave: Option<QueuedProposal>,
+) -> Result<(), Error> {
+    leave.map_or(Ok(()), |leave| {
+        group
+            .store_pending_proposal(provider.storage(), leave)
+            .map_err(|_| Error::Mls("restore own leave"))
+    })
+}
+
 /// Puts a member's proposal to remove itself in the MLS proposal store, whose
 /// proposals the next commit includes.
 pub(super) fn queue_self_remove(

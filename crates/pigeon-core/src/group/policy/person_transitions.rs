@@ -183,6 +183,13 @@ impl PigeonGroupPolicy {
         let (Some(before), Some(after)) = (&self.persons, &next.persons) else {
             return Err(PolicyError::UnexpectedTransition);
         };
+        if self.coordination_id != next.coordination_id {
+            return Ok(GroupAction::DropLostAdmins {
+                actor,
+                lists: lists.to_vec(),
+                coordination_id: next.coordination_id,
+            });
+        }
         if lists.len() > 1 && !adds_persons_after(before, after) {
             return Err(PolicyError::UnexpectedTransition);
         }
@@ -279,11 +286,19 @@ pub(super) fn person_transition(
             list,
             member_keys,
         } => {
-            prior.require_admin(actor)?;
+            prior.require_commits_requests(actor)?;
             let change = next.sync_devices(list, member_keys)?;
             if !next.has_member(actor) {
                 return Err(PolicyError::Unauthorized);
             }
+            (PolicyEventKind::DevicesChanged, *actor, change)
+        }
+        GroupAction::DropLostAdmins {
+            actor,
+            lists,
+            coordination_id,
+        } => {
+            let change = next.drop_lost_admins(actor, lists, *coordination_id)?;
             (PolicyEventKind::DevicesChanged, *actor, change)
         }
         GroupAction::RejectDevice {
@@ -291,7 +306,7 @@ pub(super) fn person_transition(
             committer,
             device,
         } => {
-            prior.require_admin(committer)?;
+            prior.require_commits_requests(committer)?;
             if **device == *committer {
                 return Err(PolicyError::Unauthorized);
             }
@@ -299,7 +314,7 @@ pub(super) fn person_transition(
             (PolicyEventKind::DeviceRejected, *actor, change)
         }
         GroupAction::Leave { actor, committer } => {
-            prior.require_admin(committer)?;
+            prior.require_commits_requests(committer)?;
             let person = prior.person_of(*actor).ok_or(PolicyError::Unauthorized)?;
             let change = next.remove_person(committer, person)?;
             (PolicyEventKind::MemberLeft, *actor, change)
@@ -340,8 +355,13 @@ pub(super) fn proposed_action(
 ) -> Result<Option<GroupAction>, PolicyError> {
     let actor = event.actor;
     let committer = || {
-        let is_other = |admin: &&SigningPublicKey| **admin != actor;
-        next.admins
+        let is_other = |member: &&SigningPublicKey| **member != actor;
+        let committers = if next.lacks_admins() {
+            &next.members
+        } else {
+            &next.admins
+        };
+        committers
             .iter()
             .find(is_other)
             .copied()
@@ -354,7 +374,7 @@ pub(super) fn proposed_action(
         }),
         (PolicyEventKind::DeviceRejected, [device]) => Some(GroupAction::RejectDevice {
             actor,
-            committer: if next.is_admin(actor) {
+            committer: if next.commits_requests(actor) {
                 actor
             } else {
                 committer()?

@@ -266,6 +266,30 @@ fn an_admin_with_an_unordered_recovery_follows_the_old_coordinator() {
 }
 
 #[test]
+fn a_leaving_admin_who_recovers_the_group_is_still_let_out_by_the_old_coordinator() {
+    let (mut group, head) = two_admins();
+    let left = group
+        .dave
+        .execute(ClientCommand::leave_group("leave", group.group_id).unwrap())
+        .unwrap();
+    let entry = outbound_of(&left, wire_proto::OutboundKind::GroupMessage).payload;
+    remove_carol(&mut group.dave, group.group_id);
+    recover(&mut group.dave, group.group_id);
+
+    let committed = group
+        .owner
+        .execute(ClientCommand::apply_group_message("leave-in", entry).unwrap())
+        .unwrap();
+    let candidate = sequence_submission(&committed, 4, head, group.coordination_id);
+    apply_candidate(&mut group.owner, "owner-lets-out", candidate.clone());
+    apply_candidate(&mut group.dave, "dave-is-out", candidate);
+    let dave = TestIdentity::new(4).root_public().to_vec();
+    for client in [&group.owner, &group.dave] {
+        assert!(!members(client).contains(&dave));
+    }
+}
+
+#[test]
 fn a_recovery_replaces_the_admins_own_unordered_change() {
     let (mut group, _) = two_admins();
     remove_carol(&mut group.dave, group.group_id);

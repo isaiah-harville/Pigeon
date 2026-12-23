@@ -3,112 +3,15 @@
 
 //! Groups of people with several devices, over a real group relay.
 
-use std::time::{Duration, Instant};
-
-use pigeon_client::client::Group;
 use pigeon_client::directory::conversation_id;
-use pigeon_client::event::{EventBody, GroupChange, GroupDeviceChange, PersonEvent};
+use pigeon_client::event::{EventBody, GroupChange, GroupDeviceChange};
 use pigeon_e2e::attachment::{content, fetch, file, receive, send_to_group};
 use pigeon_e2e::group::{self, is_text};
+use pigeon_e2e::people::{device_change, found, has_devices, introduce, wait_for_chat};
 use pigeon_e2e::person::{
-    add, device, give, next_directory_key, person, pin, pin_next_key, signed_list, signed_list_by,
+    device, give, next_directory_key, person, pin, pin_next_key, signed_list, signed_list_by,
 };
-use pigeon_e2e::{Peer, World};
-
-/// A device of someone who has another waits up to 30 seconds for each
-/// envelope between the two, so the relay cannot link them by time.
-const DEVICES_DEADLINE: Duration = Duration::from_secs(180);
-
-/// Waits until each of `peers` has a group of exactly these devices.
-fn has_devices(peers: &[&Peer], group: &str, devices: &[&Peer], what: &str) {
-    let mut wanted: Vec<_> = devices.iter().map(|device| device.member_id()).collect();
-    wanted.sort();
-    let started = Instant::now();
-    loop {
-        let states: Vec<Option<Group>> = peers.iter().map(|p| group::state(p, group)).collect();
-        let done = states.iter().all(|state| {
-            state.as_ref().is_some_and(|state| {
-                let mut members = state.members.clone();
-                members.sort();
-                members == wanted && !state.change_pending
-            })
-        });
-        if done {
-            eprintln!("latency: {what}: {:?}", started.elapsed());
-            return;
-        }
-        assert!(
-            started.elapsed() < DEVICES_DEADLINE,
-            "{what} did not happen; peers: {states:#?}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// Everyone gets everyone's list, and each person writes to each other one.
-fn introduce(people: &mut [(&str, Vec<&mut Peer>)]) {
-    let lists: Vec<_> = people
-        .iter()
-        .map(|(name, devices)| {
-            let devices: Vec<_> = devices.iter().map(|device| (&**device, 1)).collect();
-            signed_list(name, 1, &devices)
-        })
-        .collect();
-    let names: Vec<_> = people.iter().map(|(name, _)| *name).collect();
-    for (name, devices) in people.iter() {
-        for device in devices {
-            lists.iter().for_each(|list| give(list, &[device]));
-            let others = names.iter().filter(|other| *other != name);
-            others.for_each(|other| add(device, other));
-        }
-    }
-    for from in 0..people.len() {
-        for to in names.iter().filter(|to| **to != names[from]) {
-            let first = &people[from].1[0];
-            let hello = format!("{} here", names[from]);
-            first.client().send_text(&person(to), &hello).expect("hi");
-            first.kick();
-        }
-    }
-    for (name, devices) in people.iter_mut() {
-        for other in names.iter().filter(|other| *other != name) {
-            let from = conversation_id(&person(other));
-            for device in devices.iter_mut() {
-                device.expect("a first message", |body| {
-                    matches!(body, EventBody::Message { from: sender, .. } if sender.conversation_id == from)
-                });
-            }
-        }
-    }
-}
-
-fn wait_for_chat(owner: &Peer, member: &Peer) {
-    let id = member.member_id();
-    owner.wait_until("an open chat", |client| {
-        let chats = client.chats().expect("chats");
-        chats.get(&id).is_some_and(|chat| chat.open)
-    });
-}
-
-fn found(world: &World, owner: &mut Peer, members: &mut [&mut Peer]) -> String {
-    for member in members.iter() {
-        wait_for_chat(owner, member);
-    }
-    group::create(owner, members, &world.relay_url())
-}
-
-fn device_change(
-    name: &str,
-    device: &Peer,
-    change: GroupDeviceChange,
-) -> impl Fn(&EventBody) -> bool {
-    let (person, device) = (conversation_id(&person(name)), device.member_id());
-    move |body| {
-        matches!(body, EventBody::Person(PersonEvent::GroupDeviceChanged {
-            person_id, device: who, change: how, ..
-        }) if *person_id == person && *who == device && *how == change)
-    }
-}
+use pigeon_e2e::World;
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]

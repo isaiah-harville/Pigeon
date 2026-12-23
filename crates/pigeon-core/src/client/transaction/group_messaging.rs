@@ -1,4 +1,5 @@
-use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, proto};
+use crate::client::AppEvent;
+use crate::wire::{MAX_PENDING_OUTBOUND_ENTRIES, PROTOCOL_VERSION, proto};
 
 mod acknowledgements;
 mod changes;
@@ -24,4 +25,26 @@ fn record_processed(
             sender_identity: sender_identity.to_vec(),
             ciphertext_hash: ciphertext_hash.to_vec(),
         });
+}
+
+pub(super) fn security_warning(
+    event_id: String,
+    stored: &proto::StoredGroup,
+    code: u32,
+    evidence: &[u8],
+) -> AppEvent {
+    AppEvent {
+        inner: proto::AppEvent {
+            version: PROTOCOL_VERSION,
+            event_id,
+            body: Some(proto::app_event::Body::GroupSecurityWarning(
+                proto::GroupSecurityWarning {
+                    group_id: stored.group_id.clone(),
+                    code,
+                    evidence_id: evidence.to_vec(),
+                    epoch: stored.epoch,
+                },
+            )),
+        },
+    }
 }

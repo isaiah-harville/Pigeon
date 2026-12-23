@@ -62,6 +62,28 @@ impl GroupEngine {
         self.stage_commit(identity, storage, action, key_packages, None, place)
     }
 
+    /// Stages one commit that removes every admin device, by `lists`, and moves
+    /// the group to the relay mailbox `coordination_id`.
+    pub(crate) fn stage_drop_lost_admins<I: SecureIdentity>(
+        &mut self,
+        identity: &I,
+        storage: &mut TransactionalOpenMlsStorage,
+        lists: Vec<GroupList>,
+        coordination_id: [u8; 32],
+    ) -> Result<PendingMutation, Error> {
+        if let Some(persons) = self.policy.persons() {
+            for list in &lists {
+                persons.check_trust(list)?;
+            }
+        }
+        let action = GroupAction::DropLostAdmins {
+            actor: identity.ensure_public_key(crate::IdentityPurpose::Root)?,
+            lists,
+            coordination_id,
+        };
+        self.stage_commit(identity, storage, action, Vec::new(), None, None)
+    }
+
     fn admit(
         &self,
         materials: Vec<AdmittedMaterial>,

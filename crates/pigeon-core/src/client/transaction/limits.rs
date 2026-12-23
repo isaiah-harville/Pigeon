@@ -48,6 +48,7 @@ impl Growth {
             | Body::RejectDevice(_)
             | Body::SyncGroupDevices(_)
             | Body::RefuseGroupCommit(_)
+            | Body::CloseFormerGroupMailbox(_)
             | Body::SetPairwiseRelationship(_)
             | Body::RevokeGroupInvite(_)
             | Body::RefreshGroupInvites(_) => true,
@@ -93,7 +94,7 @@ pub(super) fn open_checkpoint(
 type Count = fn(&proto::ClientCheckpoint) -> usize;
 
 /// Lists a transaction may grow to at most `MAX_PENDING_OUTBOUND_ENTRIES`.
-const COUNTED: [(&str, Count); 11] = [
+const COUNTED: [(&str, Count); 12] = [
     ("groups", |state| state.groups.len()),
     ("contacts", |state| state.pairwise_contacts.len()),
     ("device lists", |state| state.persons.len()),
@@ -117,6 +118,9 @@ const COUNTED: [(&str, Count); 11] = [
     }),
     ("pending group Welcomes", |state| {
         state.pending_group_welcomes.len()
+    }),
+    ("waiting group Welcomes", |state| {
+        state.waiting_group_welcomes.len()
     }),
     ("pending group recoveries", |state| {
         state.pending_group_recoveries.len()
@@ -333,6 +337,10 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
             .pending_group_devices
             .iter()
             .all(super::group_devices::is_well_formed)
+        || !state
+            .groups
+            .iter()
+            .all(|group| super::group_devices::are_well_formed(&group.former_mailboxes))
         || state.pending_group_acknowledgements.len() > MAX_PENDING_OUTBOUND_ENTRIES
         || state.pending_group_acknowledgements.iter().any(|pending| {
             pending.group_id.len() != 32
@@ -343,6 +351,10 @@ fn is_well_formed(state: &proto::ClientCheckpoint) -> bool {
             .pending_group_welcomes
             .iter()
             .all(super::group_welcome::is_valid_kept_welcome)
+        || !state
+            .waiting_group_welcomes
+            .iter()
+            .all(super::group_waiting::is_valid_waiting)
         || state.pending_group_invitations.iter().any(|invitation| {
             invitation.group_id.len() != 32
                 || invitation.invitees.len() >= MAX_GROUP_MEMBERS

@@ -5,7 +5,7 @@
 
 use crate::Error;
 use crate::directory::PersonId;
-use crate::group::{GroupEngine, PolicyEvent, PolicyEventKind};
+use crate::group::{GroupEngine, PigeonGroupPolicy, PolicyEvent, PolicyEventKind};
 use crate::identity::SigningPublicKey;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
@@ -13,6 +13,7 @@ use crate::wire::{PROTOCOL_VERSION, proto};
 /// names, so a batch addition reads as each member being added.
 pub(super) fn policy_changed_events(
     command_id: &str,
+    prior: &PigeonGroupPolicy,
     engine: &GroupEngine,
     event: &PolicyEvent,
 ) -> Vec<proto::AppEvent> {
@@ -30,7 +31,7 @@ pub(super) fn policy_changed_events(
             event
                 .removed
                 .iter()
-                .map(|gone| (gone.to_vec(), event.person, true)),
+                .map(|gone| (gone.to_vec(), prior.person_of(*gone), true)),
         )
         .collect();
     if subjects.is_empty() {

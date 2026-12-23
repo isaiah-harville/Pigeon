@@ -1,12 +1,12 @@
 use sha2::{Digest, Sha256};
 
-use super::record_processed;
+use super::{record_processed, security_warning};
 use crate::Error;
-use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
     apply_delivery_acknowledgement, decode_message_id, encode_message_id,
 };
 use crate::client::transaction::checkpoint::{find_open_group, open_mls, save_mls};
+use crate::client::transaction::{GROUP_SECURITY_REMOVED_DEVICE_CODE, PigeonClient};
 use crate::client::{AppEvent, ClientOutput, OutboundItem};
 use crate::group::{GroupApplication, GroupEngine, PigeonGroupPolicy, RecoveryControlKind};
 use crate::identity::{IdentityPurpose, SecureIdentity, SigningPublicKey};
@@ -38,6 +38,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 payload: buffered.ciphertext.clone(),
                 request_id: String::new(),
                 now_ms: 0,
+                former_mailbox: Vec::new(),
             };
             if let Err(error) = self.stage_apply_group_message(
                 &format!("{command_id}:buffered:{replayed}"),
@@ -137,6 +138,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             &received.sender_identity().to_vec(),
             &ciphertext_hash,
         );
+        if !inbound.former_mailbox.is_empty()
+            && !policy.members().contains(&received.sender_identity())
+        {
+            save_mls(candidate, &mls_storage)?;
+            output.events.push(security_warning(
+                format!("{command_id}:removed-device"),
+                &stored,
+                GROUP_SECURITY_REMOVED_DEVICE_CODE,
+                &ciphertext_hash,
+            ));
+            return Ok(());
+        }
         let sender_person = policy.person_of(received.sender_identity());
         let sender_person_id = self.shown_person(candidate, &stored, received.sender_identity())?;
         match received.application() {
@@ -273,6 +286,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     payload: payload.clone(),
                     request_id: inbound.request_id.clone(),
                     now_ms: inbound.now_ms,
+                    former_mailbox: Vec::new(),
                 };
                 match kind {
                     RecoveryControlKind::Proposal => {

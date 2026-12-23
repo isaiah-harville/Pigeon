@@ -57,6 +57,9 @@ pub(super) fn ordered(
     let EffectAction::Submit { candidate, .. } = &effect.action else {
         unreachable!("a receipt answers a submission only");
     };
+    if has_moved(connection, shared)? {
+        return delivered(shared, effect);
+    }
     let applied = apply(
         shared,
         receipt,
@@ -81,10 +84,21 @@ pub(super) fn ordered(
     delivered(shared, effect)
 }
 
+/// Whether the group left this connection's mailbox. No order in it counts then.
+fn has_moved(connection: &Connection, shared: &Shared) -> Result<bool, String> {
+    shared
+        .client
+        .lock()
+        .unwrap()
+        .has_left_mailbox(&connection.target.coordination_id)
+        .map_err(|error| format!("cannot read the group's mailbox: {error}"))
+}
+
 /// Applies a page of ordered candidates that follow `after`, oldest first, then
 /// acknowledges the core's fetch item if it asked for one, and reads the next
-/// page. If the core joined the group again since it asked, the page is for its
-/// earlier membership, and the next one starts where the core is.
+/// page. It stops at a change that moves the group to another mailbox. If the core
+/// joined the group again since it asked, the page is for its earlier membership,
+/// and the next one starts where the core is.
 pub(super) fn apply_page(
     connection: &mut Connection,
     shared: &Shared,
@@ -95,6 +109,9 @@ pub(super) fn apply_page(
     let mut place = after;
     let mut restarted_at = None;
     for candidate in candidates {
+        if has_moved(connection, shared)? {
+            break;
+        }
         let request_id = format!(
             "relay-coordinator-{}-{}",
             hex::encode(candidate.receipt.coordination_id),
