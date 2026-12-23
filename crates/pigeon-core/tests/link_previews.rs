@@ -8,7 +8,7 @@ mod common;
 use common::attachment::photo_pointer;
 use common::chat::{self, apply, chatting, envelopes, member};
 use common::fixtures::{ThreeMemberGroup, three_member_group};
-use common::{decode_outbound, event};
+use common::{decode_outbound, group_message_events};
 use pigeon_core::{ClientCommand, ClientOutput, Error, GroupId, PROTOCOL_VERSION, wire_proto};
 use prost::Message;
 
@@ -97,15 +97,6 @@ fn received_direct_preview(output: &ClientOutput) -> Option<wire_proto::LinkPrev
             _ => None,
         }
     })
-}
-
-fn group_message_events(output: &ClientOutput) -> Vec<wire_proto::GroupMessageReceived> {
-    (0..output.events.len())
-        .filter_map(|index| match event(output, index).body? {
-            wire_proto::app_event::Body::GroupMessageReceived(received) => Some(received),
-            _ => None,
-        })
-        .collect()
 }
 
 #[test]

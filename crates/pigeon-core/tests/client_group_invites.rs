@@ -1,30 +1,11 @@
 mod common;
 
+use common::invite::{EXPIRY, NOW, execute, invite_envelope, invite_reply};
 use common::{COORDINATOR, TestClient, TestIdentity, checkpoint, coordinator_candidate, snapshot};
-use pigeon_core::{ClientCommand, MemoryStateStore, wire_proto};
+use pigeon_core::{MemoryStateStore, wire_proto};
 use prost::Message;
 
 use wire_proto::client_command::Body;
-
-const NOW: i64 = 1_700_000_000_000;
-const EXPIRY: i64 = NOW + 7 * 24 * 60 * 60 * 1000;
-
-fn execute(client: &mut TestClient, id: &str, body: Body) -> wire_proto::ClientOutput {
-    let wire = wire_proto::ClientCommand {
-        version: pigeon_core::PROTOCOL_VERSION,
-        command_id: id.to_owned(),
-        body: Some(body),
-    }
-    .encode_to_vec();
-    wire_proto::ClientOutput::decode(
-        client
-            .execute(ClientCommand::decode(&wire).unwrap())
-            .unwrap()
-            .encode()
-            .as_slice(),
-    )
-    .unwrap()
-}
 
 fn owner_with_group() -> TestClient {
     let mut owner = TestClient::new(MemoryStateStore::default(), TestIdentity::new(1)).unwrap();
@@ -71,39 +52,6 @@ fn start_join(joiner: &mut TestClient, id: &str, ticket: Vec<u8>) -> wire_proto:
     )
 }
 
-fn deliver_to_inbox(
-    admin: &mut TestClient,
-    id: &str,
-    item: &wire_proto::OutboundItem,
-) -> wire_proto::ClientOutput {
-    execute(
-        admin,
-        id,
-        Body::ApplyGroupInviteInboxEnvelope(wire_proto::ApplyGroupInviteInboxEnvelope {
-            inbox_address: item.destination.clone(),
-            ciphertext: item.payload.clone(),
-            now_ms: NOW,
-        }),
-    )
-}
-
-fn deliver_reply(
-    joiner: &mut TestClient,
-    id: &str,
-    item: &wire_proto::OutboundItem,
-    now_ms: i64,
-) -> wire_proto::ClientOutput {
-    execute(
-        joiner,
-        id,
-        Body::ApplyGroupInviteReply(wire_proto::ApplyGroupInviteReply {
-            reply_address: item.destination.clone(),
-            ciphertext: item.payload.clone(),
-            now_ms,
-        }),
-    )
-}
-
 fn reject_first_request(
     admin: &mut TestClient,
     id: &str,
@@ -143,19 +91,19 @@ fn public_invite_auto_approves_and_material_stages_only_after_checkpoint() {
         started.outbound[0].kind,
         wire_proto::OutboundKind::GroupInviteRequest as i32
     );
-    let approved = deliver_to_inbox(&mut admin, "receive", &started.outbound[0]);
+    let approved = invite_envelope(&mut admin, "receive", &started.outbound[0]);
     assert_eq!(approved.outbound.len(), 1);
     assert_eq!(
         approved.outbound[0].kind,
         wire_proto::OutboundKind::GroupInviteReply as i32
     );
-    let material = deliver_reply(&mut joiner, "reply", &approved.outbound[0], NOW);
+    let material = invite_reply(&mut joiner, "reply", &approved.outbound[0], NOW);
     assert_eq!(material.outbound.len(), 1);
     assert_eq!(
         material.outbound[0].kind,
         wire_proto::OutboundKind::GroupInviteMaterial as i32
     );
-    let staged = deliver_to_inbox(&mut admin, "material", &material.outbound[0]);
+    let staged = invite_envelope(&mut admin, "material", &material.outbound[0]);
     assert_eq!(staged.outbound.len(), 1);
     assert_eq!(
         staged.outbound[0].kind,
@@ -174,18 +122,18 @@ fn private_invite_waits_for_approval_and_can_be_rejected() {
     let mut joiner = joiner(2);
     let started = start_join(&mut joiner, "start", ticket.clone());
     let request = &started.outbound[0];
-    let pending = deliver_to_inbox(&mut admin, "receive", request);
+    let pending = invite_envelope(&mut admin, "receive", request);
     assert!(pending.outbound.is_empty());
     let rejected = reject_first_request(&mut admin, "reject", request);
     assert_eq!(rejected.outbound.len(), 1);
     let response = &rejected.outbound[0];
-    let result = deliver_reply(&mut joiner, "reply", response, NOW);
+    let result = invite_reply(&mut joiner, "reply", response, NOW);
     assert!(result.outbound.is_empty());
     assert_eq!(
         result.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Accepted as i32
     );
-    let replay = deliver_reply(&mut joiner, "reply-replay", response, NOW);
+    let replay = invite_reply(&mut joiner, "reply-replay", response, NOW);
     assert_eq!(
         replay.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Rejected as i32
@@ -205,13 +153,13 @@ fn replayed_invite_request_is_durably_rejected_without_a_second_approval() {
     let request = start_join(&mut joiner(2), "start", ticket)
         .outbound
         .remove(0);
-    let first = deliver_to_inbox(&mut admin, "first", &request);
+    let first = invite_envelope(&mut admin, "first", &request);
     assert_eq!(
         first.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Accepted as i32
     );
     let before = snapshot(&admin);
-    let replay = deliver_to_inbox(&mut admin, "replay", &request);
+    let replay = invite_envelope(&mut admin, "replay", &request);
     assert_eq!(
         replay.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Rejected as i32
@@ -273,7 +221,7 @@ fn public_request_waits_for_pending_mutation_then_auto_approves_on_receipt() {
     let request = start_join(&mut joiner(2), "start", ticket)
         .outbound
         .remove(0);
-    let pending = deliver_to_inbox(&mut admin, "receive", &request);
+    let pending = invite_envelope(&mut admin, "receive", &request);
     assert!(pending.outbound.is_empty());
     assert_eq!(
         snapshot(&admin).group_invites[0].requests[0].progress,
@@ -333,14 +281,14 @@ fn terminal_request_is_pruned_without_losing_replay_defense() {
     let first_request = start_join(&mut joiner(2), "start-first", ticket.clone())
         .outbound
         .remove(0);
-    deliver_to_inbox(&mut admin, "first-request", &first_request);
+    invite_envelope(&mut admin, "first-request", &first_request);
     reject_first_request(&mut admin, "reject", &first_request);
     let second_request = start_join(&mut joiner(3), "start-second", ticket)
         .outbound
         .remove(0);
-    deliver_to_inbox(&mut admin, "second-request", &second_request);
+    invite_envelope(&mut admin, "second-request", &second_request);
     assert_eq!(snapshot(&admin).group_invites[0].requests.len(), 1);
-    let replay = deliver_to_inbox(&mut admin, "first-replay", &first_request);
+    let replay = invite_envelope(&mut admin, "first-replay", &first_request);
     assert_eq!(
         replay.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Rejected as i32
@@ -353,11 +301,11 @@ fn authenticated_reply_after_ticket_expiry_terminates_pending_join() {
     let ticket = create_invite(&mut admin, "invite", wire_proto::GroupInviteMode::Private);
     let mut joiner = joiner(2);
     let request = start_join(&mut joiner, "start", ticket).outbound.remove(0);
-    deliver_to_inbox(&mut admin, "receive", &request);
+    invite_envelope(&mut admin, "receive", &request);
     let response = reject_first_request(&mut admin, "reject", &request)
         .outbound
         .remove(0);
-    let result = deliver_reply(&mut joiner, "late-reply", &response, EXPIRY + 1);
+    let result = invite_reply(&mut joiner, "late-reply", &response, EXPIRY + 1);
     assert_eq!(
         result.invite_envelope_outcome,
         wire_proto::GroupInviteEnvelopeOutcome::Accepted as i32
@@ -400,10 +348,10 @@ fn invite_envelopes_fit_the_invite_ciphertext_limits() {
     let ticket = create_invite(&mut admin, "invite", wire_proto::GroupInviteMode::Public);
     let mut joiner = joiner(2);
     let request = start_join(&mut joiner, "start", ticket).outbound.remove(0);
-    let reply = deliver_to_inbox(&mut admin, "receive", &request)
+    let reply = invite_envelope(&mut admin, "receive", &request)
         .outbound
         .remove(0);
-    let material = deliver_reply(&mut joiner, "reply", &reply, NOW)
+    let material = invite_reply(&mut joiner, "reply", &reply, NOW)
         .outbound
         .remove(0);
     assert!(request.payload.len() <= pigeon_core::MAX_GROUP_INVITE_CIPHERTEXT_BYTES);

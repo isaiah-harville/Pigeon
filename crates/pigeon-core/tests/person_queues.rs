@@ -29,20 +29,12 @@ fn numbered(range: std::ops::Range<usize>) -> Vec<(String, String)> {
     range.map(|n| (String::new(), format!("m{n}"))).collect()
 }
 
-fn send_numbered(devices: &mut Devices, range: std::ops::Range<usize>) {
-    for n in range {
-        let id = format!("m{n}");
-        devices.send(ALICE, "bob", &id, &id).unwrap();
-        devices.settle();
-    }
-}
-
 #[test]
 fn a_device_whose_relay_is_down_gets_everything_in_order_when_it_returns() {
     let mut devices = alice_and_bob();
-    send_numbered(&mut devices, 0..1);
+    send_numbered(&mut devices, ALICE, 0..1);
     devices.unreachable.insert(DEAD);
-    send_numbered(&mut devices, 1..60);
+    send_numbered(&mut devices, ALICE, 1..60);
 
     assert_eq!(devices.texts(BOB), numbered(0..60));
     let state = devices.state_of(ALICE, DEAD);
@@ -65,7 +57,7 @@ fn a_listed_device_that_never_answers_takes_one_key_package_and_no_message_twice
     devices.add(&[ALICE], "bob");
     devices.add(&[BOB], "alice");
     devices.unreachable.extend([DEAD, LAPTOP]);
-    send_numbered(&mut devices, 0..50);
+    send_numbered(&mut devices, ALICE, 0..50);
 
     let state = checkpoint(devices.client(ALICE));
     assert_eq!(state.pending_outbound.len(), 2, "one KeyPackage for each");
@@ -82,7 +74,7 @@ fn a_listed_device_that_never_answers_takes_one_key_package_and_no_message_twice
 /// Alice's state with a queue for the dead device that is one short of full.
 fn nearly_full(devices: &mut Devices) {
     devices.unreachable.insert(DEAD);
-    send_numbered(devices, 0..1);
+    send_numbered(devices, ALICE, 0..1);
     let mut state = checkpoint(devices.client(ALICE));
     let queued = &mut state
         .pairwise_contacts
@@ -114,7 +106,7 @@ fn a_full_queue_drops_its_oldest_messages_and_the_device_is_told_how_many() {
     let mut devices = alice_and_bob();
     nearly_full(&mut devices);
     devices.events(ALICE);
-    send_numbered(&mut devices, 1..5);
+    send_numbered(&mut devices, ALICE, 1..5);
 
     assert_eq!(
         devices.texts(BOB),
@@ -156,7 +148,7 @@ fn a_message_no_device_has_room_for_is_refused_and_drops_nothing() {
     let mut devices = alice_and_bob();
     nearly_full(&mut devices);
     devices.publish(&common::directory::signed("bob", 2, &[(DEAD, 1)]));
-    send_numbered(&mut devices, 1..2);
+    send_numbered(&mut devices, ALICE, 1..2);
 
     let refused = devices.send(ALICE, "bob", "m2", "m2");
     assert!(
@@ -196,7 +188,7 @@ fn large_messages_that_wait_are_bounded_by_bytes() {
 fn a_removed_device_takes_what_waited_for_it_along() {
     let mut devices = alice_and_bob();
     devices.unreachable.insert(DEAD);
-    send_numbered(&mut devices, 0..3);
+    send_numbered(&mut devices, ALICE, 0..3);
     devices.publish(&common::directory::signed("bob", 2, &[(BOB, 1)]));
 
     let state = checkpoint(devices.client(ALICE));
@@ -207,7 +199,7 @@ fn a_removed_device_takes_what_waited_for_it_along() {
 /// Bob's first message arrived, and so much is on its way to dead relays.
 fn with_others_waiting(count: usize) -> Devices {
     let mut devices = alice_and_bob();
-    send_numbered(&mut devices, 0..1);
+    send_numbered(&mut devices, ALICE, 0..1);
     let mut state = checkpoint(devices.client(ALICE));
     state.pending_outbound = (0..count)
         .map(|index| proto::OutboundItem {

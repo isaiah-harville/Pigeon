@@ -32,3 +32,96 @@ paths = [
   "/sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift",
 ]
 reason = "The embedding guide includes the sections between the `--8<--` markers in these files."
+
+[[allow]]
+rule = "suppression"
+paths = [
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveArchive.swift",
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveStage.swift",
+  "/apps/ios/Pigeon/Core/Identity/IdentityMoveTransport.swift",
+  "/apps/ios/Pigeon/Core/Session/ChatEvent+Core.swift",
+  "/apps/ios/PigeonTests/MessageRequestTests*.swift",
+]
+reason = "SwiftLint reads these, for optional collections that MultipeerConnectivity or the stored format needs, lossy decoding of a member's text, and long test cases."
+
+[[allow]]
+rule = "suppression"
+paths = ["/scripts/check-swift-format.sh"]
+reason = "ShellCheck reads it. Both variables hold several words, such as the Docker command in CI."
+
+[[allow]]
+rule = "suppression"
+paths = ["/sdks/python/tests/test_client.py"]
+reason = "ty reads it. The variant classes that UniFFI generates don't subclass their enum."
+
+[[allow]]
+rule = "star-import"
+paths = ["/sdks/python/src/pigeon/__init__.py"]
+reason = "The package re-exports every generated binding, and a list would drift from them."
+
+[[allow]]
+rule = "scattered-environment"
+paths = ["/crates/pigeon-client/examples/"]
+reason = "An example is one file that readers copy, so it reads its passphrase in `main`."
+
+[[allow]]
+rule = "unpinned-version"
+paths = ["/site/deploy/k8s/deployment.yaml"]
+reason = "Every merge to main publishes the website as `latest`, and the cluster pulls it on each rollout."
+
+[[allow]]
+rule = "function-length"
+paths = [
+  "/crates/pigeon-core/src/client/transaction/execution.rs",
+  "/crates/pigeon-core/src/client/transaction/group_messaging/messages.rs",
+  "/crates/pigeon-core/src/client/transaction/group_policy/coordinator.rs",
+  "/crates/pigeon-relay/src/group/connection/session.rs",
+]
+reason = "Each stages one change to MLS or relay state in an order that matters. Splitting it needs a security review of its own."
+
+[[allow]]
+rule = "function-length"
+paths = [
+  "/crates/pigeon-cli/src/chat.rs",
+  "/crates/pigeon-core/src/wire/mod.rs",
+  "/crates/pigeon-ffi/src/sdk/event.rs",
+]
+reason = "One `match` with a short arm for each command or event."
+
+[[allow]]
+rule = "parameter-count"
+paths = ["/crates/pigeon-core/src/identity/group/invite/ticket.rs"]
+reason = "A public constructor that takes every field of an invite ticket, so none can be left out."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/crates/pigeon-core/src/identity/group/welcome.rs"]
+reason = "Each kind of sealed message builds its own associated data, so a change to one can't alter the other."
+
+[[allow]]
+rule = "copied-code"
+paths = [
+  "/crates/pigeon-relay/src/blob/protocol.rs",
+  "/crates/pigeon-relay/src/coordinator/store.rs",
+  "/crates/pigeon-relay/src/mailbox/mod.rs",
+]
+reason = "The relay doesn't link the client's crates. Both sides test against the same golden frames in `proto/relay`."
+
+[[allow]]
+rule = "copied-code"
+paths = [
+  "/crates/pigeon-client/src/relay/socket.rs",
+  "/crates/pigeon-relay/src/group/tests/mod.rs",
+  "/crates/pigeon-relay/src/mailbox/tests/mod.rs",
+]
+reason = "The same words for different types: another protocol's frames, another store, another test state."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/crates/pigeon-e2e/tests/trust.rs"]
+reason = "A three-line test helper that another crate's private tests also have."
+
+[[allow]]
+rule = "copied-code"
+paths = ["/sdks/swift/Tests/PigeonCloudHistoryTests/TestDevice.swift"]
+reason = "The copy is a sample that the embedding guide prints, which must stay complete."

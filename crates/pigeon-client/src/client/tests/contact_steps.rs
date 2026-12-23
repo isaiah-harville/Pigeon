@@ -4,19 +4,12 @@
 //! The directory and the core agree about every contact, however often one
 //! is accepted, declined, or blocked, and wherever a crash stopped a change.
 
+use super::requests::request;
 use super::*;
 use crate::directory::{ContactChange, ContactStep};
 
 const ALICE: &str = "wss://a.relay.example/ws";
 const BOB: &str = "wss://b.relay.example/ws";
-
-fn request(from: &mut Client, to: &mut Client, text: &str) {
-    let contact = from
-        .add_contact(&card::qr_payload(&to.card().unwrap()), false)
-        .unwrap();
-    from.send_text(&contact, text).unwrap();
-    settle(from, to);
-}
 
 /// `from` drops `to` and asks again with a fresh KeyPackage.
 fn request_again(from: &mut Client, to: &mut Client, text: &str) {

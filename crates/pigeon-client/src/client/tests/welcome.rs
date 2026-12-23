@@ -3,18 +3,9 @@
 
 use pigeon_core::SigningKeypair;
 
+use super::coordinator::pending_item;
 use super::*;
 use crate::group_relay::Settled;
-
-/// The core's first pending item of `kind`, if any.
-fn item(client: &Client, kind: proto::OutboundKind) -> Option<proto::OutboundItem> {
-    client
-        .snapshot()
-        .unwrap()
-        .pending_outbound
-        .into_iter()
-        .find(|item| item.kind == kind as i32)
-}
 
 /// Alice creates a group with Bob, deposits its Welcome drop, and Bob has
 /// her locator notice. Returns Bob's fetch item id and the drop's bytes.
@@ -25,13 +16,13 @@ fn invited(alice: &mut Client, bob: &mut Client) -> (String, Vec<u8>) {
         .create_group("Birds", &[contact], "https://relay.example", coordinator)
         .unwrap();
     settle(alice, bob);
-    let drop = item(alice, proto::OutboundKind::GroupWelcomeDrop).expect("a Welcome drop");
+    let drop = pending_item(alice, proto::OutboundKind::GroupWelcomeDrop).expect("a Welcome drop");
     let welcome = proto::GroupWelcomeDrop::decode(drop.payload.as_slice())
         .unwrap()
         .welcome;
     alice.group_item_delivered(&drop.item_id).unwrap();
     settle(alice, bob);
-    let fetch = item(bob, proto::OutboundKind::GroupWelcomeFetch).expect("a Welcome fetch");
+    let fetch = pending_item(bob, proto::OutboundKind::GroupWelcomeFetch).expect("a Welcome fetch");
     (fetch.item_id, welcome)
 }
 
@@ -50,7 +41,10 @@ fn a_fetched_drop_joins_the_group_and_ends_the_fetch() {
         Settled::Joined
     ));
     assert_eq!(groups(&bob), 1);
-    assert_eq!(item(&bob, proto::OutboundKind::GroupWelcomeFetch), None);
+    assert_eq!(
+        pending_item(&bob, proto::OutboundKind::GroupWelcomeFetch),
+        None
+    );
 }
 
 #[test]
@@ -66,7 +60,7 @@ fn a_fetched_drop_whose_hash_does_not_match_the_notice_is_refused() {
     ));
     assert_eq!(groups(&bob), 0);
     assert_eq!(
-        item(&bob, proto::OutboundKind::GroupWelcomeFetch),
+        pending_item(&bob, proto::OutboundKind::GroupWelcomeFetch),
         None,
         "the same relay would serve the same bytes again"
     );
@@ -83,5 +77,8 @@ fn a_drop_the_relay_no_longer_has_ends_the_fetch_and_is_reported() {
         Settled::Missing
     ));
     assert_eq!(groups(&bob), 0);
-    assert_eq!(item(&bob, proto::OutboundKind::GroupWelcomeFetch), None);
+    assert_eq!(
+        pending_item(&bob, proto::OutboundKind::GroupWelcomeFetch),
+        None
+    );
 }

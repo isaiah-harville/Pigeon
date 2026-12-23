@@ -11,9 +11,8 @@ use std::fs::File;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use pigeon_client::client::{self, Client, ClientError, LendClient};
+use pigeon_client::client::{self, Client, ClientError, LendClient, now_ms};
 use pigeon_client::history::{self, Conversation, History, MessageRef};
 use tokio::sync::watch;
 
@@ -370,10 +369,4 @@ impl MessagingClient {
             },
         }
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as i64)
 }

@@ -333,6 +333,25 @@ pub fn event(output: &ClientOutput, index: usize) -> wire_proto::AppEvent {
     wire_proto::AppEvent::decode(output.events[index].encode().as_slice()).unwrap()
 }
 
+pub fn group_message_events(output: &ClientOutput) -> Vec<wire_proto::GroupMessageReceived> {
+    (0..output.events.len())
+        .filter_map(|index| match event(output, index).body? {
+            wire_proto::app_event::Body::GroupMessageReceived(received) => Some(received),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn apply_group_entry<S: StateStore>(
+    client: &mut TestClient<S>,
+    id: &str,
+    entry: Vec<u8>,
+) -> ClientOutput {
+    client
+        .execute(ClientCommand::apply_group_message(id, entry).unwrap())
+        .unwrap()
+}
+
 pub fn created_group_id(output: &ClientOutput) -> GroupId {
     let wire_proto::app_event::Body::GroupCreated(group) = event(output, 0).body.unwrap() else {
         panic!("expected GroupCreated");

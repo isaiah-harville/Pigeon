@@ -11,9 +11,9 @@ use common::fixtures::{
     GroupWithDave, ThreeMemberGroup, create_group_with_dave, three_member_group,
 };
 use common::{
-    TestClient, TestIdentity, TestStore, apply_candidate, checkpoint, coordinator_candidate_signed,
-    coordinator_submission, event, outbound, outbound_of, receipt_hash, sequence_submission,
-    snapshot,
+    TestClient, TestIdentity, TestStore, apply_candidate, apply_group_entry, checkpoint,
+    coordinator_candidate_signed, coordinator_submission, event, outbound, outbound_of,
+    receipt_hash, sequence_submission, snapshot,
 };
 use pigeon_core::{
     ClientCommand, ClientOutput, Error, GroupId, GroupMessageOutcome, GroupMutationCandidate,
@@ -98,7 +98,7 @@ fn a_member_with_no_chat_to_any_admin_leaves_through_the_group_relay() {
     );
     assert!(snapshot(&dave).groups[0].local_leave_pending);
 
-    let staged = reads(&mut owner, "owner-reads-leave", entry);
+    let staged = apply_group_entry(&mut owner, "owner-reads-leave", entry);
     assert_eq!(staged.group_message_outcome, GroupMessageOutcome::Accepted);
     let mutation = GroupMutationCandidate::decode(&coordinator_submission(&staged).candidate)
         .expect("the owner submits a commit with the proposal");
@@ -130,7 +130,7 @@ fn a_leave_whose_epoch_moved_on_is_proposed_again_at_the_new_epoch() {
         .unwrap();
     let rename = sequence_submission(&renamed, 3, group.receipt_head, coordination_id);
     apply_candidate(&mut owner, "owner-merges-rename", rename.clone());
-    let rejected = reads(&mut owner, "owner-reads-stale-leave", stale);
+    let rejected = apply_group_entry(&mut owner, "owner-reads-stale-leave", stale);
     assert_eq!(
         rejected.group_message_outcome,
         GroupMessageOutcome::Rejected
@@ -141,7 +141,7 @@ fn a_leave_whose_epoch_moved_on_is_proposed_again_at_the_new_epoch() {
     let again = outbound_of(&moved, wire_proto::OutboundKind::GroupMessage);
     assert_eq!(again.destination, coordination_id);
 
-    let staged = reads(&mut owner, "owner-reads-new-leave", again.payload);
+    let staged = apply_group_entry(&mut owner, "owner-reads-new-leave", again.payload);
     let canonical = sequence_submission(&staged, 4, receipt_hash(&rename), coordination_id);
     apply_candidate(&mut owner, "owner-merges-leave", canonical.clone());
     let departed = apply_candidate(&mut dave, "dave-sees-own-leave", canonical);
@@ -186,9 +186,9 @@ fn a_pending_leave_survives_a_relaunch_and_is_committed_once() {
         "{again:?}"
     );
 
-    let staged = reads(&mut owner, "owner-reads-leave", entry.clone());
+    let staged = apply_group_entry(&mut owner, "owner-reads-leave", entry.clone());
     assert_eq!(outbound(&staged).len(), 1);
-    let resent = reads(&mut owner, "owner-reads-resent-leave", entry);
+    let resent = apply_group_entry(&mut owner, "owner-reads-resent-leave", entry);
     assert!(
         outbound(&resent).is_empty(),
         "a resent entry commits nothing"
@@ -260,12 +260,6 @@ fn ordered(
     )
 }
 
-fn reads<S: StateStore>(client: &mut TestClient<S>, label: &str, entry: Vec<u8>) -> ClientOutput {
-    client
-        .execute(ClientCommand::apply_group_message(label, entry).unwrap())
-        .unwrap()
-}
-
 /// Applies a canonical commit and checks that it merged: a refused one is
 /// consumed without moving the epoch.
 fn merges<S: StateStore>(
@@ -298,16 +292,16 @@ fn two_members_leaving_at_once_both_leave() {
     let bobs_first = leave(&mut bob, "bob-leaves", group_id, coordination_id);
     let carols = leave(&mut carol, "carol-leaves", group_id, coordination_id);
 
-    let staged = reads(&mut owner, "owner-reads-carol", carols);
+    let staged = apply_group_entry(&mut owner, "owner-reads-carol", carols);
     let carol_left = ordered(&coordinator_submission(&staged), 2, head, coordination_id);
     merges(&mut owner, "owner-merges-carol", carol_left.clone());
     let moved = merges(&mut bob, "bob-merges-carol", carol_left.clone());
     assert!(snapshot(&bob).groups[0].local_leave_pending);
     let bobs_again = outbound_of(&moved, wire_proto::OutboundKind::GroupMessage).payload;
 
-    let stale = reads(&mut owner, "owner-reads-stale-bob", bobs_first);
+    let stale = apply_group_entry(&mut owner, "owner-reads-stale-bob", bobs_first);
     assert_eq!(stale.group_message_outcome, GroupMessageOutcome::Rejected);
-    let staged = reads(&mut owner, "owner-reads-bob", bobs_again);
+    let staged = apply_group_entry(&mut owner, "owner-reads-bob", bobs_again);
     let bob_left = ordered(
         &coordinator_submission(&staged),
         3,
@@ -354,8 +348,8 @@ fn an_admin_whose_leave_commit_lost_merges_the_one_the_coordinator_ordered() {
     }
     let entry = leave(&mut carol, "carol-leaves", group_id, coordination_id);
 
-    let owners = reads(&mut owner, "owner-reads-carol", entry.clone());
-    let bobs = reads(&mut bob, "bob-reads-carol", entry);
+    let owners = apply_group_entry(&mut owner, "owner-reads-carol", entry.clone());
+    let bobs = apply_group_entry(&mut bob, "bob-reads-carol", entry);
     assert!(!outbound(&bobs).is_empty(), "Bob stages a commit too");
     let canonical = ordered(
         &coordinator_submission(&owners),

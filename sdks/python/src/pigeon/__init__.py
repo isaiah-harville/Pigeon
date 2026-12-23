@@ -11,7 +11,7 @@ is re-exported here, with two helpers for the event contract, `updates` and
 from collections.abc import AsyncGenerator, Callable
 from typing import Protocol
 
-from pigeon.ffi import *  # noqa: F403
+from pigeon.ffi import *
 from pigeon.ffi import (
     AttachmentTransfer,
     ClientUpdate,

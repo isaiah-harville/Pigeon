@@ -27,7 +27,7 @@ fn golden<M: Message + Default>(name: &str) -> M {
     M::decode(bytes.as_slice()).unwrap()
 }
 
-fn preview() -> LinkPreview {
+pub(super) fn preview() -> LinkPreview {
     LinkPreview {
         url: "https://pigeon.example/docs".into(),
         title: "Pigeon docs".into(),

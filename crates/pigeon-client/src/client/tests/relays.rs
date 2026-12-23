@@ -197,3 +197,81 @@ fn a_deposit_names_neither_its_sender_nor_its_core_item() {
         assert!(matches!(bob.receive(&decode(deposit)), Received::Applied));
     }
 }
+
+#[test]
+fn a_message_goes_to_every_relay_on_the_card_and_either_receipt_retires_it() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = client(b_dir.path(), "Bob", "wss://one.relay.example/ws");
+    bob.set_relays(vec![
+        "wss://one.relay.example/ws".into(),
+        "wss://two.relay.example/ws".into(),
+    ])
+    .unwrap();
+    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
+        .unwrap();
+    let bob_contact = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+
+    let id = alice.send_text(&bob_contact, "to both").unwrap();
+    let deposits = alice.pending_deposits().unwrap();
+    let relays: Vec<_> = deposits.iter().map(|d| d.relay_url.as_str()).collect();
+    assert_eq!(
+        relays,
+        ["wss://one.relay.example/ws", "wss://two.relay.example/ws"]
+    );
+    assert!(deposits.iter().all(|d| d.item_id == id));
+
+    for deposit in &deposits {
+        assert_eq!(
+            bob.receive(&decode(deposit)).disposition(),
+            Disposition::Consumed,
+            "each relay's copy is acked"
+        );
+    }
+    let bodies = drain(&mut bob);
+    let messages: Vec<_> = bodies.iter().filter_map(message).collect();
+    assert_eq!(messages, [("Alice", "to both", false)]);
+
+    alice.deposit_confirmed(&id);
+    assert!(alice.pending_deposits().unwrap().is_empty());
+    alice.deposit_confirmed(&id);
+    let sent = drain(&mut alice)
+        .iter()
+        .filter(|body| matches!(body, EventBody::Sent { message_id } if *message_id == id))
+        .count();
+    assert_eq!(sent, 1, "two relay receipts make one Sent event");
+}
+
+#[test]
+fn a_newer_card_moves_delivery_to_its_relays_and_keeps_trust() {
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut alice = client(a_dir.path(), "Alice", "wss://a.relay.example/ws");
+    let mut bob = client(b_dir.path(), "Bob", "wss://old.relay.example/ws");
+    bob.add_contact(&card::share_link(&alice.card().unwrap()), true)
+        .unwrap();
+    let bob_contact = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    settle(&mut alice, &mut bob);
+
+    bob.set_relays(vec!["wss://new.relay.example/ws".into()])
+        .unwrap();
+    let refreshed = alice
+        .add_contact(&card::share_link(&bob.card().unwrap()), true)
+        .unwrap();
+    assert_eq!(
+        refreshed.relays,
+        vec!["wss://new.relay.example/ws".to_string()]
+    );
+    assert_eq!(refreshed.trust, TrustLevel::VerifiedInPerson);
+    assert_eq!(refreshed.relationship, Relationship::Contact);
+    assert_eq!(alice.contacts().len(), 1);
+
+    alice.send_text(&bob_contact, "after the move").unwrap();
+    let deposits = alice.pending_deposits().unwrap();
+    assert_eq!(deposits.len(), 1);
+    assert_eq!(deposits[0].relay_url, "wss://new.relay.example/ws");
+}

@@ -292,7 +292,10 @@ pub(super) fn proven_person(contact: &proto::StoredPairwiseContact) -> Result<Ve
         .map_or_else(Vec::new, |person| person.to_vec()))
 }
 
-fn contact_position(state: &proto::ClientCheckpoint, member: &MemberId) -> Option<usize> {
+pub(super) fn contact_position(
+    state: &proto::ClientCheckpoint,
+    member: &MemberId,
+) -> Option<usize> {
     state
         .pairwise_contacts
         .iter()
