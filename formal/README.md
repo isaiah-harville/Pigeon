@@ -1095,7 +1095,8 @@ Code: `crates/pigeon-client/src/history/key.rs` (`EntryKeys::derive`, `mac`,
   schedules of several devices.
 - Attachments in history. They use the chunk format that `attachments.pv` covers,
   under a fresh key.
-- The time limits on edits, sizes, counts, and times.
+- The time limits on edits and deletions, sizes, counts, and times. The Rust tests
+  `history/tests/late.rs` and `late_schedules.rs` check the time limits.
 - The database on the device, which uses the same sealing under a key that never
   leaves it.
 

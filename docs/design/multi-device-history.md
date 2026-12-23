@@ -83,19 +83,88 @@ store only when that copy beats the one there, so devices stop writing once they
 agree.
 
 - **What this device received itself stands.** An import can move its time
-  earlier. It cannot change its text.
+  earlier. It cannot change its text. If the import has other words under the same
+  id and came more than 15 minutes earlier or later, history keeps both as two
+  messages.
 - **An edit or a deletion is checked twice** against the original's sender: when it
   is recorded, and again when it is imported. In a chat with an account, any device
   of the sender's person may make it. It is written down as a change by the device
-  that sent the original, so an import checks for that one device. The time limits of ADR 0014 apply
-  when it is recorded.
+  that sent the original, so an import checks for that one device. The time limits of ADR 0014 apply both
+  times.
 - **A change can arrive before its message**, as on a new phone whose history is
   still on its way. It waits, and applies only to a message from the same sender.
   Its time limit cannot be checked then. A change that another of the author's
   devices made is lost if it comes first, because nothing yet says who sent the
   original.
+  At most 1,000 edits and reactions, and 10,000 deletions, wait from each device of
+  a contact.
 - **Imported messages keep a mark** that says whether they came from the store or
   from a named device.
+
+### Time limits on changes
+
+A contact may edit a message for 15 minutes and delete it for 24 hours
+([ADR 0014](../adr/0014-message-changes-and-presence-ride-in-mls.md)). A user's
+devices can get one message at different times, so they can judge a change
+differently. **The time counts from the earliest copy that any of the user's devices
+has.** Each device judges a change again when it learns of an earlier copy
+(`history/late.rs`). That time only moves back, so a change that is too late stays
+too late, and devices agree once each has the same facts.
+
+| Found too late | What devices do |
+| --- | --- |
+| An edit | They keep it sealed and never show it. It goes when the message does. |
+| A deletion | They drop it. A device that still has the message gives it back to the store, with its changes and attachments. A device that had deleted its copy takes the message from there. |
+
+The device that recorded the deletion had removed the message from the store. So a
+sync removes nothing before it has read the store to the end, and it sends the
+deletion again after the removal. Whoever wrote the message in between then reads the
+deletion and gives the message back.
+
+The limits never apply to what the user deletes, for everyone or only for
+themselves. A deletion by the user beats one by the contact.
+
+**One id for two messages.** Pigeon never does this, but another client could. If the
+words differ and came more than 15 minutes apart, history files the later ones as a
+message of their own, at their own time. The earlier message keeps its id and words, and
+it never shows a photo of the later one. A new device can lack the photo if the later one
+was written over it in the store. The later message gets an id that is a hash of the old id and its words, so every
+device picks the same one. Edits are filed apart in the same way, however close they
+came. Within 15 minutes each device keeps the words it got, with their own time, so
+devices can differ there.
+
+Deleting a message for the user also names the hashed id, so the words go wherever they
+are filed. If the device knew only one of the two messages, the other can go too. If it
+showed only the notice of a deletion, it no longer had the words, and they can stay where
+another device filed them apart. Changes from the contact name the old id, so they apply
+to the earlier message.
+
+What this costs:
+
+- A change that was in time for its sender is refused if it reaches the user's devices
+  after the limit, counted from the first device that got the message. ADR 0014 accepts
+  this for one device.
+- The devices' own clocks count. If one is hours ahead or behind, a change near the limit
+  can be judged wrongly, but alike on all devices.
+- A device with an older version of the client still shows a change that is too late.
+- A deleted message comes back only if a device or the store still has it. If the only
+  one that had it is lost before it can answer, only the notice is left.
+- What one device tells another ([below](#approval-on-an-older-device)) is no proof of a
+  time. It never overrules the date of a copy from the sender or the store. **So the
+  limits are not always enforced for a message that a device
+  knows only from another device**, in an app without a store.
+
+Older entries in the store are read and judged the same way. The entry of a kept
+attachment has a new optional field, a hash of what was copied. It keeps a photo with its
+own message. An older client ignores it, and a copy from an older client has none.
+
+**Precedent.** Matrix has [no time limit](https://spec.matrix.org/latest/client-server-api/#event-replacements)
+on edits, and gives each event an id from its server. Signal has limits, and each
+device [compares the times](https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/util/MessageConstraintsUtil.kt)
+that Signal's server gave to the message and the change. All of a user's devices see
+the same two times. Pigeon trusts no relay for a time, so it uses the devices' own. We
+know of no precedent for that, for taking back a deletion, or for filing a reused id as a
+second message.
 
 ### The copy on this device
 
@@ -161,8 +230,8 @@ shows them keeps them from the events.
 
 **A clear names the messages it removes, not a time.** Someone can write a message
 before the user clears the chat and have it arrive after, because their phone had
-no signal. A clear up to a time would drop that message unseen. The cost is 16
-bytes for each message removed.
+no signal. A clear up to a time would drop that message unseen. The cost is 32
+bytes for each message removed, or 16 for the user's own.
 
 **Deleting everything leaves entries behind.** The first version of this design
 removed those too. A device that was offline would then have uploaded its copy
