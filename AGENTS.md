@@ -319,8 +319,10 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 
 ## Coding Style
 
-- Follow existing Swift style: small types, explicit names, focused comments.
-- Comments describe current behavior, not history: no issue/PR numbers (`(#42)`)
+- Follow existing Swift style: small types and explicit names.
+- xfmt refuses comments other than doc comments, license headers, and those a
+  tool reads. Put a rule in a name, a type, a test, or a check instead. Doc
+  comments describe current behavior, not history: no issue/PR numbers (`(#42)`)
   and no "new"/"now"/"recently". Traceability lives in git and the PR.
 - Keep app code and reusable crypto/package code separated.
 - Preserve Swift 6 concurrency assumptions. Add `Sendable` only when the type
@@ -351,11 +353,14 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto and iCloud bans
+scripts/check.sh         # xfmt, clippy -D warnings, workspace tests, Swift format, crypto and iCloud bans
 scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
-`scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).
+`scripts/check.sh` needs xfmt (`cargo install xfmt --locked`) and cargo-deny
+(`cargo install --locked cargo-deny`). `xfmt .` formats every file except Swift,
+which `scripts/check-swift-format.sh --fix` formats. `xfmt.toml` holds the
+repository's own checks and the exceptions, each with its reason.
 Use `--all` for any change that touches `pigeon-core`, `pigeon-mesh`,
 `pigeon-ffi`, `crates/pigeon-core/proto/`, `proto/`, `sdks/python/`, or the app.
 While iterating, these narrower commands are optional:

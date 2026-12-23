@@ -23,7 +23,11 @@ step() {
   "$@"
 }
 
-step cargo fmt --all --check
+if ! command -v xfmt >/dev/null 2>&1; then
+  echo "error: xfmt is missing. Install it with \`cargo install xfmt --locked\`, or download the version in xfmt.toml from https://github.com/Harville-Labs/xfmt/releases, then rerun." >&2
+  exit 1
+fi
+step xfmt --check .
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
 step cargo clippy --locked -p pigeon-ffi --all-targets -- -D warnings
@@ -35,7 +39,6 @@ step cargo test --locked -p pigeon-client --features system-trust --lib -- tls::
 step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
-step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
 step sh scripts/check-swift-icloud.sh
 step sh scripts/check-swift-format.sh
@@ -58,8 +61,6 @@ if [[ "$all" == true ]]; then
     echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2
     exit 1
   fi
-  step uv run --directory sdks/python --locked ruff format --check
-  step uv run --directory sdks/python --locked ruff check
   step uv run --directory sdks/python --locked ty check
   step uv run --directory sdks/python --locked pytest
 fi

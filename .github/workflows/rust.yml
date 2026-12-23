@@ -10,7 +10,6 @@ on:
       - "Cargo.lock"
       - "deny.toml"
       - "rust-toolchain.toml"
-      - "scripts/check-file-length.sh"
       - ".github/workflows/rust.yml"
   pull_request:
     branches: [main]
@@ -21,7 +20,6 @@ on:
       - "Cargo.lock"
       - "deny.toml"
       - "rust-toolchain.toml"
-      - "scripts/check-file-length.sh"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -40,9 +38,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      - name: File length
-        run: sh scripts/check-file-length.sh
-
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
@@ -50,9 +45,6 @@ jobs:
         with:
           shared-key: workspace
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Format
-        run: cargo fmt --all --check
 
       - name: Clippy
         run: |

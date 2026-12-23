@@ -13,6 +13,106 @@ exclude = [
   "/docs/diagrams/",
 ]
 
+[[check]]
+name = "keychain-stays-on-device"
+message = "Use the `ThisDeviceOnly` class. Keys must not reach a backup or iCloud (AGENTS.md, Security Invariants)."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+  "!/sdks/swift/Sources/PigeonCloudHistory/CloudHistoryKeys.swift",
+]
+forbid = [
+  "kSecAttrAccessibleWhenUnlocked",
+  "kSecAttrAccessibleAfterFirstUnlock",
+  "kSecAttrAccessibleAlways",
+]
+bad = [
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAlways",
+]
+good = [
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly",
+  "item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly",
+]
+
+[[check]]
+name = "files-open-while-locked"
+message = "Use `completeFileProtectionUntilFirstUserAuthentication`. A write to a `complete` file fails while the device is locked, and messages are lost."
+paths = [
+  "/apps/ios/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+  "!/apps/ios/Shared/SharedLinkInbox.swift",
+]
+forbid = [".completeFileProtection", "FileProtectionType.complete"]
+bad = [
+  "try data.write(to: url, options: [.atomic, .completeFileProtection])",
+  "attributes[.protectionKey] = FileProtectionType.complete",
+]
+good = [
+  "try data.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])",
+  "attributes[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication",
+]
+
+[[check]]
+name = "apps-log-nothing"
+message = "Remove the log line. Logs must never hold keys, message text, or Keychain values, so the app and the Swift SDK write none."
+paths = [
+  "/apps/ios/Pigeon/**/*.swift",
+  "/apps/ios/PigeonFFI/Sources/**/*.swift",
+  "/apps/ios/PigeonNotificationService/**/*.swift",
+  "/apps/ios/PigeonShareExtension/**/*.swift",
+  "/apps/ios/Shared/**/*.swift",
+  "/sdks/swift/Sources/**/*.swift",
+]
+forbid = ["print(...)", "debugPrint(...)", "dump(...)", "NSLog(...)", "os_log(...)", "Logger(...)"]
+bad = [
+  "print(message.body)",
+  "debugPrint(message)",
+  "dump(contact)",
+  'NSLog("%@", body)',
+  'os_log("%@", body)',
+  'let log = Logger(subsystem: "pigeon", category: "chat")',
+]
+good = "diagnostics.record(.relayRefused)"
+
+[[check]]
+name = "libraries-print-nothing"
+message = "Return the text, or an event, to the host. These crates never print, so nothing secret can reach a log."
+paths = [
+  "/crates/pigeon-client/src/**/*.rs",
+  "/crates/pigeon-core/src/**/*.rs",
+  "/crates/pigeon-ffi/src/**/*.rs",
+  "/crates/pigeon-mesh/src/**/*.rs",
+  "!/crates/*/src/**/tests/",
+]
+forbid = ["println!(...)", "eprintln!(...)", "print!(...)", "eprint!(...)"]
+bad = [
+  'println!("{text}")',
+  'eprintln!("{error}")',
+  'print!("{text}")',
+  'eprint!("{error}")',
+]
+good = 'let line = format!("{state}");'
+
+[[check]]
+name = "only-pigeon-ffi-links-uniffi"
+message = "Export it from crates/pigeon-ffi. The other crates stay free of bindings."
+paths = [
+  "/crates/pigeon-client/**/*.rs",
+  "/crates/pigeon-core/**/*.rs",
+  "/crates/pigeon-mesh/**/*.rs",
+]
+forbid = "uniffi::"
+bad = ["#[uniffi::export]", "use uniffi::Object;"]
+good = "pub struct Uniffied;"
+
+[[check]]
+name = "yaml-length"
+message = "Split the workflow by responsibility."
+paths = ["*.yml", "*.yaml"]
+run = "scripts/check-yaml-length.sh"
+
 [[allow]]
 rule = "comment"
 paths = ["/crates/pigeon-core/proto/**/*.proto"]

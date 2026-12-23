@@ -26,8 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: Ruff and ty
+  types:
+    name: Types
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -43,12 +43,6 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
-
-      - name: Check formatting
-        run: uv run --directory sdks/python --locked ruff format --check
-
-      - name: Lint
-        run: uv run --directory sdks/python --locked ruff check
 
       - name: Check types
         run: uv run --directory sdks/python --locked ty check
