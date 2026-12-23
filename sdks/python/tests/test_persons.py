@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Pigeon contributors.
 
-"""People with several devices, with lists that the sample directory server
-signs. No relay is needed."""
-
 from pathlib import Path
 
 import pytest

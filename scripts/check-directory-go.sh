@@ -1,9 +1,4 @@
 #!/bin/sh
-# Checks the Go sample of a device directory (proto/directory/go): format, vet,
-# and its tests, which compare its lists with the golden ones that the Rust
-# client accepts.
-#
-# Usage: scripts/check-directory-go.sh
 set -eu
 
 cd "$(dirname "$0")/../proto/directory/go"

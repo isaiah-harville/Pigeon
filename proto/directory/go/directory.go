@@ -114,7 +114,6 @@ func signedMessage(body []byte) []byte {
 	return append([]byte(signatureDomain), body...)
 }
 
-// body encodes the DeviceList message of pigeon/wire/v1/person.proto.
 func (l List) body() []byte {
 	account := appendBytes(nil, 1, []byte(l.Directory))
 	account = appendBytes(account, 2, []byte(l.Account))
@@ -139,9 +138,6 @@ func appendNumber(to []byte, field protowire.Number, value uint64) []byte {
 
 // --8<-- [end:sign]
 
-// memberID reads the id a device is listed by from its card, the ContactCard
-// message of pigeon/wire/v1/identity.proto. One bad card makes clients refuse
-// the whole list, so it refuses a card that is clearly not one.
 func memberID(card []byte) ([]byte, error) {
 	if len(card) > maxCardBytes {
 		return nil, ErrInvalidCard

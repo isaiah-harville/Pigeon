@@ -647,7 +647,7 @@ Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
 ```
 
 Swift and Python have the same calls on `MessagingClient`, with
-these differences. A `PersonId` is text, and every 1:1 call takes one in `member_id`.
+these differences. A `PersonId` is text, and every 1:1 call that sends takes one in `member_id`.
 `is_verified` and the list held are fields of `Person`. Text ids and keys come from
 `DirectoryAccount.person_id()` and `directory_key_id(key)`. A list that no pinned key
 signed throws `Untrusted`, and an older one throws `Outdated`.

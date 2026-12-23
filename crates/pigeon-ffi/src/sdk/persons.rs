@@ -201,7 +201,6 @@ fn public_key(bytes: &[u8]) -> Result<SigningPublicKey, MessagingError> {
     })
 }
 
-/// Whom `id` names: a person, or a device by its member id.
 pub(super) fn recipient(id: &str) -> Result<PersonId, ClientError> {
     hex::decode(id)
         .ok()

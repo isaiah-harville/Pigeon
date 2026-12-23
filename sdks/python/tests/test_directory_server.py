@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Pigeon contributors.
 
-"""The sample directory server against the golden lists, which the Rust client's
-own tests accept."""
-
 import json
 from pathlib import Path
 
@@ -65,7 +62,6 @@ def test_a_device_listed_again_gets_the_version_that_lists_it_again() -> None:
 def test_a_new_card_raises_the_version_and_keeps_when_the_device_was_added() -> None:
     listed = EMPTY.put(CARDS[0], NOW)
     assert listed.put(CARDS[0], NOW + 1) is listed
-    # An unknown field stands in for any change to the card.
     changed = CARDS[0] + b"\xa0\x06\x01"
     renewed = listed.put(changed, NOW)
     assert renewed.version == 2

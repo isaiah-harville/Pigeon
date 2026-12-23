@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Pigeon contributors.
 
-"""Makes the schema modules that `directory_server` imports, as the device
-directory guide tells a server to."""
-
 import sys
 import tempfile
 from pathlib import Path

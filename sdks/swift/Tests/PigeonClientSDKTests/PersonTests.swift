@@ -6,7 +6,6 @@ import Foundation
 import PigeonClientSDK
 import XCTest
 
-/// People with several devices, from Swift and without a relay.
 final class PersonTests: XCTestCase {
   private var home: URL!
   private var server: DirectoryServer!

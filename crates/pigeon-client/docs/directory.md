@@ -14,15 +14,21 @@ a phone or a key is lost. The code comes from tests that run in this repository.
 **Whoever controls your server or its signing key can add a device of their own to any
 account.** That device then reads the account's new messages, 1:1 and in groups, and
 writes as that person. In a group it has the person's role. Users cannot prevent
-this. They can only see it, because every chat shows a notice, and undo it with
-**Not mine**.
+this. They can see it, with these limits:
+
+- A client shows a notice when a list differs from the one it holds. The first list it
+  gets for an account has no notice, so a device added before that is shown only among
+  the person's devices.
+- Your server can give one user a list and hide it from another, such as the account's
+  owner. The owner's client then asks for a newer list with `DeviceListWanted`, but it
+  cannot tell that the server is hiding one, so the owner gets no notice.
+- A user can reject a device with **Not mine**, but the server can list another one.
 
 Your server cannot do these things:
 
 - Read messages. It holds no message and no message key.
 - Read old messages with a device it adds. A new device gets only what is sent
   after it was listed.
-- Add a device in silence. Each client compares lists and shows the change.
 - Bring back a device it dropped by sending an old list. Clients refuse a lower
   version.
 - Make its own device count as [verified in person](trust.md). A new device takes
@@ -122,9 +128,16 @@ the apps of the user and their contacts that it changed, if you have a push chan
 a socket. Clients also find out alone: they ask for a list again after 24 hours, and
 sooner when someone they chat with holds a newer one.
 
-If you restore your database from a backup, clients may hold newer lists than you do.
-Before you serve anything, raise every version well past the highest one you could
-have signed, and sign again. Leave the added versions as they are.
+**A restored backup can bring back a lost device.** It holds devices that were dropped
+after the backup, and lacks the ones added since. Keep a log of list changes and ended
+sessions outside the database. After a restore, and before you serve any list:
+
+1. Apply the logged changes and end the logged sessions again. If you have no log,
+   list no devices and end every session. Each device is then listed again when its user
+   signs in on it.
+2. Raise every version well past the highest one you could have signed.
+3. Give every device that comes back after a drop the new version as its added version.
+4. Sign and store every list.
 
 ## In your app
 
@@ -167,8 +180,8 @@ directory. Upload the card again after `setRelays` or `setName`.
 
 ### Start a chat and send
 
-Apply a person's list, add them, and pass their person id to every 1:1 call where a
-member id goes. Before you send, fetch the lists that `listsToRefresh` names. If your
+Apply a person's list, add them, and pass their person id as the member id to every 1:1
+call that sends. Before you send, fetch the lists that `listsToRefresh` names. If your
 server cannot be reached, send anyway.
 
 ```swift
@@ -179,8 +192,10 @@ server cannot be reached, send anyway.
 --8<-- "sdks/python/tests/test_live_persons.py:chat"
 ```
 
-`addPerson` needs no message request, so call it only when the user picked the person.
-On a user's new device, call it for the people they already know. Each device of a
+Call `addPerson` only when the user picked the person. The user then gets that person's
+messages without a message request. The other person still gets a request, unless they
+added the user too, so show `requests` and offer `acceptRequest` and `declineRequest`. On
+a user's new device, call `addPerson` for the people they already know. Each device of a
 person joins `contacts` when it has written back, with their `account` set. To make a
 group, pass one contact with an open chat for each person. [Groups of
 people](trust.md#groups-of-people) says what happens then.
@@ -208,6 +223,8 @@ A refused list changes nothing.
 
 ### Show people their devices
 
+- **When a chat starts, show the person's devices** from `person`. The first list raises no
+  event.
 - **In a chat, show every `DevicesChanged` event**, and in a group every
   `GroupDeviceChanged`. A new phone looks like this, and so does a device that your
   server added without the user. When `all_replaced` is set, say that every device is
@@ -216,8 +233,9 @@ A refused list changes nothing.
   `account()`. Offer **Remove** for a lost device, which your server handles, and
   **Not mine** for one that the user does not know.
 - **Not mine** calls `rejectDevice`. The user's devices and contacts then stop writing to
-  that device, also if your server keeps it on the list. Only a device that was on
-  the account first can reject another.
+  that device. Only a device that was on the account first can reject another, and the
+  rejection counts only while the device that made it is on the list. So take a rejected
+  device off the list on your server too, before you drop the device that rejected it.
 - **Next to a contact, show how the user knows them.** `Person.is_verified` is true only
   while the user has compared safety numbers with every one of their devices.
 - **`DirectoryConflict` means that your server signed two different lists with one
@@ -229,7 +247,8 @@ A refused list changes nothing.
 
 ### A lost device
 
-1. Drop the device from the list at once, sign, and store.
+1. Drop the device from the list at once, with any device that it rejected. Sign, and
+   store.
 2. End its session on your server, so that it cannot upload its card again.
 3. Tell the apps of the user and their contacts to fetch the list.
 

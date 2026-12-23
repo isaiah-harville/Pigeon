@@ -60,7 +60,6 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
-# `tests/conftest.py` makes these from Pigeon's protobuf schema.
 [tool.ty.analysis]
 allowed-unresolved-imports = ["identity_pb2", "person_pb2"]
 

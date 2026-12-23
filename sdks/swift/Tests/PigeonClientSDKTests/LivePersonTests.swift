@@ -5,9 +5,6 @@ import Foundation
 import PigeonClientSDK
 import XCTest
 
-// The device directory guide (crates/pigeon-client/docs/directory.md) shows the
-// marked sections of this file.
-
 // --8<-- [start:sign-in]
 func signIn(
   _ client: MessagingClient, to server: some AccountServer, as account: String
@@ -50,11 +47,7 @@ func refresh(
 }
 // --8<-- [end:chat]
 
-/// A person with two devices against a real relay, while a third device is added
-/// and one is dropped. `scripts/e2e.sh --swift` runs it.
 final class LivePersonTests: XCTestCase {
-  /// A copy between a person's own devices waits up to 30 seconds for each
-  /// envelope.
   private static let ownDevices: Duration = .seconds(180)
 
   func testAPersonWithTwoDevicesChatsWhileOneIsAddedAndOneIsDropped() async throws {
@@ -127,7 +120,6 @@ final class LivePersonTests: XCTestCase {
     XCTAssertEqual(late, 0, "a dropped device gets nothing")
   }
 
-  /// What the app does when its server says that Bob's list changed.
   private func update(_ hosts: [Host], from server: DirectoryServer) async {
     let bob = DirectoryAccount(directory: DirectoryServer.name, account: "bob")
     for host in hosts { await refresh([bob], for: host.client, from: server) }

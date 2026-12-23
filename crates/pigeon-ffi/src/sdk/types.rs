@@ -75,6 +75,10 @@ pub struct BlockedMember {
     /// Set when the block covers every device the account has or will have.
     #[uniffi(default = None)]
     pub account: Option<DirectoryAccount>,
+    /// The person id, or `member_id` for a block of one device. It is different
+    /// for every block.
+    #[uniffi(default = "")]
+    pub conversation_id: String,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -258,6 +262,7 @@ impl Contact {
 impl From<directory::Blocked> for BlockedMember {
     fn from(blocked: directory::Blocked) -> Self {
         Self {
+            conversation_id: blocked.conversation_id(),
             member_id: blocked.member_id,
             name: blocked.name,
             account: blocked.account.map(Into::into),

@@ -1,10 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Pigeon contributors.
 
-"""A person with two devices, against a real relay, with lists from the sample
-directory server. The device directory guide
-(crates/pigeon-client/docs/directory.md) shows the marked sections."""
-
 import asyncio
 import logging
 import secrets
@@ -30,13 +26,10 @@ log = logging.getLogger("pigeon.persons")
 
 DIRECTORY = "Example Accounts"
 NOW = 1_700_000_000_000
-# A copy between a person's own devices waits up to 30 seconds for each envelope.
 OWN_DEVICES_SECONDS = 180
 
 
 class AccountServer:
-    """The host's server: it signs each version of a list once and keeps it."""
-
     def __init__(self) -> None:
         self.key = MLDSA65PrivateKey.generate()
         self.lists: dict[str, DeviceList] = {}
@@ -88,7 +81,7 @@ async def refresh(
             client.apply_device_list(await server.device_list(account.account))
         except MessagingError.Outdated:
             pass
-        except OSError as error:
+        except (MessagingError, OSError) as error:
             log.warning("the device list was not refreshed: %s", error)
 
 
@@ -117,7 +110,6 @@ class Device:
         await wait_until(what, lambda: self.store.contains(matches), OWN_DEVICES_SECONDS)
 
     async def update(self, *accounts: str) -> None:
-        """What the app does when its server says that a list changed."""
         wanted = [DirectoryAccount(directory=DIRECTORY, account=name) for name in accounts]
         await refresh(self.client, self.server, wanted)
 
@@ -135,8 +127,6 @@ def message(text: str, conversation: str) -> Callable[[EventBody], bool]:
 
 
 def own_message(text: str, conversation: str) -> Callable[[EventBody], bool]:
-    """A copy of what this user sent from another of their devices."""
-
     def matches(body: EventBody) -> bool:
         if not isinstance(body, EventBody.PERSON):
             return False

@@ -89,8 +89,6 @@ class DeviceList:
 
 
 def member_id(card: bytes) -> bytes:
-    """The id a device is listed by. One bad card makes clients refuse the whole
-    list, so this refuses a card that is clearly not one."""
     if len(card) > MAX_CARD_BYTES:
         raise ValueError("not a Pigeon contact card")
     try:

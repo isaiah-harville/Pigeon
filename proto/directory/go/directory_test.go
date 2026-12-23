@@ -71,8 +71,6 @@ func privateKey(t *testing.T, seed []byte) *mldsa.PrivateKey {
 	return key
 }
 
-// The Rust client's own tests accept every one of these lists, so a server that
-// makes the same bytes is accepted too.
 func TestSignsTheGoldenListsByteForByte(t *testing.T) {
 	keys := read[goldenKeys](t, filepath.Join(golden, "keys.json"))
 	names, err := filepath.Glob(filepath.Join(golden, "accepted-*.json"))
@@ -178,7 +176,6 @@ func TestANewCardRaisesTheVersionAndKeepsWhenTheDeviceWasAdded(t *testing.T) {
 	if again := put(t, list, card); again.Version != 1 {
 		t.Fatalf("the same card made version %d", again.Version)
 	}
-	// An unknown field stands in for any change to the card.
 	changed := appendNumber(bytes.Clone(card), 100, 1)
 	list = put(t, list, changed)
 	if list.Version != 2 || list.Devices[0].AddedVersion != 1 || len(list.Devices) != 1 {
@@ -208,7 +205,6 @@ func TestRefusesWhatClientsWouldRefuse(t *testing.T) {
 	for _, card := range eightCards(t) {
 		list = put(t, list, card)
 	}
-	// The same card under another member id.
 	ninth := bytes.Clone(card)
 	at := bytes.Index(ninth, list.Devices[0].MemberID)
 	ninth[at] ^= 0xff

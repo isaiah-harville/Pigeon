@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! People with several devices, at the SDK seam and without a relay.
-
 use std::sync::Arc;
 
 use pigeon_core::{AccountName, ContactCard, DeviceList, ListedDevice, SigningKeypair};
@@ -33,7 +31,6 @@ fn pin(client: &MessagingClient, seeds: &[u8]) {
         .unwrap();
 }
 
-/// A client of a host whose directory signs with key 200.
 fn create(home: &TempDir, name: &str) -> Arc<MessagingClient> {
     let config = MessagingConfig {
         storage_dir: home.path().join(name).to_string_lossy().into_owned(),
@@ -244,6 +241,28 @@ fn a_block_covers_the_person_until_it_is_lifted_by_their_id() {
     ada.unblock(bob.clone()).unwrap();
     assert!(!ada.is_blocked(bob).unwrap());
     assert!(ada.blocked().unwrap().is_empty());
+}
+
+#[test]
+fn a_block_of_someone_with_no_devices_is_named_by_its_conversation() {
+    let home = tempfile::tempdir().unwrap();
+    let ada = create(&home, "Ada");
+    let ids = ["bob", "eve"].map(|name| {
+        ada.apply_device_list(list(200, name, 1, &[])).unwrap();
+        let id = account(name).person_id().unwrap();
+        ada.block_person(id.clone(), name.into()).unwrap();
+        id
+    });
+    let blocked = ada.blocked().unwrap();
+    assert!(blocked.iter().all(|entry| entry.member_id.is_empty()));
+    assert!(!ada.is_blocked(String::new()).unwrap());
+    assert!(ada.unblock(String::new()).is_err());
+
+    ada.unblock(ids[1].clone()).unwrap();
+
+    let left: Vec<_> = ada.blocked().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].conversation_id, ids[0]);
 }
 
 #[test]

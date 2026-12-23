@@ -131,17 +131,19 @@ impl MessagingClient {
     pub fn is_blocked(&self, member_id: String) -> Result<bool, MessagingError> {
         self.read(|client| {
             let mut blocked = client.blocked().iter();
-            Ok(client.is_blocked(&member_id) || blocked.any(|entry| names(entry, &member_id)))
+            Ok(client.is_blocked(&member_id)
+                || blocked.any(|entry| matches_block(entry, &member_id)))
         })
     }
 
-    /// Lifts a block. `member_id` is the one in `blocked`, or a person id.
+    /// Lifts a block. Pass the `conversation_id` or the `member_id` of an entry
+    /// in `blocked`.
     pub fn unblock(&self, member_id: String) -> Result<(), MessagingError> {
         self.change(|client| {
             let blocked = client
                 .blocked()
                 .iter()
-                .find(|blocked| names(blocked, &member_id))
+                .find(|blocked| matches_block(blocked, &member_id))
                 .cloned()
                 .ok_or_else(|| ClientError::UnknownContact(member_id.clone()))?;
             client.unblock(&blocked)
@@ -167,12 +169,8 @@ fn record(client: &Client, contact: directory::Contact) -> Result<Contact, Clien
     Ok(records(client, [&contact])?.remove(0))
 }
 
-/// Whether `id` is the entry's member id or its person's id.
-fn names(blocked: &directory::Blocked, id: &str) -> bool {
-    let person = blocked.account.as_ref().map(directory::Account::person_id);
-    let person = person.and_then(Result::ok);
-    blocked.member_id == id
-        || person.is_some_and(|person| directory::conversation_id(&person) == id)
+fn matches_block(blocked: &directory::Blocked, id: &str) -> bool {
+    !id.is_empty() && (blocked.member_id == id || blocked.conversation_id() == id)
 }
 
 /// The contact with exactly this member id.

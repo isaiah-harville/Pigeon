@@ -5,15 +5,11 @@ import CryptoKit
 import Foundation
 import PigeonClientSDK
 
-/// A host's server as the signed-in user's app sees it.
 protocol AccountServer: Sendable {
   func putCard(_ card: Data, account: String) async throws
   func deviceList(of account: String) async throws -> Data
 }
 
-/// Lists each account's devices and signs the lists. It checks nothing: the
-/// samples for a real server are in `proto/directory/go` and
-/// `sdks/python/tests/directory_server.py`.
 actor DirectoryServer: AccountServer {
   static let name = "Example Accounts"
 
@@ -69,7 +65,6 @@ actor DirectoryServer: AccountServer {
     accounts[account] = next
   }
 
-  /// A `SignedDeviceList` of `pigeon/wire/v1/person.proto`.
   static func sign(
     account: String, version: UInt64, devices: [Device], with key: MLDSA65.PrivateKey
   ) throws -> Data {
@@ -82,7 +77,6 @@ actor DirectoryServer: AccountServer {
     return field(1, body) + field(2, signature)
   }
 
-  /// Field 8 of `ContactCard` in `pigeon/wire/v1/identity.proto`.
   private static func memberId(in card: Data) -> Data? {
     var rest = card[...]
     while let tag = readVarint(&rest), let value = readVarint(&rest) {
