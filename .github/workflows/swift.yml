@@ -73,15 +73,8 @@ jobs:
     name: iOS App and Swift Packages
     runs-on: macos-26
     timeout-minutes: 60
-    env:
-      PIGEON_SKIP_FFI_BUILD: 1
-      SIMULATOR: iPhone 17
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      # The first boot takes minutes, so it runs beside the builds.
-      - name: Start the simulator
-        run: xcrun simctl boot "$SIMULATOR"
 
       - name: Test the cache key
         run: bash .github/scripts/test-xcframework-cache-key.sh
@@ -125,6 +118,8 @@ jobs:
 
       # A device build without signing, then the tests on the simulator.
       - name: Build Pigeon (device)
+        env:
+          PIGEON_SKIP_FFI_BUILD: 1
         run: |
           xcodebuild build \
             -project apps/ios/Pigeon.xcodeproj \
@@ -135,10 +130,11 @@ jobs:
       # Parallel testing clones the simulator and boots each clone, which took
       # ten minutes for a minute of tests.
       - name: Test Pigeon (PigeonTests)
+        env:
+          PIGEON_SKIP_FFI_BUILD: 1
         run: |
-          xcrun simctl bootstatus "$SIMULATOR"
           xcodebuild test \
             -project apps/ios/Pigeon.xcodeproj \
             -scheme Pigeon \
-            -destination "platform=iOS Simulator,name=$SIMULATOR" \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
             -parallel-testing-enabled NO
