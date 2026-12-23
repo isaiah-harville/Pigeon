@@ -82,7 +82,10 @@ impl History {
         self.change(|merge| {
             for observed in observed {
                 for (fact, origin) in resolve(merge, observed, now_ms)? {
-                    merge.apply(fact, origin)?;
+                    match origin {
+                        HistoryOrigin::Device(by) => merge.change_told(fact, by)?,
+                        _ => drop(merge.apply(fact, origin)?),
+                    }
                 }
             }
             if let Some(send) = send {
@@ -237,18 +240,17 @@ fn resolve(
             let mut facts = Vec::new();
             for (target, origin) in targets(merge, &conversation, by, &message_id, change, now_ms)?
             {
-                let deletion = DeletionFact {
+                if origin.is_word() {
+                    merge.delete_told(&target, now_ms)?;
+                    continue;
+                }
+                facts.extend(here(HistoryFact::Deletion(DeletionFact {
                     from: target.sender,
                     target,
                     mine: by.is_me,
                     recorded_at_ms: now_ms,
                     place: None,
-                };
-                if origin.is_word() {
-                    merge.drop_told(deletion, origin)?;
-                } else {
-                    facts.extend(here(HistoryFact::Deletion(deletion)));
-                }
+                })));
             }
             facts
         }

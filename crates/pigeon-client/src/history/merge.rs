@@ -58,10 +58,18 @@ impl Merge<'_> {
                 if self.rows.is_removed(id)? {
                     return Ok(Applied::Dead);
                 }
-                if let Some(deletion) = self.deletion_of(id, origin)? {
+                if let Some(deletion) = self.rows.get(FactId::deletion_of(id))? {
                     if !origin.is_word() {
                         self.place_deletion(deletion, fact.place())?;
                     }
+                    return Ok(Applied::Dead);
+                }
+                if origin.is_word() {
+                    if self.is_told_deleted(id) {
+                        return Ok(Applied::Dead);
+                    }
+                } else if let Some(deletion) = self.take_told_deletion(message)? {
+                    self.delete(deletion, HistoryOrigin::ThisDevice)?;
                     return Ok(Applied::Dead);
                 }
             }
@@ -71,7 +79,8 @@ impl Merge<'_> {
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) | HistoryFact::Media(_) => {
                 let target = fact.target().map(|target| target.fact_id());
                 if let Some(target) = target {
-                    if self.rows.is_removed(target)? || self.deletion_of(target, origin)?.is_some()
+                    if self.rows.is_removed(target)?
+                        || self.rows.get(FactId::deletion_of(target))?.is_some()
                     {
                         self.drop_media(&fact)?;
                         return Ok(Applied::Dead);
@@ -104,17 +113,6 @@ impl Merge<'_> {
         Ok(Applied::Kept)
     }
 
-    /// The deletion that stands against what `origin` says of `message`. One of a
-    /// copy that was only told stands against no better source.
-    fn deletion_of(
-        &self,
-        message: FactId,
-        origin: HistoryOrigin,
-    ) -> Result<Option<Held>, HistoryError> {
-        let held = self.rows.get(FactId::deletion_of(message))?;
-        Ok(held.filter(|held| origin.is_word() || !held.origin.is_word()))
-    }
-
     /// Keeps `incoming`, or what it and the copy already held make together. The
     /// word of another device stands only until a better source speaks: it
     /// changes no copy, and is not joined with one.
@@ -123,7 +121,7 @@ impl Merge<'_> {
         let held = match self.rows.get(incoming.id())? {
             Some(_) if origin.is_word() => return Ok(()),
             Some(held) if held.origin.is_word() => {
-                self.replace_told(&held, &incoming)?;
+                self.replace_told(&held.fact, &incoming)?;
                 None
             }
             held => held,
@@ -265,6 +263,7 @@ impl Merge<'_> {
             }
         })?;
         for fact in handed_over {
+            self.state.told.forget(fact.id());
             self.rows.delete(&fact)?;
         }
         for register in registers {
@@ -337,6 +336,7 @@ impl Merge<'_> {
         dead.retain(|held| and_deletion || !matches!(held.fact, HistoryFact::Deletion(_)));
         dead.extend(self.rows.get(message)?);
         for held in dead {
+            self.state.told.forget(held.fact.id());
             self.rows.delete(&held.fact)?;
             self.queue(Removal::Fact(held.fact.id()))?;
             self.drop_media(&held.fact)?;

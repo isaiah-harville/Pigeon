@@ -373,6 +373,7 @@ bundle to history in one transaction, and then says which one it has. If a relay
 E makes it again from the same place, up to five times in a row and then once a day. A
 bundle that N cannot read, because a newer version wrote it, is told of again each day
 too. A crash repeats at most one step, and taking a bundle in again changes nothing.
+A bundle note of an ended approval is ignored, unless N left the list in between.
 If the user clears more than the 64 newest entries on E in the middle of a transfer,
 messages that E records right after can be missing on N.
 
@@ -385,7 +386,8 @@ better:
 - N applies an edit or a deletion from E only to a message that E itself handed over.
 - An edit, deletion, or reaction that arrives live goes to the message that N received,
   if there is one with that id. If there is only what E told, the change goes there and
-  stays on N. It moves to the message itself once a better source has it.
+  stays on N. It becomes N's own once a better source brings the same message of the
+  same chat and sender.
 - What N deleted stays deleted, and N takes nothing for a chat that is ephemeral on
   N. Deleting all history on any device deletes these messages too.
 - A name or card from E is not used for anyone that N or the store knows.

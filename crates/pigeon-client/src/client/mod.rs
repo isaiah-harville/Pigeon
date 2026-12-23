@@ -461,8 +461,8 @@ impl Client {
         self.require_not_exported()?;
         self.drop_stale_approvals()?;
         let output = self.core.execute(command)?;
-        // The command is done, so its output counts. What failed here stays to be
-        // done, and the check before the next command reports it.
+        // The command is done, so its output counts. The check before the next
+        // command, or after a restart, drops what this one could not.
         let _ = self.drop_stale_approvals();
         Ok(output)
     }

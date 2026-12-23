@@ -5,7 +5,7 @@
 
 use pigeon_core::AccountName;
 
-use super::super::fact::{ContactFact, HistoryFact, MessageFact};
+use super::super::fact::{ContactFact, DeletionFact, HistoryFact, MessageFact, ReactionFact};
 use super::handover::{all, new_device};
 use super::takeover::lie;
 use super::*;
@@ -269,4 +269,87 @@ fn a_device_keeps_a_bounded_number_of_told_contacts() {
         all(&other, &mut tablet);
     }
     assert_eq!(tablet.history.contacts().unwrap().len(), 10_000);
+}
+
+#[test]
+fn a_message_deleted_while_it_was_only_told_stays_deleted() {
+    for is_same_chat in [true, false] {
+        let mut tablet = new_device(START);
+        let honest = Device::first();
+        let chat = if is_same_chat {
+            alice()
+        } else {
+            chat_with(BOB)
+        };
+        let message = told(alice(), HER_TABLET, "1", START);
+        lie(&mut tablet, &honest, vec![message]);
+        delete(&mut tablet, alice(), ALICE, "1");
+        tablet.sync();
+        tablet.history = History::open_at(&tablet.path, &[9; 32]).unwrap();
+        tablet.gets_content(chat, member(HER_TABLET), "1", text_content("real"));
+        tablet.sync();
+        let mut third = Device::beside(&tablet, 3);
+        third.sync();
+        let expected = if is_same_chat { "-" } else { "real" };
+        for device in [&tablet, &third] {
+            assert_eq!(texts(device, &chat), [expected]);
+        }
+    }
+}
+
+#[test]
+fn a_live_reaction_counts_though_the_device_that_told_of_the_message_made_it() {
+    let reaction = || {
+        HistoryFact::Reaction(ReactionFact {
+            target: MessageRef::direct(member(HER_TABLET), "1"),
+            from: member(ALICE),
+            mine: false,
+            reaction_id: "r".into(),
+            recorded_at_ms: START,
+            emoji: Some("-".into()),
+        })
+    };
+    for teller in [1, ALICE] {
+        let mut tablet = new_device(START);
+        let teller = Device::open(MemoryKeys::default(), MemoryStore::default(), teller);
+        let message = || told(alice(), HER_TABLET, "1", START);
+        lie(&mut tablet, &teller, vec![message(), reaction()]);
+        react(&mut tablet, alice());
+        lie(&mut tablet, &teller, vec![reaction()]);
+        tablet.gets_content(alice(), member(HER_TABLET), "1", text_content("real"));
+        let shown = tablet.history.messages(&alice(), None, 10).unwrap();
+        assert_eq!(shown[0].reactions.len(), 1);
+        assert_eq!(shown[0].reactions[0].emoji, "+");
+    }
+}
+
+#[test]
+fn a_told_change_is_not_taken_for_a_live_one_that_is_gone() {
+    let mut tablet = new_device(START);
+    let teller = Device::first();
+    let message = || told(alice(), HER_TABLET, "1", START);
+    lie(&mut tablet, &teller, vec![message()]);
+    react(&mut tablet, alice());
+    let of_her_tablet = MessageRef::direct(member(HER_TABLET), "1");
+    let gone = HistoryFact::Deletion(DeletionFact {
+        target: of_her_tablet.clone(),
+        from: member(HER_TABLET),
+        mine: false,
+        recorded_at_ms: START,
+        place: None,
+    });
+    let forged = HistoryFact::Reaction(ReactionFact {
+        target: of_her_tablet,
+        from: member(ALICE),
+        mine: false,
+        reaction_id: "r".into(),
+        recorded_at_ms: START,
+        emoji: Some("forged".into()),
+    });
+    lie(&mut tablet, &teller, vec![gone]);
+    let again = Device::first();
+    lie(&mut tablet, &again, vec![message(), forged]);
+    tablet.gets_content(alice(), member(HER_TABLET), "1", text_content("real"));
+    let shown = tablet.history.messages(&alice(), None, 10).unwrap();
+    assert!(shown[0].reactions.is_empty());
 }

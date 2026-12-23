@@ -50,6 +50,7 @@ mod sync;
 pub(crate) mod takeover;
 #[cfg(all(test, feature = "history"))]
 pub(crate) mod tests;
+mod told;
 #[cfg(feature = "history")]
 mod view;
 #[cfg(feature = "history")]

@@ -13,11 +13,11 @@ use pigeon_core::{MemberId, PersonId};
 use prost::encoding::{decode_key, skip_field, DecodeContext};
 use prost::Message;
 
-use super::fact::{may_change, ContactFact, Conversation, DeletionFact, FactId, HistoryFact};
+use super::fact::{may_change, ContactFact, Conversation, FactId, HistoryFact};
 use super::handover::{WireBundle, FORMAT};
 use super::key::{EntryKeys, HistoryKey};
 use super::merge::{Applied, Merge};
-use super::people::{is_same_chat, People};
+use super::people::People;
 use super::rows::Held;
 use super::seal::EntryName;
 use super::{History, HistoryError, HistoryOrigin};
@@ -202,61 +202,8 @@ impl Merge<'_> {
         if !changes.iter().all(|held| held.origin.is_word()) {
             return Ok(Applied::Refused);
         }
-        for held in changes.into_iter().chain(self.rows.get(message)?) {
-            self.rows.delete(&held.fact)?;
-        }
+        self.forget_told(message)?;
         Ok(Applied::Kept)
-    }
-
-    /// The sender deleted a message that is here only on a device's word. The
-    /// deletion stays as a mark against that word, and never leaves this device.
-    pub(super) fn drop_told(
-        &mut self,
-        deletion: DeletionFact,
-        origin: HistoryOrigin,
-    ) -> Result<(), HistoryError> {
-        let message = deletion.target.fact_id();
-        let changes = self.rows.changes_to(message)?.into_iter();
-        for held in changes.chain(self.rows.get(message)?) {
-            self.rows.delete(&held.fact)?;
-        }
-        self.rows.put(&Held {
-            fact: HistoryFact::Deletion(deletion),
-            origin,
-            outbox: false,
-        })
-    }
-
-    /// A better source has `told` as `better`. What the teller said about it
-    /// goes. What others changed live was matched to `told`, so it stays only if
-    /// that was the same message of the same chat.
-    pub(super) fn replace_told(
-        &mut self,
-        told: &Held,
-        better: &HistoryFact,
-    ) -> Result<(), HistoryError> {
-        let is_same = match (&told.fact, better) {
-            (HistoryFact::Message(told), HistoryFact::Message(better)) => {
-                told.mine == better.mine
-                    && told.group_person == better.group_person
-                    && is_same_chat(&self.rows, &told.conversation, &better.conversation)?
-            }
-            _ => false,
-        };
-        for held in self.rows.changes_to(better.id())? {
-            if !held.origin.is_word() {
-                continue;
-            }
-            self.rows.delete(&held.fact)?;
-            if is_same && held.origin != told.origin {
-                self.rows.put(&Held {
-                    fact: held.fact,
-                    origin: HistoryOrigin::ThisDevice,
-                    outbox: true,
-                })?;
-            }
-        }
-        Ok(())
     }
 }
 
