@@ -69,8 +69,9 @@ impl Client {
 
     /// Everything another device needs to go on as this client, and the end of
     /// this one until [`Client::cancel_export`]. Stop the hub first, and apply
-    /// what the spool holds: it is not part of the state. Exporting again, as
-    /// after a crash, gives the same state.
+    /// what the spool holds: it is not part of the state. Neither is history
+    /// the client keeps ([`crate::history`]). Exporting again, as after a crash,
+    /// gives the same state.
     ///
     /// Whoever has the bytes can read and send in every chat. Unless the host
     /// holds the identity keys, they are in there too.

@@ -93,8 +93,22 @@ When one of the user's devices is removed, call `rotate_history_key`. The remove
 device keeps what it could already read. If your key store still reaches it, it
 also gets the new key.
 
+## Move to another device
+
+`Client::export_state` leaves history out. To take it along:
+
+1. Before you export, call `sync_history` until `more` is false.
+2. After `import_state` on the new device, call `use_history` with the same store and
+   keys, then `sync_history`.
+3. Erase the old vault only after that. It holds the only copy of what was not in the
+   store.
+
+With `HistoryOption::Local` there is no store, so old messages stay on the old
+device.
+
 ## Contacts on a new device
 
 `contacts()` lists the people the user's devices knew, with their cards. It adds
 nobody and blocks nobody. Your app decides, and should block again each contact
-marked `blocked`. History never says that someone was verified in person.
+marked `blocked`. Someone your user removed is still listed. History never says that
+someone was verified in person.

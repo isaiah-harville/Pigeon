@@ -135,6 +135,12 @@ the database, then runs it in the core, then records the message and drops the
 note, in one transaction. If a crash comes between, the client runs the command
 again at the next start. The core recognizes one that it already ran.
 
+`resend` records nothing. History already has the message if it keeps it, and one
+from an ephemeral chat stays out.
+
+`export_state` does not carry history. The new device reads it from the store. An
+exported client finishes no interrupted send unless the export is cancelled.
+
 Delivery and read marks on the user's own messages are not history. A host that
 shows them keeps them from the events.
 

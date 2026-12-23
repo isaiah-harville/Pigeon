@@ -178,21 +178,21 @@ pub(super) fn received_content(
                 enabled: state.enabled,
             }
         }
-        Body::RelayRecommendation(recommendation) => {
-            let mut relay_urls = recommendation.relay_urls;
-            let mut seen = HashSet::new();
-            relay_urls.retain(|url| is_shareable(url) && seen.insert(url.clone()));
-            if relay_urls.is_empty() {
-                return None;
-            }
-            EventBody::RelayRecommendation {
-                from,
-                message_id: id.to_owned(),
-                relay_urls,
-            }
-        }
+        Body::RelayRecommendation(recommendation) => EventBody::RelayRecommendation {
+            from,
+            message_id: id.to_owned(),
+            relay_urls: shareable_relays(recommendation.relay_urls)?,
+        },
         _ => return None,
     })
+}
+
+/// The relays of a recommendation worth showing, each once. `None` when no
+/// relay is left.
+pub(super) fn shareable_relays(mut relay_urls: Vec<String>) -> Option<Vec<String>> {
+    let mut seen = HashSet::new();
+    relay_urls.retain(|url| is_shareable(url) && seen.insert(url.clone()));
+    (!relay_urls.is_empty()).then_some(relay_urls)
 }
 
 pub(super) fn shown_reaction(reaction: &str) -> Option<String> {

@@ -5,8 +5,10 @@
 
 use pigeon_core::{wire_proto as proto, MemberId, PersonId};
 
+use super::content::{quote, shareable_relays, shown_reaction};
 use super::events::attachments;
 use super::group::member_hex;
+use super::now_ms;
 use crate::card;
 use crate::event::LinkPreview;
 use crate::history::record::Observed;
@@ -90,8 +92,7 @@ pub(super) fn observed(body: &proto::app_event::Body) -> Option<Observed> {
             from: member(&reaction.sender_identity)?,
             reaction_id: reaction.message_id.clone(),
             message_id: reaction.target_message_id.clone(),
-            emoji: (!reaction.reaction.is_empty())
-                .then(|| card::sanitize_message(&reaction.reaction)),
+            emoji: shown_reaction(&reaction.reaction),
         }),
         Body::GroupCreated(created) => group_name(&created.group_id, &created.name),
         Body::GroupPolicyChanged(changed)
@@ -121,12 +122,12 @@ pub(super) fn direct(
     };
     Some(match application.body.as_ref()? {
         Body::Message(sent) => message(
-            sent.sender_timestamp_ms,
+            sent.sender_timestamp_ms.min(now_ms()),
             Content::Text {
                 text: card::sanitize_message(&sent.text),
-                reply: (!sent.reply_snippet.is_empty()).then(|| Reply {
+                reply: quote(&sent.reply_snippet).map(|quote| Reply {
                     message_id: String::new(),
-                    quote: card::sanitize_message(&sent.reply_snippet),
+                    quote,
                 }),
                 preview_image: preview_image(&sent.link_preview),
                 link_preview: sent.link_preview.clone().map(LinkPreview::from_wire),
@@ -136,14 +137,7 @@ pub(super) fn direct(
         Body::ScreenshotNotice(_) => message(0, Content::Screenshot),
         Body::RelayRecommendation(shared) => message(
             0,
-            Content::RelaysShared(
-                shared
-                    .relay_urls
-                    .iter()
-                    .filter(|url| card::is_valid_relay_url(url))
-                    .cloned()
-                    .collect(),
-            ),
+            Content::RelaysShared(shareable_relays(shared.relay_urls.clone())?),
         ),
         Body::Edit(edit) => Observed::Edit {
             conversation,
@@ -162,7 +156,7 @@ pub(super) fn direct(
             from,
             reaction_id: id,
             message_id: reaction.message_id.clone(),
-            emoji: reaction.emoji.as_deref().map(card::sanitize_message),
+            emoji: reaction.emoji.as_deref().and_then(shown_reaction),
         },
         Body::EphemeralState(state) => Observed::Ephemeral {
             conversation,

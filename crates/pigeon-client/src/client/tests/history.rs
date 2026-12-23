@@ -14,11 +14,11 @@ use crate::history::{
 };
 use crate::vault::HISTORY_DATABASE;
 
-fn with_history(client: &mut Client) {
+pub(super) fn with_history(client: &mut Client) {
     client.use_history(HistoryOption::Local).unwrap();
 }
 
-fn chat(client: &Client, with: &Client) -> Vec<HistoryMessage> {
+pub(super) fn chat(client: &Client, with: &Client) -> Vec<HistoryMessage> {
     let conversation = super::super::observed::direct_conversation(with.member_id());
     let history = client.history().unwrap();
     history.messages(&conversation, None, 100).unwrap()
@@ -31,25 +31,25 @@ fn text(message: &HistoryMessage) -> String {
     }
 }
 
-fn texts(client: &Client, with: &Client) -> Vec<(bool, String)> {
+pub(super) fn texts(client: &Client, with: &Client) -> Vec<(bool, String)> {
     chat(client, with)
         .iter()
         .map(|message| (message.mine, text(message)))
         .collect()
 }
 
-fn recorded(mine: bool, text: &str) -> (bool, String) {
+pub(super) fn recorded(mine: bool, text: &str) -> (bool, String) {
     (mine, text.to_owned())
 }
 
-struct Pair {
-    alice: Client,
-    bob: Client,
-    a: tempfile::TempDir,
-    b: tempfile::TempDir,
+pub(super) struct Pair {
+    pub(super) alice: Client,
+    pub(super) bob: Client,
+    pub(super) a: tempfile::TempDir,
+    pub(super) b: tempfile::TempDir,
 }
 
-fn pair() -> Pair {
+pub(super) fn pair() -> Pair {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (mut alice, mut bob) = paired(a.path(), b.path());
     with_history(&mut alice);

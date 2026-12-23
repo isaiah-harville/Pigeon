@@ -138,6 +138,7 @@ impl Client {
         command_id: String,
         body: proto::client_command::Body,
     ) -> Result<(), ClientError> {
+        self.require_not_exported()?;
         if !self.keeps(&body)? {
             return self.execute_proto(command_id, body);
         }
@@ -191,8 +192,12 @@ impl Client {
     }
 
     /// Finishes the sends a crash or a failed write interrupted. One the core
-    /// refuses was never sent, so it is dropped.
+    /// refuses was never sent, so it is dropped. An exported client sends
+    /// nothing, so its notes wait for [`Client::cancel_export`].
     pub(super) fn finish_sends(&mut self) -> Result<(), ClientError> {
+        if self.is_exported() {
+            return Ok(());
+        }
         let Some(history) = self.history() else {
             return Ok(());
         };
