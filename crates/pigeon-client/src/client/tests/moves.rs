@@ -196,3 +196,34 @@ fn a_move_a_crash_left_unannounced_is_announced_on_reopen() {
     assert_eq!(deposits.len(), 1, "one card update for Alice");
     assert_eq!(bob.directory.pending_move, None);
 }
+
+#[test]
+fn a_contact_with_no_room_left_holds_up_only_their_own_card_update() {
+    let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+    let (mut carol, mut bob) = paired_on_old(dirs[0].path(), dirs[1].path());
+    let dave = client(dirs[2].path(), "Dave", "wss://d.relay.example/ws");
+    let unopened = bob
+        .add_contact(&card::qr_payload(&dave.card().unwrap()), true)
+        .unwrap();
+    while bob.send_text(&unopened, "unread").is_ok() {}
+
+    assert!(matches!(
+        bob.set_relays(vec![NEW.into()]),
+        Err(ClientError::Core(pigeon_core::Error::ClientFull(_)))
+    ));
+    drop(bob);
+    let mut bob = reopen(dirs[1].path());
+    assert!(!bob.relay_drained(OLD).unwrap(), "Dave still writes there");
+    let to_carol = carol.mailbox_address();
+    for deposit in bob.pending_deposits().unwrap() {
+        if deposit.recipient == to_carol {
+            carol.receive(&decode(&deposit));
+            bob.deposit_confirmed(&deposit.item_id);
+        }
+    }
+    assert_eq!(moved_relays(&drain(&mut carol)), [[NEW]]);
+
+    bob.remove_contact(&unopened).unwrap();
+    bob.set_relays(vec![NEW.into()]).unwrap();
+    assert_eq!(bob.directory.pending_move, None);
+}

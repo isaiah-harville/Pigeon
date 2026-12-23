@@ -188,6 +188,8 @@ struct Contact {
     blocked: bool,
     #[prost(message, optional, tag = "7")]
     vouched: Option<Vouched>,
+    #[prost(bool, tag = "8")]
+    joined: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -280,6 +282,7 @@ impl HistoryFact {
                     .vouched
                     .clone()
                     .map(|(directory, account)| Vouched { directory, account }),
+                joined: contact.joined,
             }),
             Self::GroupName {
                 group,
@@ -367,6 +370,7 @@ impl HistoryFact {
                 vouched: contact
                     .vouched
                     .map(|vouched| (vouched.directory, vouched.account)),
+                joined: contact.joined,
             }),
             Body::GroupName(group) => Self::GroupName {
                 group: group.group.try_into().ok()?,

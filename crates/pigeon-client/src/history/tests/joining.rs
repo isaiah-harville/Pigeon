@@ -106,14 +106,14 @@ fn an_edit_counts_only_from_the_sender_of_the_original() {
         phone.gets_edit(ALICE, from, "e", "1", "forged");
         phone.observe(Observed::Edit {
             conversation: group,
-            from,
+            by: phone.author(from),
             edit_id: "e".into(),
             message_id: "g1".into(),
             text: "forged".into(),
         });
         phone.observe(Observed::Deletion {
             conversation: group,
-            from,
+            by: phone.author(from),
             message_id: "g1".into(),
         });
     }
@@ -203,7 +203,7 @@ fn reactions_show_the_last_one_of_each_person() {
     ] {
         phone.observe(Observed::Reaction {
             conversation: chat_with(ALICE),
-            from,
+            by: phone.author(from),
             reaction_id: id.into(),
             message_id: "1".into(),
             emoji: emoji.map(Into::into),

@@ -28,6 +28,11 @@
      `recordRead`.
    - 1:1, terminal: crates/pigeon-cli/src/history_changes.rs `received_mut`,
      `apply_edit`, `apply_delete`, `mark_read`.
+   - 1:1 between people who use several devices, SDK history:
+     crates/pigeon-core/src/client/transaction/pairwise/applications.rs
+     `stage_receive_payload` (`from_own_device`), crates/pigeon-client/src/
+     client/observed.rs `observed`, crates/pigeon-client/src/history/record.rs
+     `original`, `verdict`, `target`.
    - The shared rule: crates/pigeon-core/src/message_change.rs
      `check_message_change`, which crates/pigeon-client/src/change.rs `check` and
      the app's `MessageChangeRule.allows` call.
@@ -89,6 +94,23 @@ table direct_history(bitstring, bitstring, bitstring, bitstring).
 table ledger(verkey, bitstring, bitstring, verkey).
 table intended(verkey, bitstring, bitstring, verkey).
 table pending(bitstring, bitstring, bitstring).
+
+(* People with several devices (ADR 0018). `member_of` says which person each
+   device proved to belong to; device_list.pv proves what that takes. A chat
+   between people carries `own_copy(conversation, payload)` when it goes to
+   another device of the sender's own person. The history of one device:
+   holder, conversation (a person), message id, author device, and whether
+   the author is the holder's own person. *)
+fun someone(bitstring): bitstring [data].
+fun own_copy(bitstring, bitstring): bitstring [data].
+table member_of(bitstring, bitstring).
+table person_dm(bitstring, bitstring, bitstring).
+table person_history(bitstring, bitstring, bitstring, bitstring, bool).
+
+event Joined(bitstring, bitstring).
+event PersonSent(bitstring, bitstring, bitstring).
+event PersonChangeApplied(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring).
+event ChangedAcrossDevices(bool).
 
 event Honest(verkey).
 event MlsSent(bitstring, bitstring, bitstring).
@@ -256,6 +278,64 @@ let DirectChat(key: sigkey, peer: bitstring) =
     )
   ).
 
+(* One honest device of the person `self`: it sends a message, may change any
+   message its own person sent, tells its person's other devices, and receives
+   from the devices of others and of its own person. *)
+let PersonDevice(key: sigkey, self: bitstring) =
+  let me = member_id(spk(key)) in
+  (
+    in(net, (with: bitstring, to: bitstring, other: bitstring));
+    new id: bitstring;
+    new body: bitstring;
+    let sent = direct_app(id, text(body)) in
+    insert person_history(me, with, id, me, true);
+    event PersonSent(me, to, sent);
+    insert person_dm(me, to, sent);
+    get member_of(=other, =self) in
+    event PersonSent(me, other, own_copy(with, sent));
+    insert person_dm(me, other, own_copy(with, sent));
+    out(net, id)
+  ) | (
+    (* The core lets a host change what any device of this user sent. *)
+    in(net, (with: bitstring, to: bitstring, other: bitstring, target: bitstring));
+    get person_history(=me, =with, =target, author, =true) in
+    new edit_id: bitstring;
+    new edited: bitstring;
+    let edit = direct_app(edit_id, change(target, new_text(edited))) in
+    event PersonSent(me, to, edit);
+    insert person_dm(me, to, edit);
+    get member_of(=other, =self) in
+    event PersonSent(me, other, own_copy(with, edit));
+    insert person_dm(me, other, own_copy(with, edit))
+  ) | (
+    ! get person_dm(from, =me, payload) in
+    get member_of(=from, person) in
+    let own_copy(with, copied) = payload in (
+      (* stage_receive_payload: only a device of this user's names a
+         conversation. *)
+      if person = self then
+      let direct_app(id, body) = copied in
+      let text(t) = body in
+        insert person_history(me, with, id, from, true)
+      else let change(target, what) = body in
+        get person_history(=me, copy_chat, =target, author, copy_mine) suchthat copy_chat = with in
+        if copy_mine = true then
+        event PersonChangeApplied(me, with, author, from, target, what);
+        if author <> from then
+        event ChangedAcrossDevices(true)
+    ) else let direct_app(id, body) = payload in (
+      if person <> self then
+      let text(t) = body in
+        insert person_history(me, person, id, from, false)
+      else let change(target, what) = body in
+        get person_history(=me, their_chat, =target, author, their_mine) suchthat their_chat = person in
+        if their_mine = false then
+        event PersonChangeApplied(me, person, author, from, target, what);
+        if author <> from then
+        event ChangedAcrossDevices(false)
+    )
+  ).
+
 (* A group message is recorded under the root key and group it names only
    when that root key's holder sent it on that group's channel. This covers
    texts, reactions, typing, and receipts alike. *)
@@ -292,6 +372,14 @@ query host: bitstring, me: bitstring, chat: bitstring, author: bitstring, target
   event(DirectChangeApplied(host, me, chat, author, target, what)) ==>
     event(DmSent(author, me, direct_app(change_id, change(target, what)))).
 
+(* In a chat between people, an edit or delete changes a message only when a
+   device of the author's own person sent it to this device. *)
+query me: bitstring, chat: bitstring, author: bitstring, changer: bitstring, target: bitstring, what: bitstring, change_id: bitstring, person: bitstring;
+  event(PersonChangeApplied(me, chat, author, changer, target, what)) ==>
+    (event(PersonSent(changer, me, direct_app(change_id, change(target, what))))
+      || event(PersonSent(changer, me, own_copy(chat, direct_app(change_id, change(target, what))))))
+    && event(Joined(changer, person)) && event(Joined(author, person)).
+
 (* A 1:1 message shows "read" only when the contact of that chat sent a read
    receipt naming it. *)
 query me: bitstring, chat: bitstring, x: bitstring, read_id: bitstring;
@@ -315,6 +403,8 @@ query me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what
   event(DirectChangeApplied(app_host, me, chat, author, target, what)).
 query me: bitstring, chat: bitstring, author: bitstring, target: bitstring, what: bitstring;
   event(DirectChangeApplied(cli_host, me, chat, author, target, what)).
+query event(ChangedAcrossDevices(false)).
+query event(ChangedAcrossDevices(true)).
 query me: bitstring, chat: bitstring, x: bitstring;
   event(DirectReadShown(me, chat, x)).
 query me: bitstring, destination: bitstring, x: bitstring;
@@ -326,6 +416,22 @@ process
      out(net, spk(key));
      ((! in(net, g: bitstring); GroupMember(key, g))
     | (! in(net, peer: bitstring); DirectChat(key, peer))))
+  (* An honest person has any number of honest devices. *)
+| (! new self: bitstring;
+     out(net, self);
+     ! new key: sigkey;
+       let me = member_id(spk(key)) in
+       out(net, me);
+       event Joined(me, self);
+       insert member_of(me, self);
+       ! PersonDevice(key, self))
+  (* The attacker's devices join only people of the attacker's own. *)
+| (! in(net, (key: sigkey, name: bitstring));
+     event Joined(member_id(spk(key)), someone(name));
+     insert member_of(member_id(spk(key)), someone(name)))
+| (! in(net, (key: sigkey, to: bitstring, payload: bitstring));
+     event PersonSent(member_id(spk(key)), to, payload);
+     insert person_dm(member_id(spk(key)), to, payload))
   (* Members whose root keys the attacker made send whatever they like. *)
 | (! in(net, (key: sigkey, g: bitstring, content: bitstring));
      event MlsSent(g, member_id(spk(key)), content);

@@ -26,6 +26,7 @@ mod host_keys;
 mod import;
 mod link_preview;
 mod messages;
+mod person_event;
 mod state_export;
 mod transfer;
 mod types;
@@ -57,6 +58,7 @@ pub use import::{
 };
 pub use link_preview::LinkPreview;
 pub use messages::new_message_id;
+pub use person_event::{DirectoryAccount, OwnAction, PersonEvent};
 pub use transfer::{AttachmentTransfer, TransferProgress};
 pub use types::{
     BlockedMember, ClientUpdate, Contact, ContactRef, Group, Invite, InviteJoin, InviteMode,

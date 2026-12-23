@@ -14,13 +14,12 @@ use pigeon_core::{
 use prost::Message;
 
 use super::contact_steps::stopped_here;
-use super::observed::{direct, direct_conversation, group, observed, text};
+use super::observed::{direct, group, observed, recipient, text};
 use super::{now_ms, Client, ClientError};
-use crate::directory::TrustLevel;
-use crate::history::record::Observed;
+use crate::history::record::{Author, Observed};
 use crate::history::{
-    ContactFact, Conversation, History, HistoryError, HistoryKeyId, HistoryKeys, HistoryOption,
-    HistoryStore, HistorySync, Lend, MessageRef, Syncer, UnfinishedSend,
+    Conversation, History, HistoryError, HistoryKeyId, HistoryKeys, HistoryOption, HistoryStore,
+    HistorySync, Lend, MessageRef, Syncer, UnfinishedSend,
 };
 
 /// The history in use, and the store it is exchanged with.
@@ -89,8 +88,9 @@ pub fn sync_history<L: LendClient>(client: &mut L) -> Result<HistorySync, L::Err
     let (keys, store) = client.step(|client| {
         let stored = client.history_store()?;
         let contacts = client.contact_facts()?;
+        let me = client.member_id();
         let history = client.history_mut().ok_or(NO_STORE)?;
-        history.record_contacts(contacts, now_ms())?;
+        history.record_contacts(&me, contacts, now_ms())?;
         Ok(stored)
     })?;
     syncer(&mut LentHistory(client), &keys, &store).sync(now_ms())
@@ -149,10 +149,11 @@ impl Client {
         self.history = match option {
             HistoryOption::None => None,
             option => Some(Kept {
-                history: History::open(&self.vault, self.member_id())?,
+                history: History::open(&self.vault)?,
                 option,
             }),
         };
+        self.note_joined_contacts()?;
         match self.finish_sends() {
             Err(error) if error.needs_keys() => Ok(()),
             finished => finished,
@@ -183,7 +184,7 @@ impl Client {
     /// What history keeps of a core event. Nothing when it is off.
     pub(super) fn observe(&self, event: &proto::AppEvent) -> Vec<Observed> {
         match (&self.history, &event.body) {
-            (Some(_), Some(body)) => observed(body).into_iter().collect(),
+            (Some(_), Some(body)) => observed(body, &self.member_id()).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -193,7 +194,7 @@ impl Client {
     /// they sent reaches neither the host nor history.
     pub(super) fn record(&mut self, mut observed: Vec<Observed>) -> Result<(), ClientError> {
         observed.retain(|observed| match observed.direct_sender() {
-            Some(sender) => *sender == self.member_id() || self.find_by_member(sender).is_some(),
+            Some(sender) => self.find_by_member(sender).is_some(),
             None => true,
         });
         match self.history_mut() {
@@ -305,19 +306,19 @@ impl Client {
         body: &proto::client_command::Body,
     ) -> Result<Option<Observed>, ClientError> {
         use proto::client_command::Body;
-        let me = self.member_id();
+        let me = self.me();
+        let sent = |to, application: &Option<_>| direct(to, me, application.as_ref()?);
         Ok(match body {
             Body::SendDirectApplication(send) => {
                 let recipient = MemberId::from_bytes(&send.recipient_member_id)?;
-                send.application
-                    .as_ref()
-                    .and_then(|application| direct(recipient, me, application))
+                sent(PersonId::Device(recipient), &send.application)
             }
+            Body::SendToPerson(send) => recipient(send)?.and_then(|to| sent(to, &send.application)),
             Body::SendGroupEdit(edit) => group(&edit.group_id).map(|conversation| {
                 let edit_id = self.group_change_id(command_id);
                 Observed::Edit {
                     conversation,
-                    from: me,
+                    by: me,
                     edit_id,
                     message_id: edit.target_message_id.clone(),
                     text: text(&edit.body),
@@ -326,7 +327,7 @@ impl Client {
             Body::SendGroupDeletion(deletion) => {
                 group(&deletion.group_id).map(|conversation| Observed::Deletion {
                     conversation,
-                    from: me,
+                    by: me,
                     message_id: deletion.target_message_id.clone(),
                 })
             }
@@ -353,11 +354,11 @@ impl Client {
     /// host decides, as [`crate::change`] says.
     pub(super) fn check_own_direct_change(
         &self,
-        contact: MemberId,
+        person: &PersonId,
         message_id: &str,
         change: MessageChange,
     ) -> Result<(), ClientError> {
-        self.check_own_change(&direct_conversation(contact), message_id, change)
+        self.check_own_change(&Conversation::Direct(*person), message_id, change)
     }
 
     pub(super) fn check_own_group_change(
@@ -381,7 +382,7 @@ impl Client {
         let Some(history) = self.history() else {
             return Ok(());
         };
-        let me = self.member_id();
+        let me = self.me();
         match history.check_change(conversation, message_id, &me, change, now_ms())? {
             None | Some(Ok(())) => Ok(()),
             Some(Err(refusal)) => Err(ClientError::NotAllowed(match refusal {
@@ -398,10 +399,14 @@ impl Client {
 
     pub(super) fn note_direct_read(
         &mut self,
-        contact: MemberId,
+        person: &PersonId,
         message_ids: &[String],
     ) -> Result<(), ClientError> {
-        self.note_read(message_ids.iter().map(|id| MessageRef::direct(contact, id)))
+        let Some(history) = self.history() else {
+            return Ok(());
+        };
+        let read = history.received(&Conversation::Direct(*person), message_ids)?;
+        self.note_read(read.into_iter())
     }
 
     pub(super) fn note_group_read(
@@ -418,70 +423,17 @@ impl Client {
         }))
     }
 
+    fn me(&self) -> Author {
+        Author {
+            device: self.member_id(),
+            is_me: true,
+        }
+    }
+
     fn note_read(&mut self, messages: impl Iterator<Item = MessageRef>) -> Result<(), ClientError> {
         match self.history_mut() {
             Some(history) => Ok(history.mark_read(messages)?),
             None => Ok(()),
         }
-    }
-
-    // MARK: - Contacts
-
-    /// This device's contacts as history writes them. A trust level above
-    /// "vouched" stays on the device that earned it (ADR 0018).
-    fn contact_facts(&self) -> Result<Vec<ContactFact>, ClientError> {
-        let writer = self.member_id();
-        let snapshot = self.snapshot()?;
-        let mut facts = Vec::new();
-        for contact in &self.directory.contacts {
-            let member = contact.member()?;
-            let mailbox = snapshot
-                .pairwise_contacts
-                .iter()
-                .find(|state| state.member_id == member.as_bytes())
-                .map(|state| state.mailbox_address.clone());
-            let vouched = match &contact.trust {
-                TrustLevel::DirectoryVouched { directory, account } => {
-                    Some((directory.clone(), account.clone()))
-                }
-                _ => self
-                    .directory
-                    .accounts
-                    .iter()
-                    .find(|binding| binding.member.member_id == contact.member_id)
-                    .map(|binding| (binding.directory.clone(), binding.account.clone())),
-            };
-            facts.push(ContactFact {
-                person: PersonId::Device(member),
-                writer,
-                updated_at_ms: 0,
-                name: contact.name.clone(),
-                card: mailbox.map_or_else(Vec::new, |mailbox_address| {
-                    proto::ContactCard {
-                        version: pigeon_core::CONTACT_CARD_VERSION,
-                        name: contact.name.clone(),
-                        relay_urls: contact.relays.clone(),
-                        member_id: member.as_bytes().to_vec(),
-                        mailbox_address,
-                    }
-                    .encode_to_vec()
-                }),
-                blocked: false,
-                vouched,
-            });
-        }
-        for blocked in &self.directory.blocked {
-            let member = hex::decode(&blocked.member_id).unwrap_or_default();
-            facts.push(ContactFact {
-                person: PersonId::Device(MemberId::from_bytes(&member)?),
-                writer,
-                updated_at_ms: 0,
-                name: blocked.name.clone(),
-                card: Vec::new(),
-                blocked: true,
-                vouched: None,
-            });
-        }
-        Ok(facts)
     }
 }

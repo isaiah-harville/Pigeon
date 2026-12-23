@@ -51,6 +51,7 @@ message_changes	group-read-receipt-names-reader-and-message	property	event(Group
 message_changes	group-delivery-receipt-names-its-sender	property	event(AckCounted(h,
 message_changes	group-delivery-receipt-counts-only-intended-members	property	event(AckCounted(counter,
 message_changes	direct-change-needs-the-original-sender	property	event(DirectChangeApplied(
+message_changes	person-change-needs-a-device-of-the-author	property	event(PersonChangeApplied(
 message_changes	direct-read-receipt-comes-from-the-chat	property	event(DirectReadShown(
 message_changes	direct-delivery-receipt-comes-from-the-recipient	property	event(StoppedResending(
 message_changes	sanity-group-change-applies	sanity	not event(GroupChangeApplied(
@@ -58,6 +59,8 @@ message_changes	sanity-group-read-receipt-shows	sanity	not event(GroupReadShown(
 message_changes	sanity-group-delivery-receipt-counts	sanity	not event(AckCounted(
 message_changes	sanity-app-applies-a-direct-change	sanity	not event(DirectChangeApplied(app_host,
 message_changes	sanity-terminal-applies-a-direct-change	sanity	not event(DirectChangeApplied(cli_host,
+message_changes	sanity-contact-changes-from-another-device	sanity	not event(ChangedAcrossDevices(false
+message_changes	sanity-own-other-device-changes	sanity	not event(ChangedAcrossDevices(true
 message_changes	sanity-direct-read-receipt-shows	sanity	not event(DirectReadShown(
 message_changes	sanity-direct-delivery-receipt-stops-resending	sanity	not event(StoppedResending(
 group_coordination	relay-registers-only-what-its-signer-signed	property	event(HonestKey(

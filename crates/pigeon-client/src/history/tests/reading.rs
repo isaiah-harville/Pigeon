@@ -112,10 +112,14 @@ fn contacts_and_group_names_come_back_without_a_higher_trust() {
         card: vec![4, 5, 6],
         blocked,
         vouched: Some(("Example".into(), "alice".into())),
+        joined: false,
     };
     let write = |phone: &mut Device, contact| {
         let now = phone.now;
-        phone.history.record_contacts(vec![contact], now).unwrap();
+        phone
+            .history
+            .record_contacts(&member(1), vec![contact], now)
+            .unwrap();
     };
     write(&mut phone, contact("Al", false));
     phone.sync();

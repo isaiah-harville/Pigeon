@@ -3,7 +3,7 @@
 
 //! The client built without the `history` feature: it records nothing.
 
-use pigeon_core::{wire_proto as proto, MemberId, MessageChange};
+use pigeon_core::{wire_proto as proto, MessageChange, PersonId};
 
 use super::{Client, ClientError};
 
@@ -29,7 +29,7 @@ impl Client {
 
     pub(super) fn check_own_direct_change(
         &self,
-        _: MemberId,
+        _: &PersonId,
         _: &str,
         _: MessageChange,
     ) -> Result<(), ClientError> {
@@ -47,7 +47,7 @@ impl Client {
 
     pub(super) fn note_direct_read(
         &mut self,
-        _: MemberId,
+        _: &PersonId,
         _: &[String],
     ) -> Result<(), ClientError> {
         Ok(())
@@ -58,6 +58,10 @@ impl Client {
         _: &[u8],
         _: &[(String, String)],
     ) -> Result<(), ClientError> {
+        Ok(())
+    }
+
+    pub(super) fn note_joined_contacts(&mut self) -> Result<(), ClientError> {
         Ok(())
     }
 

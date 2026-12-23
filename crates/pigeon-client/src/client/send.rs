@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, Error as CoreError, MemberId};
+use pigeon_core::{wire_proto as proto, Error as CoreError, ItemCopy, MemberId, Person, PersonId};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::content::{explain_preview, quote};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, Deposit, Draft, Relationship};
+use super::recipient::Target;
+use super::{new_uuid, now_ms, Client, ClientError, Deposit, Draft, Recipient, Relationship};
 use crate::attachment::Attachment;
 use crate::event::LinkPreview;
 use crate::route;
@@ -26,14 +27,18 @@ pub(super) enum Attempt {
 impl Client {
     /// Queues a text and returns its message id, which `Sent` and
     /// `Delivered` events name later. The host records the text itself.
-    pub fn send_text(&mut self, contact: &Contact, text: &str) -> Result<String, ClientError> {
-        self.send_message(contact, &text.into(), None, None)
+    pub fn send_text(&mut self, to: &impl Recipient, text: &str) -> Result<String, ClientError> {
+        self.send_message(to, &text.into(), None, None)
     }
 
     /// Queues a message and returns its message id. `reply_quote` is the text
     /// it answers, which is cut to one line of 80 characters. A message
     /// request carries no attachments: the recipient has not agreed to fetch
     /// from this sender.
+    ///
+    /// Someone with an account gets it on every device they have, and this
+    /// user's other devices get a copy, which they read as an `OwnDevice`
+    /// event. A device that does not take its copies holds up nobody else.
     ///
     /// `id`, a UUID, becomes the message id. A host that records it with the
     /// text before calling can call again with the same `id` after a crash:
@@ -42,32 +47,29 @@ impl Client {
     /// the first call gave it.
     pub fn send_message(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         draft: &Draft,
         reply_quote: Option<&str>,
         id: Option<&str>,
     ) -> Result<String, ClientError> {
-        let current = self
-            .find_by_member(&contact.member()?)
-            .cloned()
-            .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
+        let target = self.target(to)?;
         let id = message_id(id)?;
         let attempt = Attempt::First;
-        self.send_as(&current, draft, reply_quote, &id, attempt, now_ms())?;
+        self.send_as(&target, draft, reply_quote, &id, attempt, now_ms())?;
         Ok(id)
     }
 
     /// Sends `draft` as message `id`.
     pub(super) fn send_as(
         &mut self,
-        current: &Contact,
+        target: &Target,
         draft: &Draft,
         reply_quote: Option<&str>,
         id: &str,
         attempt: Attempt,
         sent_at_ms: i64,
     ) -> Result<(), ClientError> {
-        if current.relationship == Relationship::IncomingRequest {
+        if target.relationship == Relationship::IncomingRequest {
             return Err(ClientError::NotAllowed(
                 "accept this message request before replying (`accept <name>`)",
             ));
@@ -77,8 +79,7 @@ impl Client {
             pigeon_core::MAX_DIRECT_MESSAGE_BYTES,
             !draft.attachments.is_empty(),
         )?;
-        let recipient = current.member()?;
-        let sender_contact_card = if current.relationship == Relationship::OutgoingRequest {
+        let sender_contact_card = if target.relationship == Relationship::OutgoingRequest {
             if !draft.attachments.is_empty() {
                 return Err(ClientError::NotAllowed(
                     "attachments can be sent once they accept your message request",
@@ -86,31 +87,27 @@ impl Client {
             }
             self.card()?
         } else {
-            Vec::new()
+            self.introduction(&target.to)?
         };
-        let introduced = current.relationship == Relationship::OutgoingRequest
-            && self.introduction_sent(current)?;
+        let introduced = target.relationship == Relationship::OutgoingRequest
+            && self.introduction_sent(&target.to)?;
         let (command_id, record) = match attempt {
             Attempt::First => (retry_key(id), true),
             Attempt::Again { command_id } => (command_id, false),
         };
-        let body =
-            proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
-                recipient_member_id: recipient.as_bytes().to_vec(),
-                application: Some(proto::DirectApplication {
-                    application_id: id.to_owned(),
-                    body: Some(proto::direct_application::Body::Message(
-                        proto::DirectMessage {
-                            text: text.to_owned(),
-                            reply_snippet: reply_quote.and_then(quote).unwrap_or_default(),
-                            sender_timestamp_ms: sent_at_ms,
-                            attachments: pointers(&draft.attachments),
-                            link_preview: draft.link_preview.as_ref().map(LinkPreview::to_wire),
-                        },
-                    )),
-                }),
-                sender_contact_card,
-            });
+        let application = proto::DirectApplication {
+            application_id: id.to_owned(),
+            body: Some(proto::direct_application::Body::Message(
+                proto::DirectMessage {
+                    text: text.to_owned(),
+                    reply_snippet: reply_quote.and_then(quote).unwrap_or_default(),
+                    sender_timestamp_ms: sent_at_ms,
+                    attachments: pointers(&draft.attachments),
+                    link_preview: draft.link_preview.as_ref().map(LinkPreview::to_wire),
+                },
+            )),
+        };
+        let body = self.direct_command(&target.to, application, sender_contact_card)?;
         let sent = if record {
             self.execute_recorded(command_id, body)
         } else {
@@ -125,11 +122,23 @@ impl Client {
                 ))
             }
             other => other.map_err(|error| explain_preview(error, draft)),
+        }?;
+        self.want_lists(&target.to)
+    }
+
+    /// This user's card for a person, whose devices the core gives it to until
+    /// each has written back. A contact who has no account knows the user.
+    fn introduction(&self, to: &PersonId) -> Result<Vec<u8>, ClientError> {
+        match to {
+            PersonId::Account(_) => self.card(),
+            PersonId::Device(_) => Ok(Vec::new()),
         }
     }
 
-    fn introduction_sent(&self, contact: &Contact) -> Result<bool, ClientError> {
-        let member_id = contact.member()?;
+    fn introduction_sent(&self, to: &PersonId) -> Result<bool, ClientError> {
+        let PersonId::Device(member_id) = to else {
+            return Ok(false);
+        };
         Ok(self
             .snapshot()?
             .pairwise_contacts
@@ -146,21 +155,38 @@ impl Client {
     /// An item for a contact whose card lists several relays yields one
     /// deposit per relay, so one relay being down does not hold the message.
     /// The first relay to store it retires the item. When this user prefers
-    /// one of them, its deposit comes first and the rest are fallbacks.
+    /// one of them, its deposit comes first and the rest are fallbacks. A
+    /// device that has not written yet is reached on the relays its person's
+    /// device list gives.
     pub fn pending_deposits(&self) -> Result<Vec<Deposit>, ClientError> {
         let snapshot = self.snapshot()?;
+        let own_devices: HashSet<_> = match self.core.own_account()? {
+            Some(own) => self
+                .core
+                .person(&own.person_id())?
+                .map_or_else(HashSet::new, |person| {
+                    person.effective_devices().into_iter().collect()
+                }),
+            None => HashSet::new(),
+        };
+        let mut persons = HashMap::new();
         let contacts: Vec<_> = snapshot
             .pairwise_contacts
             .iter()
             .map(|state| route::PairwiseContact {
                 mailbox_address: state.mailbox_address.clone(),
                 opened: !state.identity.is_empty(),
-                card_relays: MemberId::from_bytes(&state.member_id)
-                    .ok()
-                    .and_then(|member| self.find_by_member(&member))
-                    .map(|contact| contact.relays.clone())
-                    .unwrap_or_default(),
+                card_relays: self.relays_of(state, &mut persons),
             })
+            .collect();
+        let own_mailboxes: HashSet<_> = snapshot
+            .pairwise_contacts
+            .iter()
+            .filter(|state| {
+                MemberId::from_bytes(&state.member_id)
+                    .is_ok_and(|member| own_devices.contains(&member))
+            })
+            .map(|state| state.mailbox_address.clone())
             .collect();
         let preferred: HashMap<_, _> = snapshot
             .pairwise_contacts
@@ -202,6 +228,7 @@ impl Client {
                     relays[..=index].rotate_right(1);
                 }
                 let has_preferred = preferred.is_some();
+                let to_own_device = own_mailboxes.contains(recipient.as_slice());
                 relays
                     .into_iter()
                     .enumerate()
@@ -213,9 +240,42 @@ impl Client {
                         recipient,
                         frame: frame.clone(),
                         delivery: carried,
+                        to_own_device,
                     })
             })
             .collect())
+    }
+
+    /// The relays a device reads: those its own cards named, or else those on
+    /// its person's device list, which `persons` keeps between calls.
+    fn relays_of(
+        &self,
+        state: &proto::PairwiseContactState,
+        persons: &mut HashMap<Vec<u8>, Option<Person>>,
+    ) -> Vec<String> {
+        let Ok(member) = MemberId::from_bytes(&state.member_id) else {
+            return Vec::new();
+        };
+        if let Some(contact) = self.find_by_member(&member) {
+            return contact.relays.clone();
+        }
+        let key = hex::encode(member.as_bytes());
+        if let Some(relays) = self.directory.own_device_relays.get(&key) {
+            return relays.clone();
+        }
+        let Ok(person) = <[u8; 32]>::try_from(state.person_id.as_slice()) else {
+            return Vec::new();
+        };
+        persons
+            .entry(state.person_id.clone())
+            .or_insert_with(|| {
+                let person = self.core.person(&PersonId::Account(person));
+                person.ok().flatten()
+            })
+            .as_ref()
+            .and_then(|person| person.list()?.card_of(&member))
+            .map(|card| card.relay_urls().to_vec())
+            .unwrap_or_default()
     }
 
     /// Records the relay's durable-storage receipt for an outbound item, or
@@ -223,7 +283,8 @@ impl Client {
     /// from a `Sent` event; the core forgets the item only when the host
     /// acknowledges that event.
     pub fn deposit_confirmed(&mut self, item_id: &str) {
-        self.mark_stored(item_id, item_id.to_owned());
+        let message_id = ItemCopy::of(item_id).message_id.to_owned();
+        self.mark_stored(item_id, message_id);
     }
 }
 

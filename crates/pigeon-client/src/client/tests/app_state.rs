@@ -124,6 +124,8 @@ impl Person {
                 .map(|blocked| Blocked {
                     member_id: hex::encode(bytes(&blocked.id)),
                     name: blocked.name.clone(),
+                    account: None,
+                    devices: Vec::new(),
                 })
                 .collect(),
             ..ImportedState::default()

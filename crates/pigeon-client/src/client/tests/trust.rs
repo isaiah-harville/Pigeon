@@ -113,10 +113,12 @@ fn a_remapped_account_adds_a_second_contact_and_a_key_change_event() {
             previous: crate::event::ContactRef {
                 member_id: bob_contact.member_id.clone(),
                 name: "Bob".into(),
+                conversation_id: bob_contact.member_id.clone(),
             },
             current: crate::event::ContactRef {
                 member_id: swapped.member_id.clone(),
                 name: "Mallory".into(),
+                conversation_id: swapped.member_id.clone(),
             },
         }
     );
@@ -216,6 +218,7 @@ fn a_contact_sealed_before_trust_levels_keeps_its_verification() {
         relationship: Relationship::Contact,
         trust: vouched("bob"),
         preferred_relay: None,
+        account: None,
     };
     let round_trip: Contact =
         serde_json::from_slice(&serde_json::to_vec(&contact).unwrap()).unwrap();

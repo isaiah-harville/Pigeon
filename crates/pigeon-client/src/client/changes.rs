@@ -12,20 +12,20 @@ use pigeon_core::{wire_proto as proto, MemberId, MessageChange, MAX_GROUP_APPLIC
 use super::events::Reading;
 use super::group::member_hex;
 use super::send::{message_body, message_id as chosen_id, retry_key};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, Relationship};
+use super::{new_uuid, now_ms, Client, ClientError, Recipient, Relationship};
 use crate::card;
 use crate::change::MAX_READ_RECEIPT_IDS;
 use crate::event::{ContactRef, EventBody};
 
 impl Client {
-    /// Replaces the text of this user's message `message_id` to `contact`
+    /// Replaces the text of this user's message `message_id` to them
     /// and returns the edit's id. The host checks the edit first with
     /// [`crate::change::check`]: the text may be empty only when the message
     /// has attachments, which only the host knows. `id`, a UUID, becomes the
     /// edit's id, as for [`Client::send_message`].
     pub fn edit_text(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         message_id: &str,
         text: &str,
         id: Option<&str>,
@@ -34,9 +34,10 @@ impl Client {
         let change = MessageChange::Edit {
             empty_text: text.is_empty(),
         };
-        self.check_own_direct_change(contact.member()?, message_id, change)?;
+        let person = self.target(to)?.to;
+        self.check_own_direct_change(&person, message_id, change)?;
         self.send_application(
-            contact,
+            to,
             id,
             proto::direct_application::Body::Edit(proto::DirectEdit {
                 message_id: message_id.to_owned(),
@@ -45,16 +46,17 @@ impl Client {
         )
     }
 
-    /// Deletes this user's message `message_id` to `contact` for everyone
+    /// Deletes this user's message `message_id` to them for everyone
     /// and returns the deletion's id.
     pub fn delete_for_everyone(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         message_id: &str,
     ) -> Result<String, ClientError> {
-        self.check_own_direct_change(contact.member()?, message_id, MessageChange::Delete)?;
+        let person = self.target(to)?.to;
+        self.check_own_direct_change(&person, message_id, MessageChange::Delete)?;
         self.send_application(
-            contact,
+            to,
             None,
             proto::direct_application::Body::Deletion(proto::DirectDeletion {
                 message_id: message_id.to_owned(),
@@ -62,32 +64,33 @@ impl Client {
         )
     }
 
-    /// Tells `contact` that this user displayed their messages, in receipts
+    /// Tells them that this user displayed their messages, in receipts
     /// of at most [`MAX_READ_RECEIPT_IDS`] ids. A host sends one batch for
     /// everything displayed since the last, only when read receipts are on
     /// for the chat.
     pub fn mark_read(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         message_ids: &[String],
     ) -> Result<(), ClientError> {
         for batch in message_ids.chunks(MAX_READ_RECEIPT_IDS) {
             self.send_application(
-                contact,
+                to,
                 None,
                 proto::direct_application::Body::ReadReceipt(proto::DirectReadReceipt {
                     message_ids: batch.to_vec(),
                 }),
             )?;
         }
-        self.note_direct_read(contact.member()?, message_ids)
+        let person = self.target(to)?.to;
+        self.note_direct_read(&person, message_ids)
     }
 
-    /// Tells `contact` this user started or stopped typing. It travels only
+    /// Tells them this user started or stopped typing. It travels only
     /// to their open relay connections and is never stored.
-    pub fn set_typing(&mut self, contact: &Contact, typing: bool) -> Result<(), ClientError> {
+    pub fn set_typing(&mut self, to: &impl Recipient, typing: bool) -> Result<(), ClientError> {
         self.send_application(
-            contact,
+            to,
             None,
             proto::direct_application::Body::Typing(proto::DirectTyping { typing }),
         )
@@ -97,31 +100,24 @@ impl Client {
     /// Sends `body` to an accepted contact, once per `id`.
     pub(super) fn send_application(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         id: Option<&str>,
         body: proto::direct_application::Body,
     ) -> Result<String, ClientError> {
-        let current = self
-            .find_by_member(&contact.member()?)
-            .cloned()
-            .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))?;
-        if current.relationship != Relationship::Contact {
+        let target = self.target(to)?;
+        if target.relationship != Relationship::Contact {
             return Err(ClientError::NotAllowed(
                 "only a message request can go to someone who has not accepted you as a contact",
             ));
         }
         let id = chosen_id(id)?;
-        self.execute_recorded(
-            retry_key(&id),
-            proto::client_command::Body::SendDirectApplication(proto::SendDirectApplication {
-                recipient_member_id: current.member()?.as_bytes().to_vec(),
-                application: Some(proto::DirectApplication {
-                    application_id: id.clone(),
-                    body: Some(body),
-                }),
-                sender_contact_card: Vec::new(),
-            }),
-        )?;
+        let application = proto::DirectApplication {
+            application_id: id.clone(),
+            body: Some(body),
+        };
+        let command = self.direct_command(&target.to, application, Vec::new())?;
+        self.execute_recorded(retry_key(&id), command)?;
+        self.want_lists(&target.to)?;
         Ok(id)
     }
 
@@ -224,6 +220,10 @@ impl Client {
     }
 }
 
+pub(super) fn shown_edit(edit: &proto::DirectEdit) -> String {
+    card::sanitize_message(&edit.text)
+}
+
 /// The host event for a received 1:1 edit, deletion, read receipt, or
 /// typing. `from` is the sender the core authenticated. None of them owes a
 /// delivery receipt.
@@ -237,8 +237,8 @@ pub(super) fn direct_change(
         Body::Edit(edit) => EventBody::MessageEdited {
             from,
             edit_id: id,
+            text: shown_edit(&edit),
             message_id: edit.message_id,
-            text: card::sanitize_message(&edit.text),
         },
         Body::Deletion(deletion) => EventBody::MessageDeleted {
             from,

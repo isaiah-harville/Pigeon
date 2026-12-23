@@ -36,6 +36,10 @@ app-names-every-original-by-the-contact	message_changes	direct-change-needs-the-
 app-change-any-chat	message_changes	direct-change-needs-the-original-sender	 suchthat app_chat = peer in	 in
 terminal-changes-own-messages	message_changes	direct-change-needs-the-original-sender	       if entry_author <> me then	       if true then
 terminal-change-any-chat	message_changes	direct-change-needs-the-original-sender	 suchthat cli_chat = peer in	 in
+person-change-any-conversation	message_changes	person-change-needs-a-device-of-the-author	 suchthat their_chat = person in	 in
+person-changes-the-users-own	message_changes	person-change-needs-a-device-of-the-author	        if their_mine = false then	        if true then
+own-copy-from-anyone	message_changes	person-change-needs-a-device-of-the-author	      if person = self then	      if true then
+own-copy-changes-what-others-sent	message_changes	person-change-needs-a-device-of-the-author	        if copy_mine = true then	        if true then
 read-receipt-for-any-sender	message_changes	group-read-receipt-names-reader-and-message	      if read_original = own then	      if true then
 direct-read-receipt-any-chat	message_changes	direct-read-receipt-comes-from-the-chat	 suchthat read_chat = peer in	 in
 ack-from-anyone	message_changes	group-delivery-receipt-counts-only-intended-members	      get intended(=own, =content_group, =x, =sender) in

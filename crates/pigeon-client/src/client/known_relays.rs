@@ -4,7 +4,8 @@
 //! The relays an attachment may be fetched from. The sender's pointer names
 //! the relay, and whoever runs it learns the network address of whoever
 //! fetches, so this client connects only to relays that already know it:
-//! the user's own and their groups', now or in the recent past.
+//! the user's own, their groups', and those another of their devices stored
+//! an attachment on, now or in the recent past.
 
 use pigeon_core::wire_proto as proto;
 
@@ -64,6 +65,20 @@ impl Client {
             self.save()?;
         }
         Ok(())
+    }
+
+    /// Counts a relay as known because another device of this user's stored an
+    /// attachment there, which showed the relay this user's address.
+    pub(super) fn note_used_relay(&mut self, url: &str) -> Result<(), ClientError> {
+        let known = &mut self.directory.known_relays;
+        if known.iter().any(|relay| server(&relay.url) == server(url)) {
+            return Ok(());
+        }
+        known.push(KnownRelay {
+            url: url.to_owned(),
+            left_at_ms: Some(now_ms()),
+        });
+        self.save()
     }
 
     /// Refuses an attachment on a relay this user does not know already.

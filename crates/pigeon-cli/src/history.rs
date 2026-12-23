@@ -227,7 +227,7 @@ impl History {
             EventBody::Read {
                 by, message_ids, ..
             } => self.mark_read(&by.member_id, message_ids),
-            // The terminal client has no group chats, and shows typing
+            // The terminal client has no accounts and no group chats, and shows typing
             // without recording it. The others are notices.
             EventBody::Typing { .. }
             | EventBody::Reaction { .. }
@@ -245,7 +245,8 @@ impl History {
             | EventBody::GroupReaction { .. }
             | EventBody::GroupChanged { .. }
             | EventBody::GroupInviteeNotAdded { .. }
-            | EventBody::GroupSecurityWarning { .. } => false,
+            | EventBody::GroupSecurityWarning { .. }
+            | EventBody::Person(_) => false,
             EventBody::DirectoryKeyChanged {
                 directory,
                 account,

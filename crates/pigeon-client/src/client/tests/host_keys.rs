@@ -199,6 +199,7 @@ fn a_message_that_arrives_while_locked_is_kept_and_acked_only_after_unlock() {
         to: crate::event::ContactRef {
             member_id: hex::encode(ada.member_id().as_bytes()),
             name: "Ada".into(),
+            conversation_id: hex::encode(ada.member_id().as_bytes()),
         },
         message_id,
     }));

@@ -206,16 +206,16 @@ that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
 `crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
 the vault or the host's key store, and the core checkpoint store, one sealed file for each chat), `card.rs` (contact cards and share links),
 `client/` (sending, receiving, the acked event stream over `pigeon-core`,
-directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, contact changes that survive a crash between core and directory in
+directory-vouched contacts in `trust.rs`, device lists and persons in `persons.rs`, who a send goes to in `recipient.rs`, what other devices say in `person_events.rs`, decisions one device tells the user's others in `decisions.rs`, contact changes that survive a crash between core and directory in
 `contact_steps.rs`, the relays attachments may be fetched from in `known_relays.rs`, moving an app's own state in, once, in `import.rs`, what a locked key interrupted in `interrupted.rs`, recording into history in `history.rs` and `observed.rs`, the groups API in `group.rs`, replies, previews, reactions, and notices in `content.rs`, edits, deletes, read receipts, and typing in `changes.rs`, group texts under a host's own id in
 `group_sends.rs`, message ids the host is never told in `quiet.rs`, batched group delivery receipts in `group_receipts.rs`, invite links in `invite.rs`, sending a message again in `resend.rs`, changing a group's relay in `group_move.rs`, push tokens and the relays that still hold an old one in `push.rs`, and the one-way export of a client to another device in `state_export.rs`),
 `history/` (sealed message history, behind the `history` feature: facts and their
 encoding, keys, sealing, how facts combine in `merge.rs`, the SQLite rows, reading and
-search in `view.rs`, and the exchange with a store in `sync.rs`), `event.rs` (the events a host
-receives), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
+search in `view.rs`, chats that are one person's in `people.rs`, and the exchange with a store in `sync.rs`), `event.rs` (the events a host
+receives, with those about people in `event/person.rs`), `change.rs` (the edit and delete check hosts run), `directory.rs` (the sealed contact directory and trust levels),
 `route/` (the pure routing table), `tasks.rs` (background tasks that stop
 together), `relay/` (the relay hub and typed mailbox
-frames, push token registration in `push.rs`, a contact's preferred relay and its fallbacks in `preferred.rs`, typed connection states in `connections.rs`, an anonymous relay check in `probe.rs`, and the vault-free mailbox drain
+frames, push token registration in `push.rs`, a contact's preferred relay and its fallbacks in `preferred.rs`, the delay and own connection for copies to the user's other devices in `apart.rs`, typed connection states in `connections.rs`, an anonymous relay check in `probe.rs`, and the vault-free mailbox drain
 in `drain.rs`), `spool.rs` (the envelope spool between relay and core: store,
 then ack; apply, then remove), `wake.rs` (the wake settings beside the spool),
 `group_relay/` (group relay protocol 9 and 10 connections: which to open,
@@ -403,7 +403,7 @@ public invite link, a private link with one request approved and one
 declined, a revoked link whose request never reaches the admin, a member
 who joined by link leaving with no 1:1 chat to an admin, and membership
 changes through the groups API reaching every member in the coordinator's
-order, two devices of one account that a signed list names, a suspended peer woken by a push whose mailbox drains into a spool and
+order, a message that reaches every device of two people, a device that a signed list adds and removes in the middle of a chat, a device its user rejects, a suspended peer woken by a push whose mailbox drains into a spool and
 is recorded once, and a crash after applying a spooled entry).
 Its relays ask for little admission work before they register a group, except
 in `tests/admission.rs`, which runs one at the relay's default.

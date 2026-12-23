@@ -4,28 +4,55 @@
 //! The event stream: core events and relay receipts become host [`Event`]s,
 //! and the core forgets each one only after the host acknowledges it.
 
-use pigeon_core::{wire_proto as proto, AttachmentPointer, ClientCommand, MemberId};
+use std::collections::HashSet;
+
+use pigeon_core::{
+    wire_proto as proto, AttachmentPointer, Error as CoreError, ItemCopy, MemberId, PersonId,
+};
 use sha2::{Digest, Sha256};
 
 use super::content::{quote, received_content};
+use super::person_events::named;
 use super::relays::CardUpdate;
 use super::{
     derived_uuid, new_uuid, now_ms, Client, ClientError, Contact, Relationship, TrustLevel,
 };
 use crate::attachment::Attachment;
 use crate::card;
-use crate::event::{ContactRef, Event, EventBody, LinkPreview};
+use crate::event::{ContactRef, Event, EventBody, LinkPreview, PersonEvent};
 
 /// Prefix of the ids of `Sent` events.
 const SENT_EVENT: &str = "sent:";
 
-/// An outbound item a relay stored, and the message id its `Sent` event names.
-pub(super) struct Stored {
+/// A message a relay stored, for at least one of the devices it is for, and
+/// what its `Sent` event says.
+struct Stored {
     /// Names the item and its ciphertext, so the event for a message sent
     /// again is not taken for a repeat of the first one.
     event_id: String,
-    item_id: String,
     message_id: String,
+    /// Each device has a copy of its own.
+    item_ids: Vec<String>,
+}
+
+/// What relays stored that the core still holds.
+#[derive(Default)]
+pub(super) struct Outbox {
+    /// Oldest first, each waiting for the host to acknowledge its event.
+    stored: Vec<Stored>,
+    /// Items the host is told nothing of: copies for this user's own devices,
+    /// and further copies of a message whose event it acknowledged.
+    quiet: Vec<String>,
+    /// Messages whose event was acknowledged in this run.
+    acked: HashSet<String>,
+}
+
+impl Outbox {
+    /// Lets `message_id`, which is about to be sent again, raise its event
+    /// again.
+    pub(super) fn sending_again(&mut self, message_id: &str) {
+        self.acked.remove(message_id);
+    }
 }
 
 /// What one core event means: something for the host, a delivery receipt
@@ -45,6 +72,17 @@ impl Reading {
         Self {
             body: Some(body),
             receipt: None,
+        }
+    }
+
+    pub(super) fn person(event: PersonEvent) -> Self {
+        Self::of(EventBody::Person(event))
+    }
+
+    pub(super) fn receipt_only(to: MemberId, message_id: String) -> Self {
+        Self {
+            body: None,
+            receipt: Some((to, message_id)),
         }
     }
 }
@@ -81,7 +119,11 @@ impl Client {
                 None => self.settle(&id, reading.receipt)?,
             }
         }
-        Ok(self.stored.first().map(|stored| Event {
+        if let Some(wanted) = self.next_wanted_list() {
+            return Ok(Some(wanted));
+        }
+        self.forget_quiet_items()?;
+        Ok(self.outbox.stored.first().map(|stored| Event {
             id: stored.event_id.clone(),
             body: EventBody::Sent {
                 message_id: stored.message_id.clone(),
@@ -97,13 +139,15 @@ impl Client {
         if self.acked.contains(id) {
             return Ok(());
         }
-        if self.forget_key_change(id)? {
+        if self.forget_key_change(id)? || self.forget_wanted_list(id) {
             return Ok(());
         }
-        if let Some(index) = self.stored.iter().position(|stored| stored.event_id == id) {
-            let item_id = self.stored[index].item_id.clone();
-            self.forget_outbound(&item_id)?;
-            self.stored.remove(index);
+        let stored = self.outbox.stored.iter();
+        if let Some(index) = stored.map(|stored| &stored.event_id).position(|e| e == id) {
+            let item_ids = self.outbox.stored[index].item_ids.clone();
+            self.forget_items(item_ids)?;
+            let stored = self.outbox.stored.remove(index);
+            self.outbox.acked.insert(stored.message_id);
             return Ok(());
         }
         let snapshot = self.snapshot()?;
@@ -114,8 +158,13 @@ impl Client {
         let Some(event) = pending else {
             return Ok(());
         };
-        let reading = self.read(event.clone())?;
-        self.settle(id, reading.receipt)?;
+        let receipt = match &event.body {
+            Some(proto::app_event::Body::DirectApplicationReceived(_)) => {
+                self.read(event.clone())?.receipt
+            }
+            _ => None,
+        };
+        self.settle(id, receipt)?;
         self.schedule_group_receipt(&event, &snapshot.groups);
         Ok(())
     }
@@ -125,6 +174,9 @@ impl Client {
     /// `Sent` event for it; a crash before that deposits it again. Another
     /// relay's receipt for an item whose `Sent` event was already
     /// acknowledged is ignored, so the host is not handed it again.
+    ///
+    /// A message to several devices is several items, and its one event comes
+    /// with the first of them.
     pub(super) fn mark_stored(&mut self, item_id: &str, message_id: String) {
         if self.is_stored(item_id) {
             return;
@@ -135,55 +187,101 @@ impl Client {
                 .into_iter()
                 .find(|item| item.item_id == item_id)
         });
-        if let Some(item) = pending {
+        let Some(item) = pending else { return };
+        if ItemCopy::of(item_id).is_for_own_device || self.outbox.acked.contains(&message_id) {
+            self.outbox.quiet.push(item_id.to_owned());
+            return;
+        }
+        let mut stored = self.outbox.stored.iter_mut();
+        if let Some(stored) = stored.find(|stored| stored.message_id == message_id) {
+            stored.item_ids.push(item_id.to_owned());
+        } else {
             let ciphertext = Sha256::digest(&item.payload);
-            self.stored.push(Stored {
+            self.outbox.stored.push(Stored {
                 event_id: format!("{SENT_EVENT}{item_id}:{}", hex::encode(&ciphertext[..8])),
-                item_id: item_id.to_owned(),
                 message_id,
+                item_ids: vec![item_id.to_owned()],
             });
         }
     }
 
     pub(super) fn is_stored(&self, item_id: &str) -> bool {
-        self.stored.iter().any(|stored| stored.item_id == item_id)
+        let mut stored = self
+            .outbox
+            .stored
+            .iter()
+            .flat_map(|stored| &stored.item_ids);
+        stored.any(|stored| stored == item_id)
+            || self.outbox.quiet.iter().any(|quiet| quiet == item_id)
     }
 
-    /// Settles, without a receipt, every pending event `member` sent.
-    pub(super) fn settle_events_from(&mut self, member: &MemberId) -> Result<(), ClientError> {
+    fn forget_quiet_items(&mut self) -> Result<(), ClientError> {
+        if !self.outbox.quiet.is_empty() {
+            self.forget_items(self.outbox.quiet.clone())?;
+            self.outbox.quiet.clear();
+        }
+        Ok(())
+    }
+
+    /// Settles, without a receipt, every pending event about one device, or
+    /// about any device of a person.
+    pub(super) fn settle_events_about(&mut self, who: &PersonId) -> Result<(), ClientError> {
         for event in self.snapshot()?.pending_events {
-            if let Some(proto::app_event::Body::DirectApplicationReceived(received)) = &event.body {
-                if received.sender_member_id == member.as_bytes() {
-                    self.settle(&event.event_id, None)?;
+            use proto::app_event::Body;
+            let joined_person;
+            let (device, person) = match &event.body {
+                Some(Body::DirectApplicationReceived(received)) => {
+                    (&received.sender_member_id, &received.sender_person_id)
                 }
+                Some(Body::DeviceJoinedPerson(joined)) => {
+                    joined_person = match named(&joined.account)?.person_id() {
+                        PersonId::Account(id) => id.to_vec(),
+                        PersonId::Device(_) => Vec::new(),
+                    };
+                    (&joined.member_id, &joined_person)
+                }
+                Some(Body::DeviceMissedMessages(missed)) => (&missed.member_id, &missed.person_id),
+                Some(Body::MessagesMissed(missed)) => {
+                    (&missed.sender_member_id, &missed.sender_person_id)
+                }
+                _ => continue,
+            };
+            let is_about = match who {
+                PersonId::Device(member) => device == member.as_bytes(),
+                PersonId::Account(id) => person == id,
+            };
+            if is_about {
+                self.settle(&event.event_id, None)?;
             }
         }
         Ok(())
     }
 
     pub(super) fn forget_outbound(&mut self, item_id: &str) -> Result<(), ClientError> {
+        self.forget_items(vec![item_id.to_owned()])
+    }
+
+    fn forget_items(&mut self, outbound_item_ids: Vec<String>) -> Result<(), ClientError> {
         self.execute_proto(
             format!("ack-outbound:{}", new_uuid()),
             proto::client_command::Body::AcknowledgeEffects(proto::AcknowledgeEffects {
-                outbound_item_ids: vec![item_id.to_owned()],
+                outbound_item_ids,
                 event_ids: Vec::new(),
             }),
         )
     }
 
     /// Sends the receipt, if one is owed to a contact the core still holds,
-    /// and acknowledges the core event. The receipt's command id derives from
-    /// the event id, so a retry after a crash between the two is absorbed by
-    /// the core instead of repeated. Each acknowledgement is its own command,
-    /// because a peer can send one application id twice and bring back an
-    /// event id already acknowledged.
+    /// and acknowledges the core event. A receipt for one of a person's
+    /// devices goes to all of them, since each shows what the others sent. The
+    /// receipt's command id derives from the event id, so a retry after a
+    /// crash between the two is absorbed by the core instead of repeated. Each
+    /// acknowledgement is its own command, because a peer can send one
+    /// application id twice and bring back an event id already acknowledged.
     fn settle(&mut self, id: &str, receipt: Option<(MemberId, String)>) -> Result<(), ClientError> {
         if let Some((member, message_id)) = receipt {
             if self.core_relationship(&member)?.is_some() {
-                let receipt_id = derived_uuid(format!("receipt:{id}").as_bytes());
-                self.execute(ClientCommand::send_direct_acknowledgement(
-                    receipt_id, member, message_id,
-                )?)?;
+                self.send_receipt(id, &member, message_id)?;
             }
         }
         self.execute_proto(
@@ -197,6 +295,27 @@ impl Client {
         Ok(())
     }
 
+    fn send_receipt(
+        &mut self,
+        event_id: &str,
+        member: &MemberId,
+        message_id: String,
+    ) -> Result<(), ClientError> {
+        use proto::direct_application::Body;
+        let id = derived_uuid(format!("receipt:{event_id}").as_bytes());
+        let receipt = proto::DirectApplication {
+            application_id: id.clone(),
+            body: Some(Body::Acknowledgement(proto::DirectAcknowledgement {
+                message_id,
+            })),
+        };
+        let command = self.direct_command(&self.person_behind(member)?, receipt, Vec::new())?;
+        match self.execute_proto(id, command) {
+            Err(ClientError::Core(CoreError::Directory(_))) => Ok(()),
+            sent => sent,
+        }
+    }
+
     /// Reads one core event against the directory. A first message from
     /// someone new adds them as a message request, and an acceptance turns
     /// an outgoing request into a contact; the directory is sealed before
@@ -205,23 +324,29 @@ impl Client {
     fn read(&mut self, event: proto::AppEvent) -> Result<Reading, ClientError> {
         let received = match event.body {
             Some(proto::app_event::Body::DirectApplicationReceived(received)) => received,
-            Some(group_event) => return Ok(self.read_group_event(group_event)),
+            Some(body) => {
+                return Ok(match self.read_person_event(&event.event_id, &body)? {
+                    Some(reading) => reading,
+                    None => self.read_group_event(body),
+                })
+            }
             None => return Ok(Reading::NOTHING),
         };
         let Ok(sender) = MemberId::from_bytes(&received.sender_member_id) else {
             return Ok(Reading::NOTHING);
         };
-        let Some(contact) = self.sender_contact(&sender, &received.sender_contact_card)? else {
-            return Ok(Reading::NOTHING);
-        };
+        let contact = self.sender_contact(&sender, &received)?;
         let Some(application) = received.application else {
             return Ok(Reading::NOTHING);
         };
-        let id = application.application_id;
-        let from = ContactRef {
-            member_id: contact.member_id.clone(),
-            name: contact.name.clone(),
+        if !received.conversation_id.is_empty() {
+            return self.read_own_copy(&sender, received.conversation_id, application);
+        }
+        let Some(contact) = contact else {
+            return self.read_own_device(&sender, application);
         };
+        let id = application.application_id;
+        let from = ContactRef::from(&contact);
         let owed = |body| Reading {
             body,
             receipt: Some((sender, id.clone())),
@@ -291,6 +416,7 @@ impl Client {
         if contact.relationship != Relationship::OutgoingRequest {
             return Ok(());
         }
+        self.tell_of_acceptance(contact)?;
         if let Some(stored) = self.directory.find_mut(&contact.member_id) {
             stored.relationship = Relationship::Contact;
         }
@@ -298,17 +424,22 @@ impl Client {
     }
 
     /// The directory entry for a sender, adding a first-time sender from the
-    /// card on their message request.
+    /// card on their message request, or as another device of someone known.
     fn sender_contact(
         &mut self,
         sender: &MemberId,
-        card_bytes: &[u8],
+        received: &proto::DirectApplicationReceived,
     ) -> Result<Option<Contact>, ClientError> {
         if let Some(contact) = self.find_by_member(sender) {
             return Ok(Some(contact.clone()));
         }
+        if let PersonId::Account(_) = self.person_behind(sender)? {
+            if let Some(account) = self.core.account_of(sender)? {
+                return self.join_person(sender, &account);
+            }
+        }
         // Core already checked the card's member id against the sender.
-        let Ok(card) = card::verify(card_bytes) else {
+        let Ok(card) = card::verify(&received.sender_contact_card) else {
             return Ok(None);
         };
         if card.member_id != *sender {
@@ -321,6 +452,7 @@ impl Client {
             relationship: Relationship::IncomingRequest,
             trust: TrustLevel::Unverified,
             preferred_relay: None,
+            account: None,
         };
         self.directory.contacts.push(contact.clone());
         self.save()?;

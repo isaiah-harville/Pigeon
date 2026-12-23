@@ -4,6 +4,8 @@
 //! History the client keeps: every message once, whatever step a crash stops,
 //! and nothing at all unless the host asks.
 
+use pigeon_core::PersonId;
+
 use super::coordinator::{create_group, trio};
 use super::host_keys::{paired_with_host, DeviceKeys};
 use super::*;
@@ -19,7 +21,7 @@ pub(super) fn with_history(client: &mut Client) {
 }
 
 pub(super) fn chat(client: &Client, with: &Client) -> Vec<HistoryMessage> {
-    let conversation = super::super::observed::direct_conversation(with.member_id());
+    let conversation = Conversation::Direct(PersonId::Device(with.member_id()));
     let history = client.history().unwrap();
     history.messages(&conversation, None, 100).unwrap()
 }
@@ -332,7 +334,7 @@ fn reading_is_recorded_with_the_receipt() {
     drain(&mut pair.bob);
     let to_alice = pair.bob.resolve("Alice").unwrap();
     pair.bob.mark_read(&to_alice, &[id]).unwrap();
-    let conversation = super::super::observed::direct_conversation(pair.alice.member_id());
+    let conversation = Conversation::Direct(PersonId::Device(pair.alice.member_id()));
     let read = pair.bob.history().unwrap().read_up_to_ms(&conversation);
     let recorded_at = chat(&pair.bob, &pair.alice)[0].recorded_at_ms;
     assert_eq!(read.unwrap(), Some(recorded_at));

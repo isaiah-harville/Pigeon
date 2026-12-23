@@ -12,7 +12,7 @@ use pigeon_core::{
     MAX_STABLE_ID_BYTES,
 };
 
-use super::{new_uuid, Client, ClientError, Contact, GroupError, Relationship};
+use super::{new_uuid, Client, ClientError, GroupError, Recipient, Relationship};
 use crate::attachment::Attachment;
 use crate::card;
 use crate::event::{ContactRef, EventBody, LinkPreview};
@@ -50,16 +50,16 @@ impl From<&str> for Draft {
 }
 
 impl Client {
-    /// Sets this user's reaction to `message_id` in the chat with `contact`,
+    /// Sets this user's reaction to `message_id` in the chat with them,
     /// or removes it when `reaction` is `None`. Returns the reaction's own id.
     pub fn send_reaction(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         message_id: &str,
         reaction: Option<&str>,
     ) -> Result<String, ClientError> {
         self.send_application(
-            contact,
+            to,
             None,
             proto::direct_application::Body::Reaction(proto::DirectReaction {
                 message_id: message_id.to_owned(),
@@ -95,31 +95,31 @@ impl Client {
         )?)
     }
 
-    /// Tells `contact` that this user took a screenshot of the chat. Returns
+    /// Tells them that this user took a screenshot of the chat. Returns
     /// the notice's id, which is `id`, a UUID, when given. Sending it again
     /// under the same `id` sends nothing twice.
     pub fn send_screenshot_notice(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         id: Option<&str>,
     ) -> Result<String, ClientError> {
         self.send_application(
-            contact,
+            to,
             id,
             proto::direct_application::Body::ScreenshotNotice(proto::DirectScreenshotNotice {}),
         )
     }
 
-    /// Turns the ephemeral chat with `contact` on or off for both sides. Only
+    /// Turns the ephemeral chat with them on or off for both sides. Only
     /// the hosts give it meaning: while it is on, neither writes the chat's
     /// messages to storage. Returns the change's own id.
     pub fn set_ephemeral(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         enabled: bool,
     ) -> Result<String, ClientError> {
         self.send_application(
-            contact,
+            to,
             None,
             proto::direct_application::Body::EphemeralState(proto::DirectEphemeralState {
                 enabled,
@@ -127,11 +127,11 @@ impl Client {
         )
     }
 
-    /// Suggests relays to `contact`, who decides whether to use them. Returns
+    /// Suggests relays to someone, who decides whether to use them. Returns
     /// the suggestion's id, as [`Client::send_screenshot_notice`] does.
     pub fn recommend_relays(
         &mut self,
-        contact: &Contact,
+        to: &impl Recipient,
         relay_urls: &[String],
         id: Option<&str>,
     ) -> Result<String, ClientError> {
@@ -142,7 +142,7 @@ impl Client {
             return Err(ClientError::NotAllowed("recommend 1 to 8 relays at a time"));
         }
         self.send_application(
-            contact,
+            to,
             id,
             proto::direct_application::Body::RelayRecommendation(
                 proto::DirectRelayRecommendation {
@@ -265,6 +265,7 @@ mod tests {
         let from = ContactRef {
             member_id: "ab".into(),
             name: "Ada".into(),
+            conversation_id: "ab".into(),
         };
         let [a, b, plain] = [
             "wss://a.example/ws",

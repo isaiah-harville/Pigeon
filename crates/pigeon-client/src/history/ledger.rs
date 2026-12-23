@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 use super::fact::{ContactFact, Conversation, FactId, HistoryFact, MessageRef};
 use super::key::{random_id, EntryKeys, HistoryKey};
 use super::merge::{recorded_at, Merge};
+use super::people::{is_ephemeral, People};
 use super::rows::{message_of, open_database, Rows};
 use super::state::State;
 use super::{HistoryError, HistoryOrigin};
@@ -26,7 +27,6 @@ use crate::vault::{Vault, HISTORY_DATABASE};
 pub struct History {
     pub(super) db: Connection,
     pub(super) keys: EntryKeys,
-    pub(super) me: MemberId,
     /// The last time a fact was recorded, so two never share one and a chat
     /// keeps its order when the clock steps back.
     last_ms: i64,
@@ -39,22 +39,17 @@ pub(crate) struct UnfinishedSend {
 }
 
 impl History {
-    pub(crate) fn open(vault: &Vault, me: MemberId) -> Result<Self, HistoryError> {
+    pub(crate) fn open(vault: &Vault) -> Result<Self, HistoryError> {
         let secret = vault
             .history_key()
             .map_err(|error| HistoryError::Storage(error.to_string()))?;
-        Self::open_at(&vault.dir().join(HISTORY_DATABASE), &secret, me)
+        Self::open_at(&vault.dir().join(HISTORY_DATABASE), &secret)
     }
 
-    pub(super) fn open_at(
-        path: &Path,
-        secret: &[u8; 32],
-        me: MemberId,
-    ) -> Result<Self, HistoryError> {
+    pub(super) fn open_at(path: &Path, secret: &[u8; 32]) -> Result<Self, HistoryError> {
         let history = Self {
             db: open_database(path)?,
             keys: EntryKeys::local(secret),
-            me,
             last_ms: 0,
         };
         history.note_version()?;
@@ -122,9 +117,11 @@ impl History {
     pub fn clear(&mut self, conversation: &Conversation) -> Result<(), HistoryError> {
         self.change(|merge| {
             let mut messages: Vec<FactId> = Vec::new();
-            for day in merge.rows.days(conversation)? {
-                for held in merge.rows.on_day(conversation, day)? {
-                    messages.push(message_of(&held));
+            for chat in People::load(&merge.rows)?.filed_under(conversation) {
+                for day in merge.rows.days(&chat)? {
+                    for held in merge.rows.on_day(&chat, day)? {
+                        messages.push(message_of(&held));
+                    }
                 }
             }
             merge.remove_messages(messages)
@@ -199,14 +196,30 @@ impl History {
     }
 
     /// Writes down who this device's contacts are, for a device that has only
-    /// the history. Only what changed since the last call is written.
+    /// the history. Only what changed since the last call is written, a block
+    /// that `writer`, this device, lifted since then included.
     pub(crate) fn record_contacts(
         &mut self,
-        contacts: Vec<ContactFact>,
+        writer: &MemberId,
+        mut contacts: Vec<ContactFact>,
         now_ms: i64,
     ) -> Result<(), HistoryError> {
         let now_ms = self.tick(now_ms);
         self.change(|merge| {
+            for held in merge.rows.contacts()? {
+                let HistoryFact::Contact(held) = held.fact else {
+                    continue;
+                };
+                let is_lifted = held.blocked
+                    && held.writer == *writer
+                    && !contacts.iter().any(|contact| contact.person == held.person);
+                if is_lifted {
+                    contacts.push(ContactFact {
+                        blocked: false,
+                        ..held
+                    });
+                }
+            }
             for mut contact in contacts {
                 let id = FactId::contact(&contact.person, &contact.writer);
                 if let Some(held) = merge.rows.get(id)? {
@@ -268,6 +281,6 @@ impl History {
 
     /// Whether the chat is ephemeral, so history records none of it.
     pub fn is_ephemeral(&self, conversation: &Conversation) -> Result<bool, HistoryError> {
-        Ok(self.state()?.ephemeral.contains(conversation))
+        is_ephemeral(&self.rows(), &self.state()?, conversation)
     }
 }

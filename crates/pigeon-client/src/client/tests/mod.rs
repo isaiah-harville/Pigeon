@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use base64::Engine as _;
+use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::event::EventBody;
@@ -18,6 +19,7 @@ mod contact_options;
 mod contact_steps;
 pub(crate) mod coordinator;
 mod crashes;
+pub(crate) mod devices;
 mod group_receipts;
 mod groups;
 #[cfg(feature = "history")]
@@ -31,6 +33,11 @@ mod invites;
 mod link_previews;
 mod moves;
 mod partial_vaults;
+mod person_decisions;
+mod person_delivery;
+#[cfg(feature = "history")]
+mod person_history;
+mod person_unread;
 mod persons;
 mod push;
 mod quiet;

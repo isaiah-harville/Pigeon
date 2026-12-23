@@ -44,11 +44,15 @@ impl Senders {
         } else {
             chat_with(ALICE)
         };
-        let from = if n.is_multiple_of(6) {
+        let other = |device| Author {
+            device,
+            is_me: false,
+        };
+        let by = other(if n.is_multiple_of(6) {
             member(BOB)
         } else {
             member(ALICE)
-        };
+        });
         let id = n.to_string();
         let sent = self
             .log
@@ -58,33 +62,33 @@ impl Senders {
         self.log.push(match random.below(6) {
             _ if !sent => Observed::Message {
                 conversation,
-                from,
+                by,
                 id,
                 sent_at_ms: 0,
                 content: text_content(&format!("text {n}")),
             },
             0 | 1 => Observed::Edit {
                 conversation,
-                from,
+                by,
                 edit_id: format!("e{serial}"),
                 message_id: id,
                 text: format!("edit {serial} of {n}"),
             },
             2 => Observed::Edit {
                 conversation,
-                from: member(0xee),
+                by: other(member(0xee)),
                 edit_id: format!("forged{serial}"),
                 message_id: id,
                 text: "forged".into(),
             },
             3 => Observed::Deletion {
                 conversation,
-                from,
+                by,
                 message_id: id,
             },
             _ => Observed::Reaction {
                 conversation,
-                from: member(ALICE),
+                by: other(member(ALICE)),
                 reaction_id: format!("r{serial}"),
                 message_id: id,
                 emoji: Some(format!("emoji {serial}")),

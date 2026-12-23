@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! The outbox: one publish-only connection per recipient relay. Each watches
-//! the deposits still pending for its relay, so what it has to send is
+//! The outbox: one publish-only connection per recipient relay, and another for
+//! copies to this user's own devices. Each watches the deposits still pending for its relay, so what it has to send is
 //! bounded by the core's pending set however long the relay is away. A
 //! connection shows the relay this user's address, so it ends once the relay
 //! has stored everything, or [`LIVE_LINGER`] after the last live item.
@@ -14,6 +14,7 @@ use futures_util::StreamExt;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{interval, sleep_until, timeout};
 
+use super::apart::{Apart, Lane};
 use super::preferred::Waiting;
 use super::published::Published;
 use super::wire::{self, ClientFrame, Delivery, ServerFrame};
@@ -34,6 +35,13 @@ const LIVE_LINGER: Duration = Duration::from_secs(120);
 
 /// How long a relay may take to read a goodbye before the socket is dropped.
 const GOODBYE_WITHIN: Duration = Duration::from_secs(1);
+
+/// Deposits the outbox holds back.
+#[derive(Default)]
+pub(super) struct Held {
+    pub(super) apart: Apart,
+    preferred: Waiting,
+}
 
 /// What keeps a publisher running.
 #[derive(Default)]
@@ -92,7 +100,7 @@ struct Live {
 
 impl Hub {
     pub(super) async fn run_outbox(self) {
-        let mut waiting = Waiting::default();
+        let mut waiting = Held::default();
         loop {
             let next = self.dispatch_pending(&mut waiting);
             // A group relay change, such as a Welcome deposit, can release an
@@ -106,9 +114,9 @@ impl Hub {
         }
     }
 
-    /// Hands each publisher what it has to send, and returns when a deposit
-    /// that waits for a preferred relay is due elsewhere.
-    pub(super) fn dispatch_pending(&self, waiting: &mut Waiting) -> Option<Instant> {
+    /// Hands each publisher what it has to send, and returns when the next
+    /// deposit that is held back is due.
+    pub(super) fn dispatch_pending(&self, held: &mut Held) -> Option<Instant> {
         let deposits = match self.client.lock().unwrap().pending_deposits() {
             Ok(deposits) => deposits,
             Err(error) => {
@@ -116,21 +124,20 @@ impl Hub {
                 return None;
             }
         };
-        let (deposits, next) =
-            waiting.release(deposits, &self.failing.lock().unwrap(), Instant::now());
+        let now = Instant::now();
+        let (deposits, next_copy) = held.apart.release(deposits, now);
+        let failing = self.failing.lock().unwrap();
+        let (deposits, next_fallback) = held.preferred.release(deposits, &failing, now);
+        drop(failing);
         let mut publishers = self.publishers.lock().unwrap();
-        let mut pending: HashMap<String, Vec<Deposit>> = HashMap::new();
+        let mut pending: HashMap<Lane, Vec<Deposit>> = HashMap::new();
         let mut spent = Vec::new();
         for deposit in deposits {
-            let protocol = self
-                .publishing
-                .lock()
-                .unwrap()
-                .get(&deposit.relay_url)
-                .copied();
+            let lane = Lane::of(&deposit);
+            let protocol = self.publishing.lock().unwrap().get(&lane).copied();
             let publisher = publishers
-                .entry(deposit.relay_url.clone())
-                .or_insert_with(|| self.publisher(&deposit.relay_url));
+                .entry(lane.clone())
+                .or_insert_with(|| self.publisher(&lane));
             match route::relay_delivery(deposit.delivery, link(protocol)) {
                 RelayDelivery::Retire => {
                     spent.push(deposit.item_id);
@@ -142,14 +149,13 @@ impl Hub {
                     let at = Instant::now();
                     let _ = publisher.live.try_send(Live { deposit, at });
                 }
-                RelayDelivery::Wait | RelayDelivery::Store | RelayDelivery::StoreQuietly => pending
-                    .entry(deposit.relay_url.clone())
-                    .or_default()
-                    .push(deposit),
+                RelayDelivery::Wait | RelayDelivery::Store | RelayDelivery::StoreQuietly => {
+                    pending.entry(lane).or_default().push(deposit)
+                }
             }
         }
-        for (url, publisher) in publishers.iter() {
-            publisher.set_pending(pending.remove(url).unwrap_or_default());
+        for (lane, publisher) in publishers.iter() {
+            publisher.set_pending(pending.remove(lane).unwrap_or_default());
         }
         drop(publishers);
         if !spent.is_empty() {
@@ -159,39 +165,39 @@ impl Hub {
             }
             self.updates.send(Update::EventsReady);
         }
-        next
+        next_copy.into_iter().chain(next_fallback).min()
     }
 
-    fn publisher(&self, url: &str) -> Publisher {
+    fn publisher(&self, lane: &Lane) -> Publisher {
         let (work, waiting) = watch::channel(Work::default());
         let (live, signals) = mpsc::channel(MAX_LIVE);
-        let (hub, url) = (self.clone(), url.to_owned());
+        let (hub, lane) = (self.clone(), lane.clone());
         self.tasks
-            .spawn(async move { hub.supervise_publisher(url, waiting, signals).await });
+            .spawn(async move { hub.supervise_publisher(lane, waiting, signals).await });
         Publisher { work, live }
     }
 
-    /// Lets go of the publisher for `url` if it is `done`. The outbox hands
+    /// Lets go of the publisher for `lane` if it is `done`. The outbox hands
     /// out work under the same lock, so a deposit is either seen here or
     /// starts another publisher, and never reaches one that is ending.
     fn release_publisher(
         &self,
-        url: &str,
+        lane: &Lane,
         work: &watch::Receiver<Work>,
         done: impl Fn(&Work) -> bool,
     ) -> bool {
         let mut publishers = self.publishers.lock().unwrap();
         let done = done(&work.borrow());
         if done {
-            publishers.remove(url);
-            self.publishing.lock().unwrap().remove(url);
+            publishers.remove(lane);
+            self.publishing.lock().unwrap().remove(lane);
         }
         done
     }
 
     async fn supervise_publisher(
         self,
-        url: String,
+        lane: Lane,
         mut work: watch::Receiver<Work>,
         mut live: mpsc::Receiver<Live>,
     ) {
@@ -200,27 +206,27 @@ impl Hub {
         loop {
             let started = Instant::now();
             let Err(error) = self
-                .serve_publisher(&url, &mut work, &mut live, &mut published)
+                .serve_publisher(&lane, &mut work, &mut live, &mut published)
                 .await
             else {
                 return;
             };
-            let was_open = self.publishing.lock().unwrap().remove(&url).is_some();
+            let was_open = self.publishing.lock().unwrap().remove(&lane).is_some();
             // A relay that hangs up with nothing left to store has not failed.
             if was_open
-                && self.release_publisher(&url, &work, |work| published.has_all(&work.deposits))
+                && self.release_publisher(&lane, &work, |work| published.has_all(&work.deposits))
             {
                 return;
             }
-            self.status(format!("cannot deliver via {}: {error}", host(&url)));
-            if self.failing.lock().unwrap().insert(url.clone()) {
+            self.status(format!("cannot deliver via {}: {error}", host(&lane.url)));
+            if self.failing.lock().unwrap().insert(lane.url.clone()) {
                 self.outbox_changed.notify_one();
             }
             if started.elapsed() > HEALTHY {
                 backoff = INITIAL_BACKOFF;
             }
             back_off(&mut backoff).await;
-            if self.release_publisher(&url, &work, |work| work.deposits.is_empty()) {
+            if self.release_publisher(&lane, &work, |work| work.deposits.is_empty()) {
                 return;
             }
         }
@@ -229,17 +235,18 @@ impl Hub {
     /// Publishes on one connection until nothing keeps it open.
     async fn serve_publisher(
         &self,
-        url: &str,
+        lane: &Lane,
         work: &mut watch::Receiver<Work>,
         live: &mut mpsc::Receiver<Live>,
         published: &mut Published,
     ) -> Result<(), LinkError> {
+        let url = lane.url.as_str();
         let (mut socket, protocol) = connect(url, &self.tls).await?;
         let opened = Instant::now();
         self.publishing
             .lock()
             .unwrap()
-            .insert(url.to_owned(), protocol);
+            .insert(lane.clone(), protocol);
         self.failing.lock().unwrap().remove(url);
         let link = link(Some(protocol));
         let mut heartbeat = heartbeat();
@@ -257,7 +264,7 @@ impl Hub {
                     "the relay did not confirm a message".into(),
                 ));
             }
-            if self.release_publisher(url, work, Work::is_done) {
+            if self.release_publisher(lane, work, Work::is_done) {
                 let _ = timeout(GOODBYE_WITHIN, socket.close(None)).await;
                 return Ok(());
             }

@@ -58,6 +58,7 @@ fn direct_content_from_the_app_reaches_the_host_typed() {
     let from = ContactRef {
         member_id: hex::encode(alice.member_id().as_bytes()),
         name: "Alice".into(),
+        conversation_id: hex::encode(alice.member_id().as_bytes()),
     };
     let reacted = |reaction: Option<&str>| EventBody::Reaction {
         from: from.clone(),

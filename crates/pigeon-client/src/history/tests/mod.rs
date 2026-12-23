@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use pigeon_core::{MemberId, PersonId};
 use tempfile::TempDir;
 
-use super::record::Observed;
+use super::record::{Author, Observed};
 use super::*;
 use crate::attachment::Attachment;
 
@@ -20,6 +20,7 @@ mod hostile_store;
 mod joining;
 mod kept_attachments;
 mod keys;
+mod people;
 mod plaintext;
 mod reading;
 mod scale;
@@ -247,6 +248,7 @@ impl HistoryKeys for MemoryKeys {
 /// One of the person's devices.
 pub(super) struct Device {
     pub(super) history: History,
+    me: MemberId,
     pub(super) keys: MemoryKeys,
     pub(super) store: MemoryStore,
     pub(super) now: i64,
@@ -271,7 +273,7 @@ impl Device {
     fn open(keys: MemoryKeys, store: MemoryStore, id: u8) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("history.sqlite3");
-        let history = History::open_at(&path, &[id; 32], member(id)).unwrap();
+        let history = History::open_at(&path, &[id; 32]).unwrap();
         // No test here cuts the power, and flushing the disk takes most of the
         // time a schedule runs.
         history
@@ -280,6 +282,7 @@ impl Device {
             .unwrap();
         Self {
             history,
+            me: member(id),
             keys,
             store,
             now: START,
@@ -289,7 +292,14 @@ impl Device {
     }
 
     pub(super) fn me(&self) -> MemberId {
-        self.history.me
+        self.me
+    }
+
+    pub(super) fn author(&self, device: MemberId) -> Author {
+        Author {
+            device,
+            is_me: device == self.me,
+        }
     }
 
     pub(super) fn observe(&mut self, observed: Observed) {
@@ -310,9 +320,10 @@ impl Device {
         id: &str,
         content: Content,
     ) {
+        let by = self.author(from);
         self.observe(Observed::Message {
             conversation,
-            from,
+            by,
             id: id.into(),
             sent_at_ms: 0,
             content,
@@ -327,9 +338,10 @@ impl Device {
         id: &str,
         text: &str,
     ) {
+        let by = self.author(from);
         self.observe(Observed::Edit {
             conversation: chat_with(chat),
-            from,
+            by,
             edit_id: edit_id.into(),
             message_id: id.into(),
             text: text.into(),
@@ -337,9 +349,10 @@ impl Device {
     }
 
     pub(super) fn gets_deletion(&mut self, chat: u8, from: MemberId, id: &str) {
+        let by = self.author(from);
         self.observe(Observed::Deletion {
             conversation: chat_with(chat),
-            from,
+            by,
             message_id: id.into(),
         });
     }

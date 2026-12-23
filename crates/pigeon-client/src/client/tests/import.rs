@@ -273,6 +273,8 @@ fn an_import_registers_and_blocks_whoever_the_core_missed_and_carries_relays() {
     state.blocked.push(Blocked {
         member_id: "ab".repeat(48),
         name: "Trent".into(),
+        account: None,
+        devices: Vec::new(),
     });
     let now = now_ms();
     state.dropped_relays = vec![crate::directory::DroppedRelay {

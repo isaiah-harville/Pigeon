@@ -118,7 +118,7 @@ fn rows_moved_or_changed_in_the_local_file_do_not_open() {
 #[test]
 fn a_database_from_another_vault_is_refused_and_kept() {
     let (phone, _) = world();
-    let opened = History::open_at(&phone.path, &[99; 32], phone.me());
+    let opened = History::open_at(&phone.path, &[99; 32]);
     assert!(matches!(opened, Err(HistoryError::Corrupt(_))));
     assert_eq!(phone.lines(ALICE).len(), 3);
 }

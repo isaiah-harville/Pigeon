@@ -1,23 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{
-    AccountName, ContactCard, DeviceList, DirectoryError, Error as CoreError, ListedDevice,
-    PersonId, PinnedDirectory, SigningKeypair,
-};
+use pigeon_core::{DirectoryError, Error as CoreError, PersonId};
 
+use super::devices::*;
 use super::*;
 use crate::directory::TrustLevel;
-
-const DIRECTORY: &str = "Example Accounts";
-
-fn directory_key() -> SigningKeypair {
-    SigningKeypair::from_seed(&[200; 32])
-}
-
-fn account(name: &str) -> AccountName {
-    AccountName::new(DIRECTORY, name).unwrap()
-}
 
 /// `client` as the host opens it: pinned, and told whose device it is.
 fn signed_in(client: &mut Client, name: &str) {
@@ -25,25 +13,9 @@ fn signed_in(client: &mut Client, name: &str) {
     client.set_account(name).unwrap();
 }
 
-fn pin(client: &mut Client) {
-    let key = directory_key().public_key();
-    client.pin_directory(PinnedDirectory::new(DIRECTORY, vec![key]).unwrap());
-}
-
-/// What the directory hands out for `name`: its devices, all listed since the
-/// first version.
 fn list(name: &str, version: u64, devices: &[&Client]) -> Vec<u8> {
-    let devices = devices
-        .iter()
-        .map(|device| ListedDevice {
-            card: ContactCard::decode(&device.card().unwrap()).unwrap(),
-            added_version: 1,
-        })
-        .collect();
-    DeviceList::new(account(name), version, 1_700_000_000_000, devices)
-        .unwrap()
-        .sign(&directory_key())
-        .encode()
+    let devices: Vec<_> = devices.iter().map(|device| (*device, 1)).collect();
+    listing(name, version, &devices)
 }
 
 fn vouch(host: &mut Client, owner: &Client, name: &str) -> Contact {
@@ -77,7 +49,16 @@ fn a_listed_device_joins_its_person_with_its_first_message() {
     assert!(!bob.speaks_through(&phone.member_id()));
 
     phone.send_text(&to_alice, "it is me").unwrap();
-    settle(&mut phone, &mut alice);
+    for _ in 0..3 {
+        for deposit in phone.pending_deposits().unwrap() {
+            alice.receive(&decode(&deposit));
+            phone.deposit_confirmed(&deposit.item_id);
+        }
+        for deposit in alice.pending_deposits().unwrap() {
+            phone.receive(&decode(&deposit));
+        }
+    }
+    drain(&mut alice);
 
     let bob = alice.person(&bob.id()).unwrap().unwrap();
     assert!(bob.speaks_through(&phone.member_id()));
@@ -85,7 +66,7 @@ fn a_listed_device_joins_its_person_with_its_first_message() {
 }
 
 #[test]
-fn a_list_changes_no_contact_trust_block_or_delivery() {
+fn a_list_changes_no_contact_trust_or_block_and_sends_nothing() {
     let dirs: Vec<_> = (0..4).map(|_| tempfile::tempdir().unwrap()).collect();
     let mut alice = client(dirs[0].path(), "Alice", "wss://a.relay.example/ws");
     let phone = client(dirs[1].path(), "Phone", "wss://b.relay.example/ws");
@@ -127,7 +108,7 @@ fn a_list_changes_no_contact_trust_block_or_delivery() {
         .collect();
     assert!(
         destinations.iter().all(|to| *to == phone.mailbox_address()),
-        "a message goes to the device it is sent to"
+        "only a device that says whose it is stands for a person"
     );
 }
 

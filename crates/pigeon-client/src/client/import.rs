@@ -202,7 +202,7 @@ impl Client {
         client.reconcile_contacts()?;
         client.note_relays()?;
         client.note_group_sends()?;
-        client.announce_move()?;
+        client.finish_announcing_move()?;
         client.take_apart()?;
         Ok(client)
     }
@@ -280,6 +280,8 @@ fn directory(state: &ImportedState, keys: &HostKeys) -> Result<Directory, Client
         directory.blocked.push(Blocked {
             member_id: hex::encode(member_id(&entry.member_id)?.as_bytes()),
             name: card::sanitize_name(&entry.name),
+            account: None,
+            devices: Vec::new(),
         });
     }
     for imported in &state.contacts {
@@ -315,6 +317,7 @@ fn directory(state: &ImportedState, keys: &HostKeys) -> Result<Directory, Client
                 .preferred_relay
                 .clone()
                 .filter(|url| imported.relays.contains(url) && card::is_valid_relay_url(url)),
+            account: None,
         });
     }
     Ok(directory)

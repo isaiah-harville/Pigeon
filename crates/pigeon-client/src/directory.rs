@@ -7,7 +7,7 @@
 //! and key changes the host has not acknowledged. It is sealed under its own
 //! vault label. Message history is not here; it belongs to the host.
 
-use pigeon_core::{Error as CoreError, MemberId};
+use pigeon_core::{AccountName, Error as CoreError, MemberId, PersonId};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -60,6 +60,42 @@ impl TrustLevel {
     }
 }
 
+/// An account of a host's directory, whose device lists name the devices of
+/// one person (ADR 0018).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Account {
+    pub directory: String,
+    pub account: String,
+}
+
+impl Account {
+    pub fn name(&self) -> Result<AccountName, CoreError> {
+        Ok(AccountName::new(&self.directory, &self.account)?)
+    }
+
+    pub fn person_id(&self) -> Result<PersonId, CoreError> {
+        Ok(self.name()?.person_id())
+    }
+}
+
+impl From<&AccountName> for Account {
+    fn from(name: &AccountName) -> Self {
+        Self {
+            directory: name.directory().to_owned(),
+            account: name.account().to_owned(),
+        }
+    }
+}
+
+/// The key a host files a 1:1 conversation under: hex of the person id, or of
+/// the member id for someone who is one device with no account.
+pub fn conversation_id(person: &PersonId) -> String {
+    match person {
+        PersonId::Account(id) => hex::encode(id),
+        PersonId::Device(member) => hex::encode(member.as_bytes()),
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(from = "StoredContact")]
 pub struct Contact {
@@ -71,6 +107,10 @@ pub struct Contact {
     pub trust: TrustLevel,
     /// The one of `relays` this user chose to deliver to first.
     pub preferred_relay: Option<String>,
+    /// The account this device proved to belong to. Contacts with one account
+    /// are the devices of one person, and what is sent to one of them reaches
+    /// all of them.
+    pub account: Option<Account>,
 }
 
 /// A contact as sealed by any build: before trust levels, a directory held
@@ -87,6 +127,8 @@ struct StoredContact {
     verified: bool,
     #[serde(default)]
     preferred_relay: Option<String>,
+    #[serde(default)]
+    account: Option<Account>,
 }
 
 impl From<StoredContact> for Contact {
@@ -103,6 +145,7 @@ impl From<StoredContact> for Contact {
             relationship: stored.relationship,
             trust,
             preferred_relay: stored.preferred_relay,
+            account: stored.account,
         }
     }
 }
@@ -110,6 +153,20 @@ impl From<StoredContact> for Contact {
 impl Contact {
     pub fn member(&self) -> Result<MemberId, CoreError> {
         MemberId::from_bytes(&hex::decode(&self.member_id).unwrap_or_default())
+    }
+
+    /// The person this contact is, or is a device of.
+    pub fn person_id(&self) -> Result<PersonId, CoreError> {
+        match &self.account {
+            Some(account) => account.person_id(),
+            None => Ok(PersonId::Device(self.member()?)),
+        }
+    }
+
+    /// The key a host files the conversation with this contact under.
+    pub fn conversation_id(&self) -> String {
+        self.person_id()
+            .map_or_else(|_| self.member_id.clone(), |id| conversation_id(&id))
     }
 
     /// The relays on the contact's card, the preferred one first.
@@ -120,13 +177,30 @@ impl Contact {
     }
 }
 
-/// A member this user blocked. The core refuses their KeyPackages; this
+/// Someone this user blocked. The core refuses their KeyPackages; this
 /// entry keeps the name so a host can list who is blocked.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Blocked {
     /// Hex of the member id.
     pub member_id: String,
     pub name: String,
+    /// Set when the block covers every device the account has or will have.
+    #[serde(default)]
+    pub account: Option<Account>,
+    /// The account's devices this user knew, by member id. What they write in
+    /// a shared group counts as blocked too.
+    #[serde(default)]
+    pub devices: Vec<String>,
+}
+
+impl Blocked {
+    /// Whether the block covers the device with this hex member id.
+    pub fn covers(&self, member_id: &str) -> bool {
+        match self.account {
+            Some(_) => self.devices.iter().any(|device| device == member_id),
+            None => self.member_id == member_id,
+        }
+    }
 }
 
 /// The member a host key directory last vouched for under an account.
@@ -175,6 +249,17 @@ pub struct Directory {
     /// The contact change the core and this directory may not both hold yet.
     #[serde(default)]
     pub contact_step: Option<ContactStep>,
+    /// The event that told of the newest decision another of this user's
+    /// devices made, so it is followed once.
+    #[serde(default)]
+    pub last_decision: Option<String>,
+    /// People the user added on another device, whose list is not here yet.
+    #[serde(default)]
+    pub awaited_persons: Vec<Account>,
+    /// Where this user's other devices (member id hex) said they read their
+    /// mail, newer than what the device list says.
+    #[serde(default)]
+    pub own_device_relays: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub known_relays: Vec<KnownRelay>,
     /// What the ids of messages the client sent on its own derive from,
@@ -215,15 +300,15 @@ pub struct DroppedRelay {
 pub struct ContactStep {
     pub id: String,
     pub change: ContactChange,
+    /// Another of this user's devices told this one, so they all know.
+    #[serde(default)]
+    pub from_own_device: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ContactChange {
     /// `card` is the encoded contact card to register in the core.
-    Add {
-        contact: Contact,
-        card: Vec<u8>,
-    },
+    Add { contact: Contact, card: Vec<u8> },
     /// `quiet` when adding them accepted their request, so the host never
     /// learns the acceptance's id.
     Accept {
@@ -235,17 +320,25 @@ pub enum ContactChange {
     #[serde(alias = "Decline")]
     Remove {
         member_id: String,
+        /// Forgets every device of the account.
+        #[serde(default)]
+        account: Option<Account>,
+        /// It answers a message request.
+        #[serde(default)]
+        declines: bool,
     },
     /// Turns a contact into a request of this user's.
-    Request {
-        member_id: String,
-    },
+    Request { member_id: String },
     Block {
         member_id: String,
         name: String,
+        #[serde(default)]
+        account: Option<Account>,
     },
     Unblock {
         member_id: String,
+        #[serde(default)]
+        account: Option<Account>,
     },
 }
 
@@ -303,9 +396,13 @@ impl Directory {
 
     pub fn find(&self, member: &MemberId) -> Option<&Contact> {
         let key = hex::encode(member.as_bytes());
+        self.contact(&key)
+    }
+
+    pub fn contact(&self, member_id: &str) -> Option<&Contact> {
         self.contacts
             .iter()
-            .find(|contact| contact.member_id == key)
+            .find(|contact| contact.member_id == member_id)
     }
 
     pub fn find_mut(&mut self, member_id: &str) -> Option<&mut Contact> {
@@ -315,7 +412,8 @@ impl Directory {
     }
 
     /// Resolves a contact by name (exact, then prefix, case-insensitive) or
-    /// by a member id hex prefix of at least six characters.
+    /// by a member id hex prefix of at least six characters. Any device of a
+    /// person stands for them all.
     pub fn resolve(&self, query: &str) -> Result<&Contact, ClientError> {
         let needle = query.trim().to_lowercase();
         if needle.is_empty() {
@@ -339,6 +437,12 @@ impl Directory {
         };
         match candidates.as_slice() {
             [one] => Ok(one),
+            [first, rest @ ..]
+                if first.account.is_some()
+                    && rest.iter().all(|other| other.account == first.account) =>
+            {
+                Ok(first)
+            }
             [] => Err(ClientError::UnknownContact(query.into())),
             _ => Err(ClientError::Ambiguous(query.into())),
         }

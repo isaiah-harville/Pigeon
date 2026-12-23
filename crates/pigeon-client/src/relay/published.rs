@@ -118,6 +118,7 @@ mod tests {
             frame: String::new(),
             delivery: Default::default(),
             fallback: false,
+            to_own_device: false,
         }
     }
 

@@ -67,6 +67,11 @@ pub struct BlockedMember {
 pub struct ContactRef {
     pub member_id: String,
     pub name: String,
+    /// The key to file the conversation under. It is `member_id`, unless the
+    /// contact is a device of someone with an account: then it is the same for
+    /// all of their devices.
+    #[uniffi(default = "")]
+    pub conversation_id: String,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
@@ -196,6 +201,7 @@ impl From<event::ContactRef> for ContactRef {
         Self {
             member_id: contact.member_id,
             name: contact.name,
+            conversation_id: contact.conversation_id,
         }
     }
 }

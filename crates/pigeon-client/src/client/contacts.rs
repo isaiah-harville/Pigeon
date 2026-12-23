@@ -7,9 +7,11 @@
 
 use std::collections::HashMap;
 
+use pigeon_core::{AccountName, MemberId};
+
 use super::{Client, ClientError, Contact, Relationship};
 use crate::card;
-use crate::directory::{Blocked, ContactChange};
+use crate::directory::{Account, Blocked, ContactChange};
 
 /// The chat with one contact.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,7 +47,33 @@ impl Client {
         self.directory
             .blocked
             .iter()
-            .any(|blocked| blocked.member_id == member_id)
+            .any(|blocked| blocked.covers(member_id))
+    }
+
+    /// Whether every device of `account` is blocked, listed now or later.
+    pub(super) fn is_person_blocked(&self, account: &AccountName) -> bool {
+        let account = Account::from(account);
+        self.directory
+            .blocked
+            .iter()
+            .any(|blocked| blocked.account.as_ref() == Some(&account))
+    }
+
+    /// Refuses to add a device of a blocked person: the user chose to hear
+    /// from none of them, so lifting that takes [`Client::unblock`].
+    pub(super) fn refuse_blocked_person(&self, member: &MemberId) -> Result<(), ClientError> {
+        let member_id = hex::encode(member.as_bytes());
+        let is_blocked = self
+            .directory
+            .blocked
+            .iter()
+            .any(|blocked| blocked.account.is_some() && blocked.covers(&member_id));
+        if is_blocked {
+            return Err(ClientError::NotAllowed(
+                "that is a device of someone you blocked; unblock them first",
+            ));
+        }
+        Ok(())
     }
 
     /// Accepts an incoming message request and tells the requester. Returns
@@ -75,18 +103,22 @@ impl Client {
     pub fn decline_request(&mut self, contact: &Contact) -> Result<(), ClientError> {
         let contact = self.pending_request(contact)?;
         self.change_contact(ContactChange::Remove {
+            account: self.account_behind(&contact.member_id)?,
             member_id: contact.member_id,
+            declines: true,
         })
         .map(drop)
     }
 
     /// Forgets an accepted contact, or one this user asked, and the chat with
-    /// them, without telling them. Unlike [`Client::block`], a request they
+    /// them on every device they have, without telling them. Unlike [`Client::block`], a request they
     /// send later arrives. Groups they share with this user stay as they are.
     pub fn remove_contact(&mut self, contact: &Contact) -> Result<(), ClientError> {
-        self.known(contact)?;
+        let contact = self.known(contact)?;
         self.change_contact(ContactChange::Remove {
-            member_id: contact.member_id.clone(),
+            account: self.account_behind(&contact.member_id)?,
+            member_id: contact.member_id,
+            declines: false,
         })
         .map(drop)
     }
@@ -96,9 +128,10 @@ impl Client {
     /// message to them then introduces this user. How the contact was verified
     /// stays as it is.
     pub fn make_request(&mut self, contact: &Contact) -> Result<(), ClientError> {
-        if self.known(contact)?.relationship != Relationship::Contact {
+        let known = self.known(contact)?;
+        if known.relationship != Relationship::Contact || known.account.is_some() {
             return Err(ClientError::NotAllowed(
-                "only an accepted contact can be asked again",
+                "only an accepted contact with no account can be asked again",
             ));
         }
         self.change_contact(ContactChange::Request {
@@ -144,13 +177,31 @@ impl Client {
             .collect())
     }
 
+    /// The account a device proved to be one of, also when the host has not
+    /// read the event that says so. This user's own does not count.
+    fn account_behind(&self, member_id: &str) -> Result<Option<Account>, ClientError> {
+        let contact = self.directory.contact(member_id);
+        if let Some(account) = contact.and_then(|contact| contact.account.clone()) {
+            return Ok(Some(account));
+        }
+        let Ok(member) = MemberId::from_bytes(&hex::decode(member_id).unwrap_or_default()) else {
+            return Ok(None);
+        };
+        let own = self.core.own_account()?;
+        let account = self.core.account_of(&member)?;
+        Ok(account
+            .filter(|account| Some(account) != own.as_ref())
+            .map(|account| (&account).into()))
+    }
+
     fn known(&self, contact: &Contact) -> Result<Contact, ClientError> {
         self.find_by_member(&contact.member()?)
             .cloned()
             .ok_or_else(|| ClientError::UnknownContact(contact.name.clone()))
     }
 
-    /// Blocks a contact or a requester: the chat is dropped, anything of
+    /// Blocks a contact or a requester, with every device they have or will
+    /// have when they have an account: the chat is dropped, anything of
     /// theirs the host has not acknowledged is dropped, and the core refuses
     /// every later KeyPackage of theirs, so they cannot open a chat again.
     /// Their frames on the relay are consumed, so they cannot fill the
@@ -168,6 +219,7 @@ impl Client {
         self.change_contact(ContactChange::Block {
             member_id: member_id.to_owned(),
             name: card::sanitize_name(name),
+            account: self.account_behind(member_id)?,
         })
         .map(drop)
     }
@@ -177,6 +229,7 @@ impl Client {
     pub fn unblock(&mut self, blocked: &Blocked) -> Result<(), ClientError> {
         self.change_contact(ContactChange::Unblock {
             member_id: blocked.member_id.clone(),
+            account: blocked.account.clone(),
         })
         .map(drop)
     }

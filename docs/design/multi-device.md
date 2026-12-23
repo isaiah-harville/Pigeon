@@ -2,18 +2,16 @@
 
 Issue #263, unit D1. Decision record:
 [ADR 0018](../adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md).
-D2 is built: signed lists, persons, and the header. So is D4: sealed history
-entries. So is D5: the Swift package keeps them in the user's iCloud, which has
-not run on real devices yet. Of D3, each chat is stored apart, and the core sends
-to every device. The client does not use that yet. The rest is not built. The design is for any app that embeds the SDK.
+D2 is built: signed lists, persons, and the header. So is D3: 1:1 messages reach
+every device. So is D4: sealed history entries. So is D5: the Swift package keeps
+them in the user's iCloud, which has not run on real devices yet. The rest is not
+built. The design is for any app that embeds the SDK.
 
-**What works today.** A client checks and keeps lists, and tells the host which
-devices a person has and which ones speak for them. It does not act on a list.
-Every device is still a contact of its own. A message goes to the one device it
-was sent to, and an edit counts only from the device that sent the original. A
-person who has several devices before D3 lands gets each message on one of them.
-Nothing is sent to a listed device, no trust level changes, and no block is
-lifted.
+**What works today.** A Rust host gives the client its directory's signed lists. A
+1:1 message then goes to every device of the person and to the user's own other
+devices. So do edits, deletes, reactions, and read receipts. Groups still hold
+single devices (D6), and the Swift and Python packages cannot pin a directory yet
+(D8). A contact with no directory, such as one in the Pigeon app, works as before.
 
 ## Words
 
@@ -212,15 +210,20 @@ same result. Two devices that run it at once in a 1:1 chat share nothing. ADR
 
 | Case | Result |
 | --- | --- |
-| A KeyPackage arrives before the list | The core holds the sender's payloads until they are a contact. D3 adds the sender's signed list to the first payload, and the core reads it before it decides to hold. A pinned key must have signed it, and the header must name the same account. |
+| A KeyPackage arrives before the list | The core holds the sender's payloads until they are a contact. The first payload holds the sender's signed list, and the core reads it before it decides to hold. A pinned key must have signed it, and the header must name the same account. |
 | A client is offline during a change | It applies the newest list when it returns. Lists are whole, so it can skip versions. |
-| A peer quotes a newer list | The client asks the host for it, and uses the copy in the chat if there is one. |
-| Two lists share a version but not a digest | The client keeps the first and refuses the second with `DirectoryError::Conflict`. D3 emits `DirectoryConflict`, also when a peer quotes such a list. |
+| A peer quotes a newer list | The client asks the host for it with `DeviceListWanted`, and uses the copy in the chat if there is one. |
+| Two lists share a version but not a digest | The client keeps the first and refuses the second with `DirectoryError::Conflict`. The host gets `DirectoryConflict`, also when a peer quotes such a list. |
 | The list is empty, or shares no device with the old one | The chat stays. The notice says every device was replaced. |
 | A listed device sends nothing | Its mailbox entries expire on the relay after 30 days. A host should drop devices it has not seen for 60 days. |
 
-A client refreshes a person's list before it sends if its copy is older than 24
-hours. If the host cannot be reached, it sends to the list it holds.
+`lists_to_refresh` names the lists that are older than 24 hours, and a host
+fetches those before it sends. If its server cannot be reached, it sends anyway,
+and the message goes to the devices on the list held. A send with an old list also
+raises `DeviceListWanted`, once a day for each account.
+
+**A device's relays are the ones on its card in the list.** When a user changes
+relays, the host uploads the device's new card and publishes the list again.
 
 ### When a device takes nothing
 
@@ -258,6 +261,12 @@ to the person's other devices, and that no message goes missing in silence.
 
 Dropping the oldest follows Signal, and telling the device follows Matrix. We
 found no system that tells the device how many messages it missed.
+
+**An attachment is still limited to three fetches.** The relay deletes a 1:1
+attachment after three, whoever makes them. Beyond three devices, counting the user's own others,
+some may not get the file. The message and thumbnail arrive on all. Fixing this
+needs a relay that takes a number of readers for a mailbox, as it does for a
+group.
 
 ### What a removed device can still read
 
@@ -360,7 +369,9 @@ because each leaf decrypts every message.
 | Mark as verified | no | **no** |
 
 - A client accepts an edit or delete when the sender and the original's sender
-  are the same person. `check_message_change` takes person ids.
+  are the same person. The client's own history checks this. A host that keeps its
+  own passes the event's `conversation_id` to `change::check` as the changer, and
+  the conversation the original is in as its sender.
 - Copies to own devices are `QUIET` (ADR 0014). The relay stores them without a
   push, so sending from a phone does not alert the user's tablet.
 - "Read by N" counts persons. The core reports a group read receipt for
@@ -401,7 +412,9 @@ with deleting, rotation, and losing every device.
 
 Clients deposit the own-device copies on a separate connection, after a random
 delay of 2 to 30 seconds. That raises the relay's cost and is not proof. Hiding
-it would need cover traffic or a mix network. The group relay sees one more
+it would need cover traffic or a mix network. Each copy gets its own delay, and
+copies for one device stay in order. We found no system that does this. While copies wait, `pending_count` counts them, so a
+host that waits for zero can wait half a minute longer. The group relay sees one more
 capability per device.
 
 ## Public API
@@ -414,9 +427,15 @@ Client::set_account(&mut self, account: &str) -> Result<(), ClientError> // once
 Client::account(&self) -> Result<Option<AccountName>, ClientError>
 Client::apply_device_list(&mut self, list: &[u8]) -> Result<Person, ClientError>
 Client::person(&self, id: &PersonId) -> Result<Option<Person>, ClientError>
-// later units
-Client::send_text(&mut self, to: &PersonId, text: &str) -> Result<String, ClientError>
+Client::add_person(&mut self, id: &PersonId) -> Result<Person, ClientError>
+Client::remove_person(&mut self, id: &PersonId) -> Result<(), ClientError>
+Client::block_person(&mut self, id: &PersonId, name: &str) -> Result<(), ClientError>
+Client::is_verified(&self, id: &PersonId) -> Result<bool, ClientError>
+Client::lists_to_refresh(&self, to: &impl Recipient) -> Result<Vec<AccountName>, ClientError>
 Client::reject_device(&mut self, device: &MemberId) -> Result<(), ClientError>
+// A `Recipient` is a `Contact` or a `PersonId`. Every 1:1 send takes one.
+Client::send_text(&mut self, to: &impl Recipient, text: &str) -> Result<String, ClientError>
+// later units
 Client::pending_approvals(&self) -> Vec<DeviceApproval> // name, model, code
 Client::approve_history(&mut self, device: &MemberId) -> Result<(), ClientError>
 
@@ -453,9 +472,11 @@ In Rust, `HistoryOption` is `None`, `Local`, or `Store { keys, store }`. In Swif
 `useHistory(option:)` takes `.off` or `.thisDevice`, and `useHistory(keys:store:)`
 takes a store. The default keeps nothing, so no host syncs by accident.
 
-New events: `DeviceAdded`, `DeviceRemoved`, `AllDevicesReplaced`,
-`DeviceRejected`, `DirectoryConflict`, `DeviceNotAdded`, `ThisDeviceRemoved`,
-`HistoryApprovalWanted`, and `ConversationRenamed` for the change of key below.
+New events come as one, `EventBody::Person`, with a `PersonEvent` inside:
+`ConversationRenamed`, `DevicesChanged`, `DirectoryConflict`, `DeviceListWanted`,
+`DeviceMissedMessages`, `MessagesMissed`, and `OwnDevice`. `DevicesChanged` lists
+the devices added, removed, and rejected, and says when all were replaced or this
+device was removed. Later units add `DeviceNotAdded` and `HistoryApprovalWanted`.
 What a sync imported, and that the store is full, are in the result of
 `sync_history` instead of an event. With SDK history on, the client records each message before it hands the event over, so a host stores no
 messages. Delivery and read marks still reach it only as events.
@@ -483,9 +504,9 @@ covers it.
   are: an admin adds each device as a plain member, and the owner's device cannot
   be removed. A 2.5.0 client cannot join a version 5 group.
 - **Stored state.** New checkpoint fields are additions. An `AccountBinding`
-  reads as a person with one device, and nothing is rewritten. When D3 changes
-  its conversation id from the member id to the person id, `ConversationRenamed`
-  tells the host once.
+  reads as a person with one device, and nothing is rewritten. When such a
+  contact proves its account, the conversation id changes from the member id to the
+  person id, and `ConversationRenamed` tells the host once.
 - **`add_vouched_contact`** stays for hosts with one device per account.
 
 ## Prototype
@@ -517,6 +538,9 @@ measured the same day with other jobs on the machine.
 | 50 | 1.7 MB | 32 ms, now 13 ms | 32 ms, now 13 ms |
 | 100 | 3.4 MB | 63 ms, now 18 ms | 64 ms, now 18 ms |
 | 200 | 6.8 MB | 111 ms, now 15 ms | 118 ms, now 17 ms |
+
+A send to one device and to the user's second device took 15 ms with 200 chats,
+and to two devices and the second one 19 ms. That was measured later, in the same way.
 
 What is left is four flushes to the drive: the chat's file, the directory, the
 index, and the directory again. It no longer grows with the number of chats.
@@ -563,7 +587,7 @@ what such a contact sends until the user adds them.
 | `device_approval.pv` (new) | Old messages go only to the member id on the approved prompt. The directory controls the list and the network. A documented gap: false history to the new device. |
 | `sealed_history.pv`, `sealed_history_names.pv` (D4, done) | The store learns no entry, cannot forge or move one, and cannot tell which message an entry is. A removed device without the new key reads nothing new. An imported edit counts only from the original's sender. Two documented gaps: a removed device that still gets the synced key, and one that writes under the old key. |
 | `first_contact.pv` | The person header (D2, done), and a list on the first payload (D3, done) |
-| `message_changes.pv` | An edit or delete needs a device of the same person |
+| `message_changes.pv` (D3, done) | An edit or delete needs a device of the same person |
 | `group_coordination.pv` | `SyncDevices` needs a directory signature. Recovery counts persons. |
 | `sealed_sender.pv`, `sealed_sender_unlinkable.pv` | No protocol change. The README states that they do not cover timing. |
 
@@ -600,7 +624,7 @@ repository.
 | Id | PR | Depends on |
 | --- | --- | --- |
 | D2 | `feat(core): signed device lists and persons`. `device_list.pv`, golden lists under `proto/`. The vouching fix landed in #325. | R2 |
-| D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. | D2 |
+| D3 | `feat(client): send 1:1 messages to every device`. The signed list on a first payload. One command per message, chats stored apart, own-device copies, notices, rejection. Gate: one send with 200 device chats takes under 50 ms on the machine above. Done: 19 ms to a person with two devices and the user's own second one. | D2 |
 | D4 | `feat(client): sealed history entries`. Format, merge, deletion, local store. `sealed_history.pv`. Done. | D2 |
 | D5 | `feat(sdk): sealed iCloud history`. Keychain key, `CloudHistoryStore`, the synchronizable lint, the plaintext test. Done, apart from a run on two real devices and a Mac. | D4 |
 | D6 | `feat(core): groups of persons`. Policy version 5, `SyncDevices`, `RejectDevice`, model changes. | D2 |

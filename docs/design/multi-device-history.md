@@ -63,13 +63,12 @@ enum HistoryFact {
   copy shares no bytes with the relay's, so nobody can match the two stores. A
   photo therefore outlives the relay's 30 days.
 
-**A 1:1 chat is named by `PersonId`**, the type that D2 added. Today that is
-always `PersonId::Device`, because each device is a contact of its own. The name
-is not part of a message's fact id, so devices that name a chat differently still
-write one message. When D3 names chats by account, the `Contact` facts already
-say which account each device was vouched for under. D3 changes three places:
-`direct_conversation` in `client/observed.rs`, `may_change` in `history/fact.rs`,
-and `mine` in `history/record.rs`.
+**A 1:1 chat is named by `PersonId`**: `Account` once a device of the person has
+proved its account, and `Device` before that. Nothing is rewritten when a chat gets
+its account. A `Contact` fact says that the device joined the person, and every
+read takes the chats of one person as one (`history/people.rs`). The name is not
+part of a message's fact id, so devices that name a chat differently still write
+one message.
 
 ### How facts combine
 
@@ -85,11 +84,15 @@ agree.
 - **What this device received itself stands.** An import can move its time
   earlier. It cannot change its text.
 - **An edit or a deletion is checked twice** against the original's sender: when it
-  is recorded, and again when it is imported. The time limits of ADR 0014 apply
+  is recorded, and again when it is imported. In a chat with an account, any device
+  of the sender's person may make it. It is written down as a change by the device
+  that sent the original, so an import checks for that one device. The time limits of ADR 0014 apply
   when it is recorded.
 - **A change can arrive before its message**, as on a new phone whose history is
   still on its way. It waits, and applies only to a message from the same sender.
-  Its time limit cannot be checked then.
+  Its time limit cannot be checked then. A change that another of the author's
+  devices made is lost if it comes first, because nothing yet says who sent the
+  original.
 - **Imported messages keep a mark** that says whether they came from the store or
   from a named device.
 
