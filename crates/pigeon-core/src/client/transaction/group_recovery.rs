@@ -54,9 +54,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.coordinator_public_key(),
         )
         .map_err(|_| Error::InvalidSignature)?;
-        // One recovery per group. A pending proposal that no longer matches the
-        // group's epoch, policy, or receipt head can never reach quorum, so a
-        // fresh proposal replaces it instead of blocking recovery forever.
         if let Some(index) = pending_recovery_index(candidate, group_id)? {
             let pending =
                 RecoveryProposal::decode(&candidate.pending_group_recoveries[index].proposal)
@@ -314,8 +311,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
         let mut mls_storage = open_mls(candidate, MlsScope::group(&stored.group_id))?;
         let mut engine = GroupEngine::restore(&mls_storage, policy, stored.epoch)?;
-        // The old coordinator has not ordered this admin's own change, and the
-        // recovery takes its epoch.
         if let Some(index) = replaced {
             engine.discard_pending_commit(&mls_storage)?;
             engine.discard_proposals(&mls_storage)?;

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pigeon_core::{wire_proto as proto, AttachmentPointer, AttachmentSealer};
+use pigeon_core::{AttachmentPointer, AttachmentSealer, wire_proto as proto};
 use pigeon_ffi::sdk::history::{
     HistoryBody, HistoryChanges, HistoryConversation, HistoryEntry, HistoryKeyStore, HistoryOption,
     HistoryOrigin, HistoryPerson, HistoryStoreAnswer, HistoryStoreCall, HistoryStoreError,

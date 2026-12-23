@@ -8,7 +8,7 @@ use super::super::fact::HistoryFact;
 use super::super::rows::DAY_MS;
 use super::handover::{all, new_device};
 use super::takeover::lie;
-use super::told::{alice, delete, edit, texts, told, HER_TABLET};
+use super::told::{HER_TABLET, alice, delete, edit, texts, told};
 use super::*;
 
 fn waiting(device: &Device) -> i64 {

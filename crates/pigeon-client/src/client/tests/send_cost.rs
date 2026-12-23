@@ -87,7 +87,9 @@ fn a_send_with_200_device_chats_takes_under_50_ms() {
             ("two devices", BOB, person("bob")),
         ] {
             let (send, receive) = measure(&mut devices, from, &to);
-            println!("{chats} chats, {who} and a copy for the laptop: send {send:?}, receive {receive:?}");
+            println!(
+                "{chats} chats, {who} and a copy for the laptop: send {send:?}, receive {receive:?}"
+            );
             assert!(chats < 200 || send < LIMIT, "one send took {send:?}");
         }
     }

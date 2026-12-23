@@ -10,7 +10,7 @@
 use pigeon_core::wire_proto as proto;
 
 use super::relays::DROPPED_RELAY_TTL_MS;
-use super::{now_ms, Client, ClientError};
+use super::{Client, ClientError, now_ms};
 use crate::attachment::AttachmentError;
 use crate::directory::KnownRelay;
 use crate::relay::host;

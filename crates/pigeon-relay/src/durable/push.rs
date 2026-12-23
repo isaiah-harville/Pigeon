@@ -8,9 +8,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
-use super::{from_sql, migrate, open, to_sql, DurableError};
+use super::{DurableError, from_sql, migrate, open, to_sql};
 
 pub const PUSH_DATABASE: &str = "push.sqlite3";
 const PUSH_SCHEMA_VERSION: i64 = 1;

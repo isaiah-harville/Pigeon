@@ -78,7 +78,6 @@ public struct BackgroundDelivery: Sendable {
     guard FileManager.default.fileExists(atPath: directory.path) else {
       return SpoolDrain(applied: 0, kept: 0)
     }
-    // An extension still draining finds the spool gone and acks nothing more.
     let retired = directory.deletingLastPathComponent()
       .appendingPathComponent(".\(directory.lastPathComponent)-\(UUID().uuidString)")
     try FileManager.default.moveItem(at: directory, to: retired)

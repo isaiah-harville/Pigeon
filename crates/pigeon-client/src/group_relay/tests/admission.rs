@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use sha2::{Digest, Sha256};
 
-use super::super::admission::{solve, transcript, AdmissionError};
+use super::super::admission::{AdmissionError, solve, transcript};
 use super::{capability, registration};
 
 /// The corpus registration: coordination id `00..1f`, generation 3,

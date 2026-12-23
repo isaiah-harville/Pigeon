@@ -102,9 +102,6 @@ impl GroupRelayControl {
         if prior.coordination_id() != next.coordination_id() {
             return Err(super::PolicyError::UnexpectedTransition);
         }
-        // Only the permanent controller may revoke a group. Nobody holds a
-        // version 5 group's, so its members keep their capabilities, nobody
-        // writes, and the relay's lease on the group runs out.
         let revokes = next.dissolved() && next.persons().is_none();
         let kind = if revokes {
             GroupRelayControlKind::RevokeAll

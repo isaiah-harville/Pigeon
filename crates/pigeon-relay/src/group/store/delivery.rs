@@ -5,8 +5,8 @@ use std::collections::HashSet;
 
 use super::maintenance::validate_record;
 use super::{
-    AppendReceipt, CapabilityRegistration, CapabilityState, Config, GroupCapability, GroupEntry,
-    Store, StoreError, StoredGroup, CAPABILITY_ID_BYTES, GROUP_ID_BYTES,
+    AppendReceipt, CAPABILITY_ID_BYTES, CapabilityRegistration, CapabilityState, Config,
+    GROUP_ID_BYTES, GroupCapability, GroupEntry, Store, StoreError, StoredGroup,
 };
 use crate::durable::fail_stop;
 use crate::quota::{Budget, Demand};
@@ -246,10 +246,6 @@ impl Store {
         if !authorized {
             return Err(StoreError::Unauthorized);
         }
-        // Keep read capabilities alive for one TTL after dissolution. The
-        // terminal MLS commit is coordinator-delivered, so an offline member
-        // must still be able to authenticate and fetch it. All mutating paths
-        // fail closed as soon as this tombstone is installed.
         group.revoked_at.get_or_insert(now);
         self.persist_authorization(controller.coordination_id);
         Ok(())

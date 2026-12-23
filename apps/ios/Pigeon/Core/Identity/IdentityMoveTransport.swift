@@ -131,7 +131,6 @@ extension IdentityMoveTransport: MCNearbyServiceAdvertiserDelegate {
 }
 
 extension IdentityMoveTransport: MCNearbyServiceBrowserDelegate {
-  // MultipeerConnectivity requires this optional discovery-info parameter.
   // swiftlint:disable discouraged_optional_collection
   nonisolated func browser(
     _: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID,

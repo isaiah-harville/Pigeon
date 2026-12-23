@@ -8,15 +8,15 @@
 use pigeon_core::{MemberId, MessageChange, MessageChangeRefusal, PersonId};
 
 use super::fact::{
-    may_change, Content, Conversation, DeletionFact, EditFact, HistoryFact, MessageFact,
-    MessageRef, ReactionFact,
+    Content, Conversation, DeletionFact, EditFact, HistoryFact, MessageFact, MessageRef,
+    ReactionFact, may_change,
 };
 use super::merge::Merge;
-use super::people::{is_ephemeral, is_same_chat, People};
-use super::rows::{better_sourced, Rows};
+use super::people::{People, is_ephemeral, is_same_chat};
+use super::rows::{Rows, better_sourced};
 use super::told::Pending;
 use super::{History, HistoryError, HistoryOrigin};
-use crate::change::{check, Original};
+use crate::change::{Original, check};
 
 /// Who did something, as the core authenticated them. `is_me` also holds for
 /// another device of this user's.
@@ -139,7 +139,6 @@ pub(super) fn verdict(
     change: MessageChange,
     now_ms: i64,
 ) -> Option<Result<(), MessageChangeRefusal>> {
-    // One held in another chat is not what this change is about either.
     let Some(original) = original(messages, conversation, by) else {
         return (!messages.is_empty()).then_some(Err(MessageChangeRefusal::NotOriginalSender));
     };

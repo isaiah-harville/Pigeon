@@ -15,7 +15,7 @@ use rand::RngCore;
 use sha2::{Digest, Sha256};
 
 use self::protocol::{Delivery, ServerMsg};
-use self::store::{parse_address, Config, Deposit, Store, ADDRESS_BYTES, MAX_CIPHERTEXT_LEN};
+use self::store::{ADDRESS_BYTES, Config, Deposit, MAX_CIPHERTEXT_LEN, Store, parse_address};
 use self::subscriber::NewMail;
 use crate::clock::now;
 use crate::durable::{DurableError, MailboxEnvelopeRecord, MailboxJournal};
@@ -77,7 +77,6 @@ impl Service {
         let Some(address) = parse_address(&recipient) else {
             return error("invalid recipient", request_id);
         };
-        // Uppercase hex names the same mailbox.
         let recipient = hex::encode(address);
         if ciphertext.is_empty() || ciphertext.len() > MAX_CIPHERTEXT_LEN {
             return error("invalid ciphertext", request_id);

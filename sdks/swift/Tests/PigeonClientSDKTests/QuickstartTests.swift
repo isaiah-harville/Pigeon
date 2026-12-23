@@ -5,9 +5,6 @@ import Foundation
 import PigeonClientSDK
 import XCTest
 
-// The embedding guide (crates/pigeon-client/docs/swift.md) shows the marked
-// sections of this file.
-
 // --8<-- [start:open]
 func openMessaging(
   storage: URL, keychainService: String, name: String, relays: [String], relayCA: String?

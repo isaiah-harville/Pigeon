@@ -18,13 +18,13 @@
 use std::fmt;
 use std::path::Path;
 
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{Connection, Transaction, params};
 
 use super::coordinator::{COORDINATOR_DATABASE, COORDINATOR_SCHEMA_VERSION};
-use super::group::{upgrade_legacy_group_schema, GROUP_DATABASE};
+use super::group::{GROUP_DATABASE, upgrade_legacy_group_schema};
 use super::group_schema::POST_QUANTUM_GROUP_SCHEMA_VERSION;
 use super::mailbox::{MAILBOX_DATABASE, MAILBOX_SCHEMA_VERSION};
-use super::{open, DurableError};
+use super::{DurableError, open};
 use crate::invite::{INVITE_DATABASE, INVITE_SCHEMA_VERSION};
 use crate::signing::PUBLIC_KEY_BYTES;
 

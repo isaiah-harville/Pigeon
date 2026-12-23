@@ -112,7 +112,6 @@ def test_a_client_moves_and_the_old_one_stops(tmp_path: Path) -> None:
 
 def sent(id: str) -> Event:
     body = EventBody.SENT(message_id=id)
-    # UniFFI's enum variant classes do not subclass the enum they belong to.
     return Event(id=id, body=body)  # ty: ignore[invalid-argument-type]
 
 

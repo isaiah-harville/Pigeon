@@ -8,7 +8,8 @@ use common::chat::{apply, chatting, envelopes, member};
 use common::fixtures::{CreatedGroup, create_anchored_group, create_group_with_members};
 use common::welcome::{deposit_welcome, join_from_notice};
 use common::{
-    COORDINATOR, TestIdentity, TestStore, created_group_id, decode_outbound, event, snapshot,
+    COORDINATOR, TestIdentity, TestStore, created_group_id, decode_outbound, event,
+    group_message_events, snapshot,
 };
 use pigeon_core::{
     AttachmentOpener, ClientCommand, ClientOutput, Error, MemberId, PROTOCOL_VERSION,
@@ -85,15 +86,6 @@ fn received_direct(output: &ClientOutput) -> wire_proto::DirectMessage {
         .expect("a direct message event")
 }
 
-fn received_group(output: &ClientOutput) -> Vec<wire_proto::GroupMessageReceived> {
-    (0..output.events.len())
-        .filter_map(|index| match event(output, index).body? {
-            wire_proto::app_event::Body::GroupMessageReceived(received) => Some(received),
-            _ => None,
-        })
-        .collect()
-}
-
 #[test]
 fn a_direct_message_carries_its_attachments_intact() {
     let (mut alice, mut bob) = chatting();
@@ -160,7 +152,7 @@ fn a_group_message_carries_its_attachments_to_every_member() {
     let sent = owner
         .execute(group_send("photo", group_id, b"", vec![pointer.clone()]))
         .unwrap();
-    let local = received_group(&sent);
+    let local = group_message_events(&sent);
     assert_eq!(local.len(), 1);
     assert_eq!(local[0].attachments, std::slice::from_ref(&pointer));
     let ciphertext = decode_outbound(&sent.outbound[0]).payload;
@@ -174,7 +166,7 @@ fn a_group_message_carries_its_attachments_to_every_member() {
     let received = bob
         .execute(ClientCommand::apply_group_message("bob-reads", ciphertext).unwrap())
         .unwrap();
-    let received = received_group(&received);
+    let received = group_message_events(&received);
     assert_eq!(received.len(), 1);
     assert!(received[0].body.is_empty());
     assert_eq!(received[0].attachments, [pointer]);

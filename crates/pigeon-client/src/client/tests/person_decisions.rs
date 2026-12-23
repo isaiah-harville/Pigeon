@@ -51,10 +51,12 @@ fn received(events: &[EventBody]) -> usize {
 fn a_request_accepted_on_one_device_is_accepted_on_the_other() {
     let mut devices = bob_wrote_first();
     for device in [PHONE, LAPTOP] {
-        assert!(devices
-            .events(device)
-            .iter()
-            .any(|event| matches!(event, EventBody::Message { request: true, .. })));
+        assert!(
+            devices
+                .events(device)
+                .iter()
+                .any(|event| matches!(event, EventBody::Message { request: true, .. }))
+        );
         assert_eq!(devices.at(device).requests().count(), 1);
     }
     let request = devices.at(PHONE).requests().next().unwrap().clone();
@@ -154,10 +156,12 @@ fn a_person_added_before_the_other_device_has_their_list_is_added_with_it() {
         account: (&account("bob")).into(),
     });
     assert!(devices.events(LAPTOP).contains(&wanted));
-    assert!(devices
-        .at(LAPTOP)
-        .send_text(&person("bob"), "early")
-        .is_err());
+    assert!(
+        devices
+            .at(LAPTOP)
+            .send_text(&person("bob"), "early")
+            .is_err()
+    );
 
     devices.reopen(LAPTOP);
     devices.at(LAPTOP).apply_device_list(&list).unwrap();

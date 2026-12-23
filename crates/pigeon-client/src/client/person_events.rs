@@ -5,15 +5,15 @@
 //! be one of them, devices that came and went, and what this user did on
 //! another device of theirs.
 
-use pigeon_core::{wire_proto as proto, AccountName, MemberId, PersonId};
+use pigeon_core::{AccountName, MemberId, PersonId, wire_proto as proto};
 
 use super::changes::shown_edit;
 use super::content::{quote, shareable_relays, shown_reaction};
-use super::events::{attachments, Reading};
+use super::events::{Reading, attachments};
 use super::relays::CardUpdate;
-use super::{now_ms, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::{Client, ClientError, Contact, Relationship, TrustLevel, now_ms};
 use crate::card;
-use crate::directory::{conversation_id, Account};
+use crate::directory::{Account, conversation_id};
 use crate::event::{ContactRef, DeviceChange, LinkPreview, OwnAction, PersonEvent};
 
 impl Client {

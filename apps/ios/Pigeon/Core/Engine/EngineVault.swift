@@ -52,7 +52,6 @@ nonisolated struct EngineVault: @unchecked Sendable {
 
   func open() throws -> MessagingClient {
     let client = try vault.open()
-    // The vault has it, and a second copy must never start.
     guard moved.wipe() else { throw EncryptedStoreError.unreadable }
     return client
   }

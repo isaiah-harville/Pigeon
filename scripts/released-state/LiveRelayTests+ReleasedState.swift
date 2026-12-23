@@ -49,9 +49,7 @@ extension LiveRelayTests {
     func contact(_ s: SessionManager, _ id: Data) throws -> Contact {
       try XCTUnwrap(s.contacts.first { $0.id == id })
     }
-    // In person: both scan.
     XCTAssertTrue(a.addContact(try XCTUnwrap(b.myCard), admission: .verifiedInPerson))
-    // Erin asks, and Alice asks Dave, whose phone is off.
     XCTAssertTrue(e.addContact(try XCTUnwrap(a.myCard), admission: .outgoingRequest))
     e.send("May I join?", to: try contact(e, aliceID))
     let dave = try PigeonContactCard(
@@ -121,7 +119,6 @@ extension LiveRelayTests {
     }
     try await Task.sleep(for: .seconds(2))
 
-    // Alice's phone loses its connection, and she writes once more.
     a.pairwiseRelay.disconnect()
     a.send("queued before the update", to: try contact(a, bobID))
     a.pairwiseRelay.disconnect()

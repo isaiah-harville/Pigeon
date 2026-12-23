@@ -1,6 +1,3 @@
-# A peer that runs the client of Pigeon 2.6.1, so the suite can test a group of
-# old and current clients. It is a workspace of its own: its lockfile holds the
-# old crates, and nothing that ships depends on them.
 [workspace]
 
 [package]

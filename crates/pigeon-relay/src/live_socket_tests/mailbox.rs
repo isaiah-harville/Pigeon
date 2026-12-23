@@ -3,17 +3,17 @@
 
 use std::net::SocketAddr;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app;
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;
 use crate::mailbox::protocol::{PROTOCOL_MAX_VERSION, PROTOCOL_MIN_VERSION};
 use crate::mailbox::{challenge_transcript, mailbox_address};
-use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
+use crate::signing::tests::encode_signature;
 
 impl Socket {
     pub(super) fn connect_mailbox(address: SocketAddr) -> Self {

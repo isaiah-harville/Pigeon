@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use super::fact::{Conversation, FactId, HistoryFact};
 use super::key::{EntryKeys, HistoryKey};
-use super::people::{is_ephemeral, People};
-use super::rows::{day_of, Held, Rows};
+use super::people::{People, is_ephemeral};
+use super::rows::{Held, Rows, day_of};
 use super::state::State;
 use super::{History, HistoryError};
 
@@ -210,7 +210,7 @@ impl Reader<'_> {
             HistoryFact::ReadUpTo { conversation, .. } => *conversation,
             HistoryFact::GroupName { group, .. } => Conversation::Group(*group),
             HistoryFact::Contact(_) if self.is_own_contact(&held.fact) => {
-                return Ok(vec![held.fact])
+                return Ok(vec![held.fact]);
             }
             HistoryFact::Contact(_)
             | HistoryFact::Media(_)
@@ -314,7 +314,6 @@ fn fill(
                 Cursor::Messages(None)
             }
             Cursor::Messages(before) => {
-                let mut last = before;
                 let mut days: Vec<i32> = reader
                     .rows
                     .chats()?
@@ -324,15 +323,11 @@ fn fill(
                     .collect();
                 days.sort_unstable_by(|a, b| b.cmp(a));
                 days.dedup();
+                let mut last = before;
                 for day in days {
-                    let before = last.map(|(at_ms, id)| (at_ms, FactId(id)));
-                    for held in reader.messages_of_day(day, before)? {
-                        let (at_ms, id) = order(&held.fact);
-                        let facts = reader.with_changes(held.fact)?;
-                        if !packer.add(&facts, true)? {
-                            return Ok((Cursor::Messages(last), false));
-                        }
-                        last = Some((at_ms, id.0));
+                    let is_full = !fill_day(reader, packer, day, &mut last)?;
+                    if is_full {
+                        return Ok((Cursor::Messages(last), false));
                     }
                 }
                 Cursor::Since(since - ROWS_READ_AGAIN)
@@ -356,4 +351,24 @@ fn fill(
             }
         };
     }
+}
+
+/// Packs the messages of `day` that are older than `last`, and moves `last` to
+/// the oldest one packed. Returns whether all of them fit.
+fn fill_day(
+    reader: &mut Reader<'_>,
+    packer: &mut Packer,
+    day: i32,
+    last: &mut Option<(i64, [u8; 16])>,
+) -> Result<bool, HistoryError> {
+    let before = last.map(|(at_ms, id)| (at_ms, FactId(id)));
+    for held in reader.messages_of_day(day, before)? {
+        let (at_ms, id) = order(&held.fact);
+        let facts = reader.with_changes(held.fact)?;
+        if !packer.add(&facts, true)? {
+            return Ok(false);
+        }
+        *last = Some((at_ms, id.0));
+    }
+    Ok(true)
 }

@@ -6,7 +6,7 @@
 //! it, passing the ids of the two people as bytes. In a 1:1 chat, `member_id`
 //! is a contact's member id or a person id.
 
-use super::{recipient, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, recipient};
 
 /// One group message a read receipt names: its sender's member id, hex, and
 /// its message id.

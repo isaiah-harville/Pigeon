@@ -6,13 +6,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use pigeon_client::client::import;
 use pigeon_client::client::Client;
+use pigeon_client::client::import;
 use pigeon_client::directory;
 
 use super::host_keys::{host_keys, vault_key};
 use super::{
-    exclude_from_backup, relay_tls, HostKeysConfig, MessagingClient, MessagingError, Relationship,
+    HostKeysConfig, MessagingClient, MessagingError, Relationship, exclude_from_backup, relay_tls,
 };
 use crate::client::ForeignStore;
 use crate::{CheckpointStore, PlatformIdentity};

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 
 use super::*;
 use crate::group::protocol::{GROUP_CHALLENGE_DOMAIN, GROUP_REGISTRATION_DOMAIN};
-use crate::signing::{PublicKey, PUBLIC_KEY_BYTES};
+use crate::signing::{PUBLIC_KEY_BYTES, PublicKey};
 
 #[test]
 fn admission_work_is_bound_to_challenge_and_registration() {

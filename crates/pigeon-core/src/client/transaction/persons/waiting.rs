@@ -203,6 +203,23 @@ fn is_message(payload: &[u8]) -> Result<bool, Error> {
     })
 }
 
+fn queued_payload(
+    candidate: &mut proto::ClientCheckpoint,
+    index: usize,
+    queued: &proto::QueuedPairwisePayload,
+) -> Result<proto::PairwisePayload, Error> {
+    if queued.waiting_id.is_empty() {
+        return decode(&queued.payload);
+    }
+    let person = queued.person_id.as_slice();
+    let copy = CopyFor {
+        person: Some(person.try_into().map_err(|_| Error::Serialization)?),
+        conversation_id: &queued.conversation_id,
+    };
+    let payload = decode(payload_of(candidate, queued)?)?;
+    super::address(candidate, index, copy, payload)
+}
+
 fn payload_of<'a>(
     candidate: &'a proto::ClientCheckpoint,
     queued: &proto::QueuedPairwisePayload,
@@ -272,17 +289,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 let (item_id, payload) = match next {
                     Some(next) if missed == 0 => {
                         candidate.pairwise_contacts[index].queued.remove(0);
-                        let payload = if next.waiting_id.is_empty() {
-                            decode(&next.payload)?
-                        } else {
-                            let person = next.person_id.as_slice();
-                            let copy = CopyFor {
-                                person: Some(person.try_into().map_err(|_| Error::Serialization)?),
-                                conversation_id: &next.conversation_id,
-                            };
-                            let payload = decode(payload_of(candidate, &next)?)?;
-                            super::address(candidate, index, copy, payload)?
-                        };
+                        let payload = queued_payload(candidate, index, &next)?;
                         (next.item_id, payload)
                     }
                     _ => {

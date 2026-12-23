@@ -11,7 +11,6 @@ struct PigeonApp: App {
   @Environment(\.scenePhase) private var scenePhase
 
   #if os(iOS)
-    // SwiftUI has no hook for UIKit's APNs device-token callbacks.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   #endif
 
@@ -46,8 +45,6 @@ struct PigeonApp: App {
           services?.session.setAppActive(phase == .active)
         }
         #if os(iOS)
-          // A locked background launch couldn't read the keys; the moment the
-          // device unlocks we can, so initialize then — even before foreground.
           .onReceive(
             NotificationCenter.default.publisher(
               for: UIApplication.protectedDataDidBecomeAvailableNotification)

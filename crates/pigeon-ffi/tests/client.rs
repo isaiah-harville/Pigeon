@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use pigeon_core::{wire_proto, ClientCommand, SigningKeypair, SigningPublicKey};
+use pigeon_core::{ClientCommand, SigningKeypair, SigningPublicKey, wire_proto};
 use pigeon_ffi::{
     Checkpoint, CheckpointStore, FfiClient, IdentityPurposeKind, IdentityPurposeRequest,
     PlatformError, PlatformIdentity,

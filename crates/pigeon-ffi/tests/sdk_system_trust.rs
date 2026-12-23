@@ -10,8 +10,8 @@
 use std::time::{Duration, Instant};
 
 use pigeon_ffi::sdk::{
-    drain_mailbox_to_spool, probe_relay, MessagingClient, MessagingConfig, MessagingError,
-    RelayState,
+    MessagingClient, MessagingConfig, MessagingError, RelayState, drain_mailbox_to_spool,
+    probe_relay,
 };
 
 fn relay() -> String {

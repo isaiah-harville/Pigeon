@@ -1,7 +1,3 @@
-//  The share sheet entry point. It saves one web link or some text to the
-//  app-group inbox for the app to place in a chat, and nothing more: no vault,
-//  no Keychain, no core state, no network.
-
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers

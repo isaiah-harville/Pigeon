@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use pigeon_core::{AccountName, ContactCard, DeviceList, ListedDevice, SigningKeypair};
 use pigeon_ffi::sdk::{
-    directory_key_id, DirectoryAccount, MemberRef, MessagingClient, MessagingConfig,
-    MessagingError, Person, PinnedDirectory,
+    DirectoryAccount, MemberRef, MessagingClient, MessagingConfig, MessagingError, Person,
+    PinnedDirectory, directory_key_id,
 };
 use tempfile::TempDir;
 

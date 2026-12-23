@@ -4,10 +4,10 @@
 //! Changing relays. The new card goes to every contact inside their chat,
 //! and a dropped relay is read until nothing can still arrive there.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId};
+use pigeon_core::{ClientCommand, Error as CoreError, MemberId, wire_proto as proto};
 
 use super::quiet::quiet_id;
-use super::{new_uuid, now_ms, validate_relays, Client, ClientError};
+use super::{Client, ClientError, new_uuid, now_ms, validate_relays};
 use crate::card::{self, VerifiedCard};
 use crate::directory::{Contact, DroppedRelay};
 

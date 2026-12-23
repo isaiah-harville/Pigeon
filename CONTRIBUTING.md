@@ -26,19 +26,19 @@ scripts/check.sh --all
 
 `scripts/check.sh` runs these checks:
 
-- `cargo fmt --all --check`
+- `xfmt --check .`, which checks the format, lints every language, limits files
+  to 500 lines, and runs the checks in `xfmt.toml`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
 - clippy and tests for `pigeon-ffi` with its `sdk` feature
 - two ignored `pigeon-core` group-size tests
-- the 500-line file-length check
 - `scripts/check-swift-classical-crypto.sh`
 - `scripts/check-swift-format.sh`, with the swift-format in Xcode
 - `cargo deny check advisories bans licenses sources`
 
 The ban list in `deny.toml` stops a workspace crate from depending directly on
 a classical asymmetric crate. Install cargo-deny with
-`cargo install --locked cargo-deny`.
+`cargo install --locked cargo-deny`, and xfmt with `cargo install xfmt --locked`.
 
 On macOS, `--all` also rebuilds the XCFramework that the app and the messaging
 SDK share. It runs the Swift tests of `apps/ios/PigeonFFI` and
@@ -81,7 +81,7 @@ people and by agents.
 
 ## Documentation expectations
 
-Docs are source code. Update docs and code comments in the same pull request
+Docs are source code. Update docs and doc comments in the same pull request
 as the behavior when any of these change:
 
 - transport behavior or relay semantics
@@ -90,8 +90,8 @@ as the behavior when any of these change:
 - storage or Keychain behavior
 - the build, release, deployment, or contribution workflow
 
-A comment explains why the code in front of you does what it does. It
-describes current behavior, not history.
+A doc comment describes current behavior, not history. xfmt refuses other
+comments, except license headers and those a tool reads.
 
 Preview the docs site locally:
 
@@ -119,10 +119,9 @@ edits, test scaffolding, and first drafts.
 
 You still own the change. Don't open a ticket or pull request that you have
 not read yourself. You are responsible for reading the diff, understanding its
-security effects, running the relevant checks, and fixing stale comments or
-docs. For crypto, identity, transport, storage, or relay work, add a short note
-to the pull request. Name the invariant you preserved and what you verified by
-hand.
+security effects, running the relevant checks, and fixing stale docs. For
+crypto, identity, transport, storage, or relay work, add a short note to the
+pull request. Name the invariant you preserved and what you verified by hand.
 
 Don't paste secrets, private keys, user data, unreleased credentials, or
 security-sensitive logs into an external LLM service.

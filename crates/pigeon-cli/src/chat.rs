@@ -14,8 +14,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use pigeon_client::attachment::Attachments;
 use pigeon_client::card;
 use pigeon_client::change::{MessageChange, TYPING_SHOWN_MS};
-use pigeon_client::client::now_ms;
 use pigeon_client::client::Client;
+use pigeon_client::client::now_ms;
 use pigeon_client::directory::{Contact, Relationship};
 use pigeon_client::event::EventBody;
 use pigeon_client::relay::{self, Hub, Update};
@@ -250,7 +250,9 @@ async fn handle_line(
             let (id, attachment) =
                 send_file(attachments, client, &contact, Path::new(rest)).await?;
             println!("{}", format_attachment(&attachment, None));
-            println!("  Sent as is: metadata inside the file, such as location or author, was not removed.");
+            println!(
+                "  Sent as is: metadata inside the file, such as location or author, was not removed."
+            );
             history.record(
                 &contact.member_id,
                 HistoryEntry::message(id, true, String::new()).with_attachments(vec![attachment]),

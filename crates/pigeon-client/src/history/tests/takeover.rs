@@ -7,7 +7,7 @@
 use super::super::fact::{ContactFact, DeletionFact, EditFact, HistoryFact, MessageFact};
 use super::super::handover::Cursor;
 use super::super::key::random_id;
-use super::super::rows::{Held, DAY_MS};
+use super::super::rows::{DAY_MS, Held};
 use super::handover::{all, facts_of, key, new_device};
 use super::*;
 

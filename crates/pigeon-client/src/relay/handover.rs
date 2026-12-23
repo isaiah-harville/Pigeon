@@ -16,8 +16,8 @@ use super::{Hub, Update};
 use crate::attachment::link::{Connector, TlsConnector};
 use crate::attachment::transfer::{self, Progress, Scope};
 use crate::attachment::{AttachmentError, AttachmentMetadata};
-use crate::client::approval::{Fetch, Fetched, Job, Upload};
 use crate::client::Client;
+use crate::client::approval::{Fetch, Fetched, Job, Upload};
 
 /// How often the client is asked for work. Its own events bring most of it,
 /// which the hub does not see.

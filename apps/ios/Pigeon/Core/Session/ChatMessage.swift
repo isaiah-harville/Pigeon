@@ -79,7 +79,6 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     self.system = system
   }
 
-  // Missing fields decode to defaults so history stored by earlier versions still loads.
   private enum CodingKeys: String, CodingKey {
     case id, mine, text, date, sentAt, delivery, pending, system, transport
     case personalReaction, otherReactions, replySnippet, event, transientOutbox

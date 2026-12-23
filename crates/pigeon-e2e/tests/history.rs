@@ -126,7 +126,6 @@ fn a_new_phone_gets_old_messages_and_photos_from_sealed_entries_alone() {
     keep_history(&phone, &cloud);
     pair(&mut alice, &mut phone);
 
-    // The phone's host dies before it acknowledges the message.
     let kept = alice.send("Bob", "kept across a crash");
     phone.record_without_ack("Alice's message", |b| {
         is_message(b, "Alice", "kept across a crash")

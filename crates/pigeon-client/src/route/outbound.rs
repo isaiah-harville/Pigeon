@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, SigningPublicKey, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNING_PUBLIC_KEY_BYTES, SigningPublicKey, wire_proto as proto};
 
 use super::group;
 use super::{Action, Pairwise, Unroutable};

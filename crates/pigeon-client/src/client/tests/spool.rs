@@ -48,7 +48,6 @@ fn a_spooled_message_becomes_one_event_even_when_applied_twice() {
     assert!(spool.entries().unwrap().is_empty());
     assert_eq!(texts(&drain(&mut bob)), ["while you were away"]);
 
-    // A crash between applying the entry and deleting it leaves it spooled.
     spool.store(&frame).unwrap();
     let mut bob = {
         drop(bob);

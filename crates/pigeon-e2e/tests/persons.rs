@@ -165,12 +165,11 @@ fn a_device_joins_and_leaves_mid_chat_and_a_rejected_one_gets_nothing() {
 fn copied_attachments(peer: &mut Peer, id: &str) -> Vec<Attachment> {
     let attachments = |body: &EventBody| match body {
         EventBody::Person(PersonEvent::OwnDevice {
-            action:
-                OwnAction::Message {
-                    message_id,
-                    attachments,
-                    ..
-                },
+            action: OwnAction::Message {
+                message_id,
+                attachments,
+                ..
+            },
             ..
         }) if message_id == id => Some(attachments.clone()),
         _ => None,

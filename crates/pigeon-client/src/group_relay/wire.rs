@@ -8,9 +8,9 @@
 //! malformed or that this client does not use is an error, as in the app's
 //! `GroupRelaySocket`.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
+use base64::engine::general_purpose::STANDARD as B64;
+use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, wire_proto as proto};
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio_tungstenite::tungstenite::Message;
 

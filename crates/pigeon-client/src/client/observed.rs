@@ -3,7 +3,7 @@
 
 //! What history keeps of a core event or of a command that sends something.
 
-use pigeon_core::{wire_proto as proto, Error as CoreError, MemberId, PersonId};
+use pigeon_core::{Error as CoreError, MemberId, PersonId, wire_proto as proto};
 
 use super::content::{quote, shareable_relays, shown_reaction};
 use super::events::attachments;

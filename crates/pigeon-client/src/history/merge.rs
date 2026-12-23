@@ -13,8 +13,8 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use super::fact::{may_change, DeletionFact, FactId, HistoryFact, Place, REMOVED_PER_FACT};
-use super::rows::{message_of, Held, Removal, Rows};
+use super::fact::{DeletionFact, FactId, HistoryFact, Place, REMOVED_PER_FACT, may_change};
+use super::rows::{Held, Removal, Rows, message_of};
 use super::state::State;
 use super::{HistoryError, HistoryOrigin};
 
@@ -110,7 +110,7 @@ impl Merge<'_> {
             HistoryFact::Contact(contact)
                 if self.state.deleted_up_to_ms >= Some(contact.updated_at_ms) =>
             {
-                return Ok(Applied::Dead)
+                return Ok(Applied::Dead);
             }
             HistoryFact::ReadUpTo { .. }
             | HistoryFact::GroupName { .. }
@@ -241,10 +241,6 @@ impl Merge<'_> {
             }
         }
         self.state.waiting.retain(|key| !dead_keys.contains(key));
-        // The device where the user asked shows nothing afterwards. Another one
-        // drops what it got itself by then, and names it for the rest. It leaves
-        // what came from the store: the asking device read that before it
-        // emptied the store, and later entries were put there after.
         let asked_here = origin == HistoryOrigin::ThisDevice;
         let mut messages = BTreeSet::new();
         let mut registers = Vec::new();
@@ -280,7 +276,6 @@ impl Merge<'_> {
         }
         self.store(fact, origin)?;
         self.remove_messages(messages)?;
-        // The store was emptied, so it needs whatever is left.
         self.rows.send_all_again()?;
         Ok(Applied::Kept)
     }
@@ -402,8 +397,6 @@ fn join(held: &Held, incoming: &HistoryFact, origin: &HistoryOrigin) -> HistoryF
                 ..better.clone()
             })
         }
-        // What this device got from the sender itself stands. A copy from
-        // elsewhere only says that another device had it sooner.
         (Message(_) | Edit(_) | Reaction(_), _) if here(&held.origin) != here(origin) => {
             let (own, other) = if here(origin) {
                 (second, first)

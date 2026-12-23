@@ -10,8 +10,8 @@
 
 use core::fmt;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use ml_dsa::{EncodedSignature, EncodedVerifyingKey, Keypair, MlDsa65};
 use sha2::{Digest, Sha256};
 
@@ -140,15 +140,21 @@ pub(crate) mod tests {
         let signer = SigningKey::from_seed(&[1; 32]);
         let other = SigningKey::from_seed(&[2; 32]);
         let signature = signer.sign(b"pigeon.test.v1 message");
-        assert!(signer
-            .public_key()
-            .verify(b"pigeon.test.v1 message", &signature));
-        assert!(!other
-            .public_key()
-            .verify(b"pigeon.test.v1 message", &signature));
-        assert!(!signer
-            .public_key()
-            .verify(b"pigeon.test.v2 message", &signature));
+        assert!(
+            signer
+                .public_key()
+                .verify(b"pigeon.test.v1 message", &signature)
+        );
+        assert!(
+            !other
+                .public_key()
+                .verify(b"pigeon.test.v1 message", &signature)
+        );
+        assert!(
+            !signer
+                .public_key()
+                .verify(b"pigeon.test.v2 message", &signature)
+        );
     }
 
     #[test]
@@ -204,8 +210,10 @@ pub(crate) mod tests {
         let started = std::time::Instant::now();
         for index in 0..iterations {
             let slot = index % transcripts.len();
-            assert!(std::hint::black_box(&key)
-                .verify(&transcripts[slot], std::hint::black_box(&signatures[slot])));
+            assert!(
+                std::hint::black_box(&key)
+                    .verify(&transcripts[slot], std::hint::black_box(&signatures[slot]))
+            );
         }
         let per_second = iterations as f64 / started.elapsed().as_secs_f64();
         println!("ML-DSA-65 verifications per second on one core: {per_second:.0}");

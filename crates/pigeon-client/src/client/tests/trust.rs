@@ -43,10 +43,12 @@ fn vouched_contacts_message_each_other_without_a_request() {
 
     alice.send_text(&bob_contact, "hello").unwrap();
     let bodies = settle(&mut alice, &mut bob);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "hello", false)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "hello", false))
+    );
     assert_eq!(alice.requests().count() + bob.requests().count(), 0);
     assert!(same_safety_number(&alice, &bob));
 }
@@ -124,9 +126,11 @@ fn a_remapped_account_adds_a_second_contact_and_a_key_change_event() {
     );
     alice.ack(&event.id).unwrap();
     alice.ack(&event.id).unwrap();
-    assert!(!drain(&mut alice)
-        .iter()
-        .any(|body| matches!(body, EventBody::DirectoryKeyChanged { .. })));
+    assert!(
+        !drain(&mut alice)
+            .iter()
+            .any(|body| matches!(body, EventBody::DirectoryKeyChanged { .. }))
+    );
     drop(alice);
     let mut alice = reopen(dirs[0].path());
     assert!(alice.next_event().unwrap().is_none());
@@ -152,9 +156,11 @@ fn vouching_for_a_waiting_requester_accepts_their_request() {
     assert_eq!(contact.trust, vouched("bob"));
     assert_eq!(alice.requests().count(), 0);
     let bodies = settle(&mut alice, &mut bob);
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Alice")));
+    assert!(
+        bodies
+            .iter()
+            .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Alice"))
+    );
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! a member store them. The upload itself is [`crate::attachment`].
 
 use pigeon_core::{
-    BlobPutAuthorization, GroupId, Person, PersonId, BLOB_LOCATOR_BYTES, MAX_GROUP_MEMBERS,
+    BLOB_LOCATOR_BYTES, BlobPutAuthorization, GroupId, MAX_GROUP_MEMBERS, Person, PersonId,
 };
 
 use super::{Client, ClientError, GroupError, Recipient};

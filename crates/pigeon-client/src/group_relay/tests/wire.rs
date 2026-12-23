@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
 use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
 
-use super::super::wire::{parse, ClientFrame, ServerFrame};
+use super::super::wire::{ClientFrame, ServerFrame, parse};
 use super::{capability, registration};
 
 fn server(value: Value) -> Result<Option<ServerFrame>, String> {

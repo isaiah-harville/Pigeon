@@ -6,9 +6,9 @@ use serde::Serialize;
 use super::ConnectionState;
 use crate::clock::now;
 use crate::coordinator::protocol::CandidateWire;
+use crate::group::Subscriber;
 use crate::group::protocol::{GroupEntryWire, GroupServerMsg};
 use crate::group::store::{GroupCapability, Store};
-use crate::group::Subscriber;
 use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push;
 
@@ -178,8 +178,8 @@ pub(super) fn wake_readers(state: &ConnectionState, coordination_id: [u8; 32]) {
 
 #[cfg(test)]
 mod tests {
-    use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
 
     use super::*;
     use crate::group::store::{CapabilityRegistration, Config, GroupRegistration};

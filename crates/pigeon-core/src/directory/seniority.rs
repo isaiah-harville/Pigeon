@@ -49,8 +49,6 @@ impl Seniority {
     /// Takes `next`, which replaces a list of version `held`.
     pub(crate) fn take(&mut self, next: &DeviceList, held: u64) {
         for device in next.devices() {
-            // A new device said to be older than the list already held was
-            // missing from that list, so it counts as the newest.
             let first_seen = if device.added_version > held {
                 device.added_version
             } else {

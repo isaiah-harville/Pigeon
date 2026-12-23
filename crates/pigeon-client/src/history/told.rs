@@ -14,9 +14,9 @@ use prost::Message;
 use rusqlite::params;
 
 use super::fact::{Conversation, FactId, HistoryFact, MessageFact};
-use super::merge::{recorded_at, Merge};
+use super::merge::{Merge, recorded_at};
 use super::people::is_same_chat;
-use super::record::{verdict, Author};
+use super::record::{Author, verdict};
 use super::rows::{Held, Rows};
 use super::{HistoryError, HistoryOrigin};
 

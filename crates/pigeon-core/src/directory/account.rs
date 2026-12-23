@@ -111,7 +111,10 @@ fn plain_text(
 /// terminal or make one name look like another.
 pub fn rewrites_display(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}')
+        || matches!(
+            c,
+            '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}'
+        )
 }
 
 #[cfg(test)]

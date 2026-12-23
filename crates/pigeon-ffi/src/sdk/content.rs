@@ -4,7 +4,7 @@
 //! Reactions, screenshot notices, ephemeral chats, and shared relays, as the
 //! Pigeon app sends them. `member_id` is a contact's member id or a person id.
 
-use super::{recipient, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, recipient};
 
 #[uniffi::export]
 impl MessagingClient {

@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use pigeon_client::relay::{self, LinkError, Listener};
 use pigeon_client::tls::ClientConfig;
-use tokio::time::{timeout_at, Instant};
+use tokio::time::{Instant, timeout_at};
 
-use super::{relay_tls, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, relay_tls};
 
 #[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
 pub enum RelayState {

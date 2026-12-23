@@ -5,15 +5,15 @@
 //! The core hands over a note only from another device of this user's. Each is
 //! read again after a crash, so reading one twice does no more than once.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId, Person};
+use pigeon_core::{ClientCommand, Error as CoreError, MemberId, Person, wire_proto as proto};
 use proto::history_note::Body as Note;
 
-use super::code::{commitment, Devices, Nonce};
+use super::code::{Devices, Nonce, commitment};
 use super::state::{Answer, Label, Tally, Tries};
-use super::{added_version, key, Asked, Request};
+use super::{Asked, Request, added_version, key};
 use crate::client::contact_steps::stopped_here;
 use crate::client::events::Reading;
-use crate::client::{card, derived_uuid, now_ms, Client, ClientError};
+use crate::client::{Client, ClientError, card, derived_uuid, now_ms};
 use crate::history::HistoryError;
 
 /// How long a device waits for an answer before it says something again. What it

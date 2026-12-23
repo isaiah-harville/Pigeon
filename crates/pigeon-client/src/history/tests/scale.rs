@@ -51,7 +51,6 @@ fn a_million_messages_over_ten_years() {
     for first in (0..TOTAL).step_by(5_000) {
         let entries: Vec<_> = (first..(first + 5_000).min(TOTAL))
             .map(|n| {
-                // Half of all messages are in one chat.
                 let conversation = chat(if n % 2 == 0 { 0 } else { n % CHATS });
                 let word = if n == 10 { "needle" } else { "hay" };
                 let fact = HistoryFact::Message(MessageFact {

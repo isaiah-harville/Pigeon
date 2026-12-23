@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::process::{free_port, Process};
 use crate::Paths;
+use crate::process::{Process, free_port};
 
 /// The proof of work the relay asks for before it registers a new group. At the
 /// relay's default a debug build can spend a minute on it, by chance.

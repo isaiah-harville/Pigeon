@@ -10,11 +10,11 @@
 use std::collections::BTreeSet;
 
 use pigeon_core::{MemberId, PersonId};
-use prost::encoding::{decode_key, skip_field, DecodeContext};
 use prost::Message;
+use prost::encoding::{DecodeContext, decode_key, skip_field};
 
-use super::fact::{may_change, ContactFact, Conversation, FactId, HistoryFact};
-use super::handover::{WireBundle, FORMAT};
+use super::fact::{ContactFact, Conversation, FactId, HistoryFact, may_change};
+use super::handover::{FORMAT, WireBundle};
 use super::key::{EntryKeys, HistoryKey};
 use super::merge::{Applied, Merge};
 use super::people::People;
@@ -219,6 +219,9 @@ pub(super) fn known_people(contacts: &[Held], people: &People) -> BTreeSet<Perso
         .collect()
 }
 
+/// The fact with a time no later than `now_ms`, or `None` for one without a
+/// possible time. A contact is never told to have joined another person, which
+/// would move a chat this device has.
 fn with_stated_time(mut fact: HistoryFact, now_ms: i64) -> Option<HistoryFact> {
     match &mut fact {
         HistoryFact::Message(message) => {
@@ -235,7 +238,6 @@ fn with_stated_time(mut fact: HistoryFact, now_ms: i64) -> Option<HistoryFact> {
         HistoryFact::Contact(contact) => {
             *contact = ContactFact {
                 updated_at_ms: stated(contact.updated_at_ms, now_ms)?,
-                // It would move a chat this device has to another person.
                 joined: false,
                 ..contact.clone()
             };

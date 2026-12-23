@@ -19,8 +19,8 @@ use super::preferred::Waiting;
 use super::published::Published;
 use super::wire::{self, ClientFrame, Delivery, ServerFrame};
 use super::{
-    back_off, connect, heartbeat, host, ping, received, send, Hub, LinkError, Socket, Update,
-    HEALTHY, INITIAL_BACKOFF, OUTBOX_SWEEP,
+    HEALTHY, Hub, INITIAL_BACKOFF, LinkError, OUTBOX_SWEEP, Socket, Update, back_off, connect,
+    heartbeat, host, ping, received, send,
 };
 use crate::client::Deposit;
 use crate::route::{self, RelayDelivery, RelayLink};
@@ -103,8 +103,6 @@ impl Hub {
         let mut waiting = Held::default();
         loop {
             let next = self.dispatch_pending(&mut waiting);
-            // A group relay change, such as a Welcome deposit, can release an
-            // invite envelope.
             self.invites.kick();
             let wait = next.map_or(OUTBOX_SWEEP, |due| {
                 due.saturating_duration_since(Instant::now())
@@ -212,7 +210,6 @@ impl Hub {
                 return;
             };
             let was_open = self.publishing.lock().unwrap().remove(&lane).is_some();
-            // A relay that hangs up with nothing left to store has not failed.
             if was_open
                 && self.release_publisher(&lane, &work, |work| published.has_all(&work.deposits))
             {
@@ -280,8 +277,6 @@ impl Hub {
                     }
                 }
                 Some(Live { deposit, at }) = live.recv() => {
-                    // Only on the connection that was open when it was
-                    // dispatched; never held for another.
                     if at >= opened {
                         let carried = route::relay_delivery(deposit.delivery, link);
                         publish(&mut socket, &deposit, carried).await?;

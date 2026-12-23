@@ -4,9 +4,9 @@
 //! Delivery receipts for a group message over a real group relay.
 
 use pigeon_client::event::EventBody;
+use pigeon_e2e::World;
 use pigeon_e2e::group::{self, is_text};
 use pigeon_e2e::scenario::pair;
-use pigeon_e2e::World;
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]

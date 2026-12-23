@@ -5,13 +5,13 @@
 
 use pigeon_client::directory::conversation_id;
 use pigeon_client::event::{EventBody, GroupChange, GroupDeviceChange};
+use pigeon_e2e::World;
 use pigeon_e2e::attachment::{content, fetch, file, receive, send_to_group};
 use pigeon_e2e::group::{self, is_text};
 use pigeon_e2e::people::{device_change, found, has_devices, introduce, wait_for_chat};
 use pigeon_e2e::person::{
     device, give, next_directory_key, person, pin, pin_next_key, signed_list, signed_list_by,
 };
-use pigeon_e2e::World;
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]

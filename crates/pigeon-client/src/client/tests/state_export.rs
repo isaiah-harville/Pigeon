@@ -6,7 +6,7 @@
 
 use super::host_keys::{DeviceKeys, VAULT_KEY};
 use super::*;
-use crate::vault::{crash, Secret};
+use crate::vault::{Secret, crash};
 
 fn import(dir: &Path, state: &[u8]) -> Result<Client, ClientError> {
     Client::import_state(dir, Secret::HostKey(&VAULT_KEY), None, state)
@@ -42,21 +42,26 @@ fn a_moved_client_goes_on_and_the_old_one_does_not() {
     assert_eq!(new.member_id(), old.member_id());
     assert_eq!(new.contacts(), old.contacts());
     let here = drain(&mut new);
-    assert!(here
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Bob", "read on the new one", false)));
+    assert!(
+        here.iter()
+            .filter_map(message)
+            .any(|m| m == ("Bob", "read on the new one", false))
+    );
     let there = settle(&mut new, &mut bob);
-    assert!(there
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "written on the old one", false)));
+    assert!(
+        there
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "written on the old one", false))
+    );
     new.send_text(&to_bob, "from the new one").unwrap();
     let there = settle(&mut new, &mut bob);
-    assert!(there
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "from the new one", false)));
+    assert!(
+        there
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "from the new one", false))
+    );
     drop(new);
     Client::open(Arc::new(
         Vault::open_with_key(new_dir.path(), &VAULT_KEY).unwrap(),
@@ -76,10 +81,12 @@ fn a_cancelled_export_lets_the_old_client_go_on() {
     assert_eq!(alice.name(), "Alice");
     let to_bob = alice.resolve("Bob").unwrap();
     alice.send_text(&to_bob, "changed my mind").unwrap();
-    assert!(settle(&mut alice, &mut bob)
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "changed my mind", false)));
+    assert!(
+        settle(&mut alice, &mut bob)
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "changed my mind", false))
+    );
 }
 
 #[test]
@@ -142,10 +149,12 @@ fn a_host_that_holds_the_keys_moves_them_itself() {
     let mut new = Client::import_state(new_dir.path(), secret, Some(keys), &state).unwrap();
     let to_bob = new.resolve("Bob").unwrap();
     new.send_text(&to_bob, "same keys, new phone").unwrap();
-    assert!(settle(&mut new, &mut bob)
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "same keys, new phone", false)));
+    assert!(
+        settle(&mut new, &mut bob)
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "same keys, new phone", false))
+    );
 }
 
 #[test]

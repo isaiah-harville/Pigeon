@@ -134,9 +134,11 @@ mod tests {
             let code = code(devices, &PersonId::Account([4; 32]), &[byte; 32], &[6; 32]);
             let parts: Vec<_> = code.split(' ').collect();
             assert_eq!(parts.len(), 3);
-            assert!(parts
-                .iter()
-                .all(|part| (1000..=9191).contains(&part.parse::<u32>().unwrap())));
+            assert!(
+                parts
+                    .iter()
+                    .all(|part| (1000..=9191).contains(&part.parse::<u32>().unwrap()))
+            );
         }
     }
 

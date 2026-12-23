@@ -15,7 +15,7 @@ use std::collections::{HashSet, VecDeque};
 
 pub use super::operation::Operation;
 use super::plan::{Effect, EffectAction, Target};
-use super::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame, PROTOCOL_VERSION};
+use super::wire::{Candidate, ClientFrame, Entry, PROTOCOL_VERSION, Receipt, ServerFrame};
 
 /// What the session does with a frame after the connection read it.
 #[derive(Debug, PartialEq)]
@@ -298,10 +298,6 @@ impl Connection {
                     Err(self.unexpected("appended"))
                 }
             },
-            // A signal comes after everything in the log. Applied before the
-            // backlog, it would age out the keys of the messages it skips. So
-            // it waits for entries that just arrived, but not for the backlog
-            // of a new session, which can take too long for it to matter.
             ServerFrame::Signal { ciphertext } if self.read_backlog => Ok(Step::Signal(ciphertext)),
             ServerFrame::Signal { ciphertext } if self.was_current => {
                 if self.held_signals.len() == MAX_HELD_SIGNALS {

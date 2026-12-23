@@ -17,7 +17,6 @@ fn a_device_that_was_offline_cannot_bring_a_deleted_message_back() {
     phone.history.delete_for_me(&secret).unwrap();
     phone.sync();
 
-    // The tablet was offline. Its relay hands it the message again.
     tablet.gets(ALICE, member(ALICE), "1", "secret");
     tablet.gets_edit(ALICE, member(ALICE), "e", "1", "secret, edited");
     let mut devices = [phone, tablet];
@@ -81,7 +80,6 @@ fn clearing_a_chat_leaves_a_message_nobody_has_seen_yet() {
     phone.history.clear(&chat_with(ALICE)).unwrap();
     assert_eq!(phone.history.conversations().unwrap(), [chat_with(BOB)]);
 
-    // Alice wrote this before the chat was cleared, on a phone with no signal.
     tablet.now -= 10 * MINUTE;
     tablet.gets(ALICE, member(ALICE), "3", "are you coming?");
     let mut devices = [phone, tablet];
@@ -113,7 +111,6 @@ fn deleting_everything_reaches_a_device_that_was_offline() {
 
     tablet.now += 2 * MINUTE;
     tablet.gets(BOB, member(BOB), "3", "after the deletion");
-    // It writes once more under the old key before the change reaches it.
     let _ = tablet.sync();
     let mut devices = [phone, tablet];
     settle(&mut devices);

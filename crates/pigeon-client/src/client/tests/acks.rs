@@ -50,7 +50,9 @@ fn the_delivery_receipt_waits_for_the_host_ack() {
     bob.ack(&event.id).unwrap();
     assert_eq!(bob.pending_deposits().unwrap().len(), 1);
     let bodies = deliver(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Delivered { message_id, .. } if *message_id == id)));
+    assert!(
+        bodies.iter().any(
+            |body| matches!(body, EventBody::Delivered { message_id, .. } if *message_id == id)
+        )
+    );
 }

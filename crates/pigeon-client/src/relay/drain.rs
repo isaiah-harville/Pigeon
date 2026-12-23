@@ -12,20 +12,20 @@
 //! the spool refuses. A `signal` was never stored, so it is neither spooled
 //! nor acked.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use futures_util::future::join_all;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::StreamExt;
+use futures_util::future::join_all;
 use pigeon_core::SigningKeypair;
 use rustls::ClientConfig;
-use tokio::time::{timeout, timeout_at, Instant};
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::wire::{ClientFrame, ServerFrame};
-use super::{connect, next_frame, next_reply, received, send, unexpected, PushToken};
+use super::{PushToken, connect, next_frame, next_reply, received, send, unexpected};
 use crate::spool::Spool;
 use crate::wake::WakeSettings;
 

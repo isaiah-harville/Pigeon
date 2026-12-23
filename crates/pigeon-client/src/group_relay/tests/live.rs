@@ -5,12 +5,12 @@
 
 use std::collections::HashMap;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use proto::OutboundDelivery as Delivery;
 
 use super::super::connection::{Access, Connection, Operation, Step};
-use super::super::plan::{plan, View};
+use super::super::plan::{View, plan};
 use super::super::wire::{ClientFrame, Entry, ServerFrame};
 use super::*;
 

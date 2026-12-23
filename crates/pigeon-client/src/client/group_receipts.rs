@@ -9,9 +9,9 @@
 
 use std::time::{Duration, Instant};
 
-use pigeon_core::{wire_proto as proto, SigningPublicKey};
+use pigeon_core::{SigningPublicKey, wire_proto as proto};
 
-use super::{new_uuid, Client, ClientError};
+use super::{Client, ClientError, new_uuid};
 
 /// Every receipt goes to the whole group, so a larger group waits longer and
 /// what its relay stores grows with time, not with messages times members.

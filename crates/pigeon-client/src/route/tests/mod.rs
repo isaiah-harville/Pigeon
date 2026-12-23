@@ -7,7 +7,7 @@ mod inbound;
 mod outbound;
 mod pairwise;
 
-use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, wire_proto as proto};
 use prost::Message;
 
 pub(super) use super::*;

@@ -23,7 +23,6 @@ extension SessionManager {
     let opened = try await openEngine(self, attachedStore)
     engine = opened
     do {
-      // A crash after exporting left no other phone able to run the copy.
       if try opened.isExported() { try opened.cancelExport() }
       try catchUp(opened)
     } catch {

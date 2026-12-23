@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Frees the disk space Pigeon's builds use. It deletes only what a build makes
-# again: `target`, SwiftPM's `.build`, Xcode's DerivedData for Pigeon, and the
-# simulators an interrupted test left behind. It covers every git worktree of
-# this repository and skips one that a build is running in.
-#
-# Usage: scripts/clean.sh [--dry-run]
-#        scripts/clean.sh --before-build <GB>
-#
-# --before-build is what scripts/check.sh runs first. It deletes only what
-# deleted worktrees left, and this worktree's `target` once it passes
-# PIGEON_TARGET_LIMIT_GB (30). Then it fails unless <GB> are free.
 set -euo pipefail
 
 usage() {
@@ -20,14 +9,14 @@ usage() {
 mode=all
 needed_gb=0
 case "${1:-}" in
-  "") [[ $# -eq 0 ]] || usage ;;
-  --dry-run) [[ $# -eq 1 ]] || usage; mode=dry-run ;;
-  --before-build)
-    [[ $# -eq 2 && "$2" =~ ^[0-9]+$ ]] || usage
-    mode=before-build
-    needed_gb=$2
-    ;;
-  *) usage ;;
+"") [[ $# -eq 0 ]] || usage ;;
+--dry-run) [[ $# -eq 1 ]] || usage; mode=dry-run ;;
+--before-build)
+  [[ $# -eq 2 && "$2" =~ ^[0-9]+$ ]] || usage
+  mode=before-build
+  needed_gb=$2
+  ;;
+*) usage ;;
 esac
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -60,7 +49,6 @@ if ! command -v lsof >/dev/null 2>&1; then
   exit 1
 fi
 
-# The directories that build tools and scripts run in, one per line.
 building="$(
   lsof -a -d cwd -c cargo -c rustc -c clippy -c swift -c xcodebuild -c bash -c sh -c uv \
     -c python -c pigeon -Fpn 2>/dev/null |
@@ -74,7 +62,6 @@ worktrees="$(
     done
 )"
 
-# The innermost worktree that holds a path, as one worktree can hold others.
 worktree_of() {
   local tree found=""
   while IFS= read -r tree; do
@@ -93,7 +80,6 @@ is_building() {
   return 1
 }
 
-# Cargo tags only a target directory that it created itself.
 is_cargo_target() {
   [[ -f "$1/CACHEDIR.TAG" || -f "$1/.rustc_info.json" ]]
 }

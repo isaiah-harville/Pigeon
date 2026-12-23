@@ -1,5 +1,3 @@
-// UIKit cannot block still screenshots; it reports them only after capture.
-
 import SwiftUI
 import UIKit
 

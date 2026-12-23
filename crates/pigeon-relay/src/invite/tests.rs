@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::{Config, Service, Store, StoreError};
 use crate::mailbox::protocol::ServerMsg;
-use crate::socket::outbound::tests::{socket, TestSocket};
+use crate::socket::outbound::tests::{TestSocket, socket};
 use crate::source::tests::source;
 
 /// `(id, ciphertext)` of everything stored for `mailbox`, oldest first.

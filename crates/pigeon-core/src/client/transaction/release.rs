@@ -70,8 +70,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .find(|stored| stored.group_id == confirmation.group_id)
             .ok_or(Error::InvalidKey)?;
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-        // An admin keeps its prior capability until its relay control lands, and
-        // a former mailbox keeps its own. Confirming one releases nothing.
         let is_former =
             |former: &proto::FormerGroupMailbox| former.capability_id == confirmation.capability_id;
         if pending_active_capability_id(candidate, policy.group_id())

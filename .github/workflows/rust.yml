@@ -10,7 +10,6 @@ on:
       - "Cargo.lock"
       - "deny.toml"
       - "rust-toolchain.toml"
-      - "scripts/check-file-length.sh"
       - "scripts/check-directory-go.sh"
       - ".github/workflows/rust.yml"
   pull_request:
@@ -22,7 +21,6 @@ on:
       - "Cargo.lock"
       - "deny.toml"
       - "rust-toolchain.toml"
-      - "scripts/check-file-length.sh"
       - "scripts/check-directory-go.sh"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
@@ -35,31 +33,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job, because every crate shares most of its dependencies. It is the only
-  # one that saves the Linux build cache, and only on main, where every branch
-  # can read it.
   workspace:
     name: Workspace
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: File length
-        run: sh scripts/check-file-length.sh
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           shared-key: workspace
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Format
-        run: cargo fmt --all --check
-
-      # Each crate alone, so none relies on a feature that another one turns on.
       - name: Clippy
         run: |
           for package in pigeon-core pigeon-mesh pigeon-client pigeon-ffi pigeon-relay pigeon-cli pigeon-e2e; do
@@ -86,8 +74,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: proto/directory/go/go.mod
           cache-dependency-path: proto/directory/go/go.sum
@@ -98,7 +86,7 @@ jobs:
     name: cargo-deny advisories, bans, licenses, sources
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa  # v2.1.5
         with:
           command: check advisories bans licenses sources

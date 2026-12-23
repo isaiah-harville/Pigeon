@@ -12,13 +12,13 @@
 //! is shared as a link, never a QR code. The link is the app's:
 //! `https://pigeonwire.app/group#ticket=<base64url ticket>`.
 
-use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD};
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, Error as CoreError, GroupInviteTicket, SigningPublicKey};
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD};
+use pigeon_core::{Error as CoreError, GroupInviteTicket, SigningPublicKey, wire_proto as proto};
 
 use super::group::member_hex;
 use super::group_relay::command_id;
-use super::{new_uuid, now_ms, Client, ClientError, Disposition, GroupError, InviteError};
+use super::{Client, ClientError, Disposition, GroupError, InviteError, new_uuid, now_ms};
 use crate::invite::{Inbox, Publish, Work};
 use crate::route;
 
@@ -106,13 +106,13 @@ impl Client {
                 return Err(InviteError::InvalidExpiry {
                     max_days: MAX_INVITE_DAYS,
                 }
-                .into())
+                .into());
             }
             Err(ClientError::Core(CoreError::InvalidSignature)) => {
-                return Err(GroupError::NotPermitted.into())
+                return Err(GroupError::NotPermitted.into());
             }
             Err(ClientError::Core(CoreError::ResourceLimit(what))) => {
-                return Err(InviteError::TooMany(what).into())
+                return Err(InviteError::TooMany(what).into());
             }
             other => other?,
         }
@@ -245,7 +245,7 @@ impl Client {
         );
         match started {
             Err(ClientError::Core(CoreError::ResourceLimit(what))) => {
-                return Err(InviteError::TooMany(what).into())
+                return Err(InviteError::TooMany(what).into());
             }
             other => other?,
         }

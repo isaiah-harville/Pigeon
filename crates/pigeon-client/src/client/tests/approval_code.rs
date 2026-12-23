@@ -5,7 +5,7 @@
 
 use proto::history_note::Body as Note;
 
-use super::approval::{asked, overhear, Home, PHONE, TABLET};
+use super::approval::{Home, PHONE, TABLET, asked, overhear};
 use super::*;
 
 pub(super) fn tell(home: &mut Home, from: usize, to: usize, note: Note) {

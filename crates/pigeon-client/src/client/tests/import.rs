@@ -214,9 +214,11 @@ fn an_import_whose_last_write_landed_unseen_is_finished_by_running_it_again() {
     let alice = fixture().alice;
     let dir = tempfile::tempdir().unwrap();
     let store = alice.store();
-    assert!(alice
-        .import(dir.path(), &store.failing(Fault::LandsThenFails))
-        .is_ok());
+    assert!(
+        alice
+            .import(dir.path(), &store.failing(Fault::LandsThenFails))
+            .is_ok()
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let store = alice.store();

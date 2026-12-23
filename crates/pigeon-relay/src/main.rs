@@ -69,7 +69,6 @@ async fn main() {
     let listener = socket::listen(&addr)
         .await
         .unwrap_or_else(|error| panic!("failed to bind {addr}: {error}"));
-    // Intentionally the only operational log; never log addresses or content.
     eprintln!("pigeon-relay listening");
     axum::serve(
         listener,

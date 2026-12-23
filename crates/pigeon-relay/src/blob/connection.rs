@@ -12,7 +12,7 @@ use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
 
 use super::protocol::{
-    error, hello_reply, BlobClientMsg, BlobServerMsg, GroupPut, PendingPut, PutTarget, Reason,
+    BlobClientMsg, BlobServerMsg, GroupPut, PendingPut, PutTarget, Reason, error, hello_reply,
 };
 use super::{Blob, PutError, Scope, Service};
 use crate::app::AppState;

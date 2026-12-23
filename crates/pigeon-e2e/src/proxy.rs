@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::ca::ThrowawayCa;
-use crate::process::{free_port, Process};
 use crate::Paths;
+use crate::ca::ThrowawayCa;
+use crate::process::{Process, free_port};
 
 /// Which key exchange groups the proxy offers.
 #[derive(Clone, Copy, Debug)]

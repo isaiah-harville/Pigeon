@@ -24,7 +24,6 @@ struct EngineLauncher {
     case .importApp:
       session.isMovingToEngine = true
       defer { session.isMovingToEngine = false }
-      // Lets the unlock screen say what is happening before the work starts.
       await Task.yield()
       try EngineHandover(session: session, identity: identity, checkpoints: checkpoints).run()
       let state = AppState(session.importSource, now: Date())

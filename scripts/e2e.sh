@@ -1,30 +1,16 @@
 #!/usr/bin/env bash
-# The end-to-end suite: pigeon-client peers against a real pigeon-relay behind
-# a real X25519MLKEM768 TLS proxy, with a CA made for the run. Needs cargo and
-# uv; no Xcode and no simulator. The release workflows run it before they
-# publish (.github/workflows/e2e.yml).
-#
-# With --swift (macOS only), runs the Swift SDK package's tests instead,
-# against the same relay and proxy served by `pigeon-e2e`'s `world` example.
-# It builds the SDK XCFramework first; no simulator is involved.
-#
-# With --python, runs the Python package's tests (sdks/python) against that
-# relay. It builds the wheel first, or tests the wheel at $PIGEON_PYTHON_WHEEL,
-# and installs it into a fresh environment beside the locked test tools.
-#
-# Usage: scripts/e2e.sh [--swift | --python]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 sdk=""
 case "${1:-}" in
-  "") ;;
-  --swift | --python) sdk="${1#--}" ;;
-  *)
-    echo "usage: scripts/e2e.sh [--swift | --python]" >&2
-    exit 2
-    ;;
+"") ;;
+--swift | --python) sdk="${1#--}" ;;
+*)
+  echo "usage: scripts/e2e.sh [--swift | --python]" >&2
+  exit 2
+  ;;
 esac
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -37,12 +23,9 @@ echo "==> proxy Python: $(uv run --no-project --managed-python python -c 'import
 echo "==> cargo build --locked -p pigeon-relay"
 cargo build --locked -p pigeon-relay
 
-# Serves the harness relay until this script exits, and sets relay_url and
-# relay_ca for the SDK tests.
 start_world() {
   cargo build --locked -p pigeon-e2e --example world
   work=$(mktemp -d)
-  # The world runs until its standard input closes; fd 3 holds it open.
   exec 3> >(target/debug/examples/world >"$work/world.out")
   world=$!
   trap 'exec 3>&-; wait "$world" 2>/dev/null || true; rm -rf "$work"' EXIT

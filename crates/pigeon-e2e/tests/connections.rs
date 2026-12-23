@@ -11,11 +11,11 @@ use std::time::Duration;
 use pigeon_client::attachment::AttachmentMetadata;
 use pigeon_client::client::Client;
 use pigeon_client::event::EventBody;
-use pigeon_client::relay::{probe, GroupRelayState, RelayState};
+use pigeon_client::relay::{GroupRelayState, RelayState, probe};
 use pigeon_client::vault::Secret;
 use pigeon_e2e::group;
 use pigeon_e2e::scenario::{is_message, pair, wait_until_delivered};
-use pigeon_e2e::{FakeApns, Peer, World, DEADLINE};
+use pigeon_e2e::{DEADLINE, FakeApns, Peer, World};
 
 const TOKEN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 
@@ -148,7 +148,6 @@ fn a_push_token_taken_back_offline_stops_pushes_after_a_relaunch() {
         client.relays_to_unregister().is_empty()
     });
     bob.go_offline();
-    // The relay pushes a mailbox at most once a second.
     std::thread::sleep(Duration::from_millis(1_100));
     apns.clear();
     alice.send("Bob", "without one");
@@ -184,7 +183,6 @@ fn a_relay_the_user_moved_away_from_pushes_until_it_is_drained_and_never_after()
     };
     let quiet_since_offline = |bob: &mut Peer| {
         bob.go_offline();
-        // The relay pushes a mailbox at most once a second.
         std::thread::sleep(Duration::from_millis(1_100));
         apns.clear();
     };

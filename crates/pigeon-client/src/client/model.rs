@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, DirectoryError, Error as CoreError, PolicyError};
+use pigeon_core::{DirectoryError, Error as CoreError, PolicyError, wire_proto as proto};
 
 use crate::card;
 use crate::history::{HistoryError, HistoryStoreError};

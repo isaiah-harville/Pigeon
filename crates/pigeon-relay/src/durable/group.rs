@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::coordinator::COORDINATOR_DATABASE;
 use super::group_schema::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, GROUP_UPGRADES};
-use super::{fixed, from_sql, migrate, open, public_key, to_sql, DurableError};
+use super::{DurableError, fixed, from_sql, migrate, open, public_key, to_sql};
 use crate::signing::PublicKey;
 
 pub const GROUP_DATABASE: &str = "groups.sqlite3";

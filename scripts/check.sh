@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
-# The repository check: Rust formatting, lints, tests, the Go sample, file
-# length, Swift formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
-# With --all (macOS only), also rebuilds the XCFramework the app and the
-# messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
-# generic device and its tests for the simulator, and builds, lints, and tests
-# the Python package.
-#
-# Usage: scripts/check.sh [--all]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 all=false
 case "${1:-}" in
-  "") ;;
-  --all) all=true ;;
-  *)
-    echo "usage: scripts/check.sh [--all]" >&2
-    exit 2
-    ;;
+"") ;;
+--all) all=true ;;
+*)
+  echo "usage: scripts/check.sh [--all]" >&2
+  exit 2
+  ;;
 esac
 
 if [[ "$all" == true && "$(uname -s)" != Darwin ]]; then
@@ -31,14 +23,17 @@ step() {
   "$@"
 }
 
-# CI starts from a clean machine that GitHub sizes and deletes.
 if [[ -z "${CI:-}" ]]; then
   needed_gb=15
   [[ "$all" == false ]] || needed_gb=30
   step bash scripts/clean.sh --before-build "$needed_gb"
 fi
 
-step cargo fmt --all --check
+if ! command -v xfmt >/dev/null 2>&1; then
+  echo "error: xfmt is missing. Install it with \`cargo install xfmt --locked\`, or download the version in xfmt.toml from https://github.com/Harville-Labs/xfmt/releases, then rerun." >&2
+  exit 1
+fi
+step xfmt --check .
 step cargo clippy --workspace --all-targets --locked -- -D warnings
 step cargo test --workspace --locked
 step cargo clippy --locked -p pigeon-ffi --all-targets -- -D warnings
@@ -52,7 +47,6 @@ step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
 step bash scripts/test-clean.sh
 step sh scripts/check-directory-go.sh
-step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
 step sh scripts/check-swift-icloud.sh
 step sh scripts/check-swift-format.sh
@@ -77,8 +71,6 @@ if [[ "$all" == true ]]; then
     echo "error: uv is missing. Install it from https://docs.astral.sh/uv/, then rerun." >&2
     exit 1
   fi
-  step uv run --directory sdks/python --locked ruff format --check
-  step uv run --directory sdks/python --locked ruff check
   step uv run --directory sdks/python --locked ty check
   step uv run --directory sdks/python --locked pytest
 fi

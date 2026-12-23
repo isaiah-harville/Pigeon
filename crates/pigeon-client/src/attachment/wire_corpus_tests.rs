@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use pigeon_core::{BlobPutAuthorization, Signature, SIGNATURE_BYTES};
+use pigeon_core::{BlobPutAuthorization, SIGNATURE_BYTES, Signature};
 use serde_json::Value;
 
-use super::wire::{parse, ClientFrame, Refusal, ServerFrame};
+use super::wire::{ClientFrame, Refusal, ServerFrame, parse};
 
 const LOCATOR: [u8; 32] = [0x3c; 32];
 const BLOB_SIZE: usize = pigeon_core::MAX_BLOB_BYTES;

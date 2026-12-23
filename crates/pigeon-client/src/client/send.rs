@@ -3,14 +3,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use pigeon_core::{wire_proto as proto, Error as CoreError, ItemCopy, MemberId, Person, PersonId};
+use base64::engine::general_purpose::STANDARD as B64;
+use pigeon_core::{Error as CoreError, ItemCopy, MemberId, Person, PersonId, wire_proto as proto};
 use pigeon_mesh::{EnvelopeType, MeshPacket, SessionEnvelope};
 
 use super::content::{explain_preview, quote};
 use super::recipient::Target;
-use super::{new_uuid, now_ms, Client, ClientError, Deposit, Draft, Recipient, Relationship};
+use super::{Client, ClientError, Deposit, Draft, Recipient, Relationship, new_uuid, now_ms};
 use crate::attachment::Attachment;
 use crate::event::LinkPreview;
 use crate::route;
@@ -114,8 +114,6 @@ impl Client {
             self.execute_proto(command_id, body)
         };
         match sent {
-            // Asked of the core, not refused up front, so that sending the
-            // introduction again under its own id still answers with it.
             Err(ClientError::Core(CoreError::InvalidSignature)) if introduced => {
                 Err(ClientError::NotAllowed(
                     "you sent an introduction; you can send more after they accept",

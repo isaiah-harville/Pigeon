@@ -222,7 +222,6 @@ impl Devices {
                 moved |= !events.is_empty();
                 self.events[from].extend(events);
             }
-            // What a client answers while it reads its events moves next round.
             quiet_rounds = if moved { 0 } else { quiet_rounds + 1 };
             if quiet_rounds == 2 {
                 return;

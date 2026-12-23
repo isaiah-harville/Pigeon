@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Runs the ProVerif models in formal/ and checks every result against
-# formal/properties.tsv. Then it applies each broken variant in
-# formal/mutants.tsv and checks that ProVerif finds the attack. Exits non-zero
-# if any property is not proved, a documented gap is no longer found, or a
-# broken variant goes unnoticed.
-#
-# ProVerif is built once from its pinned source tarball into
-# $PIGEON_TOOLS_DIR (default ~/.cache/pigeon-tools); building needs OCaml.
-# Set PROVERIF to use a ProVerif 2.05 binary you already have.
-#
-# Usage: scripts/verify-protocols.sh [--no-mutants] [model ...]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,12 +12,12 @@ mutants=true
 models=()
 for arg in "$@"; do
   case "$arg" in
-    --no-mutants) mutants=false ;;
-    -*)
-      echo "usage: scripts/verify-protocols.sh [--no-mutants] [model ...]" >&2
-      exit 2
-      ;;
-    *) models+=("$arg") ;;
+  --no-mutants) mutants=false ;;
+  -*)
+    echo "usage: scripts/verify-protocols.sh [--no-mutants] [model ...]" >&2
+    exit 2
+    ;;
+  *) models+=("$arg") ;;
   esac
 done
 if [[ ${#models[@]} -eq 0 ]]; then
@@ -91,11 +80,6 @@ ensure_proverif() {
   cp "$build/proverif$PROVERIF_VERSION/proverif" "$proverif"
 }
 
-# Prints the ProVerif result (true, false, or unproved) of the one query whose
-# RESULT line starts with $2 in log $1. ProVerif never calls diff-equivalence
-# false, because a biprocess trace need not break observational equivalence.
-# An equivalence query with a reconstructed trace counts as false here: the
-# trace shows the two sides diverge, which is what a mutant must show.
 query_result() {
   local log="$1" prefix="$2" lines
   lines="$(awk -v p="RESULT $prefix" 'index($0, p) == 1' "$log")"
@@ -104,22 +88,19 @@ query_result() {
     return
   fi
   case "$lines" in
-    *" is true.") echo true ;;
-    *" is false.") echo false ;;
-    "RESULT Observational equivalence cannot be proved.")
-      if grep -q '^A trace has been found\.$' "$log"; then echo false; else echo unproved; fi
-      ;;
-    *) echo unproved ;;
+  *" is true.") echo true ;;
+  *" is false.") echo false ;;
+  "RESULT Observational equivalence cannot be proved.")
+    if grep -q '^A trace has been found\.$' "$log"; then echo false; else echo unproved; fi
+    ;;
+  *) echo unproved ;;
   esac
 }
 
-# Prints every row of formal/properties.tsv for model $1 as "name kind prefix".
 properties_of() {
   grep -v '^#' formal/properties.tsv | awk -F'\t' -v model="$1" '$1 == model { print $2 "\t" $3 "\t" $4 }'
 }
 
-# Every Pigeon domain string must not be a prefix of another, because the
-# models treat each domain-separated message as its own constructor.
 check_domain_strings() {
   local domains
   domains="$(grep -rhoE '"pigeon[./][A-Za-z0-9._/-]*[./]v[0-9]+' \
@@ -154,13 +135,13 @@ for model in "${models[@]}"; do
   while IFS=$'\t' read -r name kind prefix; do
     result="$(query_result "$log" "$prefix")"
     case "$kind:$result" in
-      property:true) echo "ok   $name: holds" ;;
-      gap:false) echo "ok   $name: attack found, as documented" ;;
-      sanity:false) echo "ok   $name: reachable" ;;
-      *)
-        echo "FAIL $name: expected $kind, ProVerif says $result; see $log" >&2
-        failures=$((failures + 1))
-        ;;
+    property:true) echo "ok   $name: holds" ;;
+    gap:false) echo "ok   $name: attack found, as documented" ;;
+    sanity:false) echo "ok   $name: reachable" ;;
+    *)
+      echo "FAIL $name: expected $kind, ProVerif says $result; see $log" >&2
+      failures=$((failures + 1))
+      ;;
     esac
   done < <(properties_of "$model")
 done

@@ -7,13 +7,13 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::json;
 
-use super::group::{keys, register, GROUP_ID};
+use super::group::{GROUP_ID, keys, register};
 use super::mailbox::address_of;
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app::{self, AppState};
 use crate::limits::MAX_GROUP_ITEM_BYTES;
 use crate::signing::SigningKey;

@@ -70,15 +70,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             });
             return Ok(*candidate != before);
         }
-        // Who could commit is gone. The devices that replace them can answer only
-        // once the group has moved.
         if let Some(lists) = self.lost_admin_lists(candidate, &step.policy)? {
             self.stage_drop_lost_admins(&step, lists, candidate, output)?;
             return Ok(*candidate != before);
         }
         self.stage_tell_no_room(&step, candidate, output);
         self.stage_ask_devices(&step, candidate, output)?;
-        // A device the list names no more cannot commit its own removal.
         let stays = self.person_in(candidate, &step.id)?.is_none_or(|person| {
             let local = MemberId::of(&local);
             person.effective_devices().contains(&local)
@@ -310,8 +307,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<Option<DeviceRejection>, Error> {
         if let Some(device) = step.work.rejected.first() {
-            return DeviceRejection::sign(&self.identity, step.policy.group_id(), *device)
-                .map(Some);
+            return DeviceRejection::sign(&self.identity, step.policy.group_id(), *device).map(Some);
         }
         let Some(at) = position(candidate, &step.stored.group_id, &step.person) else {
             return Ok(None);

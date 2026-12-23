@@ -6,7 +6,7 @@
 use super::super::fact::{FactId, HistoryFact};
 use super::super::handover::Cursor;
 use super::super::key::EntryKeys;
-use super::super::rows::{Held, DAY_MS};
+use super::super::rows::{DAY_MS, Held};
 use super::*;
 
 const START_OVER: Cursor = Cursor::Registers(None);

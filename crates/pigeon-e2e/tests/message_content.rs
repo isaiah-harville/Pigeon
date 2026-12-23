@@ -4,11 +4,11 @@
 //! Replies, link previews, reactions, screenshot notices, ephemeral chats,
 //! and shared relays over a real relay.
 
-use pigeon_client::client::{now_ms, Draft};
+use pigeon_client::client::{Draft, now_ms};
 use pigeon_client::event::{EventBody, LinkPreview};
+use pigeon_e2e::World;
 use pigeon_e2e::group;
 use pigeon_e2e::scenario::{pair, wait_until_delivered};
-use pigeon_e2e::World;
 
 const TEXT: &str = "read https://pigeon.example/docs";
 

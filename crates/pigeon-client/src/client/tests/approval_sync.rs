@@ -4,7 +4,7 @@
 //! The sync after an approval: whatever stops, it goes on, and it ends for a
 //! device that is not the user's any more.
 
-use super::approval::{all, asked, overhear, Home, PHONE, TABLET};
+use super::approval::{Home, PHONE, TABLET, all, asked, overhear};
 use super::approval_code::tell;
 use super::history::recorded;
 use super::*;
@@ -18,11 +18,10 @@ fn long(n: usize) -> String {
     format!("{n} {}", "x".repeat(60 * 1024))
 }
 
-/// An approved tablet, and a phone with more to send than one window holds.
+/// An approved tablet, and a phone with more to send than one window holds. The
+/// messages go into its history the way a store would put them there.
 fn approved_with_much_to_send() -> Home {
     let mut home = asked();
-    // Nobody types this much, so it goes into the history the way a sync
-    // between the user's own devices would put it there.
     let bob = Conversation::Direct(super::devices::person("bob"));
     let sender = home.id(super::approval::BOB);
     let phone = home.devices.at(PHONE);
@@ -74,7 +73,6 @@ fn a_crash_between_taking_a_bundle_and_saying_so_applies_nothing_twice() {
     let before = home.devices.at(TABLET).directory.encode().unwrap();
     home.carry(TABLET);
     assert_eq!(home.chat(TABLET), all());
-    // The history was written and the directory was not.
     let tablet = home.devices.at(TABLET);
     tablet.directory = crate::directory::Directory::decode(&before).unwrap();
     tablet.save().unwrap();
@@ -103,12 +101,13 @@ fn dropping_a_device_stops_a_sync_in_progress() {
         home.sync();
         assert_eq!(home.blobs(), blobs, "nothing more was stored");
         assert!(had < 92);
-        assert!(home
-            .devices
-            .at(PHONE)
-            .history_transfers()
-            .unwrap()
-            .is_empty());
+        assert!(
+            home.devices
+                .at(PHONE)
+                .history_transfers()
+                .unwrap()
+                .is_empty()
+        );
     }
 }
 
@@ -135,7 +134,6 @@ fn a_device_approved_after_not_now_gets_everything() {
             home.carry(TABLET);
         }
         let id = home.id(TABLET);
-        // What the tablet says it took is still on its way.
         home.devices.at(PHONE).decline_history(&id).unwrap();
         home.approve(PHONE, TABLET);
         home.sync();
@@ -358,9 +356,8 @@ fn a_late_note_of_an_ended_approval_does_not_stop_the_next_one() {
     let mut home = approved_with_much_to_send();
     home.carry(PHONE);
     let late = bundles(overhear(&mut home, PHONE, TABLET)).remove(0);
-    // The tablet starts over, which ends the approval.
-    let challenge = proto::history_note::Body::Challenge(vec![1; 32]);
-    tell(&mut home, PHONE, TABLET, challenge);
+    let start_over = proto::history_note::Body::Challenge(vec![1; 32]);
+    tell(&mut home, PHONE, TABLET, start_over);
     home.devices.settle();
     home.approve(PHONE, TABLET);
     home.carry(PHONE);

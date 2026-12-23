@@ -15,9 +15,6 @@ git cat-file -e "$base^{commit}" 2>/dev/null || {
   exit 1
 }
 
-# Prints a tree with the base revision's files at their paths in the current
-# layout, so a file that only moved, or whose only edit is an updated path, is
-# not a change.
 relocated_tree() {
   local map=.github/scripts/repository-layout.sed scratch tree file blob mode
   scratch="$(mktemp -d)"
@@ -66,7 +63,7 @@ require_bump() {
         break 2
       fi
     done
-  done <<< "$changed_files"
+  done <<<"$changed_files"
 
   if [[ "$changed" == true ]] && ! version_changed "$version_file"; then
     echo "error: $component changed without a version bump in $version_file" >&2

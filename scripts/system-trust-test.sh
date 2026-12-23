@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Shows that an SDK client on iOS uses a relay whose root certificate the user
-# installed on the device. It serves a real relay behind TLS with a throwaway
-# CA (pigeon-e2e's `world` example) and runs
-# crates/pigeon-ffi/tests/sdk_system_trust.rs in a simulator made for the run,
-# before and after installing the CA there. The simulator is deleted on exit.
-# Nothing on this Mac trusts the CA.
-#
-# Needs macOS with Xcode, cargo, and uv.
-#
-# Usage: scripts/system-trust-test.sh
-# Environment:
-#   PIGEON_LIVE_DEVICE_TYPE  simulator device type (default iPhone 17 Pro)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -41,7 +29,6 @@ IPHONEOS_DEPLOYMENT_TARGET=26.0 cargo test --locked -p pigeon-ffi --features sys
   >"$work/build.json"
 test_binary=$(sed -n 's/.*"name":"sdk_system_trust".*"executable":"\([^"]*\)".*/\1/p' "$work/build.json")
 
-# The world runs until its standard input closes; fd 3 holds it open.
 exec 3> >(target/debug/examples/world >"$work/world.out")
 world=$!
 for _ in $(seq 1 300); do

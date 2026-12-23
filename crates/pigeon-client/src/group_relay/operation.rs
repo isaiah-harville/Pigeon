@@ -23,7 +23,6 @@ impl Operation {
     pub fn frame(&self, coordinator_sequence: u64, quiet_and_live: bool) -> ClientFrame {
         match self {
             Self::Effect(effect) => effect.action.frame(coordinator_sequence, quiet_and_live),
-            // The relay reads from the later of this and its stored cursor.
             Self::FetchMessages => ClientFrame::Fetch { after_cursor: 0 },
             Self::Advance(sequence) => ClientFrame::Advance {
                 sequence: *sequence,

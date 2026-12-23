@@ -17,7 +17,7 @@ use crate::storage::StateStore;
 use crate::wire::{PROTOCOL_VERSION, proto};
 
 /// What became of a coordinator entry that was not applied.
-pub(in crate::client::transaction) enum HeldEntry {
+enum HeldEntry {
     /// It is not held: the caller settles the error.
     NotHeld,
     /// The group waits, and already did.
@@ -27,9 +27,37 @@ pub(in crate::client::transaction) enum HeldEntry {
 }
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
+    /// Settles a coordinator entry that failed with `error`: reads past it, or
+    /// holds the group at it. Returns `false` if the group already waited, so
+    /// nothing changed.
+    pub(in crate::client::transaction) fn stage_rejected_commit(
+        &self,
+        command_id: &str,
+        inbound: &proto::ApplyInbound,
+        error: Error,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<bool, Error> {
+        let may_consume = !is_unknown_signer(&error) || is_refused(candidate, inbound);
+        if may_consume
+            && self
+                .stage_consume_rejected_group_coordinator(command_id, inbound, candidate, output)?
+        {
+            return Ok(true);
+        }
+        match self.stage_hold_group_commit(command_id, inbound, &error, candidate, output)? {
+            HeldEntry::NotHeld => Err(error),
+            HeldEntry::Waits => Ok(false),
+            HeldEntry::NewlyHeld => {
+                output.is_held = true;
+                Ok(true)
+            }
+        }
+    }
+
     /// Holds the group at the entry that failed with `error`, if only the
     /// directory key is missing. Entries behind a held one wait with it.
-    pub(in crate::client::transaction) fn stage_hold_group_commit(
+    fn stage_hold_group_commit(
         &self,
         command_id: &str,
         inbound: &proto::ApplyInbound,
@@ -106,10 +134,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
 /// Whether the host refused the commit the entry's group waits at. Entries
 /// behind that one do not follow the receipts read so far, so they never get here.
-pub(in crate::client::transaction) fn is_refused(
-    candidate: &proto::ClientCheckpoint,
-    inbound: &proto::ApplyInbound,
-) -> bool {
+fn is_refused(candidate: &proto::ClientCheckpoint, inbound: &proto::ApplyInbound) -> bool {
     CoordinatorReceipt::decode_candidate(&inbound.payload).is_ok_and(|(receipt, _)| {
         candidate.groups.iter().any(|stored| {
             stored
@@ -120,4 +145,10 @@ pub(in crate::client::transaction) fn is_refused(
                     .is_ok_and(|policy| policy.coordination_id() == receipt.coordination_id)
         })
     })
+}
+
+/// Whether only the directory key that signed a commit's device list is
+/// missing.
+fn is_unknown_signer(error: &Error) -> bool {
+    matches!(error, Error::Directory(DirectoryError::Untrusted))
 }

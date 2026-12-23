@@ -22,12 +22,8 @@ def identity() -> Scene:
     s.title("Becoming contacts", "No accounts or phone numbers. You are your key pair.")
     alice = s.box(0, 0, 300, "Alice's phone", "device", h=70)
     bob = s.box(760, 0, 300, "Bob's phone", "device", h=70)
-    ak = s.box(
-        0, 110, 300, "Root identity key\nML-DSA-65, in the Keychain", "private", 18
-    )
-    bk = s.box(
-        760, 110, 300, "Root identity key\nML-DSA-65, in the Keychain", "private", 18
-    )
+    ak = s.box(0, 110, 300, "Root identity key\nML-DSA-65, in the Keychain", "private", 18)
+    bk = s.box(760, 110, 300, "Root identity key\nML-DSA-65, in the Keychain", "private", 18)
     s.connect(alice, ak)
     s.connect(bob, bk)
     ac = s.box(
@@ -95,9 +91,7 @@ def open_chat() -> Scene:
     )
     q.msg("m", "b", "KeyPackage")
     q.note(["b"], "Checks it names him. Creates the MLS group (suite 0x0051).")
-    q.msg(
-        "b", "m", "Welcome: group secrets sealed to Alice's KeyPackage with ML-KEM-768"
-    )
+    q.msg("b", "m", "Welcome: group secrets sealed to Alice's KeyPackage with ML-KEM-768")
     q.msg("m", "a", "Welcome")
     q.note(
         ["a"],
@@ -125,12 +119,8 @@ def relay() -> Scene:
         "The relay mailbox",
         "A blind store-and-forward box. It learns only public keys.",
     )
-    q = Sequence(
-        s, [("b", "Bob", "device"), ("r", "Relay", "relay"), ("a", "Alice", "device")]
-    )
-    q.msg(
-        "b", "r", 'Open mailbox: SHA-256("pigeon/mailbox-address/v1" + root public key)'
-    )
+    q = Sequence(s, [("b", "Bob", "device"), ("r", "Relay", "relay"), ("a", "Alice", "device")])
+    q.msg("b", "r", 'Open mailbox: SHA-256("pigeon/mailbox-address/v1" + root public key)')
     q.msg("r", "b", "Challenge: a random 32-byte nonce")
     q.msg(
         "b",
@@ -381,9 +371,7 @@ def recovery() -> Scene:
 
 def relay_move() -> Scene:
     s = Scene("pigeon_10_relay_move")
-    s.title(
-        "Changing relays", "Contacts learn your new relays inside the encrypted chat."
-    )
+    s.title("Changing relays", "Contacts learn your new relays inside the encrypted chat.")
     q = Sequence(
         s,
         [
@@ -400,9 +388,7 @@ def relay_move() -> Scene:
         "Your new card, sent inside each chat and accepted only if it names you",
         dashed=True,
     )
-    q.note(
-        ["c"], "Takes the new relays; keeps your name, verification, and relationship"
-    )
+    q.note(["c"], "Takes the new relays; keeps your name, verification, and relationship")
     q.msg("c", "n", "Later messages go to your new relay")
     q.msg(
         "o",

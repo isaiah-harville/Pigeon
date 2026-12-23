@@ -5,7 +5,7 @@
 
 use std::net::SocketAddr;
 
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app;
 use crate::proxy::TrustedProxies;
 

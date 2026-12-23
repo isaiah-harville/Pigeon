@@ -75,10 +75,6 @@ final class IdentityManager {
     guard seed.count == 32,
       let key = try? MLDSA65.PrivateKey(seedRepresentation: seed, publicKey: nil)
     else { throw IdentityManagerError.invalidSeed }
-    // Spooled envelopes are addressed to the root being replaced, so the new
-    // one can never decrypt them. The extension acked each to its relay only
-    // after spooling it, so the relay holds no copy and these are dropped on
-    // purpose.
     try EarlierSpool.shared?.delete()
     try store.set(seed, accessibility: Self.rootAccessibility)
     guard try store.get() == seed else { throw IdentityManagerError.missingStoredIdentity }

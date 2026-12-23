@@ -8,7 +8,7 @@ use pigeon_core::{ClientCommand, MemberId};
 
 use super::state::{Answer, Approvals, Request, Sent};
 use super::{key, member};
-use crate::client::{new_uuid, Client, ClientError};
+use crate::client::{Client, ClientError, new_uuid};
 
 impl Approvals {
     /// Notes that the approval in `request`, if any, ended.

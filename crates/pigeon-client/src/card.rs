@@ -10,8 +10,8 @@
 //! base64 (QR payload) or inside
 //! `https://pigeonwire.app/contact#card=<base64url>`.
 
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 pub use pigeon_core::rewrites_display;
 use pigeon_core::{ContactCard, Error as CoreError, MemberId};
 

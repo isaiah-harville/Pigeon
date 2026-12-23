@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use super::{at_most, parse_u64, ConfigError, DEFAULT_TTL_SECS};
+use super::{ConfigError, DEFAULT_TTL_SECS, at_most, parse_u64};
 use crate::blob::{Config as BlobConfig, MAX_BLOBS_PER_SCOPE};
 use crate::limits::MAX_BLOB_BYTES;
 

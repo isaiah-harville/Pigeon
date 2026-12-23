@@ -264,11 +264,13 @@ fn a_submission_is_answered_by_its_receipt_and_sent_again_if_the_core_refused_it
 fn coordinator_answers_to_requests_not_in_flight_reconnect() {
     let mut connection = connected(vec![append("a")]);
     connection.next();
-    assert!(connection
-        .on_frame(ServerFrame::CoordinatorReceipt {
-            receipt: receipt(2)
-        })
-        .is_err());
+    assert!(
+        connection
+            .on_frame(ServerFrame::CoordinatorReceipt {
+                receipt: receipt(2)
+            })
+            .is_err()
+    );
     assert!(connection.on_frame(candidates(&[2])).is_err());
     assert_eq!(
         connection.on_frame(ServerFrame::Appended { sequence: 1 }),
@@ -342,15 +344,19 @@ fn a_frame_for_a_request_not_in_flight_ends_the_session() {
     assert!(connection.on_frame(entries(&[1])).is_err());
     assert!(connection.on_frame(ServerFrame::Ok).is_err());
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
-    assert!(connection
-        .on_frame(ServerFrame::Appended { sequence: 1 })
-        .is_err());
+    assert!(
+        connection
+            .on_frame(ServerFrame::Appended { sequence: 1 })
+            .is_err()
+    );
     assert!(connection.on_frame(ServerFrame::Ok).is_err());
-    assert!(connection
-        .on_frame(ServerFrame::Error {
-            message: "group operation rejected".into()
-        })
-        .is_err());
+    assert!(
+        connection
+            .on_frame(ServerFrame::Error {
+                message: "group operation rejected".into()
+            })
+            .is_err()
+    );
     connection.disconnected();
     connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::FetchMessages));
@@ -400,9 +406,11 @@ fn a_welcome_deposit_is_delivered_when_the_relay_confirms_its_locator() {
 fn a_confirmation_for_another_locator_leaves_the_deposit_to_send_again() {
     let mut connection = connected(vec![deposit("w", 7)]);
     connection.next();
-    assert!(connection
-        .on_frame(ServerFrame::WelcomeDeposited { locator: [8; 32] })
-        .is_err());
+    assert!(
+        connection
+            .on_frame(ServerFrame::WelcomeDeposited { locator: [8; 32] })
+            .is_err()
+    );
     connection.disconnected();
     connection.connected(Access::Full);
     assert_eq!(connection.next(), Some(Operation::Effect(deposit("w", 7))));

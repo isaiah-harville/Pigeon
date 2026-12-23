@@ -63,10 +63,12 @@ fn chats_with_two_devices_of_a_person_become_one_on_every_device() {
         assert!(history.read_up_to_ms(&alice()).unwrap().is_some());
         let found = history.search("from", Some(&alice()), None, 10).unwrap();
         assert_eq!(found.messages.len(), 3);
-        assert!(found
-            .messages
-            .iter()
-            .all(|found| found.conversation == alice()));
+        assert!(
+            found
+                .messages
+                .iter()
+                .all(|found| found.conversation == alice())
+        );
         assert_eq!(history.contacts().unwrap().len(), 1);
     }
     phone.history.clear(&alice()).unwrap();

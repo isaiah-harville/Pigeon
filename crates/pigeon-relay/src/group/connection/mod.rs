@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::net::SocketAddr;
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
@@ -53,7 +53,6 @@ impl FromRef<AppState> for ConnectionState {
 const GROUP_FRAMES: FrameLimits = FrameLimits {
     before_auth: MAX_GROUP_PRE_AUTH_FRAME_BYTES,
     after_auth: MAX_GROUP_FRAME_BYTES,
-    // The app sends no pings on group sockets, so silence says nothing.
     idle: None,
 };
 

@@ -8,8 +8,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
 use pigeon_core::{
-    wire_proto as proto, AttachmentOpener, AttachmentPointer, AttachmentSealer,
-    BlobPutAuthorization, CHUNK_BYTES,
+    AttachmentOpener, AttachmentPointer, AttachmentSealer, BlobPutAuthorization, CHUNK_BYTES,
+    wire_proto as proto,
 };
 
 use super::link::{Answer, Connector, Link, Request};

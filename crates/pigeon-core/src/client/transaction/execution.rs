@@ -1,12 +1,10 @@
 use super::PigeonClient;
 use super::group_devices::close_former_mailbox;
-use super::group_policy::{HeldEntry, is_refused};
 use super::limits::{Growth, check_next, open_checkpoint};
 use super::release::stage_acknowledge_effects;
 use super::snapshot::is_rejected_sequenced_input;
 use crate::Error;
 use crate::client::{ClientCommand, ClientOutput, GroupInviteEnvelopeOutcome, GroupMessageOutcome};
-use crate::directory::DirectoryError;
 use crate::identity::SecureIdentity;
 use crate::storage::{NextCheckpoint, StateStore};
 use crate::wire::{CHECKPOINT_VERSION, proto};
@@ -45,8 +43,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let Some((candidate, output)) = self.stage_command(&command)? else {
             return Ok(ClientOutput::empty(self.state.generation));
         };
-        // When the follow-up work does not fit, the command lands without it, so
-        // a full client can still take what frees it.
         let (followed, follow_up) =
             self.stage_follow_up(&command, candidate.clone(), output.clone());
         let followed = self.settle(&command, followed, follow_up, Growth::Limited);
@@ -54,8 +50,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Ok(settled) => settled,
             Err(_) => {
                 match self.settle(&command, candidate, output, Growth::of(command.body()?)) {
-                    // A host sends the receipt before it acknowledges the event,
-                    // so refusing one would keep a full client from draining.
                     Err(Error::ClientFull(_)) if is_delivery_receipt(command.body()?) => {
                         return Ok(ClientOutput::empty(self.state.generation));
                     }
@@ -158,32 +152,18 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     {
                         candidate = pristine;
                         output = ClientOutput::empty(candidate.generation + 1);
-                        if (is_unknown_signer(&error) && !is_refused(&candidate, inbound))
-                            || !self.stage_consume_rejected_group_coordinator(
-                                &effect_base,
-                                inbound,
-                                &mut candidate,
-                                &mut output,
-                            )?
-                        {
-                            match self.stage_hold_group_commit(
-                                &effect_base,
-                                inbound,
-                                &error,
-                                &mut candidate,
-                                &mut output,
-                            )? {
-                                HeldEntry::NotHeld => return Err(error),
-                                HeldEntry::Waits => return Ok(None),
-                                HeldEntry::NewlyHeld => output.is_held = true,
-                            }
+                        if !self.stage_rejected_commit(
+                            &effect_base,
+                            inbound,
+                            error,
+                            &mut candidate,
+                            &mut output,
+                        )? {
+                            return Ok(None);
                         }
                     } else if is_rejected_sequenced_input(&error)
                         && inbound_kind == Some(proto::OutboundKind::GroupMessage)
                     {
-                        // The relay sequence is durable only after this empty
-                        // classification transaction lands. Cryptographic and
-                        // policy state remain exactly as they were.
                         candidate = pristine;
                         output = ClientOutput::empty(candidate.generation + 1);
                         output.group_message_outcome = GroupMessageOutcome::Rejected;
@@ -191,9 +171,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         return Err(error);
                     }
                 }
-                // A blocked member's KeyPackage changes nothing. Leaving the
-                // command unrecorded lets the same envelope, which hosts key
-                // by its hash, count once that member is unblocked.
                 if inbound_kind == Some(proto::OutboundKind::Pairwise)
                     && candidate == self.state
                     && output.outbound.is_empty()
@@ -227,8 +204,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_recover_group(&effect_base, recovery, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::FlushGroupAcknowledgements(flush) => {
-                // Hosts flush on timers and at unlock; with nothing queued the
-                // command commits nothing, so idle timers cost no checkpoint write.
                 if !candidate
                     .pending_group_acknowledgements
                     .iter()
@@ -387,7 +362,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if candidate.applied_command_ids.len() >= crate::MAX_PENDING_OUTBOUND_ENTRIES {
             candidate.applied_command_ids.remove(0);
         }
-        // The host gives a held entry again once the key is pinned.
         if !output.is_held {
             candidate
                 .applied_command_ids
@@ -421,12 +395,6 @@ fn effect_id_base(command_id: &str) -> String {
         return command_id.to_owned();
     }
     super::pairwise::derived_item_id("sha256", command_id.as_bytes())
-}
-
-/// Whether only the directory key that signed a commit's device list is
-/// missing.
-fn is_unknown_signer(error: &Error) -> bool {
-    matches!(error, Error::Directory(DirectoryError::Untrusted))
 }
 
 fn is_delivery_receipt(body: &proto::client_command::Body) -> bool {

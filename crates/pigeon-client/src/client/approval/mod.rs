@@ -23,7 +23,7 @@ use self::code::Devices;
 pub(crate) use self::state::Approvals;
 use self::state::{Answer, Asked, Request};
 pub(crate) use self::transfer::{Fetch, Fetched, Job, Upload};
-use super::{card, new_uuid, now_ms, Client, ClientError};
+use super::{Client, ClientError, card, new_uuid, now_ms};
 use crate::event::{HistoryDirection, HistoryTransfer};
 
 /// How old the user's own device list may be when they approve a device, so one

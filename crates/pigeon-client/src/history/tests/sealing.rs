@@ -4,7 +4,7 @@
 //! What entries show and when they open.
 
 use super::super::fact::{FactId, HistoryFact, MessageFact};
-use super::super::key::{writer, EntryKeys};
+use super::super::key::{EntryKeys, writer};
 use super::*;
 
 fn key() -> HistoryKey {

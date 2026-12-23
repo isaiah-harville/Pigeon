@@ -52,7 +52,6 @@ impl Devices {
     /// Clients launched from stored state, which know `pinned()`.
     pub fn stored(states: &[(u8, &[u8])]) -> Self {
         let mut devices = Self::of(&[]);
-        // Past every command id the stored state remembers.
         devices.steps = 1_000_000;
         for (seed, state) in states {
             let state = proto::ClientCheckpoint::decode(*state).unwrap();
@@ -239,4 +238,13 @@ pub fn changes(events: &[Body]) -> Vec<proto::PersonDevicesChanged> {
             _ => None,
         })
         .collect()
+}
+
+/// Device `sender` sends Bob one text for each number, named after it.
+pub fn send_numbered(devices: &mut Devices, sender: u8, range: std::ops::Range<usize>) {
+    for n in range {
+        let id = format!("m{n}");
+        devices.send(sender, "bob", &id, &id).unwrap();
+        devices.settle();
+    }
 }

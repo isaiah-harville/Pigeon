@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Tests scripts/clean.sh on a throwaway repository with two worktrees.
 set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/clean.sh"

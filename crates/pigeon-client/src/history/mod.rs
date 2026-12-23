@@ -59,7 +59,7 @@ mod wire;
 
 pub use error::{HistoryError, HistoryStoreError};
 #[cfg(feature = "history")]
-pub(crate) use fact::{person_bytes, ContactFact, Content};
+pub(crate) use fact::{ContactFact, Content, person_bytes};
 #[cfg(feature = "history")]
 pub use fact::{Conversation, MessageRef, Reply};
 #[cfg(feature = "history")]

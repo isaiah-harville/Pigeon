@@ -219,7 +219,6 @@ fn nobody_follows_the_lost_phone_after_it_is_out() {
     replace_phone(&mut world);
     sync(&mut world, &REST, 2);
     let name = world.group(BEN, group).unwrap().name;
-    // It has not read the change, and the old mailbox still takes what it sends.
     world
         .devices
         .run(ALICE, |id| ClientCommand::rename_group(id, group, "Mine"))

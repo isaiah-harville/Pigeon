@@ -152,8 +152,6 @@ fn a_full_group_fits_the_relay_with_a_controller_that_is_nobodys_key() {
         .iter()
         .any(|member| policy.member_capability_key(*member) == Some(controller));
     assert!(!is_a_members);
-    // MGF1-SHA-256 over the domain and coordination id, worked out apart from
-    // this code.
     let hash = Sha256::digest(controller.as_slice());
     let expected = "42ea7e72825ae25cf9c2e8f0418effe0b5c65ac99456dba9d6d5bef035e5dd6c";
     assert_eq!(format!("{hash:x}"), expected);

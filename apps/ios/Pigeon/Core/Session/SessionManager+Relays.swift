@@ -45,7 +45,6 @@ extension SessionManager {
       applyConnectivity()
     }
     refreshGroupConnections(engine)
-    // The extension may have taken mail off this relay before it connected.
     if connected { drainMailboxSpool() }
   }
 
@@ -64,7 +63,6 @@ extension SessionManager {
     let known = Set(RelaySettings.urls())
     RelaySettings.setEntries(entries)
     let wanted = Set(RelaySettings.urls())
-    // One just turned on gets a fresh try.
     incompatibleRelayURLs.formIntersection(wanted.intersection(known))
     RelaySettings.signInRemoved.formIntersection(entries.map(\.url))
     applyConnectivity()

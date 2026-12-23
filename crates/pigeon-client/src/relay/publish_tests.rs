@@ -11,11 +11,11 @@ use tokio::time::Instant;
 
 use super::apart::Apart;
 use super::publish::Held;
-use super::test_relay::{eventually, TestRelay};
-use super::{Hub, Updates, OUTBOX_SWEEP};
-use crate::client::tests::devices::{person, Devices};
-use crate::client::tests::paired;
+use super::test_relay::{TestRelay, eventually};
+use super::{Hub, OUTBOX_SWEEP, Updates};
 use crate::client::Client;
+use crate::client::tests::devices::{Devices, person};
+use crate::client::tests::paired;
 use crate::tls::{self, TlsRoots};
 
 const LINGER: Duration = Duration::from_secs(120);
@@ -172,7 +172,6 @@ async fn a_message_sent_before_the_publisher_sees_it_is_idle_uses_the_same_conne
     alice.hub.dispatch_pending(waiting);
     eventually("the relay stores it", || alice.hub.pending_count() == 0).await;
 
-    // The publisher's task cannot run between these.
     alice.hub.dispatch_pending(waiting);
     alice.queue("two");
     alice.hub.dispatch_pending(waiting);
@@ -200,7 +199,6 @@ async fn a_message_sent_while_the_connection_closes_opens_another() {
     alice.queue("two");
     alice.hub.dispatch_pending(waiting);
 
-    // No outbox runs here, so no sweep could rescue it.
     eventually("the relay stores both", || relay.published().len() == 2).await;
     assert_eq!(relay.connections(), 2);
 }

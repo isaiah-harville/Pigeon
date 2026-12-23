@@ -11,7 +11,7 @@ use pigeon_client::group_relay;
 use pigeon_client::tls::ClientConfig;
 use pigeon_core::SigningPublicKey;
 
-use super::{find_contact, Group, Invite, InviteJoin, InviteMode, MessagingClient, MessagingError};
+use super::{Group, Invite, InviteJoin, InviteMode, MessagingClient, MessagingError, find_contact};
 
 #[uniffi::export]
 impl MessagingClient {

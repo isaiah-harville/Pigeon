@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use pigeon_core::{wire_proto as proto, SigningKeypair};
+use pigeon_core::{SigningKeypair, wire_proto as proto};
 
 use super::group_world::device;
 use super::*;
 use crate::client::group::group_event;
-use crate::event::{EventBody, LinkPreview};
+use crate::event::EventBody;
 
 const TEXT: &str = "read https://pigeon.example/docs";
 
@@ -17,15 +17,6 @@ fn sent_preview() -> proto::LinkPreview {
         site_name: "Pigeon".into(),
         description: "Private\u{0007} messages.".into(),
         image_attachment_index: None,
-    }
-}
-
-fn shown_preview() -> LinkPreview {
-    LinkPreview {
-        url: "https://pigeon.example/docs".into(),
-        title: "Pigeon docs".into(),
-        site_name: "Pigeon".into(),
-        description: "Private messages.".into(),
     }
 }
 
@@ -60,7 +51,7 @@ fn a_received_direct_message_carries_the_senders_preview_cleaned_for_display() {
     assert!(bodies.iter().any(|body| matches!(
         body,
         EventBody::Message { text, link_preview: Some(preview), .. }
-            if text == TEXT && *preview == shown_preview()
+            if text == TEXT && *preview == app_content::preview()
     )));
 }
 
@@ -82,6 +73,6 @@ fn a_group_message_event_carries_the_senders_preview_cleaned_for_display() {
     assert!(matches!(
         group_event(received, &device(me)),
         Some(EventBody::GroupMessage { link_preview: Some(preview), .. })
-            if preview == shown_preview()
+            if preview == app_content::preview()
     ));
 }

@@ -1,8 +1,3 @@
-//  Platform-backed identity implementation for pigeon-core. Private keys stay
-//  in ThisDeviceOnly Keychain slots and only public-key/sign operations cross
-//  the FFI boundary. Root, relay, MLS (ciphersuite 0x0051), group capability,
-//  and group recovery keys are all ML-DSA-65.
-
 import CryptoKit
 import Foundation
 import PigeonClientSDK

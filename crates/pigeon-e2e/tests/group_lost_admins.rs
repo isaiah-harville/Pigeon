@@ -71,7 +71,6 @@ fn the_only_admins_next_phone_takes_over_and_nothing_written_meanwhile_is_lost()
         groups.iter().any(|group| group.members.len() == 2)
     });
 
-    // The old mailbox still takes what the lost phone sends.
     let sent = group::send(&lost.phone, &group, "from the lost phone");
     lost.phone.go_online();
     lost.phone.expect(

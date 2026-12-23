@@ -3,9 +3,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use rand::RngCore;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::durable::{self, fail_stop, DurableError};
+use crate::durable::{self, DurableError, fail_stop};
 use crate::mailbox::protocol::ServerMsg;
 use crate::mailbox::subscriber::{self, NewMail, Subscriber};
 use crate::quota::{Budget, Demand};

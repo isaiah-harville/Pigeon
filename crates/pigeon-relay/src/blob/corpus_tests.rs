@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use crate::corpus::{assert_covers, frames, hex_of, RELAY_VERSION};
+use crate::corpus::{RELAY_VERSION, assert_covers, frames, hex_of};
 use crate::signing::SIGNATURE_BYTES;
 
-use super::protocol::{error, BlobClientMsg, BlobServerMsg, PutHeader, PutTarget, Reason};
+use super::protocol::{BlobClientMsg, BlobServerMsg, PutHeader, PutTarget, Reason, error};
 
 const PROTOCOL: &str = "blob-v1";
 const LOCATOR: [u8; 32] = [0x3c; 32];

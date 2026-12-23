@@ -142,7 +142,6 @@ fn run(seed: u64) {
         let next = Device::beside(&devices[0], id);
         devices.push(next);
     }
-    // How much of the log each device has had from its relay.
     let mut received = vec![0; devices.len()];
     let mut senders = Senders { log: Vec::new() };
     let mut gone: BTreeSet<String> = BTreeSet::new();
@@ -189,7 +188,6 @@ fn run(seed: u64) {
                 device.rotate().unwrap();
             }
             17 => {
-                // The store gives everything again, in another order.
                 let mut entries = devices[at].store.entries();
                 let turn = random.below(entries.len() as u64 + 1) as usize;
                 entries.rotate_left(turn);
@@ -208,8 +206,6 @@ fn run(seed: u64) {
             }
         }
     }
-    // Every device gets the rest of its mail. One device never comes back to
-    // its relay, so it depends on the others.
     for at in 1..devices.len() {
         for next in &senders.log[received[at]..] {
             devices[at].observe(next.clone());

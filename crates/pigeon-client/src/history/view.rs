@@ -10,7 +10,7 @@ use pigeon_core::{MemberId, PersonId};
 
 use super::fact::{ContactFact, Content, Conversation, FactId, HistoryFact, MessageRef, Reply};
 use super::people::People;
-use super::rows::{better_sourced, message_of, Held, Rows, DAY_MS};
+use super::rows::{DAY_MS, Held, Rows, better_sourced, message_of};
 use super::takeover::known_people;
 use super::{History, HistoryError};
 use crate::attachment::Attachment;

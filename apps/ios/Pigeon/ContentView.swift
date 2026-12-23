@@ -45,8 +45,6 @@ struct ContentView: View {
       .onChange(of: session.isUnlocked) { presentGroupInviteIfReady() }
       .onChange(of: session.myName) { presentGroupInviteIfReady() }
       .sheet(isPresented: $showContactImport, onDismiss: clearPendingContactCode) {
-        // SwiftUI reads `initialCode` only at construction, so the id forces a rebuild
-        // when another link arrives while the sheet is open.
         AddContactView(initialCode: pendingContactCode ?? "")
           .id(pendingContactCode)
       }

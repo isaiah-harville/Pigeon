@@ -12,13 +12,13 @@ use rustls::ClientConfig;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::spawn_blocking;
-use tokio::time::{interval, sleep, timeout, Interval, MissedTickBehavior};
+use tokio::time::{Interval, MissedTickBehavior, interval, sleep, timeout};
+use tokio_tungstenite::Connector;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::Connector;
 
-use super::wire::{self, ClientFrame, ServerFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
-use super::{Socket, HANDSHAKE_TIMEOUT, IDLE_LIMIT, MAX_BACKOFF, PING_EVERY};
+use super::wire::{self, ClientFrame, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION, ServerFrame};
+use super::{HANDSHAKE_TIMEOUT, IDLE_LIMIT, MAX_BACKOFF, PING_EVERY, Socket};
 use crate::tls;
 
 /// Why a relay connection could not be used.
@@ -35,7 +35,10 @@ pub enum LinkError {
 impl std::fmt::Display for LinkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Incompatible { min_protocol, max_protocol } => write!(
+            Self::Incompatible {
+                min_protocol,
+                max_protocol,
+            } => write!(
                 f,
                 "relay speaks protocol {min_protocol}–{max_protocol}, this client {MIN_PROTOCOL_VERSION}–{PROTOCOL_VERSION}; one of them needs updating"
             ),

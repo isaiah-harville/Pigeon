@@ -222,11 +222,13 @@ fn a_device_added_mid_chat_gets_later_messages_and_a_removed_one_gets_none() {
     assert_eq!(texts(&devices.events(BOB)).len(), 1);
     assert!(texts(&devices.events(watch)).is_empty());
     let gone = devices.id(watch);
-    assert!(devices
-        .at(PHONE)
-        .contacts()
-        .iter()
-        .all(|contact| contact.member_id != gone));
+    assert!(
+        devices
+            .at(PHONE)
+            .contacts()
+            .iter()
+            .all(|contact| contact.member_id != gone)
+    );
 }
 
 #[test]
@@ -428,9 +430,11 @@ fn someone_with_no_account_is_one_device_and_the_users_other_device_gets_a_copy(
     let events = own_actions(devices.events(LAPTOP));
     let with_carol = hex_id(&carol);
     assert!(events.iter().all(|(id, _)| *id == with_carol));
-    assert!(events
-        .iter()
-        .any(|(_, action)| matches!(action, OwnAction::Message { text, .. } if text == "hello")));
+    assert!(
+        events.iter().any(
+            |(_, action)| matches!(action, OwnAction::Message { text, .. } if text == "hello")
+        )
+    );
     let laptop = devices.at(LAPTOP);
     let known = laptop.resolve("carol").unwrap();
     assert_eq!(

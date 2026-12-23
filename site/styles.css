@@ -34,7 +34,10 @@ body {
     linear-gradient(rgba(91, 215, 255, 0.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(22, 140, 255, 0.045) 1px, transparent 1px),
     linear-gradient(150deg, #07111f 0%, #0d1a2a 48%, #061a38 100%);
-  background-size: 44px 44px, 44px 44px, auto;
+  background-size:
+    44px 44px,
+    44px 44px,
+    auto;
   color: var(--ink);
 }
 

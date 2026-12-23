@@ -14,8 +14,8 @@ use rustls::ClientConfig;
 use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::wire::{self, ClientFrame, Locator, Refusal, ServerFrame, PROTOCOL_VERSION};
-use crate::relay::{open, Socket};
+use super::wire::{self, ClientFrame, Locator, PROTOCOL_VERSION, Refusal, ServerFrame};
+use crate::relay::{Socket, open};
 
 /// How long one frame may take to send or arrive. A blob is up to 1 MiB, so
 /// this is longer than the mailbox handshake deadline.
@@ -166,7 +166,7 @@ impl Link for SocketLink {
                 Answer::Blob(locator, bytes)
             }
             ServerFrame::Compatible { .. } | ServerFrame::Incompatible { .. } => {
-                return Err("relay negotiated twice".into())
+                return Err("relay negotiated twice".into());
             }
         })
     }

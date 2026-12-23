@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use axum::routing::get;
 use axum::Router;
+use axum::routing::get;
 use tokio::sync::Semaphore;
 
 use crate::clock::now;
@@ -16,7 +16,7 @@ use crate::durable::{
 };
 use crate::limits::MAX_GROUP_FRAME_BYTES;
 use crate::push::{ApnsGateway, PushRegistry};
-use crate::signing::{SigningKey, SEED_BYTES};
+use crate::signing::{SEED_BYTES, SigningKey};
 use crate::socket::SocketLimits;
 use crate::source::Sources;
 use crate::{blob, coordinator, group, invite, mailbox, welcome};
@@ -60,8 +60,6 @@ pub fn build_state(config: RelayConfig) -> Result<AppState, DurableError> {
     let push = match gateway {
         Some(gateway) => PushRegistry::open(gateway, &config.push, &config.state_dir, now())?,
         None => {
-            // A gateway that is configured but broken may be fixed at the next
-            // start, so only an unconfigured one deletes registrations.
             if !configured {
                 PushJournal::remove(&config.state_dir)?;
             }

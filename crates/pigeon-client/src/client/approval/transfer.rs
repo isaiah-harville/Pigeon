@@ -8,15 +8,15 @@
 //!
 //! The relay hub moves the bytes between the steps, with the client unlocked.
 
-use pigeon_core::{wire_proto as proto, MemberId, Person};
+use pigeon_core::{MemberId, Person, wire_proto as proto};
 use proto::history_note::Body as Note;
 use zeroize::Zeroizing;
 
-use super::handshake::{note_id, REPEAT_AFTER_MS};
+use super::handshake::{REPEAT_AFTER_MS, note_id};
 use super::state::{Answer, Asked, Sending, Sent, Tally, TransferId, Waiting};
-use super::{key, NO_HISTORY};
+use super::{NO_HISTORY, key};
 use crate::attachment::Attachment;
-use crate::client::{new_uuid, now_ms, Client, ClientError};
+use crate::client::{Client, ClientError, new_uuid, now_ms};
 use crate::history::handover::{Bundle, Cursor};
 use crate::history::takeover::MAX_BUNDLE_BYTES;
 use crate::history::{HistoryError, HistoryKey};
@@ -103,8 +103,6 @@ impl Client {
         self.tell_of_bundles(device)?;
         Ok(self.next_upload(device)?.map(Job::Upload))
     }
-
-    // MARK: - The older device
 
     pub(super) fn start_sending(&self) -> Result<Sending, ClientError> {
         let history = self.history().ok_or(NO_HISTORY)?;
@@ -220,7 +218,8 @@ impl Client {
     }
 
     /// Tells the new device of each bundle it was not told of, or did not take
-    /// for a day.
+    /// for a day. Each note's id is saved before the note is sent, because taking
+    /// it back needs the id. One that was never sent is told again.
     fn tell_of_bundles(&mut self, device: &MemberId) -> Result<(), ClientError> {
         let now = now_ms();
         let Some(sending) = self.sending(device) else {
@@ -246,8 +245,6 @@ impl Client {
                 transfer_id: id.to_vec(),
             };
             let note = format!("bundle:{}", new_uuid());
-            // Saved first: taking a note back needs its id, and one that was
-            // never sent is told again.
             let Some(sending) = self.sending_mut(device) else {
                 return Ok(());
             };
@@ -326,10 +323,9 @@ impl Client {
         self.withdraw_notes()
     }
 
-    // MARK: - The new device
-
     /// Notes a bundle, if this device asked `from` and answered its challenge.
-    /// There is never a gap: what is out of turn is told of again.
+    /// There is never a gap: what is out of turn is told of again. A late note of
+    /// an approval that ended is no reason to start over.
     pub(super) fn hear_bundle(
         &mut self,
         person: &Person,
@@ -349,7 +345,6 @@ impl Client {
             return Ok(());
         }
         if transfer != asked.transfer {
-            // A late note of an approval that ended is no reason to start over.
             if bundle.sequence != 1 || asked.ended.contains(&transfer) {
                 return Ok(());
             }
@@ -409,7 +404,10 @@ impl Client {
     }
 
     /// Takes what was fetched into history, and only then tells the older
-    /// device. After a crash in between, taking it in again changes nothing.
+    /// device. After a crash in between, taking it in again changes nothing. This
+    /// device's own names for contacts go in first, so the older device cannot
+    /// change them. If a newer version wrote the bundle, it is left for later: the
+    /// older device tells of it again each day.
     pub(crate) fn fetched(&mut self, fetch: &Fetch, fetched: Fetched) -> Result<(), ClientError> {
         self.drop_stale_approvals()?;
         let device = fetch.device;
@@ -425,7 +423,6 @@ impl Client {
         };
         let (me, contacts) = (self.member_id(), self.contact_facts()?);
         let history = self.history_mut().ok_or(NO_HISTORY)?;
-        // The older device cannot rename those.
         history.record_contacts(&me, contacts, now_ms())?;
         let messages = match HistoryKey::from_secret_bytes(&waiting.key) {
             Some(key) => history.take_over(&bytes, &key, device, now_ms())?,
@@ -433,8 +430,6 @@ impl Client {
         };
         if let Some(asked) = self.asked_mut(&device) {
             let Some(messages) = messages else {
-                // A newer version wrote it. The older device tells of it again
-                // each day, and this one may be updated by then.
                 asked.waiting.clear();
                 return self.save();
             };

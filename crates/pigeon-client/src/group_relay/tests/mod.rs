@@ -9,7 +9,7 @@ mod plan;
 mod session;
 mod wire;
 
-use pigeon_core::{wire_proto as proto, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, wire_proto as proto};
 
 use super::plan::{Effect, EffectAction, Pending, Target};
 use crate::route::Action;

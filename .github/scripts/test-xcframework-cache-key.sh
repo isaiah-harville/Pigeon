@@ -11,7 +11,7 @@ git -C "$fixture" init -q
 
 write() {
   mkdir -p "$(dirname "$fixture/$1")"
-  printf '%s\n' "$2" > "$fixture/$1"
+  printf '%s\n' "$2" >"$fixture/$1"
   git -C "$fixture" add "$1"
 }
 

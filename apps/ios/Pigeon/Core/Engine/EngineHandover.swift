@@ -18,7 +18,6 @@ struct EngineHandover {
     do {
       core = try PigeonCoreClient(identity: identity, store: checkpoints)
     } catch PigeonError.UnsupportedVersion {
-      // An earlier import already ended this core, and only has to finish.
       return
     }
     let pending = try core.pendingGroupEvents()

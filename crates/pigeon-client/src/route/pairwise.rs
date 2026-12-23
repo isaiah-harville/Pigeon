@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use pigeon_core::wire_proto as proto;
 use sha2::{Digest, Sha256};
 
-use super::{route, Action, Pairwise};
+use super::{Action, Pairwise, route};
 use crate::card;
 
 /// A 1:1 contact the core knows, as routing sees it.

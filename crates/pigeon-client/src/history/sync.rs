@@ -5,7 +5,7 @@
 //! next one goes on from what this device and the store hold.
 
 use super::fact::{HistoryFact, MessageRef};
-use super::key::{writer, EntryKeys, HistoryKey, HistoryKeyId};
+use super::key::{EntryKeys, HistoryKey, HistoryKeyId, writer};
 use super::merge::{Applied, Merge};
 use super::rows::Removal;
 use super::seal::SealedEntry;
@@ -91,7 +91,6 @@ impl<L: Lend> Syncer<'_, L> {
         if !done.more {
             self.lent.step(|history| history.note_lost_keys(&ring))?;
         }
-        // Another device's deletion of everything may have just arrived.
         let (state, idle) = self
             .lent
             .step(|history| Ok((history.state()?, history.rows().outbox(1)?.is_empty())))?;
@@ -191,7 +190,6 @@ impl<L: Lend> Syncer<'_, L> {
         }
         self.lent
             .step(|history| history.change(|merge| merge.delete_what_came_from_the_store()))?;
-        // Keys this device never saw may have sealed entries as well.
         let dead: Vec<HistoryKeyId> = held
             .iter()
             .filter(|key| key.created_at_ms() < wipe.created_at_ms())
@@ -204,7 +202,6 @@ impl<L: Lend> Syncer<'_, L> {
         }
         self.lent.step(|history| {
             history.change(|merge| {
-                // The person may have deleted everything again meanwhile.
                 let current = merge.state.wipe.as_ref() == Some(&wipe);
                 if current {
                     merge.state.wipe = None;
@@ -232,7 +229,6 @@ impl<L: Lend> Syncer<'_, L> {
             let (mut names, mut media) = (Vec::new(), Vec::new());
             for (_, removal) in &removals {
                 match removal {
-                    // It may have been written under any key.
                     Removal::Fact(id) => names.extend(ring.iter().map(|keys| keys.name(*id))),
                     Removal::Entry(name) => names.push(*name),
                     Removal::Media(id) => media.push(*id),
@@ -304,7 +300,6 @@ impl<L: Lend> Syncer<'_, L> {
             let sealed = from_host::<L, _>(self.store.media(&id))?
                 .ok_or_else(|| L::failed(HistoryError::MediaMissing))?;
             self.lent.step(|history| {
-                // Unless the message was deleted meanwhile.
                 if history.missing_media(message, index)?.contains(&id) {
                     history.keep_media(&id, &sealed)?;
                 }
@@ -448,7 +443,6 @@ fn import_one(
     origin: HistoryOrigin,
 ) -> Result<Option<Applied>, HistoryError> {
     let state = &mut merge.state;
-    // Until the store is emptied, what is in it still has to be deleted.
     if state.wipe.is_none() && state.dead_keys.contains(&entry.key_id) {
         merge.queue(Removal::Entry(entry.name))?;
         return Ok(None);

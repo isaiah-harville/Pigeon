@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pigeon_client::relay::{drain_to_spool, DrainReport};
+use pigeon_client::relay::{DrainReport, drain_to_spool};
 use pigeon_client::spool::Spool;
 use pigeon_client::tls::ClientConfig;
 use pigeon_client::wake::WakeSettings;

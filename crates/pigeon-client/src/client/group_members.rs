@@ -3,7 +3,7 @@
 
 //! Who is in a group and who administers it.
 
-use pigeon_core::{wire_proto as proto, Error as CoreError, SigningPublicKey};
+use pigeon_core::{Error as CoreError, SigningPublicKey, wire_proto as proto};
 
 use super::group::member_hex;
 use super::{Client, ClientError, Contact, GroupError, Relationship};
@@ -85,7 +85,6 @@ impl Client {
             let subject = subject.clone();
             return self.change_group(state, kind, subject, String::new());
         }
-        // Someone invited but not added yet: removing them cancels that.
         let invited = self
             .snapshot()?
             .pairwise_contacts

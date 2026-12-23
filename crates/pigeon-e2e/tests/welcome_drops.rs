@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use pigeon_client::event::{EventBody, GroupChange};
 use pigeon_client::relay::wire::MAX_CIPHERTEXT_CHARS;
-use pigeon_e2e::group::{self, copies, created, is_text, GroupId};
-use pigeon_e2e::{own_cpu_time, Peer, World};
+use pigeon_e2e::group::{self, GroupId, copies, created, is_text};
+use pigeon_e2e::{Peer, World, own_cpu_time};
 
 /// New members besides the owner: enough that the group's Welcome is larger
 /// than a relay mailbox entry, so no 1:1 chat could carry it.
@@ -126,16 +126,12 @@ fn an_owner_that_restarts_while_the_group_forms_adds_no_member_twice() {
     let mut joiners: Vec<&mut Peer> = members.iter_mut().collect();
 
     group::start(&owner, &joiners, &world.relay_url());
-    // Every join request has left, but no Sent event was acknowledged, so
-    // the reopened owner sends each one again.
     owner.wait_until("every join request was stored", |client| {
         client.pending_deposits().is_ok_and(|left| left.is_empty())
     });
     owner.crash();
     owner.reopen();
     owner.go_online();
-    // The owner made the group's commit and Welcome; it dies before its
-    // members could join.
     owner.wait_until_within(
         FORMING,
         "the group exists on the owner's device",

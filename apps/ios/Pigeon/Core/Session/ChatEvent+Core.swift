@@ -70,8 +70,6 @@ extension IncomingGroupMessage {
   init(_ event: PigeonGroupMessageReceivedEvent) {
     self.init(
       id: event.messageID, sender: member(event.senderIdentity),
-      // A member can send any bytes, so text that is not UTF-8 is shown with
-      // replacement characters rather than refused.
       // swiftlint:disable:next optional_data_string_conversion
       text: String(decoding: event.body, as: UTF8.self),
       replyToMessageID: event.replyToMessageID,

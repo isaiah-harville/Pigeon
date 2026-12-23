@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use pigeon_client::event::{Event, EventBody};
 use pigeon_e2e::scenario::{is_delivered, is_message};
-use pigeon_e2e::{envelope_within, Peer, World};
+use pigeon_e2e::{Peer, World, envelope_within};
 
 /// Long enough for the relay to hand over anything it stores, which it does
 /// as soon as the mailbox is authenticated.
@@ -90,7 +90,6 @@ fn a_blocked_sender_cannot_reach_bob_again_and_others_still_get_through() {
     bob.block("Mallory");
     let before = from_named(bob.recorded(), "Mallory");
 
-    // Mallory starts over: her fresh KeyPackage reaches Bob's mailbox.
     mallory.block("Bob");
     request_bob(&mut mallory, &bob, "after the block");
     mallory.wait_until("the relay stored the fresh KeyPackage", |client| {

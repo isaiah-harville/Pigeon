@@ -168,7 +168,6 @@ fn vouching_works_when_the_other_persons_key_package_came_first() {
         early.wait_until("the relay stores the KeyPackage", |client| {
             client.pending_deposits().expect("deposits").is_empty()
         });
-        // Whoever reads the KeyPackage answers it with a Welcome.
         std::thread::sleep(Duration::from_secs(1));
         let added = directory.vouch(late, first);
         assert_eq!(added.trust, vouched(first));
@@ -215,7 +214,6 @@ fn texts_sent_before_the_other_person_adds_the_sender_arrive_once_they_do() {
             |b| matches!(b, EventBody::Sent { message_id } if *message_id == id),
         );
     }
-    // Long enough for Bob's client to take both texts off the relay.
     std::thread::sleep(Duration::from_secs(1));
     let early = |bob: &mut Peer| {
         let recorded = bob.recorded().iter();

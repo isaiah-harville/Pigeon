@@ -5,7 +5,6 @@ included:
 
 excluded:
   - apps/ios/Pigeon.xcodeproj
-  # Build output: the UniFFI/protobuf bindings are generated, not written.
   - apps/ios/PigeonFFI/Sources/PigeonFFI/Generated
   - apps/ios/PigeonFFI/.build
   - apps/ios/PigeonFFI/.swiftpm
@@ -87,7 +86,6 @@ opt_in_rules:
 disabled_rules:
   - colon
   - comma
-  # Conflicts with SwiftFormat's `--patternlet inline`; SwiftFormat owns this.
   - pattern_matching_keywords
   - comment_spacing
   - leading_whitespace

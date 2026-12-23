@@ -1,11 +1,5 @@
 name: SDK package
 
-# Builds the Swift messaging SDK for distribution, after the end-to-end suite
-# and the Swift SDK's own suite pass against a live relay. Runs only when a
-# maintainer starts it. It uploads the package as a workflow artifact, and
-# attaches the XCFramework zip and its checksum to the GitHub release
-# `sdk-v<version>` only when `attach` is set and that release already exists.
-# It never creates a tag or a release. See docs/RELEASING.md.
 on:
   workflow_dispatch:
     inputs:
@@ -27,18 +21,18 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
 
       - name: Install protobuf tooling
         run: brew install protobuf swift-protobuf
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5.4.2
 
       - name: Build the SDK with the size-tuned sdk profile
         run: bash crates/pigeon-ffi/build-xcframework.sh
@@ -49,13 +43,12 @@ jobs:
       - name: Package
         run: scripts/package-sdk.sh
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: PigeonClientSDK
           path: target/sdk-dist/
           if-no-files-found: error
 
-  # The only job that can write. It runs no third-party build code.
   attach:
     name: Attach to the release
     if: inputs.attach
@@ -64,9 +57,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: PigeonClientSDK
           path: target/sdk-dist

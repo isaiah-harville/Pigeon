@@ -261,12 +261,13 @@ fn a_device_that_is_not_approved_gets_new_messages_and_no_old_ones() {
         home.sync();
         assert_eq!(home.chat(TABLET), [recorded(false, "after")]);
         assert_eq!(home.blobs(), 0);
-        assert!(home
-            .devices
-            .at(PHONE)
-            .history_transfers()
-            .unwrap()
-            .is_empty());
+        assert!(
+            home.devices
+                .at(PHONE)
+                .history_transfers()
+                .unwrap()
+                .is_empty()
+        );
         let status = home.prompts(PHONE)[0].status;
         let expected = if is_declined {
             ApprovalStatus::NotNow
@@ -345,7 +346,6 @@ fn a_device_that_is_listed_again_needs_a_new_approval() {
     assert!(home.chat(TABLET).is_empty());
     assert_eq!(home.blobs(), 0);
 
-    // The phone let go of its chat with the tablet and opens another.
     home.say(PHONE, "after");
     home.ask(TABLET);
     let after = home.code_on(TABLET, PHONE);
@@ -365,12 +365,13 @@ fn a_device_added_again_between_two_lists_needs_a_new_approval() {
     home.added.insert(TABLET, 5);
     home.version = 4;
     home.list(&[PHONE, TABLET]);
-    assert!(home
-        .devices
-        .at(PHONE)
-        .history_transfers()
-        .unwrap()
-        .is_empty());
+    assert!(
+        home.devices
+            .at(PHONE)
+            .history_transfers()
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -401,10 +402,11 @@ fn a_newer_device_cannot_approve_an_older_one() {
         .ask_for_old_messages("Phone", "Phone")
         .unwrap();
     home.devices.settle();
-    assert!(home
-        .prompts(TABLET)
-        .iter()
-        .all(|prompt| prompt.device == home.id(laptop)));
+    assert!(
+        home.prompts(TABLET)
+            .iter()
+            .all(|prompt| prompt.device == home.id(laptop))
+    );
     assert!(home.devices.at(PHONE).history_codes().unwrap().is_empty());
 }
 
@@ -451,7 +453,9 @@ fn an_answer_on_one_device_closes_the_prompt_on_the_others() {
     home.sync();
     assert_eq!(home.chat(laptop), all());
     let sending = home.devices.at(PHONE).history_transfers().unwrap();
-    assert!(sending
-        .iter()
-        .all(|sync| sync.device != home.devices.id(laptop)));
+    assert!(
+        sending
+            .iter()
+            .all(|sync| sync.device != home.devices.id(laptop))
+    );
 }

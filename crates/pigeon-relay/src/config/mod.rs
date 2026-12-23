@@ -21,8 +21,8 @@ mod apns;
 mod blob;
 mod parse;
 
-use self::apns::{apns_config, push_config};
 pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey, PushConfig};
+use self::apns::{apns_config, push_config};
 use self::blob::blob_config;
 use self::parse::{at_most, parse_seed, parse_u64, parse_usize};
 
@@ -186,26 +186,7 @@ impl RelayConfig {
             "must be at most 28",
         )?;
         let group_admission_difficulty = group_admission_difficulty as u8;
-        let invite = InviteConfig {
-            ttl_secs: parse_u64(&mut lookup, "PIGEON_INVITE_TTL_SECS", 7 * 24 * 3600)?,
-            max_mailboxes: parse_usize(&mut lookup, "PIGEON_INVITE_MAX_MAILBOXES", 10_000)?,
-            max_entries_per_mailbox: parse_usize(&mut lookup, "PIGEON_INVITE_MAX_ENTRIES", 128)?,
-            max_entry_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_INVITE_MAX_ENTRY_BYTES",
-                DEFAULT_INVITE_ENTRY_BYTES,
-            )?,
-            max_total_bytes: parse_usize(
-                &mut lookup,
-                "PIGEON_INVITE_MAX_TOTAL_BYTES",
-                64 * 1024 * 1024,
-            )?,
-            max_deposits_per_minute: parse_usize(
-                &mut lookup,
-                "PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE",
-                120,
-            )?,
-        };
+        let invite = invite_limits(&mut lookup)?;
         at_most(
             "PIGEON_INVITE_TTL_SECS",
             invite.ttl_secs,
@@ -439,6 +420,23 @@ fn frame_budget(
         "is larger than this platform can count",
     )?;
     Ok(bytes)
+}
+
+fn invite_limits(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<InviteConfig, ConfigError> {
+    Ok(InviteConfig {
+        ttl_secs: parse_u64(lookup, "PIGEON_INVITE_TTL_SECS", 7 * 24 * 3600)?,
+        max_mailboxes: parse_usize(lookup, "PIGEON_INVITE_MAX_MAILBOXES", 10_000)?,
+        max_entries_per_mailbox: parse_usize(lookup, "PIGEON_INVITE_MAX_ENTRIES", 128)?,
+        max_entry_bytes: parse_usize(
+            lookup,
+            "PIGEON_INVITE_MAX_ENTRY_BYTES",
+            DEFAULT_INVITE_ENTRY_BYTES,
+        )?,
+        max_total_bytes: parse_usize(lookup, "PIGEON_INVITE_MAX_TOTAL_BYTES", 64 * 1024 * 1024)?,
+        max_deposits_per_minute: parse_usize(lookup, "PIGEON_INVITE_MAX_DEPOSITS_PER_MINUTE", 120)?,
+    })
 }
 
 #[cfg(test)]
