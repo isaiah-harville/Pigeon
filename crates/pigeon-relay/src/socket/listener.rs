@@ -3,7 +3,7 @@
 
 use std::io;
 
-use tokio::net::{lookup_host, TcpListener, TcpSocket};
+use tokio::net::{TcpListener, TcpSocket, lookup_host};
 
 /// What the kernel may buffer for one connection in each direction. Left to
 /// itself, Linux lets a buffer grow to several megabytes for a client that is

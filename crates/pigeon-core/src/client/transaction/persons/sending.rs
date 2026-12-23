@@ -74,8 +74,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     ) -> Result<(), Error> {
         use proto::send_to_person::To;
         let application = send.application.clone().ok_or(Error::MalformedBundle)?;
-        // One payload for all, so what waits is stored once. `address` takes the
-        // card out for the devices that need none.
         let card = self.introduction(send, &application)?;
         let payload = direct_application_payload(application.clone(), card);
         let conversation_id = match send.to.as_ref().ok_or(Error::MalformedBundle)? {
@@ -229,8 +227,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(());
         };
         let fan_out = FanOut {
-            // Never the message id itself: the host learns that one from the
-            // copies the other person gets.
             id: &own_devices_id(id),
             payload,
             person: own.digest(),
@@ -330,7 +326,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
         notices: &mut Notices,
     ) -> Result<(), Error> {
-        // Sent again while this device's copy still waits.
         if is_queued(candidate, index, &item_id) {
             return Ok(());
         }
@@ -342,7 +337,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(());
         }
         let is_open = !candidate.pairwise_contacts[index].group_id.is_empty();
-        // Neither is worth sending late.
         if fan_out.is_typing() || is_open && fan_out.application().is_some_and(is_receipt) {
             return Ok(());
         }

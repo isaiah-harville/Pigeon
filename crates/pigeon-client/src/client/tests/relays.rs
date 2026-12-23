@@ -4,7 +4,7 @@
 //! Relay changes: first contact over a card with several relays.
 
 use pigeon_core::wire_proto;
-use pigeon_mesh::{envelope, MeshPacket, SessionEnvelope};
+use pigeon_mesh::{MeshPacket, SessionEnvelope, envelope};
 use prost::Message;
 
 use super::*;
@@ -30,9 +30,11 @@ fn a_first_keypackage_goes_to_every_relay_on_the_card() {
     let deposits = alice.pending_deposits().unwrap();
     let relays: Vec<_> = deposits.iter().map(|d| d.relay_url.as_str()).collect();
     assert_eq!(relays, [ONE, TWO]);
-    assert!(deposits
-        .iter()
-        .all(|d| d.recipient == bob.mailbox_address()));
+    assert!(
+        deposits
+            .iter()
+            .all(|d| d.recipient == bob.mailbox_address())
+    );
 
     assert_eq!(
         bob.receive(&decode(&deposits[1])).disposition(),
@@ -146,9 +148,11 @@ fn a_message_whose_core_relay_is_unusable_goes_to_the_card_relays() {
         bob.receive(&decode(deposit)).disposition(),
         Disposition::Consumed
     );
-    assert!(drain(&mut bob)
-        .iter()
-        .any(|body| matches!(body, EventBody::Message { text, .. } if text == "still arrives")));
+    assert!(
+        drain(&mut bob)
+            .iter()
+            .any(|body| matches!(body, EventBody::Message { text, .. } if text == "still arrives"))
+    );
 }
 
 #[test]

@@ -7,12 +7,12 @@
 //! before offering an edit or a delete, and before applying a received one.
 //! History the client keeps ([`crate::history`]) is checked here.
 
-use pigeon_core::{wire_proto as proto, MemberId, MessageChange, MAX_GROUP_APPLICATION_BYTES};
+use pigeon_core::{MAX_GROUP_APPLICATION_BYTES, MemberId, MessageChange, wire_proto as proto};
 
 use super::events::Reading;
 use super::group::member_hex;
 use super::send::{message_body, message_id as chosen_id, retry_key};
-use super::{new_uuid, now_ms, Client, ClientError, Recipient, Relationship};
+use super::{Client, ClientError, Recipient, Relationship, new_uuid, now_ms};
 use crate::card;
 use crate::change::MAX_READ_RECEIPT_IDS;
 use crate::event::{ContactRef, EventBody};

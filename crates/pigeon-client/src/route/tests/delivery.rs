@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use super::*;
-use proto::OutboundDelivery as Delivery;
 use RelayDelivery::{Live, Retire, Store, StoreQuietly, Wait};
+use proto::OutboundDelivery as Delivery;
 
 const CLOSED: RelayLink = RelayLink::Closed;
 const OLDER: RelayLink = RelayLink::Open {

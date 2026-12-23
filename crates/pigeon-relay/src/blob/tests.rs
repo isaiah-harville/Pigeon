@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use super::{blob_locator, Blob, Config, PutError, Scope, Store};
+use super::{Blob, Config, PutError, Scope, Store, blob_locator};
 use crate::limits::MAX_BLOB_BYTES;
 
 const ALICE: Scope = Scope::Mailbox([1; 32]);

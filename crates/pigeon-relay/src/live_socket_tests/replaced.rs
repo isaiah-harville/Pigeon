@@ -5,17 +5,17 @@
 //! authenticates with the replaced capability, reads the commit in the
 //! coordinator log, and can do nothing else with it.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 
-use super::group::{keys, register, GROUP_ID};
-use super::{config, start, Socket};
+use super::group::{GROUP_ID, keys, register};
+use super::{Socket, config, start};
 use crate::app;
 use crate::group::protocol::challenge_transcript;
 use crate::group::store::GroupCapability;
-use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
+use crate::signing::tests::encode_signature;
 
 impl Socket {
     /// Answers the challenge for `capability_id` with `key`. Returns the

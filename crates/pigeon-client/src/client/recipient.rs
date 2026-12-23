@@ -4,7 +4,7 @@
 //! Who a 1:1 message goes to. A message to someone with an account goes to
 //! every device they have, and a copy goes to this user's other devices.
 
-use pigeon_core::{wire_proto as proto, DirectoryError, MemberId, PersonId};
+use pigeon_core::{DirectoryError, MemberId, PersonId, wire_proto as proto};
 
 use super::{Client, ClientError, Contact, Relationship};
 

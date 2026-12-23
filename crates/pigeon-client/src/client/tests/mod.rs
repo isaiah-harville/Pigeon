@@ -197,9 +197,11 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     assert!(deliver(&mut bob, &mut alice).is_empty());
     let released = alice.pending_deposits().unwrap();
     assert!(!released.is_empty(), "the Welcome releases the request");
-    assert!(released
-        .iter()
-        .all(|deposit| deposit.relay_url == "wss://b.relay.example/ws"));
+    assert!(
+        released
+            .iter()
+            .all(|deposit| deposit.relay_url == "wss://b.relay.example/ws")
+    );
 
     let bodies = deliver(&mut alice, &mut bob);
     let messages: Vec<_> = bodies.iter().filter_map(message).collect();
@@ -215,9 +217,11 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     bob.accept_request(&alice_contact).unwrap();
     let bodies = settle(&mut bob, &mut alice);
     assert!(delivered_to(&bodies, "Bob"));
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Bob")));
+    assert!(
+        bodies
+            .iter()
+            .any(|body| matches!(body, EventBody::Accepted { by, .. } if by.name == "Bob"))
+    );
     assert_eq!(
         alice.resolve("bob").unwrap().relationship,
         Relationship::Contact
@@ -226,10 +230,12 @@ fn request_accept_message_and_delivery_receipts_round_trip() {
     let alice_contact = bob.resolve("alice").unwrap();
     bob.send_text(&alice_contact, "welcome").unwrap();
     let bodies = settle(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Bob", "welcome", false)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Bob", "welcome", false))
+    );
     assert_eq!(
         alice.safety_number(&alice.resolve("bob").unwrap()).unwrap(),
         bob.safety_number(&alice_contact).unwrap()
@@ -298,9 +304,11 @@ fn the_delivery_receipt_waits_for_the_host_ack() {
     bob.ack(&event.id).unwrap();
     assert_eq!(bob.pending_deposits().unwrap().len(), 1);
     let bodies = deliver(&mut bob, &mut alice);
-    assert!(bodies
-        .iter()
-        .any(|body| matches!(body, EventBody::Delivered { message_id, .. } if *message_id == id)));
+    assert!(
+        bodies.iter().any(
+            |body| matches!(body, EventBody::Delivered { message_id, .. } if *message_id == id)
+        )
+    );
 }
 
 #[test]
@@ -340,8 +348,6 @@ fn a_message_is_sent_once_the_relay_stores_it_and_the_host_acknowledges() {
 
 #[test]
 fn receiving_a_message_takes_at_most_one_sealed_write_more_than_before() {
-    // Trunk's engine made 4 sealed writes per received message: the core
-    // apply, the app state with history, the receipt, and the event ack.
     const BASELINE: usize = 4;
     const HOST_HISTORY_WRITE: usize = 1;
     let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

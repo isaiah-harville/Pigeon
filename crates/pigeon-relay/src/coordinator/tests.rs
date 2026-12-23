@@ -1,8 +1,8 @@
 use tempfile::tempdir;
 
-use super::store::{receipt_transcript, Config, CoordinatorReceipt, Store, StoreError};
-use crate::durable::{CoordinatorJournal, DurableError, COORDINATOR_DATABASE};
-use crate::signing::{Signature, SigningKey, SIGNATURE_BYTES};
+use super::store::{Config, CoordinatorReceipt, Store, StoreError, receipt_transcript};
+use crate::durable::{COORDINATOR_DATABASE, CoordinatorJournal, DurableError};
+use crate::signing::{SIGNATURE_BYTES, Signature, SigningKey};
 
 pub(crate) fn open_store(directory: &tempfile::TempDir, config: Config, now: u64) -> Store {
     let signer = SigningKey::from_seed(&[77; 32]);

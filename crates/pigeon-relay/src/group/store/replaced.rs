@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 
-use super::{CapabilityState, Config, GroupCapability, Store, StoredGroup, CAPABILITY_ID_BYTES};
+use super::{CAPABILITY_ID_BYTES, CapabilityState, Config, GroupCapability, Store, StoredGroup};
 use crate::signing::KeyDigest;
 
 /// How many replacements a retired capability outlives.

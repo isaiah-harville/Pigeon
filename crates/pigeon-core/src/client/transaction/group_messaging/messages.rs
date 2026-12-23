@@ -164,9 +164,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         )),
                     },
                 });
-                // Receipts are queued and sent in batches (see
-                // `stage_flush_group_acknowledgements`) so the group mailbox
-                // does not grow by one entry per member for every message.
                 if candidate.pending_group_acknowledgements.len() >= MAX_PENDING_OUTBOUND_ENTRIES {
                     candidate.pending_group_acknowledgements.remove(0);
                 }
@@ -197,10 +194,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             }),
             GroupApplication::Acknowledgement { messages } => {
-                // Every member receives every batch; only receipts for this
-                // device's own messages matter here. Receipts for messages whose
-                // ledger was evicted or already settled are ignored, so one
-                // stale entry never rejects the rest of the batch.
                 let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
                 for (index, acknowledged) in messages.iter().enumerate() {
                     if acknowledged.original_sender != local_identity {

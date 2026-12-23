@@ -68,8 +68,6 @@ pub(super) const GROUP_UPGRADES: &[(i64, &str)] = &[
         "ALTER TABLE groups ADD COLUMN registered_at INTEGER NOT NULL DEFAULT 0;
          UPDATE groups SET registered_at = unixepoch();",
     ),
-    // Rows from schema version 2 may already have signed coordinator
-    // receipts, so they default to active until an operator reclaims them.
     (
         2,
         "ALTER TABLE groups ADD COLUMN coordinator_active INTEGER NOT NULL DEFAULT 1;",
@@ -114,12 +112,12 @@ pub(super) fn post_quantum_schema() -> String {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::{params, Connection};
+    use rusqlite::{Connection, params};
     use tempfile::tempdir;
 
-    use super::{post_quantum_schema, GROUP_SCHEMA, GROUP_SCHEMA_VERSION};
+    use super::{GROUP_SCHEMA, GROUP_SCHEMA_VERSION, post_quantum_schema};
     use crate::durable::group::upgrade_legacy_group_schema;
-    use crate::durable::{GroupJournal, GROUP_DATABASE};
+    use crate::durable::{GROUP_DATABASE, GroupJournal};
 
     #[test]
     fn a_post_quantum_database_gains_replaced_capabilities_and_keeps_its_groups() {

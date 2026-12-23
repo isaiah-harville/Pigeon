@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 
 use pigeon_client::event::EventBody;
 use pigeon_client::relay::host;
-use pigeon_e2e::scenario::{
-    copies, delivery, is_delivered, is_message, pair, wait_for_texts, wait_until_all_delivered,
-    wait_until_delivered, Delivery,
-};
 use pigeon_e2e::World;
+use pigeon_e2e::scenario::{
+    Delivery, copies, delivery, is_delivered, is_message, pair, wait_for_texts,
+    wait_until_all_delivered, wait_until_delivered,
+};
 
 /// The hub's longest reconnect backoff, plus five seconds to reconnect and
 /// hand over a stored envelope.
@@ -36,8 +36,6 @@ fn a_relay_killed_with_deposits_in_flight_delivers_every_message_once_after_rest
         client.pending_deposits().unwrap().is_empty()
     });
 
-    // Sent and killed at once: some of these may reach the relay's disk
-    // before it dies and some may not. Either way each must arrive once.
     let racing = texts("racing");
     for text in &racing {
         alice.send("Bob", text);
@@ -110,8 +108,6 @@ fn a_card_with_two_relays_is_reached_while_its_first_relay_is_down() {
     alice.expect("Bob's receipt", |b| is_delivered(b, "Bob"));
     assert_eq!(delivery(&mut alice, &id), Some(Delivery::Delivered));
 
-    // The first relay comes back holding whatever was queued for it; any
-    // second copy must not show twice.
     first.relay.resume();
     bob.expect_status("the first relay again", |status| {
         status == format!("receiving on {first_host}")

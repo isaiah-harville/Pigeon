@@ -4,7 +4,7 @@
 //! Where an attachment's blobs go, and the group relay signature that lets
 //! a member store them. The upload itself is [`crate::attachment`].
 
-use pigeon_core::{BlobPutAuthorization, GroupId, BLOB_LOCATOR_BYTES};
+use pigeon_core::{BLOB_LOCATOR_BYTES, BlobPutAuthorization, GroupId};
 
 use super::{Client, ClientError, Contact, GroupError};
 use crate::attachment::AttachmentError;

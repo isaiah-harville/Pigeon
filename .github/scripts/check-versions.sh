@@ -33,9 +33,6 @@ mesh_version="$(crate_version crates/pigeon-mesh/Cargo.toml)"
 relay_version="$(crate_version crates/pigeon-relay/Cargo.toml)"
 
 ios_project_version_count="$(grep -c "MARKETING_VERSION = ${ios_version};" apps/ios/Pigeon.xcodeproj/project.pbxproj || true)"
-# Debug and Release for the app and for its notification service and share
-# extensions; App Store Connect rejects an extension whose version differs from
-# the app's.
 [[ "$ios_project_version_count" == "6" ]] ||
   die "apps/ios/VERSION ($ios_version) must match the app and extension MARKETING_VERSION values"
 

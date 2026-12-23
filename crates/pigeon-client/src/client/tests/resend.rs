@@ -81,7 +81,6 @@ fn an_introduction_can_be_sent_again_but_not_a_second_one() {
     alice
         .resend(&to_bob, &id, &draft, None, SENT_AT_MS)
         .unwrap();
-    // The KeyPackage and the Welcome cross, and the introduction is lost.
     deliver(&mut alice, &mut bob);
     deliver(&mut bob, &mut alice);
     lose(&mut alice);
@@ -90,9 +89,11 @@ fn an_introduction_can_be_sent_again_but_not_a_second_one() {
         .resend(&to_bob, &id, &draft, None, SENT_AT_MS)
         .unwrap();
     let bodies = settle(&mut alice, &mut bob);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "hello from the pond", true)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "hello from the pond", true))
+    );
     assert!(alice.send_text(&to_bob, "and another").is_err());
 }

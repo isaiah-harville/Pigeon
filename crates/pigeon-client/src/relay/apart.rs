@@ -165,9 +165,11 @@ mod tests {
     #[test]
     fn delays_are_spread_over_the_whole_range() {
         let delays: Vec<_> = (0..200).map(|_| random_delay()).collect();
-        assert!(delays
-            .iter()
-            .all(|delay| (2 * SECOND..=30 * SECOND).contains(delay)));
+        assert!(
+            delays
+                .iter()
+                .all(|delay| (2 * SECOND..=30 * SECOND).contains(delay))
+        );
         assert!(delays.iter().any(|delay| *delay < 9 * SECOND));
         assert!(delays.iter().any(|delay| *delay > 23 * SECOND));
     }

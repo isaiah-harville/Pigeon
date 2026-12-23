@@ -3,12 +3,12 @@
 
 use std::net::SocketAddr;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 
 use super::group::{keys, register};
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app;
 
 const REJECTED: &str = "group operation rejected";

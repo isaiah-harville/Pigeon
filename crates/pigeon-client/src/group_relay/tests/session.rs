@@ -9,15 +9,15 @@ use futures_util::FutureExt;
 use pigeon_core::SigningKeypair;
 use tokio::sync::Notify;
 
-use crate::client::tests::coordinator::{create_group, group, order, Coordinator};
+use crate::client::tests::coordinator::{Coordinator, create_group, group, order};
 use crate::client::tests::{drain, paired};
 use crate::event::{EventBody, GroupChange};
 use crate::group_relay::connection::Connection;
 use crate::group_relay::plan::Target;
-use crate::group_relay::{session, Shared};
+use crate::group_relay::{Shared, session};
 use crate::relay::{Connections, Update, Updates};
 use crate::tasks::Tasks;
-use crate::tls::{client_config, TlsRoots};
+use crate::tls::{TlsRoots, client_config};
 
 #[test]
 fn a_change_released_by_confirming_the_relay_capability_wakes_the_host() {
@@ -64,7 +64,9 @@ fn a_change_released_by_confirming_the_relay_capability_wakes_the_host() {
         woken |= matches!(update, Update::EventsReady);
     }
     assert!(woken, "the host was not told the rename is ready");
-    assert!(drain(&mut shared.client.lock().unwrap())
-        .iter()
-        .any(renamed));
+    assert!(
+        drain(&mut shared.client.lock().unwrap())
+            .iter()
+            .any(renamed)
+    );
 }

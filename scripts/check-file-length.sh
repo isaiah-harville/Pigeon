@@ -1,11 +1,4 @@
 #!/bin/sh
-# Fails when a tracked file is longer than the line limit (see the code-best-practices skill).
-# Copy to scripts/ in your repository and run it from the check command.
-#
-# Paths listed in .file-length-ignore (one per line, # comments allowed) are
-# skipped: generated files, and long files grandfathered until they're split.
-#
-# Usage: scripts/check-file-length.sh [max-lines]
 set -eu
 
 max=${1:-500}

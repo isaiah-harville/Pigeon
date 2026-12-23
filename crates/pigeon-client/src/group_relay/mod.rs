@@ -41,12 +41,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rustls::ClientConfig;
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
-use crate::relay::{Connections, Update, Updates, OUTBOX_SWEEP};
+use crate::relay::{Connections, OUTBOX_SWEEP, Update, Updates};
 use crate::tasks::Tasks;
 use connection::Connection;
 pub use coordinator::coordinator_key;
@@ -206,7 +206,6 @@ impl GroupRelays {
                 },
             );
         }
-        // Also what a connection reported while it was being stopped.
         self.shared
             .states
             .retain_groups(|id| connections.contains_key(id));

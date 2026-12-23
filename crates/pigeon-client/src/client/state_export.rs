@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 use super::{Client, ClientError};
 use crate::directory::Directory;
 use crate::identity::{
-    ClientIdentity, HostIdentity, HostKeys, SealedCheckpointStore, SealedIdentity, SEED_LABELS,
+    ClientIdentity, HostIdentity, HostKeys, SEED_LABELS, SealedCheckpointStore, SealedIdentity,
 };
 use crate::vault::{Secret, Vault, VaultError};
 
@@ -180,10 +180,13 @@ impl Client {
             return Err(VaultError::IdentityMismatch.into());
         }
         let mut client = Self::assemble(vault, identity, directory)?;
-        client.core.verify_identity().map_err(|error| match error {
-            CoreError::InvalidKey => VaultError::IdentityMismatch.into(),
-            other => ClientError::from(other),
-        })?;
+        client
+            .core
+            .verify_identity()
+            .map_err(|error| match error {
+                CoreError::InvalidKey => VaultError::IdentityMismatch.into(),
+                other => ClientError::from(other),
+            })?;
         client.settle_after_open()?;
         client.take_apart()?;
         client.vault.finish_import()?;

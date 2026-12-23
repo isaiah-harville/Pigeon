@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::coordinator::protocol::{CandidateWire, ReceiptWire};
 use crate::group::store::{CapabilityRegistration, GroupCapability, GroupRegistration, StoreError};
-use crate::signing::{PublicKey, Signature, PUBLIC_KEY_BYTES};
+use crate::signing::{PUBLIC_KEY_BYTES, PublicKey, Signature};
 
 pub const GROUP_PROTOCOL_MIN_VERSION: u32 = 9;
 pub const GROUP_PROTOCOL_MAX_VERSION: u32 = 10;

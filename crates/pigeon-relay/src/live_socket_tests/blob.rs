@@ -3,17 +3,17 @@
 
 use std::net::SocketAddr;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::group::{keys, register, GROUP_ID};
-use super::{config, start, Socket};
+use super::group::{GROUP_ID, keys, register};
+use super::{Socket, config, start};
 use crate::app;
 use crate::blob::blob_locator;
 use crate::group::protocol::blob_put_transcript;
 use crate::group::store::GroupCapability;
 use crate::limits::{MAX_BLOB_BYTES, MAX_BLOB_TEXT_FRAME_BYTES};
-use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
+use crate::signing::tests::encode_signature;
 
 const RECIPIENT: [u8; 32] = [5; 32];
 

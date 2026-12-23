@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use pigeon_core::{AccountName, MemberId, PersonId};
 
+use super::HistoryError;
 use super::fact::{Conversation, HistoryFact};
 use super::rows::Rows;
 use super::state::State;
-use super::HistoryError;
 
 /// Which person each device of a contact belongs to.
 #[derive(Default)]

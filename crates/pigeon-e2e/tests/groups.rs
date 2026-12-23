@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use pigeon_client::change::{self, MessageChange, MessageChangeRefusal, Original};
 use pigeon_client::client::now_ms;
 use pigeon_client::event::EventBody;
-use pigeon_e2e::group::{self, copies, is_text, GroupId};
+use pigeon_e2e::group::{self, GroupId, copies, is_text};
 use pigeon_e2e::scenario::{is_delivered, is_message, pair};
 use pigeon_e2e::{Peer, World};
 
@@ -64,8 +64,6 @@ fn everyone_sends(peers: &mut [Peer; 3], group: &str, text: &str) -> Duration {
     }
     let elapsed = started.elapsed();
     std::thread::sleep(DUPLICATE_WINDOW);
-    // A peer's own text is not reported back to it; each other text
-    // arrives once.
     for (index, peer) in peers.iter_mut().enumerate() {
         for (sender, (id, text)) in ids.iter().zip(&texts).enumerate() {
             let recorded = copies(peer, id, text);
@@ -89,8 +87,6 @@ fn three_peers_each_receive_the_other_two_group_messages_exactly_once() {
     let latency = everyone_sends(&mut peers, &group, "again");
     eprintln!("latency: a second round on open connections: {latency:?}");
 
-    // One message at a time, Alice to the group as Bob sees it, against a
-    // 1:1 reply from Alice to Bob over the same relay in the same run.
     let [alice, bob, carol] = &mut peers;
     let alice_id = alice.member_id();
     let mut group_latency = Vec::new();
@@ -173,8 +169,6 @@ fn two_admins_commit_at_once_and_every_peer_ends_on_one_order_with_both_changes(
     let ([mut alice, mut bob, carol], group) = two_admins(&world);
     let before = group::state(&alice, &group).expect("Alice's group");
 
-    // Both admins stage their change offline, so neither is ordered before
-    // the other is staged on the same epoch.
     alice.go_offline();
     bob.go_offline();
     group::rename(&alice, &group, "Swifts");
@@ -274,7 +268,6 @@ fn a_member_offline_through_a_capability_replacement_catches_up_and_messages_bot
     carol.go_offline();
     group::rename(&alice, &group, "Swifts");
     alice.kick();
-    // Settled also waits until the relay holds the rename's capabilities.
     group::settled(
         &[&alice, &bob],
         &group,
@@ -340,8 +333,6 @@ fn group_edits_deletes_read_receipts_and_typing_and_a_forged_edit_is_refused() {
     });
     assert_eq!(change::check(edit, original, &alice_id, now_ms()), Ok(()));
 
-    // Carol edits Alice's message and writes Alice's member id into the
-    // text. The event names Carol, MLS's authenticated sender, so it fails.
     carol
         .client()
         .edit_group_text(&group, &id, &alice_id, None)

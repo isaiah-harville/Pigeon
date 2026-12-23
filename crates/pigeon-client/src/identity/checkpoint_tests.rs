@@ -4,7 +4,7 @@
 use pigeon_core::wire_proto as proto;
 
 use super::*;
-use crate::vault::{crash, TEST_COST};
+use crate::vault::{TEST_COST, crash};
 
 /// Generation `generation` of a client with one contact for each of
 /// `relays`, whose relay url stands for everything a chat holds.

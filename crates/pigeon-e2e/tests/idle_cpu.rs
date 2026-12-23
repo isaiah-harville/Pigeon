@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use pigeon_e2e::group;
-use pigeon_e2e::{own_cpu_time, World};
+use pigeon_e2e::{World, own_cpu_time};
 
 const JOINERS: usize = 14;
 const IDLE: Duration = Duration::from_secs(60);
@@ -25,7 +25,6 @@ fn idle_peers_in_a_formed_group_use_almost_no_cpu() {
     let (mut owner, mut members) = group::flock(&world, &mailboxes, JOINERS);
     let mut joiners: Vec<_> = members.iter_mut().collect();
     group::create(&mut owner, &mut joiners, &world.relay_url());
-    // Let the last receipts and acknowledgements settle before measuring.
     std::thread::sleep(Duration::from_secs(5));
 
     eprintln!("the group formed; measuring {IDLE:?} of idle");

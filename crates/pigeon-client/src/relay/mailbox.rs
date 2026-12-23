@@ -5,17 +5,17 @@
 
 use std::time::{Duration, Instant};
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::StreamExt;
 use tokio::time::{interval, sleep_until};
 
 use super::connections::RelayState;
 use super::push::Mail;
-use super::wire::{ClientFrame, ServerFrame, PUSH_UNREGISTERED};
+use super::wire::{ClientFrame, PUSH_UNREGISTERED, ServerFrame};
 use super::{
-    back_off, connect, heartbeat, host, next_frame, next_reply, ping, received, send, unexpected,
-    Hub, LinkError, Socket, Update, HEALTHY, INITIAL_BACKOFF,
+    HEALTHY, Hub, INITIAL_BACKOFF, LinkError, Socket, Update, back_off, connect, heartbeat, host,
+    next_frame, next_reply, ping, received, send, unexpected,
 };
 use crate::client::{ClientError, Disposition, Received};
 
@@ -175,12 +175,11 @@ impl Hub {
             }
             Err(_) => Disposition::Consumed,
         };
-        // Delete the relay copy only once the core has made it durable.
         if disposition == Disposition::Consumed {
             send(socket, &ClientFrame::Ack { id }).await?;
             self.updates.send(Update::EventsReady);
         }
-        self.kick(); // receipts and acknowledgements to send back
+        self.kick();
         Ok(disposition)
     }
 

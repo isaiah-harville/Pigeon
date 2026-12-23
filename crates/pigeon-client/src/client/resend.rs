@@ -3,10 +3,10 @@
 
 //! Sending a message again after a relay took it and its receipt never came.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, PersonId};
+use pigeon_core::{ClientCommand, PersonId, wire_proto as proto};
 
-use super::send::{message_id as checked_id, retry_key, Attempt};
-use super::{new_uuid, Client, ClientError, Draft, Recipient, Relationship};
+use super::send::{Attempt, message_id as checked_id, retry_key};
+use super::{Client, ClientError, Draft, Recipient, Relationship, new_uuid};
 
 impl Client {
     /// Sends `message_id` to `contact` again, when the relay may have lost it.
@@ -53,11 +53,7 @@ impl Client {
             .pairwise_contacts
             .iter()
             .any(|state| state.member_id == member.as_bytes() && state.established);
-        // With no chat yet the core may hold the message for it, and knows it
-        // by the first command's id.
         let command_id = if opened {
-            // The core takes one introduction until the request is answered.
-            // Setting the relationship again allows this one.
             if target.relationship == Relationship::OutgoingRequest {
                 self.execute(ClientCommand::set_pairwise_relationship(
                     format!("reopen-request:{}", new_uuid()),

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use pigeon_client::attachment::Attachment;
 use pigeon_client::event::ContactRef;
 use pigeon_client::vault::{KdfCost, Vault};
-use pigeon_core::{wire_proto as proto, CHUNK_BYTES};
+use pigeon_core::{CHUNK_BYTES, wire_proto as proto};
 use prost::Message as _;
 
 use crate::history::History;

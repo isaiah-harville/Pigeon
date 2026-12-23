@@ -174,7 +174,6 @@ impl ListedPerson {
     ) -> Result<bool, DirectoryError> {
         let (signer, next_signer) = (directory.signer_of(&self.list), directory.signer_of(&next));
         if next.digest() == self.list.digest() {
-            // The same list signed by the next key outlives the old one.
             let re_signed = next_signer > signer;
             if re_signed {
                 self.list = next;
@@ -193,8 +192,6 @@ impl ListedPerson {
             return Err(DirectoryError::Conflict { version: held });
         }
         for device in next.list().devices() {
-            // A new device said to be older than the list already held was
-            // missing from that list, so it counts as the newest.
             let first_seen = if device.added_version > held {
                 device.added_version
             } else {

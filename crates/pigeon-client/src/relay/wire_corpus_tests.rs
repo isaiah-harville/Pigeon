@@ -9,11 +9,11 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use pigeon_core::{Signature, SigningPublicKey, SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNATURE_BYTES, SIGNING_PUBLIC_KEY_BYTES, Signature, SigningPublicKey};
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::wire::{parse, ClientFrame, ServerFrame};
+use super::wire::{ClientFrame, ServerFrame, parse};
 
 const REQUEST_ID: &str = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
 const ENVELOPE_ID: &str = "0123456789abcdef0123456789abcdef";
@@ -171,9 +171,9 @@ mod group {
     use serde_json::Value;
     use tokio_tungstenite::tungstenite::Message;
 
-    use super::{corpus, uncovered, GROUP};
+    use super::{GROUP, corpus, uncovered};
     use crate::group_relay::plan::{Control, EffectAction};
-    use crate::group_relay::wire::{parse, Candidate, ClientFrame, Entry, Receipt, ServerFrame};
+    use crate::group_relay::wire::{Candidate, ClientFrame, Entry, Receipt, ServerFrame, parse};
 
     const LOCATOR: [u8; 32] = [0x2a; 32];
 

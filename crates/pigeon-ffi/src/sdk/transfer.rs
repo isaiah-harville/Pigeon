@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{Mutex, watch};
 
 #[derive(uniffi::Record, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransferProgress {

@@ -3,8 +3,8 @@
 
 use crate::coordinator::protocol::{CandidateWire, ReceiptWire};
 use crate::corpus::{
-    assert_corpus, base64_of, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT,
-    RELAY_VERSION, TIMESTAMP,
+    CIPHERTEXT, RELAY_VERSION, TIMESTAMP, assert_corpus, base64_of, hex_of, nonce, public_key,
+    push_token, signature,
 };
 
 use super::{CapabilityWire, GroupClientMsg, GroupServerMsg};

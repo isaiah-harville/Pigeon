@@ -7,11 +7,11 @@
 
 use std::time::Instant;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 
-use super::delivery::{generic_error, push_readers, wake_readers};
 use super::ConnectionState;
+use super::delivery::{generic_error, push_readers, wake_readers};
 use crate::clock::now;
 use crate::group::protocol::GroupServerMsg;
 use crate::group::store::GroupCapability;

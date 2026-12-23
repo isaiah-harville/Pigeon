@@ -48,11 +48,11 @@ use tokio::runtime::Runtime;
 pub use attachments::{Attachment, AttachmentMetadata};
 use backup::exclude_from_backup;
 pub use changes::GroupReadMessage;
-pub use connections::{probe_relay, GroupRelayState, RelayProbe, RelayState, RelayStatus};
+pub use connections::{GroupRelayState, RelayProbe, RelayState, RelayStatus, probe_relay};
 use contacts::find_contact;
 pub use error::MessagingError;
 pub use event::{Event, EventBody, GroupChange};
-pub use host_keys::{erase_messaging_storage, HostKeysConfig};
+pub use host_keys::{HostKeysConfig, erase_messaging_storage};
 pub use import::{
     AppState, ImportedBlock, ImportedContact, ImportedDroppedRelay, ImportedFormerRelay,
 };
@@ -65,7 +65,7 @@ pub use types::{
     InviteProgress, JoinRequest, MessagingConfig, Relationship, TrustLevel,
 };
 pub use updates::UpdateListener;
-pub use wake::{drain_mailbox_to_spool, SpoolDrain, WakeDrain};
+pub use wake::{SpoolDrain, WakeDrain, drain_mailbox_to_spool};
 
 /// Whether `storage_dir` holds a Pigeon identity, so a host knows whether to
 /// `create` or `open`.

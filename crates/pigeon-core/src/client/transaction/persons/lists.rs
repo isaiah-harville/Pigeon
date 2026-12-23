@@ -171,7 +171,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let is_known = is_own || candidate.persons[at].is_contact || !before.is_empty();
 
         let digest = account.digest();
-        // One that only says it is theirs may be waiting for a newer list.
         let gone = |contact: &proto::StoredPairwiseContact| -> Result<bool, Error> {
             Ok((contact.joined || !contact.opened_for.is_empty())
                 && person_of(contact)? == Some(digest)
@@ -187,7 +186,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .filter(|device| Some(*device) != rejected)
             .collect();
         let changed = !added.is_empty() || !removed.is_empty() || rejected.is_some();
-        // The first list a device sees of its own person has no "before".
         if !is_known || !changed || (is_own && before.is_empty()) {
             return Ok(());
         }

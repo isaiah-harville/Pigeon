@@ -6,10 +6,10 @@
 
 use std::time::Duration;
 
-use pigeon_client::client::{now_ms, Draft};
+use pigeon_client::client::{Draft, now_ms};
 use pigeon_client::event::EventBody;
 use pigeon_e2e::scenario::{copies, is_delivered, is_message, pair, wait_until_delivered};
-use pigeon_e2e::{envelope_within, World};
+use pigeon_e2e::{World, envelope_within};
 
 #[test]
 #[ignore = "needs a built pigeon-relay and uv; run scripts/e2e.sh"]
@@ -26,7 +26,6 @@ fn a_preferred_relay_gets_messages_alone_and_holds_none_when_it_is_down() {
         .set_preferred_relay(&to, Some(&first.url()))
         .expect("prefer the first relay");
 
-    // A copy already on its way to both relays must land before Bob leaves.
     alice.wait_until("nothing is left to send", |client| {
         client.pending_deposits().unwrap().is_empty()
     });

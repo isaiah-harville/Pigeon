@@ -80,7 +80,6 @@ fn a_welcome_from_before_the_removal_does_not_reopen_the_group() {
         &mut ordered,
         "held",
     );
-    // The last epoch Dave saw is already past the one this Welcome opens.
     let mut state = checkpoint(&group.dave);
     state.groups[0].epoch = snapshot(&group.owner).groups[0].epoch;
     let mut dave = common::chat::launched(state, 4);
@@ -111,7 +110,6 @@ fn someone_who_was_not_an_admin_cannot_bring_a_removed_member_back() {
     join(&mut erin, "erin", notice, welcome).unwrap();
     acknowledge_all(&mut group.owner, "owner-added");
     apply_candidate(&mut group.dave, "dave-sees-erin", added);
-    // Erin reads the coordinator's log from the start, as Dave did.
     let chain_before_removal = checkpoint(&group.dave).groups[0].coordinator_chain.clone();
     let removal = remove_dave(&mut group, &mut ordered);
     apply_candidate(&mut group.dave, "dave-removed", removal.clone());

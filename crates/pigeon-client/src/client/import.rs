@@ -19,17 +19,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, Error as CoreError, MemberId, SealedCheckpoint,
-    StorageError, WholeStateStore,
+    ClientCommand, Error as CoreError, MemberId, SealedCheckpoint, StorageError, WholeStateStore,
+    wire_proto as proto,
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use super::{validate_relays, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::{Client, ClientError, Contact, Relationship, TrustLevel, validate_relays};
 use crate::card;
 use crate::directory::{Blocked, ContactChange, Directory, DroppedRelay, KnownRelay};
 use crate::identity::{ClientIdentity, HostIdentity, HostKeys, SealedCheckpointStore};
-use crate::vault::{Secret, Vault, VaultError, KEY_LEN};
+use crate::vault::{KEY_LEN, Secret, Vault, VaultError};
 
 /// A checkpoint version no core will ever write, so every build refuses a
 /// retired checkpoint as an unsupported version instead of starting over.
@@ -193,10 +193,13 @@ impl Client {
             ClientIdentity::Host(Arc::new(identity)),
             directory,
         )?;
-        client.core.verify_identity().map_err(|error| match error {
-            CoreError::InvalidKey => VaultError::IdentityMismatch.into(),
-            other => ClientError::from(other),
-        })?;
+        client
+            .core
+            .verify_identity()
+            .map_err(|error| match error {
+                CoreError::InvalidKey => VaultError::IdentityMismatch.into(),
+                other => ClientError::from(other),
+            })?;
         client.block_missing(&blocked)?;
         client.register_missing(&state.contacts)?;
         client.reconcile_contacts()?;

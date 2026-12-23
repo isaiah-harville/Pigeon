@@ -6,7 +6,7 @@
 
 use pigeon_core::{SigningKeypair, SigningPublicKey};
 
-use super::coordinator::{create_group, order, pending_item, trio, Coordinator};
+use super::coordinator::{Coordinator, create_group, order, pending_item, trio};
 use super::*;
 use crate::client::group::group_event;
 use crate::event::GroupChange;

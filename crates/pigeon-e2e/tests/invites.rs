@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use pigeon_client::client::{Client, InviteError, InviteMode, InviteProgress};
 use pigeon_client::event::{EventBody, GroupChange};
-use pigeon_e2e::group::{self, is_text, GroupId};
+use pigeon_e2e::group::{self, GroupId, is_text};
 use pigeon_e2e::scenario::{befriend, is_delivered, is_message};
-use pigeon_e2e::{Peer, World, DEADLINE};
+use pigeon_e2e::{DEADLINE, Peer, World};
 
 /// How long a client goes without a wake-up before it looks for work anyway, so
 /// a step that nothing woke waits about this long.
@@ -132,11 +132,13 @@ fn a_stranger_joins_by_public_link_and_messages_flow_both_ways() {
         is_text(b, &stranger_id, "thanks")
     });
 
-    assert!(owner
-        .client()
-        .contacts()
-        .iter()
-        .all(|c| c.name != "Stranger"));
+    assert!(
+        owner
+            .client()
+            .contacts()
+            .iter()
+            .all(|c| c.name != "Stranger")
+    );
     assert!(stranger.client().contacts().is_empty());
     assert_eq!(
         join_progress(&stranger, &link),
@@ -237,7 +239,6 @@ fn a_revoked_links_request_never_reaches_the_admin() {
     let mut owner = world.peer("Owner");
     owner.go_online();
     let group = solo_group(&world, &mut owner);
-    // A public link, so a request that did reach the admin would join.
     let revoked = invite(&owner, &group, InviteMode::Public);
     owner.expect_status("its invite inbox subscription", |status| {
         status.starts_with("reading an invite inbox")
@@ -271,8 +272,6 @@ fn a_revoked_links_request_never_reaches_the_admin() {
     let state = group::state(&owner, &group).expect("the owner's group");
     assert_eq!(state.members, vec![owner.member_id()]);
 
-    // The same stranger joins with a live link, so the wait above was long
-    // enough for a request that could arrive.
     let live = invite(&owner, &group, InviteMode::Public);
     join(&stranger, &live);
     joined(&mut stranger, &group);

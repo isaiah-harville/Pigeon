@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Rebuilds a fixture of EngineUpgradeTests: what a released app has on disk
-# after chatting over a real relay. It unpacks that release into a temporary
-# directory, builds it, adds the writer in scripts/released-state to its live
-# relay tests, and runs only that. The people are made up and their keys are
-# generated for the run, so the fixture holds nobody's data.
-#
-# Needs what that release's scripts/live-relay-test.sh needs.
-#
-# Usage: scripts/write-released-state.sh <git ref> <version>
-#   scripts/write-released-state.sh v2.4.0 2.4.0
-#   scripts/write-released-state.sh ac780280 2.5
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then

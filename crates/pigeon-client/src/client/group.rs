@@ -9,16 +9,16 @@
 //! `GroupChanged` event arrives. The host wakes the hub after each call.
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, MemberId, SigningPublicKey, MAX_GROUP_APPLICATION_BYTES,
-    MAX_GROUP_MEMBERS,
+    ClientCommand, MAX_GROUP_APPLICATION_BYTES, MAX_GROUP_MEMBERS, MemberId, SigningPublicKey,
+    wire_proto as proto,
 };
 use prost::Message;
 
 use super::content::{check_group_message_id, explain_preview, shown_reaction};
-use super::events::{attachments, Reading};
+use super::events::{Reading, attachments};
 use super::group_sends::group_send_command;
 use super::send::{message_body, pointers};
-use super::{new_uuid, now_ms, Client, ClientError, Contact, Draft, GroupError};
+use super::{Client, ClientError, Contact, Draft, GroupError, new_uuid, now_ms};
 use crate::card;
 use crate::event::{EventBody, GroupChange, LinkPreview};
 use crate::route;
@@ -401,7 +401,6 @@ fn change(changed: &proto::GroupPolicyChanged) -> Option<GroupChange> {
             relay_url: changed.relay_url.clone(),
         },
         Kind::Dissolved => GroupChange::Dissolved,
-        // An old group setting that no longer does anything.
         Kind::MeshChanged | Kind::Unspecified => return None,
     })
 }

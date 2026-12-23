@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use pigeon_e2e::scenario::pair;
-use pigeon_e2e::{group, World};
+use pigeon_e2e::{World, group};
 
 /// About 262,000 hashes on average, and by chance many times that. A debug
 /// build on a busy machine does some 20,000 a second, so this allows for

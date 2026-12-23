@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use pigeon_core::wire_proto as proto;
 
-use super::super::plan::{endpoint, plan, Control, EffectAction, Opening, Pending, Plan, View};
-use super::super::wire::ClientFrame;
 use super::super::Fetch;
+use super::super::plan::{Control, EffectAction, Opening, Pending, Plan, View, endpoint, plan};
+use super::super::wire::ClientFrame;
 use super::*;
 
 fn open(targets: &[Target]) -> HashMap<[u8; 32], Target> {
@@ -261,17 +261,19 @@ fn every_group_relay_item_but_unframed_controls_is_queued_in_core_order() {
 fn a_welcome_deposit_alone_keeps_a_connection_open_and_is_queued() {
     let view = View {
         groups: Vec::new(),
-        pending: vec![Pending::of(
-            "deposit".into(),
-            proto::OutboundDelivery::Unspecified,
-            Action::WelcomeDeposit {
-                coordination_id: [11; 32],
-                locator: [2; 32],
-                welcome: vec![1],
-                readers: 1,
-            },
-        )
-        .unwrap()],
+        pending: vec![
+            Pending::of(
+                "deposit".into(),
+                proto::OutboundDelivery::Unspecified,
+                Action::WelcomeDeposit {
+                    coordination_id: [11; 32],
+                    locator: [2; 32],
+                    welcome: vec![1],
+                    readers: 1,
+                },
+            )
+            .unwrap(),
+        ],
     };
     let plan = plan(&view, &open(&[target(1, 11, 1, 1)]));
     assert!(plan.close.is_empty());
@@ -282,17 +284,19 @@ fn a_welcome_deposit_alone_keeps_a_connection_open_and_is_queued() {
 fn the_cores_coordinator_fetch_reads_after_the_groups_sequence_when_it_is_sent() {
     let view = View {
         groups: vec![group(1, 11, 1, 1)],
-        pending: vec![Pending::of(
-            "fetch".into(),
-            proto::OutboundDelivery::Unspecified,
-            Action::CoordinatorFetch {
-                coordination_id: [11; 32],
-                group_id: [1; 32],
-                from_epoch: 1,
-                through_epoch: 2,
-            },
-        )
-        .unwrap()],
+        pending: vec![
+            Pending::of(
+                "fetch".into(),
+                proto::OutboundDelivery::Unspecified,
+                Action::CoordinatorFetch {
+                    coordination_id: [11; 32],
+                    group_id: [1; 32],
+                    from_epoch: 1,
+                    through_epoch: 2,
+                },
+            )
+            .unwrap(),
+        ],
     };
     let plan = plan(&view, &HashMap::new());
     let effect = &plan.effects[&[11; 32]][0];

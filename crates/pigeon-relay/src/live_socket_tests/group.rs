@@ -3,20 +3,20 @@
 
 use std::net::SocketAddr;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::json;
 
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app::{self, AppState};
 use crate::group::protocol::{
-    challenge_transcript, registration_transcript, verify_admission_solution,
-    GROUP_PROTOCOL_MIN_VERSION,
+    GROUP_PROTOCOL_MIN_VERSION, challenge_transcript, registration_transcript,
+    verify_admission_solution,
 };
 use crate::group::store::{CapabilityRegistration, GroupRegistration};
 use crate::limits::{MAX_GROUP_ITEM_BYTES, MAX_GROUP_PRE_AUTH_FRAME_BYTES};
-use crate::signing::tests::encode_signature;
 use crate::signing::SigningKey;
+use crate::signing::tests::encode_signature;
 
 pub(super) const GROUP_ID: [u8; 32] = [42; 32];
 
@@ -267,10 +267,12 @@ async fn coordinator_receipt_is_fetchable_after_reconnect_and_restart() {
     assert_eq!(fetched["type"], "coordinator_candidates");
     assert_eq!(fetched["candidates"][0]["receipt"], receipt["receipt"]);
     reader.send(json!({"type":"coordinator_fetch","after_sequence":1}));
-    assert!(reader.receive()["candidates"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    assert!(
+        reader.receive()["candidates"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     server.abort();
 }
 

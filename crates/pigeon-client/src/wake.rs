@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::client::{validate_relays, Client};
+use crate::client::{Client, validate_relays};
 use crate::relay::PushToken;
 use crate::spool::Spool;
 use crate::vault::write_durably;

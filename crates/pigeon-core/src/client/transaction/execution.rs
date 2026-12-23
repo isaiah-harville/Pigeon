@@ -43,8 +43,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let Some((candidate, output)) = self.stage_command(&command)? else {
             return Ok(ClientOutput::empty(self.state.generation));
         };
-        // When the follow-up work does not fit, the command lands without it, so
-        // a full client can still take what frees it.
         let (followed, follow_up) =
             self.stage_follow_up(&command, candidate.clone(), output.clone());
         let followed = self.settle(&command, followed, follow_up, Growth::Limited);
@@ -52,8 +50,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Ok(settled) => settled,
             Err(_) => {
                 match self.settle(&command, candidate, output, Growth::of(command.body()?)) {
-                    // A host sends the receipt before it acknowledges the event,
-                    // so refusing one would keep a full client from draining.
                     Err(Error::ClientFull(_)) if is_delivery_receipt(command.body()?) => {
                         return Ok(ClientOutput::empty(self.state.generation));
                     }
@@ -167,9 +163,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     } else if is_rejected_sequenced_input(&error)
                         && inbound_kind == Some(proto::OutboundKind::GroupMessage)
                     {
-                        // The relay sequence is durable only after this empty
-                        // classification transaction lands. Cryptographic and
-                        // policy state remain exactly as they were.
                         candidate = pristine;
                         output = ClientOutput::empty(candidate.generation + 1);
                         output.group_message_outcome = GroupMessageOutcome::Rejected;
@@ -177,9 +170,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                         return Err(error);
                     }
                 }
-                // A blocked member's KeyPackage changes nothing. Leaving the
-                // command unrecorded lets the same envelope, which hosts key
-                // by its hash, count once that member is unblocked.
                 if inbound_kind == Some(proto::OutboundKind::Pairwise)
                     && candidate == self.state
                     && output.outbound.is_empty()
@@ -238,8 +228,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .find(|stored| stored.group_id == confirmation.group_id)
                     .ok_or(Error::InvalidKey)?;
                 let policy = PigeonGroupPolicy::decode(&stored.policy)?;
-                // An admin keeps its prior capability until its relay control
-                // lands; confirming that one releases nothing.
                 if pending_active_capability_id(&candidate, policy.group_id())
                     == Some(confirmation.capability_id.as_slice())
                 {
@@ -283,8 +271,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 self.stage_recover_group(&effect_base, recovery, &mut candidate, &mut output)?;
             }
             proto::client_command::Body::FlushGroupAcknowledgements(flush) => {
-                // Hosts flush on timers and at unlock; with nothing queued the
-                // command commits nothing, so idle timers cost no checkpoint write.
                 if !candidate
                     .pending_group_acknowledgements
                     .iter()

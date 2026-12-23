@@ -1,24 +1,16 @@
 #!/usr/bin/env bash
-# The repository check: Rust formatting, lints, tests, file length, Swift
-# formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
-# With --all (macOS only), also rebuilds the XCFramework the app and the
-# messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
-# generic device and its tests for the simulator, and builds, lints, and tests
-# the Python package.
-#
-# Usage: scripts/check.sh [--all]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 all=false
 case "${1:-}" in
-  "") ;;
-  --all) all=true ;;
-  *)
-    echo "usage: scripts/check.sh [--all]" >&2
-    exit 2
-    ;;
+"") ;;
+--all) all=true ;;
+*)
+  echo "usage: scripts/check.sh [--all]" >&2
+  exit 2
+  ;;
 esac
 
 if [[ "$all" == true && "$(uname -s)" != Darwin ]]; then

@@ -6,8 +6,8 @@
 //! typed values; inbound frames are parsed and checked here, so the hub only
 //! ever handles a well-formed [`ServerFrame`].
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use pigeon_core::{Signature, SigningPublicKey};
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio_tungstenite::tungstenite::Message;
@@ -253,7 +253,7 @@ fn untrusted_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, 
 #[cfg(test)]
 mod tests {
     use pigeon_core::SigningKeypair;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::*;
 

@@ -140,8 +140,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<(), Error> {
         let index = invite_index(candidate, &value.inbox_address)?;
-        // The inbox key is local state: its holder can always stop serving it,
-        // including after leaving or losing the group's admin role.
         candidate.group_invites.remove(index);
         Ok(())
     }
@@ -156,8 +154,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let ticket = GroupInviteTicket::decode(&value.ticket)?;
         ticket.validate(value.now_ms)?;
         self.stage_refresh_group_invites(value.now_ms, candidate)?;
-        // Completed joins no longer need their private reply inbox. Remove them
-        // before enforcing the cap so historical attempts cannot block joining.
         candidate.group_invite_joins.retain(|join| {
             matches!(
                 proto::GroupInviteProgress::try_from(join.progress),
@@ -220,9 +216,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let ticket = GroupInviteTicket::decode(&candidate.group_invites[index].ticket)?;
         let mut inbox =
             GroupInviteInbox::import_state(&candidate.group_invites[index].inbox_state, &ticket)?;
-        // A material envelope and a request envelope use the same encrypted
-        // mailbox. Opening on a clone keeps a request's consumed-id record out
-        // of the state when the payload is the other message type.
         let mut probe =
             GroupInviteInbox::import_state(&candidate.group_invites[index].inbox_state, &ticket)?;
         match probe.open_request(&ticket, &value.ciphertext, value.now_ms) {

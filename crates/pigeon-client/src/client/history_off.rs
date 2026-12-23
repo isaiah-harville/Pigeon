@@ -3,7 +3,7 @@
 
 //! The client built without the `history` feature: it records nothing.
 
-use pigeon_core::{wire_proto as proto, MessageChange, PersonId};
+use pigeon_core::{MessageChange, PersonId, wire_proto as proto};
 
 use super::{Client, ClientError};
 

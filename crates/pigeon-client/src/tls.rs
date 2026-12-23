@@ -19,10 +19,10 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-use rustls::crypto::{aws_lc_rs, CryptoProvider};
-use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::CertificateDer;
 pub use rustls::ClientConfig;
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
 use rustls::{AlertDescription, CertificateError, RootCertStore};
 use tokio_tungstenite::tungstenite::Error as WsError;
 

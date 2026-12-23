@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use pigeon_core::{
-    wire_proto as proto, AttachmentPointer, Error as CoreError, ItemCopy, MemberId, PersonId,
+    AttachmentPointer, Error as CoreError, ItemCopy, MemberId, PersonId, wire_proto as proto,
 };
 use sha2::{Digest, Sha256};
 
@@ -15,7 +15,7 @@ use super::content::{quote, received_content};
 use super::person_events::named;
 use super::relays::CardUpdate;
 use super::{
-    derived_uuid, new_uuid, now_ms, Client, ClientError, Contact, Relationship, TrustLevel,
+    Client, ClientError, Contact, Relationship, TrustLevel, derived_uuid, new_uuid, now_ms,
 };
 use crate::attachment::Attachment;
 use crate::card;
@@ -328,7 +328,7 @@ impl Client {
                 return Ok(match self.read_person_event(&event.event_id, &body)? {
                     Some(reading) => reading,
                     None => self.read_group_event(body),
-                })
+                });
             }
             None => return Ok(Reading::NOTHING),
         };
@@ -354,7 +354,6 @@ impl Client {
         use proto::direct_application::Body;
         Ok(match application.body {
             Some(Body::Message(message)) => {
-                // The core takes a message from the peer as acceptance.
                 self.promote_outgoing_request(&contact)?;
                 owed(Some(EventBody::Message {
                     from,
@@ -401,7 +400,6 @@ impl Client {
                 | Body::EphemeralState(_)
                 | Body::RelayRecommendation(_)),
             ) => owed(received_content(from, contact.relationship, &id, body)),
-            // Which links an older app uses for the chat. Pigeon uses relays.
             Some(Body::TransportState(_)) => owed(None),
             Some(
                 body @ (Body::Edit(_) | Body::Deletion(_) | Body::ReadReceipt(_) | Body::Typing(_)),
@@ -438,7 +436,6 @@ impl Client {
                 return self.join_person(sender, &account);
             }
         }
-        // Core already checked the card's member id against the sender.
         let Ok(card) = card::verify(&received.sender_contact_card) else {
             return Ok(None);
         };

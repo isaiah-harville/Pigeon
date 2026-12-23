@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{fixed, from_sql, migrate, open, to_sql, DurableError};
+use super::{DurableError, fixed, from_sql, migrate, open, to_sql};
 use crate::signing::{PublicKey, Signature};
 
 pub const COORDINATOR_DATABASE: &str = "coordinator.sqlite3";
@@ -95,7 +95,7 @@ impl CoordinatorJournal {
             .optional()?;
         match stored {
             Some(stored) if stored != public_key.as_bytes() => {
-                return Err(DurableError::CoordinatorKeyMismatch)
+                return Err(DurableError::CoordinatorKeyMismatch);
             }
             Some(_) => {}
             None => {

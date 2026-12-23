@@ -300,7 +300,6 @@ fn reset_seal(
 ) -> Result<(), Error> {
     contact.seal_key = pairwise::seal_key(storage, group_id(&contact.group_id)?)?.to_vec();
     contact.peer_accepts_sealed = false;
-    // The peer may have lost what the last chat told it.
     contact.told_own_list.clear();
     contact.told_rejections.clear();
     Ok(())
@@ -363,8 +362,6 @@ fn admit_payload(
             | proto::PairwiseRelationship::OutgoingRequest,
             Some(Body::Acknowledgement(_) | Body::ReadReceipt(_) | Body::Typing(_)),
         ) => Ok(Admission::Drop),
-        // A message from the peer is acceptance: both sides chose to message
-        // each other, so neither waits on an explicit acceptance.
         (
             proto::PairwiseRelationship::OutgoingRequest,
             Some(Body::ContactAcceptance(_) | Body::Message(_)),

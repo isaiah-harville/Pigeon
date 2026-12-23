@@ -9,10 +9,10 @@
 
 use std::collections::BTreeSet;
 
-use pigeon_core::{wire_proto as proto, ClientCommand, Error as CoreError, MemberId, PersonId};
+use pigeon_core::{ClientCommand, Error as CoreError, MemberId, PersonId, wire_proto as proto};
 
 use super::quiet::quiet_id;
-use super::{new_uuid, Client, ClientError, Contact, Relationship};
+use super::{Client, ClientError, Contact, Relationship, new_uuid};
 use crate::card;
 use crate::directory::{Account, Blocked, ContactChange, ContactStep};
 
@@ -293,7 +293,6 @@ impl Client {
     fn finish_add(&mut self, id: &str, contact: &Contact, card: &[u8]) -> Result<(), ClientError> {
         let card = card::verify(card)?;
         self.register_in_core(id, &card, contact.relationship)?;
-        // The core unblocks a member whose card is added; so does the list.
         self.directory
             .blocked
             .retain(|blocked| blocked.account.is_some() || blocked.member_id != contact.member_id);

@@ -3,7 +3,7 @@
 
 use pigeon_core::wire_proto as proto;
 
-use super::{now_ms, Client, ClientError, Disposition, Received};
+use super::{Client, ClientError, Disposition, Received, now_ms};
 use crate::route;
 use crate::spool::Spool;
 use crate::vault::VaultError;

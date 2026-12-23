@@ -4,7 +4,7 @@
 //! Reactions, screenshot notices, ephemeral chats, and shared relays, as the
 //! Pigeon app sends them.
 
-use super::{find_contact, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, find_contact};
 
 #[uniffi::export]
 impl MessagingClient {

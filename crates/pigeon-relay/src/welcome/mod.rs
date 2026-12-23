@@ -9,9 +9,9 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::durable::{self, fail_stop, DurableError};
+use crate::durable::{self, DurableError, fail_stop};
 use crate::limits::MAX_GROUP_CAPABILITIES;
 use crate::quota::{Budget, Demand};
 use crate::source::Source;

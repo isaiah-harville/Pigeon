@@ -24,13 +24,13 @@ use std::sync::{Arc, Mutex};
 
 use pigeon_core::SigningPublicKey;
 use rustls::ClientConfig;
-use tokio::sync::{watch, Notify};
+use tokio::sync::{Notify, watch};
 use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::client::Client;
 use crate::group_relay::plan::tls_endpoint;
-use crate::relay::{Update, Updates, OUTBOX_SWEEP};
+use crate::relay::{OUTBOX_SWEEP, Update, Updates};
 use crate::tasks::Tasks;
 
 /// An invite or reply inbox on a relay.

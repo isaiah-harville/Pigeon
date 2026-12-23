@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use super::*;
-use crate::vault::{Vault, TEST_COST};
+use crate::vault::{TEST_COST, Vault};
 
 #[test]
 fn identity_persists_and_is_never_replaced() {

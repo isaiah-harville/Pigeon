@@ -23,7 +23,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde::Serialize;
 
 use crate::config::{ApnsAlert, ApnsConfig, ApnsKey, PushConfig};
@@ -219,8 +219,6 @@ impl Active {
             .unwrap()
             .unregister(mailbox, token)
         {
-            // Otherwise windows accumulate for every mailbox that ever
-            // registered.
             self.windows.forget(mailbox);
         }
     }

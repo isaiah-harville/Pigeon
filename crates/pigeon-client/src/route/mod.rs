@@ -22,10 +22,10 @@ mod pairwise;
 #[cfg(test)]
 mod tests;
 
-pub use delivery::{relay_delivery, RelayDelivery, RelayLink};
-pub use inbound::{failure_disposition, inbound, InboundPairwise};
+pub use delivery::{RelayDelivery, RelayLink, relay_delivery};
+pub use inbound::{InboundPairwise, failure_disposition, inbound};
 pub use outbound::route;
-pub use pairwise::{pairwise_deliveries, relay_request_id, PairwiseContact, PairwiseDelivery};
+pub use pairwise::{PairwiseContact, PairwiseDelivery, pairwise_deliveries, relay_request_id};
 
 use pigeon_core::wire_proto as proto;
 

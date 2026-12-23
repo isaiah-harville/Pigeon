@@ -11,9 +11,6 @@ keywords = ["messaging", "relay", "framing"]
 categories = ["network-programming"]
 
 [dependencies]
-# Only dependency: OS entropy for fresh 16-byte packet ids (uniqueness, not
-# secrecy). Matches the entropy source pigeon-core uses, and keeps this
-# crate free of any crypto or protocol dependency.
 getrandom.workspace = true
 
 [lints]

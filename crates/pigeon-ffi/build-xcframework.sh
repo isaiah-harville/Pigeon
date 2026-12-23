@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-#
-# Builds PigeonClientSDKBindings.xcframework from the pigeon-ffi crate, with
-# device, simulator, and macOS static libs, and refreshes the generated Swift
-# that goes with it:
-#
-#   ../../sdks/swift/PigeonClientSDKBindings.xcframework
-#   ../../sdks/swift/Sources/PigeonClientSDK/Generated/    (UniFFI Swift)
-#   ../../sdks/swift/PigeonClientSDKBindings.sha256        (tracked output manifest)
-#   ../../apps/ios/PigeonFFI/Sources/PigeonFFI/Generated/  (protobuf Swift)
-#
-# The app and other apps that embed the SDK link this one XCFramework. Re-run
-# whenever the FFI surface or a .proto file changes.
-#
-# Usage: crates/pigeon-ffi/build-xcframework.sh
 set -euo pipefail
 
 if [[ "${PIGEON_SKIP_FFI_BUILD:-0}" == "1" ]]; then
@@ -20,9 +6,6 @@ if [[ "${PIGEON_SKIP_FFI_BUILD:-0}" == "1" ]]; then
   exit 0
 fi
 
-# Xcode scheme actions use a minimal, non-login PATH. Add the standard Rust and
-# Homebrew locations explicitly so this script behaves the same from Xcode,
-# Terminal, and CI without sourcing user shell configuration.
 CARGO_BIN_DIR="${CARGO_HOME:-$HOME/.cargo}/bin"
 export PATH="$CARGO_BIN_DIR:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -38,11 +21,7 @@ CRATE_DIR="$(pwd)"
 LIB_NAME="libpigeon_ffi.a"
 BUILD_DIR="$CRATE_DIR/../../target"
 APPLE_DEPLOYMENT_TARGET="26.0"
-# Cargo does not include Apple's deployment-target environment variables in its
-# artifact fingerprint. Keep these objects in a versioned target directory so a
-# prior host build cannot leak a newer minimum OS into the XCFramework.
 APPLE_BUILD_DIR="$BUILD_DIR/apple-$APPLE_DEPLOYMENT_TARGET-sdk"
-# Size optimization; see [profile.sdk] in the workspace Cargo.toml.
 PROFILE="sdk"
 PRODUCT="PigeonClientSDKBindings"
 PACKAGE_DIR="$CRATE_DIR/../../sdks/swift"
@@ -50,14 +29,8 @@ SWIFT_TARGET="PigeonClientSDK"
 GEN_DIR="$(mktemp -d)"
 trap 'rm -rf "$GEN_DIR"' EXIT
 
-# Pigeon ships Apple-Silicon-only (it runs as a Mac-designed-for-iPad build and
-# all iOS devices are arm64), so we build arm64 slices only — no x86_64 (Intel
-# simulator / Intel Mac). That keeps the committed XCFramework small. Add the
-# x86_64 targets back here if Intel-simulator support is ever needed.
 DEVICE_TARGET="aarch64-apple-ios"
 SIM_TARGET="aarch64-apple-ios-sim"
-# The macOS slice exists only so `swift test --package-path sdks/swift` can link
-# and run the round-trip tests on the host; the iOS app uses device/sim slices.
 MAC_TARGET="aarch64-apple-darwin"
 
 echo "==> Ensuring Rust targets are installed"
@@ -81,9 +54,6 @@ SIM_LIB="$APPLE_BUILD_DIR/$SIM_TARGET/$PROFILE/$LIB_NAME"
 MAC_LIB="$APPLE_BUILD_DIR/$MAC_TARGET/$PROFILE/$LIB_NAME"
 
 echo "==> Generating Swift bindings + C headers (matched generator)"
-# --library mode reads the namespace/metadata straight from the built dylib so
-# the generator and the linked uniffi version can never drift apart. It only
-# prints source, so it skips the optimized dependencies that tests use.
 cargo run --locked \
   --config 'profile.dev.package."*".opt-level=0' \
   --config 'profile.dev.package.pigeon-core.opt-level=0' \
@@ -92,13 +62,9 @@ cargo run --locked \
   --language swift \
   --out-dir "$GEN_DIR"
 
-# uniffi emits: pigeon_ffi.swift, pigeon_ffiFFI.h, pigeon_ffiFFI.modulemap.
-# The .h + .modulemap describe the C module the XCFramework vends; the .swift is
-# compiled as ordinary source in the package's Swift target.
 HEADERS_DIR="$GEN_DIR/headers"
 mkdir -p "$HEADERS_DIR"
 mv "$GEN_DIR"/*.h "$HEADERS_DIR/"
-# XCFramework requires the modulemap to be named module.modulemap.
 mv "$GEN_DIR"/*.modulemap "$HEADERS_DIR/module.modulemap"
 
 echo "==> Assembling $PRODUCT.xcframework"
@@ -111,8 +77,6 @@ xcodebuild -create-xcframework \
 
 echo "==> Refreshing generated Swift bindings in $SWIFT_TARGET"
 GENERATED_SWIFT_DIR="$PACKAGE_DIR/Sources/$SWIFT_TARGET/Generated"
-# Generated filenames follow proto source filenames. Remove the exact generated
-# tree so schema renames cannot leave duplicate Swift types behind.
 rm -rf "$GENERATED_SWIFT_DIR"
 mkdir -p "$GENERATED_SWIFT_DIR"
 cp "$GEN_DIR"/*.swift "$GENERATED_SWIFT_DIR/"
@@ -137,19 +101,13 @@ protoc \
   "$PROTO_DIR/pigeon/wire/v1/checkpoint.proto"
 
 echo "==> Writing $PRODUCT.sha256"
-# A tracked manifest of the build output, so a changed FFI surface shows up in
-# `git diff` even though the artifacts themselves are gitignored. Verify a local
-# build with `shasum -a 256 -c PigeonClientSDKBindings.sha256` from the package dir.
-# Only deterministic files are listed. The static libs embed absolute toolchain
-# and registry paths, so their hashes differ per machine; xcodebuild writes the
-# Info.plist library entries in an unstable order between runs.
 MANIFEST="$PACKAGE_DIR/$PRODUCT.sha256"
 (
   cd "$PACKAGE_DIR"
-  find "$PRODUCT.xcframework" "Sources/$SWIFT_TARGET/Generated" -type f ! -name '*.a' ! -name Info.plist ! -name .DS_Store \
-    | LC_ALL=C sort \
-    | while IFS= read -r file; do shasum -a 256 "$file"; done
-) > "$MANIFEST.tmp"
+  find "$PRODUCT.xcframework" "Sources/$SWIFT_TARGET/Generated" -type f ! -name '*.a' ! -name Info.plist ! -name .DS_Store |
+    LC_ALL=C sort |
+    while IFS= read -r file; do shasum -a 256 "$file"; done
+) >"$MANIFEST.tmp"
 mv "$MANIFEST.tmp" "$MANIFEST"
 
 echo "==> Done: $PACKAGE_DIR/$PRODUCT.xcframework"

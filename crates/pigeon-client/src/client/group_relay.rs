@@ -8,11 +8,11 @@
 //! A fetched Welcome drop is applied as the app's
 //! `SessionManager.settleWelcomeFetch` does.
 
-use pigeon_core::{wire_proto as proto, ClientCommand, GroupId, Signature};
+use pigeon_core::{ClientCommand, GroupId, Signature, wire_proto as proto};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use super::{now_ms, Client, ClientError, Disposition};
+use super::{Client, ClientError, Disposition, now_ms};
 use crate::group_relay::plan::{Pending, View};
 use crate::group_relay::wire::Receipt;
 use crate::group_relay::{Fetch, Settled};

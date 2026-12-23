@@ -6,8 +6,8 @@
 //! after a `put_*` or `blob` text frame. Locators, addresses, and ids are
 //! lowercase hex; the signature is base64.
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use pigeon_core::BlobPutAuthorization;
 use serde::{Deserialize, Deserializer, Serialize};
 

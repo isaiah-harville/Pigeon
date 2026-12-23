@@ -9,11 +9,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use pigeon_client::relay::{drain_to_spool, PushToken};
+use pigeon_client::relay::{PushToken, drain_to_spool};
 use pigeon_client::wake::{WakeDir, WakeSettings};
 use zeroize::Zeroizing;
 
-use super::{exclude_from_backup, relay_tls, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, exclude_from_backup, relay_tls};
 
 /// What one drain without the vault moved into the spool.
 #[derive(Debug, PartialEq, Eq, uniffi::Record)]
@@ -116,8 +116,6 @@ pub fn drain_mailbox_to_spool(
         let deadline = tokio::time::Instant::now() + Duration::from_millis(budget_ms.into());
         drain_to_spool(&seed, &settings, &wake.spool(), tls, deadline).await
     });
-    // Dropping the runtime would wait for a certificate check still under way,
-    // and the budget is spent.
     runtime.shutdown_background();
     Ok(Some(WakeDrain {
         spooled: report.spooled,

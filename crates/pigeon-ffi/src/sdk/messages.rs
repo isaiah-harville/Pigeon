@@ -7,7 +7,7 @@
 
 use pigeon_client::client::Draft;
 
-use super::{find_contact, Attachment, LinkPreview, MessagingClient, MessagingError};
+use super::{Attachment, LinkPreview, MessagingClient, MessagingError, find_contact};
 
 /// A fresh id for a message or an edit.
 #[uniffi::export]

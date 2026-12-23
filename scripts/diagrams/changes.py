@@ -9,9 +9,7 @@ def message_changes() -> Scene:
         "Edits, receipts, and typing",
         "Each one is an MLS message in the chat. The relay only learns how to carry it.",
     )
-    q = Sequence(
-        s, [("a", "Alice", "device"), ("r", "Relay", "relay"), ("b", "Bob", "device")]
-    )
+    q = Sequence(s, [("a", "Alice", "device"), ("r", "Relay", "relay"), ("b", "Bob", "device")])
     q.note(["a"], "Alice edits her message, or deletes it for everyone", "private")
     q.msg("a", "r", "MLS ciphertext, marked quiet: store it, send no push")
     q.msg("r", "b", "Delivered the next time Bob connects")

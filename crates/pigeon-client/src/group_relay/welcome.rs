@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex};
 
 use tokio::task::AbortHandle;
 
+use super::Shared;
 use super::plan::endpoint;
 use super::session::{handshake_frame, hello, send, unexpected};
 use super::wire::{self, ClientFrame, ServerFrame};
-use super::Shared;
-use crate::relay::{back_off, host, open, INITIAL_BACKOFF};
+use crate::relay::{INITIAL_BACKOFF, back_off, host, open};
 use crate::route::Action;
 
 /// A Welcome drop the core asks this device to fetch.

@@ -47,8 +47,6 @@ fn a_welcome_from_anyone_but_the_expected_peer_is_refused() {
     let (alice, bob, carol) = (Keys::new(1), Keys::new(2), Keys::new(3));
     let alice_storage = TransactionalOpenMlsStorage::new();
     let issued = issue_key_package(&alice, &alice_storage, bob.member()).unwrap();
-    // Carol intercepts the KeyPackage meant for Bob and, skipping the
-    // check that it names her, builds a chat from it.
     let provider = openmls_rust_crypto::OpenMlsRustCrypto::default();
     let key_package = KeyPackageIn::tls_deserialize_exact(&issued.tls_bytes)
         .unwrap()

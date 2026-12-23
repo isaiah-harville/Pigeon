@@ -8,21 +8,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as B64;
 use futures_util::{SinkExt, StreamExt};
 use pigeon_core::SigningKeypair;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use super::{drain_to_spool, DrainReport, Hub, PushToken, Updates};
+use super::{DrainReport, Hub, PushToken, Updates, drain_to_spool};
 use crate::client::Client;
 use crate::spool::Spool;
 use crate::tls::{self, TlsRoots};
-use crate::vault::{Vault, TEST_COST};
+use crate::vault::{TEST_COST, Vault};
 use crate::wake::WakeSettings;
 
 const SEED: [u8; 32] = [5; 32];
@@ -191,7 +191,6 @@ async fn a_full_spool_leaves_the_rest_unacked() {
     let relay = ScriptedRelay::start(frames, Some(dir.path().into()), true).await;
 
     let report = drain(&relay, None, &Spool::new(dir.path().into())).await;
-    // The drainer hangs up at the refusal; let the relay read the ack first.
     tokio::time::sleep(Duration::from_millis(200)).await;
 
     assert_eq!(report.spooled, 1);

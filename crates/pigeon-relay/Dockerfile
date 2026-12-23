@@ -1,12 +1,6 @@
-# Build the relay, then ship just the binary on distroless (glibc) — small,
-# multi-arch (amd64/arm64), and runs as a non-root user with no shell.
 FROM rust:1.100.0-slim-bookworm AS build
 WORKDIR /src
 
-# Optimize for speed: ML-DSA-65 verification is the relay's main CPU cost, and
-# a size build ("z") runs it at about a third of the speed. These replace
-# Cargo.toml profile settings so the relay can also live cleanly inside the
-# repository workspace.
 ENV CARGO_PROFILE_RELEASE_STRIP=true \
     CARGO_PROFILE_RELEASE_LTO=true \
     CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
@@ -15,8 +9,6 @@ ENV CARGO_PROFILE_RELEASE_STRIP=true \
 
 COPY Cargo.toml Cargo.lock ./
 
-# Every workspace member's manifest must be present for `--locked` to resolve
-# the workspace, even though only the relay is built.
 RUN --mount=type=bind,source=crates/pigeon-cli,target=/src/crates/pigeon-cli,readonly \
     --mount=type=bind,source=crates/pigeon-client,target=/src/crates/pigeon-client,readonly \
     --mount=type=bind,source=crates/pigeon-core,target=/src/crates/pigeon-core,readonly \

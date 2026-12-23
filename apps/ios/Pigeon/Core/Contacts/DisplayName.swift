@@ -1,7 +1,3 @@
-// A contact name arrives in an attacker-controlled card: the identity binding proves
-// who owns the key, not that the name is reasonable. Unclamped length, line breaks,
-// or bidi overrides ("Alice\u{202E}…") could make one identity display as another.
-
 import Foundation
 
 enum DisplayName {

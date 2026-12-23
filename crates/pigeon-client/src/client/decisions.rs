@@ -5,16 +5,16 @@
 //! from them. That the user verified someone in person is never told: it is
 //! true on the device that scanned the code.
 
-use pigeon_core::{wire_proto as proto, AccountName, ClientCommand, MemberId, PersonId};
+use pigeon_core::{AccountName, ClientCommand, MemberId, PersonId, wire_proto as proto};
 use prost::Message;
 use proto::ContactDecisionKind as Kind;
 
 use super::contact_steps::stopped_here;
 use super::events::Reading;
 use super::person_events::{named, own_action};
-use super::{derived_uuid, new_uuid, Client, ClientError, Contact, Relationship, TrustLevel};
+use super::{Client, ClientError, Contact, Relationship, TrustLevel, derived_uuid, new_uuid};
 use crate::card;
-use crate::directory::{conversation_id, Account, ContactChange, ContactStep};
+use crate::directory::{Account, ContactChange, ContactStep, conversation_id};
 use crate::event::OwnAction;
 
 impl Client {

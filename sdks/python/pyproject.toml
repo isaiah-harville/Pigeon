@@ -34,8 +34,6 @@ manifest-path = "../../crates/pigeon-ffi/Cargo.toml"
 bindings = "uniffi"
 features = ["sdk"]
 profile = "sdk"
-# UniFFI reads the bindings from the library's symbol table, which a full strip
-# removes on Linux, leaving a wheel with no Python module.
 config = ['profile.sdk.strip="debuginfo"']
 locked = true
 python-source = "src"

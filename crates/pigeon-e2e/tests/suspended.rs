@@ -11,7 +11,7 @@ use pigeon_client::client::SpoolApplied;
 use pigeon_client::relay::DrainReport;
 use pigeon_client::spool::Spool;
 use pigeon_e2e::scenario::{copies, is_message, pair, wait_for_texts, wait_until_all_delivered};
-use pigeon_e2e::{drain_as_extension, envelope_within, FakeApns, Peer, World, DEADLINE};
+use pigeon_e2e::{DEADLINE, FakeApns, Peer, World, drain_as_extension, envelope_within};
 
 const TOKEN: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 
@@ -23,7 +23,6 @@ fn bob_suspended(world: &World, apns: &FakeApns) -> (Peer, Peer) {
     bob.set_push_token(Some(TOKEN));
     pair(&mut alice, &mut bob);
     bob.go_offline();
-    // The relay pushes a mailbox at most once a second.
     std::thread::sleep(Duration::from_millis(1_100));
     apns.clear();
     (alice, bob)
@@ -117,7 +116,6 @@ fn a_host_that_crashes_after_applying_a_spooled_entry_records_it_once() {
     });
     bob.crash();
     bob.reopen();
-    // The crash came before the spool deleted the entry.
     spool.store(&spooled).unwrap();
     assert_eq!(bob.client().receive_spool(&spool).unwrap().applied, 1);
     bob.go_online();

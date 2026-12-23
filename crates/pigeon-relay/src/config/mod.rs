@@ -21,8 +21,8 @@ mod apns;
 mod blob;
 mod parse;
 
-use self::apns::{apns_config, push_config};
 pub use self::apns::{ApnsAlert, ApnsConfig, ApnsKey, PushConfig};
+use self::apns::{apns_config, push_config};
 use self::blob::blob_config;
 use self::parse::{at_most, parse_seed, parse_u64, parse_usize};
 

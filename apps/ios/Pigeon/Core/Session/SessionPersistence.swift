@@ -209,7 +209,6 @@ extension SessionPersistence {
     transactionStore: EncryptedStore,
     coreStore: EncryptedStore
   ) -> Bool {
-    // Do not short-circuit: every path must be attempted on each recovery pass.
     let bulkWiped = store.wipe()
     let cryptoWiped = store.companion(suffix: retiredCryptoSuffix).wipe()
     let transactionWiped = transactionStore.wipe()

@@ -53,10 +53,12 @@ fn chat_works(alice: &mut Client, bob: &mut Client) {
     settle(alice, bob);
     alice.send_text(&to_bob, "from alice").unwrap();
     let bodies = settle(alice, bob);
-    assert!(bodies
-        .iter()
-        .filter_map(message)
-        .any(|m| m == ("Alice", "from alice", false)));
+    assert!(
+        bodies
+            .iter()
+            .filter_map(message)
+            .any(|m| m == ("Alice", "from alice", false))
+    );
 }
 
 #[test]

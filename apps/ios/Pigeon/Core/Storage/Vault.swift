@@ -67,8 +67,6 @@ final class Vault {
     UserDefaults.standard.set(true, forKey: initializedKey)
   }
 
-  // Keychain work runs off the main actor because reading a presence-gated
-  // item blocks while the system auth UI is shown.
   nonisolated private static func loadOrCreateKey(reason: String) async throws -> Data {
     try await withCheckedThrowingContinuation { continuation in
       DispatchQueue.global(qos: .userInitiated).async {
@@ -87,8 +85,6 @@ final class Vault {
     if let stored = try keychain.load(reason: reason) {
       data = stored
     } else {
-      // A lost DEK must never silently start a fresh encrypted history under
-      // the existing identity and trust root.
       try checkNewKeyCreationAllowed(
         wasInitialized: UserDefaults.standard.bool(forKey: initializedKey))
       data = try keychain.create()

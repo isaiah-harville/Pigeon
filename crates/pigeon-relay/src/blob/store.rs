@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Pigeon contributors.
 
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Blob, Config, PutError, Scope};
-use crate::durable::{self, fail_stop, DurableError};
+use crate::durable::{self, DurableError, fail_stop};
 use crate::limits::MAX_GROUP_CAPABILITIES;
 use crate::quota::{Budget, Demand};
 use crate::source::Source;

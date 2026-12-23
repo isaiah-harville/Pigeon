@@ -79,8 +79,8 @@ const _: () = assert!(MAX_GROUP_PRE_AUTH_FRAME_BYTES <= MAX_GROUP_FRAME_BYTES);
 
 #[cfg(test)]
 mod tests {
-    use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
 
     use super::*;
 

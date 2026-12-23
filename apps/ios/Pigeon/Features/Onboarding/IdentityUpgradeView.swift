@@ -23,7 +23,6 @@ struct IdentityUpgradeView: View {
         get: { flow == .confirming },
         set: { presented in
           guard !presented else { return }
-          // A dialog button's action may run after this, so let it land first.
           Task { @MainActor in send(.cancel) }
         }),
       titleVisibility: .visible

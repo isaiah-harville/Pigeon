@@ -217,10 +217,9 @@ fn acknowledgement_batches_are_bounded() {
             .is_ok()
     );
     assert!(
-        GroupApplication::acknowledgements(vec![
-            one;
-            pigeon_core::MAX_GROUP_ACKNOWLEDGEMENT_BATCH + 1
-        ])
+        GroupApplication::acknowledgements(
+            vec![one; pigeon_core::MAX_GROUP_ACKNOWLEDGEMENT_BATCH + 1]
+        )
         .is_err()
     );
 }

@@ -74,8 +74,6 @@ struct CleanSlateRecovery {
       return
     }
     guard let url else { throw CleanSlateError.recoveryStateFailed }
-    // Orphaned staging items can only precede the marker, so no destructive
-    // action ever depended on them. Replace them before starting a new reset.
     try identityStage.delete()
     try vaultStage.delete()
     try identityStage.set(Self.randomKey(), accessibility: .whenUnlocked)

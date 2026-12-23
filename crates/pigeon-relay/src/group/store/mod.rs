@@ -14,9 +14,9 @@ mod maintenance;
 mod registration;
 mod replaced;
 
-use replaced::ReplacedCapability;
 #[cfg(test)]
 pub use replaced::REPLACED_GENERATIONS;
+use replaced::ReplacedCapability;
 
 #[derive(Clone, Debug)]
 pub struct Config {

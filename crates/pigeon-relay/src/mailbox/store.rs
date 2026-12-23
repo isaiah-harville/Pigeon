@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 
 use super::protocol::ServerMsg;
 use super::subscriber::Subscriber;
-use crate::durable::{fail_stop, MailboxEnvelopeRecord, MailboxJournal};
+use crate::durable::{MailboxEnvelopeRecord, MailboxJournal, fail_stop};
 use crate::quota::{Budget, Demand};
 
 /// A mailbox address (see `mailbox_address`).
@@ -160,8 +160,6 @@ impl Store {
         if !self.demands(&record, config).iter().all(Demand::fits) {
             return Deposit::AtCapacity;
         }
-        // Durable before the caller replies `published`; a failed write stops
-        // the relay rather than acknowledge a deposit a restart would lose.
         if let Err(error) = self.journal.deposit(&record) {
             fail_stop(error);
         }

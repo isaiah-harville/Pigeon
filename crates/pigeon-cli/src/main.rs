@@ -13,13 +13,13 @@ use std::sync::{Arc, Mutex};
 use clap::{Parser, Subcommand};
 use zeroize::Zeroizing;
 
+use pigeon_cli::Result;
 use pigeon_cli::chat::interactive;
 use pigeon_cli::connect::{flush_outbox, start_hub, start_session};
 use pigeon_cli::display::{format_history, print_contacts, print_event, print_status, short};
 use pigeon_cli::history::{History, HistoryEntry};
-use pigeon_cli::Result;
 use pigeon_client::card;
-use pigeon_client::client::{validate_relays, Client};
+use pigeon_client::client::{Client, validate_relays};
 use pigeon_client::relay::Update;
 use pigeon_client::tls::{self, TlsRoots};
 use pigeon_client::vault::{KdfCost, Vault};
@@ -116,8 +116,6 @@ async fn run(cli: Cli) -> Result<()> {
         None => TlsRoots::WebPki,
     };
     let tls = tls::client_config(&roots)?;
-    // `PIGEON_PASSPHRASE` exists for scripts and tests; interactive use prompts
-    // without echo so the passphrase never lands in shell history.
     let env_passphrase = std::env::var("PIGEON_PASSPHRASE").ok().map(Zeroizing::new);
 
     if let Command::Init { name, relays } = command {
@@ -141,7 +139,6 @@ async fn run(cli: Cli) -> Result<()> {
     drop(passphrase);
     let client = Arc::new(Mutex::new(Client::open(vault.clone())?));
     let mut history = History::open(vault)?;
-    // Events the last run applied but never recorded land in history first.
     history.drain(&client, |_, _| {})?;
 
     match command {

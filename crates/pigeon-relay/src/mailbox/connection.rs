@@ -2,23 +2,23 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, FromRef, Request, State};
 use axum::response::IntoResponse;
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
 
 use super::protocol::{
-    gate_protocol_message, ClientMsg, Delivery, ProtocolGate, ServerMsg, DELIVERY_PROTOCOL_VERSION,
+    ClientMsg, DELIVERY_PROTOCOL_VERSION, Delivery, ProtocolGate, ServerMsg, gate_protocol_message,
 };
-use super::store::{parse_address, ADDRESS_BYTES};
+use super::store::{ADDRESS_BYTES, parse_address};
 use super::{
-    error, is_valid_request_id, register_push, unregister_push, verify_ownership, Publication,
-    Service,
+    Publication, Service, error, is_valid_request_id, register_push, unregister_push,
+    verify_ownership,
 };
 use crate::app::AppState;
 use crate::invite;
@@ -232,7 +232,6 @@ impl Session {
         let Some(address) = parse_address(&mailbox) else {
             return error("invalid mailbox", None);
         };
-        // Uppercase hex names the same mailbox.
         let mailbox = hex::encode(address);
         let mut nonce = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut nonce);

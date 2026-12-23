@@ -1,10 +1,3 @@
-//  One pending share handed from the share extension to the app. The extension
-//  writes the web URL and text another app shared; the app takes it once it is
-//  unlocked and asks which chat to put it in. Nothing here is a message yet:
-//  the extension never touches the vault, the Keychain, or core state, and
-//  never sends. The file is `complete`-protected because both sides only run
-//  while the device is unlocked.
-
 import Foundation
 
 nonisolated struct SharedLink: Equatable, Sendable {

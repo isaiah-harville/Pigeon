@@ -5,7 +5,7 @@
 //! host checks an edit or delete with `check_message_change` before offering
 //! it, passing member ids as bytes.
 
-use super::{find_contact, MessagingClient, MessagingError};
+use super::{MessagingClient, MessagingError, find_contact};
 
 /// One group message a read receipt names: its sender's member id, hex, and
 /// its message id.

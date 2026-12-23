@@ -89,7 +89,6 @@ fn a_newer_device_cannot_reject_an_older_one() {
         Err(Error::Directory(DirectoryError::RejectionRefused))
     ));
 
-    // One that says so anyway is passed over.
     let mut state = checkpoint(devices.client(GHOST));
     let own = state.own_account.clone().unwrap();
     let list = state

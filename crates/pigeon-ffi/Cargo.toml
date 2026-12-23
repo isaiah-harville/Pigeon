@@ -7,13 +7,10 @@ description = "UniFFI bindings exposing pigeon-client and pigeon-core to Swift."
 publish = false
 
 [lib]
-# staticlib/cdylib for the iOS XCFramework; lib so the uniffi-bindgen bin and
-# tests can link the crate.
 crate-type = ["staticlib", "cdylib", "lib"]
 name = "pigeon_ffi"
 
 [[bin]]
-# In-crate bindgen so the generator version always matches the linked uniffi.
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
@@ -21,29 +18,17 @@ required-features = ["bindgen"]
 [dependencies]
 pigeon-core = { version = "=0.9.2", path = "../pigeon-core" }
 uniffi = "0.31"
-# Without `runtime`, only the pure routing rules.
 pigeon-client = { version = "=0.21.3", path = "../pigeon-client", default-features = false }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"], optional = true }
 hex = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
-# Marks the vault and spool directories as excluded from device backups,
-# which only CoreFoundation can do.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 core-foundation = { version = "0.10", features = ["mac_os_10_8_features"], optional = true }
 
 [features]
-# The messaging SDK: bindings for pigeon-client. The XCFramework
-# (`build-xcframework.sh`) and the Python wheel turn it on. Without it, the crate
-# has no tokio, rustls, or relay code.
 sdk = ["pigeon-client/runtime", "dep:tokio", "dep:hex", "dep:zeroize", "dep:core-foundation"]
-# On Apple platforms, the system verifies relay certificates, so a relay whose
-# root the user installed works. The XCFramework turns it on. The Python wheel
-# does not: a server's relay connections then depend on nothing but the wheel.
 system-trust = ["sdk", "pigeon-client/system-trust"]
-# Message history that the client keeps, and shares through a store the host
-# supplies. It links SQLite. The XCFramework turns it on; the Python wheel does
-# not.
 history = ["sdk", "pigeon-client/history"]
 bindgen = ["uniffi/cli"]
 

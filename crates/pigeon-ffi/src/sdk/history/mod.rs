@@ -22,12 +22,12 @@ pub use store::{
     HistoryChanges, HistoryEntry, HistoryKeyStore, HistoryOption, HistoryStoreAnswer,
     HistoryStoreCall, HistoryStoreError, HistoryStoreHandler, HistoryStoreRequest,
 };
-use types::{id32, position, stopped_by_store};
 pub use types::{
     HistoryBody, HistoryContact, HistoryConversation, HistoryMessage, HistoryMessageRef,
     HistoryOrigin, HistoryPerson, HistoryReaction, HistoryReply, HistorySearchPage, HistorySync,
     HistorySyncState,
 };
+use types::{id32, position, stopped_by_store};
 
 use super::{MessagingClient, MessagingError};
 

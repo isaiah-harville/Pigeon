@@ -43,7 +43,6 @@ impl Waiting {
                 else {
                     return true;
                 };
-                // A live item is sent once or never, so it cannot wait.
                 if deposit.delivery == OutboundDelivery::Live {
                     return failing.contains(first);
                 }

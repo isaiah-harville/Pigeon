@@ -156,14 +156,16 @@ fn a_group_blob_is_signed_for_every_other_member_on_the_group_relay() {
     assert_eq!(authorization.coordination_id, coordination_id);
 
     let photo = photo(&route.relay_url);
-    assert!(alice
-        .send_group_message(
-            &group,
-            &Draft::from("").attaching(vec![photo.clone()]),
-            None,
-            None
-        )
-        .is_ok());
+    assert!(
+        alice
+            .send_group_message(
+                &group,
+                &Draft::from("").attaching(vec![photo.clone()]),
+                None,
+                None
+            )
+            .is_ok()
+    );
     assert!(matches!(
         alice.send_group_message(&group, &"".into(), None, None),
         Err(ClientError::NotAllowed(_))

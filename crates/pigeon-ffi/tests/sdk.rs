@@ -9,8 +9,8 @@ use std::sync::Arc;
 use pigeon_client::wake::WakeDir;
 use pigeon_core::{MemberId, SigningKeypair};
 use pigeon_ffi::sdk::{
-    drain_mailbox_to_spool, messaging_identity_exists, Attachment, MessagingClient,
-    MessagingConfig, MessagingError, Relationship, SpoolDrain, TrustLevel, WakeDrain,
+    Attachment, MessagingClient, MessagingConfig, MessagingError, Relationship, SpoolDrain,
+    TrustLevel, WakeDrain, drain_mailbox_to_spool, messaging_identity_exists,
 };
 use tempfile::TempDir;
 
@@ -142,8 +142,6 @@ fn a_vault_write_that_fails_is_returned_to_the_host() {
     let bob = create(&home, "Bob");
     ada.add_contact(bob.card_qr_payload().unwrap(), true)
         .unwrap();
-    // A non-empty directory where the contact directory's next sealed
-    // generation goes makes the atomic rename fail, even for root.
     let target = home.path().join("Ada").join("directory.sealed");
     std::fs::remove_file(&target).unwrap();
     std::fs::create_dir(&target).unwrap();

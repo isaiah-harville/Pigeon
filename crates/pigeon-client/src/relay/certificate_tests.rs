@@ -6,19 +6,19 @@
 //! has, so the bundled roots and the system's meet the same rules.
 
 use std::path::Path;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime};
 
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{aws_lc_rs, SupportedKxGroup};
+use rustls::crypto::{SupportedKxGroup, aws_lc_rs};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, ServerConfig, SignatureScheme};
 
-use super::test_relay::{eventually, TestRelay};
+use super::test_relay::{TestRelay, eventually};
 use super::*;
-use crate::tls::{self, TlsRoots, CERTIFICATE_REFUSED};
-use crate::vault::{Vault, TEST_COST};
+use crate::tls::{self, CERTIFICATE_REFUSED, TlsRoots};
+use crate::vault::{TEST_COST, Vault};
 
 /// Accepts any certificate, once the test lets it finish. It stands in for a
 /// system verifier that waits for a download.

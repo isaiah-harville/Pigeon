@@ -133,8 +133,6 @@ enum StartupBootstrap {
   static func makeServices(identity: IdentityManager) -> AppServices {
     let session = SessionManager(identity: identity)
     let notifier = MessageNotifier()
-    // This cannot depend on view lifecycle: iOS may relaunch the app in the
-    // background.
     notifier.start()
     session.onIncomingNotification = { notifier.notifyIncomingMessage() }
     notifier.handlesIncomingItself = { [weak session] in

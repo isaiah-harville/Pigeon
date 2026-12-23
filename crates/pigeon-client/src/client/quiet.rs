@@ -9,7 +9,7 @@
 
 use pigeon_core::MemberId;
 
-use super::{derived_uuid, Client};
+use super::{Client, derived_uuid};
 
 /// Seeds kept: one per relay change or automatic acceptance.
 const MAX_SEEDS: usize = 256;

@@ -1,0 +1,34 @@
+required-version = "0.2.0"
+line-endings = "lf"
+safety-comments = true
+exclude = [
+  "/proto/",
+  "/apps/ios/Pigeon.xcodeproj/",
+  "/apps/ios/PigeonTests/Fixtures/",
+  "*.xcassets/",
+  "*.plist",
+  "*.entitlements",
+  "/crates/pigeon-client/src/client/tests/app_state.json",
+  "/crates/pigeon-core/tests/data/",
+  "/docs/diagrams/",
+]
+
+[[allow]]
+rule = "comment"
+paths = ["/crates/pigeon-core/proto/**/*.proto"]
+reason = "prost and swift-protobuf copy these comments into the generated Rust and Swift types."
+
+[[allow]]
+rule = "comment"
+paths = [
+  "/crates/pigeon-client/examples/history.rs",
+  "/crates/pigeon-client/examples/quickstart.rs",
+  "/sdks/python/tests/test_quickstart.py",
+  "/sdks/swift/Tests/PigeonClientSDKTests/BackgroundDeliveryTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/HostKeyedVaultTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LiveContentTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/LiveRelayTests.swift",
+  "/sdks/swift/Tests/PigeonClientSDKTests/QuickstartTests.swift",
+  "/sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift",
+]
+reason = "The embedding guide includes the sections between the `--8<--` markers in these files."

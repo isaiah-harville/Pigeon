@@ -57,8 +57,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use pigeon_core::{
-    wire_proto as proto, AccountName, ClientCommand, ClientOutput, MemberId, PigeonClient,
-    Signature, SigningPublicKey,
+    AccountName, ClientCommand, ClientOutput, MemberId, PigeonClient, Signature, SigningPublicKey,
+    wire_proto as proto,
 };
 use prost::Message;
 use zeroize::Zeroizing;
@@ -70,7 +70,7 @@ pub use group::Group;
 pub(crate) use group_relay::NextCandidate;
 #[cfg(feature = "history")]
 pub use history::{
-    fetch_history_attachment, restart_history_store, rotate_history_key, sync_history, LendClient,
+    LendClient, fetch_history_attachment, restart_history_store, rotate_history_key, sync_history,
 };
 use ids::derived_uuid;
 pub use ids::{new_uuid, now_ms};
@@ -220,8 +220,6 @@ impl Client {
         client.schedule_kept_group_receipts()?;
         Ok(client)
     }
-
-    // MARK: - Identity and contacts
 
     pub fn public_identity(&self) -> SigningPublicKey {
         self.identity.public()

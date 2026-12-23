@@ -8,7 +8,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pigeon_core::{wire_proto as proto, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNING_PUBLIC_KEY_BYTES, wire_proto as proto};
 use sha2::{Digest, Sha256};
 
 const REGISTRATION_DOMAIN: &[u8] = b"pigeon.relay.group.registration.v2";

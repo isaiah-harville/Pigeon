@@ -7,10 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use pigeon_core::{wire_proto as proto, SIGNING_PUBLIC_KEY_BYTES};
+use pigeon_core::{SIGNING_PUBLIC_KEY_BYTES, wire_proto as proto};
 
 use super::wire::{Capability, ClientFrame};
-use crate::route::{relay_delivery, Action, RelayDelivery, RelayLink};
+use crate::route::{Action, RelayDelivery, RelayLink, relay_delivery};
 
 /// A group relay connection's identity: the group, its relay, and the
 /// capability this device authenticates with.
@@ -240,7 +240,7 @@ impl Pending {
             }
             Action::GroupControl(control) => control.coordination_id.as_slice().try_into().ok()?,
             Action::Pairwise(_) | Action::WelcomeFetch { .. } | Action::InvitePublish { .. } => {
-                return None
+                return None;
             }
         };
         Some(Self {

@@ -30,9 +30,11 @@ fn a_format_1_vault_is_refused_with_a_reinit_message() {
     .unwrap();
     let error = Vault::open(dir.path(), "pw").err().unwrap();
     assert!(matches!(error, VaultError::ClassicalIdentity));
-    assert!(error
-        .to_string()
-        .contains("pigeon --home <new directory> init"));
+    assert!(
+        error
+            .to_string()
+            .contains("pigeon --home <new directory> init")
+    );
 }
 
 #[test]

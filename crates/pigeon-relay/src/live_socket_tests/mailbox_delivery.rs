@@ -6,12 +6,12 @@
 
 use std::net::SocketAddr;
 
-use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde_json::{json, Value};
+use base64::engine::general_purpose::STANDARD as B64;
+use serde_json::{Value, json};
 
 use super::mailbox::address_of;
-use super::{config, start, Socket};
+use super::{Socket, config, start};
 use crate::app::{self, AppState};
 use crate::mailbox::store::MAX_CIPHERTEXT_LEN;
 use crate::signal::MAX_SIGNALS_PER_WINDOW;

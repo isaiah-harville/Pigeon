@@ -63,7 +63,7 @@ fn delivery_in(events: &[pigeon_client::event::Event], id: &str) -> Option<Deliv
     for event in events {
         match &event.body {
             EventBody::Delivered { message_id, .. } if message_id == id => {
-                return Some(Delivery::Delivered)
+                return Some(Delivery::Delivered);
             }
             EventBody::Sent { message_id } if message_id == id => furthest = Some(Delivery::Sent),
             _ => {}

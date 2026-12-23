@@ -211,11 +211,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             };
         let local_identity = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         self.stage_renew_group_leave(command_id, &mut engine, &mut mls_storage, candidate, output)?;
-        // Only the committing admin moves the relay to the new capabilities.
-        // The relay accepts one replacement per generation, so a second
-        // admin's copy would be refused, and that admin, still holding its
-        // prior capability until its own copy landed, could not authenticate
-        // again.
         let relay_control =
             if recovery.is_none() && canonical_is_local && prior.is_admin(local_identity) {
                 GroupRelayControl::for_transition(

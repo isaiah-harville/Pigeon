@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Pigeon contributors.
 
 use crate::corpus::{
-    assert_corpus, hex_of, nonce, public_key, push_token, signature, CIPHERTEXT, ENVELOPE_ID,
-    RELAY_VERSION, REQUEST_ID, TIMESTAMP,
+    CIPHERTEXT, ENVELOPE_ID, RELAY_VERSION, REQUEST_ID, TIMESTAMP, assert_corpus, hex_of, nonce,
+    public_key, push_token, signature,
 };
 
 use super::{ClientMsg, ServerMsg};

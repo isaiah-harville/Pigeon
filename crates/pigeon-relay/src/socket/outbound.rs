@@ -18,8 +18,8 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tokio::sync::{mpsc, Notify, OwnedSemaphorePermit, Semaphore};
-use tokio::time::{timeout, Duration};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::time::{Duration, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::limits::MAX_MAILBOX_FRAME_BYTES;

@@ -5,9 +5,9 @@
 //! relay, and a recovery to another relay when the old one stops ordering the
 //! group's changes.
 
-use pigeon_core::{wire_proto as proto, Error as CoreError, SigningPublicKey};
+use pigeon_core::{Error as CoreError, SigningPublicKey, wire_proto as proto};
 
-use super::{new_uuid, Client, ClientError, GroupError};
+use super::{Client, ClientError, GroupError, new_uuid};
 use crate::group_relay::plan::tls_endpoint;
 
 impl Client {

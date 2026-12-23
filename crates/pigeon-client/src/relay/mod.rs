@@ -81,14 +81,14 @@ mod wire_corpus_tests;
 use apart::Lane;
 pub(crate) use connections::Connections;
 pub use connections::{GroupRelayState, RelayState};
-pub use drain::{drain_to_spool, DrainReport};
-pub use probe::{probe, Probe};
+pub use drain::{DrainReport, drain_to_spool};
+pub use probe::{Probe, probe};
 use publish::Publisher;
 pub use push::PushToken;
+pub use socket::{LinkError, host};
 pub(crate) use socket::{
     back_off, connect, heartbeat, next_frame, next_reply, open, ping, received, send, unexpected,
 };
-pub use socket::{host, LinkError};
 pub use updates::{Listener, Update, Updates};
 
 pub(crate) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);

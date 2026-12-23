@@ -9,13 +9,13 @@
 use std::sync::Arc;
 
 use pigeon_core::{
-    wire_proto as proto, ClientCommand, GroupCiphertext, MemberId, MessageChange, PersonId,
+    ClientCommand, GroupCiphertext, MemberId, MessageChange, PersonId, wire_proto as proto,
 };
 use prost::Message;
 
 use super::contact_steps::stopped_here;
 use super::observed::{direct, group, observed, recipient, text};
-use super::{now_ms, Client, ClientError};
+use super::{Client, ClientError, now_ms};
 use crate::history::record::{Author, Observed};
 use crate::history::{
     Conversation, History, HistoryError, HistoryKeyId, HistoryKeys, HistoryOption, HistoryStore,
@@ -179,8 +179,6 @@ impl Client {
         }
     }
 
-    // MARK: - Received
-
     /// What history keeps of a core event. Nothing when it is off.
     pub(super) fn observe(&self, event: &proto::AppEvent) -> Vec<Observed> {
         match (&self.history, &event.body) {
@@ -202,8 +200,6 @@ impl Client {
             None => Ok(()),
         }
     }
-
-    // MARK: - Sent
 
     /// Runs a command that sends something history keeps. The command is noted
     /// first. If a crash comes before history has it, the same command runs
@@ -229,7 +225,6 @@ impl Client {
         let send = history.begin_send(&command.encode_to_vec())?;
         let finished = self.finish_send(send, &command);
         if let Err(error) = &finished {
-            // After a storage failure the core may have it, so it stays noted.
             if error.needs_keys() || !stopped_here(error) {
                 self.forget_send(send, error)?;
             }
@@ -242,7 +237,6 @@ impl Client {
             return Ok(false);
         };
         Ok(match self.observe_sent("", body)? {
-            // Not even noted as in progress.
             Some(Observed::Message { conversation, .. }) => !history.is_ephemeral(&conversation)?,
             observed => observed.is_some(),
         })

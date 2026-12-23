@@ -3,17 +3,15 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
-use super::{from_sql, migrate, open, to_sql, DurableError};
+use super::{DurableError, from_sql, migrate, open, to_sql};
 
 pub(super) const MAILBOX_DATABASE: &str = "mailboxes.sqlite3";
 /// Version 2 is the post-quantum cutover (see `cutover`): addresses are
 /// SHA-256 digests of ML-DSA-65 keys.
 pub(super) const MAILBOX_SCHEMA_VERSION: i64 = 2;
 
-// `seq` preserves deposit order across restarts; envelope ids are only unique,
-// not ordered, once the id counter has been reseeded.
 pub(super) const MAILBOX_SCHEMA: &str = "
     CREATE TABLE envelopes (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,8 +49,6 @@ impl MailboxJournal {
 
     pub fn load(&self, cutoff: u64) -> Result<Vec<MailboxEnvelopeRecord>, DurableError> {
         self.expire(cutoff)?;
-        // Relays before 0.9.2 stored mail for an address in uppercase hex under
-        // that spelling, where its owner never saw it.
         self.connection.execute(
             "UPDATE OR IGNORE envelopes SET mailbox = lower(mailbox)
              WHERE mailbox != lower(mailbox)",

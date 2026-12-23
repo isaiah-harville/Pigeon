@@ -8,17 +8,17 @@
 use std::path::Path;
 
 use pigeon_core::MemberId;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use zeroize::Zeroizing;
 
 use super::fact::{ContactFact, Conversation, FactId, HistoryFact, MessageRef};
-use super::key::{random_id, EntryKeys, HistoryKey};
-use super::merge::{recorded_at, Merge};
-use super::people::{is_ephemeral, People};
-use super::rows::{message_of, open_database, Rows};
+use super::key::{EntryKeys, HistoryKey, random_id};
+use super::merge::{Merge, recorded_at};
+use super::people::{People, is_ephemeral};
+use super::rows::{Rows, message_of, open_database};
 use super::state::State;
 use super::{HistoryError, HistoryOrigin};
-use crate::vault::{Vault, HISTORY_DATABASE};
+use crate::vault::{HISTORY_DATABASE, Vault};
 
 /// Message history on this device, open. A host reads it through
 /// [`Client::history`](crate::client::Client::history). The client writes
@@ -102,8 +102,6 @@ impl History {
         self.rows().state()
     }
 
-    // MARK: - Deleting
-
     /// Deletes a message from this person's history on every device. The
     /// other side of the chat keeps it. It also removes a "This message was
     /// deleted" notice.
@@ -164,8 +162,6 @@ impl History {
             .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
-
-    // MARK: - Read marks and contacts
 
     /// Records that this person has read these messages, and all before them,
     /// for their other devices. It sends nothing to anyone else. The client
@@ -238,8 +234,6 @@ impl History {
         })
     }
 
-    // MARK: - Sends in progress
-
     /// Notes a command that sends something, before the core runs it.
     pub(crate) fn begin_send(&self, command: &[u8]) -> Result<i64, HistoryError> {
         let sealed = self.keys.seal_local("send", command)?;
@@ -276,8 +270,6 @@ impl History {
         }
         Ok(sends)
     }
-
-    // MARK: - Ephemeral chats
 
     /// Whether the chat is ephemeral, so history records none of it.
     pub fn is_ephemeral(&self, conversation: &Conversation) -> Result<bool, HistoryError> {

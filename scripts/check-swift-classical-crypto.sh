@@ -1,12 +1,4 @@
 #!/bin/sh
-# Fails when tracked Swift code calls a classical CryptoKit asymmetric API
-# (Curve25519, P256, P384, or P521). Pigeon is post-quantum only; see
-# docs/adr/0002-post-quantum-only-asymmetric-cryptography.md.
-#
-# A file that must name one of these APIs goes in `allowed` below, one path per
-# line, with the reason in the commit that adds it.
-#
-# Usage: scripts/check-swift-classical-crypto.sh
 set -eu
 
 cd "$(dirname "$0")/.."

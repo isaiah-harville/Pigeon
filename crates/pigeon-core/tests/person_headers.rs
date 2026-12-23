@@ -105,7 +105,6 @@ fn a_payload_for_another_account_is_refused_and_later_ones_still_open() {
     set_account(&mut alice, "alice").unwrap();
     set_account(&mut bob, "bob").unwrap();
     say(&mut bob, "hello", &mut alice, ALICE).unwrap();
-    // Alice believes the device is Mallory's, as a list that names it would say.
     let mut state = checkpoint(&alice);
     let claimed = state.pairwise_contacts[0].claimed_account.as_mut().unwrap();
     claimed.account = "mallory".into();

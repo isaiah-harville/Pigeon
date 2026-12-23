@@ -11,12 +11,12 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use pigeon_client::attachment::Attachment;
-use pigeon_client::client::{now_ms, Client};
+use pigeon_client::client::{Client, now_ms};
 use pigeon_client::event::{ContactRef, Event, EventBody};
 use pigeon_client::vault::{Vault, VaultError};
 
-use crate::display::notice;
 use crate::Result;
+use crate::display::notice;
 
 const LABEL: &str = "history";
 /// Where history lived before it moved out of `pigeon-client`, beside the
@@ -227,8 +227,6 @@ impl History {
             EventBody::Read {
                 by, message_ids, ..
             } => self.mark_read(&by.member_id, message_ids),
-            // The terminal client has no accounts and no group chats, and shows typing
-            // without recording it. The others are notices.
             EventBody::Typing { .. }
             | EventBody::Reaction { .. }
             | EventBody::ScreenshotNotice { .. }
@@ -336,8 +334,8 @@ impl History {
 /// Pointers sealed as base64 of [`Attachment::to_bytes`], each checked
 /// again on read.
 mod sealed_pointers {
-    use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD as B64;
     use pigeon_client::attachment::Attachment;
     use serde::de::Error as _;
     use serde::{Deserialize, Deserializer, Serializer};

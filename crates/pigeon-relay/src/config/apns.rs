@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
-use super::{at_most, parse_u64, ConfigError};
+use super::{ConfigError, at_most, parse_u64};
 
 /// The longest alert title or body an operator may set, in characters.
 const MAX_ALERT_CHARS: usize = 120;

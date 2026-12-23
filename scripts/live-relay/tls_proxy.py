@@ -51,15 +51,12 @@ async def serve(
             client_writer.close()
             return
         count(1)
-        # Both ways end only once the relay has closed its side too.
         await asyncio.gather(
             pipe(client_reader, upstream_writer), pipe(upstream_reader, client_writer)
         )
         count(-1)
 
-    server = await asyncio.start_server(
-        handle, ["127.0.0.1", "::1"], listen_port, ssl=context
-    )
+    server = await asyncio.start_server(handle, ["127.0.0.1", "::1"], listen_port, ssl=context)
     print(f"tls proxy listening on {listen_port}", flush=True)
     async with server:
         await server.serve_forever()
@@ -73,6 +70,4 @@ if __name__ == "__main__":
     parser.add_argument("key")
     parser.add_argument("--only-group", help="offer only this key exchange group")
     args = parser.parse_args()
-    asyncio.run(
-        serve(args.listen_port, args.target_port, args.cert, args.key, args.only_group)
-    )
+    asyncio.run(serve(args.listen_port, args.target_port, args.cert, args.key, args.only_group))

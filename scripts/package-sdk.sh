@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# Packages the Swift messaging SDK for distribution, from the XCFramework that
-# `crates/pigeon-ffi/build-xcframework.sh` built with the size-tuned `sdk`
-# Cargo profile. Writes to target/sdk-dist/:
-#
-#   PigeonClientSDKBindings.xcframework.zip         the release asset
-#   PigeonClientSDKBindings.xcframework.zip.sha256  its SwiftPM checksum
-#   PigeonClientSDK/                                the Swift package hosts add:
 #     the facade, the generated bindings, LICENSE, README.md, and a
-#     Package.swift whose binaryTarget downloads the zip from the GitHub
-#     release `sdk-v<version>`, with <version> from sdks/swift/VERSION.
-#
-# Before it finishes, it builds a copy of that package against the local zip,
-# so a zip or source set that does not compile fails here. It publishes
-# nothing. See docs/RELEASING.md.
-#
-# Usage: scripts/package-sdk.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -51,7 +36,7 @@ mkdir -p "$dist"
 echo "==> Zipping $framework"
 ditto -c -k --sequesterRsrc --keepParent "$framework" "$dist/$asset"
 checksum="$(swift package compute-checksum "$dist/$asset")"
-echo "$checksum" > "$dist/$asset.sha256"
+echo "$checksum" >"$dist/$asset.sha256"
 
 write_manifest() {
   local binary_target="$1"
@@ -102,7 +87,7 @@ cp "$package/LICENSE" "$package/README.md" "$package/VERSION" "$out/"
 write_manifest ".binaryTarget(
       name: \"PigeonClientSDKBindings\",
       url: \"$url\",
-      checksum: \"$checksum\")" > "$out/Package.swift"
+      checksum: \"$checksum\")" >"$out/Package.swift"
 
 echo "==> Building the package against the local zip"
 check="$(mktemp -d)"
@@ -110,7 +95,7 @@ trap 'rm -rf "$check"' EXIT
 cp -R "$out/Sources" "$check/"
 cp "$dist/$asset" "$check/"
 write_manifest ".binaryTarget(name: \"PigeonClientSDKBindings\", path: \"$asset\")" \
-  > "$check/Package.swift"
+  >"$check/Package.swift"
 swift build --package-path "$check" --scratch-path "$check/.build"
 
 echo "==> PigeonClientSDK $version"

@@ -344,7 +344,6 @@ fn claim(contact: &mut proto::StoredPairwiseContact, account: &AccountName) {
     if !contact.opened_for.is_empty() && contact.opened_for != account.digest() {
         contact.relationship = proto::PairwiseRelationship::IncomingRequest as i32;
         contact.introduction_received = false;
-        // It was meant for the person who listed the device.
         contact.queued.clear();
         contact.missed_messages = 0;
     }

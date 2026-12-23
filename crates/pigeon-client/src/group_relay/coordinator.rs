@@ -13,11 +13,11 @@ use std::sync::Arc;
 use pigeon_core::SigningPublicKey;
 use rustls::ClientConfig;
 
+use super::Shared;
 use super::connection::Connection;
-use super::plan::{endpoint, Effect, EffectAction};
+use super::plan::{Effect, EffectAction, endpoint};
 use super::session::{confirm_authorization, delivered, handshake_frame, hello, send, unexpected};
 use super::wire::{self, Candidate, ClientFrame, Receipt, ServerFrame};
-use super::Shared;
 use crate::client::{ClientError, NextCandidate};
 use crate::relay::open;
 
