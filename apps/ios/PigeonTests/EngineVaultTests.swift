@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
+@testable import PigeonFFI
 
 /// Passes through to the app's store, and fails the one write that decides an
 /// import, before or after it lands.
@@ -62,10 +62,8 @@ final class EngineVaultTests: XCTestCase {
   }
 
   private func writeOldState() throws {
-    let client = try PigeonCoreClient(identity: provider, store: checkpoints)
-    _ = try client.execute(
-      PigeonCoreCommand(
-        id: "create-checkpoint-v1", body: .acknowledgeEffects(PigeonAcknowledgeEffects())))
+    _ = try PigeonCoreClient(identity: provider, store: checkpoints)
+      .run("create-checkpoint-v1", .acknowledgeEffects(.init()))
   }
 
   private var state: AppState {

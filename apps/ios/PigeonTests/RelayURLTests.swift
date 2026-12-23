@@ -27,6 +27,18 @@ final class RelayURLTests: XCTestCase {
     }
   }
 
+  func testAGroupsRelayMustUseTLSAndCarryNoCredentials() throws {
+    for valid in ["wss://relay.example/ws", "https://relay.example:8443"] {
+      XCTAssertTrue(RelayURL.isGroupRelay(try XCTUnwrap(URL(string: valid))), valid)
+    }
+    for invalid in [
+      "ws://relay.example/ws", "http://relay.example", "wss://user:secret@relay.example/ws",
+      "wss://relay.example/ws#fragment",
+    ] {
+      XCTAssertFalse(RelayURL.isGroupRelay(try XCTUnwrap(URL(string: invalid))), invalid)
+    }
+  }
+
   func testAMoveCarriesEveryRelayTheUserAlreadyHas() throws {
     let many = (1...10).map { "wss://relay\($0).example/ws" }
     XCTAssertEqual(try archive(relayURLs: many).relayURLs, many)

@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 /// Builds a link preview on the sender's phone (ADR 0013). The fetch is
 /// bounded and anonymous: an ephemeral session with no cookies, cache, or

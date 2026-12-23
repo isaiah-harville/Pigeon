@@ -61,8 +61,8 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
   the SDKs are built on.
 - `crates/pigeon-e2e/`: the end-to-end test harness that `scripts/e2e.sh` runs.
 - `crates/pigeon-core/proto/`: the protobuf wire schema.
-- `proto/relay/`: the golden relay frames the relay, the client, and the app test against.
-- `proto/content/`: the golden chat content the app and the client test against.
+- `proto/relay/`: the golden relay frames the relay and the client test against.
+- `proto/content/`: the golden chat content the client tests against.
 - `docs/`: the Zensical source for [docs.pigeonwire.app](https://docs.pigeonwire.app/).
 - `formal/`: ProVerif models of Pigeon's own protocol steps.
 
@@ -72,7 +72,7 @@ and [Host a relay](docs/host-a-relay.md) shows how to run one.
 
 ```sh
 scripts/check.sh         # fmt, clippy, Rust tests, file length, Swift format, crypto bans
-scripts/check.sh --all   # plus the XCFramework, Swift FFI and SDK tests, iOS build (macOS)
+scripts/check.sh --all   # plus the XCFramework, Swift FFI and SDK tests, iOS build, app tests compiled (macOS)
 cargo test --manifest-path crates/pigeon-core/Cargo.toml
 cargo test --manifest-path crates/pigeon-mesh/Cargo.toml
 cargo test --manifest-path crates/pigeon-ffi/Cargo.toml

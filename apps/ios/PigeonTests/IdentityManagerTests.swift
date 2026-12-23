@@ -210,14 +210,13 @@ final class IdentityManagerTests: XCTestCase {
   }
 
   func testInstallingAMovedRootEmptiesTheNotificationSpool() throws {
-    let spool = try XCTUnwrap(MailboxSpool.shared, "the signed test host has the app group")
-    try spool.store(Data("ciphertext for the device's previous identity".utf8))
-    XCTAssertFalse(try spool.entries().isEmpty)
+    let spool = try XCTUnwrap(EarlierSpool.shared, "the signed test host has the app group")
+    try fill(spool, ["ciphertext for the device's previous identity"])
 
     _ = try IdentityManager.installRoot(
       seed: Data(repeating: 6, count: 32), store: MemoryIdentityKeyStore(data: nil))
 
-    XCTAssertEqual(try spool.entries(), [])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: spool.directory.path))
   }
 
   func testReplacingTheIdentityRotatesTheLiveRootKey() throws {

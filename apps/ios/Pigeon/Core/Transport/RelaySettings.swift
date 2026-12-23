@@ -110,8 +110,7 @@ enum RelaySettings {
   }
 
   /// Holds relay URLs, times, and the random ids of card updates, none of them
-  /// secret. It sits beside the relay list so a relaunch while locked still
-  /// reads the dropped relays.
+  /// secret. Only the import reads it.
   static var droppedRelays: DroppedRelays {
     get {
       guard let data = UserDefaults.standard.data(forKey: droppedKey) else {
@@ -123,6 +122,8 @@ enum RelaySettings {
       UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: droppedKey)
     }
   }
+
+  static func forgetDroppedRelays() { UserDefaults.standard.removeObject(forKey: droppedKey) }
 
   /// The relays a contact recommends, or none if any is invalid.
   static func sanitizeSharedRelayURLs(_ strings: [String]) -> [String] {

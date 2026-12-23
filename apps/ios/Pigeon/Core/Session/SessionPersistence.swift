@@ -5,7 +5,6 @@ import PigeonFFI
 
 enum SessionPersistenceError: Error {
   case unreadableStore
-  case invalidCryptoState
 }
 
 @MainActor

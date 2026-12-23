@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
+@testable import PigeonFFI
 
 /// The last run of the core that versions before 2.6 drove themselves.
 @MainActor
@@ -21,9 +21,8 @@ final class EngineHandoverTests: XCTestCase {
       try EngineHandover(session: session, identity: identity, checkpoints: checkpoints).run()
     }
 
-    func pendingOutbound() throws -> [PigeonCoreOutboundItem] {
-      try PigeonCoreClient(identity: identity, store: checkpoints).stateSnapshot()
-        .pendingOutbound
+    func pendingOutbound() throws -> [Pigeon_Wire_V1_OutboundItem] {
+      try PigeonCoreClient(identity: identity, store: checkpoints).state().pendingOutbound
     }
   }
 
@@ -58,27 +57,10 @@ final class EngineHandoverTests: XCTestCase {
   private func openChat(
     _ core: PigeonCoreClient, with peer: CorePeerFixture, from card: ContactCard
   ) throws {
-    let hello = try core.execute(
-      PigeonCoreCommand(
-        id: "add-peer",
-        body: .registerPairwiseContact(
-          PigeonRegisterPairwiseContact(
-            contactCard: peer.card.card.encoded, relayURL: "",
-            ownRelayURLs: ["wss://me.invalid/ws"])))
-    ).outbound
-    let welcome = try peer.receive(hello, label: "hello")
-    _ = try peer.client.execute(
-      PigeonCoreCommand(
-        id: "peer-accepts",
-        body: .setPairwiseRelationship(
-          PigeonSetPairwiseRelationship(memberID: card.memberID, relationship: .contact))))
+    let welcome = try peer.receive(try core.add(peer.card), label: "hello")
+    try peer.client.accept(card.memberID)
     for (index, item) in welcome.enumerated() {
-      _ = try core.execute(
-        PigeonCoreCommand(
-          id: "welcome-\(index)",
-          body: .applyInbound(
-            PigeonApplyInbound(
-              kind: .pairwise, payload: item.payload, requestID: "welcome-\(index)"))))
+      _ = try core.apply(item, id: "welcome-\(index)")
     }
   }
 
@@ -91,7 +73,7 @@ final class EngineHandoverTests: XCTestCase {
     var waiting = ChatMessage(mine: true, text: "waiting", pending: true)
     waiting.transport = .bluetooth
     XCTAssertTrue(phone.session.record(waiting, for: phone.contact.id))
-    let before = Set(try phone.pendingOutbound().map(\.id))
+    let before = Set(try phone.pendingOutbound().map(\.itemID))
 
     try phone.handOver()
 
@@ -100,15 +82,11 @@ final class EngineHandoverTests: XCTestCase {
       case .relay = phone.session.messages(with: phone.contact)
         .first(where: { $0.id == waiting.id })?.transport
     else { return XCTFail("a message still waiting goes over a relay") }
-    let sent = try phone.pendingOutbound().filter { !before.contains($0.id) }
+    let sent = try phone.pendingOutbound().filter { !before.contains($0.itemID) }
     try phone.peer.receive(sent, label: "moved")
-    let received = try phone.peer.client.stateSnapshot().pendingEvents.compactMap { event in
-      if case .directApplicationReceived(let received) = event.body {
-        return received.application.body
-      }
-      return nil
-    }
-    XCTAssertEqual(received, [.transportState(.relay)])
+    let received = try phone.peer.client.state().pendingEvents
+      .map(\.directApplicationReceived.application)
+    XCTAssertEqual(received.map(\.transportState.mode), [.relay])
 
     try phone.handOver()
     XCTAssertEqual(notices(phone).count, 1)
@@ -127,15 +105,13 @@ final class EngineHandoverTests: XCTestCase {
   func testGroupHistoryTheOldCoreStillHeldIsRecordedOnceBeforeTheImport() throws {
     let phone = try makePhone(localChat: false)
     let core = try PigeonCoreClient(identity: phone.identity, store: phone.checkpoints)
-    _ = try core.execute(
-      PigeonCoreCommand(
-        id: "create-group",
-        body: .createGroup(
-          PigeonCreateGroup(
-            name: "Birds", memberIdentities: [], relayURL: "wss://group.invalid/ws",
-            coordinatorPublicKey: try MLDSA65.PrivateKey().publicKey.rawRepresentation))))
-    let group = try XCTUnwrap(try core.stateSnapshot().groups.first)
-    XCTAssertFalse(try core.stateSnapshot().pendingEvents.isEmpty)
+    var create = Pigeon_Wire_V1_CreateGroup()
+    create.name = "Birds"
+    create.relayURL = "wss://group.invalid/ws"
+    create.coordinatorPublicKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
+    _ = try core.run("create-group", .createGroup(create))
+    let group = try XCTUnwrap(try core.state().groups.first)
+    XCTAssertFalse(try core.pendingGroupEvents().isEmpty)
 
     try phone.handOver()
     try phone.handOver()

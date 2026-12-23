@@ -2,8 +2,7 @@ import Foundation
 import PigeonFFI
 
 extension SessionManager.GroupHistoryEvent {
-  /// Nil for a 1:1 event, and for anything a newer app sends that this one
-  /// cannot name.
+  /// Nil for anything this app cannot name.
   init?(_ event: PigeonCoreEvent) {
     guard let (groupID, body) = Self.read(event.body) else { return nil }
     self.init(id: event.id, groupID: groupID, event: body)

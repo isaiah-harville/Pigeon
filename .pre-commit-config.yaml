@@ -19,7 +19,7 @@ repos:
       - id: swiftformat
         name: SwiftFormat
         language: system
-        entry: bash -c 'git ls-files -z -- "*.swift" | xargs -0 swift-format format --in-place'
+        entry: sh scripts/check-swift-format.sh --fix
         pass_filenames: false
         types: [swift]
 

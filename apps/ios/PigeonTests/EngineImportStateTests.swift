@@ -68,14 +68,11 @@ final class EngineImportStateTests: XCTestCase {
   func testDroppedRelaysKeepTheirReceiptsAndDrainedOnesOnlyTheirAttachments() throws {
     let reading = try XCTUnwrap(URL(string: "wss://reading.example/ws"))
     let drained = try XCTUnwrap(URL(string: "wss://drained.example/ws"))
-    var dropped = DroppedRelays()
-    dropped.change(from: [drained], to: [], now: now)
-    XCTAssertFalse(dropped.drained(drained, now: now))
-    dropped.announced([])
-    XCTAssertTrue(dropped.drained(drained, now: now))
-    dropped.change(from: [reading], to: [], now: now)
-    dropped.announced(["B2", "A1"])
-    dropped.moved()
+    let dropped = DroppedRelays(
+      relays: [
+        .init(url: drained, droppedAt: now, announced: true, awaiting: [], drainedAt: now),
+        .init(url: reading, droppedAt: now, announced: true, awaiting: ["B2", "A1"]),
+      ], pendingMove: UUID())
 
     let state = state(dropped: dropped)
 

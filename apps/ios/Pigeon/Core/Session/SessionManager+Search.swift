@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 extension SessionManager {
   /// Every chat with its readable messages, for `MessageSearch`. System

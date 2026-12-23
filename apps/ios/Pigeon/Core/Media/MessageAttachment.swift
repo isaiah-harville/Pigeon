@@ -47,14 +47,6 @@ nonisolated struct MessageAttachment: Identifiable, Equatable, Codable, Sendable
     return .file
   }
 
-  /// Whether retrying this attachment means uploading or fetching it.
-  var needsRetry: Bool {
-    switch state {
-    case .uploadFailed, .fetchFailed, .saveFailed: true
-    case .uploading, .remote, .stored, .missing: false
-    }
-  }
-
   init(
     id: String, mediaType: String, fileName: String?, size: UInt64, width: UInt32,
     height: UInt32, durationMilliseconds: UInt32, thumbnail: Data, pointer: Data?, state: State
@@ -146,12 +138,5 @@ nonisolated extension Array where Element == MessageAttachment {
   /// A message's text, or the summary of its attachments when it has none.
   func previewLine(text: String) -> String {
     text.isEmpty ? summary : text
-  }
-
-  func pointers() throws -> [PigeonAttachmentPointer] {
-    try map { attachment in
-      guard let pointer = attachment.pointer else { throw MediaStoreError.notFound }
-      return try PigeonAttachmentPointer(encoded: pointer)
-    }
   }
 }

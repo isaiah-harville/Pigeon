@@ -31,7 +31,7 @@ The repo has the **app** (`apps/ios/`), a seven-crate Rust workspace under
 `crates/` (`pigeon-core`, `pigeon-mesh`, `pigeon-ffi`, `pigeon-relay`,
 `pigeon-client`, `pigeon-cli`, and the test-only `pigeon-e2e`), the SDK
 packages (`sdks/swift/`, `sdks/python/`), and `apps/ios/PigeonFFI/`, the thin
-Swift package that wraps the messaging core for the app. A
+Swift package that reads what earlier versions of the app stored. A
 new crate goes in `crates/`, and a new SDK in `sdks/<language>/`
 ([ADR 0021](docs/adr/0021-crates-apps-and-sdks-each-have-a-directory.md)). The Xcode project uses file-system-synchronized
 groups (auto-include).
@@ -43,10 +43,10 @@ packaged in the `PigeonClientSDK` XCFramework. The shared protobuf wire schema l
 under `crates/pigeon-core/proto/pigeon/wire/v1/`, inside the crate so it ships in
 the crates.io package; `crates/pigeon-ffi/build-xcframework.sh` generates the
 Swift types from the same files. The golden relay frames (mailbox protocols 5
-and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay, `pigeon-client`,
-and `PigeonTests` all test against them, so change a frame in all three at
-once. The golden chat content that the iOS app writes lives in `proto/content/app.json`;
-`PigeonFFI`'s tests and `pigeon-client` both check it. The golden device lists a host's directory server tests against live under
+and 6, group relay protocols 9 and 10) live under `proto/relay/`; the relay and `pigeon-client`
+both test against them, so change a frame in both at
+once. The golden chat content that apps write lives in `proto/content/app.json`;
+`pigeon-client` checks it. The golden device lists a host's directory server tests against live under
 `proto/directory/`; `crates/pigeon-core/tests/device_list_corpus.rs` checks them. The old Swift `PigeonCrypto` package has been
 deleted; do not reintroduce it.
 
@@ -67,9 +67,11 @@ deleted; do not reintroduce it.
   state of versions before 2.6.0
   ([the app on the SDK](docs/design/app-on-sdk.md)). The XCFramework and generated bindings are build artifacts
   (gitignored) — regenerate them, don't commit them.
-- `apps/ios/PigeonFFI/` is the app's thin Swift facade (module `PigeonFFI`:
-  `PigeonCoreClient`, contact-card codec, protobuf) over the bindings in
-  `PigeonClientSDK`.
+- `apps/ios/PigeonFFI/` is a small Swift package (module `PigeonFFI`) over the
+  bindings in `PigeonClientSDK`. It reads the group events that the core of
+  versions before 2.6.0 still holds (`PigeonCoreClient`), contact cards, and
+  the attachment pointers in stored history. Send and receive through the SDK,
+  not through this package.
 - `sdks/swift/` (`MPL-2.0`) is the Swift package other apps embed
   (module `PigeonClientSDK`): `PigeonClientSDKBindings.xcframework` plus a thin
   facade (`updates`, `drainEvents`, `KeychainPassphrase`, `KeyDirectory`) over
@@ -92,8 +94,7 @@ deleted; do not reintroduce it.
   every 1:1 relay item: the packet and the recipient-addressed session envelope.
   It carries opaque ciphertext and performs no cryptography, so every client
   shares one wire format by linking it. Its encodings never change, because
-  released apps read them. The iOS app reaches it through the same UniFFI bridge
-  as `pigeon-core`. Pigeon has no nearby delivery
+  released apps read them. Pigeon has no nearby delivery
   ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)); do not
   reintroduce it.
 - `crates/pigeon-relay/` is the Rust (axum/tokio) zero-knowledge relay server; ships as a
@@ -151,14 +152,16 @@ App `Core/`:
   `EngineVault`), maps its events (`EngineEvent`), turns its connections on and
   off (`EngineConnections`), and drains mail in the background
   (`EngineBackground`). `EngineHandover` and `AppState+Import` move the state of
-  versions before 2.6.0 onto the SDK, once, at the first unlock. An app that ran
+  versions before 2.6.0 onto the SDK, once, at the first unlock. `EarlierState`
+  and `EarlierSpool` then delete what that version left. An app that ran
   before the import cannot open the state after it.
 - `Core/Groups/` — `GroupInviteLink`, which encodes and decodes invite links.
 - `Core/Contacts/` — `Contact` and `ContactCard` (the QR/scan payload, an
   unsigned version 4 card: member id, mailbox address, name, relay URLs).
 - `Core/Transport/` — `RelaySettings`, `RelayPinger`, and `RelayStatus` (why a
-  relay fails and what the user can do). The SDK owns the connections. The
-  transports left here are unused.
+  relay fails and what the user can do). The SDK owns the connections. Only the
+  import reads `DroppedRelays` and `PushRegistrations`, which versions before
+  2.6.0 stored.
 - `Core/Storage/` — `Vault` and `EncryptedStore` (encrypted local persistence).
 - `Core/Notifications/` — `MessageNotifier` and `RemoteNotificationManager`
   (APNs registration).
@@ -186,8 +189,9 @@ owns bounded protobuf decoding; `error.rs` holds shared errors. The protobuf
 schemas are split by domain under `crates/pigeon-core/proto/pigeon/wire/v1/`. Behavioral tests live
 under `crates/pigeon-core/tests/`.
 
-`apps/ios/PigeonFFI/Sources/PigeonFFI/`: `PigeonCore.swift` (the crypto facade),
-`PigeonMesh.swift` (the relay item framing over the generated bindings); `Generated/`
+`apps/ios/PigeonFFI/Sources/PigeonFFI/`: `PigeonCoreClient.swift` (the core
+that versions before 2.6.0 drove), `PigeonCoreEvent.swift` (its group events),
+`PigeonContactCard.swift`, `PigeonAttachment.swift`; `Generated/`
 (protobuf bindings — gitignored build output).
 
 `crates/pigeon-client/src/`: `vault/` (sealed files, and the key that seals them), `identity/` (identity keys in
@@ -292,7 +296,7 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
     one content-free notification. Never widen DEK accessibility to "fix" this.
   - *Push while the app is not running.* The notification service extension
     spools ciphertext (fsynced) and only then acks the relay; the app drains the
-    spool after unlock (`drainMailboxSpool`). The extension must never decrypt,
+    spool after unlock (`receiveSpooled`). The extension must never decrypt,
     touch core or MLS state, or ack anything it has not durably spooled.
 - Never let a persistence failure pass silently. A save that does not land means
   the sealed state is behind the live state; for the crypto blob that is stale
@@ -334,8 +338,8 @@ and the app's `apps/ios/PigeonTests/` target. Docs of note: `docs/SECURITY_MODEL
 `scripts/check.sh` is the check command. Run it before reporting work done:
 
 ```sh
-scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, crypto bans
-scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, and the Python package (macOS)
+scripts/check.sh         # cargo fmt, clippy -D warnings, workspace tests, file length, Swift format, crypto bans
+scripts/check.sh --all   # also the XCFramework, both Swift packages' tests, iOS device build, app tests compiled but not run, and the Python package (macOS)
 ```
 
 `scripts/check.sh` needs cargo-deny (`cargo install --locked cargo-deny`).

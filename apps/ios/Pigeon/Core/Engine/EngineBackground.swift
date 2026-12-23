@@ -20,12 +20,11 @@ protocol BackgroundReceiving: Sendable {
 
 struct EngineBackground: BackgroundReceiving {
   let delivery: BackgroundDelivery
-  /// The spool that the extension of versions before 2.6 filled.
-  let earlierSpool: MailboxSpool?
+  let earlierSpool: EarlierSpool?
 
   static var shared: EngineBackground? {
     SharedDelivery.standard.map { delivery in
-      EngineBackground(delivery: delivery, earlierSpool: MailboxSpool.shared)
+      EngineBackground(delivery: delivery, earlierSpool: EarlierSpool.shared)
     }
   }
 
@@ -50,27 +49,12 @@ struct EngineBackground: BackgroundReceiving {
   func drain() async -> Int? { await delivery.drain().map { Int($0.spooled) } }
 
   func erase() throws {
-    try earlierSpool?.removeAll()
+    try earlierSpool?.delete()
     try delivery.disable(applyingTo: nil)
   }
 
-  /// Both spools store an envelope the same way, so each file moves as it is.
-  /// One that is in both places after a crash is the same file.
   private func adoptEarlierSpool() throws {
-    guard let earlierSpool else { return }
-    let entries = try earlierSpool.entries()
-    guard !entries.isEmpty else { return }
-    let spool = delivery.directory.appendingPathComponent("spool", isDirectory: true)
-    try FileManager.default.createDirectory(
-      at: spool, withIntermediateDirectories: true,
-      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-    for entry in entries {
-      let target = spool.appendingPathComponent(entry.url.lastPathComponent)
-      if FileManager.default.fileExists(atPath: target.path) {
-        earlierSpool.remove(entry)
-      } else {
-        try FileManager.default.moveItem(at: entry.url, to: target)
-      }
-    }
+    try earlierSpool?.move(
+      into: delivery.directory.appendingPathComponent("spool", isDirectory: true))
   }
 }

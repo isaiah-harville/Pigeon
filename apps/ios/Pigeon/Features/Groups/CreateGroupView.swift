@@ -23,7 +23,7 @@ struct CreateGroupView: View {
   }
 
   private var groupRelays: [URL] {
-    session.relayURLs.filter { GroupRelayEndpoint.url(for: $0, path: "/group/ws") != nil }
+    session.relayURLs.filter(RelayURL.isGroupRelay)
   }
 
   var body: some View {

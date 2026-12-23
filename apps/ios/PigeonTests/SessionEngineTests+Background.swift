@@ -97,31 +97,19 @@ extension SessionEngineTests {
     XCTAssertEqual(background.calls.last, "disable")
   }
 
-  func testTokensAnEarlierVersionRegisteredIsHandedOverBeforeTheCurrentOne() async throws {
-    let store = PushRegistrationStore.standard
-    let before = store.load()
-    defer { store.save(before) }
-    var earlier = PushRegistrations()
-    earlier.replace(current: "old", relays: [])
-    earlier.replace(current: "new", relays: [RelaySettings.recommendedURL])
-    store.save(earlier)
-    let fixture = try await makeFixture()
-    XCTAssertEqual(fixture.state.pushTokens, ["old", "new"])
-    XCTAssertEqual(store.load(), PushRegistrations())
-  }
-
   func testEveryTokenAnEarlierVersionLeftBehindIsWithdrawnAndTheCurrentOneIsLast() async throws {
-    let store = PushRegistrationStore.standard
-    let before = store.load()
-    defer { store.save(before) }
-    var earlier = PushRegistrations()
-    for token in ["b-first", "a-second", "current"] {
-      earlier.replace(current: token, relays: [RelaySettings.recommendedURL])
-    }
-    store.save(earlier)
+    let before = UserDefaults.standard.data(forKey: PushRegistrations.key)
+    defer { UserDefaults.standard.set(before, forKey: PushRegistrations.key) }
+    let relay = "wss://relay.example/ws"
+    UserDefaults.standard.set(
+      Data(
+        """
+        {"current":"current","pendingRemovals":{"b-first":["\(relay)"],"a-second":["\(relay)"]}}
+        """.utf8), forKey: PushRegistrations.key)
     let fixture = try await makeFixture()
     XCTAssertEqual(Set(fixture.state.pushTokens.dropLast()), ["b-first", "a-second"])
     XCTAssertEqual(fixture.state.pushTokens.last, "current")
+    XCTAssertEqual(PushRegistrations.load(), PushRegistrations())
   }
 
   func testStoredMailIsReadEachTimeARelayConnects() async throws {

@@ -37,6 +37,8 @@
 
 ### Removed
 
+- `PigeonClientSDK` and `pigeonwire` no longer export the functions that let an app route messages and answer relay challenges itself: outbound routing, relay item framing, `mailboxChallengeTranscript`, `FfiAttachmentSealer`, `FfiAttachmentOpener`, and the signing methods of `FfiClient`. Only earlier versions of the Pigeon app used them. `MessagingClient` does all of this. `pigeon-client` 0.18.0, `PigeonClientSDK` 0.18.0, `pigeonwire` 0.18.0.
+- After an update from a version before 2.6.0, the app deletes what that version left and nothing reads: the folder that held mail received while the phone was locked, once its mail has moved, and any temporary file from a save that was cut short, which holds a sealed copy of old chat keys. It does this only once your chats have moved to the new engine. App 2.6.1.
 - The dot at the top of a 1:1 chat is gone, with the line that named your relay. It looked like "this person is online", but it only meant that one of their relays answered. To draw it, the app stayed connected to every contact's relays while it was open, which showed those relays your IP address. Now the app connects to a contact's relay only to send them something, or when you check a relay they recommend. The chat still says when Connectivity is off, when your contact has no relay, and when none of your relays is on. App 2.5.3.
 - **Pigeon no longer delivers messages over Bluetooth or local Wi-Fi** ([ADR 0020](docs/adr/0020-pigeon-delivers-only-over-relays.md)). Every message goes over a relay, so Pigeon needs a network. App 2.5.0.
   - A 1:1 chat you had set to **Local** moves to relays the first time you unlock the updated app. The chat says so, and messages that were waiting for someone nearby go to your contact's relays.

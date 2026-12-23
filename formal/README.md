@@ -109,8 +109,7 @@ handling, `pending_challenge`), `crates/pigeon-relay/src/mailbox/mod.rs`
 (`verify_ownership`, `mailbox_address`, `challenge_transcript`), and the client
 transcript in `crates/pigeon-core/src/identity/contact.rs`
 (`mailbox_challenge_transcript`, which `pigeon-client` signs through
-`sign_relay_challenge`) and `apps/ios/Shared/MailboxProtocol.swift`
-(`challengeTranscript` and `answer`).
+`sign_relay_challenge`, for the app too).
 
 ### Welcome drops (`welcome_drop.pv`)
 
@@ -426,8 +425,8 @@ Code: `crates/pigeon-core/src/attachment/chunk.rs` (`AttachmentSealer::new`, `se
 (`resolve_capability`, `can_append`),
 `apps/ios/Pigeon/Core/Media/MessageAttachment.swift` (`id(of:)`),
 `apps/ios/Pigeon/Core/Session/SessionManager+Attachments.swift`
-(`fetchAttachment`), `apps/ios/Pigeon/Core/Media/AttachmentTransfer.swift`
-(`download`), and `apps/ios/Pigeon/Core/Storage/MediaStore.swift` (`save`,
+(`fetchAttachment`), `crates/pigeon-client/src/attachment/transfer.rs`
+(`fetch`), and `apps/ios/Pigeon/Core/Storage/MediaStore.swift` (`save`,
 `segment`, `header`, `readSegment`, `associatedData`).
 
 The MLS message that carries a pointer is a channel that only honest senders
@@ -544,12 +543,11 @@ match and the acknowledgement loop) and `changes.rs` (`change_event`),
 (the `Acknowledgement` branch that clears `pending_outbound`), and
 `crates/pigeon-core/src/message_change.rs` (`check_message_change`, which
 `crates/pigeon-client/src/change.rs` `check` and the app's `MessageChangeRule.allows`
-call). App: `apps/ios/Pigeon/Core/Session/SessionManager+CoreEvents.swift`
-(`reduceGroupEvent`), `GroupEventReducer.swift` (`reduceMessage`),
+call). App: `apps/ios/Pigeon/Core/Session/SessionManager+GroupHistory.swift`
+(`reduce`), `GroupEventReducer.swift` (`reduceMessage`),
 `GroupConversation+Changes.swift` (`applyEdit`, `applyDeletionForEveryone`,
-`recordRead`), and `SessionManager+MessageChanges.swift` (`absorbDirectEdit`,
-`absorbDirectDeletion`, `changeableDirectMessage`, `original`,
-`absorbDirectReadReceipt`). Terminal client: `crates/pigeon-cli/src/history_changes.rs`
+`recordRead`), and `SessionManager+MessageChanges.swift` (`recordEdit`,
+`recordDeletion`, `changeableDirectMessage`, `original`, `recordRead`). Terminal client: `crates/pigeon-cli/src/history_changes.rs`
 (`received_mut`, `apply_edit`, `apply_delete`, `mark_read`).
 
 The model has one honest group member process and one honest 1:1 chat process
@@ -593,7 +591,7 @@ Removing both breaks `group-delivery-receipt-names-its-sender`.
      other.
    - `recordRead`'s `senderIdentity != reader`. MLS never hands a member its
      own messages, so a reader never names itself.
-   - The `mine` check in 1:1 `absorbDirectReadReceipt` and `mark_read`. A
+   - The `mine` check in 1:1 `recordRead` and `mark_read`. A
      contact's receipt for its own message changes nothing that the property
      covers.
 4. **One check is redundant in the code but not in the model.** `recordRead`'s
@@ -972,7 +970,7 @@ nothing, so CI runs these on every change too.
 | `terminal-changes-own-messages` | `received_mut` stops skipping this user's own messages | 1:1 changes |
 | `terminal-change-any-chat` | `received_mut` looks the target up in any 1:1 chat | 1:1 changes |
 | `read-receipt-for-any-sender` | `change_event` reports read ids whose original sender is someone else | group read receipts |
-| `direct-read-receipt-any-chat` | `absorbDirectReadReceipt` and `mark_read` look the id up in any 1:1 chat | 1:1 read receipts |
+| `direct-read-receipt-any-chat` | `recordRead` and `mark_read` look the id up in any 1:1 chat | 1:1 read receipts |
 | `ack-from-anyone` | `apply_delivery_acknowledgement` stops checking the ledger's intended members | group delivery receipt count |
 | `ack-any-destination` | the core clears a pending 1:1 item whatever its destination | 1:1 delivery receipts |
 | `no-registration-signature-check` | `verify_registration` stops checking the signature on a registration that answers the admission challenge | registration signature |
@@ -1028,9 +1026,8 @@ nothing, so CI runs these on every change too.
    Mallory can then read and acknowledge Alice's ciphertext on R. The content
    stays end-to-end encrypted, and acknowledging it deletes it from R.
 2. **The Swift clients signed a nonce of any length.** This is fixed.
-   `apps/ios/Pigeon/Core/Transport/RelayTransport.swift` and
-   `apps/ios/PigeonNotificationService/MailboxDrainer.swift` passed the relay's
-   decoded bytes to `MailboxProtocol.challengeTranscript` without checking that
+   Versions of the app before 2.6.0 ran their own mailbox code. Early ones passed
+   the relay's decoded bytes to the transcript without checking that
    they were 32 bytes. The Rust core and the terminal client take a `[u8; 32]`.
    So in the app, only the domain string separated a mailbox answer from every
    other root-key signature. The `no-mailbox-challenge-domain` variant shows
@@ -1038,10 +1035,8 @@ nothing, so CI runs these on every change too.
    `binding_message(Alice's root, Mallory's leaf key)` as the nonce, and Alice
    signs it. Mallory uses that signature to issue KeyPackages as Alice, and Bob
    then opens a chat with "Alice" that Mallory controls. The domain string kept
-   this attack from working. `challengeTranscript` now takes a
-   `MailboxChallengeNonce`, which holds only 32 bytes. Every app path answers
-   through `MailboxProtocol.answer`, which closes the connection without
-   signing when the nonce has any other length. So two checks defend the
+   this attack from working. The app and its notification extension now answer through
+   `pigeon-client`, which takes a `[u8; 32]`. So two checks defend the
    answer, the domain string and the nonce length. The model is unchanged. It
    still shows what the domain string guards by itself.
 3. **Some checks are redundant in the model.** Removing any one of these checks

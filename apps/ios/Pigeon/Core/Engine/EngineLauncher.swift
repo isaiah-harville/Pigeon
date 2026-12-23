@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 /// Opens the engine for an unlocked store, moving an earlier version's state
 /// into it the first time.
@@ -32,6 +31,11 @@ struct EngineLauncher {
       engine = try await Self.offMain { try vault.importApp(state) }
     }
     if store.isDefaultStore { CoreCheckpointStore.markCheckpointCreated() }
+    do {
+      try EarlierState.delete(beside: store)
+    } catch {
+      session.note(.leftoversNotDeleted)
+    }
     return engine
   }
 

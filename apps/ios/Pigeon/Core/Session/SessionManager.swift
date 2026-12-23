@@ -1,6 +1,5 @@
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 @MainActor
 @Observable

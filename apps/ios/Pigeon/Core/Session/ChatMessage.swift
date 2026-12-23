@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 enum DeliveryStatus: String, Codable {
   case sending

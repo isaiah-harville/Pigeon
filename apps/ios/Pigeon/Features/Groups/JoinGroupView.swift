@@ -1,5 +1,4 @@
 import PigeonClientSDK
-import PigeonFFI
 import SwiftUI
 
 struct JoinGroupView: View {

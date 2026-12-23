@@ -6,7 +6,6 @@
 import CryptoKit
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 import Security
 
 protocol IdentityKeyStoreFactory {

@@ -1,10 +1,10 @@
 import CryptoKit
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 import XCTest
 
 @testable import Pigeon
+@testable import PigeonFFI
 
 final class CorePeerIdentity: PlatformIdentity, @unchecked Sendable {
   let root: MLDSA65.PrivateKey
@@ -79,19 +79,47 @@ extension CorePeerFixture {
   /// Applies every pairwise envelope in `items` to this peer and returns what
   /// it sends back.
   @discardableResult
-  func receive(_ items: [PigeonCoreOutboundItem], label: String) throws
-    -> [PigeonCoreOutboundItem]
+  func receive(_ items: [Pigeon_Wire_V1_OutboundItem], label: String) throws
+    -> [Pigeon_Wire_V1_OutboundItem]
   {
-    var replies: [PigeonCoreOutboundItem] = []
-    for (index, item) in items.enumerated() where item.kind == .pairwise {
-      let id = "\(label)-\(index)"
-      replies += try client.execute(
-        PigeonCoreCommand(
-          id: id,
-          body: .applyInbound(
-            PigeonApplyInbound(kind: .pairwise, payload: item.payload, requestID: id)))
-      ).outbound
+    try items.enumerated().filter { $0.element.kind == .pairwise }.flatMap { index, item in
+      try client.apply(item, id: "\(label)-\(index)")
     }
-    return replies
+  }
+}
+
+extension PigeonCoreClient {
+  func run(_ id: String, _ body: Pigeon_Wire_V1_ClientCommand.OneOf_Body) throws
+    -> [Pigeon_Wire_V1_OutboundItem]
+  {
+    var command = Pigeon_Wire_V1_ClientCommand()
+    command.commandID = id
+    command.body = body
+    return try execute(command).outbound
+  }
+
+  func apply(_ item: Pigeon_Wire_V1_OutboundItem, id: String) throws
+    -> [Pigeon_Wire_V1_OutboundItem]
+  {
+    var inbound = Pigeon_Wire_V1_ApplyInbound()
+    inbound.kind = item.kind
+    inbound.payload = item.payload
+    inbound.requestID = id
+    return try run(id, .applyInbound(inbound))
+  }
+
+  func add(_ card: ContactCard) throws -> [Pigeon_Wire_V1_OutboundItem] {
+    var register = Pigeon_Wire_V1_RegisterPairwiseContact()
+    register.contactCard = card.card.encoded
+    register.relationship = .contact
+    register.ownRelayUrls = ["wss://me.invalid/ws"]
+    return try run("add", .registerPairwiseContact(register))
+  }
+
+  func accept(_ memberID: Data) throws {
+    var relationship = Pigeon_Wire_V1_SetPairwiseRelationship()
+    relationship.memberID = memberID
+    relationship.relationship = .contact
+    _ = try run("accept", .setPairwiseRelationship(relationship))
   }
 }

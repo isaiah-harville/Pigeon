@@ -84,14 +84,14 @@ extension SessionManager {
   /// The engine withdraws each one that another replaces.
   func adoptPushRegistrations() {
     guard let engine else { return }
-    let earlier = PushRegistrationStore.standard.load()
+    let earlier = PushRegistrations.load()
     if earlier != PushRegistrations() {
       do {
         for token in earlier.pendingRemovals.keys.sorted() {
           try engine.setPushToken(token: token)
         }
         try engine.setPushToken(token: earlier.current)
-        PushRegistrationStore.standard.clear()
+        PushRegistrations.clear()
       } catch {
         note(.coreUnavailable)
       }

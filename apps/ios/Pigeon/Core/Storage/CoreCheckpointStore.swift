@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 import PigeonClientSDK
-import PigeonFFI
 
 nonisolated struct PersistedCoreCheckpoint: Codable, Equatable {
   let generation: UInt64

@@ -21,7 +21,6 @@ struct ReleasedState: Decodable {
   let queuedID: String
   let myID: Data
   let safetyNumber: String
-  let bobLink: String
   private(set) var files: [String: Data]
 
   static func load(_ url: URL) throws -> ReleasedState {
@@ -53,6 +52,13 @@ struct ReleasedState: Decodable {
   func store(io: EncryptedStoreIO) throws -> EncryptedStore {
     EncryptedStore(
       key: SymmetricKey(data: key), url: try directory().appendingPathComponent(file), io: io)
+  }
+
+  /// Every file and folder this state's app has on disk.
+  func filesOnDisk() throws -> Set<String> {
+    Set(
+      try FileManager.default.contentsOfDirectory(atPath: try directory().path)
+        .filter { $0.hasPrefix(file) })
   }
 
   private func directory() throws -> URL {

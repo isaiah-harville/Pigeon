@@ -1,5 +1,4 @@
 import Foundation
-import PigeonFFI
 
 extension SessionManager {
   func isMuted(_ conversation: ConversationID) -> Bool {
