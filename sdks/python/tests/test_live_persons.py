@@ -81,7 +81,7 @@ async def refresh(
             client.apply_device_list(await server.device_list(account.account))
         except MessagingError.Outdated:
             pass
-        except (MessagingError, OSError) as error:
+        except (MessagingError.Untrusted, MessagingError.Invalid, OSError) as error:
             log.warning("the device list was not refreshed: %s", error)
 
 
