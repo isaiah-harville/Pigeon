@@ -172,6 +172,8 @@ struct Media {
     index: u32,
     #[prost(bytes, tag = "3")]
     copy: Vec<u8>,
+    #[prost(bytes, tag = "4")]
+    original: Vec<u8>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -270,6 +272,7 @@ impl HistoryFact {
                 target: Some(media.target.wire()),
                 index: media.index,
                 copy: media.copy.to_bytes(),
+                original: media.original.map_or(vec![], Vec::from),
             }),
             Self::ReadUpTo {
                 conversation,
@@ -363,6 +366,7 @@ impl HistoryFact {
                 target: MessageRef::from_wire(media.target?)?,
                 index: media.index,
                 copy: Attachment::from_bytes(&media.copy).ok()?,
+                original: media.original.try_into().ok(),
             }),
             Body::ReadUpTo(read) => Self::ReadUpTo {
                 conversation: Conversation::from_bytes(&read.conversation)?,

@@ -38,6 +38,8 @@ mod host_keys;
 mod import;
 mod import_crashes;
 mod invites;
+#[cfg(feature = "history")]
+mod late_changes;
 mod link_previews;
 mod moves;
 mod partial_vaults;

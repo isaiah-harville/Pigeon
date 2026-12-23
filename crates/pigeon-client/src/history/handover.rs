@@ -11,8 +11,9 @@ use pigeon_core::MemberId;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 
-use super::fact::{Conversation, FactId, HistoryFact};
+use super::fact::{Conversation, FactId, HistoryFact, MessageFact};
 use super::key::{EntryKeys, HistoryKey};
+use super::late::is_too_late;
 use super::people::{People, is_ephemeral};
 use super::rows::{Held, Rows, day_of};
 use super::state::State;
@@ -177,17 +178,18 @@ impl Reader<'_> {
         Ok(found)
     }
 
-    /// The message and all that changed it, in the order the new device takes
-    /// them.
-    fn with_changes(&self, message: HistoryFact) -> Result<Vec<HistoryFact>, HistoryError> {
-        let changes = self.rows.changes_to(message.id())?;
-        let mut facts = vec![self.renamed(message)];
-        facts.extend(
-            changes
-                .into_iter()
-                .map(|held| held.fact)
-                .filter(|fact| matches!(fact, HistoryFact::Edit(_) | HistoryFact::Reaction(_))),
-        );
+    /// The message and all that changed it in time, in the order the new device
+    /// takes them.
+    fn with_changes(&self, message: MessageFact) -> Result<Vec<HistoryFact>, HistoryError> {
+        let changes = self.rows.changes_to(message.reference.fact_id())?;
+        let changes: Vec<_> = changes
+            .into_iter()
+            .map(|held| held.fact)
+            .filter(|fact| matches!(fact, HistoryFact::Edit(_) | HistoryFact::Reaction(_)))
+            .filter(|fact| !is_too_late(fact, &message))
+            .collect();
+        let mut facts = vec![self.renamed(HistoryFact::Message(message))];
+        facts.extend(changes);
         Ok(facts)
     }
 
@@ -197,10 +199,13 @@ impl Reader<'_> {
             HistoryFact::Message(message) => message.conversation,
             HistoryFact::Edit(_) | HistoryFact::Reaction(_) => {
                 let target = held.fact.target().map(|target| target.fact_id());
-                let message = target.map(|id| self.rows.get(id)).transpose()?.flatten();
-                match message.and_then(|held| held.fact.place()) {
-                    Some(place) => place.conversation,
-                    None => return Ok(Vec::new()),
+                let message = target
+                    .map(|id| self.rows.message(id))
+                    .transpose()?
+                    .flatten();
+                match message {
+                    Some(message) if !is_too_late(&held.fact, &message) => message.conversation,
+                    _ => return Ok(Vec::new()),
                 }
             }
             HistoryFact::Deletion(deletion) => match deletion.place {
@@ -221,7 +226,7 @@ impl Reader<'_> {
             return Ok(Vec::new());
         }
         match held.fact {
-            message @ HistoryFact::Message(_) => self.with_changes(message),
+            HistoryFact::Message(message) => self.with_changes(message),
             fact => Ok(vec![self.renamed(fact)]),
         }
     }
@@ -364,7 +369,10 @@ fn fill_day(
     let before = last.map(|(at_ms, id)| (at_ms, FactId(id)));
     for held in reader.messages_of_day(day, before)? {
         let (at_ms, id) = order(&held.fact);
-        let facts = reader.with_changes(held.fact)?;
+        let HistoryFact::Message(message) = held.fact else {
+            continue;
+        };
+        let facts = reader.with_changes(message)?;
         if !packer.add(&facts, true)? {
             return Ok(false);
         }

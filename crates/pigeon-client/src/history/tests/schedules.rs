@@ -14,7 +14,7 @@ const MESSAGES: u64 = 14;
 const GROUP: Conversation = Conversation::Group([7; 32]);
 
 /// SplitMix64, so a failing seed can be run again.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -25,7 +25,7 @@ impl Random {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, limit: u64) -> u64 {
+    pub(super) fn below(&mut self, limit: u64) -> u64 {
         self.next() % limit
     }
 }
@@ -236,6 +236,11 @@ fn run(seed: u64) {
 
 #[test]
 fn devices_agree_after_any_schedule_and_nothing_deleted_comes_back() {
+    assert!(each_seed(run) > 0);
+}
+
+/// Runs `run` for each schedule, several at a time, and returns how many.
+pub(super) fn each_seed(run: fn(u64)) -> u64 {
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as u64;
     let schedules = std::env::var("PIGEON_HISTORY_SCHEDULES")
         .map_or(SCHEDULES, |count| count.parse().expect("a number"));
@@ -244,4 +249,5 @@ fn devices_agree_after_any_schedule_and_nothing_deleted_comes_back() {
             scope.spawn(move || (worker..schedules).step_by(workers as usize).for_each(run));
         }
     });
+    schedules
 }

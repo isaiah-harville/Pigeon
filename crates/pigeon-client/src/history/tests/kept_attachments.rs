@@ -7,7 +7,8 @@ use super::*;
 
 const PHOTO: u8 = 0x5a;
 
-fn with_photo(device: &mut Device, size: usize) -> (MessageRef, Vec<u8>) {
+/// The sender seals a photo once, so each device gets the same content.
+fn photo_message(size: usize) -> (Content, Vec<u8>) {
     let photo = vec![PHOTO; size];
     let content = Content::Text {
         text: String::new(),
@@ -16,6 +17,11 @@ fn with_photo(device: &mut Device, size: usize) -> (MessageRef, Vec<u8>) {
         preview_image: None,
         attachments: vec![relay_attachment("beach.jpg", &photo)],
     };
+    (content, photo)
+}
+
+fn with_photo(device: &mut Device, size: usize) -> (MessageRef, Vec<u8>) {
+    let (content, photo) = photo_message(size);
     device.gets_content(chat_with(ALICE), member(ALICE), "1", content);
     (MessageRef::direct(member(ALICE), "1"), photo)
 }
@@ -88,9 +94,12 @@ fn a_photo_goes_with_its_message_from_every_place() {
 #[test]
 fn two_devices_that_kept_one_photo_agree_on_one_copy() {
     let mut phone = Device::first();
-    let (message, photo) = with_photo(&mut phone, 5_000);
     let mut tablet = Device::beside(&phone, 2);
-    with_photo(&mut tablet, 5_000);
+    let (content, photo) = photo_message(5_000);
+    let message = MessageRef::direct(member(ALICE), "1");
+    for device in [&mut phone, &mut tablet] {
+        device.gets_content(chat_with(ALICE), member(ALICE), "1", content.clone());
+    }
     for device in [&mut phone, &mut tablet] {
         device
             .history

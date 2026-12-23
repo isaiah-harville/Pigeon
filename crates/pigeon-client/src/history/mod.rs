@@ -25,7 +25,11 @@ mod fact;
 #[cfg(feature = "history")]
 pub(crate) mod handover;
 #[cfg(feature = "history")]
+mod join;
+#[cfg(feature = "history")]
 mod key;
+#[cfg(feature = "history")]
+mod late;
 #[cfg(feature = "history")]
 mod ledger;
 #[cfg(feature = "history")]
@@ -36,6 +40,8 @@ mod merge;
 mod people;
 #[cfg(feature = "history")]
 pub(crate) mod record;
+#[cfg(feature = "history")]
+mod removals;
 #[cfg(feature = "history")]
 mod rows;
 #[cfg(feature = "history")]

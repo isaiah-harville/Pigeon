@@ -16,7 +16,6 @@ use super::fact::{Conversation, FactId, HistoryFact, MessageRef};
 use super::key::EntryKeys;
 use super::seal::EntryName;
 use super::state::State;
-use super::store::MediaId;
 use super::{HistoryError, HistoryOrigin};
 
 pub(super) const DAY_MS: i64 = 86_400_000;
@@ -63,6 +62,14 @@ const PENDING_TABLE: &str = "
     );
     CREATE INDEX IF NOT EXISTS pending_about ON pending (about);";
 
+/// Keyed tags added later. A row from before has none, and a build that does
+/// not know them leaves them out.
+const ADDED_COLUMNS: [(&str, &str); 3] = [
+    ("removals", "about"),
+    ("pending", "maker"),
+    ("pending", "called"),
+];
+
 pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
     #[cfg(unix)]
     {
@@ -82,6 +89,16 @@ pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
         _ => return Err(HistoryError::Newer),
     }
     db.execute_batch(PENDING_TABLE)?;
+    for (table, column) in ADDED_COLUMNS {
+        if !db.column_exists(None::<&str>, table, column)? {
+            db.execute_batch(&format!(
+                "BEGIN;
+                 ALTER TABLE {table} ADD COLUMN {column} BLOB;
+                 CREATE INDEX {table}_{column} ON {table} ({column}) WHERE {column} IS NOT NULL;
+                 COMMIT;"
+            ))?;
+        }
+    }
     Ok(db)
 }
 
@@ -92,14 +109,6 @@ pub(super) struct Held {
     pub(super) fact: HistoryFact,
     pub(super) origin: HistoryOrigin,
     pub(super) outbox: bool,
-}
-
-/// Something to delete from the store at the next sync.
-pub(super) enum Removal {
-    Fact(FactId),
-    /// An entry whose key is gone, so only its name is known.
-    Entry(EntryName),
-    Media(MediaId),
 }
 
 /// Typed access to the rows, inside a transaction or outside one.
@@ -304,7 +313,7 @@ impl Rows<'_> {
         self.keys.tag("change", &[&message.0])
     }
 
-    fn message_tag(&self, group: Option<&[u8; 32]>, id: &str) -> [u8; 16] {
+    pub(super) fn message_tag(&self, group: Option<&[u8; 32]>, id: &str) -> [u8; 16] {
         let group = group.map_or(&[][..], |group| group.as_slice());
         self.keys
             .tag("id", &[group, id.to_ascii_uppercase().as_bytes()])
@@ -337,50 +346,6 @@ impl Rows<'_> {
             .prepare_cached("INSERT OR IGNORE INTO removed (tag) VALUES (?1)")?
             .execute([self.keys.tag("removed", &[&message.0])])?
             > 0)
-    }
-
-    pub(super) fn queue_removal(&self, removal: &Removal) -> Result<(), HistoryError> {
-        let bytes = removal.to_bytes();
-        self.db
-            .prepare_cached("INSERT OR IGNORE INTO removals (tag, bytes) VALUES (?1, ?2)")?
-            .execute(params![
-                self.keys.tag("removal", &[&bytes]),
-                self.keys.seal_local("removal", &bytes)?,
-            ])?;
-        Ok(())
-    }
-
-    /// Up to `limit` queued removals, each with the row that holds it.
-    pub(super) fn removals(&self, limit: usize) -> Result<Vec<(i64, Removal)>, HistoryError> {
-        let mut statement = self
-            .db
-            .prepare_cached("SELECT rowid, bytes FROM removals ORDER BY rowid LIMIT ?1")?;
-        let rows = statement.query_map([limit as i64], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
-        })?;
-        let mut removals = Vec::new();
-        for row in rows {
-            let (id, sealed) = row?;
-            let removal = self
-                .keys
-                .open_local("removal", &sealed)
-                .and_then(|bytes| Removal::from_bytes(&bytes))
-                .ok_or(HistoryError::Corrupt("a queued removal"))?;
-            removals.push((id, removal));
-        }
-        Ok(removals)
-    }
-
-    pub(super) fn forget_removals(&self) -> Result<(), HistoryError> {
-        self.db.execute("DELETE FROM removals", [])?;
-        Ok(())
-    }
-
-    pub(super) fn removal_done(&self, id: i64) -> Result<(), HistoryError> {
-        self.db
-            .prepare_cached("DELETE FROM removals WHERE rowid = ?1")?
-            .execute([id])?;
-        Ok(())
     }
 
     pub(super) fn state(&self) -> Result<State, HistoryError> {
@@ -427,25 +392,6 @@ fn sealed_row(row: &Row<'_>) -> rusqlite::Result<SealedRow> {
 
 pub(super) fn day_of(at_ms: i64) -> i32 {
     at_ms.div_euclid(DAY_MS) as i32
-}
-
-impl Removal {
-    fn to_bytes(&self) -> Vec<u8> {
-        match self {
-            Self::Fact(id) => [&[1], id.0.as_slice()].concat(),
-            Self::Entry(name) => [&[2], name.0.as_slice()].concat(),
-            Self::Media(id) => [&[3], id.as_slice()].concat(),
-        }
-    }
-
-    fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        Some(match bytes.split_first()? {
-            (1, id) => Self::Fact(FactId(id.try_into().ok()?)),
-            (2, name) => Self::Entry(EntryName(name.try_into().ok()?)),
-            (3, id) => Self::Media(id.try_into().ok()?),
-            _ => return None,
-        })
-    }
 }
 
 fn origin_bytes(origin: &HistoryOrigin) -> Vec<u8> {

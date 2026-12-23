@@ -7,7 +7,7 @@
 use super::fact::{HistoryFact, MessageRef};
 use super::key::{EntryKeys, HistoryKey, HistoryKeyId, writer};
 use super::merge::{Applied, Merge};
-use super::rows::Removal;
+use super::removals::Removal;
 use super::seal::SealedEntry;
 use super::state::FACTS_VERSION;
 use super::store::{Changes, HistoryKeys, HistoryStore, MediaId};
@@ -75,7 +75,9 @@ fn from_host<L: Lend, T>(result: Result<T, HistoryStoreError>) -> Result<T, L::E
 }
 
 impl<L: Lend> Syncer<'_, L> {
-    /// Takes in what the store has, then sends what it lacks.
+    /// Takes in what the store has, then sends what it lacks. It removes and
+    /// sends nothing before it read the store to the end, because what it has
+    /// not read can show that a deletion came too late.
     pub(crate) fn sync(&mut self, now_ms: i64) -> Result<HistorySync, L::Error> {
         self.check_owner()?;
         if !self.finish_wipe()? {
@@ -96,6 +98,9 @@ impl<L: Lend> Syncer<'_, L> {
             .step(|history| Ok((history.state()?, history.rows().outbox(1)?.is_empty())))?;
         ring.retain(|key| !state.dead_keys.contains(&key.id()));
         done.waiting_for_keys = !state.waiting.is_empty();
+        if done.more {
+            return Ok(done);
+        }
         if ring.is_empty() {
             if done.waiting_for_keys || idle {
                 return Ok(done);
@@ -131,7 +136,7 @@ impl<L: Lend> Syncer<'_, L> {
             })?;
             pages += 1;
             if !more || pages == MAX_PAGES {
-                done.more = more;
+                done.more = more || self.lent.step(|history| history.start_over())?;
                 return Ok(());
             }
         }
@@ -345,6 +350,17 @@ impl History {
         Ok(done)
     }
 
+    /// Whether the store has to be read from the start once more.
+    fn start_over(&mut self) -> Result<bool, HistoryError> {
+        self.change(|merge| {
+            let read_again = std::mem::take(&mut merge.state.read_again);
+            if read_again {
+                merge.state.cursor = None;
+            }
+            Ok(read_again)
+        })
+    }
+
     /// Entries and the cursor after them are saved together.
     fn import_page(
         &mut self,
@@ -361,7 +377,7 @@ impl History {
                 match import_one(merge, &ring, entry, origin)? {
                     Some(Applied::Kept) => imported += 1,
                     Some(Applied::Refused) => refused += 1,
-                    Some(Applied::Dead) | None => {}
+                    Some(Applied::Dead | Applied::TooLate) | None => {}
                 }
             }
             if cursor.is_some() {
@@ -444,7 +460,11 @@ fn import_one(
 ) -> Result<Option<Applied>, HistoryError> {
     let state = &mut merge.state;
     if state.wipe.is_none() && state.dead_keys.contains(&entry.key_id) {
-        merge.queue(Removal::Entry(entry.name))?;
+        if state.store_used {
+            merge
+                .rows
+                .queue_removal(&Removal::Entry(entry.name), None)?;
+        }
         return Ok(None);
     }
     let Some(keys) = ring.iter().find(|keys| keys.id == entry.key_id) else {
