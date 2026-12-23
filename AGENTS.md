@@ -92,8 +92,11 @@ deleted; do not reintroduce it.
   from `crates/pigeon-client/examples/quickstart.rs` and the SDK's
   `QuickstartTests.swift`, `LiveRelayTests.swift`, `LivePersonTests.swift`, and
   `BackgroundDeliveryTests.swift`, so they compile in `scripts/check.sh`.
-  `scripts/package-sdk.sh` builds the release zip and package
-  (`docs/RELEASING.md`).
+  Its only manifest is the root `Package.swift`, which `sdks/swift/Package.swift`
+  links to, so that apps can add the repository by URL. The `SDK release` workflow
+  writes the zip's checksum and the generated bindings into the release commit,
+  never into `main` (`docs/RELEASING.md`). The Rust, Swift, and Python SDKs share one
+  version and the tags `v<version>`; tag the app `ios-v<version>`.
   A second library in the package, `PigeonCloudHistory`, keeps sealed history in the
   user's private CloudKit database (`CloudHistoryStore`) under keys in iCloud Keychain
   (`CloudHistoryKeys`). Only an app that adds it needs an iCloud entitlement. The

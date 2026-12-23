@@ -11,6 +11,13 @@ The package is [MPL-2.0](LICENSE), like the rest of the SDK path
 ([ADR 0007](../../docs/adr/0007-the-sdk-path-is-mpl-2-0.md)). A closed-source
 app can link it. Changes to Pigeon's own files stay MPL-2.0.
 
+## Add it to an app
+
+In Xcode, choose **File > Add Package Dependencies**, enter
+`https://github.com/isaiah-harville/Pigeon`, and pick a version from 3.0.0 on. The
+[Swift quickstart](../../crates/pigeon-client/docs/swift.md#add-the-package) has the
+details, and says what to do if 3.0.0 is not out yet. Pigeon has not had an independent security audit.
+
 ## Build
 
 The XCFramework and the generated Swift bindings are build products, so they
@@ -27,7 +34,7 @@ for iOS devices, the iOS simulator, and macOS. It writes
 The SDK builds with the workspace's `sdk` profile, which optimizes for size, and for speed in the messaging core and its cryptography.
 It adds about 10 MB to an arm64 iOS app, as measured by
 `scripts/measure-sdk-size.sh`. The release zip of the XCFramework is about
-39 MB.
+47 MB.
 
 `swift test` runs the offline tests and skips the live ones. To run the live
 tests against a real relay behind the post-quantum TLS proxy, run this command:
@@ -66,6 +73,7 @@ lists the steps and what that copy exposes.
 
 ## Versions and packaging
 
-The package's version is in [`VERSION`](VERSION). `scripts/package-sdk.sh`
-builds the release zip, its checksum, and the package that apps download. See
-[Releases and versions](../../docs/RELEASING.md#embedding-sdk).
+The manifest is [`Package.swift`](../../Package.swift) at the root of the repository, so
+that an app can add the package by the repository's URL. `Package.swift` here is a link to it.
+The version is `pigeon-client`'s. [Releases and versions](../../docs/RELEASING.md#embedding-sdk)
+says how a release is made.

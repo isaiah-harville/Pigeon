@@ -17,6 +17,6 @@ The project is pre-release and not independently audited.
   command-line client for any machine.
 - [Host a relay](host-a-relay.md) to run your own zero-knowledge relay.
 - [Embed Pigeon in your app](pigeon-client/index.md) to add Pigeon messaging
-  to a Rust or Swift app.
+  to a Rust, Swift, or Python app.
 - [API reference](api-reference.md) for the generated `pigeon-client`,
   `pigeon-core`, `pigeon-mesh`, and `pigeon-relay` API docs.

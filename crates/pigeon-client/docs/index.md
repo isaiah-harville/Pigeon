@@ -19,8 +19,9 @@ Each guide sends a message between two users through a relay. Read the
 [event contract](events.md) and [trust levels](trust.md) before you build
 screens on top of the client.
 
-Pigeon is pre-release and has not had an independent security audit. Read the
-[security model](../SECURITY_MODEL.md) before you ship it to users.
+**Nobody outside the project has audited Pigeon.** Read [what is
+tested](#what-is-tested) and the [security model](../SECURITY_MODEL.md) before you
+ship it to users.
 
 ## What the client does, and what your app does
 
@@ -60,13 +61,31 @@ Your app owns:
 | Contact card format (`pigeon-core`) | 4 |
 | TLS to relays | `X25519MLKEM768` key exchange only, so TLS 1.3 |
 
-The client and each relay pick the highest version they both speak. Relay
-0.8.0 speaks all of them. With a relay that speaks only mailbox protocol 5 or
-group relay protocol 9, the client stores read receipts, edits, and deletes as
-ordinary entries, which raise a push, and drops typing. A relay older than
-0.7.0 has no `/blob/ws`, so attachments can't be uploaded to it. A relay whose TLS front end does not offer
-`X25519MLKEM768` fails the handshake, and the client names the missing group in
-its status line.
+The client and each relay pick the highest version they both speak. Use relay
+0.10.1 or newer, behind TLS that offers `X25519MLKEM768`. Older relays do less:
+
+| Relay | What is missing |
+| --- | --- |
+| 0.8.0 to 0.10.0 | A 1:1 attachment can be fetched three times only, so someone with more than three devices may miss it. |
+| 0.7.0 | Also typing indicators. Read receipts, edits, and deletes raise a push. |
+| 0.6.0 | Also attachments. |
+| Older than 0.6.0 | The client can't use it. |
+
+A relay whose TLS front end does not offer `X25519MLKEM768` fails the handshake,
+and the client names the missing group in its status line.
+
+## What is tested
+
+- Each Swift release runs the Rust end-to-end suite and the Swift tests against a
+  real relay, the one from the same commit. No test runs it against an older relay.
+- Each Swift release also builds an app that adds the package by URL, for iOS, the
+  iOS simulator, macOS, and an iPhone app on a Mac.
+- [ProVerif models](https://github.com/isaiah-harville/Pigeon/tree/main/formal)
+  check the protocol steps that Pigeon adds to MLS. They do not check the code.
+
+[History in iCloud](icloud-history.md) has not been tried on real devices, and the
+notification extension's memory use has not been measured on one. Nobody has audited the
+Rust ML-DSA-65 crate either.
 
 ## License
 
@@ -82,6 +101,11 @@ under their own permissive licenses. Include their notices in your app.
 
 ## Versions
 
-`pigeon-client` and `PigeonClientSDK` use semantic versions below 1.0. A minor
-version bump marks a breaking API change, and a patch bump marks a compatible
-one. [Releases and versions](../RELEASING.md#embedding-sdk) has the full policy.
+The Rust crate, the Swift package, and the Python package share one version, from
+3.0.0 on. A breaking API change raises the major version, a compatible addition
+the minor version, and a fix the patch version. Expect major versions often: the
+API is young. The version says nothing about security.
+[Releases and versions](../RELEASING.md#embedding-sdk) has the full policy.
+
+Releases cover the Swift package only. The Rust crate is not on crates.io, and the
+Python package is not on PyPI.

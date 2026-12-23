@@ -31,11 +31,12 @@ website_version="$(read_version_file site/VERSION)"
 core_version="$(crate_version crates/pigeon-core/Cargo.toml)"
 mesh_version="$(crate_version crates/pigeon-mesh/Cargo.toml)"
 relay_version="$(crate_version crates/pigeon-relay/Cargo.toml)"
+sdk_version="$(.github/scripts/sdk-version.sh)"
 
 ios_project_version_count="$(grep -c "MARKETING_VERSION = ${ios_version};" apps/ios/Pigeon.xcodeproj/project.pbxproj || true)"
 [[ "$ios_project_version_count" == "6" ]] ||
   die "apps/ios/VERSION ($ios_version) must match the app and extension MARKETING_VERSION values"
 
 [[ $# -eq 0 ]] || die "version validation does not accept release tags"
-printf 'iOS %s; website %s; core %s; mesh %s; relay %s\n' \
-  "$ios_version" "$website_version" "$core_version" "$mesh_version" "$relay_version"
+printf 'iOS %s; website %s; core %s; mesh %s; relay %s; SDK %s\n' \
+  "$ios_version" "$website_version" "$core_version" "$mesh_version" "$relay_version" "$sdk_version"

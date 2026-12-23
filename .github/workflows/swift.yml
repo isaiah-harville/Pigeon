@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: &swift-paths
+      - "Package.swift"
       - "apps/**"
       - "sdks/swift/**"
       - "crates/pigeon-core/**"

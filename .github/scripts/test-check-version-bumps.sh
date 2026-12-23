@@ -14,7 +14,6 @@ mkdir -p \
   "$fixture/crates/pigeon-relay/src" \
   "$fixture/crates/pigeon-client" \
   "$fixture/crates/pigeon-cli" \
-  "$fixture/sdks/swift" \
   "$fixture/sdks/python"
 cp "$repo_root/.github/scripts/"{check-version-bumps.sh,repository-layout.sed} "$fixture/.github/scripts/"
 
@@ -25,7 +24,6 @@ printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-mesh/Cargo.toml
 printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-relay/Cargo.toml"
 printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-client/Cargo.toml"
 printf '[package]\nversion = "0.1.0"\n' >"$fixture/crates/pigeon-cli/Cargo.toml"
-printf '0.1.0\n' >"$fixture/sdks/swift/VERSION"
 printf '[project]\nversion = "0.1.0"\n' >"$fixture/sdks/python/pyproject.toml"
 printf 'baseline\n' >"$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
 
@@ -34,6 +32,7 @@ git -C "$fixture" config user.email release-test@pigeon.invalid
 git -C "$fixture" config user.name "Pigeon release test"
 git -C "$fixture" add .
 git -C "$fixture" commit -qm baseline
+git -C "$fixture" tag v0.1.0
 
 printf 'changed\n' >"$fixture/apps/ios/Pigeon/Core/Session/Example.swift"
 if bash "$fixture/.github/scripts/check-version-bumps.sh" HEAD >/dev/null 2>&1; then
@@ -60,15 +59,19 @@ expect_bumps apps/ios/PigeonNotificationService/NotificationService.swift "iOS a
 expect_bumps apps/ios/PigeonShareExtension/ShareViewController.swift "iOS app"
 expect_bumps apps/ios/Shared/MailboxSpool.swift "iOS app"
 expect_bumps apps/ios/PigeonFFI/Sources/PigeonFFI/PigeonCore.swift "iOS app"
-expect_bumps crates/pigeon-ffi/src/client.rs "iOS app,PigeonClientSDK,pigeonwire"
-expect_bumps crates/pigeon-ffi/src/sdk/mod.rs "iOS app,PigeonClientSDK,pigeonwire"
-expect_bumps crates/pigeon-client/src/route/mod.rs "iOS app,pigeon-client,PigeonClientSDK,pigeonwire"
+expect_bumps crates/pigeon-ffi/src/client.rs "iOS app,SDK"
+expect_bumps crates/pigeon-ffi/src/sdk/mod.rs "iOS app,SDK"
+expect_bumps crates/pigeon-client/src/route/mod.rs "iOS app,SDK"
 expect_bumps crates/pigeon-cli/src/main.rs "pigeon-cli"
-expect_bumps sdks/swift/Sources/PigeonClientSDK/Host.swift "iOS app,PigeonClientSDK"
-expect_bumps sdks/python/src/pigeon/__init__.py "pigeonwire"
-expect_bumps sdks/python/pyproject.toml "pigeonwire"
+expect_bumps sdks/swift/Sources/PigeonClientSDK/Host.swift "iOS app,SDK"
+expect_bumps sdks/python/src/pigeon/__init__.py "SDK"
+expect_bumps sdks/python/pyproject.toml "SDK"
+expect_bumps Package.swift "SDK"
 expect_bumps crates/pigeon-ffi/Cargo.toml ""
 expect_bumps crates/pigeon-client/README.md ""
+git -C "$fixture" tag -d v0.1.0 >/dev/null
+expect_bumps sdks/swift/Sources/PigeonClientSDK/Host.swift "iOS app"
+expect_bumps sdks/python/src/pigeon/__init__.py ""
 
 old="$fixture/old"
 git init -q "$old"
@@ -95,6 +98,7 @@ write_old site/VERSION '0.1.0\n'
 write_old sdks/python/pyproject.toml '[project]\nversion = "0.1.0"\n'
 git -C "$old" add .
 git -C "$old" commit -qm "before the move"
+git -C "$old" tag v0.1.0
 before_move="$(git -C "$old" rev-parse HEAD)"
 
 (
@@ -130,11 +134,10 @@ printf 'let host = 2\n' >"$old/sdks/swift/Sources/PigeonClientSDK/Host.swift"
 rm "$old/apps/ios/Pigeon/Core/Example.swift"
 printf 'pub fn added() {}\n' >"$old/crates/pigeon-mesh/src/added.rs"
 expect_bumps_since_move "changed, deleted, and added files" \
-  "iOS app,pigeon-mesh,pigeon-relay,PigeonClientSDK"
+  "iOS app,pigeon-mesh,pigeon-relay,SDK"
 
-for crate in mesh relay; do
+for crate in mesh relay client; do
   printf '[package]\nversion = "0.2.0"\n' >"$old/crates/pigeon-$crate/Cargo.toml"
 done
 printf '1.3.0\n' >"$old/apps/ios/VERSION"
-printf '0.2.0\n' >"$old/sdks/swift/VERSION"
 expect_bumps_since_move "bumps after the move" "none"

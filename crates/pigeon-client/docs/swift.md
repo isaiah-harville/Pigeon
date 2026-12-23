@@ -11,25 +11,45 @@ slices only, for devices, the simulator, and macOS.
 
 ## Add the package
 
-The SDK has no published binary release yet. Build it from a checkout of the
-Pigeon repository. You need Xcode 26, `rustup`, and `protoc` with
-`protoc-gen-swift` (`brew install protobuf swift-protobuf`).
+1. In Xcode, choose **File > Add Package Dependencies**.
+2. Enter `https://github.com/isaiah-harville/Pigeon`.
+3. Choose **Up to Next Major Version** from 3.0.0.
+4. Add the `PigeonClientSDK` library to your app target. Add `PigeonCloudHistory`
+   only if you [keep history in iCloud](icloud-history.md).
+
+In a `Package.swift`, write this instead:
+
+```swift
+.package(url: "https://github.com/isaiah-harville/Pigeon", from: "3.0.0")
+```
+
+The product is then `.product(name: "PigeonClientSDK", package: "Pigeon")`.
+
+If Xcode finds no version from 3.0.0 on, the first release is not out yet. [Build
+the package yourself](#build-the-package-yourself) until then. Versions 1.0.0 to
+2.4.0 in the list are old versions of the Pigeon app, and none of them is a Swift package.
+
+Xcode downloads a zip of about 47 MB and checks it against the checksum in the
+package. The SDK adds about 10 MB to an arm64 iOS app. Commit your app's
+`Package.resolved`, so every build uses the same commit of Pigeon.
+
+An iPhone or iPad app that runs on a Mac with Apple silicon (**Designed for
+iPad**) builds with the package too. If you build for any simulator or any Mac
+instead of one device, set `ARCHS` to `arm64`.
+
+### Build the package yourself
+
+You need Xcode 26, `rustup`, and `protoc` with `protoc-gen-swift`
+(`brew install protobuf swift-protobuf`). From a checkout of the Pigeon
+repository, run:
 
 ```sh
 bash crates/pigeon-ffi/build-xcframework.sh
 ```
 
-The script builds `sdks/swift/PigeonClientSDKBindings.xcframework`
-and the generated Swift bindings. It builds with the size-tuned `sdk` Cargo
-profile, so the SDK adds about 10 MB to an arm64 iOS app.
-
-In Xcode, choose **File > Add Package Dependencies**, click **Add Local**, and
-select the `sdks/swift` folder. Then add the `PigeonClientSDK`
-library to your app target.
-
-After the first SDK release, add the package by URL instead.
-[Releases and versions](../RELEASING.md#embedding-sdk) describes the release
-package.
+The script builds `sdks/swift/PigeonClientSDKBindings.xcframework` and the
+generated Swift bindings. In Xcode, choose **File > Add Package Dependencies**,
+click **Add Local**, and select the `sdks/swift` folder.
 
 ## Open or create the user's vault
 
