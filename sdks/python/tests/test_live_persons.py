@@ -102,10 +102,10 @@ class Device:
         self.account = account
         self.server = server
         storage = home / name
-        directory_keys = [server.key.public_key().public_bytes_raw()]
-        # --8<-- [start:pin]
+        public_key = server.key.public_key().public_bytes_raw()
         client = open_messaging(storage, secrets.token_urlsafe(32), name, [relay], relay_ca)
-        client.pin_directory(PinnedDirectory(name="Example Accounts", keys=directory_keys))
+        # --8<-- [start:pin]
+        client.pin_directory(PinnedDirectory(name="Example Accounts", keys=[public_key]))
         client.start()
         # --8<-- [end:pin]
         self.client = client

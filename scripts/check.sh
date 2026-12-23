@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The repository check: Rust formatting, lints, tests, file length, Swift
-# formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
+# The repository check: Rust formatting, lints, tests, the Go sample, file
+# length, Swift formatting, and the classical-crypto bans (Swift CryptoKit and cargo-deny).
 # With --all (macOS only), also rebuilds the XCFramework the app and the
 # messaging SDK share, runs both packages' Swift tests, compiles the iOS app for a
 # generic device and its tests for the simulator, and builds, lints, and tests
@@ -51,6 +51,7 @@ step cargo test --locked -p pigeon-core --test group_sizes -- --ignored \
   a_full_group_stays_within_its_size_budget
 step cargo test --release --locked -p pigeon-core --test group_batched_creation -- --ignored
 step bash scripts/test-clean.sh
+step sh scripts/check-directory-go.sh
 step sh scripts/check-file-length.sh
 step sh scripts/check-swift-classical-crypto.sh
 step sh scripts/check-swift-icloud.sh

@@ -64,6 +64,7 @@ class DeviceList:
             return self
         return replace(self, version=self.version + 1, issued_at_ms=now_ms, devices=devices)
 
+    # --8<-- [start:sign]
     def body(self) -> bytes:
         return DeviceListMessage(
             account=AccountName(directory=self.directory, account=self.account),
@@ -83,6 +84,8 @@ class DeviceList:
         body = self.body()
         signature = key.sign(SIGNATURE_DOMAIN + body)
         return SignedDeviceList(body=body, signature=signature).SerializeToString()
+
+    # --8<-- [end:sign]
 
 
 def member_id(card: bytes) -> bytes:

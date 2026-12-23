@@ -69,9 +69,10 @@ final class LivePersonTests: XCTestCase {
     let server = try DirectoryServer()
     let device = { (name: String, account: String) async throws -> Host in
       let host = try Host(name: name, home: home, relays: [relay], relayCA: relayCA)
-      let (client, directory) = (host.client, server.pinned)
+      let (client, publicKey) = (host.client, server.key.publicKey.rawRepresentation)
       // --8<-- [start:pin]
-      try client.pinDirectory(directory: directory)
+      try client.pinDirectory(
+        directory: PinnedDirectory(name: "Example Accounts", keys: [publicKey]))
       // --8<-- [end:pin]
       try await host.goOnline()
       try await signIn(client, to: server, as: account)

@@ -94,6 +94,8 @@ func (l List) next(now time.Time) List {
 	return l
 }
 
+// --8<-- [start:sign]
+
 // Sign returns the bytes to store and to serve for this version. Sign a version
 // once: clients take two encodings of one version for two lists.
 func (l List) Sign(key *mldsa.PrivateKey) ([]byte, error) {
@@ -134,6 +136,8 @@ func appendBytes(to []byte, field protowire.Number, value []byte) []byte {
 func appendNumber(to []byte, field protowire.Number, value uint64) []byte {
 	return protowire.AppendVarint(protowire.AppendTag(to, field, protowire.VarintType), value)
 }
+
+// --8<-- [end:sign]
 
 // memberID reads the id a device is listed by from its card, the ContactCard
 // message of pigeon/wire/v1/identity.proto. One bad card makes clients refuse
