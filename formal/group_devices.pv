@@ -99,7 +99,7 @@ let Device(root: sigkey, account: bitstring) =
    earlier commit this member followed.
 
    The first branch is SyncDevices, and AddPersons for a person not yet there:
-   group/evidence.rs read_list, group/policy/persons.rs GroupPersons::add,
+   directory/evidence.rs DeviceEvidence::read, group/policy/persons.rs GroupPersons::add,
    follow and check_trust, directory/person.rs effective_devices, and
    group/policy/context.rs require_claimed_accounts.
    transaction/group_policy/held.rs holds the group when the list's signer is

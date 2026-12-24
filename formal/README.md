@@ -21,6 +21,7 @@ of those steps:
 - A host directory's signed lists of an account's devices (`device_list.pv`).
 - Changing which devices of a person are in a group (`group_devices.pv`).
 - Taking a group over from admins who lost every device (`lost_admins.pv`).
+- Changing which linked devices of a person are in a group (`linked_groups.pv`).
 - Message history sealed for a store that is not trusted (`sealed_history.pv`,
   `sealed_history_names.pv`).
 - Giving old messages to a new device that the person approved
@@ -1028,7 +1029,7 @@ of a second directory.
 
 Code: `crates/pigeon-core/src/group/policy/without_admins.rs`,
 `crates/pigeon-core/src/client/transaction/group_devices/moving.rs`, and
-`group_join.rs` (`readmits_without_admins`).
+`group_readmission.rs` (`readmits_without_admins`).
 
 The model has two admins with one device each. It takes from MLS that all members see the
 same commit, and who made it. It does not check the relay's
@@ -1248,6 +1249,43 @@ tell each other about a contact (`stage_learn_links`).
 `crates/pigeon-core/tests/linked_schedule.rs`, `linked_devices.rs`, and `linked_hostile.rs`
 test those.
 
+### Groups of linked people (`linked_groups.pv`)
+
+A commit in a version 6 group shows what a person's own device signed about their linked devices
+([ADR 0024](../docs/adr/0024-a-group-holds-linked-people-and-an-old-one-is-replaced.md),
+[design](../docs/design/linked-people-in-groups.md)). The attacker is the network, the relay, any
+member, and an admin of every group. It may steal any device of an honest person, also one that
+was removed.
+
+| Property | Statement | Harm it prevents |
+| --- | --- | --- |
+| `device-enters-a-linked-group-only-by-a-confirmed-link` | A device enters a group as someone's only if the user confirmed it on the device that linked it, or that device was stolen. | An admin adds a device of their own to someone else. |
+| `device-enters-only-a-linked-group-it-agreed-to-join` | An honest device enters only a group that it agreed to join, as the person it named. | A device turns up in a group that its user never saw. |
+| `lone-device-becomes-someones-only-by-its-own-consent` | A device that is in the group on its own becomes part of a person only if it agreed to that. | Someone takes over a member, and their role. |
+| `device-leaves-only-on-its-persons-word` | A device leaves a person only if one of the person's devices said that it is removed, or once one of them was stolen. | An admin takes the user's phone out and leaves the tablet. |
+| `lost-owner-leaves-only-on-its-persons-word`, `lost-owner-device-does-not-commit-its-own-removal` | The same when a plain member takes out an owner's only device. | A member takes the group from its owner. |
+| `only-confirmed-devices-join-after-a-removal` | After a removal, a further device joins only if the user confirmed it on the device that is left, or chose to keep it. | A thief brings another device in with the removed one. |
+| `removed-device-never-comes-back-to-a-group`, `removed-device-is-nobody-elses-either` | A removed device is not added again, as this person's or as another's. | The thief reads on under another name. |
+| `group-follows-no-word-of-a-removed-device` | The group takes nothing more that the removed device says of the person. | The thief removes the user's devices in return. |
+| `stolen-device-adds-nobody-to-a-group` (known gap) | Expected to fail. It is the first property without the exception for a stolen device. | See the finding below. |
+
+Code: `crates/pigeon-core/src/directory/linked/spoken.rs`,
+`crates/pigeon-core/src/group/policy/persons/linked.rs`,
+`crates/pigeon-core/src/group/policy/context.rs`, and
+`crates/pigeon-core/src/client/transaction/group_devices/speaking.rs`.
+
+#### Finding
+
+**A stolen, unlocked device links devices into its groups until it is removed**, as it does in
+chats. Every member sees each change.
+
+The model takes from MLS that every member follows the same commits in the same order, and that a
+removed leaf has no key for what comes later. It has one person with three devices, and one link,
+one removal, and one more link. It does not cover two devices that remove each other, how a role
+passes on, limits, or an admin who delays a commit.
+`crates/pigeon-core/src/group/policy/linked_tests.rs` and
+`crates/pigeon-core/tests/linked_groups.rs` test the first three.
+
 ### Typing a code to link a device (`device_linking.pv`)
 
 A person scans the QR code of a new device with one they have, types a code from that one
@@ -1375,7 +1413,7 @@ nothing, so CI runs these on every change too.
 | `no-endorsement-signature-check` | `RecoveryEndorsement::verify` stops checking the recovery key's signature | recovery |
 | `two-devices-of-one-admin-count-twice` | `RecoveryCertificate::verify` counts endorsers by device in a version 5 group | recovery of persons |
 | `commit-lists-an-unpinned-signer` | `GroupPersons::check_trust` takes a list whatever key signed it | listed devices, the owner's devices, list removals |
-| `no-list-signature-check-in-a-commit` | `read_list` skips the signature | listed devices, the owner's devices, list removals |
+| `no-list-signature-check-in-a-commit` | `DeviceEvidence::read` skips the signature | listed devices, the owner's devices, list removals |
 | `added-leaf-not-on-the-list` | `GroupPersons::follow` skips the subset check on added leaves | listed devices, the owner's devices |
 | `leaf-account-not-checked` | `require_claimed_accounts` is not called | groups a device agreed to join |
 | `listed-device-removed` | `GroupPersons::follow` lets the committer choose who leaves | list removals |
@@ -1445,6 +1483,18 @@ nothing, so CI runs these on every change too.
 | `link-undoes-a-removal` | `current` counts a removed device that has a link | removed device never comes back, removed device is not believed |
 | `removed-device-still-speaks` | `takes_word_of` accepts a removed device | removed device is not believed |
 | `no-reserved-directory-name` | `AccountName::new` lets a directory take the reserved name | linked person is no directory account |
+| `no-link-check-in-a-group-commit` | `check_signatures` skips the linking device's signature in a commit | confirmed links in a group |
+| `added-device-not-in-the-statement` | `followed_linked` skips the check that an added leaf is current | confirmed links in a group |
+| `linked-leaf-for-another-group` | an added leaf's member keys name another group | groups a linked device agreed to join |
+| `no-consent-check-in-a-group-commit` | `check_signatures` skips the new device's signature in a commit | a lone device's consent |
+| `no-word-signature-check-in-a-group` | `SpokenDevices::verify` skips the signature on the statement | removals and lost owners in a group |
+| `anyone-speaks-for-a-person-in-a-group` | `verify` and `takes_word_of` accept any speaker | removals and lost owners in a group |
+| `word-does-not-name-its-speaker-or-devices` | `spoken_transcript` leaves out the statement's digest | removals and lost owners in a group |
+| `lost-owner-commits-its-own-removal` | `drop_lost_admins` lets a device that it removes commit | who takes out a lost owner |
+| `removed-devices-links-stand-in-a-group` | `merged` keeps what a removed device linked, though the user did not | what joins after a removal |
+| `group-lets-a-link-undo-a-removal` | `merged` drops a removal when a link names the device again | a removed device in a group |
+| `group-forgets-whose-a-removed-device-was` | `learn` keeps no former devices | a removed device as someone else's |
+| `removed-device-still-speaks-in-a-group` | `takes_word_of` accepts a removed device | the word of a removed device |
 
 
 ## Findings

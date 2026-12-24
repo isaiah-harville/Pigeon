@@ -7,7 +7,8 @@ use prost::Message;
 
 use super::{
     LinkError, LinkedDevices, MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_REMOVED, NewLink,
-    SpokenDevices, consent_transcript, link_transcript, remember_spoken, spoken_transcript,
+    SpokenDevices, consent_transcript, link_transcript, remember_spoken, remember_spoken_in_group,
+    spoken_transcript,
 };
 use crate::identity::{ContactCard, MemberId, SigningKeypair};
 use crate::wire::{MAX_CONTACT_CARD_BYTES, MAX_LINKED_DEVICES_BYTES, MEMBER_ID_BYTES};
@@ -257,6 +258,20 @@ fn only_statements_that_add_something_are_kept() {
     let all = with_third.merged(&with_fourth, &id(B));
     remember_spoken(&mut kept, spoken(&all, B));
     assert_eq!(kept, [spoken(&all, B)]);
+}
+
+#[test]
+fn a_flood_from_one_device_pushes_out_nothing_that_another_said() {
+    let both = link(&alone(), A, B);
+    let removed = remove(&both, A, B, &[]);
+    let mut kept = vec![spoken(&removed, A)];
+    let mut keep = |new| remember_spoken_in_group(&mut kept, new, |_| true);
+    for other in [C, D, 5, 6, 7] {
+        keep(spoken(&link(&both, B, other), B));
+    }
+    keep(spoken(&both, A));
+    assert!(kept.contains(&spoken(&removed, A)));
+    assert!(kept.len() <= 5);
 }
 
 #[test]

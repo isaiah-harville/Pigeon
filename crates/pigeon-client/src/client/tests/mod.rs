@@ -47,6 +47,7 @@ mod linked_history;
 mod linked_locked;
 mod linked_moves;
 mod linked_opt_in;
+mod linked_people;
 mod linking;
 mod linking_other_way;
 mod moves;

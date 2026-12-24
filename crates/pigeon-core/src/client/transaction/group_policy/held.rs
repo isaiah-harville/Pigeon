@@ -10,7 +10,7 @@
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::{AppEvent, ClientOutput};
-use crate::directory::DirectoryError;
+use crate::directory::{DeviceEvidence, DirectoryError};
 use crate::group::{CoordinatorReceipt, GroupMutationCandidate, PigeonGroupPolicy};
 use crate::identity::SecureIdentity;
 use crate::storage::StateStore;
@@ -80,10 +80,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 None => HeldEntry::NotHeld,
             });
         }
+        let policy = PigeonGroupPolicy::decode(&stored.policy)?;
+        let Some(persons) = policy.persons() else {
+            return Ok(HeldEntry::NotHeld);
+        };
         let evidence =
-            GroupMutationCandidate::decode(&encoded)?.evidence(self.directory.as_ref())?;
-        let unknown = evidence.lists.iter().find(|list| !list.is_trusted());
-        let Some(list) = unknown.or(evidence.lists.first()) else {
+            GroupMutationCandidate::decode(&encoded)?.evidence(persons, self.directory.as_ref())?;
+        let lists = || evidence.devices.iter().filter_map(DeviceEvidence::as_list);
+        let unknown = lists().find(|list| !list.is_trusted());
+        let Some(list) = unknown.or(lists().next()) else {
             return Ok(HeldEntry::NotHeld);
         };
         let held = proto::HeldGroupCommit {

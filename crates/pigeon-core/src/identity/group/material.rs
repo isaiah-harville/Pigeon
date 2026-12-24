@@ -1,11 +1,12 @@
-use openmls::prelude::{ExtensionType, KeyPackage};
+use openmls::prelude::KeyPackage;
 use prost::Message;
 
 use super::super::{
-    IdentityPurpose, LeafSupport, MlsLeafBinding, PERSONS_POLICY_EXTENSION_TYPE_ID,
-    ReservedKeyPackage, SecureIdentity, Signature, SigningPublicKey,
+    IdentityPurpose, LeafSupport, MemberId, MlsLeafBinding, ReservedKeyPackage, SecureIdentity,
+    Signature, SigningPublicKey,
 };
 use crate::Error;
+use crate::directory::SpokenDevices;
 use crate::group::GroupId;
 use crate::storage::TransactionalOpenMlsStorage;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
@@ -149,6 +150,7 @@ pub struct GroupJoinMaterial {
     key_package: ReservedKeyPackage,
     member_keys: GroupMemberKeys,
     signed_list: Vec<u8>,
+    linked_devices: Vec<u8>,
 }
 
 impl GroupJoinMaterial {
@@ -212,6 +214,7 @@ impl GroupJoinMaterial {
             )?,
             member_keys,
             signed_list: Vec::new(),
+            linked_devices: Vec::new(),
         })
     }
 
@@ -259,6 +262,22 @@ impl GroupJoinMaterial {
         self
     }
 
+    pub(crate) fn with_linked_devices(mut self, said: &SpokenDevices) -> Self {
+        self.linked_devices = said.encode();
+        self
+    }
+
+    /// What the member says of the linked person it names, if it says anything.
+    pub(crate) fn linked_devices(&self) -> Result<Option<SpokenDevices>, Error> {
+        if self.linked_devices.is_empty() {
+            return Ok(None);
+        }
+        let said = SpokenDevices::verify(&self.linked_devices)?;
+        (said.word().by == MemberId::of(&self.member_identity()))
+            .then_some(Some(said))
+            .ok_or(Error::InvalidSignature)
+    }
+
     pub(crate) fn signed_list(&self) -> &[u8] {
         &self.signed_list
     }
@@ -267,12 +286,10 @@ impl GroupJoinMaterial {
     pub(crate) fn support(&self) -> Result<LeafSupport, Error> {
         let key_package = self.key_package.validated_key_package()?;
         let leaf = key_package.leaf_node();
-        let policy = ExtensionType::Unknown(PERSONS_POLICY_EXTENSION_TYPE_ID);
-        Ok(if leaf.capabilities().extensions().contains(&policy) {
-            LeafSupport::Persons(MlsLeafBinding::from_leaf(leaf)?.person())
-        } else {
-            LeafSupport::Devices
-        })
+        Ok(LeafSupport::of_leaf(
+            leaf.capabilities().extensions(),
+            MlsLeafBinding::from_leaf(leaf)?.person(),
+        ))
     }
 
     pub fn capability_public_key(&self) -> SigningPublicKey {
@@ -308,6 +325,7 @@ impl GroupJoinMaterial {
             reserved_key_package: self.key_package.encode(),
             member_keys: Some(self.member_keys.to_proto()),
             signed_list: self.signed_list.clone(),
+            linked_devices: self.linked_devices.clone(),
         }
         .encode_to_vec()
     }
@@ -332,6 +350,7 @@ impl GroupJoinMaterial {
                 material.member_keys.ok_or(Error::MalformedBundle)?,
             )?,
             signed_list: material.signed_list,
+            linked_devices: material.linked_devices,
         })
     }
 }

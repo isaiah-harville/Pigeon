@@ -1,0 +1,249 @@
+(* Groups of linked people: how a person's devices enter and leave a group whose
+   policy is version 6 (ADR 0024, docs/design/linked-people-in-groups.md).
+
+   The attacker is the network, the relay, any member, and an admin of every
+   group: MLS lets an admin commit anything, so a commit is attacker input and only
+   what each member checks counts. It may also steal any device of an honest person,
+   before or after that device is removed, and makes people of its own.
+
+   What MLS proves is assumed: every member sees the same commits in the same order,
+   and a leaf belongs to the root key whose MlsIdentityBinding it carries.
+
+   Code:
+   - crates/pigeon-core/src/directory/linked/spoken.rs `spoken_transcript`, `verify`.
+   - crates/pigeon-core/src/group/policy/persons/linked.rs `followed_linked`,
+     `new_linked`, `take`, `learn`, `is_former`, `loses_admins_to`.
+   - crates/pigeon-core/src/group/policy/context.rs `require_claimed_accounts`.
+   - crates/pigeon-core/src/client/transaction/group_devices/speaking.rs.
+
+   One person has a first device and two more. The first is in the group when it
+   starts. A member reads a commit that shows a link, one that shows a removal, and
+   one that shows a later link. `linked_devices.pv` has the same in chats. *)
+
+free net: channel.
+
+type root.
+type rootpub.
+type memberid.
+type groupid.
+type personid.
+
+fun pk(root): rootpub.
+fun sign(root, bitstring): bitstring.
+reduc forall k: root, m: bitstring; checksign(sign(k, m), pk(k), m) = true.
+fun member_id(rootpub): memberid.
+fun linked_person(memberid): personid.
+
+fun link_transcript(memberid, memberid, memberid): bitstring [data].
+fun consent_transcript(memberid, memberid, memberid): bitstring [data].
+
+(* What a statement says: the first device, the second, which one was removed, and
+   whose link by it the user kept. The second form adds a later link. *)
+fun devices(memberid, memberid, memberid, memberid): bitstring [data].
+fun with_link(bitstring, memberid, memberid): bitstring [data].
+fun spoken_transcript(memberid, bitstring): bitstring [data].
+
+(* As in group_devices.pv: a leaf's binding, which names the person, and its
+   GroupMemberKeys, which name the group. *)
+fun join_material(personid, groupid): bitstring [data].
+
+const nobody: memberid.
+
+event Owned(memberid, memberid).
+event Stolen(memberid, memberid).
+event Confirmed(memberid, memberid, memberid).
+event Consented(memberid, memberid, memberid).
+event AgreedToJoin(memberid, personid, groupid).
+event SaidRemoved(memberid, memberid, memberid).
+event Kept(memberid, memberid, memberid).
+event DeviceAdded(memberid, memberid, memberid, memberid, groupid).
+event AddedDespiteTheft(memberid, memberid, memberid, memberid).
+event LoneDeviceTaken(memberid, memberid, memberid).
+event DeviceRemoved(memberid, memberid, memberid, memberid).
+event LostOwnerDropped(memberid, memberid, memberid, memberid).
+event AddedAfter(memberid, memberid, memberid, memberid, memberid, memberid).
+event Followed(memberid, memberid, memberid, memberid).
+event AddedAsAnother(memberid, memberid, memberid).
+
+(* A member that reads the commits of one group about the person of `first`. *)
+let Member(me: memberid) =
+  in(net, (group: groupid, first_key: rootpub));
+  let first = member_id(first_key) in
+  in(net, (second_key: rootpub, by_linker: bitstring, by_device: bitstring));
+  let second = member_id(second_key) in
+  if checksign(by_linker, first_key, link_transcript(first, first, second)) then
+  if checksign(by_device, second_key, consent_transcript(first, first, second)) then
+  if second <> first then
+  in(net, (teller_key: rootpub, word: bitstring));
+  let teller = member_id(teller_key) in
+  if teller = first || teller = second then
+  if checksign(word, teller_key, spoken_transcript(teller, devices(first, second, nobody, nobody))) then
+  (
+    in(net, (added_key: rootpub, material: bitstring));
+    let added = member_id(added_key) in
+    if added = second then
+    if checksign(material, added_key, join_material(linked_person(first), group)) then
+    event DeviceAdded(me, first, first, added, group);
+    event AddedDespiteTheft(me, first, first, added)
+  ) | (
+    (* The second was in the group on its own, and its roles become the person's. *)
+    if teller = second then
+    event LoneDeviceTaken(me, first, second)
+  ) | (
+    in(net, (from_key: rootpub, removed: memberid, kept: memberid, left: bitstring));
+    let from = member_id(from_key) in
+    if from = first || from = second then
+    if removed = first || removed = second then
+    if removed <> from then
+    let after = devices(first, second, removed, kept) in
+    if checksign(left, from_key, spoken_transcript(from, after)) then
+    event DeviceRemoved(me, first, from, removed);
+    (
+      (* The person owned the group with only its first device in it. *)
+      in(net, actor: memberid);
+      if removed = first then
+      if actor <> removed then
+      event LostOwnerDropped(me, first, from, actor)
+    ) | (
+      in(net, (linker_key: rootpub, third_key: rootpub, later_link: bitstring, later_consent: bitstring));
+      let linker = member_id(linker_key) in
+      let third = member_id(third_key) in
+      if checksign(later_link, linker_key, link_transcript(first, linker, third)) then
+      if checksign(later_consent, third_key, consent_transcript(first, linker, third)) then
+      if linker = from || (linker = removed && third = kept) then
+      if third <> removed then
+      in(net, (last_key: rootpub, last_word: bitstring));
+      let last = member_id(last_key) in
+      if last = from || last = third then
+      if checksign(last_word, last_key, spoken_transcript(last, with_link(after, linker, third))) then
+      event Followed(me, first, removed, last);
+      in(net, third_material: bitstring);
+      if checksign(third_material, third_key, join_material(linked_person(first), group)) then
+      event AddedAfter(me, first, from, removed, linker, third)
+    ) | (
+      (* The removed device agrees to be someone else's. *)
+      in(net, (other_key: rootpub, moved_key: rootpub, other_link: bitstring, other_consent: bitstring, other_material: bitstring));
+      let other = member_id(other_key) in
+      let moved = member_id(moved_key) in
+      if checksign(other_link, other_key, link_transcript(other, other, moved)) then
+      if checksign(other_consent, moved_key, consent_transcript(other, other, moved)) then
+      if checksign(other_material, moved_key, join_material(linked_person(other), group)) then
+      if moved <> removed then
+      event AddedAsAnother(me, removed, moved)
+    )
+  ).
+
+(* The user confirms on `linker`, and `device` agreed to join this person. *)
+let Link(first: memberid, linker: root, device: root) =
+  let linker_id = member_id(pk(linker)) in
+  let device_id = member_id(pk(device)) in
+  event Consented(first, linker_id, device_id);
+  let agreed = sign(device, consent_transcript(first, linker_id, device_id)) in
+  event Confirmed(first, linker_id, device_id);
+  out(net, (agreed, sign(linker, link_transcript(first, linker_id, device_id)))).
+
+let Unlink(first: memberid, second: memberid, remover: root, gone: memberid, keep: memberid) =
+  let remover_id = member_id(pk(remover)) in
+  event SaidRemoved(first, remover_id, gone);
+  event Kept(first, gone, keep);
+  out(net, sign(remover, spoken_transcript(remover_id, devices(first, second, gone, keep)))).
+
+(* A device that is still one of the person's says what it knows. The attacker picks
+   which commit of links and removals it has heard, as the relay could. *)
+let Speak(first: memberid, second: memberid, device: root) =
+  let local = member_id(pk(device)) in
+  out(net, sign(device, spoken_transcript(local, devices(first, second, nobody, nobody)))).
+
+let SpeakLater(first: memberid, second: memberid, device: root, gone: memberid, keep: memberid, linker: memberid, third: memberid) =
+  let local = member_id(pk(device)) in
+  out(net, sign(device, spoken_transcript(local, with_link(devices(first, second, gone, keep), linker, third)))).
+
+let Join(first: memberid, device: root) =
+  in(net, group: groupid);
+  event AgreedToJoin(member_id(pk(device)), linked_person(first), group);
+  out(net, sign(device, join_material(linked_person(first), group))).
+
+let Steal(first: memberid, device: root) =
+  event Stolen(first, member_id(pk(device)));
+  out(net, device).
+
+let LinkedPerson =
+  new one: root;
+  new two: root;
+  new three: root;
+  out(net, (pk(one), pk(two), pk(three)));
+  let first = member_id(pk(one)) in
+  let second = member_id(pk(two)) in
+  let third = member_id(pk(three)) in
+  event Owned(first, first);
+  event Owned(first, second);
+  event Owned(first, third);
+  (Link(first, one, two) | Link(first, one, three) | Link(first, two, three)
+ | Unlink(first, second, one, second, nobody) | Unlink(first, second, one, second, third)
+ | Unlink(first, second, two, first, nobody) | Unlink(first, second, two, first, third)
+ | Speak(first, second, one) | Speak(first, second, two)
+ | SpeakLater(first, second, one, second, nobody, first, third)
+ | SpeakLater(first, second, three, second, third, second, third)
+ | SpeakLater(first, second, two, first, nobody, second, third)
+ | SpeakLater(first, second, three, first, third, first, third)
+ | (! Join(first, one)) | (! Join(first, two)) | (! Join(first, three))
+ | Steal(first, one) | Steal(first, two) | Steal(first, three)).
+
+(* A device enters a group as someone's only by a link that the user confirmed,
+   whichever admin commits it. *)
+query me: memberid, first: memberid, by: memberid, device: memberid, group: groupid;
+  event(DeviceAdded(me, first, by, device, group)) && event(Owned(first, by)) ==>
+    event(Confirmed(first, by, device)) || event(Stolen(first, by)).
+
+(* And only if it agreed to join that group as that person. *)
+query witness: memberid, first: memberid, by: memberid, owner: memberid, device: memberid, group: groupid;
+  event(DeviceAdded(witness, first, by, device, group)) && event(Owned(owner, device)) ==>
+    event(AgreedToJoin(device, linked_person(first), group)) || event(Stolen(owner, device)).
+
+(* A device that is in the group on its own becomes someone's only if it agreed. *)
+query me: memberid, first: memberid, owner: memberid, device: memberid, by: memberid;
+  event(LoneDeviceTaken(me, first, device)) && event(Owned(owner, device)) ==>
+    event(Consented(first, by, device)) || event(Stolen(owner, device)).
+
+(* No admin and no other member takes a device out on their own word. *)
+query me: memberid, first: memberid, from: memberid, gone: memberid, stolen: memberid;
+  event(DeviceRemoved(me, first, from, gone)) && event(Owned(first, first)) ==>
+    event(SaidRemoved(first, from, gone)) || event(Stolen(first, stolen)).
+
+(* Nor the owner's last device, and that device commits it for nobody. *)
+query me: memberid, first: memberid, from: memberid, actor: memberid, stolen: memberid;
+  event(LostOwnerDropped(me, first, from, actor)) && event(Owned(first, first)) ==>
+    event(SaidRemoved(first, from, first)) || event(Stolen(first, stolen)).
+query me: memberid, first: memberid, from: memberid;
+  event(LostOwnerDropped(me, first, from, first)).
+
+(* After a removal only what the user confirmed joins, though a thief has the
+   removed device, and that device does not come back. *)
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid, device: memberid;
+  event(AddedAfter(me, first, from, gone, by, device)) && event(Owned(first, from)) ==>
+    event(Confirmed(first, from, device)) || event(Kept(first, gone, device)) || event(Stolen(first, from)).
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid;
+  event(AddedAfter(me, first, from, gone, by, gone)).
+query me: memberid, gone: memberid; event(AddedAsAnother(me, gone, gone)).
+
+(* The group follows nothing more that a removed device says. *)
+query me: memberid, first: memberid, gone: memberid; event(Followed(me, first, gone, gone)).
+
+(* The gap: whoever has a device that was not removed yet links what they like. *)
+query me: memberid, first: memberid, by: memberid, device: memberid;
+  event(AddedDespiteTheft(me, first, by, device)) && event(Owned(first, by)) ==>
+    event(Confirmed(first, by, device)).
+
+(* Sanity: each honest run completes. ProVerif reports these false. *)
+query me: memberid, first: memberid, by: memberid, device: memberid, group: groupid;
+  event(DeviceAdded(me, first, by, device, group)).
+query me: memberid, first: memberid, device: memberid; event(LoneDeviceTaken(me, first, device)).
+query me: memberid, first: memberid, from: memberid, actor: memberid;
+  event(LostOwnerDropped(me, first, from, actor)).
+query me: memberid, first: memberid, from: memberid, gone: memberid, by: memberid, device: memberid;
+  event(AddedAfter(me, first, from, gone, by, device)).
+query me: memberid, gone: memberid, device: memberid; event(AddedAsAnother(me, gone, device)).
+
+process
+  (! LinkedPerson)
+| (! new me: memberid; out(net, me); Member(me))

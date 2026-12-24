@@ -103,7 +103,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .map(GroupJoinMaterial::package_hash)
             .collect();
         let (pending, evidence) = if is_of_persons {
-            let evidence = self.evidence_for(candidate, &materials)?;
+            let evidence = self.evidence_for(candidate, engine.policy().directory(), &materials)?;
             let requester = self.identity.ensure_public_key(IdentityPurpose::Root)?;
             let admitted = materials
                 .into_iter()
@@ -112,12 +112,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     material,
                 })
                 .collect();
-            let lists = evidence.lists.clone();
+            let devices = evidence.devices.clone();
             let pending = engine.stage_add_persons(
                 &self.identity,
                 &mut mls_storage,
                 admitted,
-                lists,
+                devices,
                 read,
             )?;
             (pending, evidence)
@@ -213,7 +213,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             policy.coordination_id(),
             policy.relay_url(),
         )?
-        .in_directory(self.directory_of(&policy));
+        .in_directory(policy.directory());
         end_joined_requests(candidate, policy.group_id(), subject)?;
         let request_id = format!("{command_id}:join");
         await_addition(
@@ -441,7 +441,13 @@ pub(in crate::client::transaction) fn person_here(
         return Ok(None);
     };
     let claimed = material.support()?.person().map(PersonId::Account);
-    Ok(claimed.filter(|id| persons.get(id).is_some()))
+    let said = material.linked_devices()?.map(|said| said.word());
+    Ok(claimed.filter(|id| {
+        let stands_alone = said
+            .as_ref()
+            .is_some_and(|said| said.person_id() == *id && persons.has_person_of(said));
+        persons.get(id).is_some() || stands_alone
+    }))
 }
 
 /// A commit that adds or removes members, built but not yet recorded in the checkpoint.

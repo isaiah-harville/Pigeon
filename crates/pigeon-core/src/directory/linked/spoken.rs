@@ -7,8 +7,10 @@
 use std::collections::BTreeMap;
 
 use super::{DeviceGraph, LinkError, LinkedDevices};
+use crate::directory::{AccountName, PersonId};
 use crate::identity::{MemberId, Signature, SigningPublicKey};
 use crate::wire::proto;
+use prost::Message;
 
 const SPOKEN_DOMAIN: &[u8] = b"pigeon.linked-devices.word.v1";
 
@@ -17,10 +19,23 @@ pub(crate) fn spoken_transcript(said_by: &MemberId, digest: &[u8; 32]) -> Vec<u8
     [SPOKEN_DOMAIN, said_by.as_bytes(), digest].concat()
 }
 
+/// Which devices `by` says are its person's, once every signature holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Word {
+    pub(crate) by: MemberId,
+    pub(crate) devices: DeviceGraph<()>,
+}
+
+impl Word {
+    pub(crate) fn person_id(&self) -> PersonId {
+        PersonId::of_linked(&self.devices.first_device())
+    }
+}
+
 /// A statement by a device that the statement itself counts. It has no contact
 /// cards: those are for people who have a chat with the devices.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct SpokenDevices {
+pub struct SpokenDevices {
     devices: LinkedDevices,
     said_by: MemberId,
     signature: Signature,
@@ -45,7 +60,6 @@ impl SpokenDevices {
             .then(|| Self::signed(devices, said_by, signature)))
     }
 
-    /// `devices` as this device, `said_by`, just signed it.
     pub(crate) fn signed(devices: &LinkedDevices, said_by: MemberId, signature: Signature) -> Self {
         let devices = LinkedDevices {
             cards: BTreeMap::new(),
@@ -56,6 +70,33 @@ impl SpokenDevices {
             said_by,
             signature,
         }
+    }
+
+    /// Reads a statement that someone passed on, and checks every signature in it.
+    pub(crate) fn verify(encoded: &[u8]) -> Result<Self, LinkError> {
+        let read = Self::from_verified(encoded)?;
+        read.devices.check_pruned()?;
+        read.devices.check_signatures()?;
+        if !read.devices.current().contains(&read.said_by) {
+            return Err(LinkError::NotCurrent);
+        }
+        let keys = read.devices.keys();
+        let key = keys.get(&read.said_by).ok_or(LinkError::NotCurrent)?;
+        let transcript = spoken_transcript(&read.said_by, &read.devices.digest());
+        key.verify(&transcript, &read.signature)
+            .map_err(|_| LinkError::BadSignature)?;
+        Ok(read)
+    }
+
+    /// Reads what [`Self::verify`] accepted before it was stored.
+    pub(crate) fn from_verified(encoded: &[u8]) -> Result<Self, LinkError> {
+        let said = proto::SignedLinkedDevices::decode(encoded)
+            .map_err(|_| LinkError::Malformed("malformed encoding"))?;
+        Self::from_proto(&said, None)
+    }
+
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        self.to_proto().encode_to_vec()
     }
 
     /// Reads what was verified before it was stored. `held` stands for a
@@ -83,7 +124,7 @@ impl SpokenDevices {
         Ok(Self::signed(&devices, said_by, signature))
     }
 
-    pub(crate) fn to_proto(&self) -> proto::SignedLinkedDevices {
+    fn to_proto(&self) -> proto::SignedLinkedDevices {
         proto::SignedLinkedDevices {
             devices: Some(self.devices.to_proto()),
             said_by: self.said_by.as_bytes().to_vec(),
@@ -100,11 +141,22 @@ impl SpokenDevices {
         stored
     }
 
-    fn digest(&self) -> [u8; 32] {
+    pub(crate) fn account(&self) -> AccountName {
+        self.devices.account()
+    }
+
+    pub(crate) fn digest(&self) -> [u8; 32] {
         self.devices.digest()
     }
 
     /// The statement without what its signatures prove.
+    pub(crate) fn word(&self) -> Word {
+        Word {
+            by: self.said_by,
+            devices: self.devices.graph.shape(),
+        }
+    }
+
     fn graph(&self) -> DeviceGraph<()> {
         self.devices.graph.shape()
     }
@@ -126,7 +178,7 @@ const MAX_SPOKEN: usize = 4;
 pub(crate) fn remember_spoken(spoken: &mut Vec<SpokenDevices>, new: SpokenDevices) {
     if spoken
         .iter()
-        .any(|held| held.said_by == new.said_by && held.digest() == new.digest())
+        .any(|held| held.said_by == new.said_by && new.adds_nothing_to(held))
     {
         return;
     }
@@ -135,4 +187,21 @@ pub(crate) fn remember_spoken(spoken: &mut Vec<SpokenDevices>, new: SpokenDevice
     if spoken.len() > MAX_SPOKEN {
         spoken.remove(0);
     }
+}
+
+/// The same for a group, where any device can pass statements on. Each device that
+/// `is_member` has its own room, so none can push out what another one said.
+pub(crate) fn remember_spoken_in_group(
+    spoken: &mut Vec<SpokenDevices>,
+    new: SpokenDevices,
+    is_member: impl Fn(&MemberId) -> bool,
+) {
+    let room = |by: &MemberId| is_member(by).then_some(*by);
+    let own = room(&new.said_by);
+    let (mut shared, kept): (Vec<_>, Vec<_>) = std::mem::take(spoken)
+        .into_iter()
+        .partition(|held| room(&held.said_by) == own);
+    remember_spoken(&mut shared, new);
+    spoken.extend(kept);
+    spoken.extend(shared);
 }

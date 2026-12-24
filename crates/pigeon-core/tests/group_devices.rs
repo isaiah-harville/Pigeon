@@ -47,6 +47,22 @@ fn ben_adds_a_device(world: &mut Groups) {
 }
 
 #[test]
+fn a_group_of_a_directorys_persons_skips_what_only_linked_people_show() {
+    let (mut world, group) = walkers();
+    world.tamper = Some(|candidate| {
+        for evidence in &mut candidate.device_lists {
+            evidence.linked_devices = vec![1];
+        }
+    });
+    ben_adds_a_device(&mut world);
+    world.sync(2);
+    for seed in [BEN, BEN_TABLET] {
+        let all = [ALICE, BEN, BEN_TABLET, BEN_NEW];
+        assert_eq!(world.members(seed, group), all, "on {seed}");
+    }
+}
+
+#[test]
 fn a_device_added_mid_group_joins_and_everyone_is_told() {
     let (mut world, group) = walkers();
     ben_adds_a_device(&mut world);

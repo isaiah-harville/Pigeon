@@ -233,6 +233,9 @@ message StoredGroup {
   HeldGroupCommit held_commit = 11;
   // Oldest first.
   repeated FormerGroupMailbox former_mailboxes = 12;
+  // Policy version 6 only: member ids of devices that this client saw a signed
+  // statement for, in ascending order.
+  repeated bytes shown_member_ids = 13;
 }
 
 // A relay mailbox the group left with its lost admin devices. Members read what

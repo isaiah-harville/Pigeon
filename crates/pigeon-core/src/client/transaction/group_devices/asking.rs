@@ -11,7 +11,7 @@ use crate::client::transaction::PigeonClient;
 use crate::client::transaction::persons::{chat_identity, may_open_chat};
 use crate::client::{ClientOutput, OutboundItem};
 use crate::directory::{MAX_REMEMBERED_DEVICES, PersonId};
-use crate::group::{DeviceRejection, GroupApplication, list_to_proto};
+use crate::group::{DeviceRejection, GroupApplication};
 use crate::identity::{GroupJoinRequest, MemberId, SecureIdentity};
 use crate::storage::StateStore;
 use crate::wire::proto;
@@ -31,7 +31,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .policy
             .max_leaves()
             .saturating_sub(step.policy.members().len());
-        let room = if step.work.removes() { room + 1 } else { room };
+        let room = if step.work.is_urgent() {
+            room + 1
+        } else {
+            room
+        };
         for device in step.work.missing.iter().take(room) {
             let Some(identity) = chat_identity(candidate, device) else {
                 if let PersonId::Account(person) = step.id
@@ -68,7 +72,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 step.policy.coordination_id(),
                 step.policy.relay_url(),
             )?
-            .in_directory(self.directory.as_ref());
+            .in_directory(step.policy.directory());
             output.outbound.push(OutboundItem {
                 inner: proto::OutboundItem {
                     item_id: format!("{}:device-join:{}", step.command_id, output.outbound.len()),
@@ -102,11 +106,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             ));
         }
-        if let Some(list) = self.vouched_list(candidate, &step.id)? {
-            let digest = list.held().digest().to_vec();
-            let evidence = Some(list_to_proto(&list));
-            let materials = self.usable_materials(step, candidate);
-            if step.work.removes() && materials.is_empty() {
+        let materials = self.usable_materials(step, candidate);
+        if let Some((evidence, materials)) = self.next_evidence(step, materials, candidate)? {
+            let digest = evidence.digest().to_vec();
+            let evidence = Some(evidence.to_proto());
+            if step.work.is_urgent() && materials.is_empty() {
                 requests.push((
                     digest.clone(),
                     Vec::new(),

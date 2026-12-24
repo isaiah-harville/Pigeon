@@ -66,6 +66,9 @@ message GroupJoinMaterial {
   // The device list of the account the KeyPackage's leaf names, if the member
   // holds it. A SignedDeviceList; whoever adds them checks it.
   bytes signed_list = 6;
+  // The same for linked devices: an encoded SignedLinkedDevices by the member,
+  // without contact cards.
+  bytes linked_devices = 7;
 }
 
 message GroupJoinRequest {
@@ -76,7 +79,8 @@ message GroupJoinRequest {
   string relay_url = 5;
   bytes signature = 6;
   bytes owner_identity = 7;
-  // The directory whose accounts the group's members may have. Not signed: the
+  // The directory whose accounts the group's members may have, or
+  // "linked-devices.pigeon" for a group of linked people. Not signed: the
   // request travels in a chat, and a member who pinned another directory
   // answers as one of single devices.
   string directory = 8;

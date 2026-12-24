@@ -3,17 +3,18 @@
 
 //! What members send each other to change a person's devices, and the join
 //! material this device asked for. Nothing here is taken on a member's word:
-//! a list is the directory's, a rejection is signed by the older device, and
-//! join material by the device it adds.
+//! a list is the directory's, a statement or rejection is signed by a device
+//! of the person, and join material by the device it adds.
 
+use super::speaking::{keep_spoken, mark_shown};
 use super::sync::is_device_of;
 use super::{entry, position};
 use crate::Error;
 use crate::client::transaction::PigeonClient;
 use crate::client::transaction::persons::chat_identity;
 use crate::client::{ClientOutput, OutboundItem};
-use crate::directory::{MAX_REMEMBERED_DEVICES, PersonId};
-use crate::group::{DeviceRejection, PigeonGroupPolicy, admit_member, read_list};
+use crate::directory::{DeviceEvidence, MAX_REMEMBERED_DEVICES, PersonId};
+use crate::group::{DeviceRejection, PigeonGroupPolicy, admit_member};
 use crate::identity::{
     GroupJoinMaterial, IdentityPurpose, MemberId, SecureIdentity, SigningPublicKey,
 };
@@ -33,19 +34,35 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
         let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
-        if policy.persons().is_none() || !policy.commits_requests(local) {
+        let Some(persons) = policy.persons() else {
+            return Ok(());
+        };
+        let commits = policy.commits_requests(local);
+        if let Some(evidence) = &request.list
+            && persons.are_linked()
+        {
+            let evidence = DeviceEvidence::read_linked(evidence)?;
+            let Some(said) = evidence.as_said() else {
+                return Err(Error::MalformedBundle);
+            };
+            mark_shown(candidate, policy, said);
+            if !commits || !persons.has_person_in(&evidence) {
+                return Ok(());
+            }
+            keep_spoken(candidate, policy, said.clone())?;
+            let id = evidence.person_id();
+            return self.keep_request_material(policy, &id, sender, request, candidate);
+        }
+        if !commits {
             return Ok(());
         }
         if let Some(rejection) = &request.rejection {
             return keep_rejection(policy, rejection, candidate);
         }
         let list = request.list.as_ref().ok_or(Error::MalformedBundle)?;
-        let list = read_list(self.directory.as_ref(), list)?;
-        let id = list.held().person_id();
-        let is_here = policy
-            .persons()
-            .is_some_and(|persons| persons.get(&id).is_some());
-        if !list.is_trusted() || !is_here {
+        let evidence = DeviceEvidence::read_list(self.directory.as_ref(), list)?;
+        let list = evidence.as_list().ok_or(Error::MalformedBundle)?;
+        if !list.is_trusted() || !persons.has_person_in(&evidence) {
             return Ok(());
         }
         self.stage_take_group_list(
@@ -54,11 +71,21 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate,
             output,
         )?;
-        if request.join_material.is_empty() {
-            return Ok(());
+        self.keep_request_material(policy, &evidence.person_id(), sender, request, candidate)
+    }
+
+    fn keep_request_material(
+        &self,
+        policy: &PigeonGroupPolicy,
+        id: &PersonId,
+        sender: SigningPublicKey,
+        request: &proto::GroupDeviceRequest,
+        candidate: &mut proto::ClientCheckpoint,
+    ) -> Result<(), Error> {
+        if !request.join_material.is_empty() {
+            let material = GroupJoinMaterial::decode(&request.join_material)?;
+            self.keep_material(policy, id, sender, &material, candidate)?;
         }
-        let material = GroupJoinMaterial::decode(&request.join_material)?;
-        self.keep_material(policy, &id, sender, &material, candidate)?;
         Ok(())
     }
 
@@ -107,7 +134,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// Keeps the material of a device the person is missing, for the next sync.
-    /// Returns false for one that their list does not name or that was rejected.
+    /// Returns false for one that is not theirs now, or that was rejected.
     pub(in crate::client::transaction) fn keep_material(
         &self,
         policy: &PigeonGroupPolicy,
@@ -117,6 +144,11 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
     ) -> Result<bool, Error> {
         let member = material.member_identity();
+        if let Some(said) = material.linked_devices()?
+            && said.word().person_id() == *id
+        {
+            keep_spoken(candidate, policy, said)?;
+        }
         let is_consumed = candidate
             .consumed_key_package_hashes
             .iter()

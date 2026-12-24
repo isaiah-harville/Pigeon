@@ -297,6 +297,9 @@ message StoredPerson {
   // Encoded SignedLinkedDevices, at most 4: what the person's devices said, for
   // the groups the person is in. Without contact cards.
   repeated bytes spoken_devices = 13;
+  // Removed devices that said themselves that they were this person's. A link does
+  // not show that, because its device may have taken its consent back.
+  repeated bytes former_ids = 15;
 }
 
 message SeenDevice {

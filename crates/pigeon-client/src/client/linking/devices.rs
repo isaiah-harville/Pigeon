@@ -30,7 +30,9 @@ pub struct Unlinked {
     /// Groups, by id, that one of them stays in because no device of the
     /// user's can take it out. If it owns the group, nobody can, so a host
     /// suggests a new group. Otherwise another admin's app takes it out once
-    /// it hears.
+    /// it hears, and it reads the group until then. A group of linked people is
+    /// here only if this user is no admin of it. An admin's device takes the
+    /// other one out, also if that one owned the group.
     pub still_in_groups: Vec<String>,
     /// Contacts, by member id, whose app never said that it reads linked
     /// devices, because it is older or has not written since. It may go on
@@ -137,12 +139,21 @@ impl Client {
     /// Groups that one of `gone` is in and no device of this user's can take it
     /// out of.
     fn groups_out_of_reach(&self, gone: &[MemberId]) -> Result<Vec<String>, ClientError> {
+        let me = key(&self.member_id());
         let gone: Vec<_> = gone.iter().map(key).collect();
         let own: Vec<_> = self.linked_member_ids()?.iter().map(key).collect();
         let is_stuck = |group: &crate::client::Group| {
-            let mut inside = gone.iter().filter(|device| group.members.contains(device));
             let can_act = own.iter().any(|device| group.admins.contains(device));
-            inside.any(|device| group.owner == *device || !can_act)
+            let mut inside = gone.iter().filter(|device| group.members.contains(device));
+            inside.any(|device| {
+                let is_out_of_reach = if group.persons.is_empty() {
+                    group.owner == *device
+                } else {
+                    let mut persons = group.persons.iter();
+                    !persons.any(|one| one.devices.contains(device) && one.devices.contains(&me))
+                };
+                is_out_of_reach || !can_act
+            })
         };
         let groups = self.groups()?.into_iter();
         Ok(groups

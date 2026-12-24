@@ -10,7 +10,9 @@ use crate::client::transaction::PigeonClient;
 use crate::client::transaction::checkpoint::{
     find_open_group, find_stored_group, open_mls, save_mls,
 };
-use crate::client::transaction::group_devices::{follow_move, requesters_of, settle_group_devices};
+use crate::client::transaction::group_devices::{
+    follow_move, plan_introduction, requesters_of, settle_group_devices, still_members,
+};
 use crate::client::transaction::group_invitation::{
     hold_pending_invitees, settle_in_flight_invitees,
 };
@@ -21,7 +23,7 @@ use crate::group::{
     GroupEngine, GroupMutationCandidate, GroupRelayControl, PigeonGroupPolicy, RecoveryCertificate,
     RecoveryControlKind, RecoveryProposal, relay_capability_id,
 };
-use crate::identity::{IdentityPurpose, SecureIdentity};
+use crate::identity::{IdentityPurpose, MemberId, SecureIdentity};
 use crate::storage::{MlsScope, StateStore};
 use crate::wire::proto;
 
@@ -87,8 +89,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             .ok_or(Error::InvalidKey)?;
         let stored = candidate.groups[group_index].clone();
         let prior = PigeonGroupPolicy::decode(&stored.policy)?;
-        let evidence = if prior.persons().is_some() {
-            mutation.evidence(self.directory.as_ref())?
+        let evidence = if let Some(persons) = prior.persons() {
+            mutation.evidence(persons, self.directory.as_ref())?
         } else {
             ChangeEvidence::default()
         };
@@ -183,7 +185,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     pending.commit.clone(),
                     next_policy,
                     event,
-                    &evidence.lists,
+                    &evidence.devices,
                 )?
             }
         } else {
@@ -232,7 +234,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 stored.epoch,
                 engine.epoch(),
                 &event,
-                &evidence.lists,
+                &evidence.devices,
             )?
         } else {
             None
@@ -243,6 +245,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         save_mls(candidate, &mls_storage)?;
         let mut updated = crate::client::transaction::checkpoint::stored_group(&engine);
         updated.former_mailboxes = stored.former_mailboxes.clone();
+        updated.shown_member_ids = still_members(&stored.shown_member_ids, engine.policy());
         if recovery.is_none() && engine.policy().coordination_id() != prior.coordination_id() {
             follow_move(
                 &stored,
@@ -285,7 +288,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 },
             });
         }
-        self.stage_follow_group_change(command_id, evidence, candidate, output)?;
+        self.stage_follow_group_change(command_id, engine.policy(), evidence, candidate, output)?;
         let app_events = policy_changed_events(command_id, &prior, &engine, &event);
         if let Some(control) = relay_control {
             let item_id = format!("{command_id}:relay-control");
@@ -357,6 +360,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             )
         });
         settle_group_devices(candidate, engine.policy());
+        let added: Vec<_> = event.subjects.iter().map(MemberId::of).collect();
+        plan_introduction(candidate, engine.policy(), &self.member_id()?, &added);
         let mut unreleased: Vec<_> = output.outbound[first_effect..]
             .iter()
             .map(|item| item.inner.item_id.clone())

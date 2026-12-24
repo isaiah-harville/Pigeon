@@ -7,9 +7,9 @@ use super::removal::{restore_own_leave, take_own_leave};
 use super::roster::{
     group_policy, member_index, policy_extensions, require_own_leaf, verify_group_policy,
 };
-use super::{GroupCreationConfig, GroupEngine};
+use super::{FoundingPersons, GroupCreationConfig, GroupEngine, admit_member};
 use crate::Error;
-use crate::directory::GroupList;
+use crate::directory::DeviceEvidence;
 use crate::group::{
     AuthenticatedGroupMessage, ChainPlace, GroupAction, GroupApplication, GroupCiphertext,
     GroupMessageId, PendingMutation, PigeonGroupPolicy, PolicyEvent, RecoveryCertificate,
@@ -55,7 +55,7 @@ impl GroupEngine {
         commit: Vec<u8>,
         next_policy: PigeonGroupPolicy,
         event: PolicyEvent,
-        lists: &[GroupList],
+        lists: &[DeviceEvidence],
     ) -> Result<Self, Error> {
         policy.validate_event(&next_policy, &event, lists)?;
         let mut engine = Self::restore(storage, policy, expected_epoch)?;
@@ -205,7 +205,7 @@ impl GroupEngine {
         let (policy, support) = match persons {
             Some(persons) => (
                 policy.of_persons(&persons.directory, &persons.lists)?,
-                LeafSupport::Persons(persons.own_account),
+                persons.support(),
             ),
             None => (policy, LeafSupport::Devices),
         };
@@ -468,32 +468,4 @@ impl GroupEngine {
         self.pending = Some(pending.clone());
         Ok(pending)
     }
-}
-
-/// What makes a group being created one of persons.
-pub(crate) struct FoundingPersons {
-    pub(crate) directory: String,
-    pub(crate) own_account: Option<[u8; 32]>,
-    /// One for each member with an account, this client's own included.
-    pub(crate) lists: Vec<GroupList>,
-}
-
-/// Checks one member's join material the way a batch addition does: it is
-/// bound to this group and to `requester`, who asked for it, its KeyPackage is valid, and the
-/// member is not in the group yet.
-pub(crate) fn admit_member(
-    policy: &PigeonGroupPolicy,
-    requester: SigningPublicKey,
-    material: &GroupJoinMaterial,
-) -> Result<KeyPackage, Error> {
-    material.verify_for_requester(
-        requester,
-        policy.founder(),
-        policy.group_id(),
-        policy.coordination_id(),
-    )?;
-    if policy.members().contains(&material.member_identity()) {
-        return Err(Error::GroupPolicy(crate::group::PolicyError::InvalidRoster));
-    }
-    material.key_package().validated_key_package()
 }

@@ -13,7 +13,7 @@ use crate::client::transaction::group_policy::StagedAddition;
 use crate::client::transaction::group_welcome::keeps_welcome_for;
 use crate::client::transaction::persons::{chat_identity, may_open_chat};
 use crate::client::{AppEvent, ClientOutput};
-use crate::directory::{GroupList, MAX_REMEMBERED_DEVICES, PersonId};
+use crate::directory::{DeviceEvidence, MAX_REMEMBERED_DEVICES, PersonId};
 use crate::group::{
     AdmittedMaterial, ChangeEvidence, DeviceRejection, GroupAction, GroupEngine, PigeonGroupPolicy,
     admit_member,
@@ -49,6 +49,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let policy = PigeonGroupPolicy::decode(&stored.policy)?;
         let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         let id = PersonId::from_bytes(&sync.person_id)?;
+        let id = self.person_meant(candidate, &policy, id)?;
         if !self.can_change_devices(candidate, &stored, &policy, local) {
             return Ok(false);
         }
@@ -59,23 +60,25 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             stored,
             policy,
             id,
-            person: sync.person_id.clone(),
+            person: id.to_bytes(),
             now_ms: sync.now_ms,
             own_relay_urls: &sync.own_relay_urls,
         };
+        self.stage_introduce(&step, candidate, output)?;
         let commits = step.policy.commits_requests(local);
         if step.work.is_done() && !(commits && self.has_rejection(candidate, &step)) {
             candidate.pending_group_devices.retain(|pending| {
-                pending.group_id != sync.group_id || pending.person_id != sync.person_id
+                pending.group_id != sync.group_id || pending.person_id != step.person
             });
             return Ok(*candidate != before);
         }
-        if let Some(lists) = self.lost_admin_lists(candidate, &step.policy)? {
-            self.stage_drop_lost_admins(&step, lists, candidate, output)?;
+        if let Some(evidence) = self.lost_admin_evidence(candidate, &step.policy)? {
+            self.stage_drop_lost_admins(&step, evidence, candidate, output)?;
             return Ok(*candidate != before);
         }
         self.stage_tell_no_room(&step, candidate, output);
         self.stage_ask_devices(&step, candidate, output)?;
+        let is_dropped = step.work.dropped.contains(&MemberId::of(&local));
         let stays = self.person_in(candidate, &step.id)?.is_none_or(|person| {
             let local = MemberId::of(&local);
             person.effective_devices().contains(&local)
@@ -84,7 +87,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     .persons()
                     .is_some_and(|persons| persons.person_of(&local) != Some(step.id))
         });
-        if commits && stays {
+        if commits && stays && !is_dropped {
             self.stage_commit_devices(&step, local, candidate, output)?;
         } else {
             self.stage_ask_admins(&step, candidate, output)?;
@@ -110,7 +113,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                 .iter()
                 .any(|leave| leave.group_id == stored.group_id)
                 || policy.lacks_admins()
-                || matches!(self.lost_admin_lists(state, policy), Ok(Some(_))))
+                || matches!(self.lost_admin_evidence(state, policy), Ok(Some(_))))
     }
 
     /// Whether a sync would find something this device can do.
@@ -131,7 +134,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             })
         };
         let has_room = policy.members().len() < policy.max_leaves();
-        work.removes()
+        work.is_urgent()
+            || pending.is_some_and(|pending| pending.is_introduction_due)
             || !work.rejected.is_empty()
             || work.missing.iter().any(|device| {
                 if has_room {
@@ -157,7 +161,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) {
-        if step.work.removes() || step.policy.members().len() < step.policy.max_leaves() {
+        if step.work.is_urgent() || step.policy.members().len() < step.policy.max_leaves() {
             return;
         }
         let pending = entry(candidate, &step.stored.group_id, &step.person);
@@ -201,37 +205,55 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if let Some(rejection) = self.next_rejection(step, candidate)? {
             return self.stage_commit_rejection(step, local, rejection, candidate, output);
         }
-        let Some(list) = self.vouched_list(candidate, &step.id)? else {
-            return Ok(());
-        };
         let materials = if keeps_welcome_for(candidate, &step.stored.group_id) {
             Vec::new()
         } else {
             self.usable_materials(step, candidate)
         };
-        if materials.is_empty() && !step.work.removes() {
+        let Some((evidence, materials)) = self.next_evidence(step, materials, candidate)? else {
+            return Ok(());
+        };
+        if materials.is_empty() && !step.work.is_urgent() {
             return Ok(());
         }
         let adds = !materials.is_empty();
-        let staged = match self.build_device_sync(step, &list, materials, candidate) {
+        let staged = match self.build_device_sync(step, &evidence, materials, candidate) {
             Err(error) if adds && !error.may_clear() => {
                 entry(candidate, &step.stored.group_id, &step.person)
                     .materials
                     .clear();
-                if !step.work.removes() {
+                if !step.work.is_urgent() {
                     return Ok(());
                 }
-                self.build_device_sync(step, &list, Vec::new(), candidate)?
+                self.build_device_sync(step, &evidence, Vec::new(), candidate)?
             }
             staged => staged?,
         };
         self.stage_group_addition(step.command_id, &step.stored, staged, candidate, output)
     }
 
+    /// What to show the group next about the person, and the devices it lets in.
+    pub(super) fn next_evidence(
+        &self,
+        step: &Step,
+        materials: Vec<AdmittedMaterial>,
+        state: &proto::ClientCheckpoint,
+    ) -> Result<Option<(DeviceEvidence, Vec<AdmittedMaterial>)>, Error> {
+        let is_linked = |policy: &PigeonGroupPolicy| {
+            let persons = policy.persons();
+            persons.is_some_and(|persons| persons.are_linked())
+        };
+        if is_linked(&step.policy) {
+            return self.next_statement(step, materials, state);
+        }
+        let list = self.vouched_list(state, &step.id)?;
+        Ok(list.map(|list| (DeviceEvidence::Listed(list), materials)))
+    }
+
     fn build_device_sync(
         &self,
         step: &Step,
-        list: &GroupList,
+        evidence: &DeviceEvidence,
         materials: Vec<AdmittedMaterial>,
         candidate: &proto::ClientCheckpoint,
     ) -> Result<StagedAddition, Error> {
@@ -250,7 +272,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let pending = engine.stage_sync_devices(
             &self.identity,
             &mut mls_storage,
-            list.clone(),
+            evidence.clone(),
             materials,
             read,
         )?;
@@ -259,7 +281,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             pending,
             destinations,
             package_hashes,
-            evidence: ChangeEvidence::of_lists(vec![list.clone()]),
+            evidence: ChangeEvidence::of_devices(vec![evidence.clone()]),
         })
     }
 
@@ -354,6 +376,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
 
 pub(super) fn is_device_of(material: &GroupJoinMaterial, id: &PersonId) -> bool {
     material.support().is_ok_and(|support| {
-        matches!((support, id), (LeafSupport::Persons(Some(claimed)), PersonId::Account(person)) if claimed == *person)
+        support != LeafSupport::Devices && support.person().map(PersonId::Account) == Some(*id)
     })
 }

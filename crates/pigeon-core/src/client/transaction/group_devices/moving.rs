@@ -17,7 +17,7 @@ use crate::client::transaction::group_messaging::security_warning;
 use crate::client::transaction::group_policy::{StagedAddition, coordinator_submission};
 use crate::client::transaction::snapshot::pending_active_capability_id;
 use crate::client::{ClientOutput, OutboundItem};
-use crate::directory::GroupList;
+use crate::directory::DeviceEvidence;
 use crate::group::{
     ChangeEvidence, GroupEngine, GroupRelayRegistration, PendingMutation, PigeonGroupPolicy,
     relay_capability_id,
@@ -31,23 +31,26 @@ const KEEP_FORMER_MAILBOX_MS: i64 = 30 * 24 * 3600 * 1000;
 const MAX_FORMER_MAILBOXES: usize = 4;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    /// The lists by which this member may remove every admin device, if the lists
-    /// it holds name none of them any more.
-    pub(super) fn lost_admin_lists(
+    /// The evidence by which this member may remove every admin device, if what it
+    /// holds names none of them any more.
+    pub(super) fn lost_admin_evidence(
         &self,
         state: &proto::ClientCheckpoint,
         policy: &PigeonGroupPolicy,
-    ) -> Result<Option<Vec<GroupList>>, Error> {
+    ) -> Result<Option<Vec<DeviceEvidence>>, Error> {
         let local = self.identity.ensure_public_key(IdentityPurpose::Root)?;
         if policy.commits_requests(local) {
             return Ok(None);
+        }
+        if policy.persons().is_some_and(|persons| persons.are_linked()) {
+            return self.lost_admin_statements(state, policy);
         }
         let mut lists = Vec::new();
         for person in policy.admin_persons() {
             let Some(list) = self.vouched_list(state, &person)? else {
                 return Ok(None);
             };
-            lists.push(list);
+            lists.push(DeviceEvidence::Listed(list));
         }
         Ok(policy.loses_admins_to(&lists).then_some(lists))
     }
@@ -55,7 +58,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     pub(super) fn stage_drop_lost_admins(
         &self,
         step: &Step,
-        lists: Vec<GroupList>,
+        evidence: Vec<DeviceEvidence>,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
@@ -70,7 +73,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let pending = engine.stage_drop_lost_admins(
             &self.identity,
             &mut mls_storage,
-            lists.clone(),
+            evidence.clone(),
             coordination_id,
         )?;
         let staged = StagedAddition {
@@ -78,7 +81,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             pending,
             destinations: Vec::new(),
             package_hashes: Vec::new(),
-            evidence: ChangeEvidence::of_lists(lists),
+            evidence: ChangeEvidence::of_devices(evidence),
         };
         self.stage_group_addition(step.command_id, &step.stored, staged, candidate, output)
     }

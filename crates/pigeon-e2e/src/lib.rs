@@ -13,6 +13,7 @@ mod ca;
 pub mod cloud;
 mod config;
 pub mod group;
+pub mod linked;
 mod peer;
 pub mod people;
 pub mod person;

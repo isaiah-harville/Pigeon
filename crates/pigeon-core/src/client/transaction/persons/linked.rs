@@ -42,6 +42,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// a contact of its own.
     pub fn read_linked_devices(&mut self) {
         self.reads_links = true;
+        self.forget_snapshot();
     }
 
     /// Notes from any other device are dropped.
@@ -312,6 +313,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             candidate.persons.push(proto::StoredPerson::default());
             candidate.persons.len() - 1
         });
+        let digest = account.digest();
+        for contact in &candidate.pairwise_contacts {
+            if contact.claimed_account.is_some() && person_of(contact)? == Some(digest) {
+                let former = &mut candidate.persons[at].former_ids;
+                former.push(contact.member_id.clone());
+            }
+        }
         write(&mut candidate.persons[at], &person);
         candidate.persons[at].left_out = left_out
             .iter()
@@ -389,7 +397,7 @@ impl Heard {
 }
 
 /// What this client knows of its own person's linked devices.
-pub(super) fn own_links(
+pub(in crate::client::transaction) fn own_links(
     candidate: &proto::ClientCheckpoint,
 ) -> Result<Option<LinkedDevices>, Error> {
     let Some(at) = own_account(candidate)?.and_then(|own| position(candidate, &own.person_id()))

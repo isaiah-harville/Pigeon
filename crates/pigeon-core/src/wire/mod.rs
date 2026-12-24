@@ -7,6 +7,7 @@ mod person;
 use prost::Message;
 
 use crate::Error;
+use crate::directory::PersonId;
 
 pub(crate) use direct::{direct_delivery, validate_direct_application};
 pub use limits::*;
@@ -365,7 +366,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
         proto::client_command::Body::SyncGroupDevices(sync) => {
             check_exact_group_id(&sync.group_id)?;
-            check_exact_group_id(&sync.person_id)?;
+            PersonId::from_bytes(&sync.person_id)?;
             person::check_relays(&sync.own_relay_urls)?;
             if sync.now_ms < 0 {
                 return Err(Error::MalformedBundle);

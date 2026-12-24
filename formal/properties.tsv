@@ -178,6 +178,22 @@ linked_devices	sanity-device-joins	sanity	not event(Joined(
 linked_devices	sanity-device-joins-after-a-removal	sanity	not event(JoinedAfter(me_3,first_3,from_1,gone,by,device
 linked_devices	sanity-device-is-believed	sanity	not event(Believed(me_3,first_3,gone,teller
 linked_devices	sanity-directory-account	sanity	not event(IsDirectoryAccount(
+linked_groups	device-enters-a-linked-group-only-by-a-confirmed-link	property	event(DeviceAdded(me
+linked_groups	device-enters-only-a-linked-group-it-agreed-to-join	property	event(DeviceAdded(witness
+linked_groups	lone-device-becomes-someones-only-by-its-own-consent	property	event(LoneDeviceTaken(
+linked_groups	device-leaves-only-on-its-persons-word	property	event(DeviceRemoved(
+linked_groups	lost-owner-leaves-only-on-its-persons-word	property	event(LostOwnerDropped(
+linked_groups	lost-owner-device-does-not-commit-its-own-removal	property	not event(LostOwnerDropped(me_2,first_2,from_1,first
+linked_groups	only-confirmed-devices-join-after-a-removal	property	event(AddedAfter(
+linked_groups	removed-device-never-comes-back-to-a-group	property	not event(AddedAfter(me_2,first_2,from_1,gone,by,gone
+linked_groups	removed-device-is-nobody-elses-either	property	not event(AddedAsAnother(me_2,gone,gone
+linked_groups	group-follows-no-word-of-a-removed-device	property	not event(Followed(me_2,first_2,gone,gone
+linked_groups	stolen-device-adds-nobody-to-a-group	gap	event(AddedDespiteTheft(
+linked_groups	sanity-linked-device-added	sanity	not event(DeviceAdded(
+linked_groups	sanity-lone-device-taken	sanity	not event(LoneDeviceTaken(
+linked_groups	sanity-lost-owner-dropped	sanity	not event(LostOwnerDropped(me_2,first_2,from_1,actor
+linked_groups	sanity-device-added-after-a-removal	sanity	not event(AddedAfter(me_2,first_2,from_1,gone,by,device
+linked_groups	sanity-device-added-as-another	sanity	not event(AddedAsAnother(me_2,gone,device
 device_linking	new-device-agrees-only-to-its-own-person	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,linker_3
 device_linking	new-device-agrees-to-that-person-id	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,first_1
 device_linking	person-links-only-a-device-they-hold-and-that-agreed	property	event(Linked(

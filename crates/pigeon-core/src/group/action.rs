@@ -1,4 +1,4 @@
-use crate::directory::{GroupList, PersonId};
+use crate::directory::{DeviceEvidence, PersonId};
 use crate::identity::{GroupMemberKeys, SigningPublicKey};
 
 pub type Actor = SigningPublicKey;
@@ -11,38 +11,37 @@ pub enum GroupAction {
         actor: Actor,
         member_keys: Vec<GroupMemberKeys>,
     },
-    /// Adds persons to a version 5 group. `lists` holds the signed device list
-    /// of each one with an account, and names each device in `member_keys` that
-    /// is theirs.
+    /// Adds persons to a version 5 or 6 group. `evidence` says for each one with
+    /// an account or linked devices which of the devices in `member_keys` are theirs.
     AddPersons {
         actor: Actor,
         member_keys: Vec<GroupMemberKeys>,
-        lists: Vec<GroupList>,
+        evidence: Vec<DeviceEvidence>,
     },
-    /// Removes a member. In a version 5 group, every device of theirs.
+    /// Removes a member. In a version 5 or 6 group, every device of theirs.
     Remove {
         actor: Actor,
         subject: SigningPublicKey,
     },
-    /// Removes a person of a version 5 group, also one with no device in it.
+    /// Removes a person of a version 5 or 6 group, also one with no device in it.
     RemovePerson {
         actor: Actor,
         person: PersonId,
     },
-    /// Makes a person's leaves follow their signed device list: removes the
-    /// devices it does not count any more, and adds `member_keys`, which it
-    /// must name. Devices it names may still be missing.
+    /// Makes a person's leaves follow `evidence`: removes the devices it does not
+    /// count any more, and adds `member_keys`, which it must name. Devices it names may
+    /// still be missing.
     SyncDevices {
         actor: Actor,
-        list: GroupList,
+        evidence: DeviceEvidence,
         member_keys: Vec<GroupMemberKeys>,
     },
-    /// Removes every admin device, when `lists` name none of them any more, and
+    /// Removes every admin device, when `evidence` names none of them any more, and
     /// moves the group to the relay mailbox `coordination_id`, which those devices
     /// have no part in. Any member may commit it.
     DropLostAdmins {
         actor: Actor,
-        lists: Vec<GroupList>,
+        evidence: Vec<DeviceEvidence>,
         coordination_id: [u8; 32],
     },
     /// Removes a device that `actor`, an older one of the same person, says is
@@ -131,7 +130,7 @@ pub struct PolicyEvent {
     /// The devices that `DevicesChanged` takes out of the group, sorted. Its
     /// `subjects` are those it adds.
     pub removed: Vec<SigningPublicKey>,
-    /// In a version 5 group, whom a change to one person is about.
+    /// In a version 5 or 6 group, whom a change to one person is about.
     pub person: Option<PersonId>,
     pub revision: u64,
 }

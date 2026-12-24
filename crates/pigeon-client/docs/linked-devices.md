@@ -135,8 +135,8 @@ belongs to this user, and can never be linked to someone else. Only a new identi
   not verified there, because this device compared nothing.
 - New 1:1 messages, and a copy of what the user sends on their other devices, as an
   `OwnDevice` event.
-- The groups in which one of the user's devices is an admin. The new device becomes an admin
-  too.
+- The groups that hold people, and the others in which one of the user's devices is an admin. The
+  new device has the user's role.
 - **No old messages.** Offer one of these: [approval on another
   device](history.md#send-old-messages-to-a-new-device), where you skip the step with the
   account's list; [history in iCloud](icloud-history.md); or the [recovery
@@ -186,9 +186,9 @@ are online. `Unlinked` names what the client cannot do:
 - **`notTold`** has the contacts whose app has not shown that it understands linked
   devices. Such an app goes on writing to the removed device if that is the one it knows.
   Tell the user to contact them another way.
-- **`stillInGroups`** has the groups that the removed device stays in for now. If it owns
-  the group, nobody can take it out, and it reads new messages there. Offer to make a new
-  group. In the others, an admin's app removes it.
+- **`stillInGroups`** has the [groups of devices](#groups) that the removed device stays in for
+  now. If it owns the group, nobody can take it out, and it reads new messages there. Offer to
+  make a new group. In the others, an admin's app removes it.
 
 | What happened | What to do |
 | --- | --- |
@@ -216,7 +216,23 @@ device comes to it as another contact, with a message request.
 
 ## Groups
 
-In an app with no directory, the members of a group are devices.
+A new group holds **people** if the apps of all its members call `readLinkedDevices`. `persons`
+of the group then lists who is in it, and each person's devices follow by themselves:
+
+- A device that a member links joins without anyone approving it, once an admin's app is online.
+- A device that is removed leaves, also if it owned the group. The person's other devices go on
+  with the same role.
+- `GroupDeviceChanged` tells everyone. Show it.
+- Leaving, or removing someone, takes out all of the person's devices.
+- `isConfirmed` is false for a person until one of their devices has shown the group that the
+  others are theirs. Show their devices as unconfirmed until then.
+
+A new device waits if the user links it and closes the app at once, so keep both open until the
+link is done. Revoke the group's invite links after a loss, because a thief who saw one can ask to
+join as a stranger.
+
+**Every other group holds devices**, and `persons` is empty: one made before, and one with a member
+whose app is older or did not turn this on.
 
 - `createGroup` adds each device of every person you pass, and the user's own.
 - `addGroupMember` adds all devices of the person that are not in the group yet. Offer it
@@ -224,7 +240,7 @@ In an app with no directory, the members of a group are devices.
 - `removeGroupMember` for one device of a contact takes out their others too, unless they
   are the owner's.
 - If a user is in a group but no admin, their new device waits until an admin adds it.
-- **Leaving a group takes out one device only.** Leave on each device.
+- **Leaving takes out one device only.** Leave on each device.
 
 A file or a message in a group shows the device that sent it. File it under the person by
 the contact's `conversationId`.

@@ -2,16 +2,20 @@
 
 use std::collections::BTreeSet;
 
+use prost::Message;
+
 use super::*;
 use crate::Error;
 use crate::directory::{
-    AccountName, DeviceList, GroupList, HeldList, ListedDevice, PersonId, PinnedDirectory,
+    AccountName, DeviceEvidence, DeviceList, GroupList, HeldList, ListedDevice, PersonId,
+    PinnedDirectory,
 };
 use crate::group::{CoordinatorBinding, GroupAction, PolicyEventKind};
 use crate::identity::{
     ContactCard, GroupMemberKeys, IdentityError, IdentityPurpose, MemberId, SecureIdentity,
     Signature, SigningKeypair, SigningPublicKey,
 };
+use crate::wire::proto;
 
 const DIRECTORY: &str = "Example Accounts";
 pub(super) const KEY: u8 = 200;
@@ -47,8 +51,12 @@ impl Device {
     }
 }
 
+pub(super) fn root_key(seed: u8) -> SigningKeypair {
+    Device(seed).key(&IdentityPurpose::Root)
+}
+
 pub(super) fn root(seed: u8) -> SigningPublicKey {
-    Device(seed).key(&IdentityPurpose::Root).public_key()
+    root_key(seed).public_key()
 }
 
 fn id(seed: u8) -> MemberId {
@@ -83,7 +91,7 @@ pub(super) fn list_from(
     name: &str,
     version: u64,
     devices: &[(u8, u64)],
-) -> GroupList {
+) -> DeviceEvidence {
     let devices = devices
         .iter()
         .map(|(seed, added)| ListedDevice {
@@ -99,10 +107,10 @@ pub(super) fn list_from(
         .encode();
     let held: HeldList = pinned(&[key]).verify(&signed).unwrap();
     let signer = GroupList::vouched(&pinned(&[key]), &held).unwrap().signer();
-    GroupList::read(Some(&pinned(pins)), &signed, signer).unwrap()
+    DeviceEvidence::Listed(GroupList::read(Some(&pinned(pins)), &signed, signer).unwrap())
 }
 
-pub(super) fn list(name: &str, version: u64, devices: &[(u8, u64)]) -> GroupList {
+pub(super) fn list(name: &str, version: u64, devices: &[(u8, u64)]) -> DeviceEvidence {
     list_from(KEY, &[KEY], name, version, devices)
 }
 
@@ -128,10 +136,10 @@ pub(super) fn group() -> PigeonGroupPolicy {
     .unwrap()
 }
 
-pub(super) fn sync(actor: u8, list: GroupList, added: &[u8]) -> GroupAction {
+pub(super) fn sync(actor: u8, evidence: DeviceEvidence, added: &[u8]) -> GroupAction {
     GroupAction::SyncDevices {
         actor: root(actor),
-        list,
+        evidence,
         member_keys: keys(added),
     }
 }
@@ -139,8 +147,8 @@ pub(super) fn sync(actor: u8, list: GroupList, added: &[u8]) -> GroupAction {
 pub(super) fn after(policy: &PigeonGroupPolicy, action: &GroupAction) -> PigeonGroupPolicy {
     let (next, event) = policy.apply(action).unwrap();
     let evidence = match action {
-        GroupAction::SyncDevices { list, .. } => vec![list.clone()],
-        GroupAction::AddPersons { lists, .. } => lists.clone(),
+        GroupAction::SyncDevices { evidence, .. } => vec![evidence.clone()],
+        GroupAction::AddPersons { evidence, .. } => evidence.clone(),
         _ => Vec::new(),
     };
     policy.validate_event(&next, &event, &evidence).unwrap();
@@ -164,10 +172,21 @@ pub(super) fn ids(seeds: &[u8]) -> BTreeSet<MemberId> {
 }
 
 #[test]
+fn a_directorys_group_skips_linked_devices_as_older_clients_do() {
+    let policy = group();
+    let mut encoded = proto::PigeonGroupPolicy::decode(policy.encode().as_slice()).unwrap();
+    for person in &mut encoded.persons.as_mut().unwrap().persons {
+        person.linked_devices = Some(proto::GroupLinkedDevices::default());
+    }
+    let read = PigeonGroupPolicy::decode(&encoded.encode_to_vec()).unwrap();
+    assert_eq!(read, policy);
+}
+
+#[test]
 fn a_person_may_lack_a_device_until_an_admin_adds_it() {
     let policy = group();
     let ben = policy.persons().unwrap().get(&person("ben")).unwrap();
-    assert_eq!(ben.missing(), [id(4)]);
+    assert!(ben.awaits_device());
     assert_eq!(leaves(&whole_group()), ids(&[1, 2, 3, 4]));
 }
 
@@ -221,7 +240,7 @@ fn a_device_the_list_drops_leaves_without_waiting_for_a_new_one() {
     assert_eq!(event.kind, PolicyEventKind::DevicesChanged);
     assert_eq!(event.removed, [root(4)]);
     let ben = next.persons().unwrap().get(&person("ben")).unwrap();
-    assert_eq!(ben.missing(), [id(5)]);
+    assert!(ben.awaits_device());
 }
 
 #[test]
@@ -356,7 +375,7 @@ fn someone_with_no_account_is_a_person_of_one_device() {
     let add = GroupAction::AddPersons {
         actor: root(2),
         member_keys: keys(&[6]),
-        lists: Vec::new(),
+        evidence: Vec::new(),
     };
     let policy = after(&whole_group(), &add);
     assert_eq!(policy.person_of(root(6)), Some(PersonId::Device(id(6))));

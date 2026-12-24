@@ -2,7 +2,6 @@ use prost::Message;
 
 use super::super::{IdentityPurpose, SecureIdentity, Signature, SigningPublicKey};
 use crate::Error;
-use crate::directory::PinnedDirectory;
 use crate::group::GroupId;
 use crate::wire::{MAX_MLS_OBJECT_BYTES, check_version, decode_bounded, fixed, proto};
 
@@ -69,8 +68,9 @@ impl GroupJoinRequest {
     }
 
     /// Asks for a member of a group of persons, whose accounts are `directory`'s.
-    pub(crate) fn in_directory(mut self, directory: Option<&PinnedDirectory>) -> Self {
-        self.directory = directory.map_or_else(String::new, |pinned| pinned.name().to_owned());
+    /// Empty asks for a member of a group of devices.
+    pub(crate) fn in_directory(mut self, directory: &str) -> Self {
+        directory.clone_into(&mut self.directory);
         self
     }
 

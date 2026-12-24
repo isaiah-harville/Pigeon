@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Who the leaves of a policy version 5 group belong to (ADR 0018).
+//! Who the leaves of a policy version 5 or 6 group belong to (ADR 0018 and 0024).
 //!
-//! Roles belong to persons, and a person's leaves are devices of theirs that
-//! the account's signed device list names. Every member works out the same
-//! persons from the list each commit carries.
+//! Roles belong to persons, and a person's leaves are devices of theirs. In
+//! version 5 the account's signed device list names them, in version 6 the devices
+//! vouch for each other. Every member works out the same persons from the evidence
+//! each commit carries.
+
+mod account;
+mod linked;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::PolicyError;
+use super::{LINKED_VERSION, PERSONS_VERSION, PolicyError};
 use crate::Error;
-use crate::directory::{AccountName, DirectoryError, GroupList, PersonId, Seniority, SignerId};
+use crate::directory::{
+    AccountName, DeviceEvidence, DirectoryError, GroupList, LINKED_DIRECTORY, PersonId,
+};
 use crate::identity::MemberId;
-use crate::wire::{fixed, proto};
+use crate::wire::proto;
+use account::GroupAccount;
+use linked::GroupLinked;
+pub(crate) use linked::LinkedChange;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GroupPersons {
@@ -25,23 +34,21 @@ pub(crate) struct GroupPersons {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GroupPerson {
-    /// `None` for a device with no account.
-    account: Option<GroupAccount>,
+    known: PersonDevices,
     /// The devices with a leaf.
     devices: BTreeSet<MemberId>,
 }
 
+/// How the group knows which devices are a person's.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct GroupAccount {
-    name: AccountName,
-    version: u64,
-    digest: [u8; 32],
-    signer: SignerId,
-    listed: BTreeSet<MemberId>,
-    seniority: Seniority,
+enum PersonDevices {
+    /// One device, which nothing here says more of.
+    Alone,
+    Listed(GroupAccount),
+    Linked(GroupLinked),
 }
 
-/// What following a device list does to a person's leaves.
+/// What following evidence of a person's devices does to a person's leaves.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Followed {
     pub(crate) removed: BTreeSet<MemberId>,
@@ -49,12 +56,12 @@ pub(crate) struct Followed {
 
 impl GroupPersons {
     /// The persons of a group `owner` makes: `devices`, each under the account
-    /// whose list in `lists` names it, or on its own.
+    /// whose evidence names it, or on its own.
     pub(super) fn found(
         directory: &str,
         owner: MemberId,
         devices: &BTreeSet<MemberId>,
-        lists: &[GroupList],
+        evidence: &[DeviceEvidence],
     ) -> Result<Self, PolicyError> {
         let mut persons = Self {
             directory: directory.to_owned(),
@@ -62,7 +69,7 @@ impl GroupPersons {
             admins: BTreeSet::new(),
             persons: BTreeMap::new(),
         };
-        persons.add(devices, lists)?;
+        persons.add(devices, evidence)?;
         persons.owner = persons
             .person_of(&owner)
             .ok_or(PolicyError::InvalidRoster)?;
@@ -71,53 +78,80 @@ impl GroupPersons {
     }
 
     /// Adds persons who are not in the group. Every device in `added` must be
-    /// one its account's list still counts, and every list must be used.
+    /// one its evidence still counts, and all evidence must be used.
     pub(super) fn add(
         &mut self,
         added: &BTreeSet<MemberId>,
-        lists: &[GroupList],
+        evidence: &[DeviceEvidence],
     ) -> Result<(), PolicyError> {
+        if added
+            .iter()
+            .any(|device| self.is_former(device) || self.person_of(device).is_some())
+        {
+            return Err(PolicyError::InvalidRoster);
+        }
         let mut alone = added.clone();
-        for list in lists {
-            let account = GroupAccount::first(list, added);
-            let devices: BTreeSet<_> = account
-                .effective()
-                .into_iter()
-                .filter(|device| added.contains(device))
-                .collect();
-            alone.retain(|device| !devices.contains(device));
-            let id = list.held().person_id();
-            if devices.is_empty() || self.persons.contains_key(&id) {
+        for evidence in evidence {
+            let person = match evidence {
+                DeviceEvidence::Listed(list) => GroupPerson::listed(list, added),
+                DeviceEvidence::Linked(said) => self.new_linked(&said.word(), added)?,
+            };
+            alone.retain(|device| !person.devices.contains(device));
+            let is_empty = person.devices.is_empty();
+            if is_empty || self.persons.insert(evidence.person_id(), person).is_some() {
                 return Err(PolicyError::InvalidRoster);
             }
-            let account = Some(account);
-            self.persons.insert(id, GroupPerson { account, devices });
         }
         for device in alone {
             let person = GroupPerson {
-                account: None,
+                known: PersonDevices::Alone,
                 devices: BTreeSet::from([device]),
             };
-            let id = PersonId::Device(device);
-            if self.person_of(&device).is_some() || self.persons.insert(id, person).is_some() {
-                return Err(PolicyError::InvalidRoster);
-            }
+            self.persons.insert(PersonId::Device(device), person);
         }
         Ok(())
     }
 
-    /// Follows `list` for a person already here, and adds the leaves `added`.
+    pub(crate) fn has_person_in(&self, evidence: &DeviceEvidence) -> bool {
+        match evidence {
+            DeviceEvidence::Listed(_) => self.persons.contains_key(&evidence.person_id()),
+            DeviceEvidence::Linked(said) => self.has_person_of(&said.word()),
+        }
+    }
+
+    /// Follows `evidence` for a person already here, and adds the leaves `added`.
     pub(super) fn follow(
+        &mut self,
+        evidence: &DeviceEvidence,
+        added: &BTreeSet<MemberId>,
+    ) -> Result<Followed, PolicyError> {
+        let before = self.clone();
+        let followed = match evidence {
+            DeviceEvidence::Listed(list) => self.follow_list(list, added)?,
+            DeviceEvidence::Linked(said) => {
+                let (next, followed) = self.followed_linked(&said.word(), added)?;
+                *self = next;
+                followed
+            }
+        };
+        if *self == before {
+            return Err(PolicyError::NoChange);
+        }
+        Ok(followed)
+    }
+
+    fn follow_list(
         &mut self,
         list: &GroupList,
         added: &BTreeSet<MemberId>,
     ) -> Result<Followed, PolicyError> {
-        let before = self.clone();
         let person = self
             .persons
             .get_mut(&list.held().person_id())
             .ok_or(PolicyError::InvalidRoster)?;
-        let account = person.account.as_mut().ok_or(PolicyError::InvalidRoster)?;
+        let PersonDevices::Listed(account) = &mut person.known else {
+            return Err(PolicyError::InvalidRoster);
+        };
         account.take(list)?;
         let effective: BTreeSet<_> = account.effective().into_iter().collect();
         let removed = person.devices.difference(&effective).copied().collect();
@@ -126,21 +160,22 @@ impl GroupPersons {
         }
         person.devices.retain(|device| effective.contains(device));
         person.devices.extend(added);
-        if *self == before {
-            return Err(PolicyError::NoChange);
-        }
         Ok(Followed { removed })
     }
 
-    /// Whether this client accepts `list` for a person here. Everyone works out
+    /// Whether this client accepts `evidence` for a person here. Everyone works out
     /// the same change from a list; only this answer depends on what the host
     /// pinned. A list that starts the versions over must come from a key that
-    /// replaces the one before.
-    pub(crate) fn check_trust(&self, list: &GroupList) -> Result<(), Error> {
+    /// replaces the one before. What a person's own devices say needs no host: each
+    /// signature was checked when it was read.
+    pub(crate) fn check_trust(&self, evidence: &DeviceEvidence) -> Result<(), Error> {
+        let Some(list) = evidence.as_list() else {
+            return Ok(());
+        };
         let before = self
             .persons
             .get(&list.held().person_id())
-            .and_then(|person| person.account.as_ref());
+            .and_then(GroupPerson::account_state);
         if !list.is_trusted() {
             return Err(DirectoryError::Untrusted.into());
         }
@@ -162,7 +197,9 @@ impl GroupPersons {
             .persons
             .get_mut(&id)
             .ok_or(PolicyError::InvalidRoster)?;
-        let account = person.account.as_mut().ok_or(PolicyError::Unauthorized)?;
+        let PersonDevices::Listed(account) = &mut person.known else {
+            return Err(PolicyError::Unauthorized);
+        };
         if !person.devices.contains(&device) || !account.seniority.is_older(&by, &device) {
             return Err(PolicyError::Unauthorized);
         }
@@ -181,6 +218,22 @@ impl GroupPersons {
             .remove(id)
             .map(|person| person.devices)
             .ok_or(PolicyError::InvalidRoster)
+    }
+
+    pub(crate) fn are_linked(&self) -> bool {
+        self.directory == LINKED_DIRECTORY
+    }
+
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+
+    pub(super) fn policy_version(&self) -> u32 {
+        if self.are_linked() {
+            LINKED_VERSION
+        } else {
+            PERSONS_VERSION
+        }
     }
 
     pub(crate) fn person_of(&self, device: &MemberId) -> Option<PersonId> {
@@ -227,24 +280,32 @@ impl GroupPersons {
                 .iter()
                 .map(|(id, person)| proto::GroupPerson {
                     person_id: id.to_bytes(),
-                    account: person.account.as_ref().map(GroupAccount::to_proto),
+                    account: person.account_state().map(GroupAccount::to_proto),
                     device_ids: ids_to_proto(&person.devices),
+                    linked_devices: person.linked().map(GroupLinked::to_proto),
                 })
                 .collect(),
         }
     }
 
+    /// Skips what only linked people have in a group of any other directory. Older
+    /// clients do too, so refusing it would part this one from them.
     pub(super) fn from_proto(encoded: &proto::GroupPersons) -> Result<Self, PolicyError> {
         let id = |bytes: &[u8]| PersonId::from_bytes(bytes).map_err(|_| PolicyError::Malformed);
         let mut persons = BTreeMap::new();
         for person in &encoded.persons {
-            let account = person
-                .account
-                .as_ref()
-                .map(|account| GroupAccount::from_proto(&encoded.directory, account))
-                .transpose()?;
+            let linked = person.linked_devices.as_ref();
+            let linked = linked.filter(|_| encoded.directory == LINKED_DIRECTORY);
+            let known = match (&person.account, linked) {
+                (None, None) => PersonDevices::Alone,
+                (Some(account), None) => {
+                    PersonDevices::Listed(GroupAccount::from_proto(&encoded.directory, account)?)
+                }
+                (None, Some(linked)) => PersonDevices::Linked(GroupLinked::from_proto(linked)?),
+                (Some(_), Some(_)) => return Err(PolicyError::Malformed),
+            };
             let devices = ids_from_proto(&person.device_ids)?;
-            persons.insert(id(&person.person_id)?, GroupPerson { account, devices });
+            persons.insert(id(&person.person_id)?, GroupPerson { known, devices });
         }
         Ok(Self {
             directory: encoded.directory.clone(),
@@ -260,34 +321,50 @@ impl GroupPersons {
 }
 
 impl GroupPerson {
+    fn listed(list: &GroupList, added: &BTreeSet<MemberId>) -> Self {
+        let account = GroupAccount::first(list, added);
+        let effective = account.effective().into_iter();
+        Self {
+            devices: effective.filter(|device| added.contains(device)).collect(),
+            known: PersonDevices::Listed(account),
+        }
+    }
+
     pub(crate) fn devices(&self) -> &BTreeSet<MemberId> {
         &self.devices
     }
 
-    pub(crate) fn account(&self) -> Option<&AccountName> {
-        self.account.as_ref().map(|account| &account.name)
+    fn account_state(&self) -> Option<&GroupAccount> {
+        match &self.known {
+            PersonDevices::Listed(account) => Some(account),
+            _ => None,
+        }
+    }
+
+    fn linked(&self) -> Option<&GroupLinked> {
+        match &self.known {
+            PersonDevices::Linked(linked) => Some(linked),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn account(&self) -> Option<AccountName> {
+        match &self.known {
+            PersonDevices::Alone => None,
+            PersonDevices::Listed(account) => Some(account.name.clone()),
+            PersonDevices::Linked(linked) => Some(linked.account()),
+        }
     }
 
     /// The version and digest of the list the group last followed.
     pub(crate) fn list_stamp(&self) -> Option<(u64, [u8; 32])> {
-        self.account
-            .as_ref()
+        self.account_state()
             .map(|account| (account.version, account.digest))
-    }
-
-    pub(crate) fn missing(&self) -> Vec<MemberId> {
-        self.account.as_ref().map_or_else(Vec::new, |account| {
-            account
-                .effective()
-                .into_iter()
-                .filter(|device| !self.devices.contains(device))
-                .collect()
-        })
     }
 
     /// Whether an older device in the group said `device` is not theirs.
     pub(crate) fn has_rejected(&self, device: &MemberId) -> bool {
-        self.account.as_ref().is_some_and(|account| {
+        self.account_state().is_some_and(|account| {
             account.listed.contains(device) && !account.effective().contains(device)
         })
     }
@@ -295,105 +372,55 @@ impl GroupPerson {
     /// Whether `list`, with a version that is not newer, starts the versions
     /// over under a key that replaces the one before.
     pub(crate) fn is_replaced_by(&self, list: &GroupList) -> bool {
-        self.account.as_ref().is_some_and(|account| {
+        self.account_state().is_some_and(|account| {
             account.signer != list.signer() && list.replaces(&account.signer)
         })
     }
 
     pub(crate) fn is_older(&self, device: &MemberId, than: &MemberId) -> bool {
-        self.account
-            .as_ref()
+        self.account_state()
             .is_some_and(|account| account.seniority.is_older(device, than))
     }
 
+    pub(crate) fn awaits_device(&self) -> bool {
+        let known: BTreeSet<_> = match &self.known {
+            PersonDevices::Alone => return false,
+            PersonDevices::Listed(account) => account.effective().into_iter().collect(),
+            PersonDevices::Linked(linked) => linked.current(),
+        };
+        !known.is_subset(&self.devices)
+    }
+
+    /// The linked person `device`, one of theirs, must name in its leaf, or `None`
+    /// if its leaf must name nobody.
+    pub(super) fn claim_of(&self, id: &PersonId, device: &MemberId) -> Option<[u8; 32]> {
+        match id {
+            PersonId::Account(_) if self.linked().is_some_and(|of| of.has_moved(device)) => None,
+            PersonId::Account(digest) => Some(*digest),
+            PersonId::Device(_) => None,
+        }
+    }
+
     fn is_valid(&self, id: &PersonId, directory: &str) -> bool {
-        match (id, &self.account) {
-            (PersonId::Device(device), None) => self.devices == BTreeSet::from([*device]),
-            (PersonId::Account(_), Some(account)) => {
-                account.name.directory() == directory
+        let is_linked = directory == LINKED_DIRECTORY;
+        match (id, &self.known) {
+            (PersonId::Device(device), PersonDevices::Alone) => {
+                self.devices == BTreeSet::from([*device])
+            }
+            (PersonId::Account(_), PersonDevices::Listed(account)) => {
+                !is_linked
+                    && account.name.directory() == directory
                     && account.name.person_id() == *id
                     && self
                         .devices
                         .is_subset(&account.effective().into_iter().collect())
             }
+            (PersonId::Account(_), PersonDevices::Linked(linked)) => {
+                is_linked && linked.account().person_id() == *id && linked.is_valid(&self.devices)
+            }
             _ => false,
         }
     }
-}
-
-impl GroupAccount {
-    /// The devices in `known` count as older than any other: whoever adds the
-    /// person knows them as theirs, whatever the directory says of their age.
-    fn first(list: &GroupList, known: &BTreeSet<MemberId>) -> Self {
-        let devices = list.held().list();
-        let known = known.iter().copied().filter(|id| list.held().lists(id));
-        Self {
-            name: devices.account().clone(),
-            version: devices.version(),
-            digest: list.held().digest(),
-            signer: list.signer(),
-            listed: listed(list),
-            seniority: Seniority::first(devices, known),
-        }
-    }
-
-    fn take(&mut self, list: &GroupList) -> Result<(), PolicyError> {
-        let next = list.held().list();
-        let is_same = list.held().digest() == self.digest;
-        match (is_same, list.signer() == self.signer) {
-            (true, _) => {
-                self.signer = list.signer();
-                return Ok(());
-            }
-            _ if next.version() > self.version => self.seniority.take(next, self.version),
-            (false, false) => self.seniority.start_versions_over(next),
-            _ => return Err(PolicyError::StaleDeviceList),
-        }
-        self.version = next.version();
-        self.digest = list.held().digest();
-        self.signer = list.signer();
-        self.listed = listed(list);
-        Ok(())
-    }
-
-    fn effective(&self) -> Vec<MemberId> {
-        self.seniority.effective(self.listed.iter().copied())
-    }
-
-    fn to_proto(&self) -> proto::GroupAccount {
-        proto::GroupAccount {
-            account: self.name.account().to_owned(),
-            list_version: self.version,
-            list_digest: self.digest.to_vec(),
-            signer_id: self.signer.to_vec(),
-            listed_ids: ids_to_proto(&self.listed),
-            seen_offset: self.seniority.offset,
-            seen: self.seniority.seen_to_proto(),
-            rejections: self.seniority.rejections_to_proto(),
-        }
-    }
-
-    fn from_proto(directory: &str, account: &proto::GroupAccount) -> Result<Self, PolicyError> {
-        Ok(Self {
-            name: AccountName::new(directory, &account.account)
-                .map_err(|_| PolicyError::Malformed)?,
-            version: account.list_version,
-            digest: fixed(&account.list_digest, PolicyError::Malformed)?,
-            signer: fixed(&account.signer_id, PolicyError::Malformed)?,
-            listed: ids_from_proto(&account.listed_ids)?,
-            seniority: Seniority::from_proto(
-                &account.seen,
-                &account.rejections,
-                account.seen_offset,
-            )
-            .map_err(|_| PolicyError::Malformed)?,
-        })
-    }
-}
-
-fn listed(list: &GroupList) -> BTreeSet<MemberId> {
-    let devices = list.held().list().devices().iter();
-    devices.map(|device| device.member_id()).collect()
 }
 
 fn ids_to_proto(ids: &BTreeSet<MemberId>) -> Vec<Vec<u8>> {

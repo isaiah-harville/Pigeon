@@ -10,6 +10,7 @@ mod linked;
 mod linking;
 mod lists;
 mod sending;
+mod stored;
 mod telling;
 mod waiting;
 
@@ -17,25 +18,21 @@ pub use copies::ItemCopy;
 pub(super) use copies::is_copy_of;
 pub(super) use header::{CopyFor, ReceivedHeader, address};
 pub use linked::LinkNotesFrom;
+pub(super) use linked::own_links;
 pub(super) use lists::{Notices, blocked_person_of, report_conflict};
+pub(super) use stored::are_well_formed;
+use stored::{MAX_BLOCKED_PERSONS, decode, write, write_spoken};
 pub(super) use waiting::{MAX_WAITING, drop_unused};
 
 use std::collections::{BTreeSet, HashSet};
 
-use prost::Message;
-
 use super::PigeonClient;
 use crate::Error;
 use crate::client::ClientOutput;
-use crate::directory::{
-    AccountName, DirectoryError, HeldList, LinkedDevices, ListedPerson, MAX_DEVICE_LIST_BYTES,
-    MAX_REMEMBERED_DEVICES, Person, PersonId, PinnedDirectory, Seniority, SpokenDevices,
-};
+use crate::directory::{AccountName, DirectoryError, Person, PersonId, PinnedDirectory};
 use crate::identity::{MemberId, SecureIdentity};
 use crate::storage::StateStore;
-use crate::wire::{MEMBER_ID_BYTES, proto};
-
-const MAX_BLOCKED_PERSONS: usize = 1024;
+use crate::wire::proto;
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Trusts `directory` to list devices until this client is dropped. Lists
@@ -364,6 +361,26 @@ pub(super) fn contact_position(
         .position(|contact| contact.member_id.as_slice() == member.as_bytes())
 }
 
+/// The linked person whose device `device` is, by this user's own links or by what
+/// the contact proved.
+pub(super) fn linked_person_with(
+    state: &proto::ClientCheckpoint,
+    device: &MemberId,
+) -> Result<Option<PersonId>, Error> {
+    if let Some(own) = own_links(state)?.filter(|own| own.named().contains(device)) {
+        return Ok(Some(own.account().person_id()));
+    }
+    let claimed = match contact_position(state, device) {
+        Some(at) => person_of(&state.pairwise_contacts[at])?.map(PersonId::Account),
+        None => None,
+    };
+    let is_linked = |id: &PersonId| {
+        position(state, id).is_some_and(|at| !state.persons[at].linked_devices.is_empty())
+    };
+    let ids = [claimed, Some(PersonId::of_linked(device))];
+    Ok(ids.into_iter().flatten().find(is_linked))
+}
+
 fn position(state: &proto::ClientCheckpoint, id: &PersonId) -> Option<usize> {
     let PersonId::Account(id) = id else {
         return None;
@@ -372,111 +389,4 @@ fn position(state: &proto::ClientCheckpoint, id: &PersonId) -> Option<usize> {
         .persons
         .iter()
         .position(|person| person.person_id == id)
-}
-
-/// Writes what `person` became into `stored`, and leaves the rest of it.
-fn write(stored: &mut proto::StoredPerson, person: &ListedPerson) {
-    stored.person_id = person.list.list().account().digest().to_vec();
-    stored.signed_list = person.list.signed().to_vec();
-    if let Some(linked) = &person.linked {
-        stored.linked_devices = linked.encode();
-        stored.linked_version = person.list.list().version();
-    }
-    write_spoken(stored, person);
-    stored.seen_offset = person.seniority.offset;
-    stored.seen = person.seniority.seen_to_proto();
-    stored.rejections = person.seniority.rejections_to_proto();
-}
-
-fn write_spoken(stored: &mut proto::StoredPerson, person: &ListedPerson) {
-    if let Some(linked) = &person.linked {
-        stored.spoken_devices = person
-            .spoken
-            .iter()
-            .map(|spoken| spoken.to_stored(linked).encode_to_vec())
-            .collect();
-    }
-}
-
-fn decode(stored: &proto::StoredPerson) -> Result<ListedPerson, Error> {
-    let linked = match stored.linked_devices.as_slice() {
-        [] => None,
-        encoded => Some(LinkedDevices::from_stored(encoded).map_err(|_| Error::Serialization)?),
-    };
-    let list = match &linked {
-        Some(linked) => {
-            let left_out = stored
-                .left_out
-                .iter()
-                .map(|device| MemberId::from_bytes(device))
-                .collect::<Result<_, _>>()?;
-            linked.as_list(stored.linked_version, &left_out)
-        }
-        None => HeldList::from_stored(&stored.signed_list).map_err(|_| Error::Serialization)?,
-    };
-    let spoken = match &linked {
-        Some(linked) => read_spoken(&stored.spoken_devices, linked)?,
-        None => Vec::new(),
-    };
-    Ok(ListedPerson {
-        list,
-        seniority: Seniority::from_proto(&stored.seen, &stored.rejections, stored.seen_offset)
-            .map_err(|_| Error::Serialization)?,
-        claimed: BTreeSet::new(),
-        linked,
-        spoken,
-    })
-}
-
-fn read_spoken(stored: &[Vec<u8>], linked: &LinkedDevices) -> Result<Vec<SpokenDevices>, Error> {
-    let read = |encoded: &Vec<u8>| {
-        let spoken = proto::SignedLinkedDevices::decode(encoded.as_slice())
-            .map_err(|_| Error::Serialization)?;
-        SpokenDevices::from_stored(&spoken, linked).map_err(|_| Error::Serialization)
-    };
-    stored.iter().map(read).collect()
-}
-
-pub(super) fn are_well_formed(state: &proto::ClientCheckpoint) -> bool {
-    let claimed = state
-        .pairwise_contacts
-        .iter()
-        .filter_map(|contact| contact.claimed_account.as_ref());
-    let members_are_well_formed =
-        |members: &[Vec<u8>]| members.iter().all(|member| member.len() == MEMBER_ID_BYTES);
-    state.persons.iter().all(is_well_formed)
-        && waiting::are_well_formed(state)
-        && state.blocked_persons.len() <= MAX_BLOCKED_PERSONS
-        && state.blocked_persons.iter().all(|blocked| {
-            blocked.person_id.len() == 32
-                && blocked.member_ids.len() <= MAX_REMEMBERED_DEVICES
-                && members_are_well_formed(&blocked.member_ids)
-        })
-        && state.pairwise_contacts.iter().all(|contact| {
-            matches!(contact.opened_for.len(), 0 | 32)
-                && matches!(contact.told_own_list.len(), 0 | 32)
-                && contact.offered_list.len() <= MAX_DEVICE_LIST_BYTES
-                && contact.told_rejections.len() <= MAX_REMEMBERED_DEVICES
-                && members_are_well_formed(&contact.told_rejections)
-        })
-        && claimed
-            .chain(&state.own_account)
-            .all(|account| AccountName::from_proto(account).is_ok())
-}
-
-fn is_well_formed(stored: &proto::StoredPerson) -> bool {
-    stored.person_id.len() == 32
-        && stored.signed_list.is_empty() != stored.linked_devices.is_empty()
-        && stored.left_out.len() <= MAX_REMEMBERED_DEVICES
-        && stored.signed_list.len() <= MAX_DEVICE_LIST_BYTES
-        && stored.seen.len() <= MAX_REMEMBERED_DEVICES
-        && stored
-            .seen
-            .iter()
-            .all(|seen| seen.member_id.len() == MEMBER_ID_BYTES)
-        && stored.rejections.len() <= MAX_REMEMBERED_DEVICES * MAX_REMEMBERED_DEVICES
-        && stored.rejections.iter().all(|rejection| {
-            rejection.member_id.len() == MEMBER_ID_BYTES
-                && rejection.rejected_by.len() == MEMBER_ID_BYTES
-        })
 }

@@ -265,6 +265,7 @@ fn an_older_group_ignores_the_proof_of_a_device_change() {
             candidate.device_lists = vec![proto::GroupListEvidence {
                 signed_list: list.sign(&key).encode(),
                 signer_id: vec![7; 32],
+                ..Default::default()
             }];
         },
         |candidate| candidate.device_lists = vec![Default::default(); 200],

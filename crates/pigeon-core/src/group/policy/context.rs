@@ -11,7 +11,6 @@ use prost::Message;
 use super::persons::GroupPersons;
 use super::state::admin_devices;
 use super::{PigeonGroupPolicy, PolicyError};
-use crate::directory::PersonId;
 use crate::group::GroupId;
 use crate::identity::{GroupMemberKeys, MemberId, MlsLeafBinding, SigningPublicKey};
 use crate::wire::{MAX_MLS_OBJECT_BYTES, decode_bounded, fixed, proto};
@@ -160,10 +159,7 @@ fn require_claimed_accounts(
     let is_claimed = persons.iter().all(|(id, person)| {
         person.devices().iter().all(|device| {
             let claimed = leaves.get(device).map(MlsLeafBinding::person);
-            match id {
-                PersonId::Account(digest) => claimed == Some(Some(*digest)),
-                PersonId::Device(_) => claimed == Some(None),
-            }
+            claimed == Some(person.claim_of(id, device))
         })
     });
     is_claimed.then_some(()).ok_or(PolicyError::InvalidRoster)

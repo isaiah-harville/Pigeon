@@ -84,7 +84,7 @@ let Member(directory: verkey) =
     event Held(first).
 
 (* A device that was in the group before, added again by a member who is no
-   admin: group_join.rs `readmits_without_admins`. `first_device` is an admin's
+   admin: group_readmission.rs `readmits_without_admins`. `first_device` is an admin's
    device that it saw there, under the list version `followed`; it checks each
    one. The admin's device may be on the list again, and may be this one. *)
 let Returning(directory: verkey) =

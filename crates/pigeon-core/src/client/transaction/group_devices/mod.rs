@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-//! Keeping each person's devices in a version 5 group in step with their
-//! device list. Any member may start it and an admin's device commits it. Every
-//! step compares states, so one that is repeated does nothing.
+//! Keeping each person's devices in a version 5 or 6 group in step with their
+//! device list, or with what their linked devices say. Any member may start it and
+//! an admin's device commits it. Every step compares states, so one that is repeated
+//! does nothing.
 
 mod asking;
 #[cfg(test)]
@@ -11,11 +12,14 @@ mod full_tests;
 mod joining;
 mod moving;
 mod requests;
+mod speaking;
 mod sync;
 
 pub(super) use moving::{
     are_well_formed, close_former_mailbox, follow_move, forget_former_mailboxes, submit_registered,
 };
+
+pub(super) use speaking::{plan_introduction, still_members};
 
 use super::PigeonClient;
 use crate::Error;
@@ -36,20 +40,23 @@ pub(super) struct DeviceWork {
     missing: Vec<MemberId>,
     /// Leaves of this user's own person that this device says are not theirs.
     rejected: Vec<MemberId>,
+    /// The group does not know of a removal, or that a device is this person's.
+    is_behind: bool,
 }
 
 impl DeviceWork {
     fn is_done(&self) -> bool {
-        self.dropped.is_empty() && self.missing.is_empty() && self.rejected.is_empty()
+        !self.is_urgent() && self.missing.is_empty() && self.rejected.is_empty()
     }
 
-    fn removes(&self) -> bool {
-        !self.dropped.is_empty()
+    /// Whether the group should change before any device joins.
+    fn is_urgent(&self) -> bool {
+        self.is_behind || !self.dropped.is_empty()
     }
 }
 
 impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
-    /// Compares a person's leaves with the device list this client holds.
+    /// Compares a person's leaves with what this client knows of their devices.
     /// Nothing is left to do when the group follows a newer one.
     fn device_work(
         &self,
@@ -57,6 +64,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         policy: &PigeonGroupPolicy,
         id: &PersonId,
     ) -> Result<DeviceWork, Error> {
+        if policy.persons().is_some_and(|persons| persons.are_linked()) {
+            return self.linked_work(state, policy, id);
+        }
         let mut work = DeviceWork::default();
         let Some(person) = policy.persons().and_then(|persons| persons.get(id)) else {
             return Ok(work);
@@ -139,7 +149,10 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let device = MemberId::of(&member);
         let is_rejected = self
             .person_in(state, &id)?
-            .is_some_and(|person| !person.effective_devices().contains(&device));
+            .is_some_and(|person| match person.linked() {
+                Some(linked) => linked.is_removed(&device),
+                None => !person.effective_devices().contains(&device),
+            });
         Ok((!is_rejected && self.is_confirmed(state, policy, &id)?).then_some(id))
     }
 
@@ -168,6 +181,20 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if let PersonId::Device(_) = id {
             return Ok(true);
         }
+        let shown = state
+            .groups
+            .iter()
+            .find(|stored| stored.group_id == policy.group_id().as_bytes())
+            .map_or(&[][..], |stored| &stored.shown_member_ids);
+        let is_shown = |device: &MemberId| {
+            let id = device.as_bytes().as_slice();
+            shown
+                .binary_search_by(|shown| shown.as_slice().cmp(id))
+                .is_ok()
+        };
+        if !shown.is_empty() && person.devices().iter().all(is_shown) {
+            return Ok(true);
+        }
         Ok(self.person_in(state, id)?.is_some_and(|known| {
             known
                 .list()
@@ -189,7 +216,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         persons
             .iter()
             .map(|(id, person)| {
-                let work = self.device_work(&self.state, policy, id)?;
+                let meant = self.person_meant(&self.state, policy, *id)?;
+                let work = self.device_work(&self.state, policy, &meant)?;
                 let ids = |devices: &[MemberId]| {
                     let ids = devices.iter().map(|device| device.as_bytes().to_vec());
                     ids.collect::<Vec<_>>()
@@ -208,7 +236,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
                     is_confirmed: self.is_confirmed(&self.state, policy, id)?,
                     missing_member_ids: ids(&work.missing),
                     leaving_member_ids: [ids(&work.dropped), ids(&work.rejected)].concat(),
-                    needs_sync: can_act && self.has_step(&self.state, policy, id, &work, local),
+                    needs_sync: can_act && self.has_step(&self.state, policy, &meant, &work, local),
                 })
             })
             .collect()
@@ -296,6 +324,9 @@ pub(super) fn settle_group_devices(
         let followed = person
             .and_then(|id| policy.persons()?.get(&id)?.list_stamp())
             .map(|(_, digest)| digest.to_vec());
+        if let Some(persons) = policy.persons().filter(|persons| persons.are_linked()) {
+            speaking::forget_followed(pending, persons);
+        }
         pending.sent.retain(|sent| {
             if sent.member_id.is_empty() {
                 followed.as_ref() != Some(&sent.list_digest)
@@ -312,6 +343,10 @@ pub(super) fn settle_group_devices(
                     policy
                         .persons()
                         .is_some_and(|persons| persons.get(&id).is_some())
+                        || !pending.spoken_devices.is_empty()
+                        || policy
+                            .persons()
+                            .is_some_and(|persons| persons.has_as_one_device(&id))
                 })
     });
 }
@@ -322,6 +357,8 @@ fn is_empty(pending: &proto::PendingGroupDevices) -> bool {
         && pending.sent.is_empty()
         && pending.told_not_added.is_empty()
         && pending.rejections.is_empty()
+        && pending.spoken_devices.is_empty()
+        && !pending.is_introduction_due
 }
 
 pub(super) fn is_well_formed(pending: &proto::PendingGroupDevices) -> bool {
@@ -347,4 +384,5 @@ pub(super) fn is_well_formed(pending: &proto::PendingGroupDevices) -> bool {
         && pending.told_not_added.len() <= devices
         && pending.told_not_added.iter().all(is_member)
         && pending.rejections.len() <= devices
+        && speaking::spoken_in(pending).is_ok()
 }
