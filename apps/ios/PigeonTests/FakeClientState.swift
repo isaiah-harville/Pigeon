@@ -24,6 +24,8 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   var delivered: [String: Set<String>] = [:]
   /// The devices of each person who linked several, by person id.
   var persons: [String: FakePerson] = [:]
+  /// This user's own devices.
+  var linkedDevices: [LinkedDevice] = []
   /// The introductions this client has shown its user, by sender.
   var introductions: Set<String> = []
 

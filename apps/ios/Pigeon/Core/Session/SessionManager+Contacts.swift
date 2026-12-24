@@ -38,7 +38,7 @@ extension SessionManager {
   ) -> Contact {
     var contact = knownContact(id) ?? Contact(added, id: id)
     if contact.id.isPersonID, let engine {
-      let states = try? Self.devices(of: contact.id, in: engine)
+      let states = try? devices(of: contact.id, in: engine)
       contact.follow(states ?? [added])
       let person = try? engine.person(personId: contact.id.hexEncoded)
       contact.verifiedInPerson = person?.isVerified ?? false

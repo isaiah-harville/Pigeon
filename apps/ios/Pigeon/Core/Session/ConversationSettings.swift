@@ -169,6 +169,10 @@ nonisolated struct ConversationSettingsBook: Equatable {
     update(id) { $0.lastReadAt = date }
   }
 
+  mutating func clearUnreadMark(_ id: ConversationID) {
+    update(id) { $0.markedUnread = false }
+  }
+
   mutating func markUnread(_ id: ConversationID) {
     update(id) { $0.markedUnread = true }
   }

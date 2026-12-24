@@ -25,6 +25,8 @@ nonisolated enum ChatSystemEvent: String, Codable {
   case screenshot
   case contactAccepted = "contact_accepted"
   case relayRecommendation = "relay_recommendation"
+  /// A contact added or removed a device, or one of them missed messages.
+  case devices
 }
 
 nonisolated struct ChatMessage: Identifiable, Equatable, Codable, Sendable {

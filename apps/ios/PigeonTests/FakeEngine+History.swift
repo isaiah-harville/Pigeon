@@ -50,7 +50,9 @@ nonisolated extension FakeEngine {
     let me = state.memberID
     let arrived = state.events.first?.body
     let started = started
+    let own = Set(state.linkedDevices.map(\.device))
     try history { history in
+      history.ownDevices = own
       if started { history.recordEchoes(me: me) }
       if let arrived { history.record(arrived, me: me, chat: nil) }
     }

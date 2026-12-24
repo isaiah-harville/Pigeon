@@ -11,7 +11,7 @@ nonisolated struct HistoryMove: Sendable {
   var groups: [Data: [GroupChatEntry]]
   let cleared: [HistoryMessageRef]
   let ephemeral: Set<Data>
-  let names: [Data: String]
+  let names: ChatNames
 
   @MainActor
   init(_ session: SessionManager) {
@@ -22,7 +22,7 @@ nonisolated struct HistoryMove: Sendable {
     groups = session.groupConversations.mapValues { $0.messages.withDistinctIDs() }
     cleared = session.persistence.clearedGroupMessages
     ephemeral = session.ephemeralContactIDs
-    names = session.contactNames
+    names = session.chatNames
   }
 
   /// Returns the messages as history gives them back, each one compared with
@@ -160,7 +160,7 @@ nonisolated extension ChatMessage {
         attachments: files)
     case .screenshot: body = .screenshot
     case .relayRecommendation: body = .relaysShared(urls: relayRecommendationURLs)
-    case .contactAccepted: return nil
+    case .contactAccepted, .devices: return nil
     }
     let sender = mine ? me : peer
     var reactions = otherReactions.prefix(1).map { emoji in

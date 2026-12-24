@@ -43,18 +43,23 @@ extension SessionManager {
   private func removeIncomingRequests(ids: [Data]) {
     let forgotten = ids.filter { id in
       engineForgets { engine in
-        for device in try Self.devices(of: id, in: engine)
+        for device in try devices(of: id, in: engine)
         where device.relationship == .incomingRequest {
           try engine.declineRequest(memberId: device.memberId)
         }
       }
     }
-    for id in forgotten where forgetRequestMessages(from: id) {
-      activeConversationIDs.remove(id)
-      ephemeralContactIDs.remove(id)
-      localChatIDs.remove(id)
-    }
-    contacts.removeAll { forgotten.contains($0.id) }
+    for id in forgotten where !forgetRequest(from: id) { contacts.removeAll { $0.id == id } }
+  }
+
+  /// Forgets what this phone keeps of a request that the client has forgotten.
+  func forgetRequest(from id: Data) -> Bool {
+    guard forgetRequestMessages(from: id) else { return false }
+    activeConversationIDs.remove(id)
+    ephemeralContactIDs.remove(id)
+    localChatIDs.remove(id)
+    contacts.removeAll { $0.id == id }
+    return true
   }
 
   /// Old messages from the user's other devices stay, on every device. Clearing

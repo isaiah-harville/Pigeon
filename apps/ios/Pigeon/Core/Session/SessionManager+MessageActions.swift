@@ -4,7 +4,7 @@ extension SessionManager {
   /// A message still waiting to go out cannot be deleted: the core would
   /// still send it.
   func canDeleteForMe(_ message: ChatMessage) -> Bool {
-    !message.pending
+    !message.pending || !isSentHere(message)
   }
 
   /// Removes a message from this device only. The other side keeps its copy.

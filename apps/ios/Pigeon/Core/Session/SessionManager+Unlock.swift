@@ -67,7 +67,7 @@ extension SessionManager {
   /// message, and after it the store has none.
   private func openHistory(of opened: any MessagingClientProtocol, moves: Bool) async throws {
     let move = moves ? HistoryMove(self) : nil
-    let contents = try await Task.detached(priority: .userInitiated) { [names = contactNames] in
+    let contents = try await Task.detached(priority: .userInitiated) { [names = chatNames] in
       try opened.useHistory(option: .thisDevice)
       return try move?.run(on: opened) ?? ChatHistory.read(from: opened, names: names)
     }.value
@@ -75,7 +75,7 @@ extension SessionManager {
     try history.follow(contents)
     self.history = history
     show(contents)
-    try history.setEphemeral(ephemeralContactIDs)
+    try history.setEphemeral(ephemeralChatNames)
     guard !moves || persist() else { throw SessionPersistenceError.unreadableStore }
   }
 

@@ -65,7 +65,7 @@ extension SessionManager {
       guard sender == id, let contact = knownContact(id) else { return false }
       return contact.requestState == .none && !isBlocked(memberID: id)
     case .group(let id):
-      guard sender != myID, groups.contains(where: { $0.groupID == id }) else { return false }
+      guard !isMine(sender), groups.contains(where: { $0.groupID == id }) else { return false }
       return !isBlocked(memberID: sender)
     }
   }

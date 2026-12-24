@@ -89,6 +89,8 @@ struct PersistedState: Codable {
   var myName: String = ""
   /// Nil in a store written before chats had settings.
   var conversationSettings: PersistedConversationSettings?
+  /// Empty until the user links a device.
+  var ownDevices: [OwnDevice] = []
 }
 
 /// Each chat's settings, keyed by `ConversationID.storageKey`.
@@ -100,7 +102,7 @@ extension PersistedState {
   private enum CodingKeys: String, CodingKey {
     case contacts, conversations, groupConversations, ephemeralContactIDs, bluetoothContactIDs
     case activeConversationIDs, blockedContacts, myName, conversationSettings
-    case strayConversations
+    case strayConversations, ownDevices
   }
 
   /// Stands where versions up to 2.6 expect the messages, so that they refuse
@@ -130,6 +132,7 @@ extension PersistedState {
     myName = try values.decodeIfPresent(String.self, forKey: .myName) ?? ""
     conversationSettings = try values.decodeIfPresent(
       PersistedConversationSettings.self, forKey: .conversationSettings)
+    ownDevices = try values.decodeIfPresent([OwnDevice].self, forKey: .ownDevices) ?? []
   }
 
   func encode(to encoder: Encoder) throws {
@@ -148,6 +151,7 @@ extension PersistedState {
     try values.encode(blockedContacts, forKey: .blockedContacts)
     try values.encode(myName, forKey: .myName)
     try values.encodeIfPresent(conversationSettings, forKey: .conversationSettings)
+    if !ownDevices.isEmpty { try values.encode(ownDevices, forKey: .ownDevices) }
   }
 }
 

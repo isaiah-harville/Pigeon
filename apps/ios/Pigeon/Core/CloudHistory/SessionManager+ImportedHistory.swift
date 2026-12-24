@@ -13,7 +13,7 @@ extension SessionManager {
     for _ in 0..<Self.readsBesideChats {
       guard persist() else { throw HistoryError.saveFailed }
       let shown = ShownChats(self)
-      let contents = try await Task.detached { [names = contactNames] in
+      let contents = try await Task.detached { [names = chatNames] in
         try ChatHistory.read(from: engine, names: names)
       }.value
       guard self.history === history else { return }
@@ -23,7 +23,7 @@ extension SessionManager {
       }
     }
     guard persist() else { throw HistoryError.saveFailed }
-    try adopt(try ChatHistory.read(from: engine, names: contactNames), in: history)
+    try adopt(try ChatHistory.read(from: engine, names: chatNames), in: history)
   }
 
   private func adopt(_ contents: ChatHistory.Contents, in history: ChatHistory) throws {
@@ -87,12 +87,12 @@ private extension HistoryRow {
 }
 
 private struct ShownChats: Equatable {
-  let names: [Data: String]
+  let names: ChatNames
   let direct: [Data: [ChatMessage]]
   let groups: [Data: [GroupChatEntry]]
 
   init(_ session: SessionManager) {
-    names = session.contactNames
+    names = session.chatNames
     direct = session.conversationStore.persistedConversations
     groups = session.groupConversations.mapValues(\.messages)
   }

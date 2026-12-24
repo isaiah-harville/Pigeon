@@ -1,6 +1,14 @@
 import Foundation
 import PigeonClientSDK
 
+/// The contacts whose chats history is read for.
+nonisolated struct ChatNames: Equatable, Sendable {
+  /// What the lines that mention a contact call them.
+  var contacts: [Data: String]
+  /// The contact each device of a person belongs to, by member id.
+  var devices: [Data: Data]
+}
+
 /// The app's messages in the client's history, and the notes the app files
 /// beside them. A row's text, edits, and reactions come from history alone.
 @MainActor
@@ -88,8 +96,9 @@ final class ChatHistory {
   }
 
   /// Deletes a chat's messages and notes, and none of another chat that history
-  /// holds as one with it.
-  func clear(_ conversation: ConversationID) throws {
+  /// holds as one with it. History has what a contact's `devices` wrote under
+  /// their own names until it knows whose they are.
+  func clear(_ conversation: ConversationID, devices: [Data]) throws {
     if case .direct(let id) = conversation,
       try PersonChats.shared(among: Set(filed.direct.keys).union([id]), in: engine).contains(id)
     {
@@ -101,7 +110,9 @@ final class ChatHistory {
         put: [],
         deleted: rows.map { HistoryNoteRef(conversation: conversation.inHistory, id: $0.noteID) })
     } else {
-      try engine.clearHistory(conversation: conversation.inHistory)
+      for name in devices.map(ConversationID.direct) + [conversation] {
+        try engine.clearHistory(conversation: name.inHistory)
+      }
     }
     switch conversation {
     case .direct(let id): filed.direct[id] = nil
@@ -124,9 +135,8 @@ final class ChatHistory {
 
 nonisolated extension ChatHistory {
   /// Reads chats of any length in one call each. Pages would read the days
-  /// they share again. `names` are the contacts' names, for the lines that
-  /// mention one.
-  static func read(from engine: any MessagingClientProtocol, names: [Data: String]) throws
+  /// they share again.
+  static func read(from engine: any MessagingClientProtocol, names: ChatNames) throws
     -> Contents
   {
     var direct: [Data: [HistoryNote]] = [:]
@@ -141,10 +151,10 @@ nonisolated extension ChatHistory {
     var contents = Contents()
     contents.people = try engine.historyContacts()
     let chats = try PersonChats(
-      of: engine, contacts: Set(names.keys), notes: direct.mapValues { Set($0.map(\.id)) })
+      of: engine, names: names, notes: direct.mapValues { Set($0.map(\.id)) })
     contents.persons = chats.persons
     for id in Set(chats.messages.keys).union(direct.keys) {
-      let name = names[id] ?? chats.persons[id].flatMap { names[$0] } ?? ""
+      let name = names.contacts[id] ?? chats.persons[id].flatMap { names.contacts[$0] } ?? ""
       let chat = try FiledChat<ChatMessage>(
         chats.messages[id] ?? [], notes: direct[id] ?? [], contactName: name,
         stale: &contents.filed.stale)

@@ -147,6 +147,10 @@ nonisolated enum GroupStatusEvent: Equatable, Codable {
   case relayChanged(actor: Data, relayURL: String)
   case dissolved(actor: Data)
   case inviteeNotAdded(subject: Data, reason: String)
+  /// A device of someone who is and stays a member.
+  case deviceChanged(device: Data, joined: Bool)
+  /// The group is full.
+  case deviceNotAdded(device: Data)
 
   /// Who made the change, where one member did.
   var actor: Data? {
@@ -156,7 +160,7 @@ nonisolated enum GroupStatusEvent: Equatable, Codable {
       .adminPromoted(let actor, _), .adminDemoted(let actor, _), .nameChanged(let actor, _),
       .meshChanged(let actor, _), .relayChanged(let actor, _), .dissolved(let actor):
       actor
-    case .inviteeNotAdded: nil
+    case .inviteeNotAdded, .deviceChanged, .deviceNotAdded: nil
     }
   }
 
@@ -179,6 +183,7 @@ nonisolated enum GroupStatusEvent: Equatable, Codable {
     case .dissolved(let actor): .dissolved(actor: id(actor))
     case .inviteeNotAdded(let subject, let reason):
       .inviteeNotAdded(subject: id(subject), reason: reason)
+    case .deviceChanged, .deviceNotAdded: self
     }
   }
 }

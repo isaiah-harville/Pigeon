@@ -139,7 +139,7 @@ extension SessionManager {
   }
 
   func groupMemberName(_ member: Data) -> String {
-    if member == myID { return "You" }
+    if isMine(member) { return "You" }
     return knownContact(member)?.displayName
       ?? blockedContacts.first { $0.includes(member) }?.displayName
       ?? restoredName(of: member)
@@ -192,8 +192,8 @@ extension SessionManager {
   }
 
   func canSendMessage(to contact: Contact) -> Bool {
-    guard !isIdentityMoveFrozen else { return false }
-    guard let current = knownContact(contact.id) else { return false }
+    guard !isIdentityMoveFrozen, let current = knownContact(contact.id), !isMine(current.id)
+    else { return false }
     switch current.requestState {
     case .none: return true
     case .incoming: return false

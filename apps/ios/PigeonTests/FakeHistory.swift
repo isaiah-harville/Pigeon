@@ -13,6 +13,8 @@ nonisolated struct FakeHistory {
   var people: [HistoryContact] = []
   /// Up to when the user read each person's chats, on any device.
   var readUpTo: [HistoryConversation: Int64] = [:]
+  /// The user's devices, when there are several.
+  var ownDevices: Set<String> = []
   private(set) var removed: Set<HistoryMessageRef> = []
   /// What this client sent to groups and no relay has returned yet.
   private var unechoed: [EventBody] = []
@@ -62,7 +64,7 @@ nonisolated struct FakeHistory {
   }
 
   private func chat(with recipient: String) -> HistoryConversation {
-    persons.values.contains(recipient)
+    Data(hexEncoded: recipient)?.isPersonID == true
       ? .direct(person: .account(accountId: recipient))
       : name(of: .direct(person: .device(memberId: recipient)))
   }
@@ -143,6 +145,26 @@ nonisolated struct FakeHistory {
       deleteForEveryone(group, id, by: from.memberId, now)
     case .groupReaction(let group, let from, let id, let emoji):
       react(group, id, emoji, by: from.memberId, me)
+    case .person(.ownDevice(let device, let chat, let action)):
+      record(action, by: device, in: self.chat(with: chat), me: me)
+    default: break
+    }
+  }
+
+  private mutating func record(
+    _ action: OwnAction, by device: String, in chat: HistoryConversation, me: String
+  ) {
+    let now = Int64(Date().timeIntervalSince1970 * 1_000)
+    switch action {
+    case .message(let id, let text, let sentAt, let quote, let preview, let files):
+      add(
+        HistoryMessageRef(groupId: nil, sender: device, messageId: id), chat, me, now, sentAt,
+        .text(
+          text: text, earlier: [], reply: quote.map { HistoryReply(messageId: "", quote: $0) },
+          linkPreview: preview, previewImage: nil, attachments: files))
+    case .messageEdited(_, let id, let words): edit(nil, id, words, by: device, now)
+    case .messageDeleted(_, let id): deleteForEveryone(nil, id, by: device, now)
+    case .reaction(let id, let emoji): react(nil, id, emoji, by: device, me)
     default: break
     }
   }
@@ -154,8 +176,10 @@ nonisolated struct FakeHistory {
     guard !ephemeral.contains(conversation), !removed.contains(name), message(name) == nil
     else { return }
     messages.append(HistoryMessage(
-      message: name, conversation: conversation, mine: name.sender == me, recordedAtMs: now,
-      sentAtMs: sentAt, body: body, reactions: [], origin: .thisDevice, position: Data()))
+      message: name, conversation: conversation,
+      mine: name.sender == me || ownDevices.contains(name.sender),
+      recordedAtMs: now, sentAtMs: sentAt, body: body, reactions: [], origin: .thisDevice,
+      position: Data()))
   }
 
   private func index(_ group: String?, _ id: String) -> Int? {
@@ -203,6 +227,7 @@ nonisolated struct FakeHistory {
     messages[index].reactions.removeAll { $0.from == member }
     guard let emoji else { return }
     messages[index].reactions.append(
-      HistoryReaction(from: member, mine: member == me, emoji: emoji))
+      HistoryReaction(from: member, mine: member == me || ownDevices.contains(member), emoji: emoji)
+    )
   }
 }

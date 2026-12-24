@@ -47,7 +47,7 @@ struct GroupMessageBubble: View {
   @ViewBuilder
   private var status: some View {
     if entry.mine, !entry.readers.isEmpty, session.showsReadReceipts(.group(groupID)) {
-      Text("Read by \(entry.readers.count)")
+      Text("Read by \(session.peopleCount(entry.readers))")
         .font(.caption2)
         .foregroundStyle(.secondary)
     } else if entry.mine, let delivery = entry.delivery {

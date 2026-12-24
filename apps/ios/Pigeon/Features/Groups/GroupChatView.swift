@@ -149,7 +149,7 @@ extension GroupChatView {
       DeletedForEveryoneBubble(mine: entry.mine)
 
     case .status(let status):
-      ChatTimelineMarker(text: statusLabel(status))
+      ChatTimelineMarker(text: session.groupStatusText(status))
 
     case .securityWarning(let code, let evidenceID):
       GroupSecurityWarning(
@@ -333,29 +333,6 @@ extension GroupChatView {
   private func displayName(for identity: Data?) -> String {
     guard let identity else { return "Pigeon" }
     return session.groupMemberName(identity)
-  }
-
-  private func statusLabel(_ status: GroupStatusEvent) -> String {
-    switch status {
-    case .created(let owner): return "\(displayName(for: owner)) created the group"
-    case .memberAdded(let actor, let subject):
-      return "\(displayName(for: actor)) added \(displayName(for: subject))"
-    case .memberRemoved(let actor, let subject):
-      return "\(displayName(for: actor)) removed \(displayName(for: subject))"
-    case .memberLeft(_, let subject): return "\(displayName(for: subject)) left the group"
-    case .adminPromoted(let actor, let subject):
-      return "\(displayName(for: actor)) made \(displayName(for: subject)) an admin"
-    case .adminDemoted(let actor, let subject):
-      return "\(displayName(for: actor)) removed \(displayName(for: subject)) as admin"
-    case .nameChanged(let actor, let name):
-      return "\(displayName(for: actor)) changed the group name to \(name)"
-    case .meshChanged(let actor, let enabled):
-      return "\(displayName(for: actor)) turned local mesh \(enabled ? "on" : "off")"
-    case .relayChanged(let actor, _): return "\(displayName(for: actor)) changed the group relay"
-    case .dissolved(let actor): return "\(displayName(for: actor)) dissolved the group"
-    case .inviteeNotAdded(let subject, let reason):
-      return "\(displayName(for: subject)) could not be added: \(reason)"
-    }
   }
 
   private func reply(to entry: GroupChatEntry) {

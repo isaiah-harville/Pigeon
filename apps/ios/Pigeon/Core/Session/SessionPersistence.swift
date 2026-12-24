@@ -32,6 +32,7 @@ final class SessionPersistence {
     var myName: String
     /// Nil for a store written before chats had settings.
     var conversationSettings: ConversationSettingsBook?
+    var ownDevices: [OwnDevice] = []
     /// Contacts stored before post-quantum Pigeon. They have no member id, so
     /// they cannot be carried forward; the person must share their card again.
     var droppedLegacyContactCount: Int
@@ -49,6 +50,7 @@ final class SessionPersistence {
     var blockedContacts: [BlockedContact] = []
     var myName: String
     var conversationSettings = ConversationSettingsBook()
+    var ownDevices: [OwnDevice] = []
     /// The messages are in the client's history, and this has none.
     var messagesMoved = false
   }
@@ -92,6 +94,7 @@ final class SessionPersistence {
       blockedContacts: bulk.blockedContacts.map(BlockedContact.init),
       myName: bulk.myName,
       conversationSettings: try bulk.conversationSettings.map(Self.decodeConversationSettings),
+      ownDevices: bulk.ownDevices,
       droppedLegacyContactCount: bulk.contacts.count - contacts.count,
       messagesMoved: bulk.messagesMoved)
     clearedGroupMessages = Self.cleared(from: groups)
@@ -311,6 +314,7 @@ extension SessionPersistence {
           (id.storageKey, settings)
         })))
     bulk.messagesMoved = snapshot.messagesMoved
+    bulk.ownDevices = snapshot.ownDevices
     return bulk
   }
 

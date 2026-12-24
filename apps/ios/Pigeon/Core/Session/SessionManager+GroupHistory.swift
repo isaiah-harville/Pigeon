@@ -19,6 +19,10 @@ extension SessionManager {
     var arrivals: [(groupID: Data, entryID: String)] = []
     for event in events {
       if case .typing = event.event { continue }
+      if case .read(let ids, let member) = event.event, isMine(member) {
+        try noteRead(ids, in: event.groupID)
+        continue
+      }
       if let entryID = try reduce(event, into: &candidate) {
         arrivals.append((event.groupID, entryID))
       }
@@ -30,6 +34,15 @@ extension SessionManager {
     }
     for arrival in arrivals { announceGroupMessage(arrival.entryID, in: arrival.groupID) }
     showTyping(events)
+  }
+
+  /// The user read these on another device.
+  private func noteRead(_ messageIDs: [String], in groupID: Data) throws {
+    let ids = Set(messageIDs)
+    let entries = groupConversations[groupID]?.messages ?? []
+    let read = entries.filter { !$0.mine && ids.contains($0.id) }
+    noteReadElsewhere(.group(groupID), upTo: read.map(\.date).max())
+    guard persist() else { throw HistoryError.saveFailed }
   }
 
   private func showTyping(_ events: [GroupHistoryEvent]) {
@@ -53,7 +66,7 @@ extension SessionManager {
       GroupEventReducer.reduce(
         event.event, id: event.id, into: &conversation,
         context: GroupReductionContext(
-          localMember: myID, now: Date(),
+          localMember: myID, otherDevices: Set(ownDevices.map(\.id)), now: Date(),
           showsReadReceipts: showsReadReceipts(.group(event.groupID))))
     }
     guard case .message(let message) = event.event, conversation.messages.count > known else {
@@ -63,7 +76,7 @@ extension SessionManager {
     let added = conversation.messages.count - 1
     conversation.messages[added] = try heldEntry(conversation.messages[added], in: event.groupID)
     candidate[event.groupID] = conversation
-    return message.sender == myID ? nil : message.id
+    return isMine(message.sender) ? nil : message.id
   }
 
   /// Applies a change of this user's that the engine took.
