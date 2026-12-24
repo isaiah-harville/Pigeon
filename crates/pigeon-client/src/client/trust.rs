@@ -8,7 +8,7 @@
 //! numbers, and a directory that later maps the account to another key adds
 //! a separate contact and a `DirectoryKeyChanged` event instead of swapping.
 
-use pigeon_core::AccountName;
+use pigeon_core::{AccountName, DirectoryError};
 
 use super::{Client, ClientError, Contact, Relationship, TrustLevel, new_uuid};
 use crate::card::{self, VerifiedCard};
@@ -31,9 +31,13 @@ impl Attestation {
     /// "vouched by <directory>". `account` is the directory's stable id for
     /// the account and is compared exactly.
     pub fn new(card: &[u8], directory: &str, account: &str) -> Result<Self, ClientError> {
+        let account = AccountName::new(directory, account).map_err(pigeon_core::Error::from)?;
+        if account.is_linked() {
+            return Err(pigeon_core::Error::from(DirectoryError::ReservedName).into());
+        }
         Ok(Self {
             card: card::verify(card)?,
-            account: AccountName::new(directory, account).map_err(pigeon_core::Error::from)?,
+            account,
         })
     }
 

@@ -290,6 +290,8 @@ pub struct Directory {
     #[cfg(feature = "history")]
     #[serde(default)]
     pub(crate) approvals: crate::client::approval::Approvals,
+    #[serde(default)]
+    pub(crate) linking: crate::client::Linking,
 }
 
 /// A relay this user dropped. It is read until it is empty and every contact

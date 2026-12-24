@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::key::HistoryKeyId;
 use crate::attachment::Attachment;
+use crate::client::device_code::person_bytes;
 use crate::event::LinkPreview;
 
 const FACT_ID_DOMAIN: &[u8] = b"pigeon.history-fact.v1";
@@ -92,13 +93,6 @@ impl Conversation {
             (3, id) => Some(Self::Group(id.try_into().ok()?)),
             _ => person_from(bytes).map(Self::Direct),
         }
-    }
-}
-
-pub(crate) fn person_bytes(person: &PersonId) -> Vec<u8> {
-    match person {
-        PersonId::Account(id) => [&[1], id.as_slice()].concat(),
-        PersonId::Device(member) => [&[2], member.as_bytes().as_slice()].concat(),
     }
 }
 

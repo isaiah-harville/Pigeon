@@ -15,7 +15,8 @@ use super::content::{quote, received_content};
 use super::person_events::named;
 use super::relays::CardUpdate;
 use super::{
-    Client, ClientError, Contact, Relationship, TrustLevel, derived_uuid, new_uuid, now_ms,
+    Client, ClientError, Contact, HeldNote, Relationship, TrustLevel, derived_uuid, new_uuid,
+    now_ms,
 };
 use crate::attachment::Attachment;
 use crate::card;
@@ -112,7 +113,17 @@ impl Client {
                 continue;
             }
             let observed = self.observe(&event);
-            let reading = self.read(event)?;
+            let is_link_note = matches!(
+                event.body,
+                Some(proto::app_event::Body::LinkNoteReceived(_))
+            );
+            let reading = match self.read(event) {
+                Err(error) if is_link_note && error.needs_keys() => {
+                    self.held_link_note = HeldNote::NeedsKeys;
+                    continue;
+                }
+                reading => reading?,
+            };
             self.record(observed)?;
             match reading.body {
                 Some(body) => return Ok(Some(Event { id, body })),
@@ -125,6 +136,7 @@ impl Client {
         if let Some(event) = self.next_approval_event()? {
             return Ok(Some(event));
         }
+        self.catch_up_linking()?;
         self.forget_quiet_items()?;
         Ok(self.outbox.stored.first().map(|stored| Event {
             id: stored.event_id.clone(),

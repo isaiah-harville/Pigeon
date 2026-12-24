@@ -41,6 +41,10 @@ impl Client {
                 let account = named(&changed.account)?;
                 self.drop_former_devices(&account)?;
                 self.ask_older_devices()?;
+                self.forget_own_contacts()?;
+                if account.is_linked() {
+                    self.follow_links_in_groups(&changed.added, &changed.removed)?;
+                }
                 Reading::person(PersonEvent::DevicesChanged {
                     conversation_id: conversation_id(&account.person_id()),
                     account: (&account).into(),
@@ -76,6 +80,8 @@ impl Client {
                 }
                 None => self.read_decision(event_id, note)?,
             },
+            Body::LinkNoteReceived(received) => self.read_link_note(received)?,
+            Body::JoinedLinkedPerson(_) => self.read_joined_linked()?,
             _ => return Ok(None),
         }))
     }
@@ -131,15 +137,20 @@ impl Client {
                 || card::sanitize_name(card.name()),
                 |contact| contact.name.clone(),
             );
+        let trust = if person.is_linked() {
+            TrustLevel::Unverified
+        } else {
+            TrustLevel::DirectoryVouched {
+                directory: account.directory.clone(),
+                account: account.account.clone(),
+            }
+        };
         Some(Contact {
             member_id: hex::encode(member.as_bytes()),
             name,
             relays: card.relay_urls().to_vec(),
             relationship: Relationship::Contact,
-            trust: TrustLevel::DirectoryVouched {
-                directory: account.directory.clone(),
-                account: account.account.clone(),
-            },
+            trust,
             preferred_relay: None,
             account: Some(account),
         })

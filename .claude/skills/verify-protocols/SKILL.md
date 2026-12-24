@@ -101,6 +101,8 @@ git diff --stat 31f52c6..HEAD -- \
   crates/pigeon-client/src/history/ \
   crates/pigeon-client/src/client/history.rs \
   crates/pigeon-client/src/client/approval/ \
+  crates/pigeon-client/src/client/device_code.rs \
+  crates/pigeon-client/src/client/linking/ \
   crates/pigeon-client/src/client/history/ \
   crates/pigeon-client/src/client/observed.rs \
   crates/pigeon-client/src/client/person_events.rs \
@@ -191,7 +193,7 @@ covered changed, run the check once (step 2) and stop.
 | `device-shows-only-payloads-for-its-account` | `device_list.pv` `DeviceReads` | `client/transaction/persons/header.rs`: `stage_receive_header` |
 | `store-learns-no-text`, `removed-device-reads-nothing-under-the-new-key`, `entry-opens-only-under-its-own-name`, `imported-message-is-one-its-sender-sent`, `imported-edit-is-the-senders-own` | `sealed_history.pv` | `crates/pigeon-client/src/history/key.rs`: `EntryKeys::derive`, `encrypt`, `decrypt`; `history/seal.rs`: `seal`, `open`, `associated_data`; `history/fact.rs`: `may_change`; `history/intake.rs`: `import_one`; `history/merge.rs`: `apply_new`; `crates/pigeon-client/src/client/history.rs`: `observe`, `record`; `client/observed.rs`: `observed`, `direct` |
 | `store-cannot-tell-which-message-an-entry-is` | `sealed_history_names.pv` | `history/key.rs`: `mac`; `history/seal.rs`: `EntryKeys::name`; `history/fact.rs`: `MessageRef::fact_id`, `HistoryFact::id` |
-| `person-approves-only-a-device-they-hold` | `device_approval.pv` `Older`, `New`, and `User` | `crates/pigeon-client/src/client/approval/code.rs`: `commitment`, `code`; `approval/handshake.rs`: `start_over`, `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`; `approval/mod.rs`: `pending_approvals`, `history_codes`, `approve_history` |
+| `person-approves-only-a-device-they-hold` | `device_approval.pv` `Older`, `New`, and `User` | `crates/pigeon-client/src/client/device_code.rs`: `commitment`, `code`; `approval/handshake.rs`: `start_over`, `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`; `approval/mod.rs`: `pending_approvals`, `history_codes`, `approve_history` |
 | `old-messages-go-only-to-the-approved-device`, `old-messages-stay-secret`, `new-device-takes-what-its-older-device-gave` | `device_approval.pv` `Older` and `New` | `approval/mod.rs`: `approve_history`, `current_requests`; `approval/transfer.rs`: `sending`, `next_upload`, `tell_of_bundles`, `hear_bundle`, `fetched`; `crates/pigeon-core/src/client/transaction/persons/history_notes.rs`: `stage_tell_device_of_history`; `client/transaction/pairwise/applications.rs`: the `from_own_device` check |
 | `backup-store-learns-no-text`, `removed-device-reads-nothing-in-a-later-backup`, `restored-key-is-one-an-own-device-sealed` | `recovery_backup.pv` `KeepCopy` and `Restore` | `crates/pigeon-client/src/history/recovery/key.rs`: `keypair`, `setup`; `recovery/setup.rs`: `seal_copy`, `read`, `open`; `recovery/steps.rs`: `keep_recovery_copy`, `restore_backup`; `crates/pigeon-core/src/identity/backup.rs`: `BackupKeypair::open`, `seal_to_backup` |
 | `text-after-a-restore-stays-secret` | `recovery_backup.pv` `Restore` | `recovery/steps.rs`: `restore_backup`, `make_wanted_key`; `history/sync.rs`: `sync` |
@@ -199,6 +201,7 @@ covered changed, run the check once (step 2) and stop.
 | `only-a-device-the-user-confirmed-joins`, `device-joins-only-a-person-it-agreed-to` | `linked_devices.pv` `Contact`, `Link` | `directory/linked/wire.rs`: `link_transcript`, `consent_transcript`, `check_signatures`; `client/transaction/persons/linking.rs`: `stage_link_device`, `stage_consent_to_link` |
 | `only-the-persons-devices-remove-one`, `removed-device-links-nobody`, `removed-device-never-comes-back`, `removed-device-is-not-believed` | `linked_devices.pv` `Contact`, `Unlink` | `directory/linked/mod.rs`: `stands`, `current`, `takes_word_of`, `merged`, `without`; `persons/linked.rs`: `stage_hear_links`, `stage_merge_links`, `stage_learn_links` |
 | `linked-person-is-no-directory-account` | `linked_devices.pv` `DirectoryUser` | `directory/account.rs`: `AccountName::new`, `linked`; `directory/list.rs`: `checked`; `persons/header.rs`: `switches_kind` |
+| `new-device-agrees-only-to-its-own-person`, `new-device-agrees-to-that-person-id`, `person-links-only-a-device-they-hold-and-that-agreed` | `device_linking.pv` `New`, `Scan`, and `Existing` | `crates/pigeon-client/src/client/device_code.rs`: `commitment`, `code`; `linking/offer.rs`; `linking/mod.rs`: `offer_link`, `scan_link`, `enter_link_code`, `confirm_link`; `linking/handshake.rs`: `hear_link_hello`, `hear_link_challenge`, `hear_link_reveal`, `hear_link_consent` |
 
 ## 2. Run the check
 

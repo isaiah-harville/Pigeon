@@ -30,6 +30,7 @@ pub(super) fn device(me: SigningPublicKey) -> Members {
     Members {
         me,
         own_person: None,
+        linked: Vec::new(),
     }
 }
 
@@ -52,22 +53,7 @@ pub(super) struct GroupWorld {
 impl GroupWorld {
     /// Each device is signed in, and everyone's devices know everyone else.
     pub(super) fn of(names: &[&str]) -> Self {
-        let mut world = Self {
-            devices: Devices::of(names),
-            coordinator: Coordinator {
-                key: SigningKeypair::from_seed(&[0x61; 32]),
-                coordination_id: [0; 32],
-                sequence: 0,
-                head: [0; 32],
-            },
-            commits: Vec::new(),
-            entries: Vec::new(),
-            drops: HashMap::new(),
-            read: vec![(0, 0); names.len()],
-            offline: HashSet::new(),
-            off: HashSet::new(),
-            now: Instant::now(),
-        };
+        let mut world = Self::around(Devices::of(names));
         for from in 0..names.len() {
             for to in names.iter().filter(|to| **to != names[from]) {
                 let to = super::devices::person(to);
@@ -78,6 +64,25 @@ impl GroupWorld {
         world.devices.settle();
         world.devices.forget_events();
         world
+    }
+
+    pub(super) fn around(devices: Devices) -> Self {
+        Self {
+            read: vec![(0, 0); devices.len()],
+            devices,
+            coordinator: Coordinator {
+                key: SigningKeypair::from_seed(&[0x61; 32]),
+                coordination_id: [0; 32],
+                sequence: 0,
+                head: [0; 32],
+            },
+            commits: Vec::new(),
+            entries: Vec::new(),
+            drops: HashMap::new(),
+            offline: HashSet::new(),
+            off: HashSet::new(),
+            now: Instant::now(),
+        }
     }
 
     /// `founder` makes a group with the people of `invited`, by one device of

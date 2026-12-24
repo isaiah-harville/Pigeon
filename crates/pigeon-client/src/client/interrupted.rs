@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (C) 2026 Pigeon contributors.
 
-use super::{Client, ClientError};
+use super::{Client, ClientError, HeldNote};
 
 impl Client {
     /// Finishes what stopped part way because the host's key store could not
@@ -25,6 +25,9 @@ impl Client {
             }
         }
         self.resume_group_syncs();
+        if self.held_link_note == HeldNote::NeedsKeys {
+            self.held_link_note = HeldNote::Ready;
+        }
         if std::mem::take(&mut self.receipts_need_keys) {
             self.schedule_kept_group_receipts()?;
         }

@@ -17,14 +17,6 @@ fn spooled_text(from: &mut Client, to: &str, text: &str) -> Vec<u8> {
     decode(&deposits[0])
 }
 
-fn texts(bodies: &[EventBody]) -> Vec<&str> {
-    bodies
-        .iter()
-        .filter_map(message)
-        .map(|(_, text, _)| text)
-        .collect()
-}
-
 #[test]
 fn a_spooled_message_becomes_one_event_even_when_applied_twice() {
     let (a_dir, b_dir, s_dir) = (

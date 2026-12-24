@@ -14,7 +14,7 @@
    is not modeled.
 
    Code:
-   - crates/pigeon-client/src/client/approval/code.rs `commitment`, `code`.
+   - crates/pigeon-client/src/client/device_code.rs `commitment`, `code`.
    - crates/pigeon-client/src/client/approval/handshake.rs `start_over`,
      `say_hello`, `hear_hello`, `hear_challenge`, `hear_reveal`.
    - crates/pigeon-client/src/client/approval/mod.rs `pending_approvals`,

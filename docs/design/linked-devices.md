@@ -6,7 +6,9 @@ Issue #263, unit D11. Decision record:
 
 An app with no accounts has no server that can say which devices a person uses. Here
 the person's devices say it themselves. The user scans a QR code on the new device
-with a device they already have, compares a code, and confirms on both.
+with a device they already have, types a code from that one into the new one, and
+confirms. [Link devices without accounts](../pigeon-client/linked-devices.md) is the guide
+for apps.
 
 ## Words
 
@@ -126,13 +128,19 @@ removed device's statement is refused.
 - 12 links when linking, and up to 16 in a statement. A removed device's link stays
   only while a current device's chain needs it, so each phone that is replaced by linking
   the next one costs one. Past 12, linking fails, and the user starts with a new identity.
-- 256 removals when linking, and 400 in a statement.
+- 256 removals when linking. A client that holds 400 takes no new links, but still takes
+  removals of devices it holds, so there are at most 417.
 
 A limit never refuses a removal of a device that the client knows. When a merge
 passes a limit, the client applies the removals, keeps the links it already held, and
-leaves out new ones. A link is about 8.6 KB, so a person with two devices has a statement
+leaves out new ones. From the first statement about a person it takes 400 removals at most,
+those of devices that a link names first, so made-up ones leave room for the real ones. A link is about 8.6 KB, so a person with two devices has a statement
 of about 12 KB. The largest fits one relay entry, which a test checks. It is an entry of its own and never
 part of a message.
+
+A statement with a link that no current device needs is refused. Each honest statement
+is trimmed to the links that are needed, and a loose one could join with another statement
+into a device whose card nobody has.
 
 A stranger's statement larger than 64 KB is ignored until the user accepts them.
 
@@ -142,7 +150,9 @@ Each 1:1 payload between clients that can link carries the SHA-256 of what the s
 holds about the recipient's person. The recipient compares it with its own state and
 sends its statement again if they differ, at most once a day to each contact. A
 directory's stamps do the same job. A payload from a released client has no digest, so
-this also tells who can read a statement.
+this also tells who can read a statement. The hash goes only to a device that is one of that
+person's. For anyone else who claims to be, it is empty, so nobody can test whom the
+user knows.
 
 Two cases stay open. A device that is removed gets one note, and never learns of it if that
 note is lost, because the remover drops the chat. And a device whose chat with a contact
@@ -199,8 +209,13 @@ biometrics first.
 
 **The consent is kept.** Before the new device sends it, it stores which person it agreed
 to join. It never agrees to another one. If the last statement is lost, the chat stays and
-the lost-statement rule fetches it. If the link was cancelled instead, the user can show a
-new QR code and link to the same person.
+the lost-statement rule fetches it. If the link was cancelled before the other device
+confirmed, the user can show a new QR code and link to the same person.
+
+**Cancelling on the new device closes the consent.** The other device may hold the signature
+already, so the new one ignores a statement that names it until it agrees again. If the
+other device confirmed at the same moment, it lists the new one until its user removes it,
+and the new one needs a new identity to be linked.
 
 A person can still be talked into scanning a stranger's code and confirming it. No
 linking design we read prevents that. What is left is the prompt, the short life, and a
@@ -209,7 +224,8 @@ notice on every device and in every chat.
 ### What the new device gets
 
 - Every contact and block, as `ContactDecision` notes, with what the sender knows about a
-  contact who is a linked person too. "Verified in person" does not travel, because this
+  contact who is a linked person too. It tells the others of its own in return. A block on
+  either one stands. "Verified in person" does not travel, because this
   device verified nobody.
 - New 1:1 messages to the person, and copies of what the other devices send.
 - Groups, as [below](#groups).
@@ -246,7 +262,12 @@ with a directory's list.
 A device in the statement that Bob knows as part of a directory account or of another
 linked person is left out. The rest of the statement counts. So does one that he
 blocked, if Alice is already a contact. If she is a stranger, one blocked device on the
-statement blocks the request, so linking is no way around a block.
+statement blocks the request, so linking is no way around a block. The stranger's device is
+dropped and not added to the block list, which strangers could fill otherwise.
+
+If Alice's devices removed each other, Bob's own devices can have heard different sides. Each
+keeps what it heard first, also when they tell each other about Alice. If a third device of
+Alice's is on both sides, both removals count, and that one is left.
 
 Someone cannot pull Bob's phone into their own person. That takes a consent signed by
 Bob's phone for that person. Nor can they join Alice's person at Bob's client. That takes
@@ -316,8 +337,15 @@ directory that every member pinned, so linked people get version 4 groups only.
 An admin's client never adds a contact's new device by itself. Only the contact says that
 the device is theirs, and an admin decides who joins a version 4 group.
 
-`unlink_device` returns the groups that the removed device stays in for now, so the app can
-tell the user to make a new group where the stolen phone is the owner.
+`unlink_device` returns the groups where no device of the user's can take the removed one
+out, so the app can tell the user to make a new group where the stolen phone is the owner.
+In the others an admin's app does it once it hears.
+
+An admin's client takes out only devices that it saw leave the person: the removed one, and
+those it had linked. It does not act on the bare word of a contact that some device was
+removed, because that contact could name a stranger's. So a device that this client never
+counted stays until an admin removes it by hand. Leaving a group takes out only the device
+that leaves.
 
 The client adds an own device once for each group. It does not add back what an admin took
 out later. When an admin removes one device of a linked person from a group, all of the
@@ -332,7 +360,8 @@ A released client drops the statement, which it can't read, without a trace. It 
 the chat with the device it knows.
 
 - It sees the new device as a separate contact, who arrives as a message request once the
-  user writes from it.
+  user writes from it. Until a contact has written back to it, the new device sends its card
+  with each message, because without one a released client shows nothing.
 - It sends only to the device it knows. The user's other devices do not get that message.
 - Edits and deletes work from the device that sent the message.
 - **It never learns of a removal.** If the only device it knows is stolen, it keeps sending
@@ -341,8 +370,10 @@ the chat with the device it knows.
 When a contact updates their app, their next payload carries a digest, and the statement
 is sent again.
 
-An app that uses the core and has not turned this on ignores statements. The Pigeon app
-does until it adds support.
+An app that has not called `read_linked_devices` ignores statements, also on the current
+SDK. It behaves as an older app does. So a contact's person never changes in an app that
+does not show it. Once called it stays on, because the app must go on hearing which devices
+were removed. The Pigeon app has not turned this on.
 
 ## What others learn
 
@@ -399,6 +430,7 @@ We found no shipped precedent for these:
 ## Public API
 
 ```rust
+Client::read_linked_devices(&mut self) -> Result<(), ClientError>        // once, stays on
 Client::offer_link(&mut self) -> Result<LinkOffer, ClientError>          // new device
 Client::enter_link_code(&mut self, code: &str) -> Result<(), ClientError> // new device
 Client::scan_link(&mut self, scanned: &str) -> Result<(), ClientError>   // device the user has
@@ -410,18 +442,19 @@ Client::unlink_device(&mut self, device: &MemberId, keep: &[MemberId])
     -> Result<Unlinked, ClientError>
 
 LinkOffer { text: String, expires_at_ms: i64 }
-PendingLink { device: MemberId, name: String, step: LinkStep, expires_at_ms: i64 }
+PendingLink { device: Option<MemberId>, name: String, step: LinkStep, expires_at_ms: i64 }
 enum LinkStep { Connecting, ShowCode(String), EnterCode, Confirm, Finishing }
 LinkedDevice { device: MemberId, name: String, linked_by: Option<MemberId>, is_this_device: bool }
-Unlinked { devices: Vec<MemberId>, still_in_groups: Vec<GroupId>, not_told: Vec<MemberId> }
+Unlinked { devices: Vec<MemberId>, still_in_groups: Vec<String>, not_told: Vec<MemberId> }
 ```
 
 `confirm_link` takes the device that the prompt showed and fails before the new device's
-user typed the code. The new events are `LinkChanged`, when `pending_link` has another
-step, and `LinkEnded`, which says whether the device was linked. Everything after that uses
-the events that exist.
+user typed the code. `device` is absent while nobody has scanned this one's code. There is
+no new event, because a new case would break hosts that match every one. A host reads its
+events as always, and then asks `pending_link` for the step. Once that is empty,
+`linked_devices` says whether it worked.
 
-## Formal model
+## Formal models
 
 `formal/linked_devices.pv` has every device's root key, the MLS chat as an authenticated
 channel, and an attacker who is the network, any contact, and any device after its
@@ -434,7 +467,12 @@ removal. It covers:
   afterwards current there.
 - A directory's list and a linked person never share an id.
 
-Recorded gaps: a device stolen while it is current can link and remove; a client that has
+`formal/device_linking.pv` has the QR code, the notes, and the typed code, with an attacker who
+has a photo of each QR code and reads each typed code. A new device agrees only to a
+device of the person who holds it, and a person who scans only their own new devices links
+only those.
+
+Recorded gaps: a person who scans and confirms a stranger's code; a device stolen while it is current can link and remove; a client that has
 not heard of a removal, a fresh contact included, takes the removed device's word; and two
 devices that remove each other can split contacts.
 

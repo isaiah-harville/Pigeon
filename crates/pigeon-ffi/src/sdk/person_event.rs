@@ -21,7 +21,9 @@ pub enum PersonEvent {
     /// none.
     ConversationRenamed { from: String, to: String },
     /// Show it in the conversation. The lists hold member ids. `rejected` are
-    /// devices an older device of the person calls not theirs.
+    /// devices an older device of the person calls not theirs. For someone who
+    /// linked their devices, the directory in `account` is
+    /// `linked-devices.pigeon`.
     DevicesChanged {
         account: DirectoryAccount,
         conversation_id: String,

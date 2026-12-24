@@ -20,10 +20,10 @@ pub(super) const MAX_GROUP_DEVICES: usize = pigeon_core::MAX_GROUP_MEMBERS - 1;
 
 /// How long a device that may commit waits for each such device before it, so two
 /// seldom commit the same change.
-const ADMIN_STEP: Duration = Duration::from_secs(10);
+pub(super) const ADMIN_STEP: Duration = Duration::from_secs(10);
 const MEMBER_STEP: Duration = Duration::from_secs(60);
-const MAX_WAIT: Duration = Duration::from_secs(10 * 60);
-const FIRST_RETRY: Duration = Duration::from_secs(5);
+pub(super) const MAX_WAIT: Duration = Duration::from_secs(10 * 60);
+pub(super) const FIRST_RETRY: Duration = Duration::from_secs(5);
 
 /// One person in a group whose members are persons.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +59,8 @@ pub struct HeldChange {
 pub(super) struct Members {
     pub(super) me: SigningPublicKey,
     pub(super) own_person: Option<PersonId>,
+    /// Every device of this user's, by member id, if they are linked.
+    pub(super) linked: Vec<String>,
 }
 
 impl Members {
@@ -77,7 +79,9 @@ impl Members {
     /// Whether this user did it, on this device or another.
     pub(super) fn is_me(&self, identity: &[u8], person_id: &[u8]) -> bool {
         let own = self.own_person.as_ref();
-        identity == self.me.as_slice() || own.is_some_and(|own| own.to_bytes() == person_id)
+        identity == self.me.as_slice()
+            || own.is_some_and(|own| own.to_bytes() == person_id)
+            || member_hex(identity).is_some_and(|id| self.linked.contains(&id))
     }
 }
 
@@ -99,6 +103,12 @@ pub(crate) struct Synced {
     pub(crate) next: Option<Instant>,
     /// The first step that failed. It is tried again, and the others went on.
     pub(crate) failed: Option<ClientError>,
+}
+
+impl Synced {
+    pub(super) fn wake_by(&mut self, at: Instant) {
+        self.next = Some(self.next.map_or(at, |next| next.min(at)));
+    }
 }
 
 pub(super) fn persons_of(state: &proto::GroupState) -> Vec<GroupPerson> {
@@ -213,6 +223,7 @@ impl Client {
         Members {
             me: self.public_identity(),
             own_person: own.map(|own| own.person_id()),
+            linked: self.linked_ids(),
         }
     }
 
@@ -230,11 +241,18 @@ impl Client {
         PersonId::from_bytes(&own.person_id).ok()
     }
 
+    /// Keeps every group's devices in step with what is known of each person's.
+    pub(crate) fn sync_group_devices(&mut self, now: Instant) -> Result<Synced, ClientError> {
+        let mut synced = self.sync_listed_devices(now)?;
+        self.sync_linked_devices(now, &mut synced)?;
+        Ok(synced)
+    }
+
     /// Takes the next step for each person whose devices in a group differ from
     /// their list, once its time has come by `now`.
     /// The core asks for one thing at most once a day, so a retry that finds
     /// nothing to do costs a look at the state.
-    pub(crate) fn sync_group_devices(&mut self, now: Instant) -> Result<Synced, ClientError> {
+    fn sync_listed_devices(&mut self, now: Instant) -> Result<Synced, ClientError> {
         if self.core.pinned_directory().is_err() {
             return Ok(Synced::default());
         }
@@ -289,6 +307,7 @@ impl Client {
 
     /// Takes the steps that the locked keys stopped at the next look.
     pub(super) fn resume_group_syncs(&mut self) {
+        self.resume_linked_syncs();
         let now = Instant::now();
         for sync in self.group_syncs.values_mut().filter(|sync| sync.needs_keys) {
             sync.at = now;
@@ -374,7 +393,7 @@ impl Client {
         let Some(own) = self
             .core
             .own_account()?
-            .filter(|_| self.core.pinned_directory().is_ok())
+            .filter(|own| !own.is_linked() && self.core.pinned_directory().is_ok())
         else {
             return Ok(());
         };

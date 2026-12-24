@@ -18,6 +18,7 @@ mod contact_steps;
 mod contacts;
 mod content;
 mod decisions;
+pub(crate) mod device_code;
 mod events;
 mod group;
 mod group_devices;
@@ -36,6 +37,7 @@ pub mod import;
 mod interrupted;
 mod invite;
 mod known_relays;
+mod linking;
 mod model;
 #[cfg(feature = "history")]
 mod observed;
@@ -80,13 +82,15 @@ pub use history::{
 use ids::derived_uuid;
 pub use ids::{new_uuid, now_ms};
 pub use invite::{Invite, InviteJoin, InviteMode, InviteProgress, JoinRequest};
+pub(crate) use linking::{HeldNote, Linking};
+pub use linking::{LinkOffer, LinkStep, LinkedDevice, PendingLink, Unlinked};
 pub use model::{ClientError, Deposit, GroupError, InviteError, Received};
 pub use receive::SpoolApplied;
 pub use recipient::Recipient;
 pub use trust::Attestation;
 
-use crate::card::{self, VerifiedCard};
-use crate::directory::{Contact, ContactChange, Directory, Relationship, TrustLevel};
+use crate::card;
+use crate::directory::{Contact, Directory, Relationship, TrustLevel};
 use crate::identity::{
     ClientIdentity, HostIdentity, HostKeys, SealedCheckpointStore, SealedIdentity,
 };
@@ -109,12 +113,17 @@ pub struct Client {
     receipts_due: BTreeMap<Vec<u8>, Instant>,
     /// Whether a locked key kept receipts from being sent.
     receipts_need_keys: bool,
+    /// What the host is still to hear of a note about linking that needed locked
+    /// keys.
+    held_link_note: HeldNote,
     /// The persons whose devices in a group differ from their list, by group
     /// and person id.
     group_syncs: BTreeMap<(Vec<u8>, Vec<u8>), group_devices::Sync>,
     /// Groups found waiting at a change that cannot be checked, by coordination
     /// id. Their entries are not read again until the host decides.
     held_groups: BTreeSet<Vec<u8>>,
+    /// What waits to be done about linked devices, by group id.
+    linked_syncs: BTreeMap<String, linking::Sync>,
     #[cfg(feature = "history")]
     history: Option<history::Kept>,
 }
@@ -202,6 +211,8 @@ impl Client {
     /// Finishes what an earlier run left part way, and drops what expired.
     fn settle_after_open(&mut self) -> Result<(), ClientError> {
         self.reconcile_contacts()?;
+        self.resume_link()?;
+        self.keep_linked_card()?;
         self.note_relays()?;
         self.note_group_sends()?;
         self.expire_invites()?;
@@ -225,11 +236,16 @@ impl Client {
             refused_for_keys: false,
             receipts_due: BTreeMap::new(),
             receipts_need_keys: false,
+            held_link_note: HeldNote::None,
             group_syncs: BTreeMap::new(),
             held_groups: BTreeSet::new(),
+            linked_syncs: BTreeMap::new(),
             #[cfg(feature = "history")]
             history: None,
         };
+        if client.directory.linking.is_on {
+            client.core.read_linked_devices();
+        }
         client.schedule_kept_group_receipts()?;
         Ok(client)
     }
@@ -296,123 +312,12 @@ impl Client {
         ))
     }
 
-    /// Adds a contact from a card. `mutual` means both sides added each other
-    /// in person (QR swap), can message freely, and are verified in person;
-    /// otherwise this is an unverified message request the other side must
-    /// accept. Adding a known contact's card refreshes its relays only.
-    pub fn add_contact(&mut self, input: &str, mutual: bool) -> Result<Contact, ClientError> {
-        let verified = card::verify(&card::decode_input(input)?)?;
-        if verified.member_id == self.member_id() {
-            return Err(ClientError::NotAllowed("that is your own card"));
-        }
-        self.refuse_blocked_person(&verified.member_id)?;
-        if let Some(existing) = self.find_by_member(&verified.member_id).cloned() {
-            return self.refresh_relays(existing, &verified);
-        }
-        let relationship = if mutual {
-            Relationship::Contact
-        } else {
-            Relationship::OutgoingRequest
-        };
-        let trust = if mutual {
-            TrustLevel::VerifiedInPerson
-        } else {
-            TrustLevel::Unverified
-        };
-        self.add(verified, relationship, trust)
-    }
-
-    /// Adds a new contact. When their KeyPackage arrived first, the core
-    /// holds them as a waiting request. Both sides then chose each other, so
-    /// adding them accepts it, as the app does, also when `relationship` asks
-    /// for a request of this user's own.
-    fn add(
-        &mut self,
-        card: VerifiedCard,
-        relationship: Relationship,
-        trust: TrustLevel,
-    ) -> Result<Contact, ClientError> {
-        let member = card.member_id;
-        let contact = Contact {
-            member_id: hex::encode(member.as_bytes()),
-            name: card.name,
-            relays: card.relay_urls,
-            relationship,
-            trust,
-            preferred_relay: None,
-            account: None,
-        };
-        self.change_contact(ContactChange::Add {
-            contact: contact.clone(),
-            card: card.encoded,
-        })?;
-        let added = self.find_by_member(&member).cloned().unwrap_or(contact);
-        if added.relationship == Relationship::IncomingRequest {
-            self.accept_quietly(&added)?;
-            return Ok(Contact {
-                relationship: Relationship::Contact,
-                ..added
-            });
-        }
-        Ok(added)
-    }
-
-    /// A contact's newer card moves where we deliver to them. Name, trust,
-    /// and relationship stay as they are.
-    fn refresh_relays(
-        &mut self,
-        existing: Contact,
-        card: &VerifiedCard,
-    ) -> Result<Contact, ClientError> {
-        let registered = self.core_relationship(&card.member_id)?.is_some();
-        if registered && existing.relays == card.relay_urls {
-            return Ok(existing);
-        }
-        let refreshed = Contact {
-            relays: card.relay_urls.clone(),
-            preferred_relay: existing
-                .preferred_relay
-                .filter(|preferred| card.relay_urls.contains(preferred)),
-            ..existing
-        };
-        self.register_in_core(&new_uuid(), card, refreshed.relationship)?;
-        if let Some(stored) = self.directory.find_mut(&refreshed.member_id) {
-            *stored = refreshed.clone();
-        }
-        self.save()?;
-        Ok(refreshed)
-    }
-
-    /// `id` is fresh for each registration: after a block or decline the
-    /// same card must register again and send a fresh KeyPackage, not replay
-    /// the first.
-    fn register_in_core(
-        &mut self,
-        id: &str,
-        card: &VerifiedCard,
-        relationship: Relationship,
-    ) -> Result<(), ClientError> {
-        let relay_url = card.relay_urls.first().cloned().unwrap_or_default();
-        self.execute_proto(
-            format!("register-pairwise-contact:{id}"),
-            proto::client_command::Body::RegisterPairwiseContact(proto::RegisterPairwiseContact {
-                contact_card: card.encoded.clone(),
-                relay_url,
-                relationship: match relationship {
-                    Relationship::Contact => proto::PairwiseRelationship::Contact,
-                    Relationship::OutgoingRequest => proto::PairwiseRelationship::OutgoingRequest,
-                    Relationship::IncomingRequest => proto::PairwiseRelationship::IncomingRequest,
-                } as i32,
-                own_relay_urls: self.advertised_relays(),
-            }),
-        )
-    }
-
     /// Changes this user's own display name. Cards made from now on carry it;
     /// contacts who have an earlier card keep the name they gave this user.
     pub fn set_name(&mut self, name: &str) -> Result<(), ClientError> {
         self.directory.name = card::sanitize_name(name);
-        self.save()
+        self.save()?;
+        self.keep_linked_card()
     }
 
     /// Resolves a contact by name prefix (case-insensitive) or member id hex prefix.

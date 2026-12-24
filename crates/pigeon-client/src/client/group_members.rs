@@ -11,7 +11,8 @@ use super::{Client, ClientError, Contact, GroupError, Relationship};
 impl Client {
     /// Invites a contact to the group. Once their client answers, the core
     /// adds them. Several invitations can wait at once, and inviting someone
-    /// again asks them again. While a change of this device's waits to be
+    /// again asks them again. Someone who linked several devices joins with each
+    /// one that has a chat with this device and is not in the group. While a change of this device's waits to be
     /// ordered, another is refused with [`GroupError::Busy`].
     pub fn add_group_member(
         &mut self,
@@ -19,23 +20,27 @@ impl Client {
         member: &Contact,
     ) -> Result<(), ClientError> {
         let state = self.active_group(group_id)?;
-        if state
-            .member_identities
-            .iter()
-            .any(|identity| member_hex(identity).as_deref() == Some(member.member_id.as_str()))
-        {
+        let mut identities = self.devices_to_invite(member)?;
+        identities.retain(|identity| {
+            let mut members = state.member_identities.iter();
+            !members.any(|member| member == identity.as_slice())
+        });
+        if identities.is_empty() {
             return Err(GroupError::AlreadyMember(member.name.clone()).into());
         }
-        let identity = self.member_identity(member, &self.snapshot()?.pairwise_contacts)?;
-        self.change_group(
-            state,
-            proto::GroupPolicyChangeKind::MemberAdded,
-            identity.to_vec(),
-            String::new(),
-        )
+        for identity in identities {
+            self.change_group(
+                state.clone(),
+                proto::GroupPolicyChangeKind::MemberAdded,
+                identity.to_vec(),
+                String::new(),
+            )?;
+        }
+        Ok(())
     }
 
-    /// Removes a member, or cancels an invitation they have not answered.
+    /// Removes a member, or cancels an invitation they have not answered. The
+    /// other devices of a contact who linked them go too, over the next changes.
     pub fn remove_group_member(
         &mut self,
         group_id: &str,
@@ -45,7 +50,8 @@ impl Client {
             group_id,
             member_id,
             proto::GroupPolicyChangeKind::MemberRemoved,
-        )
+        )?;
+        self.remove_linked_with(group_id, member_id)
     }
 
     pub fn promote_group_admin(
@@ -72,7 +78,7 @@ impl Client {
         )
     }
 
-    fn change_member(
+    pub(super) fn change_member(
         &mut self,
         group_id: &str,
         member_id: &str,

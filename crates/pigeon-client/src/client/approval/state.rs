@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use super::code::Nonce;
+use crate::client::device_code::Nonce;
 use crate::event::{HistoryDirection, HistoryTransfer};
 use crate::history::handover::Cursor;
 

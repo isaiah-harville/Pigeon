@@ -178,3 +178,9 @@ linked_devices	sanity-device-joins	sanity	not event(Joined(
 linked_devices	sanity-device-joins-after-a-removal	sanity	not event(JoinedAfter(me_3,first_3,from_1,gone,by,device
 linked_devices	sanity-device-is-believed	sanity	not event(Believed(me_3,first_3,gone,teller
 linked_devices	sanity-directory-account	sanity	not event(IsDirectoryAccount(
+device_linking	new-device-agrees-only-to-its-own-person	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,linker_3
+device_linking	new-device-agrees-to-that-person-id	property	event(Agreed(p_4,device_2,linker_3,first_1)) ==> event(Owns(p_4,first_1
+device_linking	person-links-only-a-device-they-hold-and-that-agreed	property	event(Linked(
+device_linking	person-links-no-stranger-whatever-they-scan	gap	event(LinkedAnyCode(
+device_linking	sanity-new-device-agrees	sanity	not event(Agreed(
+device_linking	sanity-person-links	sanity	not event(Linked(
