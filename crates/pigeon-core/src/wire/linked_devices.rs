@@ -62,6 +62,11 @@ pub(crate) fn validate_link_note(note: &proto::LinkNote) -> Result<(), Error> {
         }
         Body::Challenge(nonce) | Body::Reveal(nonce) => exactly(nonce, LINK_SECRET_BYTES),
         Body::Consent(signature) => exactly(signature, SIGNATURE_BYTES),
-        Body::Cancelled(_) => Ok(()),
+        Body::Cancelled(_) | Body::Typed(_) => Ok(()),
+        Body::Request(request) => {
+            exactly(&request.secret, LINK_SECRET_BYTES)?;
+            let card = &request.contact_card;
+            check_bytes(card.len(), MAX_CONTACT_CARD_BYTES, "contact card bytes")
+        }
     }
 }

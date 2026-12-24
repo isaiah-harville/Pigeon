@@ -39,7 +39,7 @@ impl Devices {
         self.at(index).pending_link().unwrap()
     }
 
-    fn step(&mut self, index: usize) -> Option<LinkStep> {
+    pub(super) fn step(&mut self, index: usize) -> Option<LinkStep> {
         self.pending(index).map(|pending| pending.step)
     }
 

@@ -45,8 +45,10 @@ mod linked_groups;
 #[cfg(feature = "history")]
 mod linked_history;
 mod linked_locked;
+mod linked_moves;
 mod linked_opt_in;
 mod linking;
+mod linking_other_way;
 mod moves;
 mod partial_vaults;
 mod person_decisions;

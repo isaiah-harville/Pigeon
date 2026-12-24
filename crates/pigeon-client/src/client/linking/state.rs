@@ -54,16 +54,27 @@ pub(super) struct Attempt {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) enum Side {
-    New(Offer),
+    New(Box<Offer>),
+    /// This device is one the user already has, and shows a QR code. No new
+    /// device scanned it yet.
+    Waiting(Secret),
     Existing(Box<Scan>),
 }
 
-/// This device is the new one, and shows a QR code.
+/// This device is the new one. It shows a QR code, or it scanned one.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Offer {
     pub(super) secret: Secret,
+    /// The device whose QR code this one scanned. Only that one is answered.
+    pub(super) scanned: Option<Scanned>,
     /// The first device that had the secret. No other one is answered.
     pub(super) linker: Option<Linker>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Scanned {
+    pub(super) device: String,
+    pub(super) name: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -80,7 +91,7 @@ pub(super) struct Linker {
     pub(super) agreed: bool,
 }
 
-/// This device scanned the QR code of a new one.
+/// This device links a new one, which it met through a QR code of either.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Scan {
     pub(super) device: String,
@@ -90,15 +101,30 @@ pub(super) struct Scan {
     pub(super) nonce: Nonce,
     /// The new device's nonce. This device opens its commitment for one only.
     pub(super) challenge: Option<Nonce>,
-    /// The new device's signature, once its user typed the code.
+    /// The new device's signature, once the user typed the code.
     pub(super) consent: Option<Vec<u8>>,
+    /// Set if this device showed the QR code, so the code is typed here.
+    pub(super) typing: Option<Typing>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Typing {
+    pub(super) secret: Secret,
+    pub(super) wrong_codes: u32,
+    pub(super) is_right: bool,
 }
 
 impl Attempt {
     /// The other device, once there is one.
     pub(super) fn other(&self) -> Option<&str> {
         match &self.side {
-            Side::New(offer) => offer.linker.as_ref().map(|linker| linker.device.as_str()),
+            Side::New(offer) => offer
+                .linker
+                .as_ref()
+                .map(|linker| &linker.device)
+                .or(offer.scanned.as_ref().map(|scanned| &scanned.device))
+                .map(String::as_str),
+            Side::Waiting(_) => None,
             Side::Existing(scan) => Some(&scan.device),
         }
     }
@@ -107,7 +133,7 @@ impl Attempt {
     pub(super) fn waits_for_other(&self) -> bool {
         match &self.side {
             Side::New(offer) => offer.linker.as_ref().is_some_and(|linker| linker.agreed),
-            Side::Existing(_) => false,
+            Side::Waiting(_) | Side::Existing(_) => false,
         }
     }
 }

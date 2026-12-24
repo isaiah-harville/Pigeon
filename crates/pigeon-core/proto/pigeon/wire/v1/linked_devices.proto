@@ -55,14 +55,29 @@ message LinkNote {
     bytes challenge = 2;
     // Linking device: the 32-byte nonce it committed to.
     bytes reveal = 3;
-    // New device: its user typed the code, and this is its consent signature.
+    // New device: the user typed the right code, on either device, and this is
+    // its consent signature.
     bytes consent = 4;
     // Either device: the link will not happen.
     LinkCancelled cancelled = 5;
+    // New device: it scanned the QR code of the linking device. The hello is
+    // the answer.
+    LinkRequest request = 6;
+    // Linking device: the user typed the right code on it. The new device agrees
+    // now.
+    LinkCodeTyped typed = 7;
   }
 }
 
+message LinkRequest {
+  // The 32 bytes from the QR code.
+  bytes secret = 1;
+  bytes contact_card = 2;
+}
+
 message LinkCancelled {}
+
+message LinkCodeTyped {}
 
 message LinkHello {
   // The 32 bytes from the QR code.
