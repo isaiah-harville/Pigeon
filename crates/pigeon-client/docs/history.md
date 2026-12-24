@@ -63,6 +63,7 @@ until it is `None`. One call can find nothing and still have more to search.
 | Clear a chat | `clear` |
 | Delete a message for everyone | `Client::delete_for_everyone`, or `delete_group_message_for_everyone` |
 | Delete all history | `delete_all`, then `sync_history` |
+| Delete only the shared store's copy | `client::empty_history_store`, then `use_history` with `Local` |
 | Keep a chat out of history | `Client::set_ephemeral`, which tells the contact too |
 
 With history on, the client itself refuses an edit or a delete that the
@@ -386,6 +387,7 @@ open the client:
 | Take over your app's own history | `importHistory`, `eraseMessageHistory`, `setEphemeralHistoryChats` |
 | Keep files | `keepHistoryAttachment`, `fetchHistoryAttachment` |
 | Exchange entries with the store | `syncHistory` |
+| Empty the store and keep this device's history | `emptyHistoryStore` |
 | Get old messages from an older device | `askForOldMessages`, `historyCodes` |
 | Send them to a new one | `pendingApprovals`, `approveHistory`, `declineHistory` |
 | Show how far that is | `historyTransfers` |

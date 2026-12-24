@@ -18,6 +18,7 @@ use crate::attachment::Attachment;
 pub(crate) use memory::{MemoryKeys, MemoryStore};
 
 mod deleting;
+mod emptying;
 mod handover;
 mod hostile_store;
 mod importing;

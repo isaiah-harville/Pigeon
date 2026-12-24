@@ -226,6 +226,7 @@ shows them keeps them from the events.
 | Delete for me, or clear a chat | The entries and their media are removed from every store. A `Removed` entry stays, so an offline device cannot bring them back. |
 | Deleted for everyone | The same, and a `Deletion` entry stays in the message's place. It shows "This message was deleted". |
 | Ephemeral chat | Nothing new is written to history. An earlier message can still be deleted. If timed messages are added later, they are left out too. |
+| Empty the store | The store is emptied and the recovery key closed. Each device keeps its history and sends only what it records later. The history keys stay, because devices send everything again when one is gone. |
 | Delete all history | The store is emptied and every history key is replaced. Only `Removed` entries and one `HistoryDeleted` entry are left, under the new key. |
 
 **A clear names the messages it removes, not a time.** Someone can write a message

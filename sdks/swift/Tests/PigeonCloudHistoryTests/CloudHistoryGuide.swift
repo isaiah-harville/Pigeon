@@ -67,6 +67,15 @@ actor MessageHistory {
     _ = try await sync()
   }
   // --8<-- [end:choice]
+
+  // --8<-- [start:stop]
+  /// The user turned iCloud history off, and maybe asked to delete the copy
+  /// there. Their messages stay on this device.
+  func stop(andDeleteFromICloud deletes: Bool) async throws {
+    if deletes { try await client.emptyHistoryStore() }
+    try client.useHistory(option: .thisDevice)
+  }
+  // --8<-- [end:stop]
 }
 
 // --8<-- [start:state]

@@ -74,6 +74,7 @@ nonisolated extension FakeEngine {
   { throw historyIsOff }
   func pendingApprovals() throws -> [DeviceApproval] { throw historyIsOff }
   func recoveryStatus() throws -> RecoveryStatus { throw historyIsOff }
+  func emptyHistoryStore() async throws { throw historyIsOff }
   func restartHistoryStore() async throws { throw historyIsOff }
   func restoreHistory(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func rotateHistoryKey() async throws { throw historyIsOff }

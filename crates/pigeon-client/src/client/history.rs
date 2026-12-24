@@ -120,6 +120,24 @@ pub fn restart_history_store<L: LendClient>(client: &mut L) -> Result<(), L::Err
     syncer(&mut LentHistory(client), &stored).restart()
 }
 
+/// Deletes everything in the store of [`HistoryOption::Store`], for all of the
+/// person's devices, and turns off their recovery key. Every device keeps the
+/// history it holds. An attachment that no device had fetched is gone.
+///
+/// Stop syncing first, on this device by choosing [`HistoryOption::Local`]
+/// right after: the next sync sends the store everything again. Other devices
+/// send only what they record from then on, until each stops too. After an
+/// error, call it again, because part of the store may be left.
+pub fn empty_history_store<L: LendClient>(client: &mut L) -> Result<(), L::Error> {
+    let stored = client.step(|client| match client.history_store()? {
+        (None, _) => Err(ClientError::NotAllowed(
+            "only a recovery key opens this store; call `turn_off_recovery` and sync to empty it",
+        )),
+        stored => Ok(stored),
+    })?;
+    syncer(&mut LentHistory(client), &stored).empty_store(now_ms())
+}
+
 /// Brings history's copy of an attachment from the store, for
 /// [`History::open_attachment`]. Does nothing when it is on this device.
 pub fn fetch_history_attachment<L: LendClient>(
