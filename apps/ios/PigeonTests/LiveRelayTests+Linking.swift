@@ -8,19 +8,15 @@ extension LiveRelayTests {
   /// Devices of one person wait before they write to each other.
   private static let ownDevices: Duration = .seconds(300)
 
-  private func launchLinking(_ name: String) async throws -> SessionManager {
-    try await launch(name) { $0.linksDevices = true }
-  }
-
   private func shown(_ session: SessionManager) -> [String] {
     session.contacts.first.map { session.messages(with: $0).filter { !$0.system }.map(\.text) }
       ?? []
   }
 
   func testAPhoneLinksAnIPadSendsItOldMessagesAndRemovesIt() async throws {
-    let ada = try await launchLinking("Ada")
-    let phone = try await launchLinking("Bob's phone")
-    let iPad = try await launchLinking("Bob's iPad")
+    let ada = try await launch("Ada")
+    let phone = try await launch("Bob's phone")
+    let iPad = try await launch("Bob's iPad")
     try await waitUntil("every mailbox authenticated") {
       [ada, phone, iPad].allSatisfy { $0.relayLinkState == .online }
     }

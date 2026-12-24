@@ -60,10 +60,10 @@ runs them.
 - Strong metadata privacy: who talks to whom, when, and message sizes and
   timing.
 - Protection from a compromised or unlocked endpoint device.
-- One identity synced across several devices. An app that embeds
+- One identity synced across several devices. A user of the Pigeon app can link
+  several devices (§4), and each keeps an identity of its own. An app that embeds
   `pigeon-client` can send 1:1 messages to every device of a person (§4), keep all
-  of them in a group (§5.8), and share sealed history between them (§5.12). Each
-  device keeps an identity of its own.
+  of them in a group (§5.8), and share sealed history between them (§5.12).
 
 ---
 
@@ -209,7 +209,10 @@ encryption. Relays learn routing metadata but never plaintext.
     the id is inside the encrypted message.
 - In an app without accounts, a person's devices can vouch for each other
   ([ADR 0023](adr/0023-linked-devices-vouch-for-each-other.md),
-  [design](design/linked-devices.md)). The Pigeon app does not use this yet.
+  [design](design/linked-devices.md)). The Pigeon app uses this
+  from 2.8.0. It asks for Face ID or the passcode before it links or removes a device, unless the
+  phone has no passcode. An app that has read linked devices once goes on, because it must
+  hear which were removed.
   - The device that links another signs it with its own root key, and the new one signs that
     it agrees. No key is shared or copied. Each device tells its contacts in its own
     encrypted chat which devices it knows of, and signs that. So a contact can prove to
@@ -680,7 +683,8 @@ later.
 **Groups of persons.** When everyone's app reads it and uses one directory (§4), a
 new group's members are persons, and each of their devices is a leaf. Policy
 version 5 carries this in group context extension `0xf003`. Older groups stay as
-they are, and so does every group of the Pigeon app, which has no directory.
+they are. The Pigeon app has no directory, so its groups of persons are policy version 6,
+where a person's own devices vouch for each other (§4).
 
 - An admin's device commits a change of someone's devices, and the commit carries
   the proof: the directory's signed list, or an older device's signed statement
@@ -984,7 +988,7 @@ by id. Nothing inside it names its author. The receiver decides with
   version of the client doesn't check again. **Known gap:** a message that a device knows
   only from another device of the user has no trusted time, so the window isn't always
   enforced for it. This concerns apps that approve new devices for old
-  messages and have no store.
+  messages and have no store, such as the Pigeon app without iCloud history.
 
 The core keeps no message history
 ([ADR 0006](adr/0006-a-headless-client-crate-owns-delivery-hosts-own-history.md)),
@@ -1052,7 +1056,8 @@ reaches it unless they open the link.
 A host that embeds `pigeon-client` can ask the client to keep its messages
 ([ADR 0018](adr/0018-one-person-uses-several-devices-each-with-its-own-identity.md),
 [design](design/multi-device-history.md)). It is off by default. The Pigeon app turns it
-on for this device alone, from 2.7.0, and with iCloud only once the user asks for it. The
+on for this device alone, from 2.7.0. It copies history to iCloud only once the user asks for
+it, and to a [linked device](#old-messages-on-a-new-device) only once the user approves that. The
 terminal client keeps its own history.
 
 - Each message, edit, deletion, and read mark is sealed on its own with
@@ -1120,7 +1125,8 @@ sees which iCloud user has history in the app's container.
 
 A device that keeps history can also give it to a new device of the same person
 ([design](design/multi-device-history.md#approval-on-an-older-device)). The attacker is
-the app's server, which can list any device, and the relay.
+the app's server, which can list any device, and the relay. The Pigeon app has no such server.
+There, only a device that the user linked can ask (§4).
 
 - Nothing old leaves the older device until its user approves that one member id
   there: no message, count, name, or key. Before that it sends only random bytes.

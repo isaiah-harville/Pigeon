@@ -247,8 +247,7 @@ production.
 
 ## Unit 3: linking and removing devices
 
-The app has these screens, and `DeviceLinking.isOn` keeps them hidden until groups can take out
-a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes the calls.
+The app has these screens. [Linked devices](../pigeon-client/linked-devices.md) describes the calls.
 
 - **Your devices**, a list in Devices and history: this device first, each with its name
   and when this phone first saw it, because the SDK knows no date.
@@ -290,8 +289,7 @@ device as its name until they link a second one, and the person id after that.
 `conversationRenamed` says so, and the app then moves the contact, the messages' notes, the
 settings, and an open draft to the new name before it acks. A second move changes nothing, so
 one that a crash cut short is done again. History moves its own messages.
-Until the app is built to link devices, it does not ask the SDK to read device lists, so no
-chat moves. Synced history can name a person sooner, when another of the user's devices
+Synced history can name a person sooner, when another of the user's devices
 knows of the second device. Each message then stays in the chat of the contact this phone
 has.
 

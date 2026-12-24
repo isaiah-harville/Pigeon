@@ -379,7 +379,7 @@ and its member id is then the person's name.
 - **Contacts** stay verified on the device that verified them. The new device knows them as
   unverified. To contacts, the user stops being verified until they compare the new device.
 - **1:1 chats** go on in the chat they had.
-- **Groups** stay version 4, as [below](#groups).
+- **Groups** they are in stay version 4, as [below](#groups), until their owner upgrades them.
 
 ### Moving to a new phone
 
@@ -402,8 +402,9 @@ link it as a new device.
 
 ## Groups
 
-The app's groups are version 4: each device is a plain member. A version 5 group needs a
-directory that every member pinned, so linked people get version 4 groups only.
+This unit covers groups of version 4, where each device is a plain member. A version 5 group
+needs a directory that every member pinned. Linked people get groups of their own kind in
+[the next unit](#the-next-unit-groups-that-know-linked-people).
 
 | Group | What happens |
 | --- | --- |
@@ -459,7 +460,7 @@ is sent again.
 An app that has not called `read_linked_devices` ignores statements, also on the current
 SDK. It behaves as an older app does. So a contact's person never changes in an app that
 does not show it. Once called it stays on, because the app must go on hearing which devices
-were removed. The Pigeon app has not turned this on.
+were removed. The Pigeon app turns it on from 2.8.0.
 
 ## What others learn
 

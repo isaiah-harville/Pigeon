@@ -8,8 +8,8 @@ extension LiveRelayTests {
   private static let upgrading: Duration = .seconds(300)
 
   func testAGroupIsReplacedOnceEveryMembersAppCanFollow() async throws {
-    let ada = try await launch("Ada") { $0.linksDevices = true }
-    let bob = try await launch("Bob")
+    let ada = try await launch("Ada")
+    let bob = try await launch("Bob") { $0.linksDevices = false }
     try await waitUntil("both mailboxes authenticated") {
       ada.relayLinkState == .online && bob.relayLinkState == .online
     }
@@ -56,9 +56,9 @@ extension LiveRelayTests {
   }
 
   func testAGroupSaysThatSomeonesAppIsTooOldForIt() async throws {
-    let ada = try await launch("Ada") { $0.linksDevices = true }
-    let bob = try await launch("Bob") { $0.linksDevices = true }
-    let carol = try await launch("Carol")
+    let ada = try await launch("Ada")
+    let bob = try await launch("Bob")
+    let carol = try await launch("Carol") { $0.linksDevices = false }
     try await waitUntil("every mailbox authenticated") {
       [ada, bob, carol].allSatisfy { $0.relayLinkState == .online }
     }
