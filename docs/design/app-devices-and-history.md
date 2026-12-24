@@ -280,6 +280,10 @@ a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes
   the events. Afterwards the old chat stays to read, a link to the new group stands where the
   text field was, and the new chat links back. Both name who was left out. The new group is
   muted, pinned, and without read receipts if the old one was.
+- **Someone whose Pigeon is too old** can't be added to a group that holds people. A line in the
+  chat says so and offers a new group with everyone and them. It shows on the phone that tried,
+  because only that one gets the event. The client gives the reason in words, not as a type, so
+  the app looks for them, and a test against a real relay fails if they change.
 
 A chat with a contact who has several devices is one chat. It has the member id of their
 device as its name until they link a second one, and the person id after that.
