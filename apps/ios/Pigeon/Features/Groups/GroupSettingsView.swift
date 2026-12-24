@@ -95,16 +95,19 @@ extension GroupSettingsView {
     if let group {
       Form {
         groupHeader(group)
-        ownerControls(group)
-        recoveryControls(group)
-        MuteSettingsSection(conversation: .group(group.groupID))
-        ReadReceiptsSection(conversation: .group(group.groupID))
+        GroupUpgradeSection(group: group)
+        if !group.isReplaced {
+          ownerControls(group)
+          recoveryControls(group)
+          MuteSettingsSection(conversation: .group(group.groupID))
+          ReadReceiptsSection(conversation: .group(group.groupID))
+        }
         GroupMembersSection(
           group: group, onAdd: { showAddMember = true }, onChange: apply,
           memberToBlock: $memberToBlock)
         GroupInviteSettingsSection(groupID: groupID, group: group)
         securitySection
-        destructiveSection(group)
+        if !group.isReplaced { destructiveSection(group) }
         errorSection
       }
     } else {

@@ -18,10 +18,12 @@ nonisolated struct ChatGroup: Equatable {
   let dissolved: Bool
   /// This user asked to leave, and no admin has answered yet.
   let isLeaving: Bool
+  /// Nil in an app that links no devices.
+  var upgrade: ChatGroupUpgrade?
 
   var holdsPeople: Bool { !people.isEmpty }
 
-  func isActive(for member: Data) -> Bool { !dissolved && members.contains(member) }
+  func isActive(for member: Data) -> Bool { !isClosed && members.contains(member) }
 
   /// Every device of the owner's has the role, in a group that holds people.
   func isOwned(by member: Data) -> Bool {
@@ -71,7 +73,7 @@ nonisolated extension ChatGroup {
   /// What `me` may do to a member. It reaches all of their devices in a group
   /// that holds people. Nobody is taken out of a group of `smallest`.
   func actions(on member: GroupMember, by me: Data, smallest: Int) -> [GroupMemberAction] {
-    guard admins.contains(me), !dissolved, member.role != .owner, !member.devices.isEmpty,
+    guard admins.contains(me), !isClosed, member.role != .owner, !member.devices.isEmpty,
       !member.devices.contains(me)
     else { return [] }
     let role: GroupMemberAction = member.role == .admin ? .demote : .promote

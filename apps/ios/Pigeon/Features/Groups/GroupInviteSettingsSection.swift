@@ -13,7 +13,7 @@ struct GroupInviteSettingsSection: View {
 
   @ViewBuilder
   var body: some View {
-    if group.admins.contains(session.myID), !group.dissolved {
+    if group.admins.contains(session.myID), !group.isClosed {
       Section("Invite link") {
         inviteControls
         pendingInviteRequests

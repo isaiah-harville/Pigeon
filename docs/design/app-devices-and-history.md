@@ -271,6 +271,12 @@ a removed device. [Linked devices](../pigeon-client/linked-devices.md) describes
 - **In a group that holds people**, the member list shows each person once, with their devices
   below. What an admin does there reaches the whole person. "Not confirmed" marks devices that
   only an admin has said are one person's, until one of them says so too.
+- **Upgrading an older group.** The owner's group settings offer it and ask first. The chat then
+  tells every member that the group is about to be replaced, and the device that started it
+  shows whom it waits for and can cancel. The app reads `groupUpgrade` with the groups, after
+  the events. Afterwards the old chat stays to read, a link to the new group stands where the
+  text field was, and the new chat links back. Both name who was left out. The new group is
+  muted, pinned, and without read receipts if the old one was.
 
 A chat with a contact who has several devices is one chat. It has the member id of their
 device as its name until they link a second one, and the person id after that.
