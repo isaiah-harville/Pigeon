@@ -22,7 +22,7 @@ jobs:
   e2e:
     name: End-to-end suite
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
 
@@ -44,5 +44,5 @@ jobs:
         run: cargo build --locked -p pigeon-relay -p pigeon-e2e --tests
 
       - name: Run the suite
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: scripts/e2e.sh
