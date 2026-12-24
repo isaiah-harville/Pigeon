@@ -123,8 +123,8 @@ public struct BackgroundDelivery: Sendable {
     let (seconds, attoseconds) = budget.components
     let budgetMs = UInt32(clamping: seconds * 1_000 + attoseconds / 1_000_000_000_000_000)
     let dir = directory.path
-    return await Task.detached {
-      try? drainMailboxToSpool(rootSeed: seed, dir: dir, budgetMs: budgetMs)
+    return try? await Task.detached {
+      try drainMailboxToSpool(rootSeed: seed, dir: dir, budgetMs: budgetMs)
     }.value
   }
 

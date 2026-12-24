@@ -167,9 +167,8 @@ final class GroupMessageChangeTests: XCTestCase {
 
     XCTAssertTrue(
       conversation.allows(.edit(emptyText: false), to: originalID, by: alice, at: received))
-    XCTAssertFalse(
-      conversation.allows(
-        .edit(emptyText: false), to: originalID, by: alice, at: received.addingTimeInterval(901)))
+    XCTAssertFalse(conversation.allows(
+      .edit(emptyText: false), to: originalID, by: alice, at: received.addingTimeInterval(901)))
     XCTAssertTrue(
       conversation.allows(.delete, to: originalID, by: alice, at: received.addingTimeInterval(901)))
     XCTAssertFalse(conversation.allows(.delete, to: originalID, by: bob, at: received))

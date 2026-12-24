@@ -12,13 +12,11 @@ struct Avatar: View {
 
   var body: some View {
     Circle()
-      .fill(
-        LinearGradient(
-          colors: gradient,
-          startPoint: .topLeading,
-          endPoint: .bottomTrailing
-        )
-      )
+      .fill(LinearGradient(
+        colors: gradient,
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+      ))
       .frame(width: size, height: size)
       .overlay {
         switch mark {

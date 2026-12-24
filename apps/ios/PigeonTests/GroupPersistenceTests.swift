@@ -11,23 +11,20 @@ final class GroupPersistenceTests: XCTestCase {
     let persistence = SessionPersistence()
     let groupID = Data(repeating: 31, count: 32)
     var conversation = GroupConversation(id: groupID)
-    conversation.messages.append(
-      GroupChatEntry(
-        id: UUID().uuidString,
-        sender: Data(repeating: 32, count: 48),
-        mine: true,
-        content: .message("hello flock", replyToMessageID: nil)))
+    conversation.messages.append(GroupChatEntry(
+      id: UUID().uuidString,
+      sender: Data(repeating: 32, count: 48),
+      mine: true,
+      content: .message("hello flock", replyToMessageID: nil)))
     conversation.markProcessed("event-1")
 
     _ = try persistence.attach(store)
-    XCTAssertTrue(
-      persistence.save(
-        SessionPersistence.Snapshot(
-          contacts: [],
-          conversations: [:],
-          groupConversations: [groupID: conversation],
-          ephemeralContactIDs: [],
-          myName: "Alice")))
+    XCTAssertTrue(persistence.save(SessionPersistence.Snapshot(
+      contacts: [],
+      conversations: [:],
+      groupConversations: [groupID: conversation],
+      ephemeralContactIDs: [],
+      myName: "Alice")))
 
     let reloaded = try persistence.attach(store)
     XCTAssertEqual(reloaded.groupConversations[groupID], conversation)

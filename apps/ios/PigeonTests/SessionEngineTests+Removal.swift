@@ -27,12 +27,11 @@ extension SessionEngineTests {
 
   func testRemovingAgainFinishesARemovalCutShortAfterTheEnginesHalf() async throws {
     var failing = false
-    let fixture = try makeLocked(
-      io: EncryptedStoreIO(
-        write: { data, url, options in
-          if failing { throw Self.powerCut }
-          try data.write(to: url, options: options)
-        }, remove: { try FileManager.default.removeItem(at: $0) }))
+    let fixture = try makeLocked(io: EncryptedStoreIO(
+      write: { data, url, options in
+        if failing { throw Self.powerCut }
+        try data.write(to: url, options: options)
+      }, remove: { try FileManager.default.removeItem(at: $0) }))
     try await fixture.manager.attachStore(fixture.store)
     await fixture.bus.settle()
     let contact = try await addPeer("Bob", to: fixture)

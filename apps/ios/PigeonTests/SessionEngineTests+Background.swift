@@ -132,12 +132,11 @@ extension SessionEngineTests {
 
   func testAMoveThatFailsBeforeItFreezesLetsTheExtensionRunAgain() async throws {
     var failing = false
-    let fixture = try makeLocked(
-      io: EncryptedStoreIO(
-        write: { data, url, options in
-          if failing { throw CocoaError(.fileWriteUnknown) }
-          try data.write(to: url, options: options)
-        }, remove: { try FileManager.default.removeItem(at: $0) }))
+    let fixture = try makeLocked(io: EncryptedStoreIO(
+      write: { data, url, options in
+        if failing { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url, options: options)
+      }, remove: { try FileManager.default.removeItem(at: $0) }))
     let background = RecordingBackground()
     fixture.manager.background = background
     try await fixture.manager.attachStore(fixture.store)

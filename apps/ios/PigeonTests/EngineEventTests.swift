@@ -25,16 +25,14 @@ final class EngineEventTests: XCTestCase {
   }
 
   func testADirectMessageKeepsItsIdTimeAndQuote() {
-    let event = direct(
-      .message(
-        from: bob, messageId: "M1", text: "hi", request: false, sentAtMs: 1_500,
-        replyQuote: "earlier", linkPreview: nil, attachments: []))
+    let event = direct(.message(
+      from: bob, messageId: "M1", text: "hi", request: false, sentAtMs: 1_500,
+      replyQuote: "earlier", linkPreview: nil, attachments: []))
     XCTAssertEqual(
       event,
-      .message(
-        IncomingDirectMessage(
-          id: "M1", text: "hi", sentAt: Date(timeIntervalSince1970: 1.5),
-          replySnippet: "earlier", linkPreview: nil, attachments: [])))
+      .message(IncomingDirectMessage(
+        id: "M1", text: "hi", sentAt: Date(timeIntervalSince1970: 1.5),
+        replySnippet: "earlier", linkPreview: nil, attachments: [])))
   }
 
   func testEditsAndDeletionsNameTheMessageAndNotTheChange() {
@@ -48,12 +46,10 @@ final class EngineEventTests: XCTestCase {
 
   func testGroupPeopleAreNamedByMemberId() {
     XCTAssertEqual(
-      grouped(
-        .groupChanged(
-          groupId: group, by: member, personId: nil, change: .memberLeft(member: member))),
-      .changed(
-        .memberLeft(
-          actor: Data(repeating: 0x0c, count: 48), subject: Data(repeating: 0x0c, count: 48))))
+      grouped(.groupChanged(
+        groupId: group, by: member, personId: nil, change: .memberLeft(member: member))),
+      .changed(.memberLeft(
+        actor: Data(repeating: 0x0c, count: 48), subject: Data(repeating: 0x0c, count: 48))))
   }
 
   func testAGroupMessageIsDeliveredOnlyOnceEveryoneHasIt() {
@@ -74,12 +70,11 @@ final class EngineEventTests: XCTestCase {
 
   func testAnEventForAGroupIdThatIsNotHexIsIgnored() {
     guard
-      case .ignored = EngineEvent(
-        Event(
-          id: "e",
-          body: .groupTyping(
-            groupId: "zz", from: MemberRef(memberId: member, personId: nil, isMe: false),
-            typing: true)))
+      case .ignored = EngineEvent(Event(
+        id: "e",
+        body: .groupTyping(
+          groupId: "zz", from: MemberRef(memberId: member, personId: nil, isMe: false),
+          typing: true)))
     else { return XCTFail("recorded") }
   }
 

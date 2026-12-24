@@ -57,17 +57,13 @@ struct GroupChatView: View {
       }
       composer
     }
-    .deleteForMeConfirmation(
-      isPresented: Binding(
-        get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })
-    ) {
+    .deleteForMeConfirmation(isPresented: Binding(
+      get: { entryToDelete != nil }, set: { if !$0 { entryToDelete = nil } })) {
       if let entryToDelete { session.deleteGroupMessageForMe(entryToDelete.id, in: groupID) }
     }
-    .deleteForEveryoneConfirmation(
-      isPresented: Binding(
-        get: { entryToDeleteForEveryone != nil },
-        set: { if !$0 { entryToDeleteForEveryone = nil } })
-    ) {
+    .deleteForEveryoneConfirmation(isPresented: Binding(
+      get: { entryToDeleteForEveryone != nil },
+      set: { if !$0 { entryToDeleteForEveryone = nil } })) {
       if let entryToDeleteForEveryone { deleteForEveryone(entryToDeleteForEveryone) }
     }
     .onChange(of: draft) { _, text in

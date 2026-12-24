@@ -28,8 +28,8 @@ scripts/check.sh --all
 
 - `xfmt --check .`, which is every linter, format check, and static check in one
   command. It lints every language, limits files to 500 lines, and runs the
-  checks in `xfmt.toml`: Clippy, cargo-deny, `go vet`, SwiftLint, swift-format,
-  `ty`, and the repository's own rules.
+  checks in `xfmt.toml`: Clippy, cargo-deny, `go vet`, SwiftLint, `ty`,
+  and the repository's own rules.
 - the Rust tests, also with the `history` and `system-trust` features, and two
   ignored `pigeon-core` group-size tests
 - the tests of the Go directory sample
@@ -43,9 +43,8 @@ a classical asymmetric crate.
 - cargo-deny: `cargo install --locked cargo-deny`
 - Go 1.27 or newer, and [uv](https://docs.astral.sh/uv/)
 - SwiftLint: `brew install swiftlint`
-- swift-format, which comes with Xcode
 
-Without a Mac, set `SWIFTLINT` and `SWIFT_FORMAT` to the Docker commands in
+Without a Mac, set `SWIFTLINT` to the Docker command in
 `.github/workflows/swift.yml`.
 
 `xfmt --check --only clippy .` runs one check by its name in `xfmt.toml`. The
@@ -54,7 +53,7 @@ In CI, the `xfmt` job runs every check except those that need a toolchain.
 Each of these runs in the workflow of its language, so a new one needs a
 `--skip` in `xfmt.yml` and an `--only` there.
 
-`xfmt .` formats every file, Swift too, through swift-format and SwiftLint. The
+`xfmt .` formats every file, and SwiftLint repairs what it can in Swift. The
 pre-commit hook does the same for the files of a commit.
 
 On macOS, `--all` also rebuilds the XCFramework that the app and the messaging

@@ -257,11 +257,10 @@ extension SessionPersistence {
         PersistedBlockedContact(id: blocked.id, name: blocked.displayName)
       },
       myName: snapshot.myName,
-      conversationSettings: PersistedConversationSettings(
-        entries: Dictionary(
-          uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
-            (id.storageKey, settings)
-          })))
+      conversationSettings: PersistedConversationSettings(entries: Dictionary(
+        uniqueKeysWithValues: snapshot.conversationSettings.entries.map { id, settings in
+          (id.storageKey, settings)
+        })))
     guard transactionStore.save(PersistedStateTransaction(bulk: bulk)) else {
       return false
     }

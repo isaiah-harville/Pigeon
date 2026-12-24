@@ -12,18 +12,15 @@ final class IdentityMoveReceiptTests: XCTestCase {
       IdentityMoveStage.retirementMessage(transferID: transferID, digest: digest))
 
     XCTAssertEqual(signature.count, 3309)
-    XCTAssertTrue(
-      IdentityMoveStage.isValidRetirement(
-        signature: signature, publicKey: identity.publicKey,
-        transferID: transferID, digest: digest))
-    XCTAssertFalse(
-      IdentityMoveStage.isValidRetirement(
-        signature: signature, publicKey: identity.publicKey,
-        transferID: UUID(), digest: digest))
-    XCTAssertFalse(
-      IdentityMoveStage.isValidRetirement(
-        signature: signature, publicKey: identity.publicKey,
-        transferID: transferID, digest: Data(repeating: 0, count: 32)))
+    XCTAssertTrue(IdentityMoveStage.isValidRetirement(
+      signature: signature, publicKey: identity.publicKey,
+      transferID: transferID, digest: digest))
+    XCTAssertFalse(IdentityMoveStage.isValidRetirement(
+      signature: signature, publicKey: identity.publicKey,
+      transferID: UUID(), digest: digest))
+    XCTAssertFalse(IdentityMoveStage.isValidRetirement(
+      signature: signature, publicKey: identity.publicKey,
+      transferID: transferID, digest: Data(repeating: 0, count: 32)))
   }
 
   func testTheUpgradeDiscardsAClassicalSourceRecordButKeepsAPostQuantumOne() throws {
@@ -47,9 +44,8 @@ final class IdentityMoveReceiptTests: XCTestCase {
   }
 
   func testAClassicalSizedRetirementKeyIsRefused() {
-    XCTAssertFalse(
-      IdentityMoveStage.isValidRetirement(
-        signature: Data(repeating: 1, count: 64), publicKey: Data(repeating: 2, count: 32),
-        transferID: UUID(), digest: Data(repeating: 0, count: 32)))
+    XCTAssertFalse(IdentityMoveStage.isValidRetirement(
+      signature: Data(repeating: 1, count: 64), publicKey: Data(repeating: 2, count: 32),
+      transferID: UUID(), digest: Data(repeating: 0, count: 32)))
   }
 }

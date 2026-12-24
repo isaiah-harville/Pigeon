@@ -101,9 +101,8 @@ enum StartupBootstrap {
 
   private static func createServices(protectedDataAvailable: Bool) -> StartupResult {
     do {
-      let identity = try IdentityManager(
-        creationPolicy: StartupPolicy.identityCreationPolicy(
-          protectedDataAvailable: protectedDataAvailable))
+      let identity = try IdentityManager(creationPolicy: StartupPolicy.identityCreationPolicy(
+        protectedDataAvailable: protectedDataAvailable))
       let mode = StartupPolicy.mode(
         protectedDataAvailable: protectedDataAvailable, identityReadable: true)
       guard mode != .waitForUnlock else { return waitingForUnlock() }

@@ -38,10 +38,9 @@ enum GroupEventReducer {
     case .read(let messageIDs, let member):
       if context.showsReadReceipts { conversation.recordRead(messageIDs, by: member) }
     case .securityWarning(let code, let evidenceID):
-      conversation.messages.append(
-        GroupChatEntry(
-          id: id, sender: nil, mine: false,
-          content: .securityWarning(code: code, evidenceID: evidenceID)))
+      conversation.messages.append(GroupChatEntry(
+        id: id, sender: nil, mine: false,
+        content: .securityWarning(code: code, evidenceID: evidenceID)))
     }
     conversation.markProcessed(id)
   }
@@ -50,10 +49,9 @@ enum GroupEventReducer {
     _ status: GroupStatusEvent, id: String, to conversation: inout GroupConversation,
     context: GroupReductionContext
   ) {
-    conversation.messages.append(
-      GroupChatEntry(
-        id: id, sender: status.actor, mine: status.actor == context.localMember,
-        content: .status(status)))
+    conversation.messages.append(GroupChatEntry(
+      id: id, sender: status.actor, mine: status.actor == context.localMember,
+      content: .status(status)))
   }
 
   private static func reduceMessage(

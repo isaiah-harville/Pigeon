@@ -59,8 +59,7 @@ final class EarlierSpoolTests: XCTestCase {
       at: spool.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data().write(to: spool)
     XCTAssertThrowsError(try earlier.move(into: spool))
-    XCTAssertTrue(
-      FileManager.default.fileExists(
-        atPath: earlier.directory.appendingPathComponent("0-3.envelope").path))
+    XCTAssertTrue(FileManager.default.fileExists(
+      atPath: earlier.directory.appendingPathComponent("0-3.envelope").path))
   }
 }

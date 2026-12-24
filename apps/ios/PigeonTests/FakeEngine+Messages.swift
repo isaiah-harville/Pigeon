@@ -27,11 +27,10 @@ nonisolated extension FakeEngine {
         state.contacts[memberId]?.introductionSent = true
       }
       state.send(
-        .application(
-          .message(
-            from: state.reference, messageId: id, text: text, request: isRequest,
-            sentAtMs: Date().unixMilliseconds, replyQuote: replyQuote, linkPreview: linkPreview,
-            attachments: attachments)),
+        .application(.message(
+          from: state.reference, messageId: id, text: text, request: isRequest,
+          sentAtMs: Date().unixMilliseconds, replyQuote: replyQuote, linkPreview: linkPreview,
+          attachments: attachments)),
         to: memberId, messageID: id)
       return id
     }
@@ -46,11 +45,10 @@ nonisolated extension FakeEngine {
         return
       }
       state.send(
-        .application(
-          .message(
-            from: state.reference, messageId: messageId, text: text, request: false,
-            sentAtMs: sentAtMs, replyQuote: replyQuote, linkPreview: linkPreview,
-            attachments: attachments)),
+        .application(.message(
+          from: state.reference, messageId: messageId, text: text, request: false,
+          sentAtMs: sentAtMs, replyQuote: replyQuote, linkPreview: linkPreview,
+          attachments: attachments)),
         to: memberId, messageID: messageId)
     }
   }

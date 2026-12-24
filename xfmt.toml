@@ -1,4 +1,4 @@
-required-version = "0.3.0"
+required-version = "0.4.0"
 line-endings = "lf"
 safety-comments = true
 provided-packages = ["google", "grpc_tools", "identity_pb2", "person_pb2"]
@@ -248,13 +248,6 @@ fix = "${SWIFTLINT:-swiftlint} lint --fix --quiet"
 timeout = 300
 
 [[check]]
-name = "swift-format"
-paths = ["*.swift"]
-run = "scripts/check-swift-format.sh"
-fix = "scripts/check-swift-format.sh --fix"
-timeout = 300
-
-[[check]]
 name = "clippy"
 run = """
 cargo clippy --workspace --all-targets --locked -- -D warnings &&
@@ -323,11 +316,6 @@ paths = [
   "/apps/ios/PigeonTests/MessageRequestTests*.swift",
 ]
 reason = "SwiftLint reads these, for optional collections that MultipeerConnectivity or the stored format needs, lossy decoding of a member's text, and long test cases."
-
-[[allow]]
-rule = "suppression"
-paths = ["/scripts/check-swift-format.sh"]
-reason = "ShellCheck reads it. Both variables hold several words, such as the Docker command in CI."
 
 [[allow]]
 rule = "suppression"

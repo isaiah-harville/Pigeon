@@ -44,10 +44,9 @@ nonisolated enum MessageSearch {
     for chat in chats {
       for message in chat.messages {
         guard let range = message.text.range(of: needle, options: options) else { continue }
-        results.hits.append(
-          Hit(
-            conversation: chat.id, messageID: message.id,
-            snippet: snippet(message.text, around: range), date: message.date, mine: message.mine))
+        results.hits.append(Hit(
+          conversation: chat.id, messageID: message.id,
+          snippet: snippet(message.text, around: range), date: message.date, mine: message.mine))
       }
     }
     results.hits.sort { $0.date > $1.date }

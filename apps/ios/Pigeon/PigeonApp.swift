@@ -45,14 +45,14 @@ struct PigeonApp: App {
           services?.session.setAppActive(phase == .active)
         }
         #if os(iOS)
-          .onReceive(
-            NotificationCenter.default.publisher(
-              for: UIApplication.protectedDataDidBecomeAvailableNotification)
-          ) { _ in retryStartupIfNeeded() }
-          .onReceive(
-            NotificationCenter.default.publisher(
-              for: UIApplication.userDidTakeScreenshotNotification)
-          ) { _ in services?.session.reportScreenshotTaken() }
+          .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            retryStartupIfNeeded()
+          }
+          .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            services?.session.reportScreenshotTaken()
+          }
         #endif
     }
   }

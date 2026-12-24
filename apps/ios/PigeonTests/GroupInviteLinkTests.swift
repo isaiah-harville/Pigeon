@@ -23,10 +23,8 @@ final class GroupInviteLinkTests: XCTestCase {
   func testRejectsForeignHostsAndTicketInQuery() {
     let ticket = Data([1, 2, 3])
     let url = GroupInviteLink.url(for: ticket)!.absoluteString
-    XCTAssertNil(
-      GroupInviteLink.ticketBytes(
-        from: url.replacingOccurrences(
-          of: "pigeonwire.app", with: "attacker.example")))
+    XCTAssertNil(GroupInviteLink.ticketBytes(from: url.replacingOccurrences(
+      of: "pigeonwire.app", with: "attacker.example")))
     XCTAssertNil(GroupInviteLink.ticketBytes(from: "https://pigeonwire.app/group?ticket=AQID"))
     XCTAssertNil(GroupInviteLink.ticketBytes(from: "https://pigeonwire.app/group#ticket=AQID&x=1"))
     XCTAssertNil(GroupInviteLink.ticketBytes(from: "https://pigeonwire.app/group#ticket=%%%%"))

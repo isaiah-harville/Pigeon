@@ -46,9 +46,8 @@ final class EngineVaultTests: XCTestCase {
     provider = CoreIdentityProvider(
       rootIdentity: try IdentityManager(store: InMemoryKeyStore(seed: seed)),
       storeFactory: SeededScopedKeyStores(seed: seed))
-    checkpoints = FailingCheckpoints(
-      CoreCheckpointStore(
-        store: EncryptedStore(key: key, url: directory.appendingPathComponent("old"))))
+    checkpoints = FailingCheckpoints(CoreCheckpointStore(
+      store: EncryptedStore(key: key, url: directory.appendingPathComponent("old"))))
   }
 
   override func tearDown() { try? FileManager.default.removeItem(at: directory) }

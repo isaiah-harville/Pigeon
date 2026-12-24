@@ -65,26 +65,20 @@ final class GroupEventReducerTests: XCTestCase {
   }
 
   func testAPolicyChangeOfAnUnknownKindIsNotRecorded() {
-    XCTAssertNil(
-      SessionManager.GroupHistoryEvent(
-        PigeonCoreEvent(
-          id: "event",
-          body: .groupPolicyChanged(
-            PigeonGroupPolicyChangedEvent(
-              kind: .unknown(99), groupID: groupID, actorIdentity: alice, subjectIdentity: bob,
-              epoch: 4, policyRevision: 2, name: "Birds",
-              relayURL: "https://relay.example")))))
+    XCTAssertNil(SessionManager.GroupHistoryEvent(PigeonCoreEvent(
+      id: "event",
+      body: .groupPolicyChanged(PigeonGroupPolicyChangedEvent(
+        kind: .unknown(99), groupID: groupID, actorIdentity: alice, subjectIdentity: bob,
+        epoch: 4, policyRevision: 2, name: "Birds",
+        relayURL: "https://relay.example")))))
   }
 
   func testAMessageThatIsNotUTF8IsShownWithReplacementCharacters() throws {
-    let event = try XCTUnwrap(
-      SessionManager.GroupHistoryEvent(
-        PigeonCoreEvent(
-          id: "event",
-          body: .groupMessageReceived(
-            PigeonGroupMessageReceivedEvent(
-              groupID: groupID, messageID: messageID, senderIdentity: bob,
-              body: Data([0x68, 0x69, 0xFF]), replyToMessageID: nil, epoch: 3)))))
+    let event = try XCTUnwrap(SessionManager.GroupHistoryEvent(PigeonCoreEvent(
+      id: "event",
+      body: .groupMessageReceived(PigeonGroupMessageReceivedEvent(
+        groupID: groupID, messageID: messageID, senderIdentity: bob,
+        body: Data([0x68, 0x69, 0xFF]), replyToMessageID: nil, epoch: 3)))))
 
     XCTAssertEqual(event.event, .message(message("hi\u{FFFD}", from: bob)))
   }

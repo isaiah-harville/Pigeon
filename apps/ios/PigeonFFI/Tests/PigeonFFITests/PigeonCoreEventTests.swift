@@ -129,49 +129,42 @@ final class PigeonCoreEventTests: XCTestCase {
   private func assertEventBodies(_ events: [PigeonCoreEvent]) throws {
     XCTAssertEqual(
       events[0].body,
-      .groupCreated(
-        PigeonGroupCreatedEvent(
-          groupID: Data([1]), ownerIdentity: Data([2]), name: "Birds",
-          relayURL: "https://relay.example", epoch: 3, policyRevision: 4)))
+      .groupCreated(PigeonGroupCreatedEvent(
+        groupID: Data([1]), ownerIdentity: Data([2]), name: "Birds",
+        relayURL: "https://relay.example", epoch: 3, policyRevision: 4)))
     XCTAssertEqual(
       events[1].body,
-      .groupMessageReceived(
-        PigeonGroupMessageReceivedEvent(
-          groupID: Data([1]), messageID: "message", senderIdentity: Data([3]),
-          body: Data("hello".utf8), replyToMessageID: "parent", epoch: 5,
-          linkPreview: PigeonLinkPreview(
-            url: "https://pigeon.example", title: "Pigeon", siteName: "", description: "",
-            imageAttachmentIndex: nil),
-          attachments: [try PigeonAttachmentPointer(encoded: attachment.serializedData())])))
+      .groupMessageReceived(PigeonGroupMessageReceivedEvent(
+        groupID: Data([1]), messageID: "message", senderIdentity: Data([3]),
+        body: Data("hello".utf8), replyToMessageID: "parent", epoch: 5,
+        linkPreview: PigeonLinkPreview(
+          url: "https://pigeon.example", title: "Pigeon", siteName: "", description: "",
+          imageAttachmentIndex: nil),
+        attachments: [try PigeonAttachmentPointer(encoded: attachment.serializedData())])))
     XCTAssertEqual(
       events[2].body,
-      .groupReactionReceived(
-        PigeonGroupReactionReceivedEvent(
-          groupID: Data([1]), messageID: "reaction", senderIdentity: Data([4]),
-          targetMessageID: "message", reaction: "bird", epoch: 6)))
+      .groupReactionReceived(PigeonGroupReactionReceivedEvent(
+        groupID: Data([1]), messageID: "reaction", senderIdentity: Data([4]),
+        targetMessageID: "message", reaction: "bird", epoch: 6)))
     XCTAssertEqual(
       events[3].body,
-      .groupPolicyChanged(
-        PigeonGroupPolicyChangedEvent(
-          kind: .unknown(71), groupID: Data([1]), actorIdentity: Data([5]),
-          subjectIdentity: Data([6]), epoch: 7, policyRevision: 8, name: "Flock",
-          relayURL: "https://relay-two.example")))
+      .groupPolicyChanged(PigeonGroupPolicyChangedEvent(
+        kind: .unknown(71), groupID: Data([1]), actorIdentity: Data([5]),
+        subjectIdentity: Data([6]), epoch: 7, policyRevision: 8, name: "Flock",
+        relayURL: "https://relay-two.example")))
     XCTAssertEqual(
       events[4].body,
-      .groupDeliveryChanged(
-        PigeonGroupDeliveryChangedEvent(
-          groupID: Data([1]), messageID: "message", state: .unknown(72), epoch: 9,
-          deliveredCount: 2, intendedCount: 3)))
+      .groupDeliveryChanged(PigeonGroupDeliveryChangedEvent(
+        groupID: Data([1]), messageID: "message", state: .unknown(72), epoch: 9,
+        deliveredCount: 2, intendedCount: 3)))
     XCTAssertEqual(
       events[5].body,
-      .groupSecurityWarning(
-        PigeonGroupSecurityWarningEvent(
-          groupID: Data([1]), code: 10, evidenceID: Data([7]), epoch: 11)))
+      .groupSecurityWarning(PigeonGroupSecurityWarningEvent(
+        groupID: Data([1]), code: 10, evidenceID: Data([7]), epoch: 11)))
     XCTAssertEqual(
       events[6].body,
-      .groupInviteeNotAdded(
-        PigeonGroupInviteeNotAddedEvent(
-          groupID: Data([1]), inviteeIdentity: Data([8]), reason: "invalid key", epoch: 12)))
+      .groupInviteeNotAdded(PigeonGroupInviteeNotAddedEvent(
+        groupID: Data([1]), inviteeIdentity: Data([8]), reason: "invalid key", epoch: 12)))
   }
 
   private func event(

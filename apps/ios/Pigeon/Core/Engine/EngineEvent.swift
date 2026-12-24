@@ -32,11 +32,10 @@ nonisolated enum EngineEvent {
     switch body {
     case .message(let from, let id, let text, _, let sentAt, let quote, let preview, let files):
       return .direct(
-        .message(
-          IncomingDirectMessage(
-            id: id, text: text, sentAt: Date(unixMilliseconds: sentAt), replySnippet: quote,
-            linkPreview: preview.map(MessageLinkPreview.init),
-            attachments: files.map(MessageAttachment.init(received:)))),
+        .message(IncomingDirectMessage(
+          id: id, text: text, sentAt: Date(unixMilliseconds: sentAt), replySnippet: quote,
+          linkPreview: preview.map(MessageLinkPreview.init),
+          attachments: files.map(MessageAttachment.init(received:)))),
         from: from)
     case .delivered(let contact, let id): return .direct(.delivered(messageID: id), from: contact)
     case .messageEdited(let from, _, let id, let text):
@@ -77,11 +76,10 @@ nonisolated extension SessionManager.GroupHistoryEvent {
     case .groupMessage(let group, let from, let id, let text, let reply, let preview, let files):
       return (
         group,
-        .message(
-          IncomingGroupMessage(
-            id: id, sender: member(from.memberId), text: text, replyToMessageID: reply,
-            linkPreview: preview.map(MessageLinkPreview.init),
-            attachments: files.map(MessageAttachment.init(received:))))
+        .message(IncomingGroupMessage(
+          id: id, sender: member(from.memberId), text: text, replyToMessageID: reply,
+          linkPreview: preview.map(MessageLinkPreview.init),
+          attachments: files.map(MessageAttachment.init(received:))))
       )
     case .groupReaction(let group, let from, let id, let emoji):
       return (group, .reaction(messageID: id, emoji: emoji, by: member(from.memberId)))
