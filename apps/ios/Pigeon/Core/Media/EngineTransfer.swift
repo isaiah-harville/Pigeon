@@ -66,6 +66,52 @@ nonisolated struct EngineTransfer: Sendable {
     }
   }
 
+  /// A file sent to this phone comes from the relay, because the copy in
+  /// history waits for a running sync. A file from another of the user's
+  /// devices comes from history first, because that copy outlives the relay's.
+  func fetch(_ attachment: MessageAttachment, keptAs place: HistoryFilePlace?) async
+    -> (state: MessageAttachment.State, isInHistory: Bool)
+  {
+    guard let place else { return (await fetch(attachment), false) }
+    if place.isFromElsewhere {
+      let kept = await fetchKept(attachment, at: place)
+      if kept == .stored { return (.stored, true) }
+      let state = await fetch(attachment)
+      return (state == .missing ? kept : state, false)
+    }
+    let state = await fetch(attachment)
+    guard state == .missing || state == .fetchFailed else { return (state, false) }
+    let kept = await fetchKept(attachment, at: place)
+    return (kept == .missing ? state : kept, kept == .stored)
+  }
+
+  private func fetchKept(
+    _ attachment: MessageAttachment, at place: HistoryFilePlace
+  ) async -> MessageAttachment.State {
+    do {
+      let workspace = try MediaPreparer.makeWorkspace()
+      defer { try? FileManager.default.removeItem(at: workspace) }
+      let file = workspace.appendingPathComponent("incoming")
+      try await engine.fetchHistoryAttachment(
+        message: place.message, index: place.index, path: file.path)
+      try store.save(attachment.id, from: file)
+      return .stored
+    } catch MessagingError.Unknown {
+      return .missing
+    } catch {
+      return .fetchFailed
+    }
+  }
+
+  func keep(_ attachment: MessageAttachment, at place: HistoryFilePlace) async throws {
+    let workspace = try MediaPreparer.makeWorkspace()
+    defer { try? FileManager.default.removeItem(at: workspace) }
+    let file = workspace.appendingPathComponent("kept")
+    try await Task.detached { [store] in try store.export(attachment.id, to: file) }.value
+    try await engine.keepHistoryAttachment(
+      message: place.message, index: place.index, path: file.path)
+  }
+
   private func reporting<Value: Sendable>(
     _ work: (PigeonClientSDK.AttachmentTransfer) async throws -> Value
   ) async throws -> Value {

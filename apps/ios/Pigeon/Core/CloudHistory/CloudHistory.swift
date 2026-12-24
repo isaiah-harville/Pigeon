@@ -40,6 +40,8 @@ final class CloudHistory {
     case notDeletedYet
     case settingNotRead
     case settingNotSaved
+    /// Messages still sync, but the phone has no room to copy its files.
+    case phoneFull
     case failed
   }
 
@@ -48,8 +50,13 @@ final class CloudHistory {
   private(set) var settings = Settings()
   private(set) var isSyncing = false
   var problem: Problem?
+  /// Nil when no file is waiting.
+  var files: FileProgress?
+  /// Files that this phone cannot read, or that history no longer lists.
+  var skippedFiles: Set<String> = []
 
   @ObservationIgnored let cloud: HistoryCloud
+  @ObservationIgnored var freeBytes = CloudHistory.freeBytesOnPhone
   @ObservationIgnored private(set) var client: MessagingClient?
   @ObservationIgnored private(set) weak var session: SessionManager?
   @ObservationIgnored private var file: EncryptedStore?
@@ -207,15 +214,11 @@ extension CloudHistory {
   /// Whether this phone and iCloud hold the same now.
   private func exchange(with client: MessagingClient) async -> Bool {
     do {
-      var done: HistorySync
       repeat {
-        done = try await client.syncHistory()
-        try await show(done)
-        guard mode == .on, self.client === client else { return false }
-      } while done.more
-      guard settle(done.state) else { return false }
-      await watch()
-      if settings.sendsAllAgain {
+        guard try await exchangeEntries(with: client) else { return false }
+        await watch()
+      } while try await keepSomeFiles(with: client)
+      if settings.sendsAllAgain, isSyncing(with: client) {
         try await startAgain(client)
         isAskedAgain = true
       }
@@ -230,12 +233,27 @@ extension CloudHistory {
     }
   }
 
+  private func exchangeEntries(with client: MessagingClient) async throws -> Bool {
+    var done: HistorySync
+    repeat {
+      done = try await client.syncHistory()
+      try await show(done)
+      guard isSyncing(with: client) else { return false }
+    } while done.more
+    return settle(done.state)
+  }
+
   private func show(_ done: HistorySync) async throws {
     let isWorthALook = done.state == .current || done.state == .full
     mayHoldUnshown = mayHoldUnshown || done.imported > 0 || done.state != .current
     guard done.imported > 0 || (mayHoldUnshown && isWorthALook) else { return }
     try await session?.showImportedHistory()
     mayHoldUnshown = false
+  }
+
+  /// False once the user stopped, the app locked, or nothing may connect.
+  func isSyncing(with client: MessagingClient) -> Bool {
+    mode == .on && mayConnect && self.client === client
   }
 
   private func settle(_ state: HistorySyncState) -> Bool {

@@ -17,6 +17,7 @@ nonisolated protocol HistoryRow: Equatable, Codable, Sendable {
   var noteID: String { get }
   var date: Date { get set }
   var kept: KeptRow? { get set }
+  var attachments: [MessageAttachment] { get }
   /// What history cannot say about this row. Nil when that is nothing.
   var mark: Mark? { get }
 
@@ -65,13 +66,27 @@ nonisolated struct RowNote<Row: HistoryRow>: Codable, Equatable {
 nonisolated struct AttachmentMark: Codable, Equatable {
   let id: String
   let state: MessageAttachment.State
+  let isInHistory: Bool
+
+  init(_ attachment: MessageAttachment) {
+    id = attachment.id
+    state = attachment.state
+    isInHistory = attachment.isInHistory
+  }
+
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(String.self, forKey: .id)
+    state = try container.decode(MessageAttachment.State.self, forKey: .state)
+    isInHistory = try container.decodeIfPresent(Bool.self, forKey: .isInHistory) ?? false
+  }
 
   static func of(_ attachments: [MessageAttachment]) -> [AttachmentMark] {
     let isDefault = attachments.allSatisfy { attachment in
       attachment.state == .remote
         && attachment.pointer.map(MessageAttachment.id(ofPointer:)) == attachment.id
     }
-    return isDefault ? [] : attachments.map { AttachmentMark(id: $0.id, state: $0.state) }
+    return isDefault ? [] : attachments.map(AttachmentMark.init)
   }
 }
 
@@ -81,6 +96,7 @@ nonisolated extension Array where Element == MessageAttachment {
     for (index, mark) in marks.enumerated() {
       self[index].id = mark.id
       self[index].state = mark.state
+      self[index].isInHistory = mark.isInHistory
     }
   }
 }

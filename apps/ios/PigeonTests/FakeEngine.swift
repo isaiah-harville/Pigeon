@@ -17,6 +17,11 @@ nonisolated final class FakeEngine: MessagingClientProtocol, @unchecked Sendable
   var refusal: MessagingError?
   var states: [String: RelayState] = [:]
   var groupStates: [String: GroupRelayState] = [:]
+  /// What the relay holds of any attachment, or nil when it does not answer.
+  var relayFile: Data?
+  var historyFetches = 0
+  /// What history holds of any attachment.
+  var historyFile: Data?
   private(set) var reconnects = 0
   private(set) var spoolDirectories: [String] = []
 

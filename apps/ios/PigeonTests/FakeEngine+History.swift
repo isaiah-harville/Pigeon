@@ -58,9 +58,13 @@ nonisolated extension FakeEngine {
   func createRecoveryKey() throws -> String { throw historyIsOff }
   func declineHistory(device _: String) throws { throw historyIsOff }
   func deleteAllHistory() throws { throw historyIsOff }
-  func fetchHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path _: String)
+  func fetchHistoryAttachment(message _: HistoryMessageRef, index _: UInt32, path: String)
     async throws
-  { throw historyIsOff }
+  {
+    historyFetches += 1
+    guard let historyFile else { throw historyIsOff }
+    try historyFile.write(to: URL(fileURLWithPath: path))
+  }
   func findHistoryBackup(key _: String) async throws -> HistoryBackup { throw historyIsOff }
   func historyCodes() throws -> [HistoryCode] { throw historyIsOff }
   func historyContacts() throws -> [HistoryContact] { throw historyIsOff }

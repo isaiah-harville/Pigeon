@@ -107,10 +107,11 @@ nonisolated extension FakeEngine {
   }
 
   func fetchAttachment(
-    attachment _: Attachment, path _: String, transfer _: PigeonClientSDK.AttachmentTransfer?
-  )
-    async throws
-  { throw MessagingError.Relay(message: "no relay") }
+    attachment _: Attachment, path: String, transfer _: PigeonClientSDK.AttachmentTransfer?
+  ) async throws {
+    guard let relayFile else { throw MessagingError.Relay(message: "no relay") }
+    try relayFile.write(to: URL(fileURLWithPath: path))
+  }
 
   func uploadAttachment(
     memberId _: String, path: String, metadata: AttachmentMetadata,
