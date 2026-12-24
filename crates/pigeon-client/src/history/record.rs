@@ -117,6 +117,40 @@ impl History {
         Ok(received)
     }
 
+    /// Whether to note the send of `observed` before the core runs it. Nothing
+    /// typed in an ephemeral chat is written down, unless it changes a message
+    /// history already holds.
+    pub(crate) fn notes_send_of(&self, observed: &Observed) -> Result<bool, HistoryError> {
+        let (conversation, changed) = match observed {
+            Observed::Message { conversation, .. } => (conversation, None),
+            Observed::Edit {
+                conversation,
+                message_id,
+                ..
+            }
+            | Observed::Deletion {
+                conversation,
+                message_id,
+                ..
+            }
+            | Observed::Reaction {
+                conversation,
+                message_id,
+                ..
+            } => (conversation, Some(message_id)),
+            Observed::GroupName { .. } | Observed::Ephemeral { .. } => return Ok(true),
+        };
+        if !self.is_ephemeral(conversation)? {
+            return Ok(true);
+        }
+        match changed {
+            Some(id) => Ok(!messages_called(&self.rows(), conversation, id)?
+                .0
+                .is_empty()),
+            None => Ok(false),
+        }
+    }
+
     /// Whether `by` may make `change` now, or `None` when history does not
     /// hold the message and cannot say.
     pub(crate) fn check_change(

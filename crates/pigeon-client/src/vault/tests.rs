@@ -172,3 +172,28 @@ fn an_erase_a_crash_cut_short_leaves_a_vault_nothing_opens_until_it_is_run_again
     Vault::erase(dir.path()).unwrap();
     assert!(Vault::create_with_key(dir.path(), &[7; 32]).is_ok());
 }
+
+#[test]
+fn erasing_history_leaves_the_rest_of_the_vault() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("vault");
+    Vault::erase_history(&dir).unwrap();
+    let vault = Vault::create_with_key(&dir, &[7; 32]).unwrap();
+    vault.store("checkpoint", b"state").unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        fs::write(dir.join(format!("{HISTORY_DATABASE}{suffix}")), b"half").unwrap();
+    }
+    assert!(matches!(Vault::erase_history(&dir), Err(VaultError::Busy)));
+    drop(vault);
+
+    Vault::erase_history(&dir).unwrap();
+
+    let left: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(HISTORY_DATABASE))
+        .collect();
+    assert_eq!(left, [""; 0]);
+    let vault = Vault::open_with_key(&dir, &[7; 32]).unwrap();
+    assert!(vault.load("checkpoint").unwrap().is_some());
+}

@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 use super::fact::{Conversation, FactId, HistoryFact, MessageRef};
 use super::key::EntryKeys;
+use super::notes::NOTES_TABLE;
 use super::seal::EntryName;
 use super::state::State;
 use super::{HistoryError, HistoryOrigin};
@@ -89,6 +90,7 @@ pub(super) fn open_database(path: &Path) -> Result<Connection, HistoryError> {
         _ => return Err(HistoryError::Newer),
     }
     db.execute_batch(PENDING_TABLE)?;
+    db.execute_batch(NOTES_TABLE)?;
     for (table, column) in ADDED_COLUMNS {
         if !db.column_exists(None::<&str>, table, column)? {
             db.execute_batch(&format!(

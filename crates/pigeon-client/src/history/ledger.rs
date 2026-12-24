@@ -23,8 +23,8 @@ use crate::vault::{HISTORY_DATABASE, Vault};
 
 /// Message history on this device, open. A host reads it through
 /// [`Client::history`](crate::client::Client::history). The client writes
-/// what is sent and received; a host only deletes, marks what was read, and
-/// keeps attachments.
+/// what is sent and received; a host only deletes, marks what was read, keeps
+/// attachments, files notes, and imports what it kept itself before.
 pub struct History {
     pub(super) db: Connection,
     pub(super) keys: EntryKeys,
@@ -116,7 +116,11 @@ impl History {
     pub fn clear(&mut self, conversation: &Conversation) -> Result<(), HistoryError> {
         self.change(|merge| {
             let mut messages: Vec<FactId> = Vec::new();
-            for chat in People::load(&merge.rows)?.filed_under(conversation) {
+            let people = People::load(&merge.rows)?;
+            merge
+                .rows
+                .delete_notes_in(&people.with_name(conversation))?;
+            for chat in people.filed_under(conversation) {
                 for day in merge.rows.days(&chat)? {
                     for held in merge.rows.on_day(&chat, day)? {
                         messages.push(message_of(&held));
@@ -143,6 +147,7 @@ impl History {
             } else {
                 random_id()?
             };
+            merge.rows.delete_all_notes()?;
             let dead_keys = state.known_keys.iter().map(|(id, _)| *id).collect();
             merge.apply(
                 HistoryFact::HistoryDeleted {

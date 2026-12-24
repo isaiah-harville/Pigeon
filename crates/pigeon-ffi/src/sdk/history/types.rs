@@ -217,7 +217,7 @@ pub(super) fn id32(id: &str, what: &str) -> Result<[u8; 32], MessagingError> {
         .ok_or_else(|| invalid(what))
 }
 
-fn member(id: &str) -> Result<MemberId, MessagingError> {
+pub(super) fn member(id: &str) -> Result<MemberId, MessagingError> {
     hex::decode(id)
         .ok()
         .and_then(|bytes| MemberId::from_bytes(&bytes).ok())

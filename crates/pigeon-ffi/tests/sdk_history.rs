@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use pigeon_core::{AttachmentPointer, AttachmentSealer, wire_proto as proto};
 use pigeon_ffi::sdk::history::{
-    HistoryOption, HistoryOrigin, HistoryStoreAnswer, HistoryStoreError, HistorySyncState,
+    HistoryImport, HistoryNote, HistoryOption, HistoryOrigin, HistoryStoreAnswer,
+    HistoryStoreError, HistorySyncState, ImportedMessage, erase_message_history,
 };
 use pigeon_ffi::sdk::{Attachment, MessagingClient, MessagingError};
 use prost::Message;
@@ -159,6 +160,62 @@ async fn a_kept_file_reaches_the_other_device() {
         .await;
     assert!(matches!(missing, Err(MessagingError::Unknown { .. })));
     assert!(!std::path::Path::new(&path("none.jpg")).exists());
+}
+
+#[test]
+fn a_history_read_back_can_be_imported_with_its_notes() {
+    let world = World::new();
+    let phone = world.phone();
+    let bob = world.bob(&phone);
+    let photo = vec![attachment(&[7; 40])];
+    phone
+        .send_message(bob.clone(), "one".into(), photo, None, None, None)
+        .unwrap();
+    let note = HistoryNote {
+        conversation: chat(&bob),
+        id: "one".into(),
+        bytes: b"delivered".to_vec(),
+    };
+    phone
+        .change_history_notes(vec![note.clone()], Vec::new())
+        .unwrap();
+    let kept = phone.history_messages(chat(&bob), None, 9).unwrap();
+    let import = HistoryImport {
+        messages: kept
+            .iter()
+            .cloned()
+            .map(|kept| ImportedMessage {
+                message: kept.message,
+                conversation: kept.conversation,
+                mine: kept.mine,
+                recorded_at_ms: kept.recorded_at_ms,
+                sent_at_ms: kept.sent_at_ms,
+                body: kept.body,
+                reactions: kept.reactions,
+            })
+            .collect(),
+        removed: Vec::new(),
+        ephemeral: vec![chat(&bob)],
+        notes: vec![note.clone()],
+    };
+    let erase = || erase_message_history(world.config("phone").storage_dir);
+    assert!(matches!(erase(), Err(MessagingError::Busy)));
+    phone.close();
+    erase().unwrap();
+
+    let phone = MessagingClient::open(world.config("phone")).unwrap();
+    phone.use_history(HistoryOption::ThisDevice).unwrap();
+    assert!(lines(&phone, &bob).is_empty() && phone.history_notes().unwrap().is_empty());
+    phone.import_history(import).unwrap();
+    let read = phone.history_messages(chat(&bob), None, 9).unwrap();
+    assert_eq!(read.len(), 1);
+    assert!(read[0].body == kept[0].body && read[0].recorded_at_ms == kept[0].recorded_at_ms);
+    assert!(phone.history_notes().unwrap() == [note]);
+
+    phone.send_text(bob.clone(), "gone".into(), None).unwrap();
+    phone.set_ephemeral_history_chats(Vec::new()).unwrap();
+    phone.send_text(bob.clone(), "kept".into(), None).unwrap();
+    assert_eq!(lines(&phone, &bob), ["one", "kept"]);
 }
 
 /// What an upload would have returned.

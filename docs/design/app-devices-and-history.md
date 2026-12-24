@@ -1,0 +1,246 @@
+# Several devices and old messages in the Pigeon app
+
+The Pigeon app gets three things that the SDK already gives other apps: several devices
+for one person, old messages on a new device through sealed iCloud history, and a
+recovery key. The maintainer decided this on 2026-12-23. It ends the rule that the app
+stays off iCloud, and keeps the one that nothing readable leaves the phone.
+
+| Unit | What | Needs |
+| --- | --- | --- |
+| 1 | The app's messages live in the SDK's history, on the phone only | Nothing |
+| 2 | iCloud history and the recovery key | 1, and Apple's portals |
+| 3 | Link and remove devices | The linking API, and 1 for old messages over a relay |
+
+**2 and 3 can run at the same time** once 1 has merged. They share one new screen, "Your
+devices and history", so the first to merge makes it. The parts of 3 that show the link
+code and the device list need only the linking API, and can start before 1 merges. The
+maintainer's portal work for unit 2 can start today.
+
+## Unit 1: messages move into the SDK's history
+
+### One copy of the truth
+
+Until app 2.6 the app sealed its whole state, with every message, into one file and
+rewrote it for each change. It also had its own rules for edits, deletions, and
+reactions. The SDK's history has the same rules, is tested against several devices, and
+writes one row for each change.
+
+**History is the only stored copy of a message, and its rules decide.** After an event
+the app reads the message back from history and shows that. It calls the SDK for
+deletions. An ephemeral chat is the exception: history holds none of it, so the app
+applies the SDK's `checkMessageChange` to its copy in memory.
+
+**The app keeps the chats in memory, as before.** The chat list, the unread counts, the
+photo viewer, and search read them in one pass on each redraw. Search ignores accents,
+which the SDK's does not. Moving those to queries would change the interface, which this
+unit must not. So the app reads history once at unlock.
+
+Three kinds of things on screen are not messages that history keeps:
+
+| What | Why not history | Where it goes |
+| --- | --- | --- |
+| Sending, sent, delivered, read; which relay; whether a file is on this phone | True for this device only. ADR 0006 leaves it to the host | A note beside the message |
+| "Message request accepted", "Ephemeral disabled", who joined a group, warnings, "You deleted this message" | No person sent them | A note of its own |
+| A message that waits for its upload, or that the engine refused | It was never sent | A note of its own, until it is |
+
+**A note is new in the SDK**: bytes that a host files under a chat and an id. The SDK
+seals it in the same database as the messages and never reads or syncs it. Matrix's Rust
+SDK gives hosts the same thing
+([`set_custom_value`](https://docs.rs/matrix-sdk-base/latest/matrix_sdk_base/store/trait.StateStore.html)).
+Any app that shows delivery marks needs it, so it belongs in the SDK.
+
+Contacts, chat settings, drafts, and which chats are ephemeral stay in the app's own file.
+That file no longer grows with the messages. Files stay in the app's sealed media folder;
+unit 2 hands them to history too, because only history's copies sync. Notes never sync, so
+unit 2 must also say what happens to a message that history could not hold: it stays on
+this phone.
+
+**An ephemeral chat writes no message.** What is said in it stays in the app's memory: no
+row, no note, and no text in the SDK's list of sends under way. An edit or a deletion of
+a message from before the chat became ephemeral is still recorded, as today.
+
+The app's file says which chats are ephemeral. The app hands that list to history each
+time it opens, before it reads the first event, and again whenever it ends an ephemeral
+chat itself, such as by blocking someone. Contact changes that come with a message are
+saved before its ack, even when history already has the message.
+
+### Order of writes
+
+| Step | Durable before the next step |
+| --- | --- |
+| A message arrives | History has it before the app gets the event. The app writes a note if it needs one, then acks |
+| The user sends | A note holds the whole message. The core sends it, history records it, and the note shrinks to "sending" |
+| The user sends to a group | The same, but history records it when the group's relay returns it. The note stays whole until then |
+| The user sends a file | The note is there before the upload starts |
+| The user sends again | The engine sends its copy, or the app sends the message under its old id if history has none |
+| A save fails | The app stops messaging and says so, as before. The event was not acked and comes back |
+
+The three locked-phone cases of `AGENTS.md` do not change. The database sits in the vault's
+folder, whose files a locked phone can write after the first unlock. The extension touches
+neither.
+
+### The move
+
+At the first unlock after the update, the app moves what the old file holds:
+
+1. Read the old file. If it does not open, stop. Nothing changes.
+2. Delete any message history that an earlier attempt left. The old file is still whole.
+3. Move an app from before 2.6 onto the SDK, as today.
+4. Turn on history. Put every message, note, and ephemeral setting in it with one
+   `importHistory` call, **one SQLite transaction**.
+5. Read all of it back and compare it with the old file, message by message: text,
+   earlier versions, deletions, reactions, replies, previews, attachments, marks, times,
+   and order.
+6. Save the app's file without messages. This is the atomic write that ends the move.
+
+Nothing the user has is deleted before step 6. A crash, a lost battery, or a full disk
+before it leaves the old file whole, and the next unlock starts again from step 1. SQLite's
+transaction is [atomic across a crash](https://www.sqlite.org/transactional.html), also in
+[the write-ahead log](https://www.sqlite.org/wal.html) that the SDK uses, and the SDK
+flushes it to the drive. If the phone is full, the unlock screen says so, as today. Relays
+connect only after the move, so nothing new arrives halfway.
+
+A message that does not read back the same is kept whole in a note, so an odd old
+message never blocks the unlock and is never dropped. The app then compares again. If
+anything still differs, the move stops with the old file untouched, and says so.
+
+- **Order.** The app showed messages in the order they came. History sorts by time. Where
+  a wrong clock made the two differ, the note says where the message stands. Its
+  own time stays true.
+- **Ephemeral chats.** What the old file holds of one was written before the chat became
+  ephemeral, and moves. Its unsent screenshot and relay notices were in the file only
+  until they were delivered. They are left out: the engine has them already.
+- **Cleared chats.** What the user cleared does not move. History remembers the ids and
+  records no late copy.
+- **What the app could not show** stays in the file: chats of contacts from before
+  post-quantum Pigeon.
+
+**Progress.** The unlock screen shows the notice it had for the move to 2.6.
+
+**An older app afterwards.** An update from before 2.6 already refuses to run after the
+move to the SDK. App 2.6 would open the smaller file and show empty chats, so the
+new file has a field that app 2.6 cannot read. It then says that the data could not be
+opened and changes nothing. Updating again brings everything back. The App Store does not
+offer older versions, so this concerns development and TestFlight builds.
+
+**A phone that moved to another phone** stays readable. If its messages had moved, it opens
+the engine only to read history, and never connects. If they had not, it reads the old
+file and moves nothing.
+
+### What proves it
+
+Tests on the real engine kill the move at every write, fill the disk, damage the old
+file, and compare a random mix of chats before and after. Fixtures that released 2.4.0,
+2.5, and 2.6.2 apps wrote are updated in one step.
+
+## Unit 2: iCloud history and the recovery key
+
+### Settings
+
+One new screen, **Menu > Devices and history**. Everything is off until the user turns
+it on.
+
+- **Keep history in iCloud**, off. The text above the switch: "Pigeon encrypts your
+  messages on this phone and keeps a copy in your iCloud. Your other devices with the same
+  Apple Account can read them. Apple can't, and neither can we. Anyone who can use one of
+  those devices can." It then syncs the old messages and shows how far it is.
+- **Recovery key**, offered once iCloud history is on. The app shows the 56 characters once
+  and asks the user to type them back.
+- **Last synced**, and one line when something is wrong.
+
+The first sync also gives history a copy of each photo and file on the phone. The app says
+how large that is before it starts.
+
+### A new phone
+
+After onboarding, before the first chat, the app asks: **"Do you have old messages?"** with
+"Get them from iCloud", "Use my recovery key", and "Not now". The first turns history on and
+waits for the key from iCloud Keychain. After a minute without it, the app offers the
+recovery key. The second shows the date of the backup before it restores anything. A
+restore brings messages, people, and files. It brings no identity: the user adds people
+again, and nobody is marked verified.
+
+A restored chat needs a contact to stand under. `historyContacts` gives the names and
+cards, so the app shows those chats read-only with "Add contact".
+
+### When something is wrong
+
+| State | What the user reads | What the app does |
+| --- | --- | --- |
+| No iCloud account | "Sign in to iCloud in Settings to keep your history there." | Waits |
+| `waitingForKeys` | "Waiting for your key from iCloud Keychain. Check that Passwords & Keychain is on." | Keeps new messages, makes no weaker copy |
+| `full` | "Your iCloud storage is full." | Tries again after the next message |
+| `otherAccount` | "This iPhone is signed in to another Apple Account. Copy your history there?" | Uploads nothing until the user agrees |
+| `erased` | "Your history was deleted from iCloud. Upload it again, or turn this off?" | The same |
+| `busy`, `unavailable` | Nothing | Tries later |
+
+No state stops messaging.
+
+### Turning it off
+
+The app asks two things apart: **stop syncing**, which leaves the copy in iCloud for the
+user's other devices, and **delete from iCloud**, which deletes it for all of them and
+keeps what is on this phone. The SDK today deletes the store only with all history, here
+too. Unit 2 adds a call that empties the store alone. Clean Slate asks the second
+question as well.
+
+### Where the backup lives
+
+**In the user's own iCloud, and nowhere else.** Pigeon has no server, and a relay deletes
+what it holds after 30 days, so neither can keep a backup. The recovery key replaces iCloud
+Keychain, not iCloud: it opens the history when Keychain is off or every device is
+lost, but the user must still sign in to the Apple Account that holds it.
+
+**Someone without iCloud gets no backup.** The app must say so plainly and not offer a key
+that opens nothing. They still have old messages on each device, and a linked device can
+get them from an older one over the relay (unit 3). If every device is lost, so are the
+messages.
+
+This is how WhatsApp describes its own encrypted backup: it lies in the user's cloud account,
+under a passkey, a password, or a 64-digit key
+([WhatsApp](https://faq.whatsapp.com/490592613091019)). A backup on servers of our own
+under a recovery key would need a server that Pigeon does not have.
+
+### What it needs
+
+| Step | Who |
+| --- | --- |
+| Create the container `iCloud.com.isaiah-harville.Pigeon.history`, for history alone | **Maintainer**, developer portal |
+| Turn on iCloud with CloudKit for the app's App ID, and renew its provisioning profiles | **Maintainer**, developer portal |
+| Entitlements `com.apple.developer.icloud-services` and `com.apple.developer.icloud-container-identifiers`; the `remote-notification` background mode. Push and the shared Keychain group are there already | Unit 2 |
+| Sync a message, a file, and a recovery key once in a development build, so that CloudKit makes the three record types | **Maintainer**, on a phone signed in to iCloud |
+| [Deploy the schema](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) to production, and check that all three types are there | **Maintainer**, CloudKit Console |
+| The [two-device checklist](../pigeon-client/icloud-history.md#check-it-on-two-devices), then again with TestFlight | **Maintainer**, two devices |
+| Privacy policy: what goes to iCloud, that it is off by default and sealed, what Apple can still see, and how to delete it | Unit 2 drafts, **maintainer** publishes |
+| [App privacy answers](https://developer.apple.com/app-store/app-privacy-details/). Apple counts data as collected when the developer or a partner can reach it for longer than it takes to serve the request. We can reach neither the private database nor the key, so the answers likely stay as they are | **Maintainer** decides, App Store Connect |
+| Encryption questionnaire for that build | **Maintainer**, App Store Connect |
+| `app-stays-off-icloud` in `xfmt.toml` becomes a check that only one file of the app names `PigeonCloudHistory`; `AGENTS.md` and `SECURITY_MODEL.md` §5.12 follow | Unit 2 |
+
+Never rename the container or a record type after release: CloudKit cannot delete either from
+production.
+
+## Unit 3: linking and removing devices
+
+The linking API is being built on `feat/link-devices`, and its calls are open. These are the
+screens, not the calls:
+
+- **Your devices**, a list in Devices and history: this device first, each with its name
+  and when it was linked.
+- **Link a device.** The new device shows a QR code after "I already use Pigeon" in
+  onboarding. The old one scans it, names what it is about to allow, and asks for Face ID.
+  A device the user already holds makes the decision.
+- **Old messages.** After linking, the old device asks "Send old messages to this
+  device?" and both show a code to compare. One approval sends up to 256 MiB, and a file only
+  while a relay still has it, at most 30 days. The app says so. With iCloud history on, the
+  new device gets them from there and the app does not ask.
+- **Remove a device.** One confirmation that says what happens: contacts stop sending to it,
+  and it keeps what it already has. The app then calls `rotateHistoryKey`. With iCloud
+  history on, it tells the user to remove the device from their Apple Account as well.
+- **In a chat**, a line says when a contact adds or removes a device.
+
+A chat with a contact who has several devices is one chat. The app names chats by member id
+today. History can already file a chat under a person, so unit 3 maps the two in one
+place.
+
+**The phone-to-phone move stays.** It moves the identity and ends the old phone. Linking
+keeps both.
