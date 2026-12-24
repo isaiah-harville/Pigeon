@@ -9,6 +9,7 @@ from test_quickstart import MemoryStore, live_relay, online, wait_until
 
 from pigeon import (
     EventBody,
+    GroupUpgradeStep,
     LinkedDevice,
     LinkStep,
     MessagingClient,
@@ -72,6 +73,33 @@ def remove(client: MessagingClient, device: LinkedDevice, kept: list[LinkedDevic
 
 
 # --8<-- [end:remove]
+
+
+# --8<-- [start:upgrade]
+def upgrade_line(client: MessagingClient, group_id: str) -> str | None:
+    """The line to show in a group's chat, each time you have read the events."""
+    upgrade = client.group_upgrade(group_id)
+
+    def names(member_ids: list[str]) -> str:
+        known = {device.device: device.name for device in client.linked_devices()}
+        known |= {contact.member_id: contact.name for contact in client.contacts()}
+        unknown = "a device that is not in your contacts"
+        return ", ".join(known.get(member_id, unknown) for member_id in member_ids)
+
+    if upgrade.step == GroupUpgradeStep.STARTED:
+        if upgrade.waiting_for:
+            return f"Waiting for the app of {names(upgrade.waiting_for)}"
+        return "A new group will take the place of this one."
+    if upgrade.step == GroupUpgradeStep.UPGRADED:
+        if upgrade.only_here:
+            return f"A new group took the place of this one, without {names(upgrade.only_here)}"
+        return "A new group took the place of this one."
+    if upgrade.other_group is not None:
+        return "This group took the place of an older one. Old messages are there."
+    return None
+
+
+# --8<-- [end:upgrade]
 
 
 def got(store: MemoryStore, text: str) -> bool:

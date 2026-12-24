@@ -19,6 +19,7 @@ mod contacts;
 mod content;
 mod error;
 mod event;
+mod group_upgrade;
 mod groups;
 #[cfg(feature = "history")]
 pub mod history;
@@ -54,6 +55,7 @@ pub use connections::{GroupRelayState, RelayProbe, RelayState, RelayStatus, prob
 use contacts::find_contact;
 pub use error::MessagingError;
 pub use event::{Event, EventBody, GroupChange};
+pub use group_upgrade::{GroupUpgrade, GroupUpgradeStep};
 pub use host_keys::{HostKeysConfig, erase_messaging_storage};
 pub use import::{
     AppState, ImportedBlock, ImportedContact, ImportedDroppedRelay, ImportedFormerRelay,

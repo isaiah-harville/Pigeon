@@ -51,6 +51,35 @@ func remove(_ device: LinkedDevice, keeping kept: [LinkedDevice], on client: Mes
 }
 // --8<-- [end:remove]
 
+// --8<-- [start:upgrade]
+/// The line to show in a group's chat, or nil. Read it when the chat opens and each
+/// time you have read the events.
+func upgradeLine(for groupId: String, on client: MessagingClient) throws -> String? {
+  let upgrade = try client.groupUpgrade(groupId: groupId)
+  let names = { (ids: [String]) in
+    let contacts = try client.contacts().map { ($0.memberId, $0.name) }
+    let own = try client.linkedDevices().map { ($0.device, $0.name) }
+    let known = Dictionary(contacts + own) { name, _ in name }
+    return ids.map { known[$0] ?? "a device that is not in your contacts" }
+      .joined(separator: ", ")
+  }
+  switch upgrade.step {
+  case .notNeeded where upgrade.otherGroup != nil:
+    return "This group took the place of an older one. Old messages are there."
+  case .notNeeded, .notAllowed, .ready:
+    return nil
+  case .started where upgrade.waitingFor.isEmpty:
+    return "A new group will take the place of this one."
+  case .started:
+    return "Waiting for the app of \(try names(upgrade.waitingFor))"
+  case .upgraded where upgrade.onlyHere.isEmpty:
+    return "A new group took the place of this one."
+  case .upgraded:
+    return "A new group took the place of this one, without \(try names(upgrade.onlyHere))"
+  }
+}
+// --8<-- [end:upgrade]
+
 final class LiveLinkingTests: XCTestCase {
   private static let ownDevices: Duration = .seconds(300)
 
