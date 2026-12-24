@@ -151,6 +151,10 @@ You need write access to the repository, and a Mac with Xcode for step 3.
    gh workflow run sdk.yml --ref main -f draft=true
    ```
 
+   Until it finishes, merge nothing that changes `.github/workflows/`. GitHub would refuse the
+   release branch, because a workflow may not push workflow files that differ from `main`.
+   If that happens, start the workflow again.
+
 3. Check the draft on your Mac, with the version in place of `3.0.0`:
 
    ```sh
