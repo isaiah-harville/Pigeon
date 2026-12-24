@@ -205,6 +205,15 @@ impl MessagingClient {
         self.exchange(client::restart_history_store).await
     }
 
+    /// Deletes everything in the store, for all of the user's devices, and turns
+    /// off their recovery key. Every device keeps the history it holds. A file
+    /// that no device had fetched is gone. Call `use_history` with `ThisDevice`
+    /// right after, because the next `sync_history` sends the store everything
+    /// again. If this fails, part of the store may be left, so call it again.
+    pub async fn empty_history_store(&self) -> Result<(), MessagingError> {
+        self.exchange(client::empty_history_store).await
+    }
+
     /// Keeps a copy of attachment `index` of a message, read from the file at
     /// `path`, for as long as history keeps the message. A relay deletes its
     /// own copy after 30 days.

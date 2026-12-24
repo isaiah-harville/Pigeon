@@ -119,6 +119,25 @@ An account can change while your app runs, so sync then too:
 --8<-- "sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift:account"
 ```
 
+## Turn it off
+
+Ask the user two things apart: whether to stop syncing, and whether to delete the copy in
+iCloud, which their other devices share.
+
+```swift
+--8<-- "sdks/swift/Tests/PigeonCloudHistoryTests/CloudHistoryGuide.swift:stop"
+```
+
+`emptyHistoryStore` deletes every message and file from iCloud and turns off the recovery key. A
+notice of the closed key stays, with an id and a date. Each device keeps what it holds, but a
+photo that no device had downloaded is gone. Three things to handle:
+
+- **It can fail**, for example without a network. Part of the copy may be left, so say so and
+  call it again.
+- **Choose `.thisDevice` right after.** The next `syncHistory` would upload everything again.
+- **The user's other devices go on syncing** until they turn it off there too. They upload only
+  what they record from then on.
+
 ## Add a recovery key
 
 iCloud Keychain can be lost too, and it needs an Apple device.

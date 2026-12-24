@@ -77,12 +77,17 @@ async fn what_the_store_cannot_do_is_a_state_and_not_an_error() {
     phone.restart_history_store().await.unwrap();
     let done = phone.sync_history().await.unwrap();
     assert_eq!(done.state, HistorySyncState::Current);
+    phone.empty_history_store().await.unwrap();
 
     *world.cloud.owner.lock().unwrap() = b"someone else".to_vec();
     let done = phone.sync_history().await.unwrap();
     assert_eq!(done.state, HistorySyncState::OtherAccount);
     assert!(matches!(
         phone.rotate_history_key().await,
+        Err(MessagingError::Refused { .. })
+    ));
+    assert!(matches!(
+        phone.empty_history_store().await,
         Err(MessagingError::Refused { .. })
     ));
 }

@@ -19,6 +19,8 @@
 
 #[cfg(feature = "history")]
 mod chats;
+#[cfg(feature = "history")]
+mod empty;
 mod error;
 #[cfg(feature = "history")]
 mod fact;

@@ -76,8 +76,8 @@ pub use group_devices::{GroupPerson, HeldChange};
 pub(crate) use group_relay::NextCandidate;
 #[cfg(feature = "history")]
 pub use history::{
-    LendClient, fetch_history_attachment, find_history_backup, restart_history_store,
-    restore_history, rotate_history_key, sync_history,
+    LendClient, empty_history_store, fetch_history_attachment, find_history_backup,
+    restart_history_store, restore_history, rotate_history_key, sync_history,
 };
 use ids::derived_uuid;
 pub use ids::{new_uuid, now_ms};

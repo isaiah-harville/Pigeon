@@ -62,6 +62,37 @@ final class CloudHistoryTests: XCTestCase {
     XCTAssertEqual(try tablet.texts(with: bob), [])
   }
 
+  func testEmptyingICloudKeepsWhatIsOnEachDevice() async throws {
+    let phone = try person.device("phone")
+    let bob = try phone.meet("Bob", of: person)
+    try phone.send("old", to: bob)
+    let key = try phone.client.createRecoveryKey()
+    try phone.client.confirmRecoveryKey(typed: key)
+    _ = try await phone.sync()
+    let tablet = try person.device("tablet")
+    _ = try await tablet.sync()
+
+    try await phone.client.emptyHistoryStore()
+    try phone.client.useHistory(option: .thisDevice)
+    XCTAssertEqual(person.cloud.entries().count, 0)
+    XCTAssertEqual(try phone.texts(with: bob), ["old"])
+    let state = try await tablet.sync()
+    XCTAssertEqual(state, .current)
+    XCTAssertEqual(person.cloud.entries().count, 0, "the tablet does not bring it back")
+    XCTAssertEqual(try tablet.texts(with: bob), ["old"])
+  }
+
+  func testEmptyingICloudAfterTheUserErasedItSucceeds() async throws {
+    let phone = try person.device("phone")
+    let bob = try phone.meet("Bob", of: person)
+    try phone.send("old", to: bob)
+    _ = try await phone.sync()
+    person.cloud.eraseEverything()
+    try await phone.client.emptyHistoryStore()
+    XCTAssertEqual(person.cloud.entries().count, 0)
+    XCTAssertEqual(try phone.texts(with: bob), ["old"])
+  }
+
   func testADeletionReachesTheOtherDevice() async throws {
     let phone = try person.device("phone")
     let bob = try phone.meet("Bob", of: person)
