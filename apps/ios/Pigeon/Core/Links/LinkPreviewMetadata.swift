@@ -1,6 +1,6 @@
 import Foundation
 
-extension MessageLinkPreview {
+nonisolated extension MessageLinkPreview {
   /// The preview with its sender-chosen text folded to one line and cut to
   /// the wire bounds, for a received message.
   var cleanedForDisplay: MessageLinkPreview {

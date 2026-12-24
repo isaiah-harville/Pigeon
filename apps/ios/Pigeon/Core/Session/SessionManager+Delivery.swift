@@ -35,7 +35,10 @@ extension SessionManager {
     note(.manualRetry)
     conversationStore.markResending(messageID: current.id, contactID: contact.id, now: Date())
     armDeliveryDeadline(messageID: current.id, contactID: contact.id)
-    if current.event == nil {
+    let isUnsent =
+      current.kept == nil
+      && conversationStore.isSaved(messageID: current.id, contactID: contact.id)
+    if current.event == nil, !isUnsent {
       command { engine in
         try engine.resend(
           memberId: contact.id.hexEncoded, messageId: current.id.uuidString,
@@ -93,6 +96,7 @@ extension SessionManager {
         }
       }
     }
+    persist()
   }
 
   func note(_ event: DiagnosticEvent) {
@@ -105,39 +109,5 @@ extension SessionManager {
     conversationStore.record(
       message, for: contactID, ephemeral: ephemeralContactIDs.contains(contactID))
     return persist()
-  }
-
-  @discardableResult
-  func persist() -> Bool {
-    guard persistence.isAttached, isPersistenceHealthy else { return false }
-    return recordSaveOutcome(persistence.save(snapshot()))
-  }
-
-  /// A save that does not land leaves the sealed state behind the live one, so
-  /// it must not pass silently. Warns once per run of failures.
-  private func recordSaveOutcome(_ saved: Bool) -> Bool {
-    if saved {
-      didWarnAboutSaveFailure = false
-      return true
-    }
-    isPersistenceHealthy = false
-    if !didWarnAboutSaveFailure {
-      didWarnAboutSaveFailure = true
-      note(.persistenceFailed)
-    }
-    return false
-  }
-
-  private func snapshot() -> SessionPersistence.Snapshot {
-    SessionPersistence.Snapshot(
-      contacts: contacts,
-      conversations: conversationStore.persistedConversations,
-      groupConversations: groupConversations,
-      ephemeralContactIDs: ephemeralContactIDs,
-      localChatIDs: localChatIDs,
-      activeConversationIDs: activeConversationIDs,
-      blockedContacts: blockedContacts,
-      myName: myName,
-      conversationSettings: conversationSettings)
   }
 }

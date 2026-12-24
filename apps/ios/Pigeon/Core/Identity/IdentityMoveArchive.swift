@@ -44,10 +44,9 @@ struct IdentityMoveArchive: Codable {
   ) throws {
     var state = appState
     state.conversations.removeAll()
-    state.groupConversations = state.groupConversations.mapValues { conversation in
-      var withoutHistory = conversation
-      withoutHistory.messages.removeAll()
-      return withoutHistory
+    state.messagesMoved = false
+    state.groupConversations = state.groupConversations.compactMapValues { persisted in
+      persisted.group.withoutMessages.map(PersistedGroup.init)
     }
     self.formatVersion = Self.version
     self.transferID = transferID
@@ -103,7 +102,7 @@ struct IdentityMoveArchive: Codable {
   private func validate() throws {
     guard carriesOneState, rootSeed.count == 32,
       appState.conversations.isEmpty,
-      appState.groupConversations.values.allSatisfy(\.messages.isEmpty),
+      appState.groupConversations.values.allSatisfy(\.group.messages.isEmpty),
       scopedKeySeeds.allSatisfy({ account, seed in
         CoreIdentityProvider.isScopedIdentityAccount(account) && seed.count == 32
       }),

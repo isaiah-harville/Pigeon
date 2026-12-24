@@ -132,6 +132,16 @@ final class LiveRelayTests: XCTestCase {
     try await waitUntil("Bob receives a group message") {
       self.groupTexts(b, group.groupID).contains("probe")
     }
+    try await waitUntil("Alice's history has it once the relay returned it") {
+      a.groupConversations[group.groupID]?.messages.last { $0.mine && $0.isMessage }?.isHeld == true
+    }
+    let probe = try XCTUnwrap(
+      b.groupConversations[group.groupID]?.messages.last(where: \.isMessage))
+    try b.toggleGroupReaction("🎉", to: probe, in: group.groupID)
+    try await waitUntil("Bob's own reaction comes back into his history") {
+      let entry = b.groupConversations[group.groupID]?.messages.last(where: \.isMessage)
+      return entry?.unechoedReaction == nil && entry?.reactions[b.myID] == "🎉"
+    }
 
     await setOnline(false, b)
     a.send("while Bob is away", to: try XCTUnwrap(a.contacts.first { $0.id == b.myMemberID }))

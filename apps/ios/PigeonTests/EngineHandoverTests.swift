@@ -102,23 +102,6 @@ final class EngineHandoverTests: XCTestCase {
     XCTAssertEqual(try phone.pendingOutbound().count, before)
   }
 
-  func testGroupHistoryTheOldCoreStillHeldIsRecordedOnceBeforeTheImport() throws {
-    let phone = try makePhone(localChat: false)
-    let core = try PigeonCoreClient(identity: phone.identity, store: phone.checkpoints)
-    var create = Pigeon_Wire_V1_CreateGroup()
-    create.name = "Birds"
-    create.relayURL = "wss://group.invalid/ws"
-    create.coordinatorPublicKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
-    _ = try core.run("create-group", .createGroup(create))
-    let group = try XCTUnwrap(try core.state().groups.first)
-    XCTAssertFalse(try core.pendingGroupEvents().isEmpty)
-
-    try phone.handOver()
-    try phone.handOver()
-
-    XCTAssertEqual(phone.session.groupConversations[group.groupID]?.messages.count, 1)
-  }
-
   func testAnImportThatAlreadyEndedTheOldCoreHasNothingToHandOver() throws {
     let phone = try makePhone(localChat: false)
     let last = try XCTUnwrap(phone.checkpoints.load())

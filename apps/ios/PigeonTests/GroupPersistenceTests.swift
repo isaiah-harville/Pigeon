@@ -16,7 +16,6 @@ final class GroupPersistenceTests: XCTestCase {
       sender: Data(repeating: 32, count: 48),
       mine: true,
       content: .message("hello flock", replyToMessageID: nil)))
-    conversation.markProcessed("event-1")
 
     _ = try persistence.attach(store)
     XCTAssertTrue(persistence.save(SessionPersistence.Snapshot(

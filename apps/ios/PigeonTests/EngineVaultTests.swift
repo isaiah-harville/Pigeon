@@ -106,6 +106,28 @@ final class EngineVaultTests: XCTestCase {
     XCTAssertThrowsError(try PigeonCoreClient(identity: provider, store: checkpoints))
   }
 
+  func testAnEventTheOldCoreStillHeldComesFromTheEngine() throws {
+    let core = try PigeonCoreClient(identity: provider, store: checkpoints)
+    var create = Pigeon_Wire_V1_CreateGroup()
+    create.name = "Birds"
+    create.relayURL = "wss://group.invalid/ws"
+    create.coordinatorPublicKey = try MLDSA65.PrivateKey().publicKey.rawRepresentation
+    _ = try core.run("create-group", .createGroup(create))
+    let group = try XCTUnwrap(try core.state().groups.first)
+    let pending = try core.state().pendingEvents.map(\.eventID)
+    XCTAssertEqual(pending.count, 1)
+
+    let client = try engine().importApp(state)
+    defer { client.close() }
+    try client.useHistory(option: .thisDevice)
+    let event = try XCTUnwrap(client.nextEvent())
+
+    XCTAssertEqual(event.id, pending.first)
+    guard case .groupCreated(let id, let name, _) = event.body else { return XCTFail("\(event)") }
+    XCTAssertEqual(id, group.groupID.hexEncoded)
+    XCTAssertEqual(name, "Birds")
+  }
+
   func testAnImportThatFailsBeforeTheDecidingWriteLeavesTheOldStateUsable() throws {
     try writeOldState()
     let before = try checkpoints.load()

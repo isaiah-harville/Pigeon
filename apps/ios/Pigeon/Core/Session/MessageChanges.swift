@@ -21,6 +21,8 @@ nonisolated struct MessageEditHistory: Equatable, Codable {
     editedAt = date
   }
 
+  mutating func move(to date: Date) { editedAt = date }
+
   static func recording(
     previous: String, editedAt date: Date, onto history: Self?
   ) -> Self {
@@ -48,7 +50,7 @@ nonisolated enum MessageChangeRule {
 }
 
 extension ChatMessage {
-  static let deletedForEveryoneText = "This message was deleted"
+  nonisolated static let deletedForEveryoneText = "This message was deleted"
 
   /// This message as the shared rule sees it. `sender` takes the same form the
   /// caller passes as the changer.

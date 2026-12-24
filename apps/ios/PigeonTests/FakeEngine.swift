@@ -7,9 +7,12 @@ import PigeonFFI
 /// blocked, and does no cryptography. `TestBus` carries what it sends.
 nonisolated final class FakeEngine: MessagingClientProtocol, @unchecked Sendable {
   let state: FakeClientState
-  private let lock = NSRecursiveLock()
-  private var started = false
+  let lock = NSRecursiveLock()
+  private(set) var started = false
   private(set) var isClosed = false
+  var keepsHistory = false
+  /// Fails every use of history, as a full disk does.
+  var historyFails = false
   /// Thrown by the next command, as the engine refuses one.
   var refusal: MessagingError?
   var states: [String: RelayState] = [:]
@@ -41,7 +44,10 @@ nonisolated final class FakeEngine: MessagingClientProtocol, @unchecked Sendable
     lock.withLock { state.events.removeAll { $0.id == id } }
   }
 
-  func nextEvent() throws -> Event? { read { $0.events.first } }
+  func nextEvent() throws -> Event? {
+    try recordArrivals()
+    return read { $0.events.first }
+  }
 
   func card() throws -> Data {
     try PigeonContactCard(

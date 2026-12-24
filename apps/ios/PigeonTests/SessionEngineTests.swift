@@ -105,19 +105,11 @@ final class SessionEngineTests: XCTestCase {
   }
 
   func testAnEventHistoryCannotSaveStaysWithTheEngineAndMessagingStops() async throws {
-    var failing = false
-    let fixture = try makeLocked(io: EncryptedStoreIO(
-      write: { data, target, options in
-        if failing { throw CocoaError(.fileWriteOutOfSpace) }
-        try data.write(to: target, options: options)
-      },
-      remove: { target in try FileManager.default.removeItem(at: target) }))
-    try await fixture.manager.attachStore(fixture.store)
-    await fixture.bus.settle()
+    let fixture = try await makeFixture()
     let contact = try await addPeer("Bob", to: fixture)
     fixture.state.events = [message("hello", from: contact)]
 
-    failing = true
+    fixture.engine.historyFails = true
     fixture.manager.absorbEngineEvents()
     await fixture.manager.connections?.settle()
 
@@ -125,7 +117,6 @@ final class SessionEngineTests: XCTestCase {
     XCTAssertFalse(fixture.manager.isPersistenceHealthy)
     XCTAssertFalse(fixture.engine.isStarted())
 
-    failing = false
     let relaunched = try await fixture.relaunched()
     XCTAssertEqual(texts(relaunched, contact), ["hello"])
   }
@@ -198,9 +189,8 @@ final class SessionEngineTests: XCTestCase {
 
     fixture.state.emit(.sent(messageId: message.id.uuidString))
     fixture.manager.absorbEngineEvents()
-    XCTAssertEqual(
-      try SessionPersistence().attach(fixture.store).conversations[contact.id]?.last?.delivery,
-      .sent)
+    let relaunched = try await fixture.relaunched()
+    XCTAssertEqual(relaunched.messages(with: contact).last { !$0.system }?.delivery, .sent)
   }
 
   func testAMessageWaitingForTheContactsAppIsNotMarkedAsFailed() async throws {

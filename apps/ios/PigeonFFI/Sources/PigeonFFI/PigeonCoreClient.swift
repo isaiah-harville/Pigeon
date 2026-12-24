@@ -3,18 +3,13 @@ import PigeonClientSDK
 import SwiftProtobuf
 
 /// The core that versions before 2.6 drove themselves. The app opens it once
-/// more, to hand over what only it can still say, before the import ends it.
+/// more, to tell contacts what only it can still say, before the import ends it.
 public typealias PigeonCoreClient = FfiClient
 
 /// pigeon-core's `PROTOCOL_VERSION`.
 let pigeonCoreProtocolVersion: UInt32 = 2
 
 extension FfiClient {
-  /// The group events that no earlier run finished recording, oldest first.
-  public func pendingGroupEvents() throws -> [PigeonCoreEvent] {
-    try state().pendingEvents.compactMap(PigeonCoreEvent.init(proto:))
-  }
-
   /// Queues the message that tells a contact this chat is on relays, and no
   /// longer on Bluetooth or local Wi-Fi.
   public func tellChatUsesRelays(memberID: Data, applicationID: String) throws {

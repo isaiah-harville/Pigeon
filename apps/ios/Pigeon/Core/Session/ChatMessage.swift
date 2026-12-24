@@ -1,6 +1,6 @@
 import Foundation
 
-enum DeliveryStatus: String, Codable {
+nonisolated enum DeliveryStatus: String, Codable {
   case sending
   case sent
   case delivered
@@ -21,13 +21,13 @@ enum DeliveryStatus: String, Codable {
   var needsAttention: Bool { self == .failed || self == .expired }
 }
 
-enum ChatSystemEvent: String, Codable {
+nonisolated enum ChatSystemEvent: String, Codable {
   case screenshot
   case contactAccepted = "contact_accepted"
   case relayRecommendation = "relay_recommendation"
 }
 
-struct ChatMessage: Identifiable, Equatable, Codable {
+nonisolated struct ChatMessage: Identifiable, Equatable, Codable, Sendable {
   var id = UUID()
   let mine: Bool
   var text: String
@@ -40,7 +40,8 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   /// Authenticated cooperative event reported by the peer's client. This is not
   /// platform attestation: a modified client can suppress or forge the report.
   var event: ChatSystemEvent?
-  var transientOutbox = false
+  /// Up to 2.6 the store kept this notice of an ephemeral chat until it arrived.
+  private(set) var transientOutbox = false
   var transport: TransportChannel?
   var personalReaction: String?
   var otherReactions: [String] = []
@@ -52,6 +53,9 @@ struct ChatMessage: Identifiable, Equatable, Codable {
   /// When the other side last reported it displayed this message.
   var readAt: Date?
   var attachments: [MessageAttachment] = []
+  /// The message in history that this row shows. It is not part of the row's
+  /// own encoding.
+  var kept: KeptRow?
 
   var lastSentAt: Date { resentAt ?? date }
 
@@ -122,7 +126,7 @@ struct ChatMessage: Identifiable, Equatable, Codable {
     try container.encodeIfPresent(delivery, forKey: .delivery)
     try container.encode(system, forKey: .system)
     try container.encodeIfPresent(event, forKey: .event)
-    try container.encode(transientOutbox, forKey: .transientOutbox)
+    if transientOutbox { try container.encode(true, forKey: .transientOutbox) }
     try container.encodeIfPresent(transport, forKey: .transport)
     try container.encodeIfPresent(personalReaction, forKey: .personalReaction)
     try container.encode(otherReactions, forKey: .otherReactions)

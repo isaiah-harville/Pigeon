@@ -23,6 +23,8 @@ struct ReleasedState: Decodable {
   let safetyNumber: String
   private(set) var files: [String: Data]
 
+  static let versions = ["2.4.0", "2.5", "2.6.2"]
+
   static func load(_ url: URL) throws -> ReleasedState {
     try JSONDecoder().decode(ReleasedState.self, from: Data(contentsOf: url))
   }
@@ -30,11 +32,13 @@ struct ReleasedState: Decodable {
   /// The state version `version` left, from this bundle's fixtures.
   static func fixture(_ version: String) throws -> ReleasedState {
     let bundle = Bundle(for: EngineUpgradeTests.self)
-    func url(_ kind: String) throws -> URL {
-      try XCTUnwrap(bundle.url(forResource: "app-\(version)", withExtension: kind))
+    func url(_ kind: String) -> URL? {
+      bundle.url(forResource: "app-\(version)", withExtension: kind)
     }
-    var state = try load(url("json"))
-    state.files[state.file + ".core"] = try Data(contentsOf: url("core"))
+    var state = try load(XCTUnwrap(url("json")))
+    if let core = url("core") {
+      state.files[state.file + ".core"] = try Data(contentsOf: core)
+    }
     return state
   }
 
@@ -47,6 +51,23 @@ struct ReleasedState: Decodable {
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
       try bytes.write(to: url)
     }
+  }
+
+  /// An app on this phone, with the real engine.
+  @MainActor
+  func session(
+    wrapping wrap: @escaping (any MessagingClientProtocol) -> any MessagingClientProtocol = { $0 }
+  ) throws -> SessionManager {
+    let manager = SessionManager(
+      identity: try IdentityManager(store: InMemoryKeyStore(seed: seed)), background: nil
+    ) { session, store in
+      let provider = session.makeCoreIdentityProvider(session.identity)
+      session.coreIdentityProvider = provider
+      return wrap(
+        try await EngineLauncher(session: session, store: store, identity: provider).open())
+    }
+    manager.useSeededScopedKeys(seed)
+    return manager
   }
 
   func store(io: EncryptedStoreIO) throws -> EncryptedStore {

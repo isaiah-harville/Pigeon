@@ -1,18 +1,15 @@
 import Foundation
 
-struct GroupConversation: Identifiable, Equatable, Codable {
-  static let maximumProcessedEventIDs = 2_048
-
+nonisolated struct GroupConversation: Identifiable, Equatable {
   let id: Data
   var messages: [GroupChatEntry] = []
-  private(set) var processedEventIDs: [String] = []
-  /// Entries up to this moment were cleared on this device and stay hidden.
-  private(set) var clearedThrough: Date?
   private(set) var formerRelays: FormerRelays?
 
   struct FormerRelays: Equatable, Codable {
     var urls: [String]
   }
+
+  init(id: Data) { self.id = id }
 
   mutating func rememberFormerRelay(_ url: String) {
     var urls = formerRelays?.urls ?? []
@@ -21,35 +18,54 @@ struct GroupConversation: Identifiable, Equatable, Codable {
     formerRelays = FormerRelays(urls: urls)
   }
 
-  var visibleMessages: [GroupChatEntry] {
-    guard let clearedThrough else { return messages }
-    return messages.filter { $0.date > clearedThrough }
-  }
-
-  /// Blanks every message and hides every entry up to `date`. Entries stay as
-  /// tombstones because later reactions and receipts name them.
-  mutating func clearHistory(through date: Date) {
-    for index in messages.indices {
-      if case .message = messages[index].content { messages[index].content = .deleted }
-      messages[index].reactions = [:]
-      messages[index].attachments = []
-    }
-    clearedThrough = date
-  }
-
-  mutating func markProcessed(_ eventID: String) {
-    processedEventIDs.append(eventID)
-    if processedEventIDs.count > Self.maximumProcessedEventIDs {
-      processedEventIDs.removeFirst(processedEventIDs.count - Self.maximumProcessedEventIDs)
-    }
-  }
-
-  func hasProcessed(_ eventID: String) -> Bool {
-    processedEventIDs.contains(eventID)
+  /// This group without its messages, or nil when nothing else is known of it.
+  var withoutMessages: GroupConversation? {
+    guard formerRelays != nil else { return nil }
+    var group = self
+    group.messages = []
+    return group
   }
 }
 
-struct GroupChatEntry: Identifiable, Equatable, Codable {
+/// How a store holds a group. Up to 2.6 it held the messages too.
+nonisolated struct PersistedGroup: Codable {
+  var group: GroupConversation
+  /// Entries the user cleared, which an earlier version hid.
+  private(set) var cleared: [GroupChatEntry] = []
+
+  private enum CodingKeys: String, CodingKey {
+    case id, messages, processedEventIDs, clearedThrough, formerRelays
+  }
+
+  init(_ group: GroupConversation) { self.group = group }
+
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    group = GroupConversation(id: try values.decode(Data.self, forKey: .id))
+    let formerRelays = try values.decodeIfPresent(
+      GroupConversation.FormerRelays.self, forKey: .formerRelays)
+    for url in formerRelays?.urls ?? [] { group.rememberFormerRelay(url) }
+    let messages = try values.decode([GroupChatEntry].self, forKey: .messages)
+    guard let clearedThrough = try values.decodeIfPresent(Date.self, forKey: .clearedThrough)
+    else {
+      group.messages = messages
+      return
+    }
+    group.messages = messages.filter { $0.date > clearedThrough }
+    cleared = messages.filter { $0.date <= clearedThrough }
+  }
+
+  /// Version 2.6 refuses a group without `processedEventIDs`.
+  func encode(to encoder: Encoder) throws {
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(group.id, forKey: .id)
+    try values.encode(group.messages, forKey: .messages)
+    try values.encode([String](), forKey: .processedEventIDs)
+    try values.encodeIfPresent(group.formerRelays, forKey: .formerRelays)
+  }
+}
+
+nonisolated struct GroupChatEntry: Identifiable, Equatable, Codable, Sendable {
   let id: String
   let sender: Data?
   let mine: Bool
@@ -63,6 +79,10 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   /// own messages.
   var readers: Set<Data> = []
   var attachments: [MessageAttachment] = []
+  /// The message in history that this entry shows. It is not part of the
+  /// entry's own encoding.
+  var kept: KeptRow?
+  var unechoedReaction: OwnReaction?
 
   init(id: String, sender: Data?, mine: Bool, content: GroupChatContent) {
     self.id = id
@@ -97,7 +117,7 @@ struct GroupChatEntry: Identifiable, Equatable, Codable {
   }
 }
 
-enum GroupChatContent: Equatable, Codable {
+nonisolated enum GroupChatContent: Equatable, Codable {
   case message(String, replyToMessageID: String?)
   case status(GroupStatusEvent)
   case securityWarning(code: UInt32, evidenceID: Data)
@@ -169,7 +189,7 @@ nonisolated struct GroupDeliverySummary: Equatable, Codable {
   let intendedCount: UInt32
 }
 
-enum GroupDeliveryStatus: String, Equatable, Codable {
+nonisolated enum GroupDeliveryStatus: String, Equatable, Codable {
   case sending
   case sent
   case deliveredTo = "delivered_to"

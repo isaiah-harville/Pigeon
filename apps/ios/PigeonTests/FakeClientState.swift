@@ -16,6 +16,7 @@ nonisolated final class FakeClientState: @unchecked Sendable {
   var waiting: [String: [FakeDelivery]] = [:]
   var pushTokens: [String?] = []
   var isExported = false
+  var history = FakeHistory()
   var groups: [Group] = []
   var invites: [Invite] = []
   var joins: [InviteJoin] = []

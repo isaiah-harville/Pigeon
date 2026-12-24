@@ -4,7 +4,7 @@ import XCTest
 @testable import Pigeon
 
 final class IdentityMoveArchiveTests: XCTestCase {
-  func testArchiveKeepsGroupProjectionAndOmitsSavedHistory() throws {
+  func testArchiveKeepsAGroupsFormerRelaysAndOmitsSavedHistory() throws {
     let groupID = Data(repeating: 5, count: 32)
     var group = GroupConversation(id: groupID)
     group.messages = [
@@ -12,10 +12,11 @@ final class IdentityMoveArchiveTests: XCTestCase {
         id: "old-message", sender: nil, mine: true,
         content: .message("old text", replyToMessageID: nil))
     ]
-    group.markProcessed("old-message")
+    group.rememberFormerRelay("wss://old.example/ws")
     var state = PersistedState()
-    state.conversations["peer"] = []
-    state.groupConversations[groupID.base64EncodedString()] = group
+    state.messagesMoved = true
+    state.conversations["stray"] = [ChatMessage(mine: true, text: "old text")]
+    state.groupConversations[groupID.base64EncodedString()] = PersistedGroup(group)
     state.myName = "Ada"
 
     let groupHex = String(repeating: "05", count: 32)
@@ -36,11 +37,11 @@ final class IdentityMoveArchiveTests: XCTestCase {
     XCTAssertEqual(decoded.scopedKeySeeds, scopedSeeds)
     XCTAssertEqual(decoded.appState.myName, "Ada")
     XCTAssertTrue(decoded.appState.conversations.isEmpty)
-    XCTAssertTrue(
-      decoded.appState.groupConversations[groupID.base64EncodedString()]?.messages.isEmpty == true)
-    XCTAssertTrue(
-      decoded.appState.groupConversations[groupID.base64EncodedString()]?.hasProcessed(
-        "old-message") == true)
+    XCTAssertFalse(decoded.appState.messagesMoved)
+    let moved = try XCTUnwrap(
+      decoded.appState.groupConversations[groupID.base64EncodedString()]?.group)
+    XCTAssertTrue(moved.messages.isEmpty)
+    XCTAssertEqual(moved.formerRelays?.urls, ["wss://old.example/ws"])
   }
 
   private let state = Data("state".utf8)

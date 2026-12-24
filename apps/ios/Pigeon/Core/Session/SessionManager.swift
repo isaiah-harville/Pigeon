@@ -48,6 +48,11 @@ final class SessionManager {
   var isIdentityMoveFrozen = false
   var didWarnAboutSaveFailure = false
   let persistence: SessionPersistence
+  /// Where messages are kept. Nil until the first unlock, and on a phone whose
+  /// identity moved away before its messages came to the client's history.
+  @ObservationIgnored var history: ChatHistory?
+  /// Group messages and reactions of this phone that history does not have yet.
+  @ObservationIgnored var echoes: [Data: Set<String>] = [:]
   @ObservationIgnored var attachedStore: EncryptedStore?
 
   @ObservationIgnored var coreIdentityProvider: CoreIdentityProvider?

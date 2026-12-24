@@ -17,7 +17,6 @@ enum GroupEventReducer {
     into conversation: inout GroupConversation,
     context: GroupReductionContext
   ) {
-    guard !conversation.hasProcessed(id) else { return }
     switch event {
     case .typing:
       return
@@ -38,35 +37,40 @@ enum GroupEventReducer {
     case .read(let messageIDs, let member):
       if context.showsReadReceipts { conversation.recordRead(messageIDs, by: member) }
     case .securityWarning(let code, let evidenceID):
-      conversation.messages.append(GroupChatEntry(
-        id: id, sender: nil, mine: false,
-        content: .securityWarning(code: code, evidenceID: evidenceID)))
+      append(
+        GroupChatEntry(
+          id: id, sender: nil, mine: false,
+          content: .securityWarning(code: code, evidenceID: evidenceID)), to: &conversation)
     }
-    conversation.markProcessed(id)
+  }
+
+  /// An event that comes again after a crash adds nothing.
+  private static func append(_ entry: GroupChatEntry, to conversation: inout GroupConversation) {
+    guard !conversation.messages.contains(where: { $0.id == entry.id }) else { return }
+    conversation.messages.append(entry)
   }
 
   private static func append(
     _ status: GroupStatusEvent, id: String, to conversation: inout GroupConversation,
     context: GroupReductionContext
   ) {
-    conversation.messages.append(GroupChatEntry(
-      id: id, sender: status.actor, mine: status.actor == context.localMember,
-      content: .status(status)))
+    append(
+      GroupChatEntry(
+        id: id, sender: status.actor, mine: status.actor == context.localMember,
+        content: .status(status)), to: &conversation)
   }
 
   private static func reduceMessage(
     _ message: IncomingGroupMessage, into conversation: inout GroupConversation,
     context: GroupReductionContext
   ) {
-    guard isCanonicalMessageID(message.id),
-      !conversation.messages.contains(where: { $0.id == message.id })
-    else { return }
+    guard isCanonicalMessageID(message.id) else { return }
     var entry = GroupChatEntry(
       id: message.id, sender: message.sender, mine: message.sender == context.localMember,
       content: .message(message.text, replyToMessageID: message.replyToMessageID))
     entry.linkPreview = message.linkPreview?.cleanedForDisplay
     entry.attachments = message.attachments
-    conversation.messages.append(entry)
+    append(entry, to: &conversation)
   }
 
   private static func reduceDelivery(
@@ -90,7 +94,7 @@ enum GroupEventReducer {
     conversation.messages[index].reactions[member] = emoji
   }
 
-  private static func isCanonicalMessageID(_ value: String) -> Bool {
+  nonisolated static func isCanonicalMessageID(_ value: String) -> Bool {
     value.utf8.count == 32
       && value.utf8.allSatisfy { byte in
         (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)

@@ -25,6 +25,7 @@ extension SessionManager {
       if isRefused { setDelivery(.failed, messageID: message.id, contactID: contact.id) }
       return
     }
+    adopt(messageID: message.id, contactID: contact.id)
     let channel = outboundChannel(for: contact)
     if message.transport != channel {
       conversationStore.setTransport(channel, messageID: message.id, contactID: contact.id)
@@ -60,7 +61,7 @@ nonisolated extension MessagingError {
   }
 }
 
-extension MessageLinkPreview {
+nonisolated extension MessageLinkPreview {
   var forEngine: LinkPreview {
     LinkPreview(url: url, title: title, siteName: siteName, description: description)
   }

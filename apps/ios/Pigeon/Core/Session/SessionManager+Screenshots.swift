@@ -7,11 +7,10 @@ extension SessionManager {
     else { return }
     var event = ChatMessage(
       mine: true,
-      text: Self.screenshotNotice(mine: true, contactName: contact.displayName),
+      text: ChatMessage.screenshotNotice(mine: true, contactName: contact.displayName),
       pending: true)
     event.system = true
     event.event = .screenshot
-    event.transientOutbox = isEphemeral(contact)
     guard record(event, for: contact.id) else { return }
     armDeliveryDeadline(messageID: event.id, contactID: contact.id)
     transmit(event, to: contact)

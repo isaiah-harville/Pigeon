@@ -10,6 +10,9 @@ extension SessionManager {
   /// Removes a message from this device only. The other side keeps its copy.
   func deleteForMe(_ message: ChatMessage, in contact: Contact) {
     guard canDeleteForMe(message) else { return }
+    if let kept = conversationStore.message(id: message.id, for: contact.id)?.kept {
+      guard deleteFromHistory(kept, noteID: message.noteID, in: .direct(contact.id)) else { return }
+    }
     conversationStore.remove(messageID: message.id, contactID: contact.id)
     if persist() { pruneMedia() }
   }
@@ -21,6 +24,16 @@ extension SessionManager {
       let index = conversation.messages.firstIndex(where: { $0.id == entryID }),
       case .message = conversation.messages[index].content
     else { return }
+    if let sender = conversation.messages[index].sender {
+      let kept =
+        conversation.messages[index].kept
+        ?? KeptRow(message: .group(groupID, entryID, from: sender))
+      guard deleteFromHistory(kept, noteID: entryID, in: .group(groupID)) else { return }
+    }
+    conversation.messages[index].kept = nil
+    conversation.messages[index].unechoedReaction = nil
+    conversation.messages[index].edits = nil
+    conversation.messages[index].linkPreview = nil
     conversation.messages[index].content = .deleted
     conversation.messages[index].reactions = [:]
     conversation.messages[index].attachments = []

@@ -43,8 +43,8 @@ extension SessionManager {
 
   private var groupsByRecency: [ChatGroup] {
     groups.filter { !$0.dissolved }.sorted { lhs, rhs in
-      let lhsDate = groupConversations[lhs.groupID]?.visibleMessages.last?.date ?? .distantPast
-      let rhsDate = groupConversations[rhs.groupID]?.visibleMessages.last?.date ?? .distantPast
+      let lhsDate = groupConversations[lhs.groupID]?.messages.last?.date ?? .distantPast
+      let rhsDate = groupConversations[rhs.groupID]?.messages.last?.date ?? .distantPast
       return lhsDate > rhsDate
     }
   }
@@ -54,13 +54,18 @@ extension SessionManager {
     items.filter(isPinned) + items.filter { !isPinned($0) }
   }
 
-  /// Empties a group's history on this device and keeps the group. Message
-  /// entries stay as blank tombstones, because the group's later reactions
-  /// and receipts name them; everything up to now is hidden.
+  /// Empties a group's history on this device and keeps the group. History
+  /// remembers what was cleared, also of messages that it has yet to get back
+  /// from the group's relay.
   func clearGroupHistory(_ groupID: Data) {
-    guard var conversation = groupConversations[groupID] else { return }
-    conversation.clearHistory(through: Date())
-    groupConversations[groupID] = conversation
+    guard let conversation = groupConversations[groupID] else { return }
+    for entry in conversation.messages where entry.awaitsEcho && entry.kept == nil {
+      let kept = KeptRow(message: .group(groupID, entry.id, from: myID))
+      guard deleteFromHistory(kept, noteID: entry.id, in: .group(groupID)) else { return }
+    }
+    guard clearMessages(in: .group(groupID)) else { return }
+    groupConversations[groupID]?.messages = []
+    echoes[groupID] = nil
     if persist() { pruneMedia() }
   }
 }
