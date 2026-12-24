@@ -32,7 +32,7 @@ The first command builds `pigeon-ffi` with its `sdk` and `history` features, as 
 for iOS devices, the iOS simulator, and macOS. It writes
 `PigeonClientSDKBindings.xcframework` and `Sources/PigeonClientSDK/Generated/`.
 The SDK builds with the workspace's `sdk` profile, which optimizes for size, and for speed in the messaging core and its cryptography.
-It adds about 10 MB to an arm64 iOS app, as measured by
+It adds about 12 MB to an arm64 iOS app, as measured by
 `scripts/measure-sdk-size.sh`. The release zip of the XCFramework is about
 47 MB.
 

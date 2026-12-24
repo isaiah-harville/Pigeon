@@ -64,7 +64,7 @@ swift_layer() {
   mv "$gen"/*.h "$gen/headers/"
   mv "$gen"/*.modulemap "$gen/headers/module.modulemap"
   xcrun swiftc -target "$TRIPLE" -sdk "$SDKROOT" -O -wmo -parse-as-library \
-    -module-name "Measure$out" -I "$gen/headers" \
+    -module-name "Measure$out" -package-name pigeon -I "$gen/headers" \
     -emit-object -o "$WORK/$out-swift.o" "$gen"/*.swift "$@"
 }
 swift_layer "$APP_LIB" app

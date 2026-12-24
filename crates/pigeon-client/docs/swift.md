@@ -30,7 +30,7 @@ the package yourself](#build-the-package-yourself) until then. Versions 1.0.0 to
 2.4.0 in the list are old versions of the Pigeon app, and none of them is a Swift package.
 
 Xcode downloads a zip of about 47 MB and checks it against the checksum in the
-package. The SDK adds about 10 MB to an arm64 iOS app. Commit your app's
+package. The SDK adds about 12 MB to an arm64 iOS app. Commit your app's
 `Package.resolved`, so every build uses the same commit of Pigeon.
 
 An iPhone or iPad app that runs on a Mac with Apple silicon (**Designed for
