@@ -76,12 +76,39 @@ extension SessionEngineTests {
     alice.manager.absorbEngineEvents()
 
     let iPad = try XCTUnwrap(alice.manager.otherOwnDevices.first)
-    XCTAssertEqual(alice.manager.groupsOwned(by: [iPad]).map(\.name), ["Theirs"])
+    XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]).map(\.name), ["Theirs"])
     XCTAssertEqual(
       try alice.manager.removeOwnDevice(iPad, keeping: []),
       DeviceRemoval(
         alsoRemoved: ["Laptop", "Watch"], notTold: ["Bob"], ownedGroups: ["Theirs"],
         otherGroups: ["Mine"]))
+  }
+
+  /// A group that holds people takes the iPad out, and this phone is its owner then.
+  func testNoGroupIsNamedWhereThisPhoneSharesTheOwnersRole() async throws {
+    let alice = try await makeFixture()
+    let bob = try await addPeer("Bob", to: alice)
+    linkThree(to: alice)
+    let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+    try await alice.manager.createGroup(name: "Birds", memberIDs: [bob.id], relayURL: relay)
+    let iPad = try XCTUnwrap(alice.manager.otherOwnDevices.first)
+    let devices = [device(1).hexEncoded, alice.manager.memberID.hexEncoded]
+    alice.state.groups[0].members.append(devices[0])
+    alice.state.groups[0].owner = devices[0]
+    alice.manager.absorbEngineEvents()
+    XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]).map(\.name), ["Birds"])
+
+    alice.state.upgradedGroups = [alice.state.groups[0].groupId]
+    XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]), [])
+    alice.state.upgradedGroups = []
+
+    alice.state.groups[0].persons = [
+      GroupPerson(
+        personId: "alice", account: nil, devices: devices, missing: [], isOwner: true,
+        isAdmin: true, isConfirmed: true)
+    ]
+    alice.manager.absorbEngineEvents()
+    XCTAssertEqual(alice.manager.groupsStuck(with: [iPad]), [])
   }
 
   func testAPhoneThatWasRemovedSaysSo() async throws {

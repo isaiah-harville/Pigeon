@@ -217,6 +217,8 @@ extension ChatGroup {
       groupID: groupID, name: group.name, relayURL: group.relayUrl, owner: owner,
       admins: group.admins.compactMap(Data.init(hexEncoded:)),
       members: group.members.compactMap(Data.init(hexEncoded:)),
+      ownersDevices: group.persons.first(where: \.isOwner)?.devices
+        .compactMap(Data.init(hexEncoded:)) ?? [],
       pendingInvitees: group.pendingInvitees.compactMap(Data.init(hexEncoded:)),
       epoch: group.epoch, dissolved: group.dissolved, isLeaving: group.leaving)
   }

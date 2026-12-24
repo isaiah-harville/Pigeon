@@ -8,6 +8,8 @@ nonisolated struct ChatGroup: Equatable {
   let owner: Data
   let admins: [Data]
   let members: [Data]
+  /// The devices of the owner's that share the role, in a group that holds people.
+  let ownersDevices: [Data]
   /// Invitees this device still adds, one at a time, to a group too large to
   /// create at once.
   let pendingInvitees: [Data]
