@@ -8,6 +8,6 @@ repos:
       - id: forbid-submodules
 
   - repo: https://github.com/Harville-Labs/xfmt
-    rev: v0.3.0
+    rev: v0.4.0
     hooks:
       - id: xfmt
