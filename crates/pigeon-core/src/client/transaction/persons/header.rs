@@ -341,10 +341,12 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 }
 
-/// Whether this device agreed to be linked to the person `account` names.
-fn agreed_to_join(candidate: &proto::ClientCheckpoint, account: &AccountName) -> bool {
-    MemberId::from_bytes(&candidate.link_consent_first_member_id)
-        .is_ok_and(|first| *account == AccountName::linked(&first))
+/// Whether this device agreed to be linked to the person `account` names, and
+/// did not take that back.
+pub(super) fn agreed_to_join(candidate: &proto::ClientCheckpoint, account: &AccountName) -> bool {
+    !candidate.link_consent_linked_by.is_empty()
+        && MemberId::from_bytes(&candidate.link_consent_first_member_id)
+            .is_ok_and(|first| *account == AccountName::linked(&first))
 }
 
 /// Whether a device that proved to be one person's now names another, and a

@@ -64,6 +64,7 @@ message ClientCommand {
     LinkDevice link_device = 54;
     UnlinkDevice unlink_device = 55;
     SetLinkedCard set_linked_card = 56;
+    WithdrawLinkConsent withdraw_link_consent = 57;
   }
 }
 

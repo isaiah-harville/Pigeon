@@ -283,6 +283,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             | proto::client_command::Body::WithdrawHistoryNotes(_)
             | proto::client_command::Body::TellLinkingDevice(_)
             | proto::client_command::Body::ConsentToLink(_)
+            | proto::client_command::Body::WithdrawLinkConsent(_)
             | proto::client_command::Body::LinkDevice(_)
             | proto::client_command::Body::UnlinkDevice(_)
             | proto::client_command::Body::SetLinkedCard(_)) => {
@@ -318,6 +319,8 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         };
 
         attempt(&|candidate, output| self.stage_settle_persons(&id, candidate, output));
+        attempt(&|candidate, output| self.stage_tell_persons(&id, candidate, output));
+        attempt(&|candidate, output| self.stage_tell_links(&id, candidate, output));
         attempt(&|candidate, output| self.stage_release_held(&id, candidate, output));
         if let Ok(proto::client_command::Body::ApplyInbound(inbound)) = command.body()
             && inbound.kind == proto::OutboundKind::GroupCoordinator as i32

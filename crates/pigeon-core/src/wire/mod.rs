@@ -385,6 +385,7 @@ pub(crate) fn validate_client_command(command: &proto::ClientCommand) -> Result<
         }
         body @ (proto::client_command::Body::TellLinkingDevice(_)
         | proto::client_command::Body::ConsentToLink(_)
+        | proto::client_command::Body::WithdrawLinkConsent(_)
         | proto::client_command::Body::LinkDevice(_)
         | proto::client_command::Body::UnlinkDevice(_)
         | proto::client_command::Body::SetLinkedCard(_)) => {

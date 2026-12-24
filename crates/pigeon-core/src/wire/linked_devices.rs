@@ -28,6 +28,7 @@ pub(super) fn validate_link_command(body: &Body) -> Result<(), Error> {
             member(&consent.member_id)?;
             member(&consent.first_member_id)
         }
+        Body::WithdrawLinkConsent(_) => Ok(()),
         Body::LinkDevice(link) => {
             card(&link.contact_card)?;
             card(&link.own_contact_card)?;

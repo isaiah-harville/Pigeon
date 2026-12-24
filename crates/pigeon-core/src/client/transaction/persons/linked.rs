@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 
 use prost::Message;
 
+use super::header::agreed_to_join;
 use super::lists::{Notices, blocked_person_of};
 use super::sending::queue;
 use super::{contact_position, decode, own_account, person_of, position, write};
@@ -19,8 +20,7 @@ use crate::directory::{LinkError, LinkedDevices, ListedPerson, Person, PersonId}
 use crate::identity::{MemberId, SecureIdentity};
 use crate::storage::StateStore;
 use crate::wire::{
-    MAX_BLOCKED_PAIRWISE_MEMBERS, MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES,
-    PAIRWISE_PAYLOAD_VERSION, proto,
+    MAX_PENDING_EFFECT_BYTES, MAX_PENDING_OUTBOUND_ENTRIES, PAIRWISE_PAYLOAD_VERSION, proto,
 };
 
 const CONTACT: i32 = proto::PairwiseRelationship::Contact as i32;
@@ -83,6 +83,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(None);
         }
         let held = person_of(contact)?
+            .filter(|_| contact.joined)
             .and_then(|person| position(candidate, &PersonId::Account(person)))
             .map(|at| decode(&candidate.persons[at]))
             .transpose()?
@@ -138,7 +139,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             return Ok(true);
         }
         let local = self.member_id()?;
-        let agreed = candidate.link_consent_first_member_id == said.first_device().as_bytes();
+        let agreed = agreed_to_join(candidate, &account);
         if own.is_none() && agreed && said.current().contains(&local) {
             candidate.own_account = Some(account.to_proto());
             self.stage_merge_links(member, said, candidate, notices)?;
@@ -158,10 +159,6 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             is_blocked(candidate, *device) || blocked_person_of(candidate, *device).is_some()
         };
         if said.named().iter().any(is_shut_out) {
-            if candidate.blocked_pairwise_members.len() < MAX_BLOCKED_PAIRWISE_MEMBERS {
-                let member = member.as_bytes().to_vec();
-                candidate.blocked_pairwise_members.push(member);
-            }
             retire_contact(candidate, index)?;
             return Ok(false);
         }
@@ -206,14 +203,15 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let held = self.links_of(candidate, &said.account().person_id())?;
         let next = match held {
             Some(held) if held.takes_word_of(by, &said) => held.merged(&said, by),
-            None if said.current().contains(by) => said,
+            None if said.current().contains(by) => said.heard_first(),
             _ => return Err(LinkError::NotCurrent.into()),
         };
         self.stage_store_links(next, candidate, notices)
     }
 
     /// Takes what another device of this user's knows about a contact. It may be
-    /// behind, but it can bring no removed device back.
+    /// behind, but it can bring no removed device back. When the contact's devices
+    /// removed each other, what this device heard first stands.
     pub(in crate::client::transaction) fn stage_learn_links(
         &self,
         from: &MemberId,
@@ -227,9 +225,13 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         if !self.reads_links || own_account(candidate)?.as_ref() == Some(&account) {
             return Ok(());
         }
+        if said.current().contains(&self.member_id()?) {
+            return Ok(());
+        }
         let next = match self.links_of(candidate, &account.person_id())? {
-            Some(held) => held.merged(&said, from),
-            None => said,
+            Some(held) if held.agrees_with(&said) => held.merged(&said, from),
+            Some(_) => return Ok(()),
+            None => said.heard_first(),
         };
         self.stage_store_links(next, candidate, notices)
     }
@@ -256,6 +258,9 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
         let id = account.person_id();
         let is_own = own_account(candidate)?.as_ref() == Some(&account);
         let local = self.member_id()?;
+        if !is_own && next.current().contains(&local) {
+            return Err(LinkError::OtherPerson.into());
+        }
         let left_out = self.left_out(&next, &id, is_own, candidate)?;
         let held = self.person_in(candidate, &id)?;
         let at = position(candidate, &id);
@@ -347,7 +352,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     /// Tells each contact and own device what this one knows of its person's
     /// devices, as fast as the queue empties. A device that was removed tells
     /// too: it is true, and some may not have heard.
-    pub(super) fn stage_tell_links(
+    pub(in crate::client::transaction) fn stage_tell_links(
         &self,
         command_id: &str,
         candidate: &mut proto::ClientCheckpoint,

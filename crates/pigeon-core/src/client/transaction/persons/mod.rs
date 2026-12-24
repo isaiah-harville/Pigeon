@@ -204,6 +204,7 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             Body::ConsentToLink(consent) => {
                 self.stage_consent_to_link(consent, candidate, output)?
             }
+            Body::WithdrawLinkConsent(_) => candidate.link_consent_linked_by.clear(),
             Body::LinkDevice(link) => self.stage_link_device(link, candidate, &mut notices)?,
             Body::UnlinkDevice(unlink) => {
                 self.stage_unlink_device(command_id, unlink, candidate, output, &mut notices)?
@@ -226,19 +227,16 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
     }
 
     /// What any command may have released: a list that waited for its sender
-    /// to become a contact, a person who became one, payloads whose device has
-    /// room again, and news of a rejected device.
+    /// to become a contact, and a person who became one. One contact whose list
+    /// cannot be taken stops no other.
     pub(super) fn stage_settle_persons(
         &self,
         command_id: &str,
         candidate: &mut proto::ClientCheckpoint,
         output: &mut ClientOutput,
     ) -> Result<(), Error> {
+        let command_id = format!("{command_id}:settled");
         let mut events = Vec::new();
-        let mut notices = Notices {
-            command_id: &format!("{command_id}:settled"),
-            events: &mut events,
-        };
         let unsettled: HashSet<_> = candidate
             .persons
             .iter()
@@ -261,14 +259,32 @@ impl<S: StateStore, I: SecureIdentity> PigeonClient<S, I> {
             }
         }
         for member in waiting {
-            self.stage_take_offer(&member, candidate, &mut notices)?;
-            self.stage_take_offered_links(&member, candidate, &mut notices)?;
-            self.stage_join(&member, candidate, &mut notices)?;
+            let mut next = (candidate.clone(), events.clone());
+            let mut notices = Notices {
+                command_id: &command_id,
+                events: &mut next.1,
+            };
+            let settled = self
+                .stage_take_offer(&member, &mut next.0, &mut notices)
+                .and_then(|()| self.stage_take_offered_links(&member, &mut next.0, &mut notices))
+                .and_then(|()| self.stage_join(&member, &mut next.0, &mut notices));
+            if settled.is_ok() {
+                (*candidate, events) = next;
+            }
         }
         output.events.append(&mut events);
+        Ok(())
+    }
+
+    /// Payloads whose device has room again, and news of a rejected device.
+    pub(super) fn stage_tell_persons(
+        &self,
+        command_id: &str,
+        candidate: &mut proto::ClientCheckpoint,
+        output: &mut ClientOutput,
+    ) -> Result<(), Error> {
         self.stage_send_waiting(command_id, candidate, output)?;
-        self.stage_tell_rejections(command_id, candidate, output)?;
-        self.stage_tell_links(command_id, candidate, output)
+        self.stage_tell_rejections(command_id, candidate, output)
     }
 
     /// Records this device's account. It is said once: contacts learned it, and

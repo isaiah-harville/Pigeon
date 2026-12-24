@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use prost::Message;
 
 use super::{Edge, Link, LinkError, LinkedDevices, MAX_HELD_DEVICES};
-use super::{MAX_HELD_LINKS, MAX_HELD_REMOVED};
+use super::{MAX_HELD_LINKS, MAX_REMOVED};
 use crate::identity::{ContactCard, MemberId, Signature, SigningPublicKey, mailbox_address};
 use crate::wire::proto;
 
@@ -69,9 +69,14 @@ impl LinkedDevices {
         self.to_proto().encode_to_vec()
     }
 
-    /// Reads what another device said, and checks every signature in it.
+    /// Reads what another device said, and checks every signature in it. A link
+    /// that no current device needs is refused: with a link from another
+    /// statement it could lead to a device whose card nobody has.
     pub(crate) fn verify(said: &proto::LinkedDevices) -> Result<Self, LinkError> {
         let read = Self::from_proto(said)?;
+        if read != read.clone().pruned() {
+            return Err(LinkError::Malformed("a link that no device needs"));
+        }
         read.check_signatures()?;
         Ok(read)
     }
@@ -110,7 +115,7 @@ impl LinkedDevices {
     fn from_proto(said: &proto::LinkedDevices) -> Result<Self, LinkError> {
         let malformed = LinkError::Malformed;
         if said.links.len() > MAX_HELD_LINKS
-            || said.removed.len() > MAX_HELD_REMOVED + MAX_HELD_LINKS
+            || said.removed.len() > MAX_REMOVED
             || said.contact_cards.len() > MAX_HELD_DEVICES
         {
             return Err(malformed("too many devices"));

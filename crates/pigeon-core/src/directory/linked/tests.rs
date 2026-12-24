@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use prost::Message;
 
 use super::{
-    LinkError, LinkedDevices, MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_HELD_REMOVED, NewLink,
+    LinkError, LinkedDevices, MAX_HELD_DEVICES, MAX_HELD_LINKS, MAX_REMOVED, NewLink,
     consent_transcript, link_transcript,
 };
 use crate::identity::{ContactCard, MemberId, SigningKeypair};
@@ -177,6 +177,59 @@ fn too_many_links_at_once_still_leave_the_removals() {
     assert_eq!(after.current(), ids(&[A, 3, 4, 5, 6, 7, 8]));
 }
 
+fn unknown(count: usize) -> BTreeMap<MemberId, BTreeSet<MemberId>> {
+    let ids = (0..count).map(|n| {
+        let mut bytes = [0; 48];
+        bytes[..8].copy_from_slice(&n.to_be_bytes());
+        (MemberId::from_bytes(&bytes).unwrap(), BTreeSet::new())
+    });
+    ids.collect()
+}
+
+#[test]
+fn made_up_removals_leave_room_for_every_device_that_is_held() {
+    let honest = link(&link(&alone(), A, B), A, C);
+    let mut said = honest.clone();
+    said.removed = unknown(MAX_REMOVED);
+    let said = LinkedDevices::verify(&said.to_proto()).unwrap();
+    let held = said.heard_first();
+    assert_eq!(held.current(), ids(&[A, B, C]));
+
+    let after = held.merged(&remove(&honest, A, B, &[]), &id(A));
+    let after = after.merged(&remove(&honest, A, C, &[]), &id(A));
+    assert_eq!(after.current(), ids(&[A]));
+    assert!(LinkedDevices::from_stored(&after.encode()).is_ok());
+    let with_another = after.merged(&link(&alone(), A, D), &id(A));
+    assert_eq!(with_another.current(), ids(&[A]));
+}
+
+#[test]
+fn a_link_that_no_device_needs_is_refused() {
+    let mut said = link(&alone(), A, B);
+    said.links.extend(
+        LinkedDevices {
+            links: BTreeMap::new(),
+            ..said.clone()
+        }
+        .with_unchecked(new_link(C, D))
+        .with_unchecked(new_link(D, C))
+        .links,
+    );
+    let refused = LinkedDevices::verify(&said.to_proto()).map(|_| ());
+    assert!(matches!(refused, Err(LinkError::Malformed(_))));
+}
+
+#[test]
+fn what_devices_that_removed_each_other_say_does_not_go_together() {
+    let both = link(&alone(), A, B);
+    let first = remove(&both, A, B, &[]);
+    let second = remove(&both, B, A, &[B]);
+    assert!(!first.agrees_with(&second));
+    assert!(!second.agrees_with(&first));
+    assert!(first.agrees_with(&both));
+    assert!(both.agrees_with(&second));
+}
+
 #[test]
 fn the_largest_statement_fits_one_relay_entry() {
     let mut largest = alone();
@@ -191,13 +244,7 @@ fn the_largest_statement_fits_one_relay_entry() {
             .links,
         );
     }
-    largest.removed = (0..MAX_HELD_REMOVED)
-        .map(|n| {
-            let mut bytes = [0; 48];
-            bytes[..8].copy_from_slice(&n.to_be_bytes());
-            (MemberId::from_bytes(&bytes).unwrap(), BTreeSet::new())
-        })
-        .collect();
+    largest.removed = unknown(MAX_REMOVED);
     largest.cards.clear();
     let framing = 4;
     let cards = MAX_HELD_DEVICES * (MAX_CONTACT_CARD_BYTES + framing);

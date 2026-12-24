@@ -35,6 +35,8 @@ const MAX_REMOVED_WHEN_LINKING: usize = 256;
 const MAX_HELD_DEVICES: usize = 12;
 const MAX_HELD_LINKS: usize = 16;
 const MAX_HELD_REMOVED: usize = 400;
+/// The devices held when that many are removed can still be removed.
+const MAX_REMOVED: usize = MAX_HELD_REMOVED + MAX_HELD_LINKS + 1;
 
 const LINKED_DIGEST_DOMAIN: &[u8] = b"pigeon.linked-devices.v1";
 
@@ -234,6 +236,29 @@ impl LinkedDevices {
         self
     }
 
+    /// What a client starts with when it hears of a person first. Of too many
+    /// removals only those that matter to a link are sure to stay.
+    pub(crate) fn heard_first(mut self) -> Self {
+        let (mut kept, others): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            std::mem::take(&mut self.removed)
+                .into_iter()
+                .partition(|(device, _)| {
+                    *device == self.first || self.links.keys().any(|edge| edge.device == *device)
+                });
+        let room = MAX_HELD_REMOVED.saturating_sub(kept.len());
+        kept.extend(others.into_iter().take(room));
+        self.removed = kept;
+        self
+    }
+
+    /// Whether both could be true of one person now: a device that `said` counts
+    /// is one here too. If not, each side removed all that the other has.
+    pub(crate) fn agrees_with(&self, said: &Self) -> bool {
+        said.current()
+            .iter()
+            .any(|device| self.takes_word_of(device, said))
+    }
+
     /// Whether `device` may say who this person's devices are: it is one now, or
     /// links in `said` lead to it from what is held here.
     pub(crate) fn takes_word_of(&self, device: &MemberId, said: &Self) -> bool {
@@ -244,7 +269,8 @@ impl LinkedDevices {
 
     /// What this client knows after `by`, which may say so, said `said`. A
     /// device's own card replaces the one held. When both know of more links
-    /// than one may hold, the removals count and the links held stay.
+    /// than one may hold, the removals count and the links held stay. A person
+    /// with too many removals gets no new link, so that none is forgotten.
     pub(crate) fn merged(&self, said: &Self, by: &MemberId) -> Self {
         let mut held = self.clone();
         let known = held.named();
@@ -265,7 +291,10 @@ impl LinkedDevices {
         let mut both = held.clone();
         both.links.extend(said.links.clone());
         let both = both.pruned();
-        if both.links.len() <= MAX_HELD_LINKS && both.current().len() <= MAX_HELD_DEVICES {
+        if both.removed.len() < MAX_HELD_REMOVED
+            && both.links.len() <= MAX_HELD_LINKS
+            && both.current().len() <= MAX_HELD_DEVICES
+        {
             both
         } else {
             held.pruned()

@@ -86,12 +86,16 @@ message TellLinkingDevice {
 }
 
 // New device: agrees to be linked by member_id to the person whose first device
-// is first_member_id, and tells it so. Kept for good.
+// is first_member_id, and tells it so. This device agrees to no other person
+// after that.
 message ConsentToLink {
   string note_id = 1;
   bytes member_id = 2;
   bytes first_member_id = 3;
 }
+
+// New device: its user cancelled. It joins only if it agrees again.
+message WithdrawLinkConsent {}
 
 // Links the device that sent this consent. Both cards become the person's.
 message LinkDevice {

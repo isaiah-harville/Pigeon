@@ -71,6 +71,15 @@ impl ClientCommand {
         )
     }
 
+    /// Takes back what [`Self::consent_to_link`] said. This device joins only if
+    /// it agrees again.
+    pub fn withdraw_link_consent(command_id: impl Into<String>) -> Result<Self, Error> {
+        Self::from_body(
+            command_id.into(),
+            proto::client_command::Body::WithdrawLinkConsent(proto::WithdrawLinkConsent {}),
+        )
+    }
+
     /// Links the device that `card` names, which sent `consent`.
     pub fn link_device(
         command_id: impl Into<String>,
